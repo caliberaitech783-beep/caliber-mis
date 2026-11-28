@@ -131,3 +131,21 @@ test('a two-site driver is dark yellow, listed with his colour but never counted
  assert.deepEqual(cards.rows.map(r=>[r.site,r.shift]),[['Jayant OC','S1'],['Sasti OC','S2']],'the other site’s shift is listed with its card');
  assert.ok(cards.columns.some(c=>c.key==='site'),'two sites: the site returns as a column');
 });
+
+// Step 3 doors (Vinod, Jayant OC, 28 Nov 2026): every OT of the driver as one pair, the normal (first) shift with its door in
+// blue and the OT shift with its door in red, one below the other, also in Smart Print (the column's value).
+test('Step 3 shows the normal shift and the OT shift of every case, each with its door',async()=>{
+ const view=await mount({siteKey:'jayant ob',shift:'*'});
+ const list=section(view(),'manpower-ot-shift-drivers');
+ const normal=list.columns.find(c=>c.key==='normalShift'),otShift=list.columns.find(c=>c.key==='otShift');
+ assert.equal(normal.label,'Normal shift · Door No.');assert.equal(otShift.label,'OT shift · Door No.');
+ const e1=list.rows.find(r=>r.employeeId==='E1'),e2=list.rows.find(r=>r.employeeId==='E2');
+ assert.equal(normal.value(e1),'01-11 · Shift A · VE1; 02-11 · Shift A · VE1','two OT of one driver: both, in date order');
+ assert.equal(otShift.value(e1),'01-11 · Shift B · VE1; 02-11 · Shift C · VE1');
+ assert.equal(normal.value(e2),'01-11 · Shift B · VE2');assert.equal(otShift.value(e2),'01-11 · Shift C · VE2');
+ const cell=otShift.render(e1);
+ assert.equal(cell.props.className,'mp-pair mp-pair-ot');assert.equal(cell.props.children.length,2,'one line per OT');
+ assert.equal(normal.render(e1).props.className,'mp-pair mp-pair-normal');
+ const brown=list.rows.find(r=>r.employeeId==='E3');
+ assert.equal(normal.value(brown),'02-11 · Shift A · VE3');assert.equal(otShift.value(brown),'—','a one-shift case has no OT shift to show');
+});
