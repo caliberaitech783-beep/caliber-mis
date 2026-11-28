@@ -1,6 +1,7 @@
 import {registerLmvImport} from './server/routes/lmv-import.mjs';
 import {reportLane} from './server/services/report-lane.mjs';
-import {attendanceAnswerCache} from './server/services/attendance-answer-cache.mjs';
+import {attendanceAnswerCache,attendanceReadyAnswers} from './server/services/attendance-answer-cache.mjs';
+import {attendanceReadTimes} from './server/services/attendance-read-times.mjs';
 import {assertProductionSecurityConfig,legacyPasswordRouteGuard} from './server/services/production-security-config.mjs';
 import {operationalScanSql} from './shared/operational-start.mjs';
 import {registerClientErrorReports} from './server/routes/client-error-report.mjs';
@@ -3692,7 +3693,7 @@ app.get('/api/health',async(_req,res)=>{
       crmAdminLockPolicyPaused:ADMIN_LOCK_POLICY_PAUSED,
       oemEmailSchedule:{enabled:scheduledJobsEnabled,mailConfigured:ticketEmailConfiguration().configured,timeZone:'Asia/Kolkata',hour:17},
       cdirRosterRevision,
-      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs},
+      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceReads:attendanceReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs},
     });
   }catch(error){
     databaseReady=false;
@@ -8147,7 +8148,10 @@ const expressOtpDeps={pool,requireSession,accessContext:vehicleTransferAccessCon
 // The re-check of saved cards against Employee Master and the one correction run (owner, 22 Nov 2026).
 registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // VTC Master and OD Master (owner, 28 Nov 2026): their days are present in attendance (shared/attendance-masters.mjs).
-registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:scheduledJobsEnabled?5*60_000:0});
+// The day writer runs even while scheduled jobs are off (production runs with them off, 28 Nov 2026): it only adds the
+// arrived days of saved records and skips a day already written, so a running VTC reaches the muster every day.
+// requireHr: HR Pulse's VTC Form / VTC approvals put an approved VTC into VTC Master (/api/integrations/hr/vtc).
+registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});
 // Final Attendance Roster, for salary (owner, 28 Nov 2026): Roster 1 from the trip cards of the days the Directors locked, Roster 2 from
 // the biometric punches, the Public Holiday calendar, and a lock only a Director's OTP opens (shared/final-roster.mjs).
 // Leave Master, for other staff (owner, 28 Nov 2026): the rule per work type (OB, Coal) and each person's leaves; the roster works out
