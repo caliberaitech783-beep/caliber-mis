@@ -78,7 +78,8 @@ export function buildMisHrOt({duties=[],lockedDays=null,from,to}){
      else ot.set('S1',{severity:'red',reason:OVERNIGHT});
     }
    }
-   const pattern=dayPattern(day);
+   // A day that mixes 12-hour Day / Night duties with Shift A / B / C is a brown case (owner, 28 Nov 2026, PR 597): no OT.
+   const pattern=other.length?null:dayPattern(day);
    if(pattern){
     // Rule 4: the first shift of the date that is not already OT is normal; the rest are OT.
     let normalTaken=false;

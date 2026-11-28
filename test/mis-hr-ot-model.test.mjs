@@ -46,6 +46,9 @@ test('review patterns, dummy IDs and HR-absent duties add no OT', ()=>{
  assert.deepEqual(ot(run([duty('2026-11-01','S1',{person:'17805'}),duty('2026-11-01','S2',{person:'17805'})])),[]);
  assert.deepEqual(ot(run([duty('2026-11-01','S1',{hrAbsent:true}),duty('2026-11-01','S2')])),[]);
 });
+test('Day / Night beside Shift A, B or C is brown: no OT', ()=>{
+ assert.deepEqual(ot(run([duty('2026-11-01','S1'),duty('2026-11-01','S3'),{...duty('2026-11-01','S1'),id:'n1',shift:'N',sched:null}])),[]);
+});
 test('HR corrected times give the hours; none at all is hours missing', ()=>{
  assert.deepEqual(dutyHours({hrTimes:{start:'21:00',end:'06:30'}}),{hours:9.5,source:'HR'});
  const m=run([duty('2026-11-01','S1'),duty('2026-11-01','S2'),duty('2026-11-01','S3',{sched:false})]);
