@@ -527,6 +527,20 @@ test('OT duty lines list every duty with the colour of its case, its equipment c
  const lmv=card(4,3,{employeeId:22,caliberId:'102',assetId:2,door:'V2'},{book_type:'lmv'});
  assert.deepEqual(buildManpowerReport({records:[lmv],assets,employees,shifts,filters:{from:date,to:date}}).otDuties.map(d=>[d.logBook,d.flag]),[['LMV','normal']],'LMV duties are part of the OT duty count');
 });
+// Owner, 28 Nov 2026 (Jayant OC, Shift Night showed an orange box): a 12-hour Day / Night duty beside a Shift A / B / C duty of
+// the same date is checked (brown), never coloured red or orange by the 8-hour patterns.
+test('a Day or Night duty beside Shift A, B or C makes the day brown, not red or orange',()=>{
+ const both=[...shifts,{id:'40',site,shiftCode:'D',shiftName:'Shift Day',startTime:'06:00',endTime:'18:00',status:'Active'},{id:'41',site,shiftCode:'N',shiftName:'Shift Night',startTime:'18:00',endTime:'06:00',status:'Active'}];
+ const night=card(3,1,{shiftName:'Night',bookShiftCode:'N',shiftId:41,masterShiftStart:'18:00',assetId:2,door:'V2'});
+ const mixed=buildManpowerReport({records:[card(1,1),card(2,3),night],assets,employees,shifts:both,filters:{from:date,to:date}});
+ const flags=mixed.otDuties.filter(d=>d.employeeName==='Driver One').map(d=>d.flag);
+ assert.ok(!flags.includes('orange')&&!flags.includes('red'),'no 8-hour colour on a mixed day: '+flags);
+ assert.deepEqual(flags.filter(f=>f==='review').length,2,'the later duties are brown, the first is a normal duty');
+ assert.equal(mixed.ot.length,1);assert.equal(mixed.ot[0].severity,'review');assert.match(mixed.ot[0].reason,/12-hour \(Day \/ Night\) and 8-hour/);
+ // Without the Night card the same Shift A + Shift C day is orange, on Shift C.
+ const plain=buildManpowerReport({records:[card(1,1),card(2,3)],assets,employees,shifts:both,filters:{from:date,to:date}});
+ assert.deepEqual(plain.otDuties.map(d=>[d.shift,d.flag]),[['S1','normal'],['S3','orange']]);
+});
 test('assignment and summary rows carry the keys the Manpower by Category steps count with',()=>{
  const flawed=card(3,3,{},{site:'Jayant OC'});
  const r=report([card(1,1),card(2,2,{assetId:2,door:'V2'}),flawed]);
