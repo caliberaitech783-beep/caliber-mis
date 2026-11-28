@@ -123,9 +123,10 @@ test('the attendance read puts the batch names on its cards (the stored days kee
  const asked=[];
  const client={query:async(sql,params)=>{asked.push(params);return {rows:[{links:JSON.stringify({11:[{id:5,name:'GP2/VLB/01-11/A',closed_at:'x'}]})}]};}};
  const linksJson=await dayCardBatchesText(client,[{site:'Gauri Pauni OC',date:'2026-11-02'},{site:'Gauri Pauni OC',date:'2026-11-01'}]);
- // One read of the VLB batch entries and one of the DLB batch entries (DLB attendance, 28 Nov 2026), with the same days.
- const days=[['Gauri Pauni OC','Gauri Pauni OC'],['2026-11-02','2026-11-01'],'2026-11-01','2026-11-02'];
- assert.deepEqual(asked,[days,days]);
+ assert.deepEqual(asked,[
+  [['Gauri Pauni OC','Gauri Pauni OC'],['2026-11-02','2026-11-01'],'2026-11-01','2026-11-02'],
+  [['Gauri Pauni OC','Gauri Pauni OC'],['2026-11-02','2026-11-01'],'2026-11-01','2026-11-02'],
+ ],'VLB/ELB/LMV and DLB batch links are read from their separate link tables');
  assert.equal(await dayCardBatchesText({query:()=>{throw Error('no read');}},[]),'{}');
  const seen=[];
  const week=buildAttendanceWeek({cardsJson:[JSON.stringify([{id:'11',site:'Gauri Pauni OC',book_type:'equipment',batches:[]}]),JSON.stringify([{id:'12',site:'Gauri Pauni OC',book_type:'equipment',batches:[]},{id:'13',site:'Majri OC',book_type:'equipment',batches:[]}])],
