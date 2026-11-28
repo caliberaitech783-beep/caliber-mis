@@ -41,7 +41,7 @@ export default function MisHrOtReport({report,filters,mode='ot-payroll',ReportSe
   downloadBlob(buildXlsxSheetsWorkbook('MIS-HR OT Report · '+about.label,sheets),`MIS-HR-OT-Report-${about.file}-${filters.from}-to-${filters.to}.xlsx`,{title:'MIS-HR OT Report · '+about.file});};
 
  // Summary (Sheet 3 on screen).
- const metrics=[['drivers','Drivers with OT'],['operators','Operators with OT'],['otShifts','OT shifts'],['otHours','OT hours'],['zero','Zero OT people',summary.zero.length]];
+ const metrics=[['drivers','Drivers with OT'],['operators','Operators with OT'],['otShifts','OT shifts'],['otHours','OT hours'],['zero','Zero OT people',summary.zeroPeople]];
  const head=<>
   <p className={'mp-notice mho-mode mho-'+mode.replace(/^ot-/,'ot-')}><strong>{about.label}.</strong> {about.notice} Only red and orange count; two sites on one day are not OT; a shift is paid once, as the day’s normal shift or as OT.</p>
   <div className="mp-metrics">{metrics.map(([key,label,value])=><div key={key}><strong>{value??summary[key]}</strong><span>{label}</span></div>)}
@@ -116,7 +116,7 @@ export default function MisHrOtReport({report,filters,mode='ot-payroll',ReportSe
  const dutyColumns=cols([['date','Date',r=>shortDate(r.date)],['shift','Shift',r=>shiftName(r.shift)],['doors','Door / equipment'],['logBook','Log book'],['ot','OT',r=>r.ot?'Yes':'No'],
   ['otHours','OT hours',r=>r.ot?(r.hours===null?'Hours missing':r.hours):''],['time','Time from',r=>r.hoursSource==='HR'?'HR '+r.start+'–'+r.end:r.hoursSource||'—'],['reason','Why',r=>r.reason||(r.ot?'':'Normal shift')],['batches','Batch']]);
  const step4=person&&<ReportSection quickSort key={'mho-person-'+query+'-'+mode+'-'+person.id} title={'Step 4 · '+person.caliberCode+' · '+person.employeeName+' · duties at '+person.site} category="mis-hr-ot-person"
-  description={[person.category,many(person.duties,'duty'),person.normalDays+' normal days',person.otShifts+' OT shifts',person.otHours+' OT hours'].filter(Boolean).join(' · ')}
+  description={[person.category,person.duties+(person.duties===1?' duty':' duties'),person.normalDays+' normal days',person.otShifts+' OT shifts',person.otHours+' OT hours'].filter(Boolean).join(' · ')}
   rows={[...person.lines].sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift))} columns={dutyColumns} rowKey={r=>r.id} rowClassName={r=>r.ot?'mp-duty-'+r.severity:''} showSearch={false} recordDateFilter={false} emptyMessage="No duty in these dates."/>;
 
  const back=person?()=>setPersonKey(''):boxed?()=>setPick({date:'',shift:''}):siteList.length>1?()=>openSite(open):null;

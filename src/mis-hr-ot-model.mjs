@@ -145,7 +145,7 @@ export function otSummary(model,{top=10}={}){
  const byDate=new Map();for(const o of model.otShifts)byDate.set(o.date,(byDate.get(o.date)||0)+1);
  const days=[...byDate].map(([date,count])=>({date,count})).sort((a,b)=>b.count-a.count||a.date.localeCompare(b.date));
  const people=[...byPerson.values()];
- return {drivers:people.filter(p=>isDriver(p.category)).length,operators:people.filter(p=>isOperator(p.category)).length,people:people.length,
+ return {zeroPeople:zeroKeys.size,drivers:people.filter(p=>isDriver(p.category)).length,operators:people.filter(p=>isOperator(p.category)).length,people:people.length,
   otShifts:model.otShifts.length,otHours:round(model.otShifts.reduce((n,o)=>n+(o.hours||0),0)),missingHours:model.otShifts.filter(o=>o.hours===null).length,
   top:people.sort((a,b)=>b.otShifts-a.otShifts||b.otHours-a.otHours||a.employeeName.localeCompare(b.employeeName)).slice(0,top),
   zero,days,byDate:[...byDate].map(([date,count])=>({date,count})).sort((a,b)=>a.date.localeCompare(b.date))};
@@ -169,7 +169,7 @@ export function otWorkbookSheets({model,summary,label,where,shiftName=s=>s}){
   columns:col(['Item','Value','Name / date','Site','Detail']),
   rows:[['Drivers who did OT',summary.drivers,'','',''],['Operators who did OT',summary.operators,'','',''],['People with OT',summary.people,'','',''],['OT shifts',summary.otShifts,'','',''],['OT hours',summary.otHours,'','',''],['OT shifts with hours missing',summary.missingHours,'','',''],
    blankRow,['Highest OT',  '', '', '', ''],...summary.top.map((p,i)=>[`${i+1}.`,p.otShifts+' OT shifts · '+p.otHours+' h',p.caliberCode+' · '+p.employeeName,p.site,p.category||'—']),
-   blankRow,['Zero OT',summary.zero.length,'','',''],...summary.zero.map(p=>['',p.duties+(p.duties===1?' duty':' duties'),p.caliberCode+' · '+p.employeeName,p.site,p.category||'—']),
+   blankRow,['Zero OT (people)',summary.zeroPeople,'','',''],...summary.zero.map(p=>['',p.duties+(p.duties===1?' duty':' duties'),p.caliberCode+' · '+p.employeeName,p.site,p.category||'—']),
    blankRow,['OT shifts by date','','','',''],...summary.byDate.map(d=>['',d.count,d.date,'',''])]};
  return [sheet1,sheet2,sheet3];
 }
