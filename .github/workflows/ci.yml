@@ -39,10 +39,12 @@ jobs:
           key: mis-dependencies-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'package.json') }}
       - if: steps.dependencies.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
+      # Build first, as the release does, so tests that read the built UI run here too and these checks
+      # can stand for the release tests (scripts/release-tested-tree.mjs).
+      - run: npm run build
       - run: npm test -- --test-concurrency=4
         env:
           DELETION_TEST_DATABASE_URL: postgres://release_check:release_check@127.0.0.1:${{ job.services.startup-postgres.ports[5432] }}/caliber_mis
-      - run: npm run build
       - run: node scripts/verify-server-start.mjs
         env:
           RELEASE_CHECK_DATABASE_URL: postgres://release_check:release_check@127.0.0.1:${{ job.services.startup-postgres.ports[5432] }}/caliber_mis
@@ -101,3 +103,25 @@ jobs:
             layout-checks/
             security-checks/
           if-no-files-found: ignore
+
+  # When every check above passed on a pull request, record the exact code (the Git tree) they tested.
+  # A release of exactly that code reuses this result instead of running the full tests again
+  # (scripts/release-tested-tree.mjs). Forks never count; the release checks that itself.
+  record-tested-code:
+    name: Record the code these checks passed
+    needs: [build, logbook-layout]
+    if: github.event_name == 'pull_request' && needs.build.result == 'success' && needs.logbook-layout.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Name the tested code
+        id: tree
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          printf '%s\n' "$tree" > tested-tree.txt
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested-tree.txt
+          retention-days: 7
