@@ -75,22 +75,25 @@ test('trimming removes only the listed paths of the staged copy and refuses any 
  await assert.rejects(trimReleaseRuntime(runtime), /Only the staged release copy/);
 });
 
-test('the release trims and checks the staged copy, packs it before the slot starts and keeps the 90 second settle', async () => {
+test('the release trims and checks the staged copy, packs it inside the 90 second settle after the slot starts', async () => {
  const workflow = await read('.github/workflows/main_caliber-mis-783.yml');
  const release = workflow.slice(workflow.indexOf('  release:'));
  const order = ["rsync -a --exclude='/.git' ./ \"$RUNNER_TEMP/pulse-runtime/\"", 'Leave out files the server never reads', 'Verify the trimmed runtime starts',
-  'Pack the release', 'Start the staging slot', 'Deploy to the staging slot', 'Swap the release into production'].map(text => release.indexOf(text));
+  'Start the staging slot', 'Pack the release', 'Deploy to the staging slot', 'Swap the release into production'].map(text => release.indexOf('- name: ' + text) >= 0 ? release.indexOf('- name: ' + text) : release.indexOf(text));
  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), JSON.stringify(order));
  assert.match(release, /run: node scripts\/trim-release-runtime\.mjs "\$RUNNER_TEMP\/pulse-runtime"/);
- const check = release.slice(release.indexOf('Verify the trimmed runtime starts'), release.indexOf('Pack the release'));
+ const check = release.slice(release.indexOf('- name: Verify the trimmed runtime starts'), release.indexOf('- name: Enable staging container logs'));
  assert.match(check, /working-directory: \$\{\{ runner\.temp \}\}\/pulse-runtime/);
  assert.match(check, /node scripts\/verify-server-start\.mjs/);
  assert.match(check, /RELEASE_CHECK_DATABASE_URL: postgres:\/\/release_check/);
- const pack = release.slice(release.indexOf('Pack the release'), release.indexOf('Enable staging container logs'));
+ const start = release.slice(release.indexOf('- name: Start the staging slot'), release.indexOf('- name: Pack the release'));
+ assert.match(start, /SLOT_STARTED_AT=\$\(date \+%s\)" >> "\$GITHUB_ENV"/);
+ const pack = release.slice(release.indexOf('- name: Pack the release'), release.indexOf('- name: Refresh Azure sign-in before staging upload'));
  assert.match(pack, /zip -qry "\$RUNNER_TEMP\/pulse-runtime\.zip" \./);
- assert.match(release.slice(release.indexOf('Start the staging slot'), release.indexOf('Refresh Azure sign-in before staging upload')), /SLOT_STARTED_AT=\$\(date \+%s\)" >> "\$GITHUB_ENV"/);
- const deploy = release.slice(release.indexOf('Deploy to the staging slot'), release.indexOf('Wait until the staging slot serves the release'));
+ const deploy = release.slice(release.indexOf('- name: Deploy to the staging slot'), release.indexOf('- name: Wait until the staging slot serves the release'));
  assert.match(deploy, /wait_s=\$\(\( started \+ 90 - \$\(date \+%s\) \)\)/);
- assert.doesNotMatch(deploy, /zip -qry/, 'the package is made before the slot starts');
+ assert.doesNotMatch(deploy, /zip -qry/, 'the package is made while the slot settles, not in the upload step');
  assert.doesNotMatch(deploy, /\n\s+sleep 90\n/);
+ // A pack that fails after the slot started still stops the slot.
+ assert.match(release, /- name: Stop staging if validation failed before the swap\n\s+if: failure\(\) && steps\.start-slot\.outcome == 'success' && steps\.swap-slot\.outcome == 'skipped'/);
 });
