@@ -268,3 +268,13 @@ Set by the owner on 28 November 2026: "I need the VTC master for Driver and Oper
 - Screen: Step 1 one line per site for the month, Step 2 its people, Step 3 the person's days of the month.
 - VTC from HR Pulse (owner, 28 Nov 2026: "create the vtc here as new tab", Form + approvals like OD): HR Pulse's Leave / OD / Gatepass page keeps the VTC request and its approvals; on the last approval HR Pulse calls `PUT /api/integrations/hr/vtc` with its request number, the site (HR's spelling, `hrSiteKey`), the Caliber ID and the VTC fields, with the user's Pulse HR grant. One record per request (`hr_request`): a repeated PUT changes it, never doubles it. `POST …/vtc/check` answers before the last approval whether it would be taken; `POST …/vtc/remove` takes out a request cancelled after approval; `GET …/vtc?month=` lists the month. The record is an ordinary VTC Master record (its days present the same way).
 - `shared/attendance-masters.mjs` holds the rule, `server/routes/attendance-masters.mjs` the table `mis_attendance_masters`, the routes and the day writer, `src/attendance-masters.jsx` the screen; `test/attendance-masters.test.mjs` checks it.
+
+# Working Hours comes from HR Pulse
+
+Set by the owner on 28 November 2026: every employee of Employee Master (Corporate / HO and OB / COAL in HR Pulse) has a Working Hours field.
+
+- It is entered only in HR Pulse, in Job & Posting Details beside Shift: 8, 9, 10 or 12 hours, asked for on every new joining (caliber-hr `server/working-hours.mjs`).
+- HR Pulse's feed sends it as `workingHours` (12, or null). The minute copy and the nightly match keep it as `hrWorkingHours` ("12 hours"; `hrWorkingHours` in `shared/hr-employee-changes.mjs`). A feed without it changes nobody.
+- Employee Master shows it read only on the Employment tab ("Working Hours (HR Pulse)"), in its print and in its downloads. It is not in `EMPLOYEE_FIELDS`, so no Pulse-II save or import writes it.
+- It only records the hours: attendance, OT and the Shift Master do not use it.
+- `test/hr-employee-minute-copy.test.mjs` checks it.
