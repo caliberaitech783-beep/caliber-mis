@@ -183,6 +183,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    // HR Pulse's roster shows one site and asks for that site only: cut=site&site=<HR's name of it> (shared/hr-site-cut.mjs).
    // Without cut=site the answer holds every site of the login, as before (an HR Pulse from before 28 Nov 2026 sends site alone).
    const cutSite=hr&&!only&&req.query.cut==='site'&&typeof req.query.site==='string'&&req.query.site.trim()&&req.query.site.length<=200?req.query.site.trim():'';
+   // MIS-HR OT Report, Payroll tab (28 Nov 2026): with=ot-pay adds Shift Master times, HR's corrected duty times and the
+   // locked day before the dates to the register answer (server/rules/attendance-read.mjs attendanceAnswer otPay).
+   const otPay=!hr&&req.query.with==='ot-pay';
    await ensureBooks();
    // steps: where this read's time went (server/services/attendance-read-times.mjs); none when another read's answer is shared.
    let steps=null;
@@ -211,7 +214,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const hrAbsent=(await readHrAbsences(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey));
    // The duty times HR Pulse corrected with an OTP (28 Nov 2026): only the HR feed sends them; they are put on the duties
    // when the answer is written, so a times change makes a new answer key and moves the day's signature.
-   const hrTimes=hr?(await readHrTimes(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey)):[];
+   const hrTimes=hr||otPay?(await readHrTimes(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey)):[];
    // Only locked site-days are read (the rest is left out of the report anyway): from the stored locked days where a
    // stored day still matches its cards and batches, the rest live. See server/services/attendance-day-store.mjs.
    clock.mark('batches');
@@ -233,7 +236,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     const weekBatches=batches.filter(b=>b.report_date>=plan.range.contextFrom&&b.report_date<=plan.range.contextTo).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
     plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,siteNames,weekBatches,plan.days.map(d=>[d.site,d.date,d.signature]),plan.linksJson,plan.attendance,plan.punched,plan.hrChanges);
    }
-   const answerKey=fingerprint('attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes);
+   const answerKey=fingerprint('attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes,otPay);
    clock.mark('keys');
    const ready=readyAnswers?.get(answerKey);
    if(ready){await client.query('COMMIT');client.release();client=null;steps=clock.done({...about,from:'kept answer',mastersKept});return ready;}
@@ -260,7 +263,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    building=null;
    clock.mark('build');
    // The weeks are joined and the answer written as JSON text on the worker too; it is sent as it is.
-   const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,site:cutSite,hrTimes});
+   const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,site:cutSite,hrTimes,otPay});
    readyAnswers?.set(answerKey,text,plans.every(p=>p.kept)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
    clock.mark('answer');
    steps=clock.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept});

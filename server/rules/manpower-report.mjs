@@ -252,6 +252,9 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
    equipment:equipmentName(main.group),doors:unique(d.cards.map(r=>r.door)).join('; '),makeModel:unique(d.cards.map(makeModelName)).join('; '),logBooks,logBook:logBooks.join(' + '),
    flag:mark?.severity||'normal',flagLabel:mark?unique(mark.reasons).join('; '):'Normal duty',others:others.length?'Also worked '+others.join(', '):'',hours:d.hours,trips:d.trips,km:d.km,books:d.cards.map(r=>r.book).join('; '),
    source:cardSource(d.cards),batches:unique(d.cards.flatMap(r=>r.batchNames||[])).join('; '),
+   // MIS-HR OT Report (owner, 28 Nov 2026): the Shift Master start and end (ms) give an OT shift its hours and tell back to
+   // back from a gap; hrAbsent marks a duty HR Pulse marked absent where the read keeps it (the OT read: the card stands).
+   sched:d.schedule?[d.schedule.start,d.schedule.end]:null,...(d.cards[0].hrAbsent?{hrAbsent:true}:{}),
    ...(hr?{start:d.schedule?.startLabel||'',end:d.schedule?.endLabel||'',scanned:d.cards.some(card=>card.data.scanCardId)}:{})};
  }).sort((x,y)=>x.date.localeCompare(y.date)||x.site.localeCompare(y.site)||x.shift.localeCompare(y.shift)||x.employeeName.localeCompare(y.employeeName));
  const visibleExceptions=exceptions.filter(e=>rowMatches(e.record,f)).map(({record,...e})=>({...e,site:siteName(e.site),siteKey:canonicalSiteName(e.site),logBook:logBookCode(record.kind)}));
