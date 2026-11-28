@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import express from 'express';
 import {PGlite} from '@electric-sql/pglite';
-import {planHrChanges,samePerson,nameKey,slashedId,HR_COPY_STOP_LIMIT,HR_CHANGE_EXISTING_FIELDS} from '../shared/hr-employee-changes.mjs';
+import {planHrChanges,samePerson,nameKey,slashedId,hrWorkingHours,HR_COPY_STOP_LIMIT,HR_CHANGE_EXISTING_FIELDS} from '../shared/hr-employee-changes.mjs';
 import {readHrMasterSheet} from '../shared/hr-employee-master.mjs';
 import {createHrEmployeeMinuteCopy,EXISTING_FOR_SQL,HR_COPY_STATE_KEY,HR_COPY_SILENT_MINUTES,istDate} from '../server/services/hr-employee-minute-copy.mjs';
 import {createHrEmployeeSync,hrEmployeeSheet} from '../server/services/hr-employee-sync.mjs';
@@ -52,6 +52,19 @@ test('one line in HR Pulse: the details are taken, a person Pulse-II does not ha
  assert.equal(employeeAtLocation(added,SASTI),true,'the new joiner can be put on a Sasti card at once');
  assert.deepEqual([plan.offIds,plan.moves,plan.held],[[],[],[]]);
  assert.deepEqual(plan.summary,{people:3,added:1,updated:1,unchanged:1,removed:0,left:0,moved:0,held:0,switchedOff:0});
+});
+
+test('Working Hours set in HR Pulse is copied as "12 hours", and an unchanged or unset value writes nothing',()=>{
+ assert.deepEqual([12,8,9,10,'12',null,undefined,'',0,7,24].map(hrWorkingHours),['12 hours','8 hours','9 hours','10 hours','12 hours','','','','','','']);
+ assert.ok(HR_CHANGE_EXISTING_FIELDS.includes('hrWorkingHours'),'the saved value is read, so the nightly match does not write it again');
+ const existing=[row(1,person(7001,'HOURS MAN',MAJRI)),row(2,person(7002,'SAME HOURS',MAJRI,{hrWorkingHours:'12 hours'})),row(3,person(7003,'NO HOURS',MAJRI))];
+ const plan=planHrChanges(existing,['7001','7002','7003','22502'],[
+  hrLine(7001,'HOURS MAN','Majri OB',{workingHours:12}),hrLine(7002,'SAME HOURS','Majri OB',{workingHours:12}),
+  hrLine(7003,'NO HOURS','Majri OB',{workingHours:null}),hrLine(22502,'NEW HOURS','Sasti OB',{workingHours:8})],{now:'2026-11-28T09:00:00.000Z'});
+ assert.deepEqual(plan.updates,[{id:'1',patch:{hrWorkingHours:'12 hours',hrCopiedAt:'2026-11-28T09:00:00.000Z'}}]);
+ assert.equal(plan.inserts[0].hrWorkingHours,'8 hours');
+ // An HR Pulse that does not send the field yet changes nobody.
+ assert.deepEqual(planHrChanges([row(3,person(7003,'NO HOURS',MAJRI))],['7003'],[hrLine(7003,'NO HOURS')]).updates,[]);
 });
 
 test('LEFT and removed in HR Pulse: the person is switched off, never deleted',()=>{
