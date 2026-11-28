@@ -456,16 +456,17 @@ test('rows are red, orange, brown for review, blue for zero trips, in that order
   card(9,2,{assetId:6,door:'V6',totalTrips:0,...by(27)})];
  const r=equipmentWise(records,{attendance}),rows=r.attendanceEquipment,of=(name,shift)=>rows.find(x=>x.employeeName===name&&x.shift===shift&&(x.caliberCode!=='CMLL102'));
  const one=rows.filter(x=>x.caliberCode==='CMLL101'),two=rows.filter(x=>x.caliberCode==='CMLL102');
- assert.deepEqual(one.map(x=>[x.shift,x.flag,x.note]),[['S1','red','Also worked S2'],['S2','red','Also worked S1']]);assert.match(one[0].flagLabel,/^RED — Back-to-back/);
- assert.deepEqual(two.map(x=>[x.shift,x.flag]),[['S1','orange'],['S3','orange']]);assert.match(two[0].flagLabel,/^ORANGE/);
- assert.deepEqual([of('Driver 23','S1').flag,of('Driver 23','S2').flag],['review','review']);assert.match(of('Driver 23','S1').flagLabel,/^REVIEW/);
+ // Owner, 28 Nov 2026: only the later shift of a case is OT; the first stays a normal duty and still names the other shift.
+ assert.deepEqual(one.map(x=>[x.shift,x.flag,x.note]),[['S1','normal','Also worked S2'],['S2','red','Also worked S1']]);assert.match(one[1].flagLabel,/^RED — Back-to-back/);assert.equal(one[0].flagLabel,'Normal duty');
+ assert.deepEqual(two.map(x=>[x.shift,x.flag]),[['S1','normal'],['S3','orange']]);assert.match(two[1].flagLabel,/^ORANGE/);
+ assert.deepEqual([of('Driver 23','S1').flag,of('Driver 23','S2').flag],['normal','review']);assert.match(of('Driver 23','S2').flagLabel,/^REVIEW/);
  const zeroCard=of('Driver 24','S1');assert.deepEqual([zeroCard.flag,zeroCard.status,zeroCard.flagLabel],['zero','Present — 0 trips','BLUE — Present with 0 trips']);
  const marked=of('Driver 25','S1');assert.deepEqual([marked.flag,marked.equipment,marked.doors,marked.reason,marked.remarks,marked.trips,marked.actual],['zero','Tipper','V3','Rain','Road closed',0,true]);
  const unassigned=of('Driver 26','S2');assert.deepEqual([unassigned.flag,unassigned.equipment,unassigned.makeModel],['zero','No equipment assigned','']);
  const operator=of('Driver 27','S3'),zeroThenWork=of('Driver 27','S2');
  assert.equal(operator.status,'Present','an equipment operator with a saved card is measured in hours');
- assert.deepEqual([zeroThenWork.flag,zeroThenWork.status],['red','Present — 0 trips'],'red wins over blue; the attendance column still says 0 trips');assert.equal(operator.flag,'red');
- assert.equal(rows.filter(x=>x.flag==='normal').length,0);
+ assert.deepEqual([zeroThenWork.flag,zeroThenWork.status],['zero','Present — 0 trips'],'the first shift of a case is not OT, so its 0 trips show blue');assert.equal(operator.flag,'red');
+ assert.deepEqual(rows.filter(x=>x.flag==='normal').map(x=>x.employeeName+' '+x.shift).sort(),['Driver 23 S1','Driver One S1','Driver One S1'],'only the first shift of each case is a normal duty');
 });
 test('a zero-trip entry beside a saved card adds its reason, not a second machine; every assigned site is listed',()=>{
  const attendance=[{date,site:'sasti ob',shift:'S1',employee_id:21,asset_id:50,reason:'Breakdown',remarks:''}];
@@ -516,11 +517,12 @@ test('OT duty lines list every duty with the colour of its case, its equipment c
  const other={...assets[1],group:'water tanker'};
  const r=buildManpowerReport({records:[card(1,1),card(2,2),card(3,1,{assetId:2,door:'V2',employeeId:22,caliberId:'102'})],assets:[assets[0],other],employees:[employees[0],{...employees[1],name:'Driver Two',designation:'Tanker Driver'}],shifts,filters:{from:date,to:date}});
  assert.deepEqual(r.otDuties.map(d=>[d.employeeName,d.shift,d.flag,d.equipment,d.others,d.category,d.logBook,d.doors]),[
-  ['Driver One','S1','red','Tipper','Also worked S2','Category not in Employee master','VLB','V1'],
+  ['Driver One','S1','normal','Tipper','Also worked S2','Category not in Employee master','VLB','V1'],
   ['Driver Two','S1','normal','Water Tanker','','Tanker Driver','VLB','V2'],
   ['Driver One','S2','red','Tipper','Also worked S1','Category not in Employee master','VLB','V1']]);
- assert.match(r.otDuties[0].flagLabel,/^RED/);assert.equal(r.otDuties[1].flagLabel,'Normal duty');
- assert.equal(r.ot.length,1,'two red duties are one case');
+ // Owner, 28 Nov 2026: Shift A + Shift B makes Shift B the OT duty; Shift A is a normal duty linked to the case.
+ assert.equal(r.otDuties[0].flagLabel,'Normal duty · first shift of RED case (OT is the later shift)');assert.match(r.otDuties[2].flagLabel,/^RED/);assert.equal(r.otDuties[1].flagLabel,'Normal duty');
+ assert.equal(r.ot.length,1,'one case');assert.equal(r.ot[0].otShifts,date+' S2','the case names its OT shift');
  assert.deepEqual(report([card(1,1),card(2,2)],{filters:{from:date,to:date,shift:'S2'}}).otDuties.map(d=>d.shift),['S2'],'the Shift selection keeps only matching duties');
  const lmv=card(4,3,{employeeId:22,caliberId:'102',assetId:2,door:'V2'},{book_type:'lmv'});
  assert.deepEqual(buildManpowerReport({records:[lmv],assets,employees,shifts,filters:{from:date,to:date}}).otDuties.map(d=>[d.logBook,d.flag]),[['LMV','normal']],'LMV duties are part of the OT duty count');
