@@ -409,13 +409,6 @@ jobs:
           node scripts/verify-server-start.mjs
           node --input-type=module -e "await import('./server/services/local-card-ocr.mjs'); await import('./shared/report-xlsx.mjs')"
 
-      # Packed before the staging slot starts, so packing uses the time the upload waits for the slot anyway.
-      - name: Pack the release
-        if: steps.ui-delta.outputs.applied != 'true'
-        run: |
-          (cd "$RUNNER_TEMP/pulse-runtime" && zip -qry "$RUNNER_TEMP/pulse-runtime.zip" .)
-          echo "Release package: $(du -h "$RUNNER_TEMP/pulse-runtime.zip" | cut -f1), $(find "$RUNNER_TEMP/pulse-runtime" -type f | wc -l) files."
-
       # Full runtime releases must pass staging validation before the swap.
       - name: Enable staging container logs
         if: steps.ui-delta.outputs.applied != 'true'
@@ -429,6 +422,15 @@ jobs:
         run: |
           az webapp start --resource-group coalmine-fleet-maintenance-rg --name caliber-mis-783 --slot "$MIS_STAGING_SLOT"
           echo "SLOT_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
+      # Packed after the slot starts: the upload must wait 90 seconds after the start anyway, and packing
+      # (about 90 seconds on 28 Nov 2026) fills that wait instead of coming before it. A failure here stops
+      # the started slot ("Stop staging if validation failed before the swap").
+      - name: Pack the release
+        if: steps.ui-delta.outputs.applied != 'true'
+        run: |
+          (cd "$RUNNER_TEMP/pulse-runtime" && zip -qry "$RUNNER_TEMP/pulse-runtime.zip" .)
+          echo "Release package: $(du -h "$RUNNER_TEMP/pulse-runtime.zip" | cut -f1), $(find "$RUNNER_TEMP/pulse-runtime" -type f | wc -l) files."
 
       - name: Refresh Azure sign-in before staging upload
         if: steps.ui-delta.outputs.applied != 'true'
