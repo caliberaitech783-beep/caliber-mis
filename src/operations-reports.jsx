@@ -76,6 +76,8 @@ export default function OperationsReports(props){
  if(props.reportId==='meter-continuity')return <MeterContinuityReport {...props}/>;
  if(props.reportId==='batch-status')return <BatchStatusReport {...props}/>;
  if(['manpower','manpower-reconciliation','employee','attendance','ot','attendance-batch','attendance-month','attendance-sheet','attendance-site-sheet','attendance-trip-bio'].includes(props.reportId))return <ManpowerReports {...props}/>;
+ // MIS-HR OT Report, Payroll and Live (owner, 28 Nov 2026).
+ if(['ot-payroll','ot-live'].includes(props.reportId))return <ManpowerReports {...props}/>;
  return <SavedOperationReports {...props}/>;
 }
 // The twelve step reports (owner, 18 Nov 2026, second stage) ask the server only for the lines of the steps that are

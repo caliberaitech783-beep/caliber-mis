@@ -49,13 +49,16 @@ export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,
 // carries hrTimes {id,start,end,window:{start,end},by,reason,at}, which is part of the day's signature, so a saved day in
 // HR Pulse is read again after a times change. performance keeps the Shift Master times: HR Pulse reads two different
 // times in one shift there as a Shift Master conflict and would hold the whole shift's attendance and OT.
-export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',site='',hrTimes=[],generatedAt=new Date().toISOString()}){
+// otPay (MIS-HR OT Report, Payroll tab, 28 Nov 2026): the register answer also carries each duty's Shift Master times
+// (sched), HR's corrected duty times (hrTimes) and the locked days from the day before the dates, so an OT shift gets its
+// hours and an overnight Shift C → Shift A at the first date is judged only once both days are locked.
+export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',site='',hrTimes=[],otPay=false,generatedAt=new Date().toISOString()}){
  const lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const report=joinAttendanceReports(parts,filters);
+ const times=hrDutyTimes(hrTimes),timesOf=row=>times.size&&row.employeeKey&&row.shift?times.get(dutyToken(row)):undefined;
+ const timesLine=(row,t)=>({id:String(t.id),start:t.start,end:t.end,window:timesWindow(row.date,t.start,t.end),by:String(t.by||''),reason:String(t.reason||''),at:String(t.at||'')});
  if(hr){
   const inDates=k=>{const cut=k.lastIndexOf('|'),date=k.slice(cut+1);return date>=filters.from&&date<=filters.to&&siteAllowed(scope,k.slice(0,cut));};
-  const times=hrDutyTimes(hrTimes),timesOf=row=>times.size&&row.employeeKey&&row.shift?times.get(dutyToken(row)):undefined;
-  const timesLine=(row,t)=>({id:String(t.id),start:t.start,end:t.end,window:timesWindow(row.date,t.start,t.end),by:String(t.by||''),reason:String(t.reason||''),at:String(t.at||'')});
   const presence=report.attendanceEquipment.map(row=>pick(row,[...PRESENCE_FIELDS,'status','reason','remarks','logBooks'])),duties=report.otDuties.map(row=>{const line=pick(row,[...DUTY_FIELDS,'logBooks']),t=timesOf(row);return t?{...line,hrTimes:timesLine(row,t)}:line;});
   const days=hrDaySignatures([...presence,...duties],[...lockedSet].filter(inDates));
   // Only locked site-days are sent. These are the days left out because a shift is still open, reopened or has no batch;
@@ -76,8 +79,10 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
  }
  const dutyKey=d=>[d.employeeKey,d.siteKey,d.date,d.shift].join('|'),held=new Set(report.otDuties.map(dutyKey));
  // The locked site-days of the selected dates, so the register marks a day ? or counts it by the same rule as the server.
- const lockedDays=[...lockedSet].filter(k=>{const date=k.slice(k.lastIndexOf('|')+1);return date>=filters.from&&date<=filters.to&&siteAllowed(scope,k.slice(0,k.lastIndexOf('|')));}).sort();
- return {filters:report.filters,lockedDays,otDuties:report.otDuties.map(d=>pick(d,[...DUTY_FIELDS,...CARD_FIELDS])),
+ const firstDay=otPay&&filters.contextFrom?filters.contextFrom:filters.from;
+ const lockedDays=[...lockedSet].filter(k=>{const date=k.slice(k.lastIndexOf('|')+1);return date>=firstDay&&date<=filters.to&&siteAllowed(scope,k.slice(0,k.lastIndexOf('|')));}).sort();
+ const dutyLine=otPay?d=>{const line=pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']),t=timesOf(d);return t?{...line,hrTimes:timesLine(d,t)}:line;}:d=>pick(d,[...DUTY_FIELDS,...CARD_FIELDS]);
+ return {filters:report.filters,lockedDays,otDuties:report.otDuties.map(dutyLine),
   // Only presence the duty lines do not already hold: a zero-trip entry without a card, or the second operator of a card.
   attendanceEquipment:report.attendanceEquipment.filter(r=>r.actual&&r.employeeKey&&r.shift&&!held.has(dutyKey(r))).map(r=>pick(r,[...PRESENCE_FIELDS,...CARD_FIELDS])),
   attendanceShifts:report.attendanceShifts.filter(s=>siteAllowed(scope,s.siteKey)),
@@ -87,7 +92,7 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
 
 // A week keeps only what the join and both answers read (24 Nov 2026: 22.7 MB a week of every site before, kept in the
 // answer cache). Duty and presence lines keep the fields the answers pick or filter by; the other tables are not used.
-const WEEK_DUTY_FIELDS=[...new Set([...DUTY_FIELDS,...CARD_FIELDS,'logBooks','start','end','km','scanned'])];
+const WEEK_DUTY_FIELDS=[...new Set([...DUTY_FIELDS,...CARD_FIELDS,'logBooks','start','end','km','scanned','sched'])];
 const WEEK_PRESENCE_FIELDS=[...new Set([...PRESENCE_FIELDS,...CARD_FIELDS,'status','reason','remarks','logBooks','actual'])];
 export function trimAttendanceWeek(report){
  return {filters:report.filters,otDuties:report.otDuties.map(row=>pick(row,WEEK_DUTY_FIELDS)),attendanceEquipment:report.attendanceEquipment.map(row=>pick(row,WEEK_PRESENCE_FIELDS)),

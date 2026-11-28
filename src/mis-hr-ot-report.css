@@ -1,0 +1,6 @@
+/* MIS-HR OT Report (owner, 28 Nov 2026): the mode line, the hours-missing figure and the Excel button. */
+.mho .mho-mode{border-left:5px solid #2f6fd0}
+.mho .mho-ot-live{border-left-color:#d46a00}
+.mho .mho-missing strong{color:#c92c2c}
+.mho .mho-download{margin-left:8px;padding:4px 12px;border:1px solid #10284c;border-radius:6px;background:#10284c;color:#fff;font-weight:600;cursor:pointer}
+.mho .mho-download:hover{background:#1c3d6e}
