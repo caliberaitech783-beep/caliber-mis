@@ -42,10 +42,16 @@ A **duty** is one person, one site, one date, one shift (as `dutiesOf` already b
 2. **Same-day cases:** inside a red or orange case on one date, the **first shift of that date is normal; every later shift that date is one OT shift.**
    - P1+2 red → 1 OT shift (Shift B). P2+3 red → 1 (Shift C). P1+3 orange → 1 (Shift C). P1+2+3 red → 2 (B and C).
 3. **Overnight:** "RED — Shift C followed by next day's Shift A" **counts**: the next day's **Shift A is an OT shift**, dated on that next day (owner: "Yes, count as OT").
-4. **A shift is OT at most once** (my call). Example: Shift C on the 1st, Shift A + Shift B on the 2nd → 1 normal (C on the 1st), 2 OT (A by rule 3, B by rule 2: it is the second shift of the 2nd). Nothing counted twice.
+4. **OT replaces normal pay** (owner, after the builder check: "No, OT replaces it"). Every shift is paid once: either as the date's normal shift or as an OT shift, never both. So on each date the **first shift that is not already OT** (by rule 3) is that date's normal shift; later shifts in a red / orange case are OT. Example: Shift C on the 1st, Shift A + Shift B on the 2nd → C normal (1st), A OT (rule 3), B normal (2nd) → 1 OT shift. P1+2+3 on the 2nd after Shift C on the 1st → A OT, B normal, C OT.
+   - A date whose only shift is an overnight OT Shift A has **no normal shift**. The Attendance register still shows it as present (P1), so HR must pay from this report: Sheet 1 carries **Normal days** (dates with a normal shift) beside OT shifts, and says that a day whose only shift is OT is not a normal day (my call, follows from the owner's two answers).
 5. **OT hours** of an OT shift = HR's corrected duty times for that duty where HR set them (Pulse-II PR 583, `times` mark), otherwise the **Shift Master** length of that shift on that date (start → end). Never HMR hours. Owner's sample (5 shifts = 40 h) matches 8 h shifts.
 6. **Payroll tab: locked days only** (my call, same rule as the Attendance tabs, `lockedOnly` / `lockedDays`). A site-day not locked shows `?` and adds no OT. An OT shift whose own date is not locked is not counted, even if the case started on a locked day.
 7. **HR-absent duties** (HR Pulse marked absent): left out of OT in both tabs (my call — the Attendance read already leaves them out; the OT read keeps them because "the card stands", so the Live tab must drop them itself).
+9. **HR-absent duty inside a case** (my call): OT is counted from present duties only. A case is checked again without the absent duty: P1+2 with Shift A marked absent leaves Shift B alone → normal, no OT. So the OT model rebuilds the same red / orange patterns itself from present duties instead of trusting the server's case colour. The register may still colour that day from the card; the OT figure follows HR.
+10. **Overnight with the earlier day not locked** (Payroll, my call): the next day's Shift A shows `?` and adds no OT until both days are locked, so a locked figure never changes later.
+11. **No HR time and no Shift Master time** (my call): the OT shift is still counted; its hours are left blank and marked "hours missing" in red. Sheet 1 shows a "Shifts with hours missing" column so HR fills them before salary. No guessed lengths.
+12. **Who sees the tabs** (my call): the same permission as the other Manpower & OT tabs; site MIS logins see only their sites.
+13. **Two sites on one day are not OT here** (owner): shifts at two different sites never make OT in the MIS-HR OT Report, even back to back. Each site's shift is that site's normal shift. (The OT & Multiple Duties tab will show these in a new yellow colour as a separate change; yellow is never OT for HR.)
 8. **Drivers / operators** = the person's current designation in the Employee Master, as the OT tab uses it (`category`). Anyone else is shown under their own designation.
 
 ## 6. Screen (owner: "Looks right")
@@ -84,7 +90,7 @@ Step 4 · Ramesh K's duties, date by date: shift, door, hours, OT yes/no, why (r
 
 Every sheet title carries the tab: "MIS-HR OT Report · Payroll · locked days" or "… · Live · can still change", plus sites and dates.
 
-- **Sheet 1 — Employee-wise OT summary** (payroll input): Caliber ID, Employee ID, Name, Designation, Site, OT shifts, OT hours. One line per person per site. Total line.
+- **Sheet 1 — Employee-wise OT summary** (payroll input): Caliber ID, Employee ID, Name, Designation, Site, Normal days, OT shifts, OT hours, Shifts with hours missing. One line per person per site. Total line. A note under the title: "Pay Normal days at the day rate and OT shifts at the OT rate; a day whose only shift is OT is not a Normal day."
 - **Sheet 2 — Date-wise OT details** (audit trail): one line per OT shift: Date, Caliber ID, Employee ID, Name, Designation, Site, Shift, OT hours, time source (HR / Shift Master), Red / Orange, reason, door(s), batch.
 - **Sheet 3 — Driver & Operator summary:** drivers with OT, operators with OT, OT shifts, OT hours; top OT people; zero-OT list (ID, name, designation, site, duties); OT shifts by date (busiest days).
 - Follows the Excel A3 rule (wrapped headings, Site column on All-sites lists) and the autoFilter / table rule ([excel-a3-layout-rule], [excel-export-autofilter-table-clash]).
