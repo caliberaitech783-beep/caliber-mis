@@ -818,3 +818,35 @@ test('the kept answers and the kept weeks share the room the one store had',asyn
  assert.equal(attendanceAnswerBytes({ATTENDANCE_ANSWER_CACHE_MB:'0'}),0);assert.equal(attendanceAnswerBytes({ATTENDANCE_ANSWER_CACHE_MB:'64'}),64*1048576);
  assert.equal(attendanceCacheBytes({ATTENDANCE_CACHE_MB:'300'}),300*1048576);
 });
+
+// 29 Nov 2026: an hour after the built days went live, every read still built all three of its dates. The live database
+// returns the batches and the signed days in another order for another range of dates, and the key of a date's piece took
+// them in that order, so the same date never had the same key twice.
+test('a date\'s key does not depend on the order the database answers in',async()=>{
+ const {hrDayKey}=await import('../server/routes/manpower-report-api.mjs');
+ const range=manpowerFilters({from:'2026-11-05',to:'2026-11-05'});
+ const batches=[{id:'b2',site:'Sasti OC',report_date:'2026-11-05',shift:'S2',closed_at:'x'},{id:'b1',site:'Jayant OC',report_date:'2026-11-05',shift:'S1',closed_at:'x'},{id:'b3',site:'Majri OC',report_date:'2026-11-04',shift:'S1',closed_at:'x'}];
+ const signed=[{site:'Sasti OC',date:'2026-11-05',count:3,signature:'3:6:3|b2'},{site:'Jayant OC',date:'2026-11-04',count:1,signature:'1:9:1|b9'},{site:'Majri OC',date:'2026-11-06',count:2,signature:'2:5:2|'}];
+ const entries=[{date:'2026-11-05',site:'sasti ob',shift:'S1',employee_id:21},{date:'2026-11-05',site:'jayant ob',shift:'S2',employee_id:22}];
+ const changes=[{id:'c2',siteKey:'sasti ob',date:'2026-11-05'},{id:'c1',siteKey:'jayant ob',date:'2026-11-04'}];
+ const input={sites:null,range,mastersKey:'m',siteNames:['Sasti OC','Jayant OC','Majri OC'],batches,signed,entries,punched:['101|sasti ob|2026-11-05','102||2026-11-05'],changes};
+ const key=hrDayKey(input),turned=list=>[...list].reverse();
+ assert.match(key,/^[0-9a-f]{64}$/);
+ assert.equal(hrDayKey({...input,siteNames:turned(input.siteNames),batches:turned(batches),signed:turned(signed),entries:turned(entries),punched:turned(input.punched),changes:turned(changes)}),key,'every list the other way round: the same key');
+ // Anything the date's lines come from still gives a new key.
+ for(const [what,changed] of [['a card corrected',{signed:[{...signed[0],signature:'3:6:4|b2'},...signed.slice(1)]}],['a batch locked again',{batches:[{...batches[0],closure_revision:2},...batches.slice(1)]}],['a site more',{siteNames:[...input.siteNames,'Dhoptala OC']}],
+  ['a zero-trip entry more',{entries:[...entries,{date:'2026-11-05',site:'sasti ob',shift:'S3',employee_id:23}]}],['a punch more',{punched:[...input.punched,'103||2026-11-05']}],['a day marked absent',{changes:[...changes,{id:'c3',siteKey:'sasti ob',date:'2026-11-06'}]}],
+  ['a master changed',{mastersKey:'m2'}],['another login\'s sites',{sites:['sasti ob']}],['another date',{range:manpowerFilters({from:'2026-11-06',to:'2026-11-06'})}]])
+  assert.notEqual(hrDayKey({...input,...changed}),key,what);
+});
+
+test('the day reads share built days also when the database answers in a changing order',async()=>{
+ const cards=feedCards(),kept=createTextCache(),builds=[];let call=0;
+ // The batches come back turned round on every second read, as a database without ORDER BY may give them.
+ const h=apiHarness({sites:null},cards,{batches:()=>call++%2?lockedBatches().reverse():lockedBatches(),answerCache:kept,today:'2026-11-30',builds});
+ const path='/api/integrations/hr/attendance',cardReads=()=>h.calls.filter(c=>c.sql.includes('json_agg(c ORDER BY')).map(c=>[c.args[2],c.args[3]]);
+ const day=n=>'2026-11-'+String(n).padStart(2,'0');
+ for(const n of [5,6,7,8])assert.equal((await h.run({from:day(n-1),to:day(n+1),site:'Sasti',cut:'site'},path)).status,200);
+ assert.deepEqual(cardReads(),[[day(3),day(7)],[day(6),day(10)]],'two builds for four day reads');
+ assert.equal(kept.stats().hits>0,true,'kept dates are found again');
+});
