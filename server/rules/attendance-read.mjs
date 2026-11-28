@@ -6,7 +6,7 @@
 // saves, auto-saves and every page waited behind it. Now the database hands over each week's cards as JSON text, a report
 // worker (report-build-pool.mjs) unpacks and builds the week, and the worker also joins the weeks and writes the answer as
 // JSON text. The main thread only passes text along. The figures are the same as before; only where the work runs changed.
-import {buildManpowerReport,joinAttendanceReports,pendingSiteDays,TWO_SITE_FLAGS} from './manpower-report.mjs';
+import {buildManpowerReport,joinAttendanceReports,pendingSiteDays,manpowerFilters,TWO_SITE_FLAGS} from './manpower-report.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr-attendance-change.mjs';
@@ -103,4 +103,38 @@ export function trimAttendanceWeek(report){
 // The two worker builds (report-builds.mjs). Each hands back JSON text: a week the main thread only holds until the join
 // (or keeps in the answer cache), and the answer it only sends.
 export const attendanceWeekJson=input=>JSON.stringify(trimAttendanceWeek(buildAttendanceWeek(input)));
+// Built days (owner, 28 Nov 2026: "Yes, build it", for sharing built work between neighbouring days of the HR feed).
+//
+// HR Pulse's roster asks for one day at a time, each with the day before and after (it needs them for its own OT rule),
+// so a month was 28 builds of three days of every site: the work of 84 days. Measured on live after the first speed
+// change (PR 593), the build was 3.9 of the 5.2 seconds of such a read.
+// A build of several dates is now cut into one piece per date, and each piece is kept by a key made of everything that
+// date's lines come from. The read of the next day finds two of its three dates already built and builds only what is
+// missing. The saved-days check (only=days) and the nightly check read the same pieces.
+//
+// Why a date's piece is the same whichever dates it was built with: every line carries its date, and what a line says
+// comes from its own date and at most the day before and after (a duty's OT colour looks at the same person's duties of
+// the same date and at Shift C followed by the next day's Shift A; presence, batch boxes and review notes are of their
+// own date). A build always reads one day on either side of its dates, so each of its dates has what it needs. This is
+// tested against one build of the dates asked, line for line (test/hr-attendance-day-pieces.test.mjs).
+// Two things are listed in another order than one build gives them; the lines themselves are the same:
+//  - the review notes come date by date (within a date in the same order), because a piece holds its own date's notes.
+//    HR Pulse reads them per duty.
+//  - OT cases of one person on the same dates at two sites: a build lists them in the order it first met that person at
+//    each site, which depends on the dates built together. A piece lists them in one fixed order (by the case's id).
+//    HR Pulse reads each case by its own site and duty.
+export function sliceAttendanceDay(report,date){
+ const on=row=>row.date===date;
+ // filters and otSites are the piece's own (its date, the bare site list), not those of the build it was cut from: the
+ // HR answer reads neither, and a piece must not carry anything of its neighbours.
+ return {filters:manpowerFilters({from:date,to:date}),otDuties:report.otDuties.filter(on),attendanceEquipment:report.attendanceEquipment.filter(on),
+  attendanceShifts:report.attendanceShifts.filter(on),exceptions:report.exceptions.filter(on),hrChanges:(report.hrChanges||[]).filter(on),
+  // An OT case belongs to every date it has a duty on, as a build of that one date would list it; the join keeps it once.
+  ot:(report.ot||[]).filter(event=>(event.dutyDates||[]).includes(date)).sort((a,b)=>a.dates.localeCompare(b.dates)||a.employeeId.localeCompare(b.employeeId)||String(a.id).localeCompare(String(b.id))),otSites:(report.otSites||[]).map(({site,siteKey})=>({site,siteKey})),attendanceSites:report.attendanceSites,notes:report.notes};
+}
+// The worker build: the dates of input.days, each as its piece's JSON text ({date: text}).
+export const attendanceDaysJson=({days,...input})=>{
+ const report=trimAttendanceWeek(buildAttendanceWeek(input));
+ return Object.fromEntries(days.map(date=>[date,JSON.stringify(sliceAttendanceDay(report,date))]));
+};
 export const attendanceAnswerJson=({weeks,...rest})=>JSON.stringify(attendanceAnswer({...rest,parts:weeks.map(({window,json})=>({window,report:JSON.parse(json)}))}));

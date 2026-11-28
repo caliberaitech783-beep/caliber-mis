@@ -19,7 +19,9 @@
 // repeat would have used. So:
 //  - the answers have their own store (attendanceReadyAnswers, ATTENDANCE_ANSWER_CACHE_MB, 40 MB), which a week can never
 //    push out; the weeks keep the rest (160 MB), so the two together hold what the one held before;
-//  - a read cut to one site for HR Pulse does not keep its week text (server/routes/manpower-report-api.mjs).
+//  - the HR feed no longer keeps a week text per read at all: every date is kept as its own piece, which the reads of
+//    the neighbouring days, of the other sites and the saved-days check all use (HR_BUILD_DAYS in
+//    server/routes/manpower-report-api.mjs). A month of every site is about thirty pieces.
 import {createHash} from 'node:crypto';
 
 export const ATTENDANCE_WEEK_KEEP_MS=30*60_000;
