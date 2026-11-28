@@ -1,0 +1,191 @@
+// Salary calculation (owner, 28 Nov 2026; payroll steps 5 to 8, from his salary sheet prototype "Step - 8 Pay Roll.html").
+// Two schemes, both on the month-days basis and on the payable days the locked Final Attendance Roster gives:
+//   HPC      wage rate of the skill category (A to D) × payable days.
+//   Non-HPC  fixed monthly salary ÷ month days (rounded) × payable days.
+// A – Basic is always on the HPC rate of the person's category, on up to 26 days; the rest of the earning is
+// B – Other allowance. His ruling for a salary above the HPC daily rate: "the diff between the salary should come in
+// other allowance and formula will be same", so Basic days = payable days up to 26, as for HPC. A fixed salary below
+// the HPC daily rate keeps the prototype's unit days (earning ÷ HPC rate, whole days, up to 26).
+//   Gross = earning + other income.
+//   EPF 12% of Basic, fixed at ₹3,000 once Basic is above ₹25,000; ESIC nil at sites; PT by the state's slab;
+//   food (mess) per day or per month by the person's mess rule; TDS new regime, year to date; then salary advance,
+//   loan advance and other deduction as entered.
+//   Net = gross − deductions. Ex-gratia = (OT days + public holidays worked) × per-day rate. To pay = net + ex-gratia.
+// PF and TDS reports are laid out as the statutory returns need them (his word: "as per the law"); the employer's
+// PF split and the return's form numbers are to be confirmed by the PF consultant and the CA (see PF_SPLIT).
+// This file holds the pure rules; server/routes/salary.mjs the tables and routes; src/salary-processing.jsx the screen.
+import {monthRange,daySpan} from './attendance-masters.mjs';
+import {employeeNumber} from './hr-employee-master.mjs';
+
+export const SCHEMES=Object.freeze(['HPC','FIX']);
+export const SCHEME_LABEL={HPC:'HPC Rate',FIX:'Non-HPC (Fixed salary)'};
+export const SKILLS=Object.freeze(['A','B','C','D']);
+export const PT_STATES=Object.freeze(['Madhya Pradesh','Maharashtra','None']);
+export const MESS_UNITS=Object.freeze(['day','month','none']);
+// HPC wage rate master: the newest entry on or before the month's first day applies.
+export const HPC_RATES=Object.freeze([{from:'2026-10-01',rates:Object.freeze({A:1341,B:1375,C:1409,D:1443})}]);
+export const PAY=Object.freeze({basicDays:26,pfRate:0.12,pfCeiling:25000,pfFixed:3000,stdDeduction:75000,rebateUpTo:1200000,cess:0.04});
+// New regime slabs of the prototype: [from, to, rate].
+export const TAX_SLABS=Object.freeze([[0,400000,0],[400000,800000,0.05],[800000,1200000,0.10],[1200000,1600000,0.15],[1600000,2000000,0.20],[2000000,2400000,0.25],[2400000,Infinity,0.30]]);
+// The employer's side of the PF return. Statutory figures as generally applied; to be confirmed by the PF consultant.
+export const PF_SPLIT=Object.freeze({epsWageCeiling:15000,epsRate:0.0833,edliRate:0.005,adminRate:0.005,adminMinimum:500});
+export const REMARK_MIN=3;
+
+const text=value=>String(value??'').trim();
+const money=value=>Math.round(Number(value)||0);
+const round2=n=>Math.round(n*100)/100;
+
+export const monthDaysOf=month=>{const range=monthRange(month);return range?daySpan(range.from,range.to):0;};
+export function hpcRate(skill,month){
+ const day=text(month)+'-01',entry=[...HPC_RATES].reverse().find(r=>r.from<=day)||HPC_RATES[0];
+ return entry.rates[text(skill).toUpperCase()]||0;
+}
+// The financial year of a month (April to March): its first month, how many months lie before this one and after it.
+export function financialYear(month){
+ const year=Number(text(month).slice(0,4)),m=Number(text(month).slice(5,7)),start=m>=4?year:year-1,before=m>=4?m-4:m+8;
+ return {from:`${start}-04`,to:`${start+1}-03`,label:`${start}-${String(start+1).slice(2)}`,before,after:11-before};
+}
+export function newRegimeTax(income){
+ let tax=0;
+ for(const [from,to,rate] of TAX_SLABS)if(income>from)tax+=(Math.min(income,to)-from)*rate;
+ if(income<=PAY.rebateUpTo)tax=0;else tax=Math.min(tax,income-PAY.rebateUpTo);
+ return Math.round(tax*(1+PAY.cess));
+}
+export function professionalTax(state,gross,month){
+ if(state==='Madhya Pradesh'){const annual=gross*12;return annual<=225000?0:annual<=300000?125:annual<=400000?167:208;}
+ if(state==='Maharashtra')return gross<=7500?0:gross<=10000?175:text(month).slice(5,7)==='02'?300:200;
+ return 0;
+}
+
+// ---- Salary master: one line per employee ----
+const HEADINGS={
+ employeeId:['emp id','employee id','emp. id','caliber id','employee code'],scheme:['scheme','salary scheme','salary type'],skill:['skill','skill category','category','hpc category'],
+ fixedSalary:['fixed salary','fixed monthly salary','monthly salary','salary'],ptState:['pt state','professional tax state','pt'],messUnit:['mess unit','mess','food unit'],
+ messAmount:['mess amount','mess rate','food amount'],pfApplicable:['pf','pf applicable','epf'],pan:['pan','pan no','pan no.'],uan:['uan','uan no','uan no.'],
+ bankName:['bank','bank name'],accountNo:['account no','account no.','account number','bank account no','a/c no'],ifsc:['ifsc','ifsc code'],aadhaar:['aadhaar','aadhaar no','aadhaar no.','aadhar','adhar no'],
+};
+const heading=value=>text(value).toLowerCase().replace(/[^a-z0-9/.]+/g,' ').trim();
+const yes=value=>!/^(n|no|0|false|not applicable|na)$/i.test(text(value));
+// One master line as entered or imported: {error} or the clean line. Sensitive numbers are kept as text, never rounded.
+export function checkMasterLine(row={}){
+ const number=employeeNumber(row.employeeId??row.number),scheme=text(row.scheme).toUpperCase().replace(/^NON[- ]?HPC.*$|^FIXED.*$/,'FIX').replace(/^HPC.*$/,'HPC');
+ const skill=text(row.skill).toUpperCase(),fixedSalary=Number(String(row.fixedSalary??'').replace(/[,₹\s]/g,''))||0;
+ const state=PT_STATES.find(s=>s.toLowerCase()===text(row.ptState).toLowerCase())||(/^mp$/i.test(text(row.ptState))?'Madhya Pradesh':/^mh$/i.test(text(row.ptState))?'Maharashtra':text(row.ptState)?'':'None');
+ const messUnit=MESS_UNITS.find(u=>u===text(row.messUnit).toLowerCase())||(text(row.messUnit)?'':'none'),messAmount=Number(String(row.messAmount??'').replace(/[,₹\s]/g,''))||0;
+ const pan=text(row.pan).toUpperCase().replace(/\s+/g,''),uan=text(row.uan).replace(/\D/g,''),ifsc=text(row.ifsc).toUpperCase().replace(/\s+/g,''),accountNo=text(row.accountNo).replace(/[\s']/g,''),aadhaar=text(row.aadhaar).replace(/\D/g,'');
+ if(!number)return {error:'No usable Employee ID. Write the CMPL number.'};
+ if(!SCHEMES.includes(scheme))return {error:'Scheme must be HPC or FIX (Non-HPC, fixed salary).'};
+ if(!SKILLS.includes(skill))return {error:'Skill category must be A, B, C or D: it decides the HPC rate Basic is worked on.'};
+ if(scheme==='FIX'&&!(fixedSalary>0))return {error:'A fixed-salary employee needs the fixed monthly salary.'};
+ if(fixedSalary<0||fixedSalary>10000000)return {error:'The fixed monthly salary is not a sensible amount.'};
+ if(state==='')return {error:'PT state must be Madhya Pradesh, Maharashtra or None.'};
+ if(messUnit==='')return {error:'Mess unit must be day, month or none.'};
+ if(messUnit!=='none'&&!(messAmount>0))return {error:'Write the mess amount, or set the mess unit to none.'};
+ if(messAmount<0||messAmount>100000)return {error:'The mess amount is not a sensible amount.'};
+ if(pan&&!/^[A-Z]{5}\d{4}[A-Z]$/.test(pan))return {error:'PAN must be 10 characters, like ABCDE1234F.'};
+ if(uan&&uan.length!==12)return {error:'UAN must be 12 digits.'};
+ if(ifsc&&!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc))return {error:'IFSC must be 11 characters, like SBIN0010455.'};
+ if(accountNo&&!/^[0-9A-Z]{6,20}$/i.test(accountNo))return {error:'Account no. must be 6 to 20 letters or digits.'};
+ if(aadhaar&&aadhaar.length!==12&&aadhaar.length!==4)return {error:'Aadhaar must be 12 digits (only the last 4 are kept).'};
+ return {number,scheme,skill,fixedSalary:scheme==='FIX'?fixedSalary:0,ptState:state,messUnit,messAmount:messUnit==='none'?0:messAmount,pfApplicable:yes(row.pfApplicable??'yes'),
+  pan,uan,bankName:text(row.bankName).slice(0,80),accountNo,ifsc,aadhaarLast4:aadhaar.slice(-4)};
+}
+// The rows of an Excel sheet (the first rows may be titles). Every line is a master line or a problem; a file with a
+// problem line gives no lines, so nothing is saved from it.
+export function readMasterSheet(rows){
+ const sheet=Array.isArray(rows)?rows:[];
+ const columnsOf=row=>{const cells=(Array.isArray(row)?row:[]).map(heading),at={};for(const [field,names] of Object.entries(HEADINGS)){const index=cells.findIndex(cell=>names.includes(cell));if(index>=0)at[field]=index;}return at;};
+ const headerAt=sheet.slice(0,15).findIndex(row=>{const at=columnsOf(row);return at.employeeId!==undefined&&at.scheme!==undefined&&at.skill!==undefined;});
+ if(headerAt<0)throw Object.assign(new Error('Choose the salary master Excel. It needs at least the columns EMP ID, SCHEME and SKILL.'),{status:400});
+ const at=columnsOf(sheet[headerAt]),lines=[],problems=[],seen=new Map();
+ sheet.slice(headerAt+1).forEach((row,index)=>{
+  if(!Array.isArray(row)||row.every(value=>text(value)===''))return;
+  const line=headerAt+index+2,raw=Object.fromEntries(Object.entries(at).map(([field,i])=>[field,row[i]])),checked=checkMasterLine(raw);
+  if(checked.error){problems.push({line,employeeId:text(raw.employeeId)||'(blank)',problem:checked.error});return;}
+  if(seen.has(checked.number)){problems.push({line,employeeId:'CMPL'+checked.number,problem:`CMPL${checked.number} is also on line ${seen.get(checked.number)}. Keep it on one line.`});return;}
+  seen.set(checked.number,line);lines.push({...checked,line});
+ });
+ return {lines:problems.length?[]:lines,problems,count:lines.length+problems.length};
+}
+
+// ---- One employee's salary for a month ----
+// master: the person's salary master line; roster: {payableDays, otDays, phWorkedDays} from the locked roster;
+// adjust: {otherIncome, otherDeduction, salaryAdvance, loanAdvance} entered for the month;
+// prior: what was already paid in this financial year in saved salary calculations: {months, paid, tds}. A month of the
+// year with no saved calculation is taken at the expected salary, as the prototype does.
+export function salaryLine({master,roster={},month,adjust={},prior={}}){
+ const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
+ const paid=Math.max(0,Math.min(Number(roster.payableDays)||0,monthDays));
+ const perDay=hpc?rate:Math.round(master.fixedSalary/monthDays);
+ const earning=money(perDay*paid);
+ // Basic days: payable days up to 26; a fixed salary below the HPC daily rate uses whole unit days instead.
+ const unitDays=!hpc&&perDay<rate?round2(earning/rate):null;
+ const basicDays=unitDays===null?Math.min(paid,PAY.basicDays):Math.min(PAY.basicDays,Math.trunc(unitDays));
+ const basic=money(rate*basicDays),otherAllowance=earning-basic;
+ const otherIncome=money(adjust.otherIncome),gross=earning+otherIncome;
+ const pfWage=master.pfApplicable===false?0:basic,pfFixed=pfWage>PAY.pfCeiling;
+ const epf=pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate),esic=0;
+ const pt=professionalTax(master.ptState,gross,month);
+ const mess=!paid?0:master.messUnit==='day'?money(master.messAmount*paid):master.messUnit==='month'?money(master.messAmount):0;
+ const otDays=Number(roster.otDays)||0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*perDay);
+ // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
+ const fy=financialYear(month),expected=hpc?rate*PAY.basicDays:master.fixedSalary;
+ const known=Math.min(Number(prior.months)||0,fy.before),missing=fy.before-known;
+ const annual=money(prior.paid)+expected*missing+gross+exGratia+expected*fy.after;
+ const yearTax=newRegimeTax(Math.max(0,annual-PAY.stdDeduction));
+ const deducted=money(prior.tds)+Math.round(newRegimeTax(Math.max(0,expected*12-PAY.stdDeduction))/12*missing);
+ const tds=Math.max(0,Math.round((yearTax-deducted)/(fy.after+1)));
+ const salaryAdvance=money(adjust.salaryAdvance),loanAdvance=money(adjust.loanAdvance),otherDeduction=money(adjust.otherDeduction);
+ const deductions=epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction,net=gross-deductions;
+ return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,otherIncome,gross,
+  pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phWorkedDays,exGratia,toPay:net+exGratia,
+  tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
+}
+export const SUM_FIELDS=Object.freeze(['earning','basic','otherAllowance','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay']);
+export function salaryTotals(lines){
+ const totals=Object.fromEntries(SUM_FIELDS.map(field=>[field,0]));
+ for(const line of lines)for(const field of SUM_FIELDS)totals[field]+=Number(line[field])||0;
+ return {...totals,employees:lines.length,hpc:lines.filter(l=>l.scheme==='HPC').length,fixed:lines.filter(l=>l.scheme==='FIX').length};
+}
+// What stops a person's salary from being worked out, or '' when the master line is complete enough to pay.
+export function masterProblem(master){
+ if(!master)return 'No salary master line: add the person to the salary master.';
+ if(!SCHEMES.includes(master.scheme)||!SKILLS.includes(master.skill))return 'The salary master line has no scheme or skill category.';
+ if(master.scheme==='FIX'&&!(master.fixedSalary>0))return 'The salary master line has no fixed monthly salary.';
+ return '';
+}
+// Bank details are not needed to calculate, but the bank file cannot pay without them.
+export const bankProblem=master=>!master?.accountNo||!master?.ifsc?'Bank account no. or IFSC is missing in the salary master.':'';
+
+// ---- Other income and deductions of a month, as entered ----
+export function checkAdjustment(body={}){
+ const amount=key=>{const value=Number(String(body[key]??0).replace(/[,₹\s]/g,''));return Number.isFinite(value)?Math.round(value):NaN;};
+ const out={otherIncome:amount('otherIncome'),otherDeduction:amount('otherDeduction'),salaryAdvance:amount('salaryAdvance'),loanAdvance:amount('loanAdvance')},remark=text(body.remark).replace(/\s+/g,' ').slice(0,300);
+ if(Object.values(out).some(v=>Number.isNaN(v)||v<0||v>10000000))return {error:'Amounts are whole rupees from 0 upwards.'};
+ if(Object.values(out).some(v=>v>0)&&remark.length<REMARK_MIN)return {error:'Write the remark, for example arrears or canteen dues.'};
+ return {...out,remark};
+}
+
+// ---- Statutory reports ----
+// PF: one line per member in the layout of the EPFO monthly return (ECR). EPF wages are Basic up to the ceiling the
+// contribution is worked on; the employer's share is split between pension (EPS) and PF as PF_SPLIT says.
+export function pfLine(line,person={}){
+ const epfWages=Math.min(line.pfWage,PAY.pfCeiling),epsWages=Math.min(epfWages,PF_SPLIT.epsWageCeiling),edliWages=epsWages;
+ const employee=line.epf,eps=line.pfWage?Math.round(epsWages*PF_SPLIT.epsRate):0,employerDiff=Math.max(0,employee-eps);
+ return {uan:text(person.uan),name:text(person.name),grossWages:line.gross,epfWages,epsWages,edliWages,employee,eps,employerDiff,ncpDays:Math.max(0,Math.round(line.monthDays-line.payableDays)),refund:0};
+}
+export function pfSummary(lines){
+ const sum=key=>lines.reduce((total,l)=>total+(Number(l[key])||0),0),epfWages=sum('epfWages'),edliWages=sum('edliWages');
+ const admin=lines.length?Math.max(PF_SPLIT.adminMinimum,Math.round(epfWages*PF_SPLIT.adminRate)):0,edli=Math.round(edliWages*PF_SPLIT.edliRate);
+ const account1=sum('employee')+sum('employerDiff'),account10=sum('eps');
+ return {members:lines.length,grossWages:sum('grossWages'),epfWages,epsWages:sum('epsWages'),edliWages,employee:sum('employee'),eps:account10,employerDiff:sum('employerDiff'),
+  account1,account2:admin,account10,account21:edli,account22:0,total:account1+admin+account10+edli};
+}
+// The text file the EPFO portal takes: one member per line, fields joined by #~#.
+export const ecrText=lines=>lines.map(l=>[l.uan,l.name.toUpperCase(),l.grossWages,l.epfWages,l.epsWages,l.edliWages,l.employee,l.eps,l.employerDiff,l.ncpDays,l.refund].join('#~#')).join('\r\n');
+// TDS on salary: one line per employee for the month, as the quarterly salary statement and the annual certificate need.
+export function tdsLine(line,person={}){
+ return {pan:text(person.pan),name:text(person.name),paid:line.gross+line.exGratia,tds:line.tds,annualIncome:line.tax.annualIncome,standardDeduction:PAY.stdDeduction,
+  taxableIncome:Math.max(0,line.tax.annualIncome-PAY.stdDeduction),yearTax:line.tax.yearTax,deductedToDate:line.tax.deductedToDate,balance:line.tax.balance,monthsLeft:line.tax.monthsLeft};
+}
+export const calcNumber=id=>'SC-'+String(id).padStart(4,'0');
