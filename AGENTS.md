@@ -273,7 +273,7 @@ Set by the owner on 28 November 2026: "I need the VTC master for Driver and Oper
 
 Set by the owner on 28 November 2026: every employee of Employee Master (Corporate / HO and OB / COAL in HR Pulse) has a Working Hours field.
 
-- It is entered only in HR Pulse, in Job & Posting Details beside Shift: 8, 9, 10 or 12 hours, asked for on every new joining (caliber-hr `server/working-hours.mjs`).
+- It is entered only in HR Pulse, in Job & Posting Details beside Shift: 8, 9, 10, 11 or 12 hours, asked for on every new joining (caliber-hr `server/working-hours.mjs`). HR also fills it for many people at once from the sites' hour-wise Excel (HR Pulse › Employee Master › Update Working Hours from Excel), matched by Employee ID.
 - HR Pulse's feed sends it as `workingHours` (12, or null). The minute copy and the nightly match keep it as `hrWorkingHours` ("12 hours"; `hrWorkingHours` in `shared/hr-employee-changes.mjs`). A feed without it changes nobody.
 - Employee Master shows it read only on the Employment tab ("Working Hours (HR Pulse)"), in its print and in its downloads. It is not in `EMPLOYEE_FIELDS`, so no Pulse-II save or import writes it.
 - It only records the hours: attendance, OT and the Shift Master do not use it.
