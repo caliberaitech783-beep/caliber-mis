@@ -255,10 +255,29 @@ function otShiftOverview({report,filters,query,ReportSection,sites,osPick,setOsP
  const equipment=strip.some(g=>g.equipment===osPick.equipment)?osPick.equipment:'';
  const reader=tallyReader(tally,tallyKey,tallySite),month=filters.to.slice(0,7),year=filters.to.slice(0,4);
  const byDriver=new Map();for(const r of otInShift.filter(r=>!equipment||r.equipment===equipment))byDriver.set(driverOf(r),[...(byDriver.get(driverOf(r))||[]),r]);
+ // Step 3 doors (Vinod, Jayant OC, 28 Nov 2026: "both shifts and both door numbers for all OT together"): every case of the
+ // driver's coloured duties in this shift, one pair per case. The first shift of the case is the normal shift (blue), the
+ // later shifts are the OT shifts (red), each with its door; a two-site case names the other site. One case is one pair.
+ const allLines=report.otDuties||[],lineById=new Map(allLines.map(r=>[r.id,r]));
+ const manyDates=filters.from!==filters.to;
+ const caseLine=(d,home)=>[manyDates?shortDate(d.date).slice(0,5):'',shiftName(d.shift),d.doors||'door not on card',d.siteKey!==home?d.site:''].filter(Boolean).join(' · ');
+ const pairsOf=list=>{
+  const seen=new Set(),pairs=[];
+  for(const x of [...list].sort((a,b)=>a.date.localeCompare(b.date)||String(a.shift).localeCompare(String(b.shift)))){
+   for(const c of cases.filter(c=>c.employeeKey===x.employeeKey&&c.siteKey===x.siteKey&&String(c.shifts||'').split('; ').includes(x.date+' '+x.shift))){
+    if(seen.has(c.id))continue;seen.add(c.id);
+    const duties=c.dutyKeys?.length?c.dutyKeys.map(k=>lineById.get(k)).filter(Boolean)
+     :String(c.shifts||'').split('; ').filter(Boolean).map(s=>{const [date,code]=s.split(' ');return allLines.find(r=>driverOf(r)===driverOf(x)&&r.date===date&&r.shift===code);}).filter(Boolean);
+    if(!duties.length)continue;
+    pairs.push({normal:caseLine(duties[0],x.siteKey),ot:duties.slice(1).map(d=>caseLine(d,x.siteKey)).join(' + ')||'—',severity:c.severity});
+   }
+  }
+  return pairs;
+ };
  const drivers=[...byDriver].map(([id,list])=>{const r=list[0],n=level=>flagged(list,level).length,all=inShift.filter(x=>driverOf(x)===id);
   return {id,driverId:id,employeeKey:r.employeeKey,siteKey:r.siteKey,site:r.site,employeeId:r.employeeId,caliberCode:r.caliberCode,employeeName:r.employeeName,category:r.category,
    equipment:[...new Set(list.map(x=>x.equipment))].join('; '),shifts:[...new Set(list.map(x=>shiftName(x.shift)))].join(', '),red:n('red'),orange:n('orange'),yellow:n('yellow'),lightyellow:n('lightyellow'),review:n('review'),ot:flagged(list,'').length,duties:all.length,
-   dates:[...new Set(list.map(x=>x.date))].sort().map(shortDate).join(', '),flag:['red','orange','yellow','lightyellow','review'].find(level=>n(level))||'normal',
+   dates:[...new Set(list.map(x=>x.date))].sort().map(shortDate).join(', '),flag:['red','orange','yellow','lightyellow','review'].find(level=>n(level))||'normal',pairs:pairsOf(list),
    otMonthRed:reader.count(id,r.siteKey,'month','red'),otMonthOrange:reader.count(id,r.siteKey,'month','orange'),otYearRed:reader.count(id,r.siteKey,'year','red'),otYearOrange:reader.count(id,r.siteKey,'year','orange')};})
   .filter(d=>!flag||d[flag]>0).sort((a,b)=>b.ot-a.ot||b.red-a.red||b.orange-a.orange||b.yellow-a.yellow||b.lightyellow-a.lightyellow||String(a.employeeName).localeCompare(String(b.employeeName)));
  // Step 4: every OT duty of the opened driver in the shift, whatever its category or colour; Step 5 / 6: the case of one duty.
@@ -306,7 +325,9 @@ function otShiftOverview({report,filters,query,ReportSection,sites,osPick,setOsP
  const colourBox=id=>c=>c.key===id?{...c,render:r=>r[id]?<button type="button" className={'mp-cat-count mp-flag-'+id} aria-pressed={driver?.id===r.id} aria-label={r[id]+' '+otFlags.find(([key])=>key===id)[1]+' · '+r.employeeName} onClick={()=>openDriver(r.id)}>{r[id]}</button>:zero}:c;
  // Red / orange of the month and the year share a cell; a count still being read shows its words, never a zero.
  const pairOf=(red,orange)=>typeof red==='number'&&typeof orange==='number'?red+' / '+orange:typeof red==='number'?orange:red;
- const driverColumns=columns([...(siteKey===EVERY?[['site','Site']]:[]),...person,['equipment','Equipment category'],...(shift===EVERY?[['shifts','Shifts with OT']]:[]),['red','Red'],['orange','Orange'],['yellow','Dark yellow'],['lightyellow','Light yellow'],['review','Brown'],['ot','OT duties'],['duties',shift===EVERY?'Duties worked':'Duties in this shift'],['dates','OT dates'],['otMonth',monthName(month)+' red / orange'],['otYear',year+' red / orange']])
+ const driverColumns=columns([...(siteKey===EVERY?[['site','Site']]:[]),...person,['equipment','Equipment category'],...(shift===EVERY?[['shifts','Shifts with OT']]:[]),['normalShift','Normal shift · Door No.'],['otShift','OT shift · Door No.'],['red','Red'],['orange','Orange'],['yellow','Dark yellow'],['lightyellow','Light yellow'],['review','Brown'],['ot','OT duties'],['duties',shift===EVERY?'Duties worked':'Duties in this shift'],['dates','OT dates'],['otMonth',monthName(month)+' red / orange'],['otYear',year+' red / orange']])
+  .map(c=>c.key==='normalShift'||c.key==='otShift'?{...c,value:r=>r.pairs.map(p=>c.key==='normalShift'?p.normal:p.ot).join('; ')||'—',
+   render:r=><span className={'mp-pair '+(c.key==='normalShift'?'mp-pair-normal':'mp-pair-ot')}>{r.pairs.length?r.pairs.map((p,i)=><span key={i}>{c.key==='normalShift'?p.normal:p.ot}</span>):'—'}</span>}:c)
   .map(c=>c.key==='otMonth'?{...c,value:r=>pairOf(r.otMonthRed,r.otMonthOrange)}:c.key==='otYear'?{...c,value:r=>pairOf(r.otYearRed,r.otYearOrange)}:c)
   .map(c=>c.key==='dates'?{...c,render:r=><span className="mp-ot-dates">{r.dates.split(', ').map(d=><span key={d}>{d.slice(0,5)}</span>)}</span>}:c)
   .map(c=>c.key==='employeeName'?{...c,render:r=><button type="button" className="mp-driver-open" aria-pressed={driver?.id===r.id} aria-label={'OT duties of '+r.employeeName} onClick={()=>openDriver(r.id)}>{r.employeeName}</button>}:c).map(colourBox('red')).map(colourBox('orange')).map(colourBox('yellow')).map(colourBox('lightyellow')).map(colourBox('review'));
