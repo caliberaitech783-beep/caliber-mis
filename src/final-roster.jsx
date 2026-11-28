@@ -1,0 +1,254 @@
+// Final Attendance Roster, for salary (owner, 28 Nov 2026): Masters, after OD Master. Drawn in the owner's report steps:
+// Step 1 the sites of the login, Step 2 the person × date roster of a site, Step 3 one person's days with the rule
+// behind each, Step 4 the salary roster (what goes to payroll). On the same page: the Public Holiday calendar, the
+// user-wise report of single-punch decisions, "Final from HR" for Roster 1 and Roster 2, Lock for salary, and the
+// unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {MARKS,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,STAFF_RULES,monthLabel,markInfo} from '../shared/final-roster.mjs';
+import {REGION_DATA} from '../shared/region-scope.mjs';
+import './caliber-recheck.css';
+import './attendance-masters.css';
+import './final-roster.css';
+
+const count=value=>Number(value||0).toLocaleString('en-IN');
+const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
+const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
+const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+const markClass=mark=>'fr-mark fr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
+const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{day.mark}</span>:<span className="fr-mark fr-none"> </span>;
+const finalText=mark=>mark?`Final · ${mark.name||mark.by}`:'Not final';
+const TRAIL={'roster1-final':'Roster 1 marked final','roster1-taken-back':'Roster 1 taken back','roster2-final':'Roster 2 marked final','roster2-taken-back':'Roster 2 taken back',locked:'Locked for salary',unlocked:'Unlocked with a Director\'s OTP'};
+
+export default function FinalRoster({session,ReportSection}){
+ const headers=useMemo(()=>({Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'}),[session.token]);
+ const [month,setMonth]=useState(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7));
+ const [list,setList]=useState(null),[roster,setRoster]=useState(null),[site,setSite]=useState(''),[person,setPerson]=useState('');
+ const [busy,setBusy]=useState(false),[reading,setReading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [panel,setPanel]=useState('');
+ const run=useRef(0),siteRun=useRef(0);
+ const ask=async(url,options)=>{
+  const response=await fetch(url,{headers,...options}),answer=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(answer.error||'The Final Attendance Roster is unavailable.');
+  return answer;
+ };
+ const loadSites=async()=>{
+  const mine=++run.current;setBusy(true);setError('');
+  try{const answer=await ask('/api/final-roster?month='+month);if(run.current===mine)setList(answer);}
+  catch(e){if(run.current===mine)setError(e.message);}
+  finally{if(run.current===mine)setBusy(false);}
+ };
+ const loadSite=async(name=site)=>{
+  if(!name)return;
+  const mine=++siteRun.current;setReading(true);setError('');
+  try{const answer=await ask(`/api/final-roster/site?site=${encodeURIComponent(name)}&month=${month}`);if(siteRun.current===mine)setRoster(answer);}
+  catch(e){if(siteRun.current===mine){setError(e.message);setRoster(null);}}
+  finally{if(siteRun.current===mine)setReading(false);}
+ };
+ const reload=async message=>{if(message)setNotice(message);await Promise.all([loadSites(),loadSite()]);};
+ useEffect(()=>{setRoster(null);setPerson('');void loadSites();if(site)void loadSite(site);return()=>{run.current++;siteRun.current++;};},[month]);
+ const openSite=name=>{setSite(name);setPerson('');setRoster(null);setNotice('');void loadSite(name);};
+
+ const sites=list?.sites||[];
+ const siteColumns=[{key:'site',label:'Site',value:r=>r.site},
+  {key:'roster1',label:'Roster 1 · driver / operator',value:r=>finalText(r.roster1)},{key:'roster2',label:'Roster 2 · other staff',value:r=>finalText(r.roster2)},
+  {key:'lock',label:'Salary roster',value:r=>r.lockedAt?'Locked · '+r.lockedBy:'Not locked',render:r=><span className={'fr-state '+(r.lockedAt?'fr-locked':'fr-open')}>{r.lockedAt?'Locked · '+r.lockedBy:'Not locked'}</span>},
+  {key:'people',label:'People (locked)',value:r=>r.summary?.people??''},{key:'payable',label:'Payable days (locked)',value:r=>r.summary?.payableDays??''},{key:'ot',label:'OT days (locked)',value:r=>r.summary?.otDays??''}];
+ const people=roster?.people||[],days=roster?.days||[],chosen=people.find(p=>p.number===person);
+ const holidayDates=new Set((roster?.holidays||[]).map(h=>h.date));
+ const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
+  {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
+  ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>r.days[date]?.mark||'',render:r=><Mark day={r.days[date]}/>})),
+  {key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'open',label:'Open',value:r=>r.openIssues}];
+ const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
+  ...MARKS.filter(m=>m.mark!=='?').map(m=>({key:'m'+m.mark,label:m.mark,value:r=>r.counts[m.mark]||0})),
+  {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
+ const totalLine=people.length?{total:true,employeeId:'',name:'All '+people.length,category:'',counts:Object.fromEntries(MARKS.map(m=>[m.mark,people.reduce((sum,p)=>sum+(p.counts[m.mark]||0),0)])),
+  openIssues:people.reduce((sum,p)=>sum+p.openIssues,0),payableDays:roster.summary.payableDays,otDays:roster.summary.otDays,phWorkedDays:roster.summary.phWorked}:null;
+ const summary=roster?.summary;
+
+ return <section className="caliber-recheck attendance-masters final-roster">
+  <header className="cr-head">
+   <div><h1>Final Attendance Roster</h1>
+    <p>The attendance salary is paid on: one line per employee, one mark per day. Roster 1 is drivers and operators, from the trip cards of the days the Directors locked. Roster 2 is other staff, from the biometric punches.
+     Pay is for present days only: P, PH-W and OD are a day, HD is half a day; A, PH, VTC and an undecided single punch (MP) are not paid. Other staff also have leave from the Leave Master: L is a paid leave day, LWP is unpaid. There is no weekly off.</p></div>
+   <div className="am-head-tools">
+    <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
+    <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close holidays':'Public holidays'}</button>
+    <button type="button" onClick={()=>setPanel(panel==='audit'?'':'audit')}>{panel==='audit'?'Close audit':'Single punch audit'}</button>
+    <button type="button" disabled={busy||reading} onClick={()=>void reload('')}>{busy||reading?'Reading…':'Refresh'}</button>
+   </div>
+  </header>
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  {notice&&<p className="am-notice" role="status">{notice}</p>}
+  <div className="am-legend fr-legend">{MARKS.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{m.mark}</span> {m.label}</span>)}</div>
+  {panel==='holidays'&&<Holidays ask={ask} month={month} list={list} onChanged={message=>void reload(message)}/>}
+  {panel==='audit'&&<SanctionAudit ask={ask} month={month} site={site} ReportSection={ReportSection}/>}
+  <ReportSection key="fr-sites" reportKey="Final Attendance Roster sites" title={`Step 1 · Sites · ${monthLabel(month)}`} category="final-roster-sites" dataReady={!busy} recordDateFilter={false}
+   description="One line per site: whether HR marked each roster final and whether the salary roster is locked. Press a site for its roster."
+   rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>openSite(r.site)} emptyMessage={busy?'Reading…':'No site is assigned to your login.'}/>
+  {site&&!roster&&<p className="cr-progress" role="status">{reading?`Reading the roster of ${site}…`:''}</p>}
+  {roster&&<>
+   {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="cr-error" role="alert">The machine punches could not be read from HR Pulse just now, so other staff may show absent. {roster.biometric.machineError} Press Refresh.</p>}
+   <div className="cr-summary" aria-label="Summary">
+    <span><strong>{count(summary.drivers)}</strong> drivers / operators</span><span><strong>{count(summary.staff)}</strong> other staff</span>
+    <span><strong>{count(summary.payableDays)}</strong> payable days</span><span><strong>{count(summary.otDays)}</strong> OT days</span><span><strong>{count(summary.phWorked)}</strong> PH worked days</span>
+    <span><strong>{count(summary.pendingDays)}</strong> days not locked by the Directors</span><span><strong>{count(summary.missPunch)}</strong> single punches to decide</span>
+    <span className={'fr-state '+(roster.locked?'fr-locked':'fr-open')}>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
+   </div>
+   <FinalAndLock ask={ask} roster={roster} site={site} month={month} onChanged={message=>void reload(message)}/>
+   <ReportSection key={'fr-roster-'+site} reportKey="Final Attendance Roster people" title={`Step 2 · ${site} · person × date · ${monthLabel(month)}`} category="final-roster-people" dataReady={!reading} recordDateFilter={false}
+    description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day, to decide a single punch, or to enter OT days of other staff."
+    rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>setPerson(r.number)} emptyMessage="No one at this site in the month."/>
+   {chosen&&<PersonDays key={chosen.number+month} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
+   <ReportSection key={'fr-salary-'+site} reportKey="Final Attendance Roster salary" title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} category="final-roster-salary" dataReady={!reading} recordDateFilter={false}
+    description={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
+    rows={totalLine?[...people,totalLine]:[]} columns={salaryColumns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="No one at this site in the month."/>
+  </>}
+ </section>;
+}
+
+// Final from HR for each roster, Lock for salary, and the unlock with a Director's OTP.
+function FinalAndLock({ask,roster,site,month,onChanged}){
+ const [reason,setReason]=useState(''),[otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[request,setRequest]=useState(roster.unlockRequest||null);
+ useEffect(()=>{setRequest(roster.unlockRequest||null);},[roster.unlockRequest?.id]);
+ const state=roster.state||{},refusals=roster.refusals||{};
+ const send=async(what,url,body,done)=>{
+  setBusy(what);setError('');
+  try{const answer=await ask(url,{method:'POST',body:JSON.stringify({site,month,...body})});await done(answer);}
+  catch(e){setError(e.message);}finally{setBusy('');}
+ };
+ const final=(which,value)=>send('final'+which,'/api/final-roster/final',{roster:which,final:value,reason},()=>{setReason('');onChanged(`Roster ${which} ${value?'marked final':'taken back'} for ${site}.`);});
+ const line=which=>{
+  const mark=state['roster'+which],refusal=refusals['roster'+which];
+  return <div className="fr-step" key={which}>
+   <strong>Roster {which} · {which===1?'drivers and operators':'other staff'}</strong>
+   <span className={'fr-state '+(mark?'fr-locked':'fr-open')}>{mark?`Final from HR · ${mark.name||mark.by} · ${stamp(mark.at)}`:'Not final'}</span>
+   {!roster.locked&&(mark
+    ?<button type="button" disabled={Boolean(busy)||reason.trim().length<REASON_MIN} title={reason.trim().length<REASON_MIN?'Write the reason below first':''} onClick={()=>void final(which,false)}>{busy==='final'+which?'Saving…':'Take back'}</button>
+    :<button type="button" disabled={Boolean(busy)||Boolean(refusal)} onClick={()=>void final(which,true)}>{busy==='final'+which?'Saving…':`Mark Roster ${which} final`}</button>)}
+   {!roster.locked&&!mark&&refusal&&<small className="fr-why">{refusal}</small>}
+  </div>;
+ };
+ return <div className="am-form fr-lock">
+  <h2>Final from HR and lock for salary</h2>
+  {line(1)}{line(2)}
+  <div className="fr-step">
+   <strong>Salary roster</strong>
+   <span className={'fr-state '+(roster.locked?'fr-locked':'fr-open')}>{roster.locked?`Locked · ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Not locked'}</span>
+   {!roster.locked&&<button type="button" className="cr-run" disabled={Boolean(busy)||Boolean(refusals.lock)} onClick={()=>void send('lock','/api/final-roster/lock',{},()=>onChanged(`The roster of ${site} for ${monthLabel(month)} is locked for salary.`))}>{busy==='lock'?'Locking…':'Lock for salary'}</button>}
+   {!roster.locked&&refusals.lock&&<small className="fr-why">{refusals.lock}</small>}
+  </div>
+  {(!roster.locked&&(state.roster1||state.roster2))&&<label>Reason to take a roster back (at least {REASON_MIN} letters)<input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>}
+  {roster.locked&&<div className="fr-unlock">
+   <p className="am-note">A locked roster is kept exactly as it was locked. Only a Director can open it again, with an OTP{roster.directors?.length?` (${roster.directors.join(', ')})`:''}. After it is opened both rosters are marked final and locked again.</p>
+   {!request&&<><label>Why does this roster have to be opened again? (at least {REASON_MIN} letters)<input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>
+    <div className="am-actions"><button type="button" disabled={Boolean(busy)||reason.trim().length<REASON_MIN} onClick={()=>void send('ask','/api/final-roster/unlock',{reason},answer=>{setRequest(answer.request);setReason('');})}>{busy==='ask'?'Sending…':'Send OTP request to the Director'}</button></div></>}
+   {request&&<><p className="am-note">OTP sent to {request.sentTo.join(', ')} on {request.channels.join(' / ')||'Telegram'} for: {request.reason}. It is valid until {stamp(request.expiresAt)}.</p>
+    <label>Director's OTP<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
+    <div className="am-actions">
+     <button type="button" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/final-roster/unlock/verify',{id:request.id,otp},()=>{setOtp('');setRequest(null);onChanged(`The roster of ${site} for ${monthLabel(month)} is unlocked. Mark both rosters final and lock it again after the change.`);})}>{busy==='verify'?'Checking…':'Unlock with OTP'}</button>
+     <button type="button" disabled={Boolean(busy)} onClick={()=>setRequest(null)}>Ask again</button>
+    </div></>}
+  </div>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  {state.trail?.length>0&&<details className="fr-trail"><summary>Trail ({state.trail.length})</summary>
+   <ul>{state.trail.map((entry,index)=><li key={index}>{stamp(entry.at)} · {TRAIL[entry.action]||entry.action} · {entry.name||entry.by}{entry.reason?` · ${entry.reason}`:''}{entry.approvedBy?.length?` · OTP of ${entry.approvedBy.join(', ')}`:''}</li>)}</ul></details>}
+ </div>;
+}
+
+// Step 3: one person's days with the rule behind each. A single punch is decided here; OT days of other staff are entered here.
+function PersonDays({ask,person,site,month,locked,ReportSection,onChanged}){
+ const staff=person.category===STAFF;
+ const single=Object.entries(person.days).filter(([,day])=>day.single).map(([date])=>date);
+ const [date,setDate]=useState(single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
+ const [otDays,setOtDays]=useState(String(person.otDays||0)),[otReason,setOtReason]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('');
+ const rows=Object.entries(person.days).filter(([,day])=>day.mark).map(([day,value])=>({date:day,...value}));
+ const columns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},{key:'mark',label:'Mark',value:r=>r.mark,render:r=><Mark day={r}/>},
+  {key:'meaning',label:'Meaning',value:r=>markInfo(r.mark)?.label||''},{key:'note',label:'Where it comes from',value:r=>r.note||''},{key:'ot',label:'OT days',value:r=>r.ot||''}];
+ const send=async(what,url,method,body,message)=>{
+  setBusy(what);setError('');
+  try{await ask(url,{method,body:JSON.stringify({site,...body})});onChanged(message);}
+  catch(e){setError(e.message);}finally{setBusy('');}
+ };
+ return <>
+  <ReportSection key={'fr-person-'+person.number} reportKey="Final Attendance Roster person" title={`Step 3 · ${person.employeeId} ${person.name} · ${monthLabel(month)}`} category="final-roster-person" recordDateFilter={false}
+   description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''} · ${person.payableDays} payable days · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}.`}
+   rows={rows} columns={columns} rowKey={r=>r.date} rowClassName={r=>r.mark==='MP'||r.mark==='?'?'fr-has-open':''} emptyMessage="No day of the month has arrived."/>
+  {staff&&!locked&&single.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('sanction','/api/final-roster/sanction','POST',{date,number:person.number,decision,reason},`Single punch of ${person.name} on ${shortDate(date)} decided: ${decision}.`);}}>
+   <h2>Decide a single punch</h2>
+   <div className="am-grid">
+    <label>Date<select required value={date} onChange={e=>setDate(e.target.value)}>{single.map(d=><option key={d} value={d}>{shortDate(d)} · {person.days[d].inTime?'In '+person.days[d].inTime:'Out '+person.days[d].outTime} · now {person.days[d].mark}</option>)}</select></label>
+    <label>Decision<select value={decision} onChange={e=>setDecision(e.target.value)}><option value="P">Present (P)</option><option value="HD">Half day (HD)</option><option value="A">Absent (A)</option></select></label>
+    <label>Reason (kept for audit)<input required minLength={REASON_MIN} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why the second punch is missing"/></label>
+   </div>
+   <p className="am-note">A single punch is not paid until it is decided. Your name, the time and this reason go into the Single punch audit report.</p>
+   <button type="submit" disabled={Boolean(busy)}>{busy==='sanction'?'Saving…':'Save decision'}</button>
+  </form>}
+  {staff&&!locked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('ot','/api/final-roster/staff-ot','PUT',{month,number:person.number,days:Number(otDays),reason:otReason},`OT days of ${person.name} set to ${Number(otDays)}.`);}}>
+   <h2>OT days of this month</h2>
+   <div className="am-grid">
+    <label>OT days (0 to {STAFF_OT_MAX_DAYS})<input type="number" required min={0} max={STAFF_OT_MAX_DAYS} step={1} value={otDays} onChange={e=>setOtDays(e.target.value)}/></label>
+    <label>Reason (kept for audit)<input required minLength={REASON_MIN} maxLength={500} value={otReason} onChange={e=>setOtReason(e.target.value)}/></label>
+   </div>
+   <p className="am-note">A punch carries no trips or hours, so OT days of other staff are entered by HR. A driver's or operator's OT days come from the trip cards: every extra shift of a day that has trips (VLB) or working hours (ELB, LMV).</p>
+   <button type="submit" disabled={Boolean(busy)}>{busy==='ot'?'Saving…':'Save OT days'}</button>
+  </form>}
+  {!staff&&<p className="am-note">A driver or operator is judged by the trip card of a day the Directors locked. A full punch for staff is {STAFF_RULES.fullDayHours} hours or more; this person's punches are not read.</p>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+ </>;
+}
+
+// The Public Holiday calendar: a date and a name for one site, a region or all sites. Common to both rosters.
+function Holidays({ask,month,list,onChanged}){
+ const sites=(list?.sites||[]).map(s=>s.site),wide=Boolean(list?.administrator);
+ const [date,setDate]=useState(''),[name,setName]=useState(''),[scope,setScope]=useState(sites.length===1?sites[0]:''),[removing,setRemoving]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const holidays=list?.holidays||[];
+ const send=async(url,options,message)=>{
+  setBusy(true);setError('');
+  try{await ask(url,options);setDate('');setName('');setRemoving('');setReason('');onChanged(message);}
+  catch(e){setError(e.message);}finally{setBusy(false);}
+ };
+ return <div className="am-form">
+  <h2>Public holidays · {monthLabel(month)}</h2>
+  {holidays.length?<ul className="fr-holidays">{holidays.map(h=><li key={h.id}><strong>{shortDate(h.date)} · {weekday(h.date)}</strong> {h.name} · {h.scope==='*'?'All sites':REGION_DATA.some(r=>r.code===h.scope)?'Region '+h.scope:h.scope} · entered by {h.by}
+   {' '}<button type="button" onClick={()=>{setRemoving(removing===h.id?'':h.id);setReason('');}}>{removing===h.id?'Cancel':'Remove'}</button>
+   {removing===h.id&&<span className="fr-remove"><input value={reason} maxLength={500} placeholder={`Why (at least ${REASON_MIN} letters)`} onChange={e=>setReason(e.target.value)}/>
+    <button type="button" disabled={busy||reason.trim().length<REASON_MIN} onClick={()=>void send('/api/final-roster/holidays/'+h.id,{method:'DELETE',body:JSON.stringify({reason})},`Holiday of ${shortDate(h.date)} removed.`)}>Remove holiday</button></span>}</li>)}</ul>
+   :<p className="am-note">No public holiday in this month yet.</p>}
+  <form className="am-grid" onSubmit={e=>{e.preventDefault();void send('/api/final-roster/holidays',{method:'POST',body:JSON.stringify({date,name,scope})},`Holiday added: ${name} on ${shortDate(date)}.`);}}>
+   <label>Date<input type="date" required min="2026-11-01" value={date} onChange={e=>setDate(e.target.value)}/></label>
+   <label>Name of the holiday<input required minLength={3} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
+   <label>For<select required value={scope} onChange={e=>setScope(e.target.value)}><option value="">Choose…</option>
+    {wide&&<option value="*">All sites</option>}{wide&&REGION_DATA.map(r=><option key={r.code} value={r.code}>Region {r.code}</option>)}{sites.map(s=><option key={s}>{s}</option>)}</select></label>
+   <label> <button type="submit" disabled={busy}>{busy?'Saving…':'Add holiday'}</button></label>
+  </form>
+  <p className="am-note">A holiday not worked is PH (not paid); a holiday with a trip card or a punch is PH-W, a paid day that also counts for ex-gratia. A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+ </div>;
+}
+
+// The user-wise report of single-punch decisions, for audit: who decided how many, and every decision under it.
+function SanctionAudit({ask,month,site,ReportSection}){
+ const [data,setData]=useState(null),[error,setError]=useState(''),[user,setUser]=useState(''),[here,setHere]=useState(Boolean(site));
+ useEffect(()=>{
+  let live=true;setData(null);setError('');
+  ask(`/api/final-roster/sanctions?month=${month}${here&&site?'&site='+encodeURIComponent(site):''}`).then(answer=>{if(live)setData(answer);}).catch(e=>{if(live)setError(e.message);});
+  return()=>{live=false};
+ },[month,site,here]);
+ const users=data?.users||[],chosen=users.find(u=>u.login===user);
+ const userColumns=[{key:'name',label:'Decided by',value:r=>r.name},{key:'login',label:'Login',value:r=>r.login},{key:'decisions',label:'Decisions',value:r=>r.decisions},
+  {key:'present',label:'Made present (P)',value:r=>r.present},{key:'halfDay',label:'Made half day (HD)',value:r=>r.halfDay},{key:'absent',label:'Kept absent (A)',value:r=>r.absent},{key:'replaced',label:'Later replaced',value:r=>r.replaced}];
+ const lineColumns=[{key:'at',label:'Decided on',value:r=>stamp(r.at)},{key:'site',label:'Site',value:r=>r.site},{key:'date',label:'Punch date',value:r=>shortDate(r.date)},{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},
+  {key:'employeeName',label:'Employee',value:r=>r.employeeName},{key:'designation',label:'Designation',value:r=>r.designation},{key:'punch',label:'Punch',value:r=>[r.inTime&&'In '+r.inTime,r.outTime&&'Out '+r.outTime].filter(Boolean).join(', ')},
+  {key:'decision',label:'Decision',value:r=>r.decision,render:r=><Mark day={{mark:r.decision}}/>},{key:'reason',label:'Reason',value:r=>r.reason},{key:'live',label:'In force',value:r=>r.replaced?'Replaced later':'Yes'}];
+ return <>
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  {site&&<label className="fr-only"><input type="checkbox" checked={here} onChange={e=>{setHere(e.target.checked);setUser('');}}/> Only {site}</label>}
+  <ReportSection key="fr-audit-users" reportKey="Single punch audit users" title={`Step 1 · Single punch decisions by user · ${monthLabel(month)}`} category="final-roster-audit" dataReady={Boolean(data)} recordDateFilter={false}
+   description="Who decided single punches (only In or only Out) in the month, and how. Press a line for every decision of that user."
+   rows={users} columns={userColumns} rowKey={r=>r.login} rowClassName={r=>r.login===user?'report-row-picked':''} onRowClick={r=>setUser(r.login)} emptyMessage={data?'No single punch was decided in this month.':'Reading…'}/>
+  {chosen&&<ReportSection key={'fr-audit-'+chosen.login} reportKey="Single punch audit decisions" title={`Step 2 · Decisions of ${chosen.name}`} category="final-roster-audit-lines" recordDateFilter={false}
+   description="Every decision, newest first. A decision replaced later stays here for audit."
+   rows={chosen.lines} columns={lineColumns} rowKey={r=>r.id} emptyMessage="No decision."/>}
+ </>;
+}

@@ -64,12 +64,12 @@ export default function AttendanceMasters({session,ReportSection,kind='vtc'}){
  const {site}=open,siteLabel=site===EVERY?'All sites':sites.find(row=>row.key===site)?.site||'';
  const listed=site?records.filter(r=>site===EVERY||r.siteKey===site):[];
  const chosen=records.find(r=>r.id===open.record);
- const siteColumns=[{key:'site',label:'Site',value:r=>r.site},{key:'people',label:'People',value:r=>r.people},{key:'drivers',label:'Drivers',value:r=>r.drivers},{key:'operators',label:'Operators',value:r=>r.operators},
+ const siteColumns=[{key:'site',label:'Site',value:r=>r.site},{key:'people',label:'People',value:r=>r.people},{key:'drivers',label:'Drivers',value:r=>r.drivers},{key:'operators',label:'Operators',value:r=>r.operators},...(kind==='od'?[{key:'staff',label:'Other staff',value:r=>r.staff}]:[]),
   ...(kind==='vtc'?[{key:'ongoing',label:'Ongoing / planned',value:r=>r.ongoing},{key:'completed',label:'Completed / left',value:r=>r.completed}]
    :[{key:'entries',label:'OD entries',value:r=>r.entries},{key:'half',label:'Half days',value:r=>r.half}]),
   {key:'present',label:`${info.short} present days`,value:r=>r.present},{key:'coming',label:'Days still to come',value:r=>r.coming}];
  const recordColumns=[...(site===EVERY?[{key:'site',label:'Site',value:r=>r.site}]:[]),
-  {key:'caliberCode',label:'Caliber ID',value:r=>r.caliberCode},{key:'name',label:'Name',value:r=>r.name},{key:'role',label:'Driver / operator',value:r=>r.role},
+  {key:'caliberCode',label:'Caliber ID',value:r=>r.caliberCode},{key:'name',label:'Name',value:r=>r.name},{key:'role',label:kind==='od'?'Driver / operator / staff':'Driver / operator',value:r=>r.role},
   ...(kind==='vtc'?[{key:'course',label:'Course',value:courseOf},{key:'institute',label:'Institute / place',value:r=>r.details.institute}]
    :[{key:'type',label:'OD type',value:typeOf},{key:'place',label:'Place',value:r=>r.details.place},{key:'dayPart',label:'Day',value:r=>r.details.dayPart}]),
   {key:'from',label:'From',value:r=>shortDate(r.from)},{key:'to',label:'To',value:r=>shortDate(r.to)},
@@ -81,7 +81,7 @@ export default function AttendanceMasters({session,ReportSection,kind='vtc'}){
    <div><h1>{info.title}</h1>
     <p>{kind==='vtc'
      ?'Every driver and operator who has done VTC or is doing it in the month. Each VTC day that has arrived is present in the attendance muster as VTC Training (purple P), and goes to HR Pulse with the attendance. A course still running may end after today: each later day turns present on its own date.'
-     :'Every driver and operator sent away on duty (OD) in the month: office or HO work, medical exam, court, a statutory exam, work at another site. Each OD day that has arrived is present in the attendance muster as OD (teal), and goes to HR Pulse with the attendance.'}
+     :'Everyone sent away on duty (OD) in the month: office or HO work, medical exam, court, a statutory exam, work at another site. For a driver or operator each OD day that has arrived is present in the attendance muster as OD (teal), and goes to HR Pulse with the attendance. For other staff the OD is read by the Final Attendance Roster only.'}
      {' '}A day on which the person also has a VLB, ELB or LMV card counts once, as that duty.</p></div>
    <div className="am-head-tools">
     <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
@@ -93,7 +93,7 @@ export default function AttendanceMasters({session,ReportSection,kind='vtc'}){
   {notice&&<p className="am-notice" role="status">{notice}</p>}
   {adding&&<AddForm kind={kind} headers={headers} siteOptions={data?.siteOptions||[]} onSaved={answer=>{setNotice(`${info.short} saved for ${answer.saved} ${answer.saved===1?'person':'people'}: ${answer.presentDays} present day${answer.presentDays===1?'':'s'} written to attendance so far.`);setAdding(false);void load();}}/>}
   {total&&<div className="cr-summary" aria-label="Summary">
-   <span><strong>{count(total.people)}</strong> people on {info.short} in {monthName(month)}</span><span><strong>{count(total.drivers)}</strong> drivers</span><span><strong>{count(total.operators)}</strong> operators</span>
+   <span><strong>{count(total.people)}</strong> people on {info.short} in {monthName(month)}</span><span><strong>{count(total.drivers)}</strong> drivers</span><span><strong>{count(total.operators)}</strong> operators</span>{kind==='od'&&<span><strong>{count(total.staff)}</strong> other staff</span>}
    <span><strong>{count(total.present)}</strong> present days so far</span><span><strong>{count(total.coming)}</strong> days still to come</span>
   </div>}
   <ReportSection key={'am-sites-'+kind} reportKey={info.title+' sites'} title={`Step 1 · ${info.title} · ${monthName(month)}`} category={'attendance-master-'+kind} dataReady={!busy} recordDateFilter={false}
@@ -114,7 +114,7 @@ function AddForm({kind,headers,siteOptions,onSaved}){
  const [details,setDetails]=useState(kind==='vtc'?blankVtc:blankOd),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{
   setPeople([]);setChosen([]);if(!site)return;let live=true;
-  fetch('/api/attendance-masters/people?site='+encodeURIComponent(site),{headers}).then(r=>r.json().then(a=>({ok:r.ok,a}))).then(({ok,a})=>{
+  fetch('/api/attendance-masters/people?kind='+kind+'&site='+encodeURIComponent(site),{headers}).then(r=>r.json().then(a=>({ok:r.ok,a}))).then(({ok,a})=>{
    if(!live)return;if(!ok)return setError(a.error||'The people of the site could not be read.');
    setPeople((a.people||[]).map(p=>({...p,caliberId:p.caliberCode,name:p.name+' · '+p.role})));
   }).catch(()=>live&&setError('The people of the site could not be read.'));
@@ -122,7 +122,7 @@ function AddForm({kind,headers,siteOptions,onSaved}){
  },[site]);
  const submit=async event=>{
   event.preventDefault();setError('');
-  if(!chosen.length)return setError('Tick at least one driver or operator.');
+  if(!chosen.length)return setError(kind==='od'?'Tick at least one person.':'Tick at least one driver or operator.');
   setBusy(true);
   try{
    const response=await fetch('/api/attendance-masters',{method:'POST',headers,body:JSON.stringify({kind,site,employeeIds:chosen,fromDate:from,toDate:to,...details})});
@@ -139,7 +139,7 @@ function AddForm({kind,headers,siteOptions,onSaved}){
    <label>To date{kind==='vtc'?' (may be after today)':''}<input type="date" required min={from||'2026-11-01'} value={to} onChange={e=>setTo(e.target.value)}/></label>
    <DetailFields kind={kind} value={details} onChange={setDetails}/>
   </div>
-  {site&&<VtcTrainingPeople label="Drivers and operators" people={people} chosen={chosen} onChange={setChosen}/>}
+  {site&&<VtcTrainingPeople label={kind==='od'?'People of the site':'Drivers and operators'} people={people} chosen={chosen} onChange={setChosen}/>}
   <p className="am-note">Every ticked person (up to {MASTER_MAX_PEOPLE}) is present on every day from From to To as {kind==='vtc'?'VTC Training (purple P)':'OD (teal)'}; days after today turn present on their own date.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   <button type="submit" disabled={busy}>{busy?'Saving…':'Save '+info.short}</button>
