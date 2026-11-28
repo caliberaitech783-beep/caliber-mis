@@ -69,3 +69,5 @@
 .mp-category thead th .sort-header{min-width:0;width:auto;display:inline-flex;align-items:flex-start;white-space:normal;text-align:inherit}.mp-category thead th .sort-header>span{display:block}.mp-category thead th .sort-header svg{margin-top:2px}
 /* On Duty, OD (OD Master): present, teal. */
 .mp-flag-od{background:#0f8a6c;border-color:#0b6b54;color:#fff}.mp-reports tr.mp-duty-od>td{background:color-mix(in srgb,#0f8a6c 16%,var(--card,#fff))}.mp-reports tr.mp-duty-od>td:first-child{border-left:5px solid #0f8a6c}
+/* Shift-wise OT drivers: each OT date of a driver as a small unbroken tag, so a list of dates wraps between dates, not inside one. */
+.mp-ot-dates{display:flex;flex-wrap:wrap;gap:3px;min-width:9em;max-width:16em}.mp-ot-dates>span{white-space:nowrap;padding:1px 5px;border-radius:5px;background:color-mix(in srgb,currentColor 8%,transparent);font-size:.92em}

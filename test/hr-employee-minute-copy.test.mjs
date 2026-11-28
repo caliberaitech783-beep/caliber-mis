@@ -55,7 +55,7 @@ test('one line in HR Pulse: the details are taken, a person Pulse-II does not ha
 });
 
 test('Working Hours set in HR Pulse is copied as "12 hours", and an unchanged or unset value writes nothing',()=>{
- assert.deepEqual([12,8,9,10,'12',null,undefined,'',0,7,24].map(hrWorkingHours),['12 hours','8 hours','9 hours','10 hours','12 hours','','','','','','']);
+ assert.deepEqual([12,8,9,10,11,'12',null,undefined,'',0,7,24].map(hrWorkingHours),['12 hours','8 hours','9 hours','10 hours','11 hours','12 hours','','','','','','']);
  assert.ok(HR_CHANGE_EXISTING_FIELDS.includes('hrWorkingHours'),'the saved value is read, so the nightly match does not write it again');
  const existing=[row(1,person(7001,'HOURS MAN',MAJRI)),row(2,person(7002,'SAME HOURS',MAJRI,{hrWorkingHours:'12 hours'})),row(3,person(7003,'NO HOURS',MAJRI))];
  const plan=planHrChanges(existing,['7001','7002','7003','22502'],[
