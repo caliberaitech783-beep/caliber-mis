@@ -226,7 +226,7 @@ test('manpower reports export complete selected data, separate shift hours, and 
  {const view=await ot(),overview=view();
   assert.deepEqual(categories(overview),['manpower-ot-sites'],'only the site lines before a number is pressed');
   assert.deepEqual(nodes(box(overview,'Cases by site'),'th').filter(n=>n.props.scope==='row').map(n=>n.props.children),['Sasti OC','Jayant OC','All sites']);
-  assert.deepEqual(nodes(box(overview,'Cases by site'),SortableHeader).filter(n=>n.props.scope==='col').map(n=>n.props.labelText),['Site','Total duties','Red','Orange','Brown','Red OT %','Orange OT %','Drivers']);
+  assert.deepEqual(nodes(box(overview,'Cases by site'),SortableHeader).filter(n=>n.props.scope==='col').map(n=>n.props.labelText),['Site','Total duties','Red','Orange','Dark yellow','Light yellow','Brown','Red OT %','Orange OT %','Drivers with OT','Drivers at two sites']);
   assert.deepEqual(counts(overview),['284 duties · Sasti OC','137 Red · Sasti OC','137 drivers · Sasti OC','284 duties · All sites','137 Red · All sites','137 drivers · All sites'],'a site with nothing shows zeros, not buttons');
   assert.deepEqual(section(overview,'manpower-ot-sites').rows.map(r=>[r.site,r.duties,r.red,r.redPct,r.orangePct,r.drivers]),[['Sasti OC',284,137,'96.5%','0%',137],['Jayant OC',0,0,'—','—',0],['All sites',284,137,'96.5%','0%',137]],'the export holds what the table shows; red OT % is red duties out of all duties');
   assert.deepEqual(nodes(nodes(overview,'div').find(n=>n.props.className==='mp-book-pick'),'button').map(n=>n.props.children),['All log books','VLB','ELB','LMV'],'log book is one selector');

@@ -6,7 +6,7 @@
 // saves, auto-saves and every page waited behind it. Now the database hands over each week's cards as JSON text, a report
 // worker (report-build-pool.mjs) unpacks and builds the week, and the worker also joins the weeks and writes the answer as
 // JSON text. The main thread only passes text along. The figures are the same as before; only where the work runs changed.
-import {buildManpowerReport,joinAttendanceReports,pendingSiteDays} from './manpower-report.mjs';
+import {buildManpowerReport,joinAttendanceReports,pendingSiteDays,TWO_SITE_FLAGS} from './manpower-report.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr-attendance-change.mjs';
@@ -69,7 +69,8 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
   performance:report.otDuties.map(row=>pick(row,['date','site','siteKey','shift','employeeId','employeeName','start','end','km'])),
   details:report.otDuties.filter(row=>row.scanned).map(row=>({...pick(row,['date','site','siteKey','shift','employeeId','employeeName']),batchStatus:'Saved scan'})),
   exceptions:report.exceptions.map(row=>pick(row,['date','site','siteKey','shift','employeeId','employeeName','reason'])),
-  ot:report.ot.map(row=>pick(row,['site','siteKey','employeeId','schedule'])),
+  // The HR weeks are built without the two-site (yellow) cases; yellow is not OT for HR, so none is ever sent here.
+  ot:report.ot.filter(row=>!TWO_SITE_FLAGS.includes(row.severity)).map(row=>pick(row,['site','siteKey','employeeId','schedule'])),
   pendingDays,supports:FEED_SUPPORTS
   };
   return site?cutHrAnswerToSite(answer,site):answer;

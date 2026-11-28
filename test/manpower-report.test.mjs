@@ -349,8 +349,8 @@ test('flagged duties carry the driver category and every known site gets a count
  const r=report([card(1,1),card(2,2),card(3,1,{employeeId:22,caliberId:'102',assetId:2,door:'V2'}),card(4,3,{employeeId:22,caliberId:'102',assetId:2,door:'V2'})],{employees:staff,shifts:[...shifts,{id:'50',site:'Jayant OC',shiftCode:'A',startTime:'05:00',endTime:'13:00'}]});
  assert.deepEqual(r.ot.map(e=>[e.severity,e.category]),[['red','Volvo Driver'],['orange','Category not in Employee master']]);
  assert.equal(r.ot[0].equipment,'Tipper / Volvo');assert.equal(r.ot[0].siteKey,'sasti ob');assert.deepEqual(r.ot[0].dutyDates,[date]);
- const none={red:0,orange:0,review:0};
- assert.deepEqual(r.otSites,[{site:'Jayant OC',siteKey:'jayant ob',...none,books:{VLB:none,ELB:none,LMV:none}},{site,siteKey:'sasti ob',red:1,orange:1,review:0,books:{VLB:{red:1,orange:1,review:0},ELB:none,LMV:none}}]);
+ const none={red:0,orange:0,yellow:0,lightyellow:0,review:0};
+ assert.deepEqual(r.otSites,[{site:'Jayant OC',siteKey:'jayant ob',...none,books:{VLB:none,ELB:none,LMV:none}},{site,siteKey:'sasti ob',red:1,orange:1,yellow:0,lightyellow:0,review:0,books:{VLB:{red:1,orange:1,yellow:0,lightyellow:0,review:0},ELB:none,LMV:none}}]);
  assert.deepEqual(r.ot.map(e=>[e.logBook,e.logBooks]),[['VLB',['VLB']],['VLB',['VLB']]]);
 });
 test('LMV log books count in OT, under each log book the duty was saved in, and nowhere else',()=>{
@@ -358,7 +358,7 @@ test('LMV log books count in OT, under each log book the duty was saved in, and 
  assert.equal(report([card(1,1)]).ot.length,0,'one VLB shift alone is not OT');
  const r=report([card(1,1),lmv]);
  assert.deepEqual(r.ot.map(e=>[e.severity,e.logBook,e.logBooks]),[['red','VLB + LMV',['VLB','LMV']]],'an LMV shift after a VLB shift is back-to-back OT');
- const none={red:0,orange:0,review:0},one={red:1,orange:0,review:0};
+ const none={red:0,orange:0,yellow:0,lightyellow:0,review:0},one={red:1,orange:0,yellow:0,lightyellow:0,review:0};
  assert.deepEqual(r.otSites,[{site,siteKey:'sasti ob',...one,books:{VLB:one,ELB:none,LMV:one}}],'the duty is listed under both log books and once in the site total');
  assert.deepEqual([r.details.length,r.summary.length,r.performance.length,r.shiftAttendance.length,r.totals.savedRecords,r.totals.duties],[1,1,1,1,1,1],'the other manpower tables stay VLB and ELB only');
  assert.ok(r.details.every(d=>d.book==='CARD-1'));
@@ -378,7 +378,7 @@ test('earlier repeats look back at most 90 days, never before the first day of r
 test('earlier repeats count each event once and leave out events inside the selected dates',()=>{
  const event=(id,severity,...dutyDates)=>({id,severity,employeeKey:'E1',siteKey:'sasti ob',dutyDates});
  const drivers=otHistorySummary([event('a','red','2026-11-03'),event('a','red','2026-11-03'),event('b','orange','2026-11-05'),event('c','red','2026-11-09','2026-11-10'),{...event('d','red','2026-11-04'),employeeKey:'E2'}],'2026-11-10');
- assert.deepEqual(drivers,[{employeeKey:'E1',siteKey:'sasti ob',red:1,orange:1,review:0,redDates:['2026-11-03'],orangeDates:['2026-11-05']},{employeeKey:'E2',siteKey:'sasti ob',red:1,orange:0,review:0,redDates:['2026-11-04'],orangeDates:[]}]);
+ assert.deepEqual(drivers,[{employeeKey:'E1',siteKey:'sasti ob',red:1,orange:1,yellow:0,lightyellow:0,review:0,redDates:['2026-11-03'],orangeDates:['2026-11-05']},{employeeKey:'E2',siteKey:'sasti ob',red:1,orange:0,yellow:0,lightyellow:0,review:0,redDates:['2026-11-04'],orangeDates:[]}]);
 });
 test('month and year OT counts cover the calendar month and year of the To date, never before records or after today',()=>{
  assert.deepEqual(otYearWindows('2026-11-09','2026-11-09'),{year:'2026',month:'2026-11',yearFrom:'2026-11-01',yearTo:'2026-11-09',monthFrom:'2026-11-01',monthTo:'2026-11-09',windows:[{from:'2026-11-01',to:'2026-11-09'}]});
@@ -392,7 +392,7 @@ test('driver OT counts take each event once, by the day of its first duty',()=>{
  const event=(id,severity,...dutyDates)=>({id,severity,reason:severity,employeeKey:'E1',siteKey:'sasti ob',dutyDates,dates:dutyDates.join('; '),shifts:'',logBook:'VLB',equipment:'',combinedHours:null,books:''});
  const range={yearFrom:'2026-11-01',yearTo:'2026-12-31',monthFrom:'2026-12-01',monthTo:'2026-12-31'};
  const drivers=otDriverTally([event('a','red','2026-11-03'),event('a','red','2026-11-03'),event('b','orange','2026-11-30','2026-12-01'),event('c','red','2026-12-05'),event('d','review','2026-12-09'),event('e','red','2027-01-01'),{...event('f','red','2026-12-02'),employeeKey:'E2'}],range);
- assert.deepEqual(drivers.map(d=>[d.employeeKey,d.month,d.year]),[['E1',{red:1,orange:0,review:1,total:2},{red:2,orange:1,review:1,total:4}],['E2',{red:1,orange:0,review:0,total:1},{red:1,orange:0,review:0,total:1}]]);
+ assert.deepEqual(drivers.map(d=>[d.employeeKey,d.month,d.year]),[['E1',{red:1,orange:0,yellow:0,lightyellow:0,review:1,total:2},{red:2,orange:1,yellow:0,lightyellow:0,review:1,total:4}],['E2',{red:1,orange:0,yellow:0,lightyellow:0,review:0,total:1},{red:1,orange:0,yellow:0,lightyellow:0,review:0,total:1}]]);
  assert.deepEqual(drivers[0].events.map(e=>e.date),['2026-12-09','2026-12-05','2026-11-30','2026-11-03'],'newest first; the overnight pair stays in the month it started; next year is left out');
 });
 test('driver OT API reads one site a month at a time within scope and without a long transaction',async()=>{
@@ -401,7 +401,7 @@ test('driver OT API reads one site a month at a time within scope and without a 
  assert.deepEqual([r.result.year,r.result.month,r.result.yearFrom,r.result.yearTo,r.result.monthFrom,r.result.monthTo],['2026','2026-11','2026-11-01','2026-11-12','2026-11-01','2026-11-12'],'the fixture clock says 12 November');
  const reads=h.calls.filter(c=>c.sql.includes('SELECT l.id'));assert.equal(reads.length,1,'November is the only month of records so far');assert.deepEqual(reads[0].args[2],[site]);assert.ok(reads[0].sql.includes("l.book_type IN ('vehicle','equipment','lmv')"));
  assert.ok(!h.calls.some(c=>/BEGIN|COMMIT/.test(c.sql)),'counts are read without holding a transaction open');
- assert.equal(r.result.drivers.length,1);const [driver]=r.result.drivers;assert.deepEqual([driver.month,driver.year],[{red:2,orange:0,review:0,total:2},{red:2,orange:0,review:0,total:2}]);
+ assert.equal(r.result.drivers.length,1);const [driver]=r.result.drivers;assert.deepEqual([driver.month,driver.year],[{red:2,orange:0,yellow:0,lightyellow:0,review:0,total:2},{red:2,orange:0,yellow:0,lightyellow:0,review:0,total:2}]);
  assert.deepEqual(driver.events.map(e=>[e.date,e.severity,e.logBook]),[[date,'red','VLB'],['2026-11-04','red','VLB']]);assert.ok(!JSON.stringify(r.result).includes('record_data'));
  assert.equal((await h.run({site:'Jayant OC',to:date},path)).status,403);assert.equal((await h.run({to:date},path)).status,400,'a site is required');assert.equal((await h.run({site,to:'bad'},path)).status,400);
 });
@@ -506,7 +506,7 @@ test('a site is shown under one properly written name, never its stored lower-ca
  assert.deepEqual(r.attendanceSites,[{siteKey:'gauri pauni ob 2nd',site:'gauri pauni ob 2nd'},{siteKey:'sasti ob',site:'Sasti OC'}],'the Shift Master spelling wins; a site known only by its key keeps it');
  assert.deepEqual(r.otSites.map(s=>s.site),['gauri pauni ob 2nd','Sasti OC']);
  assert.deepEqual(r.options.sites,['Gauri Pauni OC (2nd)','Sasti OC'],'the Site selector lists each site once, by its OC name');
- assert.deepEqual([...new Set(r.details.map(d=>d.site))].sort(),['Sasti OC','gauri pauni ob 2nd']);assert.deepEqual(r.ot.map(e=>[e.severity,e.site]),[['red','Sasti OC']]);
+ assert.deepEqual([...new Set(r.details.map(d=>d.site))].sort(),['Sasti OC','gauri pauni ob 2nd']);assert.deepEqual(r.ot.map(e=>[e.severity,e.site]),[['red','Sasti OC'],['yellow','gauri pauni ob 2nd'],['yellow','Sasti OC']],'Shift A at gauri pauni and Shift B at Sasti is a two-site case, shown at both sites');
  assert.deepEqual([...new Set(r.exceptions.map(e=>e.site))],['gauri pauni ob 2nd']);
  assert.deepEqual([...new Set(r.attendanceEquipment.map(x=>x.site))].sort(),['Sasti OC','gauri pauni ob 2nd']);
 });
