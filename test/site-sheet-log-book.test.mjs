@@ -43,8 +43,8 @@ const views=async()=>{
 };
 const rowOf=(view,id)=>view.result.rows.find(r=>r.id===id);
 
-test('the three tabs are VLB, ELB and LMV, and a duty line is placed in the log book of its card or of its machine',()=>{
- assert.deepEqual(SHEET_BOOKS.map(b=>[b.key,b.label]),[['VLB','VLB sheet'],['ELB','ELB sheet'],['LMV','LMV sheet']]);
+test('the four tabs are VLB, ELB, LMV and DLB, and a duty line is placed in the log book of its card or of its machine',()=>{
+ assert.deepEqual(SHEET_BOOKS.map(b=>[b.key,b.label]),[['VLB','VLB sheet'],['ELB','ELB sheet'],['LMV','LMV sheet'],['DLB','DLB sheet']]);
  assert.deepEqual(lineBooks({logBooks:['VLB','ELB']}),['VLB','ELB']);
  assert.deepEqual(lineBooks({logBook:'VLB + ELB'}),['VLB','ELB']);
  assert.deepEqual(lineBooks({logBooks:[],machineBook:'LMV'}),['LMV'],'a zero-trip entry takes the log book of its machine');
@@ -146,11 +146,11 @@ test('one sheet for every log book still works as before (no log book chosen)',a
 
 // Owner, 24 Nov 2026 (afternoon): "also give the option to select all ... the combine of three of them, VLB, ELB and LMV".
 test('the All sheets tab compares one sheet with the VLB, ELB and LMV trip cards together',async()=>{
- assert.deepEqual(SHEET_TABS.map(b=>b.key),['VLB','ELB','LMV','ALL'],'All sheets is the fourth tab, after the three log books');
+ assert.deepEqual(SHEET_TABS.map(b=>b.key),['VLB','ELB','LMV','DLB','ALL'],'All sheets follows the four log books');
  assert.equal(ALL_SHEETS.label,'All sheets');
  assert.equal(sheetBookOf('ALL'),'','All = no single log book: every log book together');
  assert.equal(sheetBookOf('ELB'),'ELB');
- assert.equal(sheetTabName('ALL'),'VLB + ELB + LMV');assert.equal(sheetTabName('VLB'),'VLB');
+ assert.equal(sheetTabName('ALL'),'VLB + ELB + LMV + DLB');assert.equal(sheetTabName('VLB'),'VLB');
  const sheet=parseAttendanceSheet(SHEET),data=await readSiteSheetData({sheet,site:SITE,session:{token:'T'},today:iso(23),read});
  const all=siteSheetView({sheet,data,site:SITE,sheetBook:sheetBookOf('ALL'),today:iso(23)});
  assert.equal(all.result.otherBook.length,0,'nobody is listed apart: every log book is compared');
@@ -172,7 +172,7 @@ test('the screen chooses the log book before the upload, keeps a file and a resu
  assert.match(page,/<div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">\s*\{SHEET_TABS\.map\(/);
  assert.match(page,/useState\(\(\)=>Object\.fromEntries\(SHEET_TABS\.map\(b=>\[b\.key,blankTab\(\)\]\)\)\)/,'one file, check and result per log book');
  assert.match(page,/siteSheetView\(\{sheet:held\.file\.sheet,data,site:at,\.\.\.selectionOf\(\{\.\.\.held\.filter,from,to,batch:''\}\),sheetBook:sheetBookOf\(key\)\}\)/,'the check is of the log book of its tab');
- assert.match(page,/const views=\{VLB:vlb,ELB:elb,LMV:lmv,ALL:all\}/,'the All sheets tab keeps its own result');
+ assert.match(page,/const views=\{VLB:vlb,ELB:elb,LMV:lmv,DLB:dlb,ALL:all\}/,'the DLB and All sheets tabs keep their own results');
  assert.match(page,/<TripCardFilters tabs=\{false\} /,'the log book is not chosen again after the upload');
  assert.match(source('../src/trip-card-verdict.jsx'),/\{tabs&&<div className="tcv-tabs" role="tablist" aria-label="Log book">/);
  const ids=operationReports.map(r=>r.id);
