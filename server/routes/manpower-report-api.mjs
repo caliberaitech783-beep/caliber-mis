@@ -395,6 +395,15 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    send(body){try{const days=JSON.parse(body).days;resolve(Array.isArray(days)?days:[]);}catch(error){reject(error);}}};
   void readAttendance(true)({query:{from,to,only:'days'},logBookScope:{sites:null}},res,reject).catch(reject);
  });
+ // The register's own answer (the same as GET /api/reports/manpower/attendance) for a read the server makes itself: the Final
+ // Attendance Roster reads one site's month through it (server/routes/final-roster.mjs), so both always count the same duties.
+ // scope: the site access of the read ({sites:[canonical site names]} or {sites:null}); at most 31 days.
+ const attendanceRead=({from,to,scope})=>new Promise((resolve,reject)=>{
+  const refused=(status,body)=>reject(Object.assign(new Error(body?.error||'The attendance could not be read.'),{status}));
+  const res={set(){return res;},type(){return res;},status(code){return {json:body=>refused(code,body)};},
+   send(body){try{resolve(JSON.parse(body));}catch(error){reject(error);}}};
+  void readAttendance(false)({query:{from,to},logBookScope:{sites:scope?.sites??null}},res,reject).catch(reject);
+ });
  // Earlier red / orange repeats per driver, read only when someone asks for them.
  // Only the card fields that decide a duty are read, one week at a time, from all three log books.
  app.get('/api/reports/manpower/ot-history',...protect,async(req,res,next)=>{
@@ -455,5 +464,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    res.set('Cache-Control','private, no-store').json(body);
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
- return {hrFeedDays};
+ return {hrFeedDays,attendanceRead};
 }

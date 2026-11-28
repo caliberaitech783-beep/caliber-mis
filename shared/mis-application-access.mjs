@@ -21,6 +21,8 @@ export function misPageAllowed(session,page,view){
  // VTC Master and OD Master (owner, 28 Nov 2026): HR (whoever keeps Employee Master) and the card makers, as Caliber ID
  // Re-check, each for the sites of their login (server/routes/attendance-masters.mjs).
  if(page==='VTC Master'||page==='OD Master')return misPageAllowed(session,'Caliber ID Re-check',view);
+ // Final Attendance Roster (owner, 28 Nov 2026): the same people, each for the sites of their login (server/routes/final-roster.mjs).
+ if(page==='Final Attendance Roster'||page==='Leave Master')return misPageAllowed(session,'Caliber ID Re-check',view);
  // Attendance approval (owner, 27 Nov 2026): every MIS login; the page lists only the sites and levels given to it.
  if(page==='Attendance approval')return true;
  if(page==='Caliber ID Re-check')return ['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan','Employee master'].some(name=>misPageAllowed(session,name,view));
@@ -130,6 +132,25 @@ export function misRequestAllowed(session,req){
   if(route==='/api/attendance-masters')return read||req.method==='POST';
   if(route==='/api/attendance-masters/people')return read;
   return req.method==='PUT'||req.method==='DELETE';
+ }
+ // Final Attendance Roster: the roster, single-punch decisions, staff OT days, holidays, final marks, the lock and the Director's
+ // unlock OTP, for the people of the pages above (the route checks the site; a wide holiday needs an MIS administrator there).
+ if(route==='/api/final-roster'||route.startsWith('/api/final-roster/')){
+  if(!allowed('Final Attendance Roster'))return false;
+  if(['/api/final-roster','/api/final-roster/site','/api/final-roster/sanctions','/api/final-roster/salary'].includes(route))return read;
+  if(route==='/api/final-roster/holidays')return read||req.method==='POST';
+  if(/^\/api\/final-roster\/holidays\/\d{1,18}$/.test(route))return req.method==='DELETE';
+  if(route==='/api/final-roster/staff-ot')return req.method==='PUT';
+  if(['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify'].includes(route))return req.method==='POST';
+  return false;
+ }
+ // Leave Master: the leaves of other staff, for the same people; the rule and a site's work type change only with a Director's OTP.
+ if(route==='/api/leave-master'||route.startsWith('/api/leave-master/')){
+  if(!allowed('Leave Master'))return false;
+  if(route==='/api/leave-master')return read||req.method==='POST';
+  if(route==='/api/leave-master/people')return read;
+  if(route==='/api/leave-master/change'||route==='/api/leave-master/change/verify')return req.method==='POST';
+  return /^\/api\/leave-master\/\d{1,18}$/.test(route)&&req.method==='DELETE';
  }
  if(route==='/api/erp-masters/status')return read&&['Work Order master','Financial Year master','Company master','Pulse Master Sync'].some(allowed);
  if(route==='/api/erp-masters/sync')return allowed('Pulse Master Sync');

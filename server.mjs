@@ -62,6 +62,8 @@ import {registerErpEmployees} from './server/routes/erp-employee-source.mjs';
 import {registerEmployeeSiteMoves} from './server/routes/employee-site-move.mjs';
 import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
+import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
+import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -8075,7 +8077,9 @@ const employeeMasterDoor=createEmployeeMasterDoor({pool,sendButtons:(chatId,text
 // Directors, then locked (shared/attendance-approval.mjs). Approve / Send back on Telegram or from the screen.
 const attendanceApproval=createAttendanceApproval({pool,sendButtons:(chatId,text,buttons,options)=>misTelegram.sendButtons(chatId,text,buttons,options),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),
  // RHR unlock OTP (owner, 27 Nov 2026): Telegram, WhatsApp when Telegram is not connected. approvalOtpDelivery is set below; read when used.
- deliverOtp:request=>approvalOtpDelivery.send(request)});
+ deliverOtp:request=>approvalOtpDelivery.send(request),
+ // A day of a month locked for salary is not unlocked by RHR; finalRoster is set below and read when a request comes.
+ salaryLocked:day=>finalRoster.salaryLocked(day)});
 // A tapped button belongs to a release approval, the Employee Master door or an attendance day; each knows its own buttons.
 telegramCallbacks.handle=async input=>(await releaseOtp.handleTelegramCallback(input))??(await employeeMasterDoor.handleTelegramCallback(input))??attendanceApproval.handleTelegramCallback(input);
 // A text after Send back is the reason.
@@ -8148,6 +8152,14 @@ registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScop
 // arrived days of saved records and skips a day already written, so a running VTC reaches the muster every day.
 // requireHr: HR Pulse's VTC Form / VTC approvals put an approved VTC into VTC Master (/api/integrations/hr/vtc).
 registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});
+// Final Attendance Roster, for salary (owner, 28 Nov 2026): Roster 1 from the trip cards of the days the Directors locked, Roster 2 from
+// the biometric punches, the Public Holiday calendar, and a lock only a Director's OTP opens (shared/final-roster.mjs).
+// Leave Master, for other staff (owner, 28 Nov 2026): the rule per work type (OB, Coal) and each person's leaves; the roster works out
+// which leave days are paid (shared/leave-master.mjs). finalRoster is set on the next line and read when a leave changes.
+const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+registerLeaveMaster(app,{leave:leaveMaster,requireSession,requireAdministrator,getSiteScope:logBookScope});
+const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
 registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),afterMove:()=>hrSiteMoveOutbox?.flush()});

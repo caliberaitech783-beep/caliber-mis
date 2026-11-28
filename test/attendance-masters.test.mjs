@@ -156,7 +156,7 @@ test('Masters › VTC Master and OD Master: the people of Caliber ID Re-check, t
  assert.equal(allowed('POST','/api/attendance-masters/12'),false);
  assert.equal(allowed('GET','/api/attendance-masters',['Reports']),false);
  const main=read('../src/main.jsx');
- assert.match(main,/'Attendance approval','VTC Master','OD Master','Capacity master'/);
+ assert.match(main,/'Attendance approval','VTC Master','OD Master',(?:'Final Attendance Roster',(?:'Leave Master',)?)?'Capacity master'/);
  assert.match(main,/renderedActive==='VTC Master'\|\|renderedActive==='OD Master' \? \(<AttendanceMasters /);
  assert.ok(read('../server.mjs').includes('registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});'),'the day writer runs even with scheduled jobs off; HR Pulse puts approved VTC in');
  assert.match(read('../src/attendance-register.jsx'),/\['od','Teal','On Duty, OD \(present\)'\]/);
@@ -165,6 +165,26 @@ test('Masters › VTC Master and OD Master: the people of Caliber ID Re-check, t
  assert.match(read('../src/manpower-reports.css'),/\.mp-flag-od\{[\s\S]*tr\.mp-duty-od>td\{/);
  const screen=read('../src/attendance-masters.jsx');
  for(const step of ['Step 1 · ${info.title}','Step 2 · ${info.title}','Step 3 · ${record.caliberCode}'])assert.ok(screen.includes(step),step);
+});
+
+test('OD Master takes other staff too; a staff OD writes nothing into trip card attendance',async t=>{
+ const {pool,call,days,api,setToday}=await setup(t);
+ const people=(await call('GET /api/attendance-masters/people',{query:{site:'Sasti OC',kind:'od'}})).payload.people;
+ assert.deepEqual(people.map(p=>[p.name,p.role]),[['Anil Pawar','Operator'],['Helper One','Staff'],['Ram Kumar','Driver']],'OD lists everyone of the site');
+ assert.equal((await call('POST /api/attendance-masters',{body:{kind:'vtc',site:'Sasti OC',employeeIds:['3'],...vtcBody}})).status,400,'VTC stays drivers and operators only');
+ assert.equal((await call('POST /api/attendance-masters',{body:{kind:'od',site:'Sasti OC',employeeIds:['4'],...odBody}})).status,400,'a person of another site is refused');
+ const saved=await call('POST /api/attendance-masters',{body:{kind:'od',site:'Sasti OC',employeeIds:['1','3'],...odBody}});
+ assert.deepEqual([saved.status,saved.payload.saved,saved.payload.presentDays],[200,2,2],'only the driver\'s two days go into attendance');
+ assert.deepEqual((await days()).map(d=>[d.id,d.date]),[['1','2026-11-20'],['1','2026-11-21']]);
+ setToday('2026-11-30');await api.fill();
+ assert.equal((await days()).length,2,'the timer never writes a staff OD either');
+ const month=(await call('GET /api/attendance-masters',{query:{kind:'od',month:'2026-11'}})).payload;
+ assert.deepEqual([month.total.people,month.total.drivers,month.total.operators,month.total.staff],[2,1,0,1]);
+ const staff=month.records.find(r=>r.name==='Helper One');
+ assert.equal(staff.role,'Staff');
+ assert.equal((await pool.query('SELECT book_kind FROM mis_attendance_masters WHERE id=$1',[staff.id])).rows[0].book_kind,'staff');
+ assert.equal((await call('PUT /api/attendance-masters/:id',{params:{id:staff.id},body:{...odBody,toDate:'2026-11-22'}})).status,200);
+ assert.equal((await days()).length,2);
 });
 
 test('a VTC approved in HR Pulse goes into VTC Master once per request, and its days are present',async t=>{

@@ -13,6 +13,9 @@
 // insert is idempotent). A day the Directors locked refuses the write (SQLSTATE CA423, answered 423); unlock it first.
 // A record replaces a Present — 0 trips or a VTC Training of Shift A that day, as VTC Training does; it never replaces
 // another record's day, because two records of one person may not share a day.
+// OD takes other staff too (owner, 28 Nov 2026, Final Attendance Roster: "OD Master: now takes other staff too"). A staff
+// OD is kept with book_kind 'staff' and writes nothing into mis_shift_attendance, which is trip card attendance: only the
+// Final Attendance Roster reads it (server/routes/final-roster.mjs). VTC stays drivers and operators only.
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {siteAllowed,requireLogBookSite,employeeAtLocation,logBookSiteScope} from '../../shared/log-book-access.mjs';
 import {displaySiteName,REGION_DATA} from '../../shared/region-scope.mjs';
@@ -48,11 +51,14 @@ const idOk=value=>/^[1-9]\d{0,17}$/.test(String(value??''));
 const numberOf=field=>`NULLIF(substring(regexp_replace(upper(COALESCE(record_data->>'${field}','')),'[[:space:]/-]','','g') from '^(?:CMPL|CMLL)?0*([1-9][0-9]{0,8})$'),'')`;
 const RECORD_NUMBER=`COALESCE(${numberOf('caliberId')},${numberOf('employeeId')},${numberOf('caliberCode')})`;
 const isDriverText=designation=>/DRIVER/i.test(String(designation||''));
+export const STAFF_BOOK_KIND='staff';
+const bookKindOf=person=>!drivesOrOperates(person.record)?STAFF_BOOK_KIND:isDriverText(person.designation)?'vehicle':'equipment';
+const roleOf=bookKind=>bookKind===STAFF_BOOK_KIND?'Staff':bookKind==='equipment'?'Operator':'Driver';
 const personOf=(row)=>{const e=row.record_data||{},who=employeeIdentity(e);
  return {id:String(row.id),list:row.master_name,caliberCode:who.caliberCode||who.employeeId,name:text(e.employee||e.employeeName||e.name),designation:employeeDesignation(e),record:e};};
 const recordOut=(row,today)=>{
  const record={id:String(row.id),kind:row.kind,site:displaySiteName(row.site)||row.site,siteKey:canonicalSiteName(row.site),employeeId:String(row.employee_id),
-  caliberCode:row.caliber_code,name:row.employee_name,designation:row.designation,role:row.book_kind==='equipment'?'Operator':'Driver',
+  caliberCode:row.caliber_code,name:row.employee_name,designation:row.designation,role:roleOf(row.book_kind),
   from:row.from,to:row.to,details:row.details||{},createdBy:row.created_name||row.created_by,createdAt:row.created_at,updatedBy:row.updated_name||row.updated_by||'',updatedAt:row.updated_at||null};
  return {...record,status:masterStatus(record,today)};
 };
@@ -75,7 +81,7 @@ const DROP_DAYS_SQL=`DELETE FROM mis_shift_attendance WHERE master_id=$1 AND rea
 const FILL_DAYS_SQL=`INSERT INTO mis_shift_attendance (book_date,site,shift,employee_id,asset_id,kind,reason,remarks,recorded_by,master_id)
  SELECT d::date,m.site,$2,m.employee_id,NULL,m.book_kind,CASE m.kind WHEN 'vtc' THEN $3 ELSE $4 END,m.remarks,m.created_by,m.id
  FROM mis_attendance_masters m CROSS JOIN LATERAL generate_series(GREATEST(m.from_date,$1::date-2),LEAST(m.to_date,$1::date),interval '1 day') AS d
- WHERE m.deleted_at IS NULL AND m.from_date<=$1::date AND m.to_date>=$1::date-2
+ WHERE m.deleted_at IS NULL AND m.book_kind<>'staff' AND m.from_date<=$1::date AND m.to_date>=$1::date-2
  ON CONFLICT (book_date,site,shift,employee_id) DO NOTHING`;
 
 export function registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),today=()=>indiaToday(),timerMs=5*60_000,requireHr=null}){
@@ -108,7 +114,7 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
   await fill();
   const {rows}=await pool.query(`SELECT ${SELECT_COLUMNS} FROM mis_attendance_masters WHERE deleted_at IS NULL AND kind=$1 AND from_date<=$3::date AND to_date>=$2::date ORDER BY site,employee_name,from_date,id`,[kind,range.from,range.to]);
   const records=rows.filter(row=>siteAllowed(req.logBookScope,row.site)).map(row=>{const record=recordOut(row,now);return {...record,month:monthView(record,month,now)};});
-  const summary=siteSummary(records,month,{today:now,isDriver:record=>record.role==='Driver'});
+  const summary=siteSummary(records,month,{today:now,isDriver:record=>record.role==='Driver',isStaff:record=>record.role==='Staff'});
   res.json({kind,month,today:now,records,...summary,sites:summary.sites,siteOptions:mySites(req.logBookScope)});
  }));
 
@@ -116,28 +122,31 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
   const site=canonicalSiteName(req.query.site);
   if(!site)fail('Choose a site.');
   requireLogBookSite(req.logBookScope,req.query.site);
+  // OD takes other staff too; VTC lists drivers and operators only.
+  const staffToo=req.query.kind==='od';
   const seen=new Set(),people=[];
   for(const person of await readPeople(pool)){
-   if(!employeeAtLocation(person.record,site)||employeeLeft(person.record)||!drivesOrOperates(person.record))continue;
+   if(!employeeAtLocation(person.record,site)||employeeLeft(person.record)||(!staffToo&&!drivesOrOperates(person.record)))continue;
    const key=person.caliberCode||person.id;if(seen.has(key))continue;seen.add(key);
-   people.push({id:person.id,caliberCode:person.caliberCode,name:person.name,designation:person.designation,role:isDriverText(person.designation)?'Driver':'Operator'});
+   people.push({id:person.id,caliberCode:person.caliberCode,name:person.name,designation:person.designation,role:roleOf(bookKindOf(person))});
   }
   res.json({site:displaySiteName(req.query.site)||req.query.site,people:people.sort((a,b)=>a.name.localeCompare(b.name))});
  }));
 
  // The checks every save makes: the site is the login's, each person is a driver or operator of the site, and no
  // other record of that person shares a day.
- const checkPeople=async(client,req,{site,ids,from,to,except=null})=>{
+ const checkPeople=async(client,req,{kind,site,ids,from,to,except=null})=>{
   requireLogBookSite(req.logBookScope,site);
   const siteKey=canonicalSiteName(site);
   const people=await readPeople(client,ids),chosen=new Map();
   for(const id of ids){
    const person=people.find(p=>p.id===id);
-   if(!person||!employeeAtLocation(person.record,siteKey)||employeeLeft(person.record)||!drivesOrOperates(person.record))continue;
+   if(!person||!employeeAtLocation(person.record,siteKey)||employeeLeft(person.record)||(kind!=='od'&&!drivesOrOperates(person.record)))continue;
    chosen.set(id,person);
   }
   const refused=ids.filter(id=>!chosen.has(id));
-  if(refused.length)fail(refused.length===1&&ids.length===1?'Choose a driver or operator of this site.':`${refused.length} of the chosen people are not drivers or operators of this site. Nothing was saved; remove them and save again.`);
+  const who=kind==='od'?['an employee','employees']:['a driver or operator','drivers or operators'];
+  if(refused.length)fail(refused.length===1&&ids.length===1?`Choose ${who[0]} of this site.`:`${refused.length} of the chosen people are not ${who[1]} of this site. Nothing was saved; remove them and save again.`);
   const {rows}=await client.query(`SELECT id,kind,employee_id,employee_name,from_date::text AS "from",to_date::text AS "to" FROM mis_attendance_masters
    WHERE deleted_at IS NULL AND employee_id=ANY($1::bigint[]) AND from_date<=$3::date AND to_date>=$2::date AND ($4::bigint IS NULL OR id<>$4)`,[ids,from,to,except]);
   const clash=rows.find(row=>overlaps(row,{from,to}));
@@ -146,6 +155,8 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
  };
  const writeDays=async(client,row,by)=>{
   const days=arrivedDays({from:row.from,to:row.to},today());
+  // A staff OD is not trip card attendance: nothing is written; the Final Attendance Roster reads the record itself.
+  if(row.book_kind===STAFF_BOOK_KIND)return 0;
   await client.query(DROP_DAYS_SQL,[row.id,MASTER_KINDS[row.kind].reason,row.site,days]);
   if(days.length)await client.query(WRITE_DAYS_SQL,[days,row.site,TRAINING_SHIFT,row.employee_id,row.book_kind,MASTER_KINDS[row.kind].reason,row.remarks,by,row.id]);
   return days.length;
@@ -161,13 +172,13 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
   const saved=await transaction(async client=>{
    // One save at a time, so two saves of one person cannot both pass the day check.
    await client.query("SELECT pg_advisory_xact_lock(hashtext('mis-attendance-masters'))");
-   const {siteKey,chosen}=await checkPeople(client,req,{site:req.body.site,ids,from:entry.from,to:entry.to});
+   const {siteKey,chosen}=await checkPeople(client,req,{kind,site:req.body.site,ids,from:entry.from,to:entry.to});
    const remarks=masterRemarks(kind,entry.details),out=[];let days=0;
    for(const id of ids){
     const person=chosen.get(id);
     const {rows:[row]}=await client.query(`INSERT INTO mis_attendance_masters(kind,site,employee_id,caliber_code,employee_name,designation,book_kind,from_date,to_date,details,remarks,created_by,created_name)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING ${SELECT_COLUMNS},remarks`,
-     [kind,siteKey,id,person.caliberCode,person.name,person.designation,isDriverText(person.designation)?'vehicle':'equipment',entry.from,entry.to,JSON.stringify(entry.details),remarks,login(req),nameOf(req)]);
+     [kind,siteKey,id,person.caliberCode,person.name,person.designation,bookKindOf(person),entry.from,entry.to,JSON.stringify(entry.details),remarks,login(req),nameOf(req)]);
     days+=await writeDays(client,row,login(req));out.push(recordOut(row,today()));
    }
    return {records:out,days};
@@ -188,7 +199,7 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
    requireLogBookSite(req.logBookScope,old.site);
    const entry=checkMasterEntry(old.kind,req.body||{},{today:today()});
    if(entry.error)fail(entry.error);
-   await checkPeople(client,req,{site:old.site,ids:[String(old.employee_id)],from:entry.from,to:entry.to,except:old.id});
+   await checkPeople(client,req,{kind:old.kind,site:old.site,ids:[String(old.employee_id)],from:entry.from,to:entry.to,except:old.id});
    const {rows:[row]}=await client.query(`UPDATE mis_attendance_masters SET from_date=$2,to_date=$3,details=$4,remarks=$5,updated_by=$6,updated_name=$7,updated_at=NOW()
     WHERE id=$1 RETURNING ${SELECT_COLUMNS},remarks`,[old.id,entry.from,entry.to,JSON.stringify(entry.details),masterRemarks(old.kind,entry.details),login(req),nameOf(req)]);
    await writeDays(client,row,login(req));

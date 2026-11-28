@@ -101,9 +101,9 @@ export function masterStatus(record,today=indiaToday()){
 }
 // Step 1 of a month: one line per site with the people, the ongoing / completed (VTC) or full / half day (OD), drivers,
 // operators and the present days so far; and the All sites line.
-export function siteSummary(records,month,{today=indiaToday(),isDriver=()=>false}={}){
+export function siteSummary(records,month,{today=indiaToday(),isDriver=()=>false,isStaff=()=>false}={}){
  const sites=new Map();
- const blank=(key,site)=>({key,site,people:new Set(),entries:0,ongoing:0,completed:0,half:0,drivers:new Set(),operators:new Set(),present:0,coming:0});
+ const blank=(key,site)=>({key,site,people:new Set(),entries:0,ongoing:0,completed:0,half:0,drivers:new Set(),operators:new Set(),staff:new Set(),present:0,coming:0});
  const all=blank('*','All sites');all.total=true;
  for(const record of records){
   const view=monthView(record,month,today);if(!view.days.length)continue;
@@ -113,9 +113,10 @@ export function siteSummary(records,month,{today=indiaToday(),isDriver=()=>false
    const status=masterStatus(record,today);
    if(['Ongoing','Running','Planned'].includes(status))one.ongoing++;else one.completed++;
    if(record.kind==='od'&&record.details?.dayPart&&record.details.dayPart!=='Full day')one.half++;
-   (isDriver(record)?one.drivers:one.operators).add(record.employeeId);
+   // Other staff are on the OD Master only (owner, 28 Nov 2026); they are counted apart from drivers and operators.
+   (isStaff(record)?one.staff:isDriver(record)?one.drivers:one.operators).add(record.employeeId);
   }
  }
- const done=line=>({...line,people:line.people.size,drivers:line.drivers.size,operators:line.operators.size});
+ const done=line=>({...line,people:line.people.size,drivers:line.drivers.size,operators:line.operators.size,staff:line.staff.size});
  return {sites:[...sites.values()].map(done).sort((a,b)=>a.site.localeCompare(b.site)),total:done(all)};
 }
