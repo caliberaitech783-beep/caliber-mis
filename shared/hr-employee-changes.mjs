@@ -2,7 +2,7 @@
 // removed only there, and Pulse-II copies every change within a minute. HR Pulse says which employee numbers
 // changed and gives every line each of those people has now (server/services/hr-employee-minute-copy.mjs).
 // This file works out, without writing, what that means for Pulse-II's Employee Master:
-//  - one line in HR Pulse: the person takes HR's name, department, designation, category, status, reporting to,
+//  - one line in HR Pulse: the person takes HR's name, department, designation, category, status, reporting to, working hours,
 //    contact and leaving date; a person Pulse-II does not have is added. The record keeps its id, so every saved
 //    card keeps its driver;
 //  - HR marks LEFT: the person stays in the list but is never matched on a new card;
@@ -18,10 +18,12 @@ import {employeeNumber,recordNumber,hrSiteName,isDummyNumber,HR_MASTER_EXISTING_
 export const HR_COPY_STOP_LIMIT=50;
 export const HR_COPY_SOURCE='HR Pulse';
 // The fields of an Employee master line the plan reads; the server reads only these, never the whole record.
-export const HR_CHANGE_EXISTING_FIELDS=[...new Set([...HR_MASTER_EXISTING_FIELDS,'siteLockedBy','hrReportingTo','hrContact','hrLeavingDate'])];
+export const HR_CHANGE_EXISTING_FIELDS=[...new Set([...HR_MASTER_EXISTING_FIELDS,'siteLockedBy','hrReportingTo','hrContact','hrLeavingDate','hrWorkingHours'])];
 
 const text=value=>value===null||value===undefined?'':String(value).trim();
 const same=(a,b)=>String(a??'')===String(b??'');
+// HR Pulse sends 8, 9, 10 or 12 (null while not set); anything else is left blank.
+export const hrWorkingHours=value=>{const hours=Number(value);return value!==null&&value!==''&&[8,9,10,12].includes(hours)?`${hours} hours`:'';};
 const siteOf=record=>text(record.site||record.currentLocation||record.location);
 const words=name=>text(name).toUpperCase().split(/[^A-Z]+/).filter(Boolean);
 export const nameKey=name=>words(name).join(' ');
@@ -70,7 +72,9 @@ export function planHrChanges(existing,numbers,lines,{now=new Date().toISOString
   }
   const line=hr[0],left=text(line.status).toUpperCase()==='LEFT',ourSite=hrSiteName(line.site),hrSite=ourSite||text(line.site);
   const details={name:text(line.name),hrCategory:text(line.category),hrRegion:text(line.region),hrSite:text(line.site),hrStatus:text(line.status).toUpperCase(),status:left?'Left':'Active',hrListed:true,hrLeft:left,
-   hrReportingTo:text(line.reportingTo),hrContact:text(line.contact),hrLeavingDate:text(line.leavingDate).slice(0,10)};
+   hrReportingTo:text(line.reportingTo),hrContact:text(line.contact),hrLeavingDate:text(line.leavingDate).slice(0,10),
+   // Working Hours set in HR Pulse's Job & Posting Details (owner, 28 Nov 2026), kept as "12 hours"; shown read only.
+   hrWorkingHours:hrWorkingHours(line.workingHours)};
   if(text(line.department))details.currentDepartmentName=text(line.department);
   if(text(line.designation))details.currentDesignationName=text(line.designation);
   if(!details.name){hold(number,line,'no-name','HR Pulse gives no name for this number. Nobody was changed.');continue;}
