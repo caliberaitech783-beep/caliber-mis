@@ -149,3 +149,23 @@ test('Step 3 shows the normal shift and the OT shift of every case, each with it
  const brown=list.rows.find(r=>r.employeeId==='E3');
  assert.equal(normal.value(brown),'02-11 · Shift A · VE3');assert.equal(otShift.value(brown),'—','a one-shift case has no OT shift to show');
 });
+
+// Owner, 28 Nov 2026 (live, Jayant OC): Step 4 showed 26-11 before 02-11 and Step 6 Shift B before Shift A. A report table
+// with an HMR hours column opens sorted by those hours, longest first; the step tables keep the order the step gives.
+test('the step tables open in the order given, not sorted by HMR hours',async()=>{
+ const {defaultDurationSort}=await import('../src/duration-sort.mjs');
+ const view=await mount({siteKey:'jayant ob',shift:'S1',driver:'E1|jayant ob',duty:'E12026-11-02S1'});
+ const days=section(view(),'manpower-ot-shift-days'),cards=section(view(),'manpower-ot-shift-cards');
+ assert.deepEqual(days.rows.map(r=>r.date),['2026-11-01','2026-11-02'],'Step 4: date by date');
+ assert.deepEqual(cards.rows.map(r=>r.shift),['S1','S3'],'Step 6: the shifts in the order worked');
+ for(const [name,table] of [['Step 4',days],['Step 6',cards]]){
+  assert.deepEqual(defaultDurationSort(table.columns),{key:'',direction:'asc'},name+' opens unsorted');
+  assert.equal(table.columns.find(c=>c.key==='hours').duration,false,name);
+  assert.equal(table.columns.find(c=>c.key==='date').sortValue(table.rows[1]),'2026-11-02',name+': the Duty date heading sorts by the real date');
+ }
+ // Date by shift Step 4 says "OT duties first": it keeps that order too.
+ const dates=await component([filters,{query,payload},'',false,0,{},false,false,'',blank,'',undefined,{siteKey:'jayant ob',filter:'',scope:true,date:'',shift:'',equipment:'*',flag:''}]);
+ const drivers=section(dates(),'manpower-ot-drivers');
+ assert.deepEqual(defaultDurationSort(drivers.columns),{key:'',direction:'asc'});
+ assert.equal(drivers.rows[0].flag,'red');assert.equal(drivers.rows.at(-1).flag,'normal');
+});
