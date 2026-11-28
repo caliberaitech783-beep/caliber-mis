@@ -64,7 +64,7 @@ test('a mine, then a shift: every red, orange and brown driver of that shift, th
  // Shift A: E1 (red and orange) and E3 (brown); the normal driver is not listed.
  press(view,'2 drivers with OT · Shift A');
  const drivers=()=>section(view(),'manpower-ot-shift-drivers');
- assert.equal(drivers().title,'Step 3 · Jayant OC · Shift A · 01-11-26 to 02-11-26 · Red, orange and brown · drivers');
+ assert.equal(drivers().title,'Step 3 · Jayant OC · Shift A · 01-11-26 to 02-11-26 · All colours · drivers');
  assert.deepEqual(drivers().rows.map(r=>[r.employeeId,r.red,r.orange,r.review,r.ot,r.duties,r.dates]),[['E1',1,1,0,2,2,'01-11-26, 02-11-26'],['E3',0,0,1,1,1,'02-11-26']],'all his colours on his own line');
  assert.ok(!drivers().columns.some(c=>['site','shifts'].includes(c.key)),'one site and one shift: neither is a column');
  assert.equal(drivers().rowClassName(drivers().rows[0]),'mp-duty-red');
@@ -109,4 +109,25 @@ test('Step 4 counts and history read the driver’s site; nothing shows as zero 
  assert.deepEqual([row.otMonthRed,row.otMonthOrange,row.otYearRed,row.otYearOrange],[3,1,9,2]);
  assert.equal(section(loaded(),'manpower-ot-shift-drivers').rows.find(r=>r.employeeId==='E3').otYearRed,0,'a driver of the same site with no OT this year');
  assert.ok(categories(loaded()).includes('manpower-ot-driver-history'),'Show history opens the month-wise history');
+});
+
+// Two sites (owner, 28 Nov 2026): Y1 worked Shift A at Jayant OC and Shift B at Sasti OC, dark yellow at both. Yellow is not OT:
+// his line lists the colour, but Drivers with OT and OT duties leave him out, and the case lists the other site's shift too.
+test('a two-site driver is dark yellow, listed with his colour but never counted as OT',async()=>{
+ const sasti={...duty('Y1','2026-11-01','S2','yellow'),id:'Y1-sasti',site:'Sasti OC',siteKey:'sasti ob',books:'CARD-Y1-SASTI'};
+ const yellowDuties=[...otDuties,{...duty('Y1','2026-11-01','S1','yellow'),id:'Y1-jayant'},sasti];
+ const two=(siteKey,site)=>({...event('y@'+siteKey,'Y1','yellow','2026-11-01 S1; 2026-11-01 S2'),siteKey,site,twoSites:true,dutyKeys:['Y1-jayant','Y1-sasti']});
+ const withYellow={...payload,otDuties:yellowDuties,ot:[...ot,two('jayant ob','Jayant OC'),two('sasti ob','Sasti OC')]};
+ const open=osPick=>component([filters,{query,payload:withYellow},'',false,0,{},false,false,'',blank,'',undefined,undefined,undefined,undefined,undefined,undefined,{},'shift',{siteKey:'',shift:'',flag:'',equipment:'',driver:'',duty:'',...osPick}]);
+ const sites=section((await open({}))(),'manpower-ot-shift-sites');
+ assert.deepEqual(sites.rows.map(r=>[r.site,r.drivers,r.yellow,r.ot]),[['Jayant OC',3,1,7],['Sasti OC',0,1,0],['All sites',3,2,7]],'Y1 adds to Dark yellow, not to Drivers with OT or OT duties');
+ assert.ok(sites.columns.some(c=>c.key==='yellow'&&c.label==='Dark yellow drivers')&&sites.columns.some(c=>c.key==='lightyellow'));
+ const shift=await open({siteKey:'jayant ob',shift:'S1'});
+ const y1=section(shift(),'manpower-ot-shift-drivers').rows.find(r=>r.employeeId==='Y1');
+ assert.deepEqual([y1.yellow,y1.ot,y1.flag],[1,0,'yellow']);
+ const opened=await open({siteKey:'jayant ob',shift:'S1',driver:'Y1|jayant ob',duty:'Y1-jayant'});
+ assert.deepEqual(section(opened(),'manpower-ot-shift-case').rows.map(r=>r.id),['y@jayant ob'],'the case of his own site');
+ const cards=section(opened(),'manpower-ot-shift-cards');
+ assert.deepEqual(cards.rows.map(r=>[r.site,r.shift]),[['Jayant OC','S1'],['Sasti OC','S2']],'the other site’s shift is listed with its card');
+ assert.ok(cards.columns.some(c=>c.key==='site'),'two sites: the site returns as a column');
 });

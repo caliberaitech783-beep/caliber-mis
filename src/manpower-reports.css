@@ -71,3 +71,12 @@
 .mp-flag-od{background:#0f8a6c;border-color:#0b6b54;color:#fff}.mp-reports tr.mp-duty-od>td{background:color-mix(in srgb,#0f8a6c 16%,var(--card,#fff))}.mp-reports tr.mp-duty-od>td:first-child{border-left:5px solid #0f8a6c}
 /* Shift-wise OT drivers: each OT date of a driver as a small unbroken tag, so a list of dates wraps between dates, not inside one. */
 .mp-ot-dates{display:flex;flex-wrap:wrap;gap:3px;min-width:9em;max-width:16em}.mp-ot-dates>span{white-space:nowrap;padding:1px 5px;border-radius:5px;background:color-mix(in srgb,currentColor 8%,transparent);font-size:.92em}
+/* Two sites (owner, 28 Nov 2026): dark yellow is back-to-back duties at two different sites, light yellow Shift A and Shift C
+   at two sites. Not OT for HR. Dark text on both boxes (white on #d4a017 is too faint); the row tints mix with the card
+   colour, so they stay readable in the dark theme too. */
+.mp-flag-yellow{background:#d4a017;border-color:#a67c00;color:#1f1600}.mp-flag-lightyellow{background:#fff3a3;border-color:#e0c840;color:#5a4a00}
+.mp-reports tr.mp-ot-yellow td:first-child{border-left:5px solid #b8860b}.mp-reports tr.mp-ot-lightyellow td:first-child{border-left:5px solid #e8d55a}
+.mp-reports tr.mp-duty-yellow>td{background:color-mix(in srgb,#d4a017 30%,var(--card,#fff))}.mp-reports tr.mp-duty-lightyellow>td{background:color-mix(in srgb,#ffe970 30%,var(--card,#fff))}
+.mp-reports tr.mp-duty-yellow>td:first-child{border-left:5px solid #b8860b}.mp-reports tr.mp-duty-lightyellow>td:first-child{border-left:5px solid #e8d55a}
+.mp-reports .generated-report-section .reports-detail-table .report-filter-table tbody tr.mp-duty-yellow:hover>td{background:color-mix(in srgb,#d4a017 40%,var(--card,#fff));color:inherit}
+.mp-reports .generated-report-section .reports-detail-table .report-filter-table tbody tr.mp-duty-lightyellow:hover>td{background:color-mix(in srgb,#ffe970 42%,var(--card,#fff));color:inherit}

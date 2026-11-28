@@ -8,6 +8,9 @@
 .ar-register :is(.ar-legend-item,.ar-code).ar-flag-red{background:#c92c2c;color:#fff}
 .ar-register :is(.ar-legend-item,.ar-code).ar-flag-orange{background:#fbd3a8;color:#7a3a00}
 .ar-register :is(.ar-legend-item,.ar-code).ar-flag-review{background:#e8d2bd;color:#5c3310}
+/* Duties at two different sites (owner, 28 Nov 2026): dark yellow back-to-back, light yellow Shift A and C; not OT for HR. */
+.ar-register :is(.ar-legend-item,.ar-code).ar-flag-yellow{background:#d4a017;color:#1f1600}
+.ar-register :is(.ar-legend-item,.ar-code).ar-flag-lightyellow{background:#fff3a3;color:#5a4a00}
 .ar-register :is(.ar-legend-item,.ar-code).ar-flag-zero{background:#e1edff;color:#1c4f9c}
 /* VTC Training (shared/vtc-training.mjs): present, in its own purple. */
 .ar-register :is(.ar-legend-item,.ar-code).ar-flag-training{background:#ecdffb;color:#5b2296}

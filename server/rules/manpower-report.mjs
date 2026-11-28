@@ -93,7 +93,12 @@ export const cardSource=cards=>{
  const scanned=cards.some(c=>c.data?.scanCardId),manual=cards.some(c=>!c.data?.scanCardId);
  return scanned&&manual?'scanned+manual':scanned?'scanned':'manual';
 };
-const flagTally=events=>Object.fromEntries(['red','orange','review'].map(severity=>[severity,events.filter(e=>e.severity===severity).length]));
+// Two sites (owner, 28 Nov 2026): dark yellow is back-to-back duties at two different sites, light yellow Shift A and Shift C
+// of one day at two sites. They are shown in OT & Multiple Duties but are not OT for HR: never counted as OT, and the HR
+// feed is built without them (buildOt twoSites:false), so HR Pulse receives what it received before.
+export const OT_FLAGS=['red','orange','review'],TWO_SITE_FLAGS=['yellow','lightyellow'];
+export const isOtFlag=flag=>OT_FLAGS.includes(flag);
+const flagTally=events=>Object.fromEntries(['red','orange','yellow','lightyellow','review'].map(severity=>[severity,events.filter(e=>e.severity===severity).length]));
 const activeShiftRow=s=>!s.sourceMissing&&text(s.status).toLowerCase()!=='inactive';
 // The shifts a site runs on a date by the Shift Master; Shift 1 to 3 when the master holds none for it.
 const masterShiftCodes=(shifts,siteKey,date)=>{const codes=unique(shifts.filter(s=>activeShiftRow(s)&&canonicalSiteName(s.site||s.siteName)===siteKey&&(!s.effectiveFrom||s.effectiveFrom<=date)&&(!s.effectiveTo||date<=s.effectiveTo)).map(s=>bookShiftCode(s.shiftCode)||bookShiftCode(s.shiftName||s.name||s.shift)));return codes.length?codes:['S1','S2','S3'];};
@@ -136,7 +141,8 @@ const assetClass=asset=>{
  return out;
 };
 const shortDate=date=>`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(2,4)}`;
-const FLAG_RANK={red:0,orange:1,review:2};
+// Strongest first: a duty that is red or orange at its site keeps that colour when it is also part of a two-site case.
+const FLAG_RANK={red:0,orange:1,yellow:2,lightyellow:3,review:4};
 const rowMatches=(r,f,{dates=true}={})=>(!dates||r.date>=f.from&&r.date<=f.to)&&(!f.site||canonicalSiteName(r.site)===canonicalSiteName(f.site))&&(!f.shift||r.shift===f.shift)&&(!f.batch||r.batchIds.includes(f.batch))&&(!f.employee||r.employeeKey===f.employee)&&(!f.asset||r.assetKey===f.asset);
 
 // parts 'attendance' builds only what the attendance register shows (duty lines, presence, batches, sites, review items);
@@ -240,13 +246,14 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  // Shift Performance in steps (owner, 16 Nov 2026): the site key and the equipment categories of the duty's machines let the
  // screen open a site, a date and shift, then a category, as OT & Multiple Duties does.
  const performance=!full?[]:duties.filter(d=>d.cards.some(r=>rowMatches(r,f))).map(d=>({id:d.key,date:d.date,site:d.site,siteKey:canonicalSiteName(d.site),shift:d.shift,employeeKey:d.employeeKey,categories:unique(d.cards.map(r=>equipmentName(r.group))),employeeId:d.employeeId,caliberCode:d.caliberCode,employeeName:d.employeeName,doors:unique(d.cards.map(r=>r.door)).join('; '),equipment:unique(d.cards.map(r=>`${r.door}: ${r.group} / ${r.make} / ${r.model}`)).join('; '),hours:d.hours,trips:d.trips,km:d.km,start:d.schedule?.startLabel||'',end:d.schedule?.endLabel||'',batches:unique(d.cards.flatMap(r=>r.batchNames)).join('; '),books:d.cards.map(r=>r.book).join('; '),remarks:unique(d.cards.flatMap(r=>r.issues)).join('; ')}));
- const otMarks=new Map(),otLinked=new Map(),ot=buildOt(otDuties,f,otMarks,otLinked).map(e=>({...e,site:siteName(e.site)}));
+ // The HR feed is built without the two-site colours, so HR Pulse receives the same OT cases, flags and day signatures.
+ const otMarks=new Map(),otLinked=new Map(),ot=buildOt(otDuties,f,otMarks,otLinked,{twoSites:!hr}).map(e=>({...e,site:siteName(e.site)}));
  // OT & Multiple Duties, duty by duty: one line per driver, site, date and shift from all three log books, flagged or not,
  // carrying the strongest colour of the cases it is part of. A duty on two machines sits on the one with the most HMR hours.
  // The attendance register and the HR feed leave out a duty HR Pulse marked absent; the OT view keeps it (the card stands).
  const otDutyLines=otDuties.filter(d=>(!hr||!dummyDuty(d))&&!(attendanceOnly&&d.cards[0].hrAbsent)&&d.cards.some(r=>rowMatches(r,f))).map(d=>{
   const mark=otMarks.get(d.key),link=!mark&&otLinked.get(d.key);let main=d.cards[0];for(const c of d.cards)if((c.hours||0)>(main.hours||0))main=c;
-  const others=mark||link?unique([...(mark||link).others].sort((x,y)=>x.date.localeCompare(y.date)||x.shift.localeCompare(y.shift)).map(o=>o.date===d.date?o.shift:o.shift+' on '+shortDate(o.date))):[];
+  const others=mark||link?unique([...(mark||link).others].sort((x,y)=>x.date.localeCompare(y.date)||x.shift.localeCompare(y.shift)).map(o=>(o.date===d.date?o.shift:o.shift+' on '+shortDate(o.date))+(o.site?' at '+siteName(o.site):''))):[];
   const logBooks=(attendanceOnly?[...LOG_BOOKS,['dlb','DLB']]:LOG_BOOKS).map(([,code])=>code).filter(code=>d.cards.some(r=>logBookCode(r.kind)===code));
   return {id:d.key,date:d.date,shift:d.shift,site:siteName(d.site),siteKey:canonicalSiteName(d.site),employeeKey:d.employeeKey,employeeId:d.employeeId,caliberCode:d.caliberCode,employeeName:d.employeeName,category:d.designation||'Category not in Employee master',
    equipment:equipmentName(main.group),doors:unique(d.cards.map(r=>r.door)).join('; '),makeModel:unique(d.cards.map(makeModelName)).join('; '),logBooks,logBook:logBooks.join(' + '),
@@ -324,7 +331,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
    const mark=otMarks.get(JSON.stringify([r.employeeKey,line.siteKey,r.date,r.shift])),trips=line.list.filter(s=>s.card&&s.trips!==null).map(s=>s.trips);
    // The first shift of a case is a normal duty; its note still names the shifts worked with it.
    const held=mark||otLinked.get(JSON.stringify([r.employeeKey,line.siteKey,r.date,r.shift]));
-   const others=held?unique([...held.others].sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift)).map(o=>o.date===r.date?o.shift:`${o.shift} on ${shortDate(o.date)}`)):[];
+   const others=held?unique([...held.others].sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift)).map(o=>(o.date===r.date?o.shift:`${o.shift} on ${shortDate(o.date)}`)+(o.site?' at '+siteName(o.site):''))):[];
    const machines=line===main?lines.filter(l=>l!==line).map(l=>'Also worked on '+where(l)).join('; '):'Second machine in this shift; actual duty counted on '+where(main);
    return {id:JSON.stringify([r.employeeKey,r.date,r.shift,line.siteKey,line.equipment]),date:r.date,shift:r.shift,site:line.site,siteKey:line.siteKey,employeeKey:r.employeeKey,employeeId:r.employeeId,caliberCode:r.caliberCode,employeeName:r.employeeName,
     equipment:line.equipment,doors:line.doors,makeModel:unique(line.list.map(s=>s.noMachine?'':makeModelName(s))).join('; '),status,trips:trips.length?sum(trips):training||line.list.some(s=>s.card)?null:0,
@@ -380,7 +387,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  // The first row of each door, person and batch names it; looked up once instead of searching every row per value.
  const firstBy=(list,keyOf)=>{const out=new Map();for(const r of list)for(const k of [keyOf(r)].flat())if(k!==''&&k!=null&&!out.has(k))out.set(k,r);return out;};
  const assetRow=listOptions?firstBy(optionRows,r=>r.assetKey):new Map(),employeeRow=listOptions?firstBy(optionRows,r=>r.employeeKey):new Map(),batchRow=listOptions?firstBy(rows,r=>r.batchIds):new Map(),batchById=new Map(visibleBatches.map(b=>[String(b.id),b]));
- return {filters:f,hrChanges:hrChangeLines,summary,details,performance,shiftAttendance,attendanceEquipment,attendanceSites,attendanceShifts,ot,otDuties:otDutyLines,otSites,fleet,fleetWork,exceptions:visibleExceptions,totals:{savedRecords:selected.length,assets:unique(selected.filter(r=>r.eligible).map(r=>r.assetKey)).length,employees:unique(selected.filter(r=>r.eligible).map(r=>r.employeeKey)).length,duties:performance.length,exceptions:visibleExceptions.filter(e=>e.logBook!=='LMV').length},options:!listOptions?{sites:[],shifts:[],assets:[],employees:[],batches:[]}:{sites:siteChoices([...optionRows.map(r=>r.site),...visibleBatches.map(b=>b.site)].map(siteName)),shifts:unique(optionRows.map(r=>r.shift)).sort(),assets:[...assetRow].map(([value,r])=>({value,label:r.door})),employees:[...employeeRow].map(([value,r])=>({value,label:`${r.employeeId} · ${r.employeeName}`})),batches:unique([...visibleBatches.map(b=>String(b.id)),...batchRow.keys()]).map(value=>{const r=batchRow.get(value);return {value,label:batchById.get(value)?.name||r?.batchNames[0]||value};})},notes:['Saved VLB and ELB only; the OT view also reads saved LMV log books. Pending scans and deleted records are excluded. Open batches contain saved records and may change.','Category counts use distinct equipment identities. Employee and duty counts are distinct within their group; category counts are not additive when an employee changes equipment.','Shift performance includes the complete selected duty, including other cards/vehicles in that shift. HMR hours measure machine performance, not attendance or payable OT.','OT checks all shifts and one adjoining day on each side of the date range. Filters select matching duties; linked duties remain visible. Times and gaps are from effective Shift Master schedules (IST); actual employee attendance times are unavailable. A duty can appear in both a same-day and an overnight event, so event hours must not be added together. Driver category is the current designation in the Employee master. Earlier repeats count the same driver at the same site across all three log books, up to 90 days before the selected dates. Each flagged duty is listed under every log book (VLB, ELB, LMV) it was saved in, so a driver who worked on two log books is counted in both and the three rows can add up to more than the total.','OT duty counts and percentages: a duty is one driver in one shift on one date, from saved VLB, ELB and LMV cards. Only the later shifts of a red, orange or brown case are OT duties and carry that colour (owner, 28 Nov 2026): Shift A + Shift B makes Shift B the OT duty, Shift B + Shift C makes Shift C, Shift A + Shift C makes Shift C, all three shifts make Shift B and Shift C, and Shift C followed by the next day’s Shift A makes that Shift A. The first shift of a case is a normal duty, noted as linked to the case. Red OT % is red duties divided by all duties in the same selection; Orange OT % likewise. Equipment category is the equipment group in the Equipment master of the machine worked; a driver on two machines in one shift is counted on the one with the most HMR hours.','Manpower by Category Reconciliation: Available is the machines the Equipment master places at the site today, as on the Fleet reconciliation screen, without LMVs; the list for an earlier date is not kept, so a machine moved since then is counted at its present site. Card saved is a machine with a saved VLB or ELB card in that shift. Active production is a VLB card with at least one trip, or an ELB card with running hours or trips. Zero trips is a card saved without that. Zero km is a VLB whose kilometres for the shift add up to 0; it can also be a zero-trip machine. No card is Available minus Card saved. A card of a machine that the master places at another site is counted apart as Not in fleet list. Totals over several shifts are machine-shifts: one machine in three shifts counts three times.','Make/model classification uses the current synced Equipment master. Missing names and unresolved numeric codes are listed for review.','Shift Attendance Equipment Wise: actual duties count each driver once per date and shift, whatever number of machines were driven; equipment-wise duties count the driver once on every equipment group worked in that shift. The actual duty sits on the machine with the most HMR hours, or on the card saved first when hours are missing or equal. Equipment names are the group in the current Equipment master, with spelling differences merged. Red, orange and brown follow the OT & Multiple Duties rules; blue is a driver present with 0 trips (zero-trip attendance, or a VLB card saved with 0 trips), never an equipment operator with a saved card. A row has one colour, in the order red, orange, brown, blue.','Batch behind each shift: a box is red while no batch has been created for that site, date and shift, and outlined orange while the batch is created but not closed (VLB open, LMV open or ELB open). A shift counts as missing its batch only after it has ended by the Shift Master times, so the running shift is not red. A site is expected to run the shifts its Shift Master holds on that date.','Driver history: OT in the month and the year counts red, orange and brown cases at that site from the later of 1 January and 1 November 2026. Duties in the history are actual duties on saved VLB and ELB cards; a zero-trip presence without a card is not included.']};
+ return {filters:f,hrChanges:hrChangeLines,summary,details,performance,shiftAttendance,attendanceEquipment,attendanceSites,attendanceShifts,ot,otDuties:otDutyLines,otSites,fleet,fleetWork,exceptions:visibleExceptions,totals:{savedRecords:selected.length,assets:unique(selected.filter(r=>r.eligible).map(r=>r.assetKey)).length,employees:unique(selected.filter(r=>r.eligible).map(r=>r.employeeKey)).length,duties:performance.length,exceptions:visibleExceptions.filter(e=>e.logBook!=='LMV').length},options:!listOptions?{sites:[],shifts:[],assets:[],employees:[],batches:[]}:{sites:siteChoices([...optionRows.map(r=>r.site),...visibleBatches.map(b=>b.site)].map(siteName)),shifts:unique(optionRows.map(r=>r.shift)).sort(),assets:[...assetRow].map(([value,r])=>({value,label:r.door})),employees:[...employeeRow].map(([value,r])=>({value,label:`${r.employeeId} · ${r.employeeName}`})),batches:unique([...visibleBatches.map(b=>String(b.id)),...batchRow.keys()]).map(value=>{const r=batchRow.get(value);return {value,label:batchById.get(value)?.name||r?.batchNames[0]||value};})},notes:['Saved VLB and ELB only; the OT view also reads saved LMV log books. Pending scans and deleted records are excluded. Open batches contain saved records and may change.','Category counts use distinct equipment identities. Employee and duty counts are distinct within their group; category counts are not additive when an employee changes equipment.','Shift performance includes the complete selected duty, including other cards/vehicles in that shift. HMR hours measure machine performance, not attendance or payable OT.','OT checks all shifts and one adjoining day on each side of the date range. Filters select matching duties; linked duties remain visible. Times and gaps are from effective Shift Master schedules (IST); actual employee attendance times are unavailable. A duty can appear in both a same-day and an overnight event, so event hours must not be added together. Driver category is the current designation in the Employee master. Earlier repeats count the same driver at the same site across all three log books, up to 90 days before the selected dates. Each flagged duty is listed under every log book (VLB, ELB, LMV) it was saved in, so a driver who worked on two log books is counted in both and the three rows can add up to more than the total.','OT duty counts and percentages: a duty is one driver in one shift on one date, from saved VLB, ELB and LMV cards. Only the later shifts of a red, orange or brown case are OT duties and carry that colour (owner, 28 Nov 2026): Shift A + Shift B makes Shift B the OT duty, Shift B + Shift C makes Shift C, Shift A + Shift C makes Shift C, all three shifts make Shift B and Shift C, and Shift C followed by the next day’s Shift A makes that Shift A. The first shift of a case is a normal duty, noted as linked to the case. Red OT % is red duties divided by all duties in the same selection; Orange OT % likewise. Equipment category is the equipment group in the Equipment master of the machine worked; a driver on two machines in one shift is counted on the one with the most HMR hours.','Two sites: dark yellow is a driver on back-to-back shifts at two different sites (Shift A then B, Shift B then C, Shift C then the next day’s Shift A, or all three shifts of a day over two or more sites), judged by the shift, not by the Shift Master times; light yellow is Shift A and Shift C of one day at two different sites with no Shift B. Every duty of a two-site case is coloured and the case is shown at both sites. Yellow is not OT for HR: it is not counted in OT duties, Red OT %, Orange OT % or Drivers with OT, and it is not sent to HR Pulse. A duty that is red or orange at its own site keeps that colour, and the first shift of a case at its own site stays a normal duty. Dummy driver IDs never form a case. A site picked in Site, or a login limited to one site, reads that site’s cards only, so a duty at the other site cannot be seen there.','Manpower by Category Reconciliation: Available is the machines the Equipment master places at the site today, as on the Fleet reconciliation screen, without LMVs; the list for an earlier date is not kept, so a machine moved since then is counted at its present site. Card saved is a machine with a saved VLB or ELB card in that shift. Active production is a VLB card with at least one trip, or an ELB card with running hours or trips. Zero trips is a card saved without that. Zero km is a VLB whose kilometres for the shift add up to 0; it can also be a zero-trip machine. No card is Available minus Card saved. A card of a machine that the master places at another site is counted apart as Not in fleet list. Totals over several shifts are machine-shifts: one machine in three shifts counts three times.','Make/model classification uses the current synced Equipment master. Missing names and unresolved numeric codes are listed for review.','Shift Attendance Equipment Wise: actual duties count each driver once per date and shift, whatever number of machines were driven; equipment-wise duties count the driver once on every equipment group worked in that shift. The actual duty sits on the machine with the most HMR hours, or on the card saved first when hours are missing or equal. Equipment names are the group in the current Equipment master, with spelling differences merged. Red, orange, dark yellow, light yellow and brown follow the OT & Multiple Duties rules; blue is a driver present with 0 trips (zero-trip attendance, or a VLB card saved with 0 trips), never an equipment operator with a saved card. A row has one colour, in the order red, orange, dark yellow, light yellow, brown, blue.','Batch behind each shift: a box is red while no batch has been created for that site, date and shift, and outlined orange while the batch is created but not closed (VLB open, LMV open or ELB open). A shift counts as missing its batch only after it has ended by the Shift Master times, so the running shift is not red. A site is expected to run the shifts its Shift Master holds on that date.','Driver history: OT in the month and the year counts red, orange and brown cases at that site from the later of 1 January and 1 November 2026. Duties in the history are actual duties on saved VLB and ELB cards; a zero-trip presence without a card is not included.']};
 }
 
 // `marks` receives, for every duty in a flagged pattern, its strongest colour, the written reasons and the other shifts worked.
@@ -391,29 +398,58 @@ function dummyDuty(d){
 // Order of the shifts of a case: date, then the scheduled start, then the shift's name (S1 < S2 < S3, Day < Night).
 const laterShift=(a,b)=>a.date.localeCompare(b.date)||(a.schedule&&b.schedule?a.schedule.start-b.schedule.start:0)||a.shift.localeCompare(b.shift);
 // marks: the colour of every OT duty (the later shifts of a case); linked: the first shift of a case, a normal duty.
-function buildOt(duties,filters,marks=new Map(),linked=new Map()){
- const events=[];
+// twoSites:false leaves out the two-site pass (the HR feed: yellow is not OT for HR).
+function buildOt(duties,filters,marks=new Map(),linked=new Map(),{twoSites=true}={}){
+ const events=[],where=d=>canonicalSiteName(d.site);
  // A dummy ID is many temporary drivers, so its several shifts in a day are not OT.
- for(const person of group(duties.filter(d=>!dummyDuty(d)),d=>JSON.stringify([d.employeeKey,canonicalSiteName(d.site)]))){
+ const real=duties.filter(d=>!dummyDuty(d));
+ // reasonOf: the written reason for each duty of the set (a two-site case names the other site from each side).
+ // start: the first shift of a same-site case, a normal duty only noted as linked to the case.
+ // skip: a duty of the set left as it is (its others still name it).
+ const mark=(set,reasonOf,severity,start=null,skip=()=>false)=>{
+  for(const duty of set){
+   if(skip(duty))continue;
+   const others=set.filter(d=>d!==duty).map(d=>({date:d.date,shift:d.shift,...(where(d)!==where(duty)?{site:d.site}:{})})),reason=reasonOf(duty),held=marks.get(duty.key);
+   if(duty===start){if(!linked.has(duty.key))linked.set(duty.key,{reasons:[],others:[]});const link=linked.get(duty.key);link.reasons.push(reason);link.others.push(...others);continue;}
+   if(!held||FLAG_RANK[severity]<FLAG_RANK[held.severity])marks.set(duty.key,{severity,reasons:[reason],others});
+   else if(held.severity===severity){held.reasons.push(reason);held.others.push(...others);}
+  }
+ };
+ // A case belongs once to the date and shift of its first duty (`startDate`, `startShift`): the date-by-shift table places it there.
+ // otShifts: the OT shifts of the case (every shift but the first); a two-site case has none, it is not OT.
+ const caseOf=(ordered,severity,reason,site,otShifts)=>{
+  const first=ordered[0],gaps=ordered.slice(1).map((d,i)=>d.schedule&&ordered[i].schedule?round((d.schedule.start-ordered[i].schedule.end)/3600000):null);
+  const logBooks=LOG_BOOKS.map(([,code])=>code).filter(code=>ordered.some(d=>d.cards.some(r=>logBookCode(r.kind)===code)));
+  return {id:ordered.map(d=>d.key).join('|'),severity,reason,logBooks,logBook:logBooks.join(' + '),employeeKey:first.employeeKey,siteKey:canonicalSiteName(site),dutyDates:unique(ordered.map(d=>d.date)),startDate:first.date,startShift:first.shift,category:first.designation||'Category not in Employee master',equipment:unique(ordered.flatMap(d=>d.cards.map(r=>`${r.group} / ${r.make}`))).join('; '),employeeId:first.employeeId,caliberCode:first.caliberCode,employeeName:first.employeeName,site,dates:unique(ordered.map(d=>d.date)).join('; '),shifts:ordered.map(d=>`${d.date} ${d.shift}`).join('; '),otShifts,shiftHours:ordered.map(d=>`${d.date} ${d.shift}: ${d.hours??'Unavailable'}`).join('; '),combinedHours:sum(ordered.map(d=>d.hours)),schedule:ordered.map(d=>`${d.date} ${d.shift}: ${d.schedule?d.schedule.startLabel+' → '+d.schedule.endLabel:'Unavailable'}`).join('; '),gaps:gaps.map(g=>g===null?'Unavailable':`${g} h`).join('; '),batches:unique(ordered.flatMap(d=>d.cards.flatMap(r=>r.batchNames))).join('; '),books:unique(ordered.flatMap(d=>d.cards.map(r=>r.book))).join('; '),remarks:unique(ordered.flatMap(d=>d.cards.flatMap(r=>r.issues))).join('; ')};
+ };
+ const inOrder=set=>[...set].sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift)||where(a).localeCompare(where(b)));
+ // Two-site cases (owner, 28 Nov 2026): judged by the shift code, since the sites' Shift Master times differ. The case is
+ // shown at every site it touches: one event per site, its id ending in @ and that site, the reason naming the other site.
+ const SEVERITY_WORD={yellow:'DARK YELLOW',lightyellow:'LIGHT YELLOW'};
+ const addTwoSites=(set,label,severity)=>{
+  const ordered=inOrder(set),otherSites=site=>unique(ordered.filter(d=>where(d)!==site).map(d=>d.site));
+  const reasonAt=site=>`${SEVERITY_WORD[severity]} — ${label} (${otherSites(site).join(', ')}); not OT for HR`;
+  // Every duty of the case is coloured, except the first shift of a same-site case (that case keeps it a normal, linked
+  // duty) and, by the rank, a duty that is red or orange at its own site.
+  mark(ordered,d=>reasonAt(where(d)),severity,null,d=>linked.has(d.key));
+  // The site filter decides per site's event; the other filters (dates, shift, batch, driver, machine) as for any case.
+  if(!ordered.some(d=>d.cards.some(r=>rowMatches(r,{...filters,site:''}))))return;
+  for(const siteKey of unique(ordered.map(where))){
+   if(filters.site&&canonicalSiteName(filters.site)!==siteKey)continue;
+   const here=ordered.find(d=>where(d)===siteKey),base=caseOf(ordered,severity,reasonAt(siteKey),here.site,'');
+   events.push({...base,id:base.id+'@'+siteKey,twoSites:true,otherSites:otherSites(siteKey).join('; '),dutyKeys:ordered.map(d=>d.key)});
+  }
+ };
+ for(const person of group(real,d=>JSON.stringify([d.employeeKey,canonicalSiteName(d.site)]))){
   const byDay=group(person,d=>d.date).sort((a,b)=>a[0].date.localeCompare(b[0].date));
   const add=(set,reason,severity)=>{
    // Only the later shifts of a case are OT (owner, 28 Nov 2026: "if a person does A and B shift, then B should be OT").
    // The first shift stays a normal duty; it is only noted as linked to the case.
-   const start=[...set].sort(laterShift)[0];
-   for(const duty of set){
-    const others=set.filter(d=>d!==duty).map(d=>({date:d.date,shift:d.shift})),mark=marks.get(duty.key);
-    if(duty===start){if(!linked.has(duty.key))linked.set(duty.key,{reasons:[],others:[]});const held=linked.get(duty.key);held.reasons.push(reason);held.others.push(...others);continue;}
-    if(!mark||FLAG_RANK[severity]<FLAG_RANK[mark.severity])marks.set(duty.key,{severity,reasons:[reason],others});
-    else if(mark.severity===severity){mark.reasons.push(reason);mark.others.push(...others);}
-   }
+   const later=[...set].sort(laterShift);
+   mark(set,()=>reason,severity,later[0]);
    if(!set.some(d=>d.cards.some(r=>rowMatches(r,filters))))return;
-   // A case belongs once to the date and shift of its first duty (`startDate`, `startShift`): the date-by-shift table places it there.
-   const ordered=[...set].sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift)),first=ordered[0];
-   // The OT shifts of the case: every shift but the first.
-   const otShifts=[...set].sort(laterShift).slice(1).map(d=>d.date+' '+d.shift).join('; ');
-   const gaps=ordered.slice(1).map((d,i)=>d.schedule&&ordered[i].schedule?round((d.schedule.start-ordered[i].schedule.end)/3600000):null);
-   const logBooks=LOG_BOOKS.map(([,code])=>code).filter(code=>ordered.some(d=>d.cards.some(r=>logBookCode(r.kind)===code)));
-   events.push({id:ordered.map(d=>d.key).join('|'),severity,reason,logBooks,logBook:logBooks.join(' + '),employeeKey:first.employeeKey,siteKey:canonicalSiteName(first.site),dutyDates:unique(ordered.map(d=>d.date)),startDate:first.date,startShift:first.shift,category:first.designation||'Category not in Employee master',equipment:unique(ordered.flatMap(d=>d.cards.map(r=>`${r.group} / ${r.make}`))).join('; '),employeeId:first.employeeId,caliberCode:first.caliberCode,employeeName:first.employeeName,site:first.site,dates:unique(ordered.map(d=>d.date)).join('; '),shifts:ordered.map(d=>`${d.date} ${d.shift}`).join('; '),otShifts,shiftHours:ordered.map(d=>`${d.date} ${d.shift}: ${d.hours??'Unavailable'}`).join('; '),combinedHours:sum(ordered.map(d=>d.hours)),schedule:ordered.map(d=>`${d.date} ${d.shift}: ${d.schedule?d.schedule.startLabel+' → '+d.schedule.endLabel:'Unavailable'}`).join('; '),gaps:gaps.map(g=>g===null?'Unavailable':`${g} h`).join('; '),batches:unique(ordered.flatMap(d=>d.cards.flatMap(r=>r.batchNames))).join('; '),books:unique(ordered.flatMap(d=>d.cards.map(r=>r.book))).join('; '),remarks:unique(ordered.flatMap(d=>d.cards.flatMap(r=>r.issues))).join('; ')});
+   const ordered=inOrder(set);
+   events.push(caseOf(ordered,severity,reason,ordered[0].site,later.slice(1).map(d=>d.date+' '+d.shift).join('; ')));
   };
   for(const day of byDay){if(day.length<2)continue;const codes=new Set(day.map(d=>d.shift)),s=n=>day.find(d=>d.shift==='S'+n),adjacent=(a,b)=>a?.schedule&&b?.schedule&&a.schedule.end===b.schedule.start;
    // A 12-hour Day / Night duty beside a Shift A / B / C duty of the same date is usually one piece of work written on two
@@ -425,6 +461,25 @@ function buildOt(duties,filters,marks=new Map(),linked=new Map()){
    else add(day,'REVIEW — Multiple duties; schedule or shift pattern needs confirmation','review');
   }
   for(const third of person.filter(d=>d.shift==='S3')){const first=person.find(d=>d.date===nextReportDate(third.date)&&d.shift==='S1');if(!first)continue;const adjacent=third.schedule&&first.schedule&&third.schedule.end===first.schedule.start;add([third,first],adjacent?'RED — Shift C followed by next day’s Shift A':'REVIEW — Overnight duties; schedule continuity is unconfirmed',adjacent?'red':'review');}
+ }
+ // The second pass: one person over every site. Only duties at two different sites form a case here; a pattern that would
+ // need review across sites gets no colour.
+ if(twoSites)for(const person of group(real,d=>d.employeeKey)){
+  if(unique(person.map(where)).length<2)continue;
+  const byDate=new Map(group(person,d=>d.date).map(day=>[day[0].date,day]));
+  // The duties of a and b that meet a duty of the other list at another site.
+  const across=(a,b)=>[...a.filter(x=>b.some(y=>where(y)!==where(x))),...b.filter(y=>a.some(x=>where(x)!==where(y)))];
+  for(const day of byDate.values()){
+   if(unique(day.map(where)).length<2)continue;
+   const at=n=>day.filter(d=>d.shift==='S'+n),backToBack=unique([...across(at(1),at(2)),...across(at(2),at(3))]);
+   if([1,2,3].every(n=>at(n).length))addTwoSites(day,'All three shifts at two sites','yellow');
+   else if(backToBack.length)addTwoSites(backToBack,'Back-to-back at two sites','yellow');
+   else if(!at(2).length&&across(at(1),at(3)).length)addTwoSites(across(at(1),at(3)),'Shift A and Shift C at two sites','lightyellow');
+  }
+  for(const third of person.filter(d=>d.shift==='S3')){
+   const next=(byDate.get(nextReportDate(third.date))||[]).filter(d=>d.shift==='S1'&&where(d)!==where(third));
+   if(next.length)addTwoSites([third,...next],'Shift C, then next day’s Shift A at another site','yellow');
+  }
  }
  return events.sort((a,b)=>a.dates.localeCompare(b.dates)||a.employeeId.localeCompare(b.employeeId));
 }
@@ -518,7 +573,7 @@ export function otHistoryWindows(from,days=7){
 export function otHistorySummary(events,from){
  const past=[...new Map(events.map(e=>[e.id,e])).values()].filter(e=>e.dutyDates.every(date=>date<from));
  return group(past,e=>e.employeeKey+'|'+e.siteKey).map(list=>{const dates=severity=>list.filter(e=>e.severity===severity).map(e=>e.dutyDates[0]).sort();
-  return {employeeKey:list[0].employeeKey,siteKey:list[0].siteKey,red:dates('red').length,orange:dates('orange').length,review:dates('review').length,redDates:dates('red'),orangeDates:dates('orange')};});
+  return {employeeKey:list[0].employeeKey,siteKey:list[0].siteKey,red:dates('red').length,orange:dates('orange').length,yellow:dates('yellow').length,lightyellow:dates('lightyellow').length,review:dates('review').length,redDates:dates('red'),orangeDates:dates('orange')};});
 }
 
 // Month and year OT counts per driver. The year and month are the calendar ones of the report's
@@ -534,7 +589,7 @@ export function otYearWindows(to,today=to){
 }
 // An event belongs to the day of its first duty, so an overnight pair is counted once, in the month it started.
 export function otDriverTally(events,range,duties=[]){
- const within=(e,from,to)=>e.dutyDates[0]>=from&&e.dutyDates[0]<=to,tally=list=>({...flagTally(list),total:list.length});
+ const within=(e,from,to)=>e.dutyDates[0]>=from&&e.dutyDates[0]<=to,tally=list=>({...flagTally(list),total:list.filter(e=>isOtFlag(e.severity)).length});
  const year=[...new Map(events.map(e=>[e.id,e])).values()].filter(e=>within(e,range.yearFrom,range.yearTo));
  const drivers=new Map(group(year,e=>e.employeeKey+'|'+e.siteKey).map(list=>[list[0].employeeKey+'|'+list[0].siteKey,{employeeKey:list[0].employeeKey,siteKey:list[0].siteKey,month:tally(list.filter(e=>within(e,range.monthFrom,range.monthTo))),year:tally(list),
   events:[...list].sort((a,b)=>b.dutyDates[0].localeCompare(a.dutyDates[0])).map(e=>({id:e.id,date:e.dutyDates[0],dates:e.dates,severity:e.severity,reason:e.reason,shifts:e.shifts,otShifts:e.otShifts,logBook:e.logBook,equipment:e.equipment,combinedHours:e.combinedHours,books:e.books})),duties:{}}]));
