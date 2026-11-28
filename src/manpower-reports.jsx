@@ -87,7 +87,7 @@ const tallyReader=(tally,tallyKey,tallySite)=>{
 // Plain render function: its state lives in ManpowerReports.
 function driverHistory({driver,detail,reader,year,close,historyBox,ReportSection,sectionKey}){
  const record=reader.record(driver.driverId),events=record?.events||[],worked=record?.duties||{};
- const months=[...new Set([...events.map(e=>e.date.slice(0,7)),...Object.keys(worked)])].sort().map(month=>{const list=events.filter(e=>e.date.slice(0,7)===month),n=level=>list.filter(e=>e.severity===level).length;return {month,duties:worked[month]||0,red:n('red'),orange:n('orange'),review:n('review'),total:list.length,otDuties:new Set(list.flatMap(e=>String(e.shifts||'').split('; ').filter(Boolean))).size};});
+ const months=[...new Set([...events.map(e=>e.date.slice(0,7)),...Object.keys(worked)])].sort().map(month=>{const list=events.filter(e=>e.date.slice(0,7)===month),n=level=>list.filter(e=>e.severity===level).length;return {month,duties:worked[month]||0,red:n('red'),orange:n('orange'),review:n('review'),total:list.length,otDuties:new Set(list.flatMap(e=>String(e.otShifts??e.shifts??'').split('; ').filter(Boolean))).size};});
  // OT % of duties: the duties that were part of a case, out of the duties worked. Never above the duties counted.
  const share=m=>percent(Math.min(m.otDuties,m.duties),m.duties);
  const sum=key=>months.reduce((total,m)=>total+m[key],0),period=reader.data?shortDate(reader.data.yearFrom)+' to '+shortDate(reader.data.yearTo):'';
@@ -198,7 +198,7 @@ function otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,s
    <ReportSection key={'ot-dates-'+query+'-'+siteKey+'-'+logBook+'-'+filter} title={'Step 2 · '+siteLabel+' · date by shift · '+dateLabel+(filter?' · '+filter:'')} category="manpower-ot-dates" description="In each box: duties worked, then the red, orange and brown duties among them. Press a box for its equipment categories; press a colour for those drivers." rows={dateRows} columns={dateColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
     <div className="mp-category mp-att mp-ot-grid" role="group" aria-label="Duties by date and shift">
      {strip.length>0&&<div className="mp-book-pick mp-ot-filter" role="group" aria-label="Equipment category">{[['','All categories',inSite.length],...strip.map(g=>[g.equipment,g.equipment,g.list.length])].map(([id,name,n])=><button key={id||'all'} type="button" aria-pressed={filter===id} aria-label={name+' · '+duties(n)} onClick={()=>setOtPick({...noOtPick,siteKey,filter:id})}>{name} <small>{n}</small></button>)}</div>}
-     <p className="mp-category-hint">A driver who worked two shifts is counted in both, so the colours here add up to more than the cases on the site line.{scope&&<> Showing <strong>{scopeLabel}</strong> below. <button type="button" onClick={()=>setOtPick(base)}>Close</button></>}</p>
+     <p className="mp-category-hint">Only the later shift of a case is OT: Shift A + Shift B colours Shift B, and Shift A stays a normal duty.{scope&&<> Showing <strong>{scopeLabel}</strong> below. <button type="button" onClick={()=>setOtPick(base)}>Close</button></>}</p>
      <table><thead><tr><th scope="col">Date</th>{gridShifts.map(code=><th key={code} scope="col">{shiftName(code)}<small>Duties · colours</small></th>)}<th scope="col">Day duties</th><th scope="col">OT duties<small>Any colour</small></th><th scope="col">Red OT %</th><th scope="col">Orange OT %</th></tr></thead>
       <tbody>{dateRows.map(gridLine)}</tbody>
      </table>
