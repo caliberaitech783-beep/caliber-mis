@@ -64,6 +64,7 @@ import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
 import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
+import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -8160,6 +8161,10 @@ const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLo
 registerLeaveMaster(app,{leave:leaveMaster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
+// Salary processing, payroll steps 5 to 8 (owner, 28 Nov 2026): salary master, other income and deductions, the salary sheet from the
+// locked roster, saved calculations and the PF / TDS reports, for the site's Office HR, RHR and Directors (shared/salary-calc.mjs).
+const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers()});
+registerSalary(app,{salary,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
 registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),afterMove:()=>hrSiteMoveOutbox?.flush()});

@@ -1,0 +1,271 @@
+// Salary Processing, payroll steps 5 to 8 (owner, 28 Nov 2026): Masters, after Leave Master. Step 1 the locations the
+// login handles salary for; under it, for the opened location and month: the salary sheet (HPC sheet, Non-HPC sheet and
+// the combined report, as his prototype), the salary master with its Excel import, other income and deductions, and the
+// PF and TDS reports. Office HR saves the calculation (SC-0001 …) once the Final Attendance Roster is locked.
+// Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,readMasterSheet,REMARK_MIN} from '../shared/salary-calc.mjs';
+import {monthLabel} from '../shared/final-roster.mjs';
+import './caliber-recheck.css';
+import './attendance-masters.css';
+import './final-roster.css';
+
+const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
+const shortDate=date=>date?String(date).slice(8,10)+'-'+String(date).slice(5,7)+'-'+String(date).slice(0,4):'';
+const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const roleText=role=>role.administrator?'MIS administrator':role.officeHr?'Office HR (prepares)':role.rhr?'RHR (reads)':role.director?'Director (reads)':'';
+const money=(key,label)=>({key,label,value:r=>r[key]??'',render:r=>r[key]===''||r[key]===undefined?'':inr(r[key])});
+const DEDUCTIONS=[money('epf','EPF'),money('esic','ESIC'),money('pt','Professional Tax'),money('mess','Food (mess)'),money('tds','TDS (new regime)'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),money('otherDeduction','Other deduction')];
+const IDENTITY=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId||''},{key:'aadhaar',label:'Aadhaar no.',value:r=>r.aadhaar||''},{key:'uan',label:'UAN no.',value:r=>r.uan||''},{key:'name',label:'Name',value:r=>r.name||''},{key:'designation',label:'Designation',value:r=>r.designation||''}];
+const BANK=[{key:'ifsc',label:'IFSC code',value:r=>r.ifsc||''},{key:'accountNo',label:'Account no.',value:r=>r.accountNo||''},{key:'bankName',label:'Bank name',value:r=>r.bankName||''}];
+const TABS=[['sheet','Salary sheet'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
+const totalRow=(lines,totals,label)=>lines.length?[{total:true,name:label,...totals,deductions:totals.deductions}]:[];
+
+export default function SalaryProcessing({session,ReportSection}){
+ const headers=useMemo(()=>({Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'}),[session.token]);
+ const [month,setMonth]=useState(()=>today().slice(0,7));
+ const [data,setData]=useState(null),[site,setSite]=useState(''),[tab,setTab]=useState('sheet'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[stampKey,setStampKey]=useState(0);
+ const run=useRef(0);
+ const ask=async(url,options)=>{
+  const response=await fetch(url,{headers,...options}),answer=await response.json().catch(()=>({}));
+  if(!response.ok)throw Object.assign(new Error(answer.error||'Salary Processing is unavailable.'),{problems:answer.problems||null});
+  return answer;
+ };
+ const load=async()=>{
+  const mine=++run.current;setBusy(true);setError('');
+  try{const answer=await ask('/api/salary?month='+month);if(run.current===mine)setData(answer);}
+  catch(e){if(run.current===mine)setError(e.message);}
+  finally{if(run.current===mine)setBusy(false);}
+ };
+ useEffect(()=>{void load();return()=>{run.current++;};},[month]);
+ const changed=message=>{setNotice(message||'');setStampKey(key=>key+1);void load();};
+ const sites=data?.sites||[],opened=sites.find(s=>s.site===site),runs=data?.runs||[];
+ const siteColumns=[{key:'site',label:'Location',value:r=>r.site},{key:'role',label:'Your role',value:r=>roleText(r.role)},
+  {key:'roster',label:'Final Attendance Roster',value:r=>r.rosterLocked?'Locked for salary':'Not locked',render:r=><span className={'fr-state '+(r.rosterLocked?'fr-locked':'fr-open')}>{r.rosterLocked?'Locked for salary':'Not locked'}</span>},
+  {key:'calc',label:'Saved calculation',value:r=>r.run?.calcNo||'Not saved'},{key:'employees',label:'Emp.',value:r=>r.run?.totals.employees??''},
+  {key:'gross',label:'Gross salary',value:r=>r.run?.totals.gross??'',render:r=>inr(r.run?.totals.gross)},{key:'net',label:'Net payment',value:r=>r.run?.totals.net??'',render:r=>inr(r.run?.totals.net)},
+  {key:'toPay',label:'To pay',value:r=>r.run?.totals.toPay??'',render:r=>inr(r.run?.totals.toPay)}];
+ const runColumns=[{key:'calcNo',label:'Calc no.',value:r=>r.calcNo},{key:'site',label:'Location',value:r=>r.site},{key:'month',label:'Month',value:r=>r.monthLabel},{key:'schemes',label:'Salary scheme',value:r=>r.schemes},
+  {key:'employees',label:'Emp.',value:r=>r.totals.employees},{key:'gross',label:'Gross salary',value:r=>r.totals.gross,render:r=>inr(r.totals.gross)},{key:'deductions',label:'Total deduction',value:r=>r.totals.deductions,render:r=>inr(r.totals.deductions)},
+  {key:'net',label:'Net payment',value:r=>r.totals.net,render:r=>inr(r.totals.net)},{key:'exGratia',label:'Ex-gratia',value:r=>r.totals.exGratia,render:r=>inr(r.totals.exGratia)},
+  {key:'toPay',label:'To pay',value:r=>r.totals.toPay,render:r=>inr(r.totals.toPay)},{key:'savedAt',label:'Saved on',value:r=>stamp(r.savedAt)},{key:'savedBy',label:'Saved by',value:r=>r.savedBy}];
+
+ return <section className="caliber-recheck attendance-masters final-roster salary-processing">
+  <header className="cr-head">
+   <div><h1>Salary Processing</h1>
+    <p>Salary is worked out from the Final Attendance Roster: wage rate or fixed salary on the payable days, then other income, EPF, Professional Tax, mess, TDS and the deductions entered, and ex-gratia for OT days and public holidays worked.
+     It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. Financial year {data?.financialYear||''}.</p></div>
+   <div className="am-head-tools">
+    <label>Payroll month<input type="month" value={month} min="2026-11" onChange={e=>{if(e.target.value){setMonth(e.target.value);setNotice('');}}}/></label>
+    <button type="button" disabled={busy} onClick={()=>changed('')}>{busy?'Reading…':'Refresh'}</button>
+   </div>
+  </header>
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  {notice&&<p className="am-notice" role="status">{notice}</p>}
+  <ReportSection key="sp-sites" reportKey="Salary Processing locations" title={`Step 1 · Locations · ${monthLabel(month)}`} category="salary-locations" dataReady={!busy} recordDateFilter={false}
+   description="The locations you handle salary for: whether the attendance roster is locked and whether Office HR has saved the calculation. Press a location to open it."
+   rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>{setSite(r.site);setNotice('');}}
+   emptyMessage={busy?'Reading…':'No location is given to your login for salary. Salary is handled by the Office HR, RHR and Directors named on Masters › Attendance approval, and by MIS administrators.'}/>
+  {opened&&<>
+   <div className="am-actions" role="tablist" aria-label="Salary sections">{TABS.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={tab===key} className={tab===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
+   {tab==='sheet'&&<Sheet key={'sheet'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {tab==='master'&&<Master key={'master'+site+stampKey} ask={ask} site={opened} ReportSection={ReportSection} onChanged={changed}/>}
+   {tab==='adjust'&&<Adjustments key={'adjust'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {(tab==='pf'||tab==='tds')&&<Statutory key={tab+site+month+stampKey} ask={ask} site={opened} month={month} which={tab} ReportSection={ReportSection}/>}
+  </>}
+  <ReportSection key="sp-runs" reportKey="Saved salary calculations" title="Saved salary calculations" category="salary-runs" dataReady={!busy} recordDateFilter={false}
+   description="Every calculation Office HR has saved at your locations, newest first."
+   rows={runs} columns={runColumns} rowKey={r=>r.calcNo} emptyMessage="No salary calculation is saved yet."/>
+ </section>;
+}
+
+// The salary sheet of the opened location: HPC sheet, Non-HPC sheet, or the combined report; and the save.
+function Sheet({ask,site,month,ReportSection,onChanged}){
+ const [sheet,setSheet]=useState(null),[view,setView]=useState('HPC'),[payDate,setPayDate]=useState(today()),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{let live=true;ask(`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live)setSheet(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
+ if(error&&!sheet)return <p className="cr-error" role="alert">{error}</p>;
+ if(!sheet)return <p className="cr-progress" role="status">Working out the salary of {site.site}…</p>;
+ const lines=view==='BOTH'?sheet.lines:sheet.lines.filter(l=>l.scheme===view);
+ const sum=key=>lines.reduce((total,l)=>total+(Number(l[key])||0),0);
+ const totals=Object.fromEntries(['earning','basic','otherAllowance','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay','fixedSalary'].map(k=>[k,sum(k)]));
+ const days={key:'payableDays',label:'Payable days',value:r=>r.total?'':r.payableDays},monthDays={key:'monthDays',label:'Month days',value:r=>r.total?'':r.monthDays};
+ const tail=[{...money('deductions','Total deductions')},money('net','Net'),{key:'otDays',label:'OT days',value:r=>r.total?'':r.otDays},{key:'phWorkedDays',label:'PH days',value:r=>r.total?'':r.phWorkedDays},money('exGratia','Ex-gratia'),money('toPay','Total pay'),...BANK];
+ const columns=view==='HPC'?[...IDENTITY,monthDays,days,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+  :view==='FIX'?[...IDENTITY,monthDays,days,money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':inr(r.perDay)},money('earning','Salary earning'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+  :[...IDENTITY,{key:'schemeLabel',label:'Salary type',value:r=>r.schemeLabel||''},{key:'rate',label:'Wage rate',value:r=>r.total?'':r.rate,render:r=>r.total?'':<span>{inr(r.rate)}<span className="cr-sub">{r.skill} category{r.scheme==='FIX'?` · per day ${inr(r.perDay)}`:''}</span></span>},
+    {key:'basicDays',label:'A – Basic days',value:r=>r.total?'':r.basicDays,render:r=>r.total?'':<span>{r.basicDays}{r.unitDays!==null&&r.unitDays!==undefined?<span className="cr-sub">unit days {r.unitDays}</span>:r.payableDays>PAY.basicDays?<span className="cr-sub">of {r.payableDays} paid</span>:null}</span>},
+    money('basic','A – Basic'),money('otherAllowance','B – Other allowance'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,money('deductions','Total deduction'),money('net','Net earning'),money('exGratia','Ex-gratia'),money('toPay','To pay'),...BANK];
+ const problemColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'designation',label:'Designation',value:r=>r.designation},{key:'payableDays',label:'Payable days',value:r=>r.payableDays},{key:'problem',label:'Why the salary cannot be worked out',value:r=>r.problem}];
+ const blocked=!sheet.locked?'The Final Attendance Roster of this location and month is not locked for salary yet. Until then this sheet is a preview.':sheet.problems.length?'Complete the salary master of the people listed above first.':!sheet.lines.length?'Nobody has payable days.':'';
+ const save=async()=>{
+  setBusy(true);setError('');
+  try{const saved=await ask('/api/salary/save',{method:'POST',body:JSON.stringify({site:site.site,month,payDate})});onChanged(`${saved.calcNo} saved for ${site.site}, ${monthLabel(month)}: ${saved.totals.employees} employees, to pay ${inr(saved.totals.toPay)}.${saved.replaced?` It replaces ${saved.replaced}.`:''}`);}
+  catch(e){setError(e.message);}finally{setBusy(false);}
+ };
+ const all=sheet.totals;
+ return <>
+  <div className="cr-summary" aria-label="Summary">
+   <span><strong>{inr(all.gross)}</strong> gross salary</span><span><strong>{inr(all.deductions)}</strong> total deductions</span><span><strong>{inr(all.net)}</strong> net</span><span><strong>{inr(all.exGratia)}</strong> ex-gratia</span>
+   <span><strong>{inr(all.toPay)}</strong> to pay · {all.employees} employees (HPC {all.hpc} · Non-HPC {all.fixed})</span>
+   <span className={'fr-state '+(sheet.locked?'fr-locked':'fr-open')}>{sheet.locked?'From the locked roster':'Preview: roster not locked'}</span>
+   {sheet.saved&&<span className="fr-state fr-locked">Saved as {sheet.saved.calcNo} · {sheet.saved.savedBy} · {stamp(sheet.saved.savedAt)}</span>}
+  </div>
+  {sheet.problems.length>0&&<ReportSection key="sp-problems" reportKey="Salary master missing" title={`People with payable days and no usable salary master (${sheet.problems.length})`} category="salary-problems" recordDateFilter={false}
+   description="These people are not on the sheet. Add them in Salary master, then open the sheet again." rows={sheet.problems} columns={problemColumns} rowKey={r=>r.number} emptyMessage=""/>}
+  {sheet.noBank>0&&<p className="cr-refused">{sheet.noBank} {sheet.noBank===1?'person has':'people have'} no bank account no. or IFSC in the salary master. The salary can be worked out, but the bank file cannot pay them.</p>}
+  <div className="am-actions">{[['HPC','HPC sheet'],['FIX','Non-HPC (fixed) sheet'],['BOTH','Salary report (HPC + Non-HPC)']].map(([key,label])=><button type="button" key={key} className={view===key?'cr-run':''} onClick={()=>setView(key)}>{label}</button>)}</div>
+  <ReportSection key={'sp-sheet-'+view} reportKey={'Salary sheet '+view} title={`Step 2 · ${view==='BOTH'?'Salary report – HPC and Non-HPC':'Salary sheet – '+SCHEME_LABEL[view]} · ${site.site} · ${monthLabel(month)}`} category={'salary-sheet-'+view} recordDateFilter={false}
+   description={view==='BOTH'?'A – Basic = wage rate × Basic days (payable days up to 26; unit days for a salary below the HPC rate). B – Other allowance = earning − Basic. EPF = 12% of Basic, ₹3,000 above ₹25,000.'
+    :`${view==='HPC'?'Wage earning = wage rate':'Salary earning = per day salary (fixed salary ÷ month days)'} × payable days. Gross = earning + other income. Net = gross − total deductions. Ex-gratia = (OT days + PH days) × rate. Total pay = net + ex-gratia.`}
+   rows={[...lines,...totalRow(lines,totals,`Total · ${lines.length} employees`)]} columns={columns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)}
+   emptyMessage={view==='BOTH'?'Nobody on the sheet.':`No ${SCHEME_LABEL[view]} employee on the sheet.`}/>
+  {site.role.prepare&&<div className="am-form">
+   <h2>Save the salary calculation</h2>
+   <div className="am-grid"><label>Date<input type="date" value={payDate} onChange={e=>setPayDate(e.target.value)}/></label>
+    <label> <button type="button" className="cr-run" disabled={busy||Boolean(blocked)} onClick={()=>void save()}>{busy?'Saving…':sheet.saved?'Save again (replaces '+sheet.saved.calcNo+')':'Save salary calculation'}</button></label></div>
+   {blocked?<p className="am-note">{blocked}</p>:<p className="am-note">Check each employee's salary components and bank account on the sheet, then save. The saved calculation is what goes for approval.</p>}
+   {error&&<p className="cr-error" role="alert">{error}</p>}
+  </div>}
+ </>;
+}
+
+// The salary master of the location's people: the list, the Excel import and one line's edit.
+function Master({ask,site,ReportSection,onChanged}){
+ const [data,setData]=useState(null),[picked,setPicked]=useState(''),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[problems,setProblems]=useState([]),file=useRef(null);
+ useEffect(()=>{let live=true;ask('/api/salary/master?site='+encodeURIComponent(site.site)).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
+ const people=data?.people||[];
+ const m=key=>r=>r.master?.[key]??'';
+ const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
+  {key:'scheme',label:'Scheme',value:r=>r.master?SCHEME_LABEL[r.master.scheme]:''},{key:'skill',label:'Skill',value:m('skill')},{key:'fixedSalary',label:'Fixed salary',value:r=>r.master?.fixedSalary||'',render:r=>r.master?.fixedSalary?inr(r.master.fixedSalary):''},
+  {key:'ptState',label:'PT state',value:m('ptState')},{key:'mess',label:'Mess',value:r=>!r.master?'':r.master.messUnit==='none'?'None':`₹${r.master.messAmount} per ${r.master.messUnit}`},
+  {key:'pf',label:'PF',value:r=>!r.master?'':r.master.pfApplicable?'Yes':'No'},{key:'pan',label:'PAN',value:m('pan')},{key:'uan',label:'UAN',value:m('uan')},{key:'bankName',label:'Bank',value:m('bankName')},
+  {key:'accountNo',label:'Account no.',value:m('accountNo')},{key:'ifsc',label:'IFSC',value:m('ifsc')},
+  {key:'state',label:'Status',value:r=>r.problem||r.bankProblem||'Complete',render:r=><span className={'fr-state '+(r.problem?'fr-open':r.bankProblem?'fr-open':'fr-locked')}>{r.problem?'Not on the master':r.bankProblem?'No bank details':'Complete'}</span>}];
+ const open=row=>{setPicked(row.number);setError('');setProblems([]);const x=row.master||{};
+  setForm({employeeId:row.employeeId,scheme:x.scheme||'HPC',skill:x.skill||'',fixedSalary:x.fixedSalary||'',ptState:x.ptState||'None',messUnit:x.messUnit||'none',messAmount:x.messAmount||'',pfApplicable:x.pfApplicable===false?'No':'Yes',pan:x.pan||'',uan:x.uan||'',bankName:x.bankName||'',accountNo:x.accountNo||'',ifsc:x.ifsc||'',aadhaar:''});};
+ const send=async(lines,source,message)=>{
+  setBusy(true);setError('');setProblems([]);
+  try{const saved=await ask('/api/salary/master',{method:'POST',body:JSON.stringify({site:site.site,lines,source})});onChanged(message(saved));}
+  catch(e){setError(e.message);setProblems(e.problems||[]);}finally{setBusy(false);}
+ };
+ const importFile=async event=>{
+  const chosen=event.target.files?.[0];event.target.value='';if(!chosen)return;
+  setBusy(true);setError('');setProblems([]);
+  try{
+   const {default:readXlsxFile}=await import('read-excel-file');
+   const sheet=readMasterSheet((await readXlsxFile(chosen)).map(row=>row.map(cell=>cell===null||cell===undefined?'':cell)));
+   if(sheet.problems.length){setError(`${sheet.problems.length} line${sheet.problems.length===1?' has':'s have'} a problem in the Excel. Nothing was saved.`);setProblems(sheet.problems);return;}
+   if(!sheet.lines.length){setError('The Excel has no employee line.');return;}
+   await send(sheet.lines,'import',saved=>`Salary master imported for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).`);
+  }catch(e){setError(e.message||'This file could not be read as an Excel workbook.');}finally{setBusy(false);}
+ };
+ const set=key=>event=>setForm({...form,[key]:event.target.value});
+ const chosen=people.find(p=>p.number===picked);
+ return <>
+  {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> people of {site.site}</span><span><strong>{data.missing}</strong> not on the salary master</span><span><strong>{data.noBank}</strong> without bank details</span></div>}
+  {site.role.prepare&&<div className="am-form">
+   <h2>Import the salary master from Excel</h2>
+   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
+   <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
+  </div>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  {problems.length>0&&<ul className="cr-refused">{problems.slice(0,50).map((p,i)=><li key={i}>Line {p.line} · {p.employeeId}: {p.problem}</li>)}{problems.length>50&&<li>… and {problems.length-50} more.</li>}</ul>}
+  <ReportSection key="sp-master" reportKey="Salary master" title={`Step 2 · Salary master · ${site.site}`} category="salary-master" dataReady={Boolean(data)} recordDateFilter={false}
+   description={site.role.prepare?'Every person of the location in Employee Master. Press a line to enter or change its salary master.':'Every person of the location in Employee Master with the salary master line.'}
+   rows={people} columns={columns} rowKey={r=>r.number} rowClassName={r=>(r.problem||r.bankProblem?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={site.role.prepare?open:null} emptyMessage={data?'No one at this location in Employee Master.':'Reading…'}/>
+  {chosen&&form&&site.role.prepare&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send([form],'edit',()=>`Salary master of ${chosen.name} saved.`);}}>
+   <h2>Salary master · {chosen.employeeId} {chosen.name}</h2>
+   <div className="am-grid">
+    <label>Scheme<select value={form.scheme} onChange={set('scheme')}>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select></label>
+    <label>Skill category (HPC rate)<select required value={form.skill} onChange={set('skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s}>{s}</option>)}</select></label>
+    {form.scheme==='FIX'&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
+    <label>PT state<select value={form.ptState} onChange={set('ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>
+    <label>Mess deduction<select value={form.messUnit} onChange={set('messUnit')}>{MESS_UNITS.map(u=><option key={u} value={u}>{u==='none'?'None':'Per '+u}</option>)}</select></label>
+    {form.messUnit!=='none'&&<label>Mess amount (₹)<input type="number" required min={1} step="0.5" value={form.messAmount} onChange={set('messAmount')}/></label>}
+    <label>PF applicable<select value={form.pfApplicable} onChange={set('pfApplicable')}><option>Yes</option><option>No</option></select></label>
+    <label>PAN<input value={form.pan} maxLength={10} onChange={set('pan')}/></label>
+    <label>UAN<input value={form.uan} maxLength={12} onChange={set('uan')}/></label>
+    <label>Bank name<input value={form.bankName} maxLength={80} onChange={set('bankName')}/></label>
+    <label>Account no.<input value={form.accountNo} maxLength={20} onChange={set('accountNo')}/></label>
+    <label>IFSC code<input value={form.ifsc} maxLength={11} onChange={set('ifsc')}/></label>
+    <label>Aadhaar (only the last 4 digits are kept{chosen.master?.aadhaarLast4?`; now XXXX XXXX ${chosen.master.aadhaarLast4}`:''})<input value={form.aadhaar} maxLength={14} onChange={set('aadhaar')}/></label>
+   </div>
+   <div className="am-actions"><button type="submit" disabled={busy}>{busy?'Saving…':'Save salary master'}</button><button type="button" onClick={()=>{setPicked('');setForm(null);}}>Close</button></div>
+  </form>}
+ </>;
+}
+
+// Other income and deductions of the month: optional; skipped when there is nothing.
+function Adjustments({ask,site,month,ReportSection,onChanged}){
+ const [entries,setEntries]=useState(null),[people,setPeople]=useState([]),[form,setForm]=useState({number:'',otherIncome:'',otherDeduction:'',salaryAdvance:'',loanAdvance:'',remark:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{let live=true;
+  Promise.all([ask(`/api/salary/adjustments?site=${encodeURIComponent(site.site)}&month=${month}`),ask('/api/salary/master?site='+encodeURIComponent(site.site))]).then(([a,m])=>{if(live){setEntries(a.entries);setPeople(m.people);}}).catch(e=>{if(live)setError(e.message);});
+  return()=>{live=false};},[]);
+ const columns=[{key:'number',label:'Emp. ID',value:r=>'CMPL'+r.number},{key:'name',label:'Name',value:r=>r.name},money('otherIncome','Other income'),money('otherDeduction','Other deduction'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),
+  {key:'remark',label:'Remark',value:r=>r.remark},{key:'by',label:'Entered by',value:r=>r.by},{key:'at',label:'Entered on',value:r=>stamp(r.at)}];
+ const set=key=>event=>setForm({...form,[key]:event.target.value});
+ const pick=number=>{const old=(entries||[]).find(e=>e.number===number);setForm(old?{number,otherIncome:old.otherIncome||'',otherDeduction:old.otherDeduction||'',salaryAdvance:old.salaryAdvance||'',loanAdvance:old.loanAdvance||'',remark:old.remark}:{number,otherIncome:'',otherDeduction:'',salaryAdvance:'',loanAdvance:'',remark:''});};
+ const submit=async event=>{
+  event.preventDefault();setBusy(true);setError('');
+  try{const saved=await ask('/api/salary/adjustments',{method:'POST',body:JSON.stringify({site:site.site,month,...form})});onChanged(saved.cleared?`Entry of ${saved.name} cleared.`:`Entry of ${saved.name} saved for ${monthLabel(month)}.`);}
+  catch(e){setError(e.message);}finally{setBusy(false);}
+ };
+ return <>
+  <ReportSection key="sp-adjust" reportKey="Other income and deductions" title={`Step 2 · Other income and deductions · ${site.site} · ${monthLabel(month)}`} category="salary-adjustments" dataReady={Boolean(entries)} recordDateFilter={false}
+   description="Optional: arrears, canteen dues, a salary advance or a loan instalment. With nothing to enter, go straight to the salary sheet. Press a line to change it."
+   rows={entries||[]} columns={columns} rowKey={r=>r.number} rowClassName={r=>r.number===form.number?'report-row-picked':''} onRowClick={site.role.prepare?r=>pick(r.number):null} emptyMessage={entries?'Nothing entered for this month.':'Reading…'}/>
+  {site.role.prepare&&<form className="am-form" onSubmit={submit}>
+   <h2>New entry · {site.site} · {monthLabel(month)}</h2>
+   <div className="am-grid">
+    <label>Employee<select required value={form.number} onChange={e=>pick(e.target.value)}><option value="">Choose…</option>{people.map(p=><option key={p.number} value={p.number}>{p.name} · {p.employeeId}</option>)}</select></label>
+    <label>Other income (₹)<input type="number" min={0} step={1} value={form.otherIncome} onChange={set('otherIncome')}/></label>
+    <label>Other deduction (₹)<input type="number" min={0} step={1} value={form.otherDeduction} onChange={set('otherDeduction')}/></label>
+    <label>Salary advance recovery (₹)<input type="number" min={0} step={1} value={form.salaryAdvance} onChange={set('salaryAdvance')}/></label>
+    <label>Loan instalment (₹)<input type="number" min={0} step={1} value={form.loanAdvance} onChange={set('loanAdvance')}/></label>
+    <label>Remark<input value={form.remark} minLength={REMARK_MIN} maxLength={300} placeholder="e.g. arrears, canteen dues" onChange={set('remark')}/></label>
+   </div>
+   <p className="am-note">Saving all four amounts as 0 clears the person's entry. Entries cannot change once the saved calculation has gone for approval.</p>
+   {error&&<p className="cr-error" role="alert">{error}</p>}
+   <button type="submit" disabled={busy}>{busy?'Saving…':'Save entry'}</button>
+  </form>}
+  {!site.role.prepare&&error&&<p className="cr-error" role="alert">{error}</p>}
+ </>;
+}
+
+// The PF return lines (EPFO monthly return layout) or the salary TDS register of the month.
+function Statutory({ask,site,month,which,ReportSection}){
+ const [data,setData]=useState(null),[error,setError]=useState('');
+ useEffect(()=>{let live=true;ask(`/api/salary/statutory?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
+ if(error)return <p className="cr-error" role="alert">{error}</p>;
+ if(!data)return <p className="cr-progress" role="status">Reading…</p>;
+ const from=data.source==='preview'?'A preview from the salary as it works out now; it is final once the calculation is saved.':`From the saved calculation ${data.source}.`;
+ if(which==='pf'){
+  const s=data.pf.summary;
+  const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId||''},{key:'uan',label:'UAN',value:r=>r.uan||''},{key:'name',label:'Member name',value:r=>r.name||''},money('grossWages','Gross wages'),money('epfWages','EPF wages'),money('epsWages','EPS wages'),money('edliWages','EDLI wages'),
+   money('employee','EPF contribution (employee)'),money('eps','EPS contribution (employer)'),money('employerDiff','EPF–EPS difference (employer)'),{key:'ncpDays',label:'NCP days',value:r=>r.total?'':r.ncpDays},money('refund','Refund of advances')];
+  const total={total:true,name:`Total · ${s.members} members`,grossWages:s.grossWages,epfWages:s.epfWages,epsWages:s.epsWages,edliWages:s.edliWages,employee:s.employee,eps:s.eps,employerDiff:s.employerDiff,refund:0};
+  const download=()=>{const url=URL.createObjectURL(new Blob([data.pf.ecr],{type:'text/plain'})),a=document.createElement('a');a.href=url;a.download=`ECR-${site.site.replace(/[^A-Za-z0-9]+/g,'-')}-${month}.txt`;a.click();URL.revokeObjectURL(url);};
+  return <>
+   <div className="cr-summary" aria-label="PF challan summary">
+    <span><strong>{inr(s.account1)}</strong> A/c 1 · EPF (employee + employer)</span><span><strong>{inr(s.account10)}</strong> A/c 10 · pension</span><span><strong>{inr(s.account2)}</strong> A/c 2 · admin charges</span>
+    <span><strong>{inr(s.account21)}</strong> A/c 21 · EDLI</span><span><strong>{inr(s.total)}</strong> total to remit</span>
+   </div>
+   <p className="am-note">{from} Laid out as the EPFO monthly return (ECR). EPF wages are Basic up to ₹{PAY.pfCeiling.toLocaleString('en-IN')}; the employer's split (pension on wages up to ₹15,000 at 8.33%, the rest to EPF), admin and EDLI charges are worked as generally applied and are to be confirmed by the PF consultant before filing.</p>
+   {data.pf.noUan>0&&<p className="cr-refused">{data.pf.noUan} member{data.pf.noUan===1?' has':'s have'} no UAN in the salary master and {data.pf.noUan===1?'is':'are'} left out of the ECR file.</p>}
+   <div className="am-actions"><button type="button" disabled={!data.pf.ecr} onClick={download}>Download ECR text file</button></div>
+   <ReportSection key="sp-pf" reportKey="PF return" title={`Step 2 · PF return (ECR) · ${site.site} · ${monthLabel(month)}`} category="salary-pf" recordDateFilter={false} description="One line per member on whom EPF is deducted."
+    rows={data.pf.lines.length?[...data.pf.lines,total]:[]} columns={columns} rowKey={r=>r.total?'total':r.employeeId} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="No member with EPF in this month."/>
+  </>;
+ }
+ const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId||''},{key:'pan',label:'PAN',value:r=>r.total?'':r.pan||'No PAN'},{key:'name',label:'Employee',value:r=>r.name||''},money('paid','Paid this month (gross + ex-gratia)'),money('tds','TDS this month'),
+  money('annualIncome','Income of the year (estimated)'),money('standardDeduction','Standard deduction'),money('taxableIncome','Taxable income'),money('yearTax','Tax for the year (with cess)'),money('deductedToDate','TDS to date'),money('balance','Balance to deduct'),{key:'monthsLeft',label:'Months left',value:r=>r.total?'':r.monthsLeft}];
+ const total={total:true,name:`Total · ${data.tds.lines.length} employees`,paid:data.tds.paid,tds:data.tds.tds,annualIncome:'',standardDeduction:'',taxableIncome:'',yearTax:'',deductedToDate:'',balance:''};
+ return <>
+  <div className="cr-summary" aria-label="TDS summary"><span><strong>{inr(data.tds.tds)}</strong> TDS this month</span><span><strong>{data.tds.deducted}</strong> employee{data.tds.deducted===1?'':'s'} with TDS</span><span><strong>{inr(data.tds.paid)}</strong> paid this month</span><span>Financial year {data.financialYear}</span></div>
+  <p className="am-note">{from} New regime, year to date: months with a saved calculation at what was paid, the other months at the expected salary. The columns are those the quarterly salary TDS statement and the annual certificate need; the form numbers are to be confirmed by the CA.</p>
+  {data.tds.noPan>0&&<p className="cr-refused">{data.tds.noPan} employee{data.tds.noPan===1?' has':'s have'} TDS and no PAN in the salary master.</p>}
+  <ReportSection key="sp-tds" reportKey="Salary TDS register" title={`Step 2 · Salary TDS register · ${site.site} · ${monthLabel(month)}`} category="salary-tds" recordDateFilter={false} description="One line per employee on the salary sheet."
+   rows={data.tds.lines.length?[...data.tds.lines,total]:[]} columns={columns} rowKey={r=>r.total?'total':r.employeeId} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="Nobody on the salary sheet."/>
+ </>;
+}

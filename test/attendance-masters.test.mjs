@@ -156,7 +156,7 @@ test('Masters › VTC Master and OD Master: the people of Caliber ID Re-check, t
  assert.equal(allowed('POST','/api/attendance-masters/12'),false);
  assert.equal(allowed('GET','/api/attendance-masters',['Reports']),false);
  const main=read('../src/main.jsx');
- assert.match(main,/'Attendance approval','VTC Master','OD Master',(?:'Final Attendance Roster',(?:'Leave Master',)?)?'Capacity master'/);
+ assert.match(main,/'Attendance approval','VTC Master','OD Master',(?:'Final Attendance Roster',(?:'Leave Master',(?:'Salary Processing',)?)?)?'Capacity master'/);
  assert.match(main,/renderedActive==='VTC Master'\|\|renderedActive==='OD Master' \? \(<AttendanceMasters /);
  assert.ok(read('../server.mjs').includes('registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});'),'the day writer runs even with scheduled jobs off; HR Pulse puts approved VTC in');
  assert.match(read('../src/attendance-register.jsx'),/\['od','Teal','On Duty, OD \(present\)'\]/);

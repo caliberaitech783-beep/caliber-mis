@@ -256,7 +256,7 @@ test('Masters › Leave Master: the people of Caliber ID Re-check, a rule change
  const server=source('server.mjs'),main=source('src/main.jsx');
  assert.ok(server.includes('const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});'));
  assert.ok(server.includes('leaveFor:place=>leaveMaster.forSite(place)'));
- assert.match(main,/'Final Attendance Roster','Leave Master','Capacity master'/);
+ assert.match(main,/'Final Attendance Roster','Leave Master',(?:'Salary Processing',)?'Capacity master'/);
  assert.match(main,/renderedActive==='Leave Master' \? \(<LeaveMaster /);
  assert.match(source('src/mis-navigation.mjs'),/'leave-master':'Leave Master'/);
 });
