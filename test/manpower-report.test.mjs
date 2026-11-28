@@ -169,7 +169,7 @@ const signatureRows=(cards,[from,to,sites])=>{const out=new Map();for(const c of
 function apiHarness(scope={sites:['sasti ob']},cards=[card()],{batches=[],answerCache=createTextCache(),today='2026-11-12',builds=[],more={}}={}){
  const handlers={};const calls=[];let released=false;const client={async query(sql,args){calls.push({sql,args});if(sql.startsWith('SELECT DISTINCT site'))return {rows:[{site},{site:'Jayant OC'}]};if(sql.includes('GROUP BY site,book_date'))return {rows:signatureRows(cards,args)};if(sql.includes('json_agg(c ORDER BY')){const day=cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date));return {rows:[{n:day.length,cards:JSON.stringify(day)}]};}if(sql.startsWith("SELECT json_build_object('assets'"))return {rows:[{masters:JSON.stringify({assets:assets.map(a=>({...a,id:String(a.id)})),employees:employees.map(e=>({...e,id:String(e.id)})),shifts:shifts.map(x=>({...x,id:String(x.id)}))})}]};if(sql.startsWith('SELECT id,record_data FROM master_records'))return {rows:shifts.map(record_data=>({id:record_data.id,record_data}))};if(sql.includes('SELECT l.id')&&sql.includes('unnest('))return {rows:cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date))};if(sql.includes('SELECT l.id'))return {rows:Array.isArray(args?.[3])?cards.map(c=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[3].includes(k)))})):cards};if(sql.includes('FROM mis_vlb_batches'))return {rows:typeof batches==='function'?batches():batches};if(sql.startsWith('SELECT id,master_name'))return {rows:[...assets.map(record_data=>({id:record_data.id,master_name:'Equipment master',record_data})),...employees.map(record_data=>({id:record_data.id,master_name:'Employee master',record_data})),...shifts.map(record_data=>({id:record_data.id,master_name:'Shift Master',record_data}))]};return {rows:[]};},release(){released=true;}};
  const protect=[()=>{},()=>{},()=>{}];const api=registerManpowerReports({get(path,...steps){if(path==='/api/integrations/hr/attendance')assert.equal(steps.length,2);else assert.deepEqual(steps.slice(0,3),protect);handlers[path]=steps.at(-1);}},{pool:{connect:async()=>client},protect,ensureBooks:async()=>{},withHandovers:async(_,rows)=>rows,today:()=>today,answerCache,...more,buildInWorker:(task,input)=>{builds.push(task);return buildReportInWorker(task,input);}});
- return {calls,builds,hrFeedDays:api.hrFeedDays,async run(query={from:date,to:date},path='/api/reports/manpower'){let result,status=200;const headers={};await handlers[path]({query,logBookScope:scope},{set(k,v){headers[k]=v;return this;},status(s){status=s;return this;},type(t){headers['Content-Type']=t;return this;},send(text){result=JSON.parse(text);},json(value){result=value;}},e=>{throw e;});return {result,status,headers,released};}};
+ return {calls,builds,hrFeedDays:api.hrFeedDays,attendanceRead:api.attendanceRead,async run(query={from:date,to:date},path='/api/reports/manpower'){let result,status=200;const headers={};await handlers[path]({query,logBookScope:scope},{set(k,v){headers[k]=v;return this;},status(s){status=s;return this;},type(t){headers['Content-Type']=t;return this;},send(text){result=JSON.parse(text);},json(value){result=value;}},e=>{throw e;});return {result,status,headers,released};}};
 }
 test('API uses scope, excludes deleted cards, and reads one private consistent snapshot',async()=>{
  const h=apiHarness(),r=await h.run();assert.equal(r.status,200);assert.equal(r.result.totals.assets,1);assert.equal(r.headers['Cache-Control'],'private, no-store');assert.equal(r.released,true);assert.match(h.calls[0].sql,/REPEATABLE READ READ ONLY/);const query=h.calls.find(c=>c.sql.includes('SELECT l.id'));assert.deepEqual(query.args[2],[site]);assert.match(query.sql,/l.deleted_at IS NULL/);assert.match(query.sql,/b.deleted_at IS NULL/);assert.ok(query.sql.includes("l.book_type IN ('vehicle','equipment','lmv')"),'LMV books are read for the OT view');assert.equal(h.calls.at(-1).sql,'COMMIT');assert.ok(!JSON.stringify(r.result).includes('record_data'));
@@ -645,6 +645,20 @@ test('the HR feed is cut to one site only when HR Pulse asks for it, and each an
  // Pulse-II's own register is never cut.
  const register=(await h.run({...range,site:'Majri OC',cut:'site',view:'attendance'},'/api/reports/manpower/attendance')).result;
  assert.equal(register.cut,undefined);assert.equal(register.otDuties.length,2);
+});
+
+// Final Attendance Roster (owner, 28 Nov 2026): the server reads the register for itself, one site at a time, and gets the
+// answer the screen gets, so the roster and Attendance Month-wise always count the same duties.
+test('the register read the server makes itself gives the same answer as the route',async()=>{
+ const cards=[card(1,1)],h=apiHarness({sites:null},cards,{batches:lockedBatches()});
+ const route=(await h.run({from:date,to:date},'/api/reports/manpower/attendance')).result;
+ const own=await h.attendanceRead({from:date,to:date,scope:{sites:null}});
+ assert.ok(own.otDuties.length>0&&own.lockedDays.length>0);
+ assert.deepEqual({...own,generatedAt:''},{...route,generatedAt:''});
+ const one=await h.attendanceRead({from:date,to:date,scope:{sites:['sasti ob']}});
+ assert.deepEqual(one.otDuties.map(d=>d.siteKey),own.otDuties.filter(d=>d.siteKey==='sasti ob').map(d=>d.siteKey));
+ assert.ok(one.otDuties.every(d=>Array.isArray(d.logBooks)&&'trips' in d&&'hours' in d),'a duty carries its log books, trips and hours: the OT rule reads them');
+ await assert.rejects(h.attendanceRead({from:'2026-10-01',to:'2026-10-02',scope:{sites:null}}),error=>error.status===400&&/1 November 2026/.test(error.message));
 });
 
 // Owner, 28 Nov 2026: "plz make the MIS read faster also". Measured on live that day through HR Pulse, one day of one site:

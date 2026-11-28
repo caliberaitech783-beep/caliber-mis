@@ -93,7 +93,9 @@ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''));
 const asState=row=>row&&{level:Number(row.level),status:row.status,signature:row.signature,corrected:Boolean(row.corrected),sentBack:row.sent_back||null,trail:row.trail||[],lockedAt:row.locked_at||null};
 
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
-export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,now=()=>Date.now(),env=process.env,log=console.error}){
+// salaryLocked({site,date}) → why the day cannot be unlocked, or '': a day of a month whose Final Attendance Roster is locked for
+// salary stays locked until a Director unlocks that roster (owner, 28 Nov 2026; server/routes/final-roster.mjs).
+export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error}){
  let schema=null;
  const ensure=()=>schema??=pool.query(ATTENDANCE_APPROVAL_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -414,6 +416,8 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   const key=siteKey(site),label=siteLabel(site);
   const row=(await pool.query('SELECT level FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[key,date])).rows[0];
   if(!(Number(row?.level)>=LOCKED_LEVEL))throw fail(409,'This day is not locked. Reopen the batch as usual.');
+  const salary=await salaryLocked?.({site:label,date});
+  if(salary)throw fail(423,salary);
   const rhr=approversFor(await approvers(),label,3);
   if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance approval, so the OTP cannot be sent.');
   const live=(await pool.query("SELECT * FROM mis_attendance_unlock_otps WHERE site_key=$1 AND book_date=$2::date AND status='sent' ORDER BY requested_at DESC LIMIT 1",[key,date])).rows[0];
@@ -445,6 +449,9 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    }
    const day=(await client.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date FOR UPDATE',[row.site_key,row.date])).rows[0];
    if(!(Number(day?.level)>=LOCKED_LEVEL)){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(409,'This day is not locked any more.');}
+   // The month was locked for salary after the OTP was asked: the day stays locked.
+   const salary=await salaryLocked?.({site:day.site,date:row.date});
+   if(salary){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(423,salary);}
    const state=unlockDay(asState(day),{login:row.requested_by,name:row.requested_name,at,reason:row.reason,approvedBy:row.sent_to,otpId:row.id});
    await saveDay(client,{siteKey:row.site_key,date:row.date,site:day.site,creators:day.creators||[]},state,at);
    const raws=(await client.query('SELECT site FROM mis_attendance_locked_sites WHERE book_date=$1::date',[row.date])).rows.map(r=>r.site).filter(raw=>siteKey(raw)===row.site_key);

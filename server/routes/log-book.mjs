@@ -754,7 +754,9 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  const attendanceDayStore=attendanceDayStoreSweep({pool,ensure});
  const operationsDayStore=operationsDayStoreSweep({pool,ensure});
  // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
- return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays};
+ return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
+  // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).
+  attendanceRead:manpowerReports.attendanceRead};
 }
 
 

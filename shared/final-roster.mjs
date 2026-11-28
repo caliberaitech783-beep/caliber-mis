@@ -1,0 +1,277 @@
+// Final Attendance Roster, for salary (owner, 28 Nov 2026, from his "Final Attendance Roster" note and the payroll steps
+// 1 to 3): "we have 2 categories to go for roaster finalisation, 1 no is trip card attendance and 2nd is non trip card
+// which is through biometric". One line per employee, one mark per day, for a site and a month:
+//   Roster 1 · drivers and operators: trip cards (VLB, ELB, LMV) of the days the Directors locked (attendance approval).
+//   Roster 2 · other staff: the biometric punches, which are final for them.
+//   Common: the Public Holiday calendar and the OD Master.
+// His rulings of 28 Nov 2026, each kept here as a rule:
+//   - "present days only": payable days = P + PH-W + OD + half of HD. Nothing else is paid, except the paid leave of
+//     other staff he added the same day (Leave Master, shared/leave-master.mjs): a paid leave day (L) is a payable day.
+//   - "Weekly off is not applicable in our organization": there is no weekly-off mark; every day is a working day.
+//   - "vtc not to be counted": a VTC day shows as VTC and is not paid.
+//   - a single punch "can edited from absent to present, but maintain a user wise report who has sanctioned": it is MP
+//     (not paid) until HR decides it, and every decision is kept with who, when and why.
+//   - "not ot hrs, it is ot days", and "no OT shall be provided if the trip card trips are 0 for the VLB. For ELB, if
+//     there are no hours, then it should not allow OT working. That is very mandate."
+//   - a locked roster is unlocked only by a Director, with an OTP.
+// The hours of a full day for staff are a sample HR may change (STAFF_RULES).
+// This file holds the pure rules; server/routes/final-roster.mjs holds the tables and routes; src/final-roster.jsx the screen.
+import {employeeNumber} from './hr-employee-master.mjs';
+import {isDriverOrOperator} from './trip-biometric-check.mjs';
+import {scopeCovers,ALL_SITES} from './attendance-approval.mjs';
+import {monthRange,daysBetween} from './attendance-masters.mjs';
+import {TRAINING_FLAG,OD_FLAG} from './vtc-training.mjs';
+import {REGION_DATA} from './region-scope.mjs';
+import {leaveAccount} from './leave-master.mjs';
+
+export const ROSTER_FIRST_MONTH='2026-11';
+// A full punch (In and Out) of this many hours or more is a present day; a shorter one is a half day.
+export const STAFF_RULES=Object.freeze({fullDayHours:8});
+export const REASON_MIN=10;
+export const SANCTION_DECISIONS=Object.freeze(['P','HD','A']);
+export const STAFF_OT_MAX_DAYS=31;
+export const DRIVER='driver',STAFF='staff';
+export const CATEGORY_LABEL={[DRIVER]:'Driver / Operator',[STAFF]:'Other staff'};
+
+// Every mark of the roster, in the order the columns are drawn. paid: the share of a day that is paid.
+export const MARKS=Object.freeze([
+ {mark:'P',label:'Present',paid:1},
+ {mark:'PH-W',label:'Public Holiday worked',paid:1},
+ {mark:'OD',label:'On Duty (OD Master)',paid:1},
+ {mark:'L',label:'Paid leave (Leave Master)',paid:1},
+ {mark:'HD',label:'Half day',paid:0.5},
+ {mark:'PH',label:'Public Holiday, not worked',paid:0},
+ {mark:'VTC',label:'VTC Training (not paid)',paid:0},
+ {mark:'LWP',label:'Leave without pay',paid:0},
+ {mark:'A',label:'Absent',paid:0},
+ {mark:'MP',label:'Miss punch (HR to decide)',paid:0,open:true},
+ {mark:'?',label:'Day not locked by the Directors yet',paid:0,open:true},
+]);
+const MARK=new Map(MARKS.map(m=>[m.mark,m]));
+export const markInfo=mark=>MARK.get(mark)||null;
+export const paidShare=mark=>MARK.get(mark)?.paid||0;
+export const isOpenMark=mark=>Boolean(MARK.get(mark)?.open);
+
+const text=value=>String(value??'').trim();
+const round2=n=>Math.round(n*100)/100;
+export const validMonth=month=>Boolean(monthRange(month))&&String(month)>=ROSTER_FIRST_MONTH;
+export const monthDays=month=>{const range=monthRange(month);return range?daysBetween(range.from,range.to):[];};
+export const monthLabel=month=>{const range=monthRange(month);return range?new Date(range.from+'T00:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}):text(month);};
+// The month has ended once today (India) is after its last day.
+export const monthEnded=(month,today)=>{const range=monthRange(month);return Boolean(range&&today>range.to);};
+export const lineNumber=line=>employeeNumber(line?.caliberCode)||employeeNumber(line?.employeeId)||employeeNumber(line?.number);
+export const employeeIdOf=number=>'CMPL'+number;
+
+// ---- Public Holiday calendar: a date and a name for one site, a region (WCL / NCL) or all sites ----
+export function checkHoliday(body={}){
+ const date=text(body.date),name=text(body.name).replace(/\s+/g,' ').slice(0,120),raw=text(body.scope);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)return {error:'Select the date of the holiday.'};
+ if(date.slice(0,7)<ROSTER_FIRST_MONTH)return {error:'Holidays are kept from November 2026.'};
+ if(name.length<3)return {error:'Write the name of the holiday.'};
+ const region=REGION_DATA.find(r=>r.code.toLowerCase()===raw.toLowerCase());
+ const site=REGION_DATA.flatMap(r=>r.sites).find(s=>scopeCovers(s,raw));
+ const scope=raw===ALL_SITES?ALL_SITES:region?region.code:site||'';
+ if(!scope)return {error:'Choose All sites, a region or a site for the holiday.'};
+ return {date,name,scope,wide:scope===ALL_SITES||Boolean(region)};
+}
+// holidays: [{date,name,scope}] → the holiday of this site on this date, or null. A site's own entry is read first.
+export function holidayOn(holidays,site,date){
+ const list=(holidays||[]).filter(h=>h.date===date&&scopeCovers(h.scope,site));
+ return list.find(h=>h.scope!==ALL_SITES&&!REGION_DATA.some(r=>r.code===h.scope))||list.find(h=>h.scope!==ALL_SITES)||list[0]||null;
+}
+
+// ---- Roster 1 · driver / operator ----
+// A duty line of the attendance read (one person, site, date and shift): does it show work?
+// "no OT shall be provided if the trip card trips are 0 for the VLB. For ELB, if there are no hours, then it should not
+// allow OT working." A duty with a VLB card needs trips; a duty of ELB or LMV cards only needs working hours.
+export function dutyShowsWork(duty){
+ const books=Array.isArray(duty?.logBooks)?duty.logBooks:text(duty?.logBook).split('+').map(text).filter(Boolean);
+ if(books.includes('VLB'))return Number(duty?.trips)>0;
+ return Number(duty?.hours)>0;
+}
+// OT days of one date: every duty of the day after the first that shows work. The day itself is present once.
+export const otDaysOf=duties=>Math.max(0,(duties||[]).filter(dutyShowsWork).length-1);
+
+// state: 'locked' (the Directors locked the site's day), 'pending' (not yet) or 'future'.
+// duties: the person's duty lines of the date at the site; presence: his presence lines there (Present — 0 trips,
+// VTC Training, OD, a second operator, a Present marked by HR Pulse with an OTP).
+export function driverDay({state,duties=[],presence=[],holiday=null}){
+ if(state==='future')return {mark:'',ot:0};
+ if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'};
+ const work=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),worked=duties.length>0||work.length>0;
+ const od=presence.some(p=>p.flag===OD_FLAG),vtc=presence.some(p=>p.flag===TRAINING_FLAG);
+ const ot=worked?otDaysOf(duties):0;
+ const shifts=[...new Set(duties.map(d=>text(d.shift)).filter(Boolean))].sort();
+ const from=duties.length?duties.map(d=>`${text(d.logBook)||'Card'} ${text(d.shift)}`.trim()).join(', '):work.length?'Present — 0 trips':'';
+ const extra=duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(duties.length-1>ot?' (a shift with 0 trips or 0 hours gives no OT)':''):'';
+ if(holiday){
+  if(worked)return {mark:'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
+  if(od)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD Master)`};
+  return {mark:'PH',ot:0,note:holiday.name+': not worked'};
+ }
+ if(worked)return {mark:'P',ot,shifts,note:from+extra};
+ if(od)return {mark:'OD',ot:0,note:'On Duty (OD Master)'};
+ if(vtc)return {mark:'VTC',ot:0,note:'VTC Training: not counted for pay'};
+ return {mark:'A',ot:0,note:'No trip card'};
+}
+
+// ---- Roster 2 · other staff ----
+const CLOCK=/^([01]\d|2[0-3]):([0-5]\d)$/;
+const minutes=value=>{const m=CLOCK.exec(text(value));return m?Number(m[1])*60+Number(m[2]):null;};
+// Hours between In and Out; an Out not after the In is the next day.
+export function punchHours(punch){
+ const a=minutes(punch?.inTime),b=minutes(punch?.outTime);
+ if(a===null||b===null)return null;
+ return round2(((b>a?b:b+1440)-a)/60);
+}
+// What the punch alone says: P, HD, MP, or '' with no punch.
+export function punchMark(punch,rules=STAFF_RULES){
+ if(!punch)return '';
+ const hours=punchHours(punch);
+ if(hours!==null)return hours>=rules.fullDayHours?'P':'HD';
+ // HR Pulse marked the day present with no times (Manual Biometric): present by HR's word.
+ if(punch.presentByHr)return 'P';
+ return minutes(punch.inTime)!==null||minutes(punch.outTime)!==null?'MP':'';
+}
+const punchText=punch=>{
+ const hours=punchHours(punch),times=[punch.inTime&&'In '+punch.inTime,punch.outTime&&'Out '+punch.outTime].filter(Boolean).join(', ');
+ return (times||'Marked present in HR Pulse')+(hours!==null?` (${hours} h)`:'')+(punch.site?` · ${punch.site}`:'')+(punch.corrected?' · corrected in HR Pulse':'');
+};
+// punch: the person's biometric day ({inTime,outTime,site,presentByHr,corrected}) or null.
+// sanction: HR's decision on a single punch of that day ({decision:'P'|'HD'|'A',by,name,at,reason}) or null.
+// od: the day is in an OD Master record of the person.
+export function staffDay({date,today,punch=null,holiday=null,od=false,sanction=null,rules=STAFF_RULES}){
+ if(today&&date>today)return {mark:''};
+ const raw=punchMark(punch,rules),single=raw==='MP';
+ const decided=single&&sanction&&SANCTION_DECISIONS.includes(sanction.decision)?sanction.decision:'';
+ const base=decided||raw,worked=base==='P'||base==='HD';
+ const note=punch?punchText(punch):'No punch';
+ const by=decided?` · single punch decided ${decided} by ${text(sanction.name)||text(sanction.by)}`:'';
+ const out={punchMark:raw,single,...(punch?{inTime:text(punch.inTime),outTime:text(punch.outTime)}:{}),...(decided?{sanctioned:true,sanction}:{})};
+ if(worked&&holiday)return {...out,mark:'PH-W',note:`${holiday.name}: worked · ${note}${by}`};
+ if(worked)return {...out,mark:base,note:note+by};
+ if(od)return {...out,mark:'OD',note:'On Duty (OD Master)'+(punch?' · '+note:'')};
+ if(base==='MP')return {...out,mark:'MP',note:note+' · only one punch: HR decides Present, Half day or Absent'};
+ if(holiday)return {...out,mark:'PH',note:holiday.name+': not worked'+by};
+ return {...out,mark:'A',note:note+by};
+}
+
+// ---- The roster of one site and month ----
+const countMarks=days=>{const counts={};for(const day of Object.values(days))if(day.mark)counts[day.mark]=(counts[day.mark]||0)+1;return counts;};
+export const payableDays=counts=>round2(MARKS.reduce((sum,m)=>sum+(counts[m.mark]||0)*m.paid,0));
+const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.mark]||0),0);
+
+// people:   Employee Master's people of the site: [{number,name,designation}]
+// duties:   duty lines of the attendance read at the site (otDuties); presence: its presence lines (attendanceEquipment)
+// locked:   Set of the dates of the month the Directors locked at the site
+// punches:  biometric days of the month: [{caliberCode,date,inTime,outTime,site,presentByHr,corrected}]
+// holidays: the Public Holiday calendar; odStaff: OD Master records of staff: [{number,from,to}]
+// sanctions: the live single-punch decisions: [{number,date,decision,by,name,at,reason}]
+// staffOt:  OT days HR entered for staff: [{number,days,by,name,reason}]
+// leaves:   Leave Master entries of other staff: [{id,number,from,to,reason}]; leaveRule: {perYear,maxAtOnce} or null (no
+//           paid leave for the site's work type); leaveOpening: Map number → what the earlier months of the leave year
+//           left ({earnedDays,paidTaken,spellPaid}). A leave day with no punch is L while it can be paid, else LWP;
+//           a day worked, on OD, a holiday or an undecided single punch keeps its own mark.
+// A person on a trip card of the site in the month is a driver / operator whatever the designation says; everyone else
+// of the site is other staff. A person of another site who drove here is listed for the days driven here.
+export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],holidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),rules=STAFF_RULES}){
+ const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
+ const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
+ const inMonth=line=>days.includes(line.date);
+ const dutyOf=group(duties.filter(inMonth),d=>{const n=lineNumber(d);return n&&n+'|'+d.date;});
+ const presenceOf=group(presence.filter(inMonth),p=>{const n=lineNumber(p);return n&&n+'|'+p.date;});
+ const onCard=new Map();
+ for(const line of [...duties,...presence].filter(inMonth)){const n=lineNumber(line);if(n&&!onCard.has(n))onCard.set(n,line);}
+ const punchOf=new Map(punches.map(p=>[lineNumber(p)+'|'+p.date,p]));
+ const sanctionOf=new Map(sanctions.map(s=>[text(s.number)+'|'+s.date,s]));
+ const otOf=new Map(staffOt.map(o=>[text(o.number),o]));
+ const odOf=(number,date)=>odStaff.some(o=>text(o.number)===number&&o.from<=date&&date<=o.to);
+ const leaveOf=(number,date)=>leaves.find(l=>text(l.number)===number&&l.from<=date&&date<=l.to)||null;
+ const master=new Map(people.map(p=>[text(p.number),p]));
+ const everyone=[...new Set([...master.keys(),...onCard.keys()])];
+ const rows=everyone.map(number=>{
+  const person=master.get(number),line=onCard.get(number);
+  const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
+  const marks={};let otDays=0;
+  const account=category===STAFF?leaveAccount(leaveRule,leaveOpening.get(number)):null;
+  for(const date of days){
+   const holiday=holidayOn(holidays,site,date);
+   let day=category===DRIVER
+    ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday})
+    :staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
+   if(account){
+    const leave=day.mark==='A'?leaveOf(number,date):null;
+    if(leave){const decided=account.decide(leave.id);day={...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`};}
+    account.present(day.mark);
+   }
+   marks[date]=day;otDays+=day.ot||0;
+  }
+  const counts=countMarks(marks),entered=category===STAFF?otOf.get(number):null;
+  if(entered)otDays=Number(entered.days)||0;
+  return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
+   listed:Boolean(person),days:marks,counts,payableDays:payableDays(counts),otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),
+   ...(account?{leave:account.closing()}:{}),
+   ...(entered?{otEntry:{by:text(entered.name)||text(entered.by),reason:text(entered.reason),at:entered.at||null}}:{})};
+ }).sort((a,b)=>(a.category===b.category?0:a.category===DRIVER?-1:1)||a.name.localeCompare(b.name)||a.number.localeCompare(b.number,undefined,{numeric:true}));
+ const pendingDates=days.filter(date=>(!today||date<=today)&&!lockedSet.has(date));
+ return {site,month,days,people:rows,pendingDates,summary:rosterSummary(rows,{pendingDates,month,today}),
+  holidays:days.map(date=>{const h=holidayOn(holidays,site,date);return h&&{date,name:h.name,scope:h.scope};}).filter(Boolean)};
+}
+
+// Step 1's line of a site: both rosters, what is open, and the payable total.
+export function rosterSummary(rows,{pendingDates=[],month,today}={}){
+ const of=category=>rows.filter(r=>r.category===category),sum=(list,pick)=>round2(list.reduce((total,r)=>total+(pick(r)||0),0));
+ const drivers=of(DRIVER),staff=of(STAFF),count=(list,mark)=>sum(list,r=>r.counts[mark]);
+ return {drivers:drivers.length,staff:staff.length,people:rows.length,
+  present:count(rows,'P'),phWorked:count(rows,'PH-W'),od:count(rows,'OD'),paidLeave:count(rows,'L'),unpaidLeave:count(rows,'LWP'),halfDays:count(rows,'HD'),holidays:count(rows,'PH'),vtc:count(rows,'VTC'),absent:count(rows,'A'),
+  missPunch:count(staff,'MP'),pendingDays:pendingDates.length,
+  payableDays:sum(rows,r=>r.payableDays),otDays:sum(rows,r=>r.otDays),
+  // What stops each roster from being marked final.
+  roster1Open:pendingDates.length,roster2Open:count(staff,'MP'),monthEnded:month&&today?monthEnded(month,today):false};
+}
+
+// ---- Final from HR, lock for salary, Director unlock ----
+// state: the saved line of the site and month ({roster1,roster2,lockedAt}), summary: rosterSummary of the live roster.
+// Returns why a step is refused, or '' when it may be done.
+export function finalRefusal(roster,state,summary){
+ if(state?.lockedAt)return 'This roster is locked for salary. A Director unlocks it with an OTP.';
+ if(roster!==1&&roster!==2)return 'Choose Roster 1 or Roster 2.';
+ if(!summary.monthEnded)return 'The month has not ended yet. A roster is marked final after its last day.';
+ if(roster===1&&summary.roster1Open)return `${summary.roster1Open} day${summary.roster1Open===1?' is':'s are'} not locked by the Directors yet (Attendance approval). Roster 1 is final only when every day of the month is locked.`;
+ if(roster===2&&summary.roster2Open)return `${summary.roster2Open} miss punch${summary.roster2Open===1?' is':'es are'} still to be decided. Roster 2 is final only when none is left.`;
+ return '';
+}
+export function lockRefusal(state,summary){
+ if(state?.lockedAt)return 'This roster is already locked for salary.';
+ if(!summary.monthEnded)return 'The month has not ended yet.';
+ if(!state?.roster1)return 'Roster 1 (drivers and operators) is not marked final from HR yet.';
+ if(!state?.roster2)return 'Roster 2 (other staff) is not marked final from HR yet.';
+ if(summary.roster1Open||summary.roster2Open)return 'An open issue came back after the rosters were marked final (a day unlocked, or a new single punch). Clear it, then lock.';
+ return '';
+}
+
+// What goes to payroll once the roster is locked: one line per employee.
+export const salaryLines=roster=>roster.people.map(p=>({employeeId:p.employeeId,number:p.number,name:p.name,designation:p.designation,category:p.category,
+ present:p.counts.P||0,phWorked:p.phWorkedDays,od:p.counts.OD||0,paidLeave:p.counts.L||0,unpaidLeave:p.counts.LWP||0,halfDays:p.counts.HD||0,holidays:p.counts.PH||0,vtc:p.counts.VTC||0,absent:p.counts.A||0,
+ payableDays:p.payableDays,otDays:p.otDays,phWorkedDays:p.phWorkedDays}));
+
+// The user-wise report of single-punch decisions, for audit: who sanctioned how many, and every decision under it.
+// rows: every decision ever made (a later decision on the same day replaces an earlier one; both are listed).
+export function sanctionReport(rows=[]){
+ const users=new Map();
+ for(const row of rows){
+  const key=text(row.by).toLowerCase();
+  const user=users.get(key)||users.set(key,{login:key,name:text(row.name)||key,decisions:0,present:0,halfDay:0,absent:0,replaced:0,lines:[]}).get(key);
+  user.decisions++;user[row.decision==='P'?'present':row.decision==='HD'?'halfDay':'absent']++;if(row.replaced)user.replaced++;
+  user.lines.push(row);
+ }
+ return [...users.values()].sort((a,b)=>b.decisions-a.decisions||a.name.localeCompare(b.name));
+}
+
+export function unlockOtpText({site,month,requestedBy,reason,otp,minutes}){
+ return ['🔓 PULSE-II · SALARY ROSTER UNLOCK',
+  `${requestedBy} asks to unlock the Final Attendance Roster of ${site} · ${monthLabel(month)}, which is locked for salary.`,
+  `Reason: ${reason}`,'',
+  `OTP: ${otp}`,
+  `Valid for ${minutes} minutes, one use. Give it only if this roster should be opened again; after a change both rosters are marked final and locked again.`].join('\n');
+}
