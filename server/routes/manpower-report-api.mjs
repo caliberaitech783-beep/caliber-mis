@@ -236,7 +236,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     const weekBatches=batches.filter(b=>b.report_date>=plan.range.contextFrom&&b.report_date<=plan.range.contextTo).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
     plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,siteNames,weekBatches,plan.days.map(d=>[d.site,d.date,d.signature]),plan.linksJson,plan.attendance,plan.punched,plan.hrChanges);
    }
-   const answerKey=fingerprint('attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes,otPay);
+   const answerKey=fingerprint(otPay?'attendance-answer-ot-pay':'attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes);
    clock.mark('keys');
    const ready=readyAnswers?.get(answerKey);
    if(ready){await client.query('COMMIT');client.release();client=null;steps=clock.done({...about,from:'kept answer',mastersKept});return ready;}
@@ -263,7 +263,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    building=null;
    clock.mark('build');
    // The weeks are joined and the answer written as JSON text on the worker too; it is sent as it is.
-   const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,site:cutSite,hrTimes,otPay});
+   const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,otPay,site:cutSite,hrTimes});
    readyAnswers?.set(answerKey,text,plans.every(p=>p.kept)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
    clock.mark('answer');
    steps=clock.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept});

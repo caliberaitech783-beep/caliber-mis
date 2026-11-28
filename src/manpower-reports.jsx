@@ -10,11 +10,14 @@ import AttendanceRegister from './attendance-register.jsx';
 import {AttendanceSheetMismatch} from './hr-sheet-biometric.jsx';
 import SiteSheetTripCard from './site-sheet-trip-card.jsx';
 import TripCardBioPunch from './trip-card-biopunch.jsx';
+import MisHrOtReport from './mis-hr-ot-report.jsx';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {OPERATIONAL_START,monthStartDate} from '../shared/operational-start.mjs';
 import './manpower-reports.css';
 
 const views=[['manpower','Manpower by Category'],['manpower-reconciliation','Manpower by Category Reconciliation'],['employee','Shift Performance'],['attendance','Shift Attendance Equipment Wise'],['ot','OT & Multiple Duties'],['attendance-batch','Attendance Batch-wise'],['attendance-month','Attendance Month-wise'],['attendance-site-sheet','Site Sheet vs Trip Card'],['attendance-sheet','Attendance Sheet Mismatch'],['attendance-trip-bio','Trip Card vs Bio-punch']];
+// MIS-HR OT Report (owner, 28 Nov 2026): two tabs, Payroll (locked days) and Live (every saved card).
+views.push(['ot-payroll','MIS-HR OT Report (Payroll)'],['ot-live','MIS-HR OT Report (Live)']);
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const columns=entries=>entries.map(([key,label])=>({key,label:compactLogBookLabel(label),value:r=>r[key]??'—'}));
 const context=[['date','Duty date'],['site','Site'],['shift','Shift']];
@@ -732,9 +735,12 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  // The OT view always loads every assigned site; the Site selection there narrows the list of sites.
  // The attendance register reads every shift of every site: a day is coded from all its shifts and a person's other sites.
  const register=['attendance-batch','attendance-month'].includes(reportId);
- const query=useMemo(()=>new URLSearchParams(register?{from:filters.from,to:filters.to,view:'attendance'}:reportId==='ot'?{...filters,site:'',view:'ot'}:{...filters,view:REPORT_VIEWS[reportId]||'category'}).toString(),[filters,reportId,register]);
+ // MIS-HR OT Report (owner, 28 Nov 2026): Payroll reads the register's locked days (with=ot-pay adds Shift Master and HR
+ // times), Live reads the OT & Multiple Duties duties (every saved card). src/mis-hr-ot-report.jsx.
+ const otPayroll=reportId==='ot-payroll',otLive=reportId==='ot-live',misHrOt=otPayroll||otLive,attendanceRead=register||otPayroll;
+ const query=useMemo(()=>new URLSearchParams(register?{from:filters.from,to:filters.to,view:'attendance'}:otPayroll?{from:filters.from,to:filters.to,view:'attendance',with:'ot-pay'}:reportId==='ot'||otLive?{...filters,site:'',view:'ot'}:{...filters,view:REPORT_VIEWS[reportId]||'category'}).toString(),[filters,reportId,register,otPayroll,otLive]);
  // The register has its own lighter read (only its duties, presence and batches); `view` keeps its result apart from the full report's.
- const source=(register?'/api/reports/manpower/attendance?':'/api/reports/manpower?')+query;
+ const source=(register?'/api/reports/manpower/attendance?':otPayroll?'/api/reports/manpower/attendance?':'/api/reports/manpower?')+query;
  const valid=filters.from>=OPERATIONAL_START&&filters.to>=filters.from&&Date.parse(filters.to)-Date.parse(filters.from)<=30*86400000;
  // Attendance Sheet Mismatch (src/attendance-sheet-check.jsx) takes its dates from the uploaded sheet and reads for itself.
  // Two upload tabs that read no saved report: Attendance Sheet Mismatch and Site Sheet vs Trip Card (owner, 23 Nov 2026).
@@ -742,9 +748,9 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  const siteSheet=reportId==='attendance-site-sheet',tripBio=reportId==='attendance-trip-bio',sheetCheck=reportId==='attendance-sheet'||siteSheet||tripBio;
  useEffect(()=>{
   const controller=new AbortController();setError('');setData(null);if(!valid||sheetCheck){setBusy(false);return ()=>controller.abort();}setBusy(true);
-  fetch(source,{headers:{Authorization:`Bearer ${session.token}`},signal:controller.signal}).then(async response=>{const payload=await response.json();if(!response.ok)throw Error(payload.error||'Unable to load saved manpower records.');return payload;}).then(payload=>{if(!controller.signal.aborted){setData({query,payload});if(register)setOptions(current=>({...current,sites:registerSites(payload)}));else setOptions(payload.options);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
+  fetch(source,{headers:{Authorization:`Bearer ${session.token}`},signal:controller.signal}).then(async response=>{const payload=await response.json();if(!response.ok)throw Error(payload.error||'Unable to load saved manpower records.');return payload;}).then(payload=>{if(!controller.signal.aborted){setData({query,payload});if(attendanceRead)setOptions(current=>({...current,sites:registerSites(payload)}));else setOptions(payload.options);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
   return()=>controller.abort();
- },[query,register,session.token,refresh,valid,sheetCheck]);
+ },[query,attendanceRead,session.token,refresh,valid,sheetCheck]);
  const ready=data?.query===query&&valid&&!busy&&!error,report=ready?data.payload:null;
  const siteKey=canonicalSiteName(filters.site),otSites=!report?[]:siteKey?report.otSites.filter(s=>s.siteKey===siteKey):report.otSites;
  // Month and year counts and a driver's history are read for one site at a time, only while that site's drivers are listed.
@@ -814,8 +820,8 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
   {!valid&&<p role="alert">Choose a valid range of up to 31 days, starting on or after 1 November 2026.</p>}{busy&&<p role="status">Loading saved records and checking shift patterns…</p>}{error&&<p role="alert">{error}</p>}
   {report&&<>
    <p className="mp-source">{description} · Updated {new Date(report.generatedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>
-   {!register&&!['attendance','ot','manpower-reconciliation'].includes(reportId)&&<div className="mp-metrics">{[['assets','Distinct assets'],['employees','Distinct employees'],['duties','Employee shift duties'],['exceptions','Review items']].map(([key,label])=><div key={key}><strong>{report.totals[key]}</strong><span>{label}</span></div>)}</div>}
-   {register?<AttendanceRegister report={report} filters={filters} mode={reportId} ReportSection={ReportSection} sites={otSites} query={query}/>:reportId==='attendance'?<>
+   {!register&&!misHrOt&&!['attendance','ot','manpower-reconciliation'].includes(reportId)&&<div className="mp-metrics">{[['assets','Distinct assets'],['employees','Distinct employees'],['duties','Employee shift duties'],['exceptions','Review items']].map(([key,label])=><div key={key}><strong>{report.totals[key]}</strong><span>{label}</span></div>)}</div>}
+   {misHrOt?<MisHrOtReport report={report} filters={filters} mode={reportId} ReportSection={ReportSection} sites={otSites} query={query}/>:register?<AttendanceRegister report={report} filters={filters} mode={reportId} ReportSection={ReportSection} sites={otSites} query={query}/>:reportId==='attendance'?<>
     {attendanceOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,pick,setPick,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox})}
    </>:reportId==='ot'?<>
     <div className="mp-book-pick mp-ot-mode" role="group" aria-label="OT sub-tab">{[['','Date by shift'],['shift','Shift-wise OT drivers']].map(([mode,label])=><button key={mode||'dates'} type="button" aria-pressed={otMode===mode} onClick={()=>{setOtMode(mode);setDriverOpen('');}}>{label}</button>)}</div>
@@ -827,7 +833,7 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
    </>:<>
     {manpowerOverview({stepSorts,setStepSorts,report,filters,query,description,ReportSection,sites:otSites,mpPick,setMpPick,cards:mpCards.key===mpCardsKey?mpCards:{rows:null,error:''}})}
    </>}
-   {embedded?null:register||['attendance','ot','manpower-reconciliation'].includes(reportId)?exceptions.length>0&&<details className="mp-notes mp-review"><summary>{exceptions.length===1?'1 saved card needs':exceptions.length+' saved cards need'} correction (list for the MIS team)</summary>{review}</details>:review}
+   {embedded?null:register||misHrOt||['attendance','ot','manpower-reconciliation'].includes(reportId)?exceptions.length>0&&<details className="mp-notes mp-review"><summary>{exceptions.length===1?'1 saved card needs':exceptions.length+' saved cards need'} correction (list for the MIS team)</summary>{review}</details>:review}
    {!embedded&&<details className="mp-notes"><summary>Sources and calculation rules</summary><ul>{report.notes.map(note=><li key={note}>{note}</li>)}</ul><p>Manpower requirements, shortages and relief availability are reserved for a later phase.</p></details>}
   </>}
  </section>;
