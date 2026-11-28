@@ -85,7 +85,7 @@ export function identityIndex(employees){
 const meter=(data,kind)=>{const a=number(data['opening'+kind]),b=number(data['closing'+kind]);return a!==null&&b!==null&&a>=0&&b>=a?round(b-a):null;};
 // The three log books a duty can be saved in, in the order they are shown.
 export const LOG_BOOKS=[['vehicle','VLB'],['equipment','ELB'],['lmv','LMV']];
-const logBookCode=kind=>LOG_BOOKS.find(([id])=>id===kind)?.[1]||'ELB';
+const logBookCode=kind=>kind==='dlb'?'DLB':LOG_BOOKS.find(([id])=>id===kind)?.[1]||'ELB';
 // Site Sheet vs Trip Card and Trip Card vs Bio-punch (owner, 24 Nov 2026): how a duty came into Pulse-II. A card read from
 // a scan carries its scan card id, a card typed in by hand has none, and a duty with no card is a zero-trip entry.
 export const cardSource=cards=>{
@@ -162,7 +162,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  for(const asset of assets){const door=key(asset.door||asset.doorNo||equipmentDoorNumber(asset)),site=canonicalSiteName(asset.currentLocation||asset.site||asset.location);if(!door||!site)continue;const identity=site+'|'+door;if(!assetDoors.has(identity))assetDoors.set(identity,new Set());assetDoors.get(identity).add(String(asset.id));}
  const seenIds=new Set();
  for(const record of records){
-  const d=record.data||{},date=record.book_date||d.bookDate,site=record.site||d.location;
+  const raw=record.data||{},d=record.book_type==='dlb'?{...raw,manualShift:raw.shiftPeriod,door:raw.rigNo,employeeName:raw.operatorName,openingHmr:raw.machineOpening,closingHmr:raw.machineClosing}:raw,date=record.book_date||d.bookDate,site=record.site||d.location;
   if(record.deleted_at||!operationalDate(date)||date<f.contextFrom||date>f.contextTo||!dayLocked(site,date))continue;
   const r={id:String(record.id),book:record.book_no,date,site,kind:record.book_type,shift:bookShiftCode(d.bookShiftCode||d.cardShift||d.shiftName),door:text(d.door),savedEmployeeId:text(d.caliberId),employeeId:'',employeeName:text(d.employeeName),employeeKey:'',caliberCode:'',designation:'',assetKey:'',category:'Unresolved category',group:'Unresolved group',make:'Unresolved make',model:'Unresolved model',batchIds:(record.batches||[]).map(b=>String(b.id)),batchNames:(record.batches||[]).map(b=>b.name),batchStatus:unique((record.batches||[]).map(b=>b.closed_at?'Closed':'Open')).join('; '),issues:[],data:d,performanceValid:true,eligible:true};
   if(!r.batchIds.length&&d.scanBatchId){r.batchIds=[String(d.scanBatchId)];r.batchNames=[record.scan_batch_name||String(d.scanBatchId)];r.batchStatus='Saved scan';}
@@ -247,7 +247,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  const otDutyLines=otDuties.filter(d=>(!hr||!dummyDuty(d))&&!(attendanceOnly&&d.cards[0].hrAbsent)&&d.cards.some(r=>rowMatches(r,f))).map(d=>{
   const mark=otMarks.get(d.key),link=!mark&&otLinked.get(d.key);let main=d.cards[0];for(const c of d.cards)if((c.hours||0)>(main.hours||0))main=c;
   const others=mark||link?unique([...(mark||link).others].sort((x,y)=>x.date.localeCompare(y.date)||x.shift.localeCompare(y.shift)).map(o=>o.date===d.date?o.shift:o.shift+' on '+shortDate(o.date))):[];
-  const logBooks=LOG_BOOKS.map(([,code])=>code).filter(code=>d.cards.some(r=>logBookCode(r.kind)===code));
+  const logBooks=(attendanceOnly?[...LOG_BOOKS,['dlb','DLB']]:LOG_BOOKS).map(([,code])=>code).filter(code=>d.cards.some(r=>logBookCode(r.kind)===code));
   return {id:d.key,date:d.date,shift:d.shift,site:siteName(d.site),siteKey:canonicalSiteName(d.site),employeeKey:d.employeeKey,employeeId:d.employeeId,caliberCode:d.caliberCode,employeeName:d.employeeName,category:d.designation||'Category not in Employee master',
    equipment:equipmentName(main.group),doors:unique(d.cards.map(r=>r.door)).join('; '),makeModel:unique(d.cards.map(makeModelName)).join('; '),logBooks,logBook:logBooks.join(' + '),
    flag:mark?.severity||'normal',flagLabel:mark?unique(mark.reasons).join('; '):link?'Normal duty · first shift of '+unique(link.reasons).map(r=>r.split(' — ')[0]).join(' / ')+' case (OT is the later shift)':'Normal duty',others:others.length?'Also worked '+others.join(', '):'',hours:d.hours,trips:d.trips,km:d.km,books:d.cards.map(r=>r.book).join('; '),

@@ -85,8 +85,9 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB'),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter]);
  const elb=useMemo(()=>viewOfTab(tabs.ELB,'ELB'),[tabs.ELB.run.done?.data,tabs.ELB.file.sheet,tabs.ELB.filter]);
  const lmv=useMemo(()=>viewOfTab(tabs.LMV,'LMV'),[tabs.LMV.run.done?.data,tabs.LMV.file.sheet,tabs.LMV.filter]);
+ const dlb=useMemo(()=>viewOfTab(tabs.DLB,'DLB'),[tabs.DLB.run.done?.data,tabs.DLB.file.sheet,tabs.DLB.filter]);
  const all=useMemo(()=>viewOfTab(tabs.ALL,'ALL'),[tabs.ALL.run.done?.data,tabs.ALL.file.sheet,tabs.ALL.filter]);
- const views={VLB:vlb,ELB:elb,LMV:lmv,ALL:all},view=views[book];
+ const views={VLB:vlb,ELB:elb,LMV:lmv,DLB:dlb,ALL:all},view=views[book];
  const anyBusy=Object.values(tabs).some(t=>t.file.busy||t.run.busy),anyResult=Object.values(views).some(Boolean);
  const sheet=file.sheet,ready=Boolean(sheet&&site&&!run.busy);
  const data=run.done?.data;
@@ -136,7 +137,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const where=pick.all?'All dates':dmy(pick.date)+' · '+shiftName(pick.shift);
 
  return <div className="asc-page ssc-page">
-  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all three together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b> or <b>All sheets</b> (VLB + ELB + LMV together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the three log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Nothing is changed in Pulse-II.</p>
   <section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
    <div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">
@@ -149,7 +150,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
     <label className={'asc-upload'+(file.busy?' busy':'')}><Upload size={16}/>{file.busy?'Reading the file…':sheet?'Choose another '+name+' file':'Choose the '+name+' Excel file'}<input type="file" accept=".xlsx,.xlsm,.xlk" disabled={file.busy||run.busy} onChange={choose}/></label>
     {sheet&&<p className="asc-note" role="status"><strong>{file.name}</strong> · sheet “{sheet.sheetName}” · {many(sheet.people.length,'employee')} · {sheet.filledDates.length?'marks from '+dmy(sheet.filledDates[0])+' to '+dmy(sheet.filledDates.at(-1)):'no date is marked'}{sheet.missingDates.length?' · no column for '+sheet.missingDates.map(dmy).join(', '):''}</p>}
     {file.error&&<p className="asc-error" role="alert">{file.name}: {file.error}</p>}
-    {!sheet&&!file.busy&&!file.error&&isAll&&<p className="asc-hint">Upload the site's one sheet for everyone (drivers and operators of every log book). It is compared with the VLB, ELB and LMV trip cards together: a P with a trip card in any of the three is a match, and nobody is listed apart.</p>}
+    {!sheet&&!file.busy&&!file.error&&isAll&&<p className="asc-hint">Upload the site's one sheet for everyone (drivers and operators of every log book). It is compared with the VLB, ELB, LMV and DLB entries together: a P with a saved entry in any of the four is a match, and nobody is listed apart.</p>}
     {!sheet&&!file.busy&&!file.error&&!isAll&&<p className="asc-hint">Only the people of the {active.about.split(' · ')[0]} belong in this file. If the site keeps one sheet for everyone, upload that same file here: the people who belong to another log book (their trip cards are there, or they have none and their designation belongs there) are listed apart.</p>}
    </section>
    {/* Owner, 24 Nov 2026: the batch and dates sit in Step 2 with the site, so Check is the last step. The log book is not
@@ -166,7 +167,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
     {!sheet&&<p className="asc-hint">The dates open once the {name} Excel file is chosen in Step 1.</p>}
     {sheet&&filter.by==='batch'&&<p className="asc-hint">Batch wise: every date of the sheet{period?' ('+period+')':''}.{view?'':' The batches are listed after Check.'}</p>}
     {sheet&&filter.by==='both'&&!view&&<p className="asc-hint">The batches are listed after Check.</p>}
-    {anyResult&&<p className="asc-hint">One site for the VLB, ELB, LMV and All sheets tabs. Another site clears every result; the files stay.</p>}
+    {anyResult&&<p className="asc-hint">One site for the VLB, ELB, LMV, DLB and All sheets tabs. Another site clears every result; the files stay.</p>}
    </section>
    <section className="asc-step"><h2>3 · Check</h2>
     <div className="ssc-run-row">
@@ -196,7 +197,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
     </tbody></table>
     {done.range.cut&&<p className="asc-hint">The sheet covers more than 31 days: only the first 31 are compared.</p>}
    </section>
-   <ReportSection key={'ssc-site-'+book+'-'+done.name} title={'Step 1 · '+result.site+' · '+name+' trip card against the '+name+' sheet · '+period} category="site-sheet-trip-card-site" description={'People-days each way: one person on one date. Press a number to see only that way in the date by shift table.'+(isAll?' VLB, ELB and LMV trip cards are counted together.':' The last column counts people: marked P in this sheet, with the trip card in another log book.')} rows={[siteRow]} columns={siteColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}/>
+   <ReportSection key={'ssc-site-'+book+'-'+done.name} title={'Step 1 · '+result.site+' · '+name+' trip card against the '+name+' sheet · '+period} category="site-sheet-trip-card-site" description={'People-days each way: one person on one date. Press a number to see only that way in the date by shift table.'+(isAll?' VLB, ELB, LMV and DLB entries are counted together.':' The last column counts people: marked P in this sheet, with the trip card in another log book.')} rows={[siteRow]} columns={siteColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}/>
    {pick.others&&!isAll&&<ReportSection key={'ssc-others-'+book+'-'+done.name} title={'In the '+book+' sheet, belongs to another log book · '+many(others.length,'person','people')} category="site-sheet-trip-card-other-book" description={'Marked P in the '+book+' sheet, but they belong to another log book. They are present: nothing is counted against '+book+' and nothing is listed as a missing card. "Some days" = the card of those dates is in another log book. "Every trip card" = no '+book+' trip card on any compared date. "By designation, no trip card" = no card in any log book; others with the same designation have their cards in another log book (or, when none has a card, the designation belongs there: a drill operator to ELB), so the missing cards count under that tab. Press a line for that person day by day.'} rows={others} columns={otherColumns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-teal'+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody."/>}
    <ReportSection key={'ssc-dates-'+book+'-'+done.name+'-'+pick.kind} title={'Step 2 · '+result.site+' · '+name+' · date by shift · '+way} category="site-sheet-trip-card-dates" description="In each box: the people of that date and shift, then a coloured box for each way. The site sheet has dates only, no shift: a person the sheet marks P with no trip card at all is under Shift not in sheet. Press a box for its people, All dates for everyone." rows={exported.rows} columns={exported.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
     <div className="ssc-kinds" role="group" aria-label="Ways shown">

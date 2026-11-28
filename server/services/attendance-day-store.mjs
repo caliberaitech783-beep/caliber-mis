@@ -20,7 +20,7 @@ export const ATTENDANCE_DAY_STORE_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_attenda
 // The switch: ATTENDANCE_DAY_STORE=0 turns off both the sweep and the use of stored days (everything is read live).
 export const attendanceDayStoreEnabled=(env=process.env)=>env.ATTENDANCE_DAY_STORE!=='0';
 
-const HISTORY_CARD_FIELDS=['bookDate','location','bookShiftCode','cardShift','shiftName','shiftId','masterShiftStart','door','assetId','employeeId','caliberId','employeeName','openingHmr','closingHmr','openingKmr','closingKmr','completedTrips','totalTrips','scanBatchId','scanCardId'];
+const HISTORY_CARD_FIELDS=['bookDate','location','bookShiftCode','cardShift','shiftName','shiftId','shiftPeriod','masterShiftStart','door','rigNo','assetId','employeeId','caliberId','employeeName','operatorName','openingHmr','closingHmr','machineOpening','machineClosing','openingKmr','closingKmr','completedTrips','totalTrips','scanBatchId','scanCardId'];
 // The attendance register needs the duty fields plus the trip rows (trip count), the second operator and ELB trips.
 // manualShift and shiftHours: the Day / Night choice of a manual card and its hours (shared/duty-shift.mjs).
 export const ATTENDANCE_CARD_FIELDS=[...HISTORY_CARD_FIELDS,'trips','timeMode','operatorSplit','fleetTrips','manualShift','shiftHours'];
@@ -39,7 +39,7 @@ export function batchSignatures(batches){
 // The live signature of every saved site-day (card site as written) in the dates, with its batches.
 export async function cardSignatures(client,{from,to},sites,batches){
  const {rows}=await client.query(`SELECT site,book_date::text AS date,count(*)::int AS n,sum(id)::text AS ids,sum(revision)::text AS revs
-  FROM mis_log_books WHERE book_type IN ('vehicle','equipment','lmv') AND deleted_at IS NULL AND book_date>=$$2026-11-01$$
+  FROM mis_log_books WHERE book_type IN ('vehicle','equipment','lmv','dlb') AND deleted_at IS NULL AND book_date>=$$2026-11-01$$
   AND book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[])) GROUP BY site,book_date`,[from,to,sites]);
  const ofBatches=batchSignatures(batches),out=new Map();
  for(const r of rows)out.set(dayKey(r.site,r.date),{site:r.site,date:r.date,count:r.n,signature:`${r.n}:${r.ids}:${r.revs}|${ofBatches.get(siteDay(r.site,r.date))||''}`});
@@ -49,7 +49,7 @@ export async function cardSignatures(client,{from,to},sites,batches){
 const DAY_CARDS_SQL=(limit)=>`SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($5::text[])) AS data,
   '[]'::jsonb AS batches
-  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
+  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv','dlb') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
   AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
   ORDER BY l.book_date,l.id LIMIT ${limit}`;
 const dayArgs=(days,fields)=>{const dates=days.map(d=>d.date).sort();return [days.map(d=>d.site),days.map(d=>d.date),dates[0],dates.at(-1),fields];};
@@ -99,13 +99,14 @@ export async function lockedDayCards(client,{from,to},{sites,locked,signatures,u
 export async function dayCardBatchesText(client,days){
  if(!days.length)return '{}';
  const dates=days.map(d=>d.date).sort();
- const {rows:[row]}=await client.query(`SELECT COALESCE(json_object_agg(x.id,x.batches),'{}')::text AS links FROM (
+ const args=[days.map(d=>d.site),days.map(d=>d.date),dates[0],dates.at(-1)];
+ const read=async table=>{try{const {rows:[row]}=await client.query(`SELECT COALESCE(json_object_agg(x.id,x.batches),'{}')::text AS links FROM (
   SELECT e.logbook_id::text AS id,jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'closed_at',b.closed_at) ORDER BY b.id) AS batches
-  FROM mis_vlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id JOIN mis_log_books l ON l.id=e.logbook_id
-  WHERE b.archived_at IS NULL AND b.deleted_at IS NULL AND l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
+  FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id JOIN mis_log_books l ON l.id=e.logbook_id
+  WHERE b.archived_at IS NULL AND b.deleted_at IS NULL AND l.book_type IN ('vehicle','equipment','lmv','dlb') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
   AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
-  GROUP BY e.logbook_id) x`,[days.map(d=>d.site),days.map(d=>d.date),dates[0],dates.at(-1)]);
- return row?.links||'{}';
+  GROUP BY e.logbook_id) x`,args);return JSON.parse(row?.links||'{}');}catch(error){if(table==='mis_dlb_batch_entries'&&error.code==='42P01')return {};throw error;}};
+ return JSON.stringify({...await read('mis_vlb_batch_entries'),...await read('mis_dlb_batch_entries')});
 }
 
 const SHIFT_MASTER_SQL="SELECT id,record_data FROM master_records WHERE master_name='Shift Master' ORDER BY id";

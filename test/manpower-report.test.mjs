@@ -31,6 +31,13 @@ test('unassigned zero-trip attendance counts once after VLB or ELB cards arrive'
  assert.match(both.shiftAttendance[0].reason,/Rain/);
  assert.equal(report([elb],{attendance}).shiftAttendance[0].status,'Present — with trips');
 });
+test('a saved DLB entry becomes the drill operator duty used by the attendance sheet check',()=>{
+ const dlb=card(91,1,{rigNo:'DR-1',operatorName:'Driver One',machineOpening:500,machineClosing:506,door:undefined,employeeName:undefined,openingHmr:undefined,closingHmr:undefined},{book_type:'dlb'});
+ const drill={...assets[0],door:'DR-1',group:'Drill Machine'};
+ const result=buildManpowerReport({records:[dlb],assets:[drill],employees,shifts,filters:{from:date,to:date},parts:'attendance'});
+ assert.equal(result.otDuties.length,1);
+ assert.deepEqual([result.otDuties[0].logBook,result.otDuties[0].employeeName,result.otDuties[0].doors],['DLB','Driver One','DR-1']);
+});
 test('ten Volvo vehicles count once each despite trip rows and repeated records',()=>{
  const records=assets.map((a,i)=>card(i+1,1,{assetId:a.id,door:a.door,employeeId:i%2?22:21,caliberId:i%2?'102':'101'}));
  const r=report([...records,records[0],card(100,1)]);
