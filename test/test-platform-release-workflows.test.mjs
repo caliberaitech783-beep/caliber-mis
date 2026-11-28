@@ -97,7 +97,7 @@ test('production releases main at four scheduled windows without a release tag o
   assert.match(triggers,/- 'Scheduled window now \(backup trigger: releases only in the hour after a window\)'/,'a backup trigger can start a window release');
   assert.match(triggers,/otp:\n\s+description: 'Urgent only/);
   assert.match(productionWorkflow,/  plan:\n[\s\S]*?id-token: write[\s\S]*?RELEASE_WHEN: \$\{\{ inputs\.when \}\}\n\s+RELEASE_OTP: \$\{\{ inputs\.otp \}\}/,'the plan job identifies itself to Pulse-II for the OTP');
-  assert.match(productionWorkflow,/full_tests:[\s\S]*?if: needs\.plan\.outputs\.lane != 'fast' && needs\.plan\.outputs\.deploy == 'true'/);
+  assert.match(productionWorkflow,/full_tests:[\s\S]*?if: needs\.plan\.outputs\.lane != 'fast' && needs\.plan\.outputs\.lane != 'tested' && needs\.plan\.outputs\.deploy == 'true'/);
   assert.match(productionWorkflow,/release:\n\s+needs: \[plan, full_tests\][\s\S]*?needs\.plan\.outputs\.deploy == 'true'/);
   assert.match(triggers,/^\s+workflow_dispatch:/m);
   assert.doesNotMatch(triggers,/tags:/);

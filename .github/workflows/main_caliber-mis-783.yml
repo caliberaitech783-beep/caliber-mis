@@ -64,11 +64,15 @@ jobs:
       contents: read
       # Identifies this run to Pulse-II for the urgent release OTP.
       id-token: write
+      # Reads whether the pull request checks already passed on this exact code (scripts/release-tested-tree.mjs).
+      actions: read
     outputs:
       deploy: ${{ steps.window.outputs.deploy }}
       # How the release was allowed: window, telegram, otp or owner (scripts/release-window.sh).
       approval: ${{ steps.window.outputs.approval }}
-      lane: ${{ steps.test-plan.outputs.lane }}
+      # fast: focused tests of a safe UI change; tested: the pull request checks passed on this exact
+      # code, so the full tests are not run again; full: the full tests run.
+      lane: ${{ (steps.test-plan.outputs.lane == 'full' && steps.tested.outputs.tested == 'true') && 'tested' || steps.test-plan.outputs.lane }}
       tests: ${{ steps.test-plan.outputs.tests }}
       delta: ${{ steps.test-plan.outputs.delta }}
       baseline: ${{ steps.test-plan.outputs.baseline }}
@@ -135,10 +139,19 @@ jobs:
           node scripts/release-test-plan.mjs changed-release-files.txt >> "$GITHUB_OUTPUT"
           echo "Release test lane: $(tail -n 2 "$GITHUB_OUTPUT" | head -n 1 | cut -d= -f2)"
 
+      # The full tests are the same tests the pull request checks ran. When those checks passed on exactly
+      # this code (the same Git tree), they are not run a second time. Any doubt keeps them.
+      - name: Reuse the pull request checks of this exact code
+        id: tested
+        if: steps.window.outputs.deploy == 'true' && steps.test-plan.outputs.lane == 'full'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-tested-tree.mjs
+
   full_tests:
     name: Full tests (shard ${{ matrix.shard }}/3)
     needs: plan
-    if: needs.plan.outputs.lane != 'fast' && needs.plan.outputs.deploy == 'true'
+    if: needs.plan.outputs.lane != 'fast' && needs.plan.outputs.lane != 'tested' && needs.plan.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -217,9 +230,10 @@ jobs:
 
   release:
     needs: [plan, full_tests]
-    # A skipped matrix is valid only for the focused UI lane. Failed/cancelled
+    # A skipped matrix is valid only for the focused UI lane and for code the pull request checks
+    # already passed (lane tested). Failed/cancelled
     # shards, missing classification or cancellation always prevent deployment.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.deploy == 'true' && ((needs.plan.outputs.lane == 'fast' && needs.full_tests.result == 'skipped') || (needs.plan.outputs.lane != 'fast' && needs.full_tests.result == 'success')) }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.deploy == 'true' && (((needs.plan.outputs.lane == 'fast' || needs.plan.outputs.lane == 'tested') && needs.full_tests.result == 'skipped') || (needs.plan.outputs.lane != 'fast' && needs.plan.outputs.lane != 'tested' && needs.full_tests.result == 'success')) }}
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -378,6 +392,30 @@ jobs:
         if: steps.ui-delta.outputs.applied != 'true'
         run: rsync -a --exclude='/.git' ./ "$RUNNER_TEMP/pulse-runtime/"
 
+      # Azure unpacks the package file by file, so files the server never reads only cost time:
+      # the raw copies of public/downloads and public/user-guides (the build already put them in dist/),
+      # test/ and the test-only packages (scripts/trim-release-runtime.mjs). Only the staged copy is trimmed.
+      - name: Leave out files the server never reads
+        if: steps.ui-delta.outputs.applied != 'true'
+        run: node scripts/trim-release-runtime.mjs "$RUNNER_TEMP/pulse-runtime"
+
+      - name: Verify the trimmed runtime starts
+        if: steps.ui-delta.outputs.applied != 'true'
+        env:
+          RELEASE_CHECK_DATABASE_URL: postgres://release_check:release_check@127.0.0.1:${{ job.services.startup-postgres.ports[5432] }}/caliber_mis
+        working-directory: ${{ runner.temp }}/pulse-runtime
+        run: |
+          node --check server.mjs
+          node scripts/verify-server-start.mjs
+          node --input-type=module -e "await import('./server/services/local-card-ocr.mjs'); await import('./shared/report-xlsx.mjs')"
+
+      # Packed before the staging slot starts, so packing uses the time the upload waits for the slot anyway.
+      - name: Pack the release
+        if: steps.ui-delta.outputs.applied != 'true'
+        run: |
+          (cd "$RUNNER_TEMP/pulse-runtime" && zip -qry "$RUNNER_TEMP/pulse-runtime.zip" .)
+          echo "Release package: $(du -h "$RUNNER_TEMP/pulse-runtime.zip" | cut -f1), $(find "$RUNNER_TEMP/pulse-runtime" -type f | wc -l) files."
+
       # Full runtime releases must pass staging validation before the swap.
       - name: Enable staging container logs
         if: steps.ui-delta.outputs.applied != 'true'
@@ -388,7 +426,9 @@ jobs:
       - name: Start the staging slot
         id: start-slot
         if: steps.ui-delta.outputs.applied != 'true'
-        run: az webapp start --resource-group coalmine-fleet-maintenance-rg --name caliber-mis-783 --slot "$MIS_STAGING_SLOT"
+        run: |
+          az webapp start --resource-group coalmine-fleet-maintenance-rg --name caliber-mis-783 --slot "$MIS_STAGING_SLOT"
+          echo "SLOT_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Refresh Azure sign-in before staging upload
         if: steps.ui-delta.outputs.applied != 'true'
@@ -402,9 +442,13 @@ jobs:
         if: steps.ui-delta.outputs.applied != 'true'
         run: |
           # Azure can restart the deployment container shortly after a slot management operation.
-          # Let startup settle before uploading so that restart does not interrupt ZIP deployment.
-          sleep 90
-          (cd "$RUNNER_TEMP/pulse-runtime" && zip -qry "$RUNNER_TEMP/pulse-runtime.zip" .)
+          # Let startup settle before uploading so that restart does not interrupt ZIP deployment:
+          # the upload starts at least 90 seconds after the slot was started.
+          started="${SLOT_STARTED_AT:-0}"
+          [[ "$started" =~ ^[0-9]+$ ]] && [ "$started" -gt 0 ] || started="$(date +%s)"
+          wait_s=$(( started + 90 - $(date +%s) ))
+          if [ "$wait_s" -gt 0 ]; then sleep "$wait_s"; fi
+          test -s "$RUNNER_TEMP/pulse-runtime.zip"
           az webapp deployment source config-zip \
             --resource-group coalmine-fleet-maintenance-rg \
             --name caliber-mis-783 \
