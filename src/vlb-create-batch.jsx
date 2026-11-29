@@ -152,12 +152,18 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
   detailCache.current={id,etag:response.headers.get('etag')||'',data};return data;
  };
  useEffect(()=>{if(!viewed?.id||entryMode)return;const controller=new AbortController();const generation=detailRequest.current;readDetail(viewed.id,controller.signal).then(data=>{if(!controller.signal.aborted&&generation===detailRequest.current)setViewed(data)}).catch(e=>{if(!controller.signal.aborted)setError(e.message)});return()=>controller.abort()},[viewed?.id,refresh,session.token]);
- useEffect(()=>{const controller=new AbortController();setPreview(null);
+ // Refreshes must not cancel a slow preview before it can answer.
+ const previewLoad=useRef(null);
+ useEffect(()=>{const controller=new AbortController();let pending=false,again=false;setPreview(null);
   if(entryMode||!selection.site||!selection.date||!selection.shift){setLoading(false);return()=>controller.abort()}
   setLoading(!viewed);setError('');
-  read('/api/vlb-batches/preview?'+new URLSearchParams(selection),{signal:controller.signal}).then(data=>setPreview(data)).catch(e=>{if(!controller.signal.aborted)setError(e.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});
-  return()=>controller.abort();
- },[selection.site,selection.date,selection.shift,selection.workOrderId,session.token,refresh]);
+  const load=()=>{if(pending){again=true;return}pending=true;
+   return read('/api/vlb-batches/preview?'+new URLSearchParams(selection),{signal:controller.signal}).then(data=>{if(!controller.signal.aborted){setPreview(data);setError('')}}).catch(e=>{if(!controller.signal.aborted){setPreview(null);setError(e.message)}}).finally(()=>{pending=false;if(!controller.signal.aborted){setLoading(false);if(again){again=false;void load()}}});
+  };
+  previewLoad.current=load;void load();
+  return()=>{controller.abort();if(previewLoad.current===load)previewLoad.current=null};
+ },[entryMode,selection.site,selection.date,selection.shift,selection.workOrderId,session.token]);
+ useEffect(()=>{if(refresh)void previewLoad.current?.()},[refresh]);
  useEffect(()=>{if(!options||!selection.site)return;
   const shifts=availableShifts(options,selection);
   if(!shifts.some(s=>s.code===selection.shift))setSelection(current=>({...current,shift:shifts[0]?.code||''}));
