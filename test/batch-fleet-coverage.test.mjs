@@ -142,11 +142,11 @@ test('an idle reason needs a VLB / LMV book, a listed reason and written details
  assert.equal(idleAnswerIssue({book:'elb',status:'no_work',reason:'abc'}),'','an ELB machine takes an answer by hand too (26 Nov 2026)');
  assert.match(idleAnswerIssue({book:'dumper',status:'no_work',reason:'abc'}),/VLB, ELB or LMV/);
  assert.equal(idleAnswerIssue({book:'vlb',status:'breakdown_not_in_pulse',reason:'Tyre burst'}),'');
- assert.deepEqual(Object.values(HAND_ANSWERS),['No operator','Not in use','No work','Standby','Transferred out / at another site','Breakdown not in Pulse-1']);
+ assert.deepEqual(Object.values(HAND_ANSWERS),['No operator','Not in use','No work','Standby','Transferred out / at another site','Breakdown not in Pulse-1','Already used in shift 1 for 12 HRS','Custom']);
  assert.match(idleAnswerIssue({book:'vlb',status:'holiday',reason:'abc'}),/Choose why/);
  assert.match(idleAnswerIssue({book:'vlb',status:'no_work',reason:'  '}),/Write the reason/);
  assert.equal(idleAnswerIssue({book:'vlb',status:'no_work',reason:'No face'}),'');
- assert.deepEqual(Object.keys(IDLE_REASONS),['no_operator','not_in_use','no_work','standby','transferred_out']);
+ assert.deepEqual(Object.keys(IDLE_REASONS),['no_operator','not_in_use','no_work','standby','transferred_out','used_shift1_12h','custom']);
  assert.equal(answerMachineIssue(assets[0],{site:'Sasti OC',book:'vlb'}),'');
  assert.match(answerMachineIssue(assets[0],{site:'Sasti OC',book:'lmv'}),/does not belong to the LMV book/);
  assert.match(answerMachineIssue(assets[7],{site:'Sasti OC',book:'vlb'}),/does not put this machine at this site/);
