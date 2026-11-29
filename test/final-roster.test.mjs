@@ -144,14 +144,14 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],reads=[],machine={asked:true,connected:true,error:''};
+ const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],reads=[],punchReads=[],machine={asked:true,connected:true,error:''};
  const roster=createFinalRoster({pool,now:()=>clock.now,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
-  readPunches:async()=>({days:PUNCHES.map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
+  readPunches:async read=>(punchReads.push(read),{days:PUNCHES.map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,otps,reads,machine,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,otps,reads,punchReads,machine,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
@@ -284,6 +284,30 @@ test('RHR cannot unlock a day of a month that is locked for salary',async t=>{
  assert.deepEqual((await approval.requestUnlock({site:'Sasti OC',date:'2026-11-18',reason:'Shift III card has the wrong driver',login:'maker1',name:'Maker'})).sentTo,['rhr.wcl']);
 });
 
+test('HR Pulse reads Roster 1 of a site, drivers and operators only, live or as locked, with no punch read (owner, 29 Nov 2026)',async t=>{
+ const {db,roster,punchReads,hr}=await fixture();
+ t.after(()=>db.close());
+ // HR Pulse's site names: "WCL Majri", "Majri OB".
+ const live=await roster.hrRoster1({site:'WCL Majri',month:'2026-11'});
+ assert.deepEqual([live.site,live.siteKey,live.locked,live.pendingDates],['Majri OC','majri ob',false,['2026-11-30']]);
+ assert.deepEqual(live.people.map(p=>p.number).sort(),['7002','8812'],'other staff are left to HR Pulse');
+ assert.equal(punchReads.length,0,'no machine punch is read for HR Pulse');
+ const ramesh=live.people.find(p=>p.number==='8812'),page=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).people.find(p=>p.number==='8812');
+ assert.deepEqual([ramesh.days['2026-11-02'],ramesh.days['2026-11-04'].mark,ramesh.days['2026-11-30'].mark],[{mark:'P',note:page.days['2026-11-02'].note,ot:1},'VTC','?']);
+ assert.deepEqual([ramesh.payableDays,ramesh.otDays,ramesh.counts],[page.payableDays,page.otDays,page.counts],'the same figures as the page');
+ assert.deepEqual([live.summary.drivers,live.summary.pendingDays],[2,1]);
+ await refused(roster.hrRoster1({site:'Majri OB',month:'2026-11',allowed:()=>false}),403,/not in your Pulse HR sites/);
+ await refused(roster.hrRoster1({site:'Nowhere',month:'2026-11'}),400);
+ await refused(roster.hrRoster1({site:'Majri OB',month:'2026-10'}),400,/November 2026/);
+ // Locked for salary: the drivers of the locked roster, exactly as locked.
+ await db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) VALUES('majri ob','2026-11-30','Majri OC',5,'locked')");
+ await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down at closing time',...hr});
+ for(const which of [1,2])await roster.markFinal({site:'Majri OC',month:'2026-11',roster:which,final:true,...hr});
+ await roster.lock({site:'Majri OC',month:'2026-11',...hr});
+ const kept=await roster.hrRoster1({site:'Majri OB',month:'2026-11'});
+ assert.deepEqual([kept.locked,kept.state.lockedBy,Boolean(kept.state.roster1),kept.people.length,kept.pendingDates],[true,'HR One',true,2,[]]);
+});
+
 test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, the routes listed, wired into the server and the menu',async()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages}});
  assert.equal(misPageAllowed(login(['Employee master']),'Final Attendance Roster','desktop'),true);
@@ -309,8 +333,15 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  assert.deepEqual((await call('GET /api/final-roster/site',{query:{site:'Majri OB',month:'2026-11'}})).body,{site:'Majri OC',month:'2026-11'});
  assert.deepEqual(await call('GET /api/final-roster/site',{query:{site:'Sasti OC',month:'2026-11'}}),{status:403,body:{error:'This location is not assigned to your login.'}});
  assert.equal((await call('GET /api/final-roster/site',{query:{site:'Nowhere',month:'2026-11'}})).status,400);
+ // HR Pulse's read: only with the Pulse HR grant check, and only the sites of the HR login.
+ const hrRoutes={},requireHr=()=>{};
+ registerFinalRoster({get:(path,...steps)=>{hrRoutes['GET '+path]=steps;},post(){},put(){},delete(){}},{roster:{hrRoster1:async({site,month,allowed})=>({site,month,allowed:[allowed('Majri OC'),allowed('Sasti OC')]})},requireSession,requireAdministrator,requireHr});
+ const hrRoute=hrRoutes['GET /api/integrations/hr/final-roster'];
+ assert.equal(hrRoute[0],requireHr);
+ const out={};await hrRoute.at(-1)({query:{site:'WCL Majri',month:'2026-11'},logBookScope:{sites:['majri ob']}},{json(body){out.body=body;}},()=>{});
+ assert.deepEqual(out.body,{site:'WCL Majri',month:'2026-11',allowed:[true,false]});
  const server=source('server.mjs'),main=source('src/main.jsx');
- assert.ok(server.includes("registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});"));
+ assert.ok(server.includes("registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope,requireHr:requireHrAttendance()});"));
  assert.ok(server.includes('salaryLocked:day=>finalRoster.salaryLocked(day)'));
  assert.match(main,/'VTC Master','OD Master','Final Attendance Roster',(?:'Leave Master',(?:'Salary Processing',)?)?'Capacity master'/);
  assert.match(main,/renderedActive==='Final Attendance Roster' \? \(<FinalRoster /);
