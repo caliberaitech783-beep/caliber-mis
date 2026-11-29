@@ -140,6 +140,21 @@ const fixture=async()=>{
 };
 const rows=()=>sheetOf(line('CMLL100','RAM','Majri OB'),line('CMLL200','SHYAM','Majri OB'),line('CMLL300','MOHAN','Jayant OB'),line('CMLL600','NEW MAN','Sasti OB'),line('CMLL21327','TWIN','Majri OB'),line('CMLL500','GONE','Dudhichua OB East','LEFT'));
 
+test('latest HR comparison is separate from the historical import and never changes employee data',async()=>{
+ const f=await fixture();
+ try{
+  assert.deepEqual((await f.call('/api/employee-master/hr-import')).body,{owner:null,reconciliation:null});
+  await f.db.exec("CREATE TABLE app_settings(setting_key TEXT PRIMARY KEY,setting_value JSONB,updated_at TIMESTAMPTZ DEFAULT NOW())");
+  const owner={owner:HR_MASTER_OWNER,lines:8566,fileName:'HR Pulse sync'};
+  const lastMatch={at:'2026-11-29T12:00:00Z',hrLines:8925,hrPeople:8923,held:3,same:true};
+  await f.db.query('INSERT INTO app_settings VALUES($1,$2,NOW()),($3,$4,NOW())',[EMPLOYEE_MASTER_OWNER_KEY,JSON.stringify(owner),'hr_employee_copy',JSON.stringify({lastMatch})]);
+  const before=await f.all();
+  assert.deepEqual((await f.call('/api/employee-master/hr-import')).body,{owner,reconciliation:lastMatch});
+  assert.deepEqual(await f.all(),before);
+  assert.equal((await f.call('/api/employee-master/hr-import',null,'user')).status,403);
+ }finally{await f.close();}
+});
+
 test("the server reads only the fields the plan needs",()=>{
  for(const field of HR_MASTER_EXISTING_FIELDS)assert.ok(HR_MASTER_EXISTING_SQL.includes(`'${field}',record_data->'${field}'`),field);
  assert.doesNotMatch(HR_MASTER_EXISTING_SQL,/SELECT id,master_name,record_data\b/);
