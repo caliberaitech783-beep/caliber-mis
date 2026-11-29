@@ -254,11 +254,62 @@ export function nextKeyboard(keyboard,{without=null,mode=null}={}){
  if(!group||left<2)return days;
  return [...days,(mode==='confirm'||(confirming&&mode!=='cancel'))?confirmRow(group,left):approveAllRow(group,left)];
 }
-export function lockedMessage({site,date}){
- return `🔒 <b>${html(site)} · ${html(fmtDate(date))} locked</b>\nApproved by Site HR, Office HR, RHR and Directors. The batches of this day cannot be reopened and its cards cannot change.`;
+// ---- Notices: locked, sent back, reopened (owner, 29 Nov 2026) ----
+// "this also should come in summary type ... make sure that hierarchy is followed in sending messages, like if a head for
+// the message is rhr, then director should not be disturbed". Until then every lock went, one message per day, to all four
+// levels and the batch makers: a Director who approved 6 days got 6 "locked" messages about his own taps.
+// The rule (AGENTS.md "Telegram: summary and hierarchy"):
+//  - A notice goes down from the level where it happened, never up: only to the batch makers of the day and Site HR of the
+//    site (and, for a reopen, the person who asked for it). Office HR, RHR and Directors are not told; their work on the
+//    day is a request for their own level, which comes as its own approval summary.
+//  - The person who did it is not told: the tap's answer, or the screen, already says it.
+//  - One person, one site: every notice of a person and site waits until none has come for the quiet minutes (or the first
+//    has waited the longest wait) and goes in one message, sent back first, then reopened, then locked.
+export const NOTICE_KINDS=Object.freeze(['sent_back','reopened','locked']);
+// → the logins to tell, lower case, once each. approvers: the list of Masters › Attendance approval.
+export function noticeRecipients({kind,approvers,site,creators=[],actor='',requester=''}){
+ if(!NOTICE_KINDS.includes(kind))return [];
+ const who=String(actor||'').trim().toLowerCase();
+ const logins=[...(kind==='reopened'?[requester]:[]),...creators,...approversFor(approvers,site,1)].map(v=>String(v||'').trim().toLowerCase()).filter(Boolean);
+ return [...new Set(logins)].filter(login=>login!==who);
 }
-export function sentBackMessage({site,date,level,by,reason}){
- return `↩ <b>${html(site)} · ${html(fmtDate(date))} sent back</b> by ${html(by)} (${html(levelLabel(level))})\n<b>Reason:</b> ${html(reason)}\nReopen the batch, correct it and close it again. The day then starts again at Site HR.`;
+const plural=(n,one,many)=>`${n} ${n===1?one:many}`;
+const span=dates=>dates.length===1?fmtDate(dates[0]):`${shortDate(dates[0])} to ${fmtDate(dates.at(-1))}`;
+// notices: [{kind,date,detail:{by,level,reason,directors}}] of one person and site → [text], at most SUMMARY_MAX_CHARS each.
+export function noticeMessages({site,notices=[]}){
+ const latest=new Map();
+ for(const n of notices)if(NOTICE_KINDS.includes(n.kind))latest.set(n.kind+'|'+n.date,n);
+ const sections=[];
+ for(const kind of NOTICE_KINDS){
+  const items=[...latest.values()].filter(n=>n.kind===kind).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  if(!items.length)continue;
+  const dates=items.map(n=>n.date),one=items.length===1;
+  if(kind==='locked')sections.push({head:`🔒 <b>${plural(items.length,'day','days')} locked</b> · ${html(span(dates))}`,
+   lines:[dates.map(d=>shortDate(d)).join(' · ')],
+   foot:`Approved by Site HR, Office HR, RHR and Directors. The batches of ${one?'this day':'these days'} cannot be reopened and ${one?'its':'their'} cards cannot change.`});
+  if(kind==='sent_back')sections.push({head:`↩ <b>${plural(items.length,'day','days')} sent back</b> · ${html(span(dates))}`,
+   lines:items.map(n=>`<b>${html(shortDate(n.date))}</b> · ${html(n.detail?.by||'')}${n.detail?.level?` (${html(levelLabel(n.detail.level))})`:''}: ${html(n.detail?.reason||'')}`),
+   foot:'Reopen the batch, correct it and close it again. The day then starts again at Site HR.'});
+  if(kind==='reopened')sections.push({head:`🔓 <b>${plural(items.length,'day','days')} reopened</b> with the OTP of a Director · ${html(span(dates))}`,
+   lines:items.map(n=>`<b>${html(shortDate(n.date))}</b> · for ${html(n.detail?.by||'')}, OTP of ${html(n.detail?.directors||'a Director')}: ${html(n.detail?.reason||'')}`),
+   foot:'Reopen the batch, correct it and close it again. The day then starts again at Site HR.'});
+ }
+ if(!sections.length)return [];
+ const top=`📍 <b>${html(String(site||'').toUpperCase())}</b>`;
+ const whole=[top,...sections.flatMap(s=>['',s.head,...s.lines,s.foot])].join('\n');
+ if(whole.length<=SUMMARY_MAX_CHARS)return [whole];
+ // Too long for one message: each section on its own, its lines split into parts.
+ const texts=[];
+ for(const s of sections){
+  let part=[];
+  const flush=()=>{if(part.length)texts.push([top,'',s.head,...part,s.foot].join('\n'));part=[];};
+  for(const line of s.lines){
+   if(part.length&&[top,s.head,...part,line,s.foot].join('\n').length>SUMMARY_MAX_CHARS)flush();
+   part.push(line);
+  }
+  flush();
+ }
+ return texts.map((text,i)=>texts.length>1?text.replace(top,`${top} (part ${i+1} of ${texts.length})`):text);
 }
 export const callbackData=(id,action)=>`att:${id}:${action}`;
 export function parseCallback(data){
@@ -285,7 +336,4 @@ export function unlockOtpMessage({site,region,date,requestedBy,reason,otp,minute
   `${requestedBy} asks to unlock ${site} · ${fmtDate(date)}${region?` (${region})`:''} to reopen its batch.`,
   `Reason: ${reason}`,'',
   `OTP ${otp}, valid ${minutes} minutes. Only a Director can reopen this day: share it only if it should be reopened. It then goes through Site HR, Office HR, RHR and Directors again.`].join('\n');
-}
-export function unlockedMessage({site,date,by,reason,directors}){
- return `🔓 <b>${html(site)} · ${html(fmtDate(date))} reopened</b> with the OTP of a Director (${html(directors)}) for ${html(by)}\n<b>Reason:</b> ${html(reason)}\nReopen the batch, correct it and close it again. The day then starts again at Site HR.`;
 }

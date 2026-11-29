@@ -77,7 +77,7 @@ export default function AttendanceApproval({session,ReportSection}){
    const answer=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(answer.error||'This could not be saved.');
    setNotice(action==='approve'?(answer.level>=LOCKED_LEVEL?`${target.site} · ${displayDate(target.date)} approved and locked.`:`${target.site} · ${displayDate(target.date)} approved. Sent to ${levelLabel(answer.level)}.`)
-    :action==='back'?`${target.site} · ${displayDate(target.date)} sent back. The batch creators and Site HR are told.`:`${target.site} · ${displayDate(target.date)} is back with Site HR.`);
+    :action==='back'?`${target.site} · ${displayDate(target.date)} sent back. The batch creators get it on Telegram in one summary.`:`${target.site} · ${displayDate(target.date)} is back with Site HR.`);
    setReason('');await load();
   }catch(e){setError(e.message);}
   finally{setActing(false);}

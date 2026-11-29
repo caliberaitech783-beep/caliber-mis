@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE,nextKeyboard} from '../shared/attendance-approval.mjs';
+import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE,nextKeyboard,noticeRecipients,noticeMessages} from '../shared/attendance-approval.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {describeServerError} from '../server/middleware/server-error-response.mjs';
 import {misRequestAllowed,misPageAllowed} from '../shared/mis-application-access.mjs';
@@ -142,7 +142,10 @@ test('a day climbs Site HR, Office HR, RHR, Directors and locks the day',async()
  assert.match((await tap(f,'chat-director.one')).answer,/locked/);
  const day=(await f.db.query("SELECT level,status FROM mis_attendance_days WHERE book_date='2026-11-18'")).rows[0];
  assert.deepEqual(day,{level:LOCKED_LEVEL,status:'locked'});
- assert.ok(f.texts.some(t=>t.chatId==='chat-maker1'&&/locked/.test(t.text)),'the batch creator is told');
+ assert.ok(f.texts.some(t=>t.chatId==='chat-maker1'&&/🔒 <b>1 day locked<\/b> · 18-11-2026/.test(t.text)),'the batch creator is told');
+ assert.ok(f.texts.some(t=>t.chatId==='chat-sasti.hr'&&/locked/.test(t.text)),'Site HR is told');
+ // Down the hierarchy only (owner, 29 Nov 2026): the Director who locked it, Office HR and RHR are not told.
+ for(const chat of ['chat-director.one','chat-office.hr','chat-rhr.wcl'])assert.ok(!f.texts.some(t=>t.chatId===chat&&/locked/.test(t.text)),chat+' is not told');
 
  // The lock: cards (every spelling of the site), Present entries and the batches of that day.
  const locked=async(sql,params)=>{const error=await f.db.query(sql,params).then(()=>null,e=>e);assert.ok(error,'refused: '+sql);assert.equal(error.code,'CA423');assert.equal(describeServerError(error).status,423);};
@@ -175,6 +178,7 @@ test('Send back takes the reason from the next Telegram message; a reopened and 
  assert.equal(day.status,'sent_back');assert.equal(day.sent_back.reason,'Night duty of 3 drivers missing');
  await f.approval.idle();
  assert.ok(f.texts.some(t=>t.chatId==='chat-maker1'&&/sent back/.test(t.text)&&/Night duty/.test(t.text)));
+ assert.ok(!f.texts.some(t=>t.chatId==='chat-sasti.hr'&&/days? sent back/.test(t.text)),'Site HR who sent it back is not told again');
 
  // The creator reopens a batch: not ready. Closes it again: back at Site HR, who gets a new message.
  await f.db.query("UPDATE mis_vlb_batches SET closed_at=NULL WHERE id='b3'");
@@ -300,7 +304,10 @@ test('a frozen day is reopened only with an OTP from a Director, then climbs the
  const unlocked=await f.approval.verifyUnlock({id:request.id,otp:f.otps.at(-1).otp,login:'maker1'});
  assert.equal(unlocked.status,'unlocked');
  await assert.rejects(f.approval.verifyUnlock({id:request.id,otp:f.otps.at(-1).otp,login:'maker1'}),/already used/);
- assert.ok(f.texts.some(t=>t.chatId==='chat-sasti.hr'&&/reopened<\/b> with the OTP of a Director \(director\.one\)/.test(t.text)),'Site HR is told');
+ await f.approval.idle();
+ assert.ok(f.texts.some(t=>t.chatId==='chat-sasti.hr'&&/1 day reopened<\/b> with the OTP of a Director[\s\S]*OTP of director\.one/.test(t.text)),'Site HR is told');
+ assert.ok(!f.texts.some(t=>t.chatId==='chat-director.one'&&/days? reopened/.test(t.text)),'the Director who gave the OTP is not told');
+ assert.ok(!f.texts.some(t=>t.chatId==='chat-maker1'&&/days? reopened/.test(t.text)),'maker1 entered the OTP: not told');
  assert.equal((await f.approval.lockStatus({site:'Sasti OC',date:'2026-11-18'})).locked,false);
  await assert.rejects(f.approval.act({site:'Sasti OC',date:'2026-11-18',action:'approve',login:'sasti.hr'}),/reopened with the OTP of a Director/);
 
@@ -315,6 +322,45 @@ test('a frozen day is reopened only with an OTP from a Director, then climbs the
  assert.ok(day.trail.some(t=>t.action==='unlocked'&&t.reason.includes('DT-112')&&t.approvedBy.includes('director.one')&&t.source==='OTP from a Director'));
  const before=f.sent.length;await f.approval.notifyDue();
  assert.equal(f.sent.length,before+1);assert.equal(f.sent.at(-1).chatId,'chat-sasti.hr');
+});
+
+test('notices go down the hierarchy: batch makers and Site HR, never the levels above, never the one who did it',()=>{
+ const base={approvers:APPROVERS,site:'Sasti OC',creators:['maker1','Maker2']};
+ assert.deepEqual(noticeRecipients({...base,kind:'locked',actor:'director.one'}),['maker1','maker2','sasti.hr']);
+ assert.deepEqual(noticeRecipients({...base,kind:'sent_back',actor:'sasti.hr'}),['maker1','maker2']);
+ assert.deepEqual(noticeRecipients({...base,kind:'reopened',actor:'director.one',requester:'maker2'}),['maker2','maker1','sasti.hr']);
+ for(const kind of ['locked','sent_back','reopened'])for(const above of ['office.hr','rhr.wcl','director.one'])
+  assert.ok(!noticeRecipients({...base,kind,actor:'x'}).includes(above),above+' is never told of '+kind);
+ assert.deepEqual(noticeRecipients({...base,kind:'approved',actor:'x'}),[]);
+});
+
+test('every notice of one person and site comes in one summary message',()=>{
+ const notices=['2026-11-15','2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20'].map(date=>({kind:'locked',date,detail:{by:'Director'}}));
+ notices.push({kind:'sent_back',date:'2026-11-12',detail:{by:'SASTI.HR',level:1,reason:'Night duty <3> missing'}});
+ const texts=noticeMessages({site:'Dhoptala OC (2nd)',notices});
+ assert.equal(texts.length,1,'one message, not seven');
+ assert.match(texts[0],/^📍 <b>DHOPTALA OC \(2ND\)<\/b>\n\n↩ <b>1 day sent back<\/b> · 12-11-2026\n<b>12-11<\/b> · SASTI\.HR \(Site HR\): Night duty &lt;3&gt; missing/);
+ assert.match(texts[0],/🔒 <b>6 days locked<\/b> · 15-11 to 20-11-2026\n15-11 · 16-11 · 17-11 · 18-11 · 19-11 · 20-11\nApproved by Site HR, Office HR, RHR and Directors\. The batches of these days/);
+ // The same day told twice is listed once; a long list is split into parts within the Telegram size.
+ assert.equal(noticeMessages({site:'X',notices:[notices[0],notices[0]]})[0].match(/15-11/g).length,2,'in the head and the list, once each');
+ const many=Array.from({length:40},(_,i)=>({kind:'sent_back',date:`2026-${i<20?'11':'10'}-${String(1+(i%20)).padStart(2,'0')}`,detail:{by:'S',reason:'r'.repeat(150)}}));
+ const parts=noticeMessages({site:'X',notices:many});
+ assert.ok(parts.length>1&&parts.every(t=>t.length<=3300)&&/part 1 of/.test(parts[0]));
+});
+
+test('a Director locking several days gets nothing; the batch maker gets one summary after the quiet wait',async()=>{
+ const f=await fixture(()=>({quietMinutes:10,maxWaitMinutes:30}));
+ await f.db.query("UPDATE mis_vlb_batches SET closed_at='2026-11-20T00:00:00Z' WHERE id='b4'");
+ await f.approval.reconcile();
+ for(const login of ['sasti.hr','office.hr','rhr.wcl','director.one'])await f.approval.actMany({site:'Sasti OC',dates:['2026-11-18','2026-11-19'],action:'approve',login});
+ await f.approval.idle();
+ assert.equal(f.texts.filter(t=>/locked/.test(t.text)).length,0,'nothing before the quiet wait');
+ f.clock.now+=11*60000;
+ await f.approval.sendNotices();
+ const locks=f.texts.filter(t=>/locked/.test(t.text));
+ assert.deepEqual(locks.map(t=>t.chatId).sort(),['chat-maker1','chat-sasti.hr'],'one message each, to the maker and Site HR only');
+ assert.match(locks[0].text,/2 days locked<\/b> · 18-11 to 19-11-2026/);
+ await f.approval.sendNotices();assert.equal(f.texts.filter(t=>/locked/.test(t.text)).length,2,'never sent twice');
 });
 
 test('a day frozen at Office HR (not yet locked) is reopened with a Director OTP too',async()=>{
