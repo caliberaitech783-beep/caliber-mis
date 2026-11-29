@@ -18,15 +18,18 @@ const todayIst=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year
 const CARD_BATCHES=`COALESCE((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'closed_at',b.closed_at))
      FROM mis_vlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id
      WHERE e.logbook_id=l.id AND b.archived_at IS NULL AND b.deleted_at IS NULL),'[]'::jsonb)`;
-async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{withBatches=false,tooLarge='Earlier duty history is too large to read for this selection. Open one site and try again.'}={}){
- const {rows}=await client.query(`SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,
+export async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{withBatches=false,asText=false,tooLarge='Earlier duty history is too large to read for this selection. Open one site and try again.'}={}){
+ const sql=`SELECT l.id${asText?'::text AS id':''},l.book_no,l.book_type,l.book_date::text${asText?' AS book_date':''},l.site,l.asset_id${asText?'::text AS asset_id':''},
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($4::text[])) AS data,
   ${withBatches?CARD_BATCHES:"'[]'::jsonb"} AS batches
   FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
   AND l.book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
-  ORDER BY l.book_date,l.id LIMIT 50001`,[range.contextFrom,range.contextTo,sites,fields]);
- if(rows.length>50000)throw Object.assign(new Error(tooLarge),{status:400});
- return rows;
+  ORDER BY l.book_date,l.id LIMIT 50001`;
+ // Keep large card JSON opaque on the HTTP thread. Parsing and stringifying
+ // tens of thousands of trip grids here stalled every request during reports.
+ const {rows}=await client.query(asText?`SELECT count(*)::int AS card_count,COALESCE(json_agg(c ORDER BY c.book_date,c.id::bigint),'[]'::json)::text AS cards_json FROM (${sql}) c`:sql,[range.contextFrom,range.contextTo,sites,fields]);
+ if((asText?rows[0].card_count:rows.length)>50000)throw Object.assign(new Error(tooLarge),{status:400});
+ return asText?rows[0].cards_json:rows;
 }
 // The full report also shows a card's remark (Manpower by Category list).
 const REPORT_CARD_FIELDS=[...ATTENDANCE_CARD_FIELDS,'remark'];
@@ -229,12 +232,12 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    for(const plan of plans){
     const kept=plan.kept?otWeeks.get(plan.key):null;
     if(kept){weeksKept++;weeks.push(Promise.resolve({window:plan.window,json:kept}));continue;}
-    const rows=(await slimCards(client,plan.range,sites,ATTENDANCE_CARD_FIELDS,{withBatches:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'})).filter(r=>siteAllowed(req.logBookScope,r.site));
+    const rowsJson=await slimCards(client,plan.range,sites,ATTENDANCE_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
     clock.mark('cards');
     // One week is built at a time on a report worker while the next week is read, so a month is never held at once.
     if(building)await building;
     clock.mark('build');
-    building=buildInWorker('manpower-ot-week',{rowsJson:JSON.stringify(rows),attendance:plan.entries,mastersJson,batches:plan.batches,filters:plan.range,hrChanges:plan.changes})
+    building=buildInWorker('manpower-ot-week',{rowsJson,scope,attendance:plan.entries,mastersJson,batches:plan.batches,filters:plan.range,hrChanges:plan.changes})
      .then(json=>{if(plan.kept)otWeeks.set(plan.key,json,OT_WEEK_KEEP_MS);return {window:plan.window,json};});
     // A build that fails while the next week is read is reported when it is awaited, not as an unhandled error.
     building.catch(()=>{});
@@ -265,16 +268,16 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
    [filters.from,filters.to,filters.site?[canonicalSiteName(filters.site)]:req.logBookScope.sites]);
    if(attendance.length>50000)throw Object.assign(new Error('This range contains too many attendance entries. Select a shorter date range.'),{status:400});
-   const masters=await reportMasters(client);
+   const {mastersJson}=await keptMasters(client);
    const hrAbsent=(await readHrAbsences(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey));
    const batches=(await client.query(`SELECT id,name,site,book_date::text AS report_date,closed_at,shift,stage FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.from,filters.to])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
-   const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),parts=[],mastersJson=JSON.stringify(masters);
+   const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),parts=[];
    for(const window of attendanceWindows(filters.from,filters.to)){
-    const range=manpowerFilters({...filters,...window}),rows=(await slimCards(client,range,sites,REPORT_CARD_FIELDS,{withBatches:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'})).filter(r=>siteAllowed(req.logBookScope,r.site));
+    const range=manpowerFilters({...filters,...window}),rowsJson=await slimCards(client,range,sites,REPORT_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
     // The week is built on a worker thread (buildManpowerWeek), so card saving is not frozen while a month is read;
     // the cards and masters go over as JSON text, the cheapest hand-over for the main thread.
-    parts.push({window,report:await buildInWorker('manpower-week',{rowsJson:JSON.stringify(rows),attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),mastersJson,batches,filters:range,view,hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo)})});
+    parts.push({window,report:await buildInWorker('manpower-week',{rowsJson,scope:{sites:req.logBookScope?.sites??null},attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),mastersJson,batches,filters:range,view,hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo)})});
    }
    await client.query('COMMIT');
    client.release();client=null;

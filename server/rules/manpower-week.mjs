@@ -8,8 +8,9 @@ import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {packJson,unpackJson} from './packed-json.mjs';
 
-export function buildManpowerWeek({rows,rowsJson,masters,mastersJson,attendance,batches,filters,view,hrChanges=[]}){
+export function buildManpowerWeek({rows,rowsJson,masters,mastersJson,attendance,batches,filters,view,hrChanges=[],scope}){
  rows??=JSON.parse(rowsJson);masters??=JSON.parse(mastersJson);
+ if(scope)rows=rows.filter(row=>siteAllowed(scope,row.site));
  const vehicles=linkVlbTripHandovers(rows.filter(r=>r.book_type==='vehicle'));
  const report=buildManpowerReport({records:[...vehicles,...rows.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,hrChanges,parts:view==='ot'?'ot':'all'});
  return view==='ot'?report:trimManpowerWeek(report,view);
