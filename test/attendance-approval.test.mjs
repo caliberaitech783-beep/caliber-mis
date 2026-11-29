@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE} from '../shared/attendance-approval.mjs';
+import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE,nextKeyboard} from '../shared/attendance-approval.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {describeServerError} from '../server/middleware/server-error-response.mjs';
 import {misRequestAllowed,misPageAllowed} from '../shared/mis-application-access.mjs';
@@ -101,7 +101,7 @@ const fixture=async(extra=()=>({}))=>{
  const pool={query:(sql,params)=>{queries.push(String(sql));return query(sql,params);},connect:async()=>({query,release(){}})};
  const sent=[],texts=[];
  const otps=[],clock={now:Date.parse('2026-11-27T06:00:00Z')};
- const approval=createAttendanceApproval({pool,env:{},now:()=>clock.now,log:()=>{},
+ const approval=createAttendanceApproval({pool,env:{},now:()=>clock.now,log:()=>{},quietMinutes:0,
   sendButtons:async(chatId,text,buttons)=>{sent.push({chatId,text,buttons});return true;},
   sendText:async(chatId,text,options)=>{texts.push({chatId,text,options});return true;},
   deliverOtp:async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};},...extra(sent)});
@@ -126,7 +126,7 @@ test('a day climbs Site HR, Office HR, RHR, Directors and locks the day',async()
  assert.equal(run.days,2,'21 Nov is outside the window');
  await f.approval.notifyDue();
  assert.deepEqual(f.sent.map(m=>m.chatId),['chat-sasti.hr'],'only the closed day, only to Site HR of Sasti OC');
- assert.match(f.sent[0].text,/Sasti OC<\/b> · 1 day waiting · 18-11-2026/);assert.match(f.sent[0].text,/<b>18-11<\/b> · 3 batches \(S1 S2 S3\)/);assert.match(f.sent[0].text,/VTC 1/);
+ assert.match(f.sent[0].text,/📍 <b>SASTI OC<\/b>\n<b>1 day waiting<\/b> · 18-11-2026/);assert.match(f.sent[0].text,/<pre>Date    Present  People  Batches\n18-11         3       3  S1 S2 S3<\/pre>/);
  await f.approval.notifyDue();assert.equal(f.sent.length,1,'never sent twice');
 
  assert.match((await f.approval.handleTelegramCallback({data:f.sent[0].buttons[0][0].callback_data,logins:['majri.hr'],chatId:'chat-majri.hr'})).answer,/another login/);
@@ -185,7 +185,7 @@ test('Send back takes the reason from the next Telegram message; a reopened and 
  day=(await f.db.query("SELECT level,status,corrected FROM mis_attendance_days WHERE book_date='2026-11-18'")).rows[0];
  assert.deepEqual(day,{level:1,status:'waiting',corrected:true});
  const before=f.sent.length;await f.approval.notifyDue();
- assert.equal(f.sent.length,before+1);assert.equal(f.sent.at(-1).chatId,'chat-sasti.hr');assert.match(f.sent.at(-1).text,/✏️ corrected/);
+ assert.equal(f.sent.length,before+1);assert.equal(f.sent.at(-1).chatId,'chat-sasti.hr');assert.match(f.sent.at(-1).text,/S1 S2 S3 \*<\/pre>\n\* corrected after it was sent back/);
 
  // Owner, 29 Nov 2026: once Site HR approves, no batch of the day changes (not even closed again), so it stays at Office HR.
  await tap(f,'chat-sasti.hr');
@@ -216,7 +216,7 @@ test('a day is frozen once Site HR approves it: no reopen, no card change, no Se
  assert.equal((await f.approval.lockStatus({site:'Sasti OC',date:'2026-11-18'})).final,false);
  // Office HR, RHR and Directors only approve: one button a day, and Send back is refused.
  const office=f.sent.at(-1);assert.equal(office.chatId,'chat-office.hr');
- assert.deepEqual(office.buttons.map(row=>row.map(b=>b.text)),[['✅ Approve 18-11']]);
+ assert.deepEqual(office.buttons.map(row=>row.map(b=>b.text)),[["✅ 18-11"]]);
  assert.match(office.text,/frozen since Site HR approved them[\s\S]*Director for the reopen OTP/);
  await assert.rejects(f.approval.act({site:'Sasti OC',date:'2026-11-18',action:'back',reason:'Night duty missing',login:'office.hr'}),/frozen since Site HR approved it/);
  assert.deepEqual(summaryButtons([{date:'2026-11-18',id:'0123456789abcdef'}],1).map(r=>r.length),[2],'Site HR keeps Send back');
@@ -349,8 +349,9 @@ test('Send sample to my Telegram: only to the login\'s own chat, marked SAMPLE, 
  const result=await f.approval.sendSample({login:'Office.HR'});
  assert.deepEqual(result,{sent:1,site:'Sasti OC',date:'2026-11-18',realDay:true},'a real closed day is used');
  assert.equal(f.sent.length,1);assert.equal(f.sent[0].chatId,'chat-office.hr');
- assert.match(f.sent[0].text,/^🧪 <b>SAMPLE<\/b>[\s\S]*LEVEL 1 · SITE HR[\s\S]*Sasti OC<\/b> · 1 day waiting · 18-11-2026[\s\S]*<b>18-11<\/b> · 3 batches/);
- assert.deepEqual(f.sent[0].buttons[0].map(b=>b.callback_data),['atts:a','atts:b']);
+ assert.match(f.sent[0].text,/^🧪 <b>SAMPLE<\/b>[\s\S]*LEVEL 1 · SITE HR[\s\S]*SASTI OC<\/b>\n<b>1 day waiting<\/b> · 18-11-2026[\s\S]*\n18-11         3       3  S1 S2 S3/);
+ assert.deepEqual(f.sent[0].buttons,[[{text:'✅ 18-11',callback_data:'atts:a'},{text:'↩ 18-11',callback_data:'atts:b'}]],'one date: no Approve all');
+ assert.match((await f.approval.handleTelegramCallback({data:'atts:g',logins:['office.hr'],chatId:'chat-office.hr'})).answer,/Sample only: nothing was approved\. On a real message "Approve all" asks once more/);
  assert.equal(f.texts.at(-1).chatId,'chat-office.hr');assert.match(f.texts.at(-1).text,/SAMPLE[\s\S]*ATTENDANCE UNLOCK[\s\S]*OTP 123456/);
  assert.match((await f.approval.handleTelegramCallback({data:'atts:a',logins:['office.hr'],chatId:'chat-office.hr'})).answer,/Sample only: nothing was approved/);
  assert.match((await f.approval.handleTelegramCallback({data:'atts:b',logins:['office.hr'],chatId:'chat-office.hr'})).answer,/Sample only: nothing was sent back/);
@@ -369,29 +370,88 @@ test('one summary message per approver and site holds every day due; a tap appro
  await f.approval.reconcile();await f.approval.notifyDue();
  assert.deepEqual(f.sent.map(m=>m.chatId).sort(),['chat-majri.hr','chat-sasti.hr'],'one message per approver and site, not one per day');
  const sasti=f.sent.find(m=>m.chatId==='chat-sasti.hr');
- assert.match(sasti.text,/Sasti OC<\/b> · 3 days waiting · 17-11 to 20-11-2026/);
- assert.match(sasti.text,/<b>17-11<\/b>[\s\S]*<b>18-11<\/b>[\s\S]*<b>20-11<\/b>/,'oldest first');
- assert.deepEqual(sasti.buttons.map(row=>row.map(b=>b.text)),[['✅ Approve 17-11','↩ Send back 17-11'],['✅ Approve 18-11','↩ Send back 18-11'],['✅ Approve 20-11','↩ Send back 20-11']]);
+ assert.match(sasti.text,/^<blockquote>🗓 <b>ATTENDANCE APPROVAL · LEVEL 1 · SITE HR<\/b>[\s\S]*\n📍 <b>SASTI OC<\/b>\n<b>3 days waiting<\/b> · 17-11 to 20-11-2026\n/,'the site name on top');
+ assert.match(sasti.text,/\n17-11[^\n]*\n18-11[^\n]*\n20-11[^\n]*\nTotal         3<\/pre>/,'oldest first, with a total');
+ assert.deepEqual(sasti.buttons.map(row=>row.map(b=>b.text)),[['✅ 17-11','↩ 17-11','✅ 18-11','↩ 18-11'],['✅ 20-11','↩ 20-11'],['✅ Approve all 3 days']]);
  await f.approval.notifyDue();assert.equal(f.sent.length,2,'never sent twice');
 
- const answer=await f.approval.handleTelegramCallback({data:sasti.buttons[1][0].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr'});
- assert.equal(answer.answer,'✅ 18-11: Approved. Sent to Office HR.');assert.equal(answer.done,true);assert.equal(answer.keepOtherButtons,true);
+ const answer=await f.approval.handleTelegramCallback({data:sasti.buttons[0][2].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr',keyboard:sasti.buttons});
+ assert.equal(answer.answer,'✅ 18-11: Approved. Sent to Office HR.');assert.equal(answer.done,true);
+ assert.deepEqual(answer.buttons.map(row=>row.map(b=>b.text)),[['✅ 17-11','↩ 17-11'],['✅ 20-11','↩ 20-11'],['✅ Approve all 2 days']],'only that date\'s two buttons go; the count follows');
  await f.approval.idle();
  const levels=Object.fromEntries((await f.db.query("SELECT book_date::text AS d,level FROM mis_attendance_days WHERE site='Sasti OC' ORDER BY 1")).rows.map(r=>[r.d,r.level]));
  assert.deepEqual(levels,{'2026-11-17':1,'2026-11-18':2,'2026-11-20':1},'only the tapped day moved');
- assert.equal(f.sent.at(-1).chatId,'chat-office.hr');assert.match(f.sent.at(-1).text,/1 day waiting · 18-11-2026[\s\S]*Approved so far: Site HR: SASTI\.HR ✓/);
- assert.match((await f.approval.handleTelegramCallback({data:sasti.buttons[1][0].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr'})).answer,/^18-11: This day has moved on/);
- assert.match((await f.approval.handleTelegramCallback({data:sasti.buttons[2][1].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr'})).answer,/^20-11: Write the reason/);
+ assert.equal(f.sent.at(-1).chatId,'chat-office.hr');assert.match(f.sent.at(-1).text,/<b>1 day waiting<\/b> · 18-11-2026\n✓ Site HR: SASTI\.HR\n<pre>/);
+ assert.match((await f.approval.handleTelegramCallback({data:sasti.buttons[0][2].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr'})).answer,/^18-11: This day has moved on/);
+ assert.match((await f.approval.handleTelegramCallback({data:sasti.buttons[1][1].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr'})).answer,/^20-11: Write the reason/);
+});
+
+test('Approve all: the first tap asks, Cancel puts it back, Yes approves every date still on the message',async()=>{
+ const f=await fixture();
+ for(const [id,date] of [['c17','2026-11-17'],['c20','2026-11-20']])
+  await f.db.query("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES($1,'Sasti OC',$2,'Shift I','2026-11-21T00:00:00Z','maker1')",[id,date]);
+ await f.approval.reconcile();await f.approval.notifyDue();
+ const message=f.sent.find(m=>m.chatId==='chat-sasti.hr');let keyboard=message.buttons;
+ const all=keyboard.at(-1)[0].callback_data;assert.match(all,/^atg:[0-9a-f]{16}:a$/);
+ assert.deepEqual(parseCallback(all),{group:all.slice(4,20),action:'all'});
+ const ask=await f.approval.handleTelegramCallback({data:all,logins:['sasti.hr'],chatId:'chat-sasti.hr',keyboard});
+ assert.equal(ask.done,undefined,'nothing approved by the first tap');
+ assert.deepEqual(ask.buttons.at(-1).map(b=>b.text),['✔ Yes, approve all 3','✖ Cancel']);
+ const cancel=await f.approval.handleTelegramCallback({data:ask.buttons.at(-1)[1].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr',keyboard:ask.buttons});
+ assert.deepEqual(cancel.buttons,keyboard,'Cancel puts the row back');
+ assert.equal((await f.db.query("SELECT count(*)::int AS n FROM mis_attendance_days WHERE level>1")).rows[0].n,0);
+ // One date approved on its own first; it is gone from the message, so Yes approves the other two.
+ const single=await f.approval.handleTelegramCallback({data:keyboard[0][0].callback_data,logins:['sasti.hr'],chatId:'chat-sasti.hr',keyboard});
+ keyboard=single.buttons;
+ const yes=nextKeyboard(keyboard,{mode:'confirm'}).at(-1)[0].callback_data;
+ assert.match((await f.approval.handleTelegramCallback({data:yes,logins:['majri.hr'],chatId:'chat-majri.hr',keyboard})).answer,/another login/);
+ const done=await f.approval.handleTelegramCallback({data:yes,logins:['sasti.hr'],chatId:'chat-sasti.hr',keyboard:nextKeyboard(keyboard,{mode:'confirm'})});
+ assert.equal(done.answer,'✅ Approved 2 days: 18-11, 20-11. Sent to Office HR.');assert.deepEqual(done.buttons,[]);assert.equal(done.done,true);
+ const levels=(await f.db.query("SELECT book_date::text AS d,level FROM mis_attendance_days WHERE site='Sasti OC' ORDER BY 1")).rows.map(r=>r.level);
+ assert.deepEqual(levels,[2,2,2]);
+ const trail=(await f.db.query("SELECT trail FROM mis_attendance_days WHERE book_date='2026-11-20'")).rows[0].trail;
+ assert.equal(trail.at(-1).source,'Telegram (Approve all)');
+ assert.match((await f.approval.handleTelegramCallback({data:yes,logins:['sasti.hr'],chatId:'chat-sasti.hr'})).answer,/Already moved on: 17-11, 18-11, 20-11/,'a second Yes approves nothing again');
+});
+
+test('days approved one after another reach the next level as one message, after the approver stops',async()=>{
+ const f=await fixture();
+ for(const [id,date] of [['c17','2026-11-17'],['c20','2026-11-20']])
+  await f.db.query("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES($1,'Sasti OC',$2,'Shift I','2026-11-21T00:00:00Z','maker1')",[id,date]);
+ // The same database and clock, with the production wait (10 minutes quiet, 30 at most).
+ const sent=[];
+ const approval=createAttendanceApproval({pool:{query:(sql,params)=>/pg_(try_)?advisory/.test(sql)?Promise.resolve({rows:[{ok:true}]}):!params?.length?f.db.exec(sql).then(r=>r.at(-1)||{rows:[]}):f.db.query(sql,params),connect:async()=>({query:(sql,params)=>!params?.length?f.db.exec(sql).then(r=>r.at(-1)||{rows:[]}):f.db.query(sql,params),release(){}})},
+  env:{},now:()=>f.clock.now,log:()=>{},sendButtons:async(chatId,text,buttons)=>{sent.push({chatId,text,buttons});return true;},sendText:async()=>true});
+ await approval.reconcile();
+ await approval.notifyDue();assert.equal(sent.length,0,'Site HR waits too while days are arriving');
+ f.clock.now+=10*60000;await approval.notifyDue();assert.equal(sent.length,1);
+ const minute=60000;
+ for(const date of ['2026-11-17','2026-11-18','2026-11-20']){
+  f.clock.now+=3*minute;
+  await approval.act({site:'Sasti OC',date,action:'approve',login:'sasti.hr',source:'MIS'});
+  await approval.notifyDue();
+ }
+ assert.equal(sent.length,1,'nothing to Office HR while Site HR is still approving');
+ f.clock.now+=9*minute;await approval.notifyDue();assert.equal(sent.length,1,'9 minutes after the last approval: still waiting');
+ f.clock.now+=1*minute;await approval.notifyDue();
+ assert.equal(sent.length,2);assert.equal(sent[1].chatId,'chat-office.hr');
+ assert.match(sent[1].text,/<b>3 days waiting<\/b> · 17-11 to 20-11-2026/,'three approvals, one message');
 });
 
 test('a long run of days is split so a message stays within the Telegram size',()=>{
- const days=Array.from({length:25},(_,i)=>({date:'2026-10-'+String(i+1).padStart(2,'0'),batches:[{shift:'Shift I'},{shift:'Shift II'},{shift:'Shift III'}],summary:{present:735,people:705,training:8,cards:710,vlb:522,elb:169,lmv:19},trail:[]}));
+ const days=Array.from({length:31},(_,i)=>({date:'2026-10-'+String(i+1).padStart(2,'0'),batches:[{shift:'Shift I'},{shift:'Shift II'},{shift:'Shift III'}],summary:{present:735,people:705,training:8,cards:710,vlb:522,elb:169,lmv:19},trail:[]}));
+ days.push(...Array.from({length:5},(_,i)=>({date:'2026-11-0'+(i+1),batches:[{shift:'Shift I'}],summary:{present:10,people:9},trail:[]})));
  const parts=approvalSummaryMessages({site:'Gauri Pauni OC (2nd)',region:'WCL',level:4,days});
- assert.equal(parts.length,2);assert.equal(parts[0].dates.length,SUMMARY_DAYS_PER_MESSAGE);assert.equal(parts[1].dates.length,5);
- assert.match(parts[0].text,/LEVEL 4 · DIRECTORS[\s\S]*20 days waiting · 01-10 to 20-10-2026 \(part 1 of 2\)/);
+ assert.equal(SUMMARY_DAYS_PER_MESSAGE,31,'a whole month fits one message');
+ assert.equal(parts.length,2);assert.equal(parts[0].dates.length,31);assert.equal(parts[1].dates.length,5);
+ assert.match(parts[0].text,/LEVEL 4 · DIRECTORS[\s\S]*GAURI PAUNI OC \(2ND\)<\/b>\n<b>31 days waiting<\/b> · 01-10 to 31-10-2026 \(part 1 of 2\)/);
+ assert.match(parts[0].text,/\nTotal    22,785<\/pre>/);
  for(const p of parts)assert.ok(p.text.length<3600,'within the Telegram limit: '+p.text.length);
+ // 31 dates: 16 rows of buttons and Approve all, within Telegram's 100 buttons.
+ const buttons=summaryButtons(parts[0].dates.map((date,i)=>({date,id:String(i).padStart(16,'0')})),{group:'0123456789abcdef'});
+ assert.equal(buttons.length,17);assert.ok(buttons.flat().length<=100);assert.deepEqual(buttons.at(-1).map(b=>b.text),['✅ Approve all 31 days']);
  const mixed=approvalSummaryMessages({site:'Sasti OC',level:2,days:[{date:'2026-11-17',trail:[{level:1,action:'approved',name:'A'}]},{date:'2026-11-18',trail:[{level:1,action:'approved',name:'B'}]}]})[0].text;
- assert.match(mixed,/<b>17-11<\/b>[^\n]*\n   ✓ Site HR: A[\s\S]*✓ Site HR: B/,'different approvers are shown per day');
+ assert.match(mixed,/✓ 17-11: Site HR: A\n✓ 18-11: Site HR: B\n<pre>/,'different approvers are shown per day');
 });
 
 // Owner, 29 Nov 2026 ("why it is running slow"): Approve took 8.5 s on average and up to 30 s on live, and
@@ -423,7 +483,8 @@ test('Approve all: one request approves every day, and Office HR gets one summar
  await f.approval.idle();
  const office=f.sent.slice(before).filter(m=>m.chatId==='chat-office.hr');
  assert.equal(office.length,1,'one summary for Office HR');
- assert.match(office[0].text,/Sasti OC<\/b> · 3 days waiting · 16-11 to 18-11-2026/);
+ assert.match(office[0].text,/SASTI OC<\/b>\n<b>3 days waiting<\/b> · 16-11 to 18-11-2026/);
+ assert.deepEqual(office[0].buttons.map(row=>row.map(b=>b.text)),[['✅ 16-11','✅ 17-11','✅ 18-11'],['✅ Approve all 3 days']],'frozen: Approve only, four dates to a row');
  await assert.rejects(f.approval.actMany({site:'Sasti OC',dates:['2026-11-16'],action:'back',login:'sasti.hr'}),/Only Approve/);
  await assert.rejects(f.approval.actMany({site:'Sasti OC',dates:[],action:'approve',login:'sasti.hr'}),/Choose the days/);
  const wrong=await f.approval.actMany({site:'Sasti OC',dates:['2026-11-16'],action:'approve',login:'majri.hr'});

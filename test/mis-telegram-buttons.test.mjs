@@ -39,6 +39,22 @@ test('a tapped button reaches the release approval with the logins linked to tha
  assert.deepEqual(kept.body.reply_markup,{inline_keyboard:[rows[0]]});
  assert.equal(edit.body.reply_markup,undefined,'a release approval loses its buttons as before');
 
+ // Attendance summary (29 Nov 2026): the handler gets the shown keyboard and says which buttons stay.
+ const two=[[{text:'✅ 17-11',callback_data:'att:1111111111111111:a'},{text:'↩ 17-11',callback_data:'att:1111111111111111:b'},{text:'✅ 18-11',callback_data:'att:2222222222222222:a'},{text:'↩ 18-11',callback_data:'att:2222222222222222:b'}],
+  [{text:'✅ Approve all 2 days',callback_data:'atg:3333333333333333:a'}]];
+ const confirm=[two[0],[{text:'✔ Yes, approve all 2',callback_data:'atg:3333333333333333:y'},{text:'✖ Cancel',callback_data:'atg:3333333333333333:n'}]];
+ reply={answer:'Tap "Yes, approve all" to approve every date on this message.',buttons:confirm};
+ const tapAll={callback_query:{id:'cb3',data:'atg:3333333333333333:a',from:{id:42},message:{message_id:7,text:'SASTI OC · 2 days waiting',chat:{id:42,type:'private'},reply_markup:{inline_keyboard:two}}}};
+ assert.equal(await hook(tapAll),200);
+ assert.deepEqual(taps.at(-1).keyboard,two,'the shown keyboard reaches the handler');
+ assert.deepEqual(calls.at(-2),{method:'editMessageReplyMarkup',body:{chat_id:'42',message_id:7,reply_markup:{inline_keyboard:confirm}}},'not done: only the buttons change');
+ reply={answer:'✅ 18-11: Approved. Sent to Office HR.',done:true,buttons:[[two[0][0],two[0][1]]]};
+ assert.equal(await hook({callback_query:{...tapAll.callback_query,id:'cb4',data:'att:2222222222222222:a'}}),200);
+ assert.deepEqual(calls.filter(c=>c.method==='editMessageText').at(-1).body.reply_markup,{inline_keyboard:[[two[0][0],two[0][1]]]},'only that date\'s buttons go');
+ reply={answer:'✅ Approved 2 days: 17-11, 18-11. Sent to Office HR.',done:true,buttons:[]};
+ assert.equal(await hook({callback_query:{...tapAll.callback_query,id:'cb5',data:'atg:3333333333333333:y'}}),200);
+ assert.equal(calls.filter(c=>c.method==='editMessageText').at(-1).body.reply_markup,undefined,'Approve all: every button goes');
+
  const buttons=[[{text:'✅ Approve release',callback_data:'rel:x:a'}]];
  assert.equal(await service.sendButtons('42','Approve?',buttons),true);
  assert.deepEqual(calls.at(-1),{method:'sendMessage',body:{chat_id:'42',text:'Approve?',disable_web_page_preview:true,reply_markup:{inline_keyboard:buttons}}});

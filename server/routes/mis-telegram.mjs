@@ -110,13 +110,17 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
     const chatId=String(query.message?.chat?.id||''),fromId=String(query.from?.id||'');
     if(config.enabled&&onCallback&&chatId&&chatId===fromId&&query.message?.chat?.type==='private'){
      const {rows}=await pool.query('SELECT login_name FROM mis_telegram_links WHERE chat_id=$1',[chatId]);
-     const result=await onCallback({data:String(query.data||''),logins:rows.map(row=>row.login_name),chatId});
+     const keyboard=query.message?.reply_markup?.inline_keyboard;
+     const result=await onCallback({data:String(query.data||''),logins:rows.map(row=>row.login_name),chatId,...(Array.isArray(keyboard)?{keyboard}:{})});
      if(result?.answer)answer=result.answer;
      // Telegram gives the shown text without its HTML; its entities keep the bold and link after the edit.
-     // keepOtherButtons (a summary of several attendance days): only the tapped button's row goes; without it every button goes.
+     // buttons (attendance summary, 29 Nov 2026): the keyboard the handler wants after the tap. keepOtherButtons: only the
+     // tapped button's row goes. Neither: every button goes. A tap that is not done may still change the buttons.
+     const wanted=Array.isArray(result?.buttons)?result.buttons.filter(row=>Array.isArray(row)&&row.length):null;
      if(result?.done){const kept=String(query.message.text||'').slice(0,3500),entities=(query.message.entities||[]).filter(e=>e.offset+e.length<=kept.length);
-      const rows=result.keepOtherButtons?(query.message.reply_markup?.inline_keyboard||[]).filter(row=>Array.isArray(row)&&!row.some(button=>button?.callback_data===query.data)):[];
+      const rows=wanted??(result.keepOtherButtons?(keyboard||[]).filter(row=>Array.isArray(row)&&!row.some(button=>button?.callback_data===query.data)):[]);
       await call(config,'editMessageText',{chat_id:chatId,message_id:query.message.message_id,text:kept+'\n\n'+result.answer,disable_web_page_preview:true,...(entities.length?{entities}:{}),...(rows.length?{reply_markup:{inline_keyboard:rows}}:{})}).catch(()=>{});}
+     else if(wanted)await call(config,'editMessageReplyMarkup',{chat_id:chatId,message_id:query.message.message_id,reply_markup:{inline_keyboard:wanted}}).catch(()=>{});
     }
    }catch{answer='Could not record this. Please try again.';}
    await call(config,'answerCallbackQuery',{callback_query_id:String(query.id),text:answer.slice(0,190)}).catch(()=>{});

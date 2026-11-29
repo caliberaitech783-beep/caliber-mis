@@ -13,7 +13,7 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,FROZEN_HELP,isFrozenLevel,ALL_SITES,ATTENDANCE_LOCKED_SQLSTATE,approvalUntil,levelInfo,levelLabel,siteKey,siteLabel,siteRegion,normalScope,scopeCovers,
- approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,summaryButtons,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
+ approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
  UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage} from '../../shared/attendance-approval.mjs';
 import {VTC_TRAINING_REASON,OD_REASON} from '../../shared/vtc-training.mjs';
 
@@ -78,6 +78,9 @@ export const ATTENDANCE_APPROVAL_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_attendance_locked_sites(site TEXT NOT NULL,book_date DATE NOT NULL,locked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site,book_date));
  CREATE TABLE IF NOT EXISTS mis_attendance_messages(id TEXT PRIMARY KEY,site_key TEXT NOT NULL,book_date DATE NOT NULL,level SMALLINT NOT NULL,signature TEXT NOT NULL,
   login TEXT NOT NULL,chat_id TEXT NOT NULL,sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(site_key,book_date,level,signature,login));
+ -- group_id: the days sent in one Telegram message ("Approve all", owner 29 Nov 2026).
+ ALTER TABLE mis_attendance_messages ADD COLUMN IF NOT EXISTS group_id TEXT;
+ CREATE INDEX IF NOT EXISTS mis_attendance_messages_group ON mis_attendance_messages(group_id) WHERE group_id IS NOT NULL;
  CREATE TABLE IF NOT EXISTS mis_attendance_reason_waits(chat_id TEXT PRIMARY KEY,message_id TEXT NOT NULL,login TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL);
  CREATE TABLE IF NOT EXISTS mis_attendance_unlock_otps(id UUID PRIMARY KEY,site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT NOT NULL,reason TEXT NOT NULL,
   requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
@@ -99,7 +102,10 @@ const asState=row=>row&&{level:Number(row.level),status:row.status,signature:row
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // salaryLocked({site,date}) → why the day cannot be unlocked, or '': a day of a month whose Final Attendance Roster is locked for
 // salary stays locked until a Director unlocks that roster (owner, 28 Nov 2026; server/routes/final-roster.mjs).
-export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error,notifyDelayMs=NOTIFY_DELAY_MS}){
+// quietMinutes / maxWaitMinutes (owner, 29 Nov 2026: 20 days approved one by one came as 20 messages): the days of one site
+// and level wait until no day has reached that level for quietMinutes, or the first of them has waited maxWaitMinutes,
+// and then go in one message.
+export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error,notifyDelayMs=NOTIFY_DELAY_MS,quietMinutes=10,maxWaitMinutes=30}){
  let schema=null;
  const ensure=()=>schema??=pool.query(ATTENDANCE_APPROVAL_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -203,6 +209,12 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
     due.get(key).days.push({row,day});
    }
   }
+  // Wait while days are still arriving at this level (an approver approving one day after another).
+  const reached=({row})=>Date.parse(row.updated_at)||0;
+  for(const [key,group] of due){
+   const times=group.days.map(reached),newest=Math.max(...times),oldest=Math.min(...times);
+   if(now()-newest<quietMinutes*60000&&now()-oldest<maxWaitMinutes*60000)due.delete(key);
+  }
   if(!due.size)return {sent:0};
   const chats=new Map();for(const chat of await chatsOf(pool,[...new Set([...due.values()].map(g=>g.login))]))(chats.get(chat.login)||chats.set(chat.login,[]).get(chat.login)).push(chat);
   const summaries=new Map();
@@ -215,11 +227,11 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    for(const chat of mine){
     for(const message of messages){
      if(sent>=SEND_PER_RUN)return {sent};
-     const entries=[];
+     const entries=[],messageGroup=randomBytes(8).toString('hex');
      for(const date of message.dates){
       const {row}=days.find(d=>d.date===date);
       const id=randomBytes(8).toString('hex');
-      const claimed=(await pool.query('INSERT INTO mis_attendance_messages(id,site_key,book_date,level,signature,login,chat_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id',[id,row.site_key,row.date,row.level,row.signature,chat.login,chat.chatId])).rows[0];
+      const claimed=(await pool.query('INSERT INTO mis_attendance_messages(id,site_key,book_date,level,signature,login,chat_id,group_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id',[id,row.site_key,row.date,row.level,row.signature,chat.login,chat.chatId,messageGroup])).rows[0];
       if(claimed)entries.push({date,id});
      }
      if(!entries.length)continue;
@@ -227,7 +239,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
      const text=entries.length===message.dates.length?message.text:approvalSummaryMessages({site:group.site,region:siteRegion(group.site),level:group.level,days:days.filter(d=>entries.some(e=>e.date===d.date))})[0].text;
      const drop=()=>pool.query('DELETE FROM mis_attendance_messages WHERE id=ANY($1::text[])',[entries.map(e=>e.id)]);
      try{
-      const ok=await sendButtons(chat.chatId,text,summaryButtons(entries,group.level),{parse_mode:'HTML'});
+      const ok=await sendButtons(chat.chatId,text,summaryButtons(entries,{group:messageGroup,level:group.level}),{parse_mode:'HTML'});
       if(ok)sent++;else await drop();
      }catch(error){await drop().catch(()=>{});log('Attendance approval message failed:',error?.message);}
     }
@@ -335,7 +347,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    :[{date,batches:[{shift:'Shift I'},{shift:'Shift II'},{shift:'Shift III'}],summary:{present:239,people:211,training:2,vlb:93,elb:35,lmv:17,cards:145},trail:[]}];
   const head='🧪 <b>SAMPLE</b> · this is how an approval reaches you. Tapping its buttons changes nothing.\n\n';
   const text=head+approvalSummaryMessages({site,region:siteRegion(site),level:1,days})[0].text;
-  const buttons=days.map(d=>[{text:`✅ Approve ${displayDate(d.date).slice(0,5)}`,callback_data:'atts:a'},{text:`↩ Send back ${displayDate(d.date).slice(0,5)}`,callback_data:'atts:b'}]);
+  const buttons=summaryButtons(days.map(d=>({date:d.date,id:'sample'})),{group:'sample'}).map(row=>row.map(b=>({...b,callback_data:b.callback_data.startsWith('atg:')?'atts:g':b.callback_data.endsWith(':a')?'atts:a':'atts:b'})));
   const otpText='🧪 SAMPLE · this is how a Director gets the reopen OTP. Not a real OTP.\n\n'+unlockOtpMessage({site,region:siteRegion(site),date,requestedBy:'An MIS user',reason:'Shift III card of DT-112 has the wrong driver',otp:'123456',minutes:OTP_TTL_MINUTES});
   let sent=0;
   for(const chat of chats){
@@ -349,19 +361,24 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   return {sent,site,date,realDay:picked.length>0};
  }
 
- async function handleTelegramCallback({data,logins,chatId}){
-  if(/^atts:[ab]$/.test(String(data||'')))return {answer:String(data).endsWith('a')?'Sample only: nothing was approved. A real message has the same buttons.':'Sample only: nothing was sent back. On a real day the bot asks for the reason next.'};
-  const parsed=parseCallback(data);if(!parsed)return null;
+ // keyboard: the message's buttons as Telegram shows them now. The answer's `buttons` is the keyboard after the tap
+ // (only that day's ✅ / ↩ go, "Approve all" counts what is left); without a keyboard the old row rule applies.
+ async function handleTelegramCallback({data,logins,chatId,keyboard=null}){
+  const parsedAll=parseCallback(data);
+  if(parsedAll?.group)return approveAllCallback({...parsedAll,logins,keyboard});
+  const after=(id,answer)=>({...answer,done:true,keepOtherButtons:true,...(keyboard?{buttons:nextKeyboard(keyboard,{without:id})}:{})});
+  if(/^atts:[abg]$/.test(String(data||'')))return {answer:String(data).endsWith('a')?'Sample only: nothing was approved. A real message has the same buttons.':String(data).endsWith('g')?'Sample only: nothing was approved. On a real message "Approve all" asks once more, then approves every date on it.':'Sample only: nothing was sent back. On a real day the bot asks for the reason next.'};
+  const parsed=parsedAll;if(!parsed)return null;
   await ensure();
   const message=(await pool.query('SELECT *,book_date::text AS date FROM mis_attendance_messages WHERE id=$1',[parsed.id])).rows[0];
-  // A summary message holds several days: an answer names its day, and only that day's row of buttons is taken away.
-  if(!message)return {answer:'This button is no longer active.',done:true,keepOtherButtons:true};
+  // A summary message holds several days: an answer names its day, and only that day's buttons are taken away.
+  if(!message)return after(parsed.id,{answer:'This button is no longer active.'});
   const mine=(logins||[]).map(lower);
   if(!mine.includes(lower(message.login)))return {answer:'This approval was sent to another login.'};
   const tag=`${displayDate(message.date).slice(0,5)}: `;
   const row=(await pool.query('SELECT level,status,signature FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[message.site_key,message.date])).rows[0];
   if(!row||Number(row.level)!==Number(message.level)||row.signature!==message.signature||row.status!=='waiting'){
-   return {answer:tag+(Number(row?.level)>=LOCKED_LEVEL?'This day is already locked.':'This day has moved on. See Masters › Attendance approval.'),done:true,keepOtherButtons:true};
+   return after(parsed.id,{answer:tag+(Number(row?.level)>=LOCKED_LEVEL?'This day is already locked.':'This day has moved on. See Masters › Attendance approval.')});
   }
   const names=await loginNames();
   // A Send back button of a message sent before the freeze (Office HR, RHR, Directors): the day is frozen now.
@@ -374,8 +391,39 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   }
   try{
    const result=await act({site:message.site_key,date:message.date,action:'approve',login:message.login,name:names.get(lower(message.login)),source:'Telegram'});
-   return {answer:'✅ '+tag+(result.level>=LOCKED_LEVEL?'Approved. The day is locked.':`Approved. Sent to ${levelLabel(result.level)}.`),done:true,keepOtherButtons:true};
-  }catch(error){if(error.status)return {answer:tag+error.message,done:true,keepOtherButtons:true};throw error;}
+   return after(parsed.id,{answer:'✅ '+tag+(result.level>=LOCKED_LEVEL?'Approved. The day is locked.':`Approved. Sent to ${levelLabel(result.level)}.`)});
+  }catch(error){if(error.status)return after(parsed.id,{answer:tag+error.message});throw error;}
+ }
+
+ // "Approve all N days" (owner, 29 Nov 2026): the first tap only turns the row into "Yes, approve all N" / "Cancel";
+ // Yes approves every day of that message still waiting for this login at its level, one by one as single taps do.
+ async function approveAllCallback({group,action,logins,keyboard}){
+  if(action==='all')return {answer:'Tap "Yes, approve all" to approve every date on this message.',buttons:nextKeyboard(keyboard,{mode:'confirm'})};
+  if(action==='all-cancelled')return {answer:'Nothing was approved.',buttons:nextKeyboard(keyboard,{mode:'cancel'})};
+  await ensure();
+  const mine=(logins||[]).map(lower);
+  const rows=(await pool.query('SELECT *,book_date::text AS date FROM mis_attendance_messages WHERE group_id=$1 ORDER BY book_date',[group])).rows;
+  if(!rows.length)return {answer:'This button is no longer active.',done:true,buttons:[]};
+  if(!rows.some(r=>mine.includes(lower(r.login))))return {answer:'This approval was sent to another login.'};
+  // Only the dates still on the message: a date tapped on its own is already gone from it.
+  const shown=keyboard?new Set(keyboard.flat().map(b=>/^att:([0-9a-f]{16}):a$/.exec(b?.callback_data||'')?.[1]).filter(Boolean)):null;
+  const names=await loginNames();
+  const approved=[],moved=[],refused=[];let lastLevel=null;
+  for(const message of rows){
+   if(!mine.includes(lower(message.login))||(shown&&!shown.has(message.id)))continue;
+   const day=displayDate(message.date).slice(0,5);
+   const row=(await pool.query('SELECT level,status,signature FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[message.site_key,message.date])).rows[0];
+   if(!row||Number(row.level)!==Number(message.level)||row.signature!==message.signature||row.status!=='waiting'){moved.push(day);continue;}
+   try{
+    const result=await act({site:message.site_key,date:message.date,action:'approve',login:message.login,name:names.get(lower(message.login)),source:'Telegram (Approve all)'});
+    approved.push(day);lastLevel=result.level;
+   }catch(error){if(!error.status)throw error;refused.push(`${day} (${error.message})`);}
+  }
+  const parts=[];
+  if(approved.length)parts.push(`✅ Approved ${approved.length} day${approved.length===1?'':'s'}: ${approved.join(', ')}. ${lastLevel>=LOCKED_LEVEL?'Locked.':`Sent to ${levelLabel(lastLevel)}.`}`);
+  if(moved.length)parts.push(`Already moved on: ${moved.join(', ')}.`);
+  if(refused.length)parts.push(`Not approved: ${refused.join('; ')}`);
+  return {answer:parts.join('\n')||'Nothing was left to approve.',done:true,buttons:[]};
  }
 
  // The next text in a chat after Send back is the reason. null = not ours.
