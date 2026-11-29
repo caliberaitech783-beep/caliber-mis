@@ -42,9 +42,14 @@ export function BankFile({ask,site,month,kind,ReportSection,onChanged}){
  const who=data.financeLogins.length?data.financeLogins.map(person=>person.name).join(', '):'';
  const exported=files.filter(file=>!run||file.calcNo===run.calcNo);
  return <>
-  {run&&check&&<div className="cr-summary" aria-label="Summary">
-   <span><strong>{inr(check.expectedTotal)}</strong> {info.expected.toLowerCase()}</span><span><strong>{inr(check.total)}</strong> bank file total</span><span><strong>{check.employees}</strong> employees in file</span>
+  {run&&check&&(rows.length>0||!exported.length)&&<div className="cr-summary" aria-label="Summary">
+   <span><strong>{inr(check.expectedTotal)}</strong> {info.expected.toLowerCase()}</span><span><strong>{inr(check.total)}</strong> bank file total</span><span><strong>{check.employees}</strong> {plural(check.employees,'employee','employees')} in file</span>
    <span className={'fr-state '+(check.ok?'fr-locked':'fr-open')}>{check.ok?'Amounts match':rows.length?'Blocked':'Nothing waiting'}</span>
+   <span>{run.calcNo} · approved by {run.approvedBy} · {stamp(run.approvedAt)}</span>
+  </div>}
+  {run&&check&&!rows.length&&exported.length>0&&<div className="cr-summary" aria-label="Summary">
+   <span><strong>{inr(exported.reduce((total,file)=>total+file.total,0))}</strong> exported</span><span><strong>{exported.reduce((total,file)=>total+file.employees,0)}</strong> {plural(exported.reduce((total,file)=>total+file.employees,0),'employee','employees')} in {exported.length} {plural(exported.length,'file','files')}</span>
+   <span className="fr-state fr-locked">Nothing waiting</span>
    <span>{run.calcNo} · approved by {run.approvedBy} · {stamp(run.approvedAt)}</span>
   </div>}
   {data.refusal&&!rows.length&&!exported.length&&<p className="am-note">{data.refusal}</p>}

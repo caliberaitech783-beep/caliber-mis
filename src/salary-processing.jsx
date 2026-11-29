@@ -87,9 +87,9 @@ export default function SalaryProcessing({session,ReportSection}){
    {shown==='adjust'&&<Adjustments key={'adjust'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
    {(shown==='pf'||shown==='tds')&&<Statutory key={shown+site+month+stampKey} ask={ask} site={opened} month={month} which={shown} ReportSection={ReportSection}/>}
   </>}
-  <ReportSection key="sp-runs" reportKey="Saved salary calculations" title="Saved salary calculations" category="salary-runs" dataReady={!busy} recordDateFilter={false}
+  {(!sites.length||sites.some(s=>s.role.view))&&<ReportSection key="sp-runs" reportKey="Saved salary calculations" title="Saved salary calculations" category="salary-runs" dataReady={!busy} recordDateFilter={false}
    description="Every calculation Office HR has saved at your locations, newest first, and who has it now."
-   rows={runs} columns={runColumns} rowKey={r=>r.calcNo} emptyMessage="No salary calculation is saved yet."/>
+   rows={runs} columns={runColumns} rowKey={r=>r.calcNo} emptyMessage="No salary calculation is saved yet."/>}
  </section>;
 }
 
@@ -127,7 +127,7 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
   </div>
   {sheet.problems.length>0&&<ReportSection key="sp-problems" reportKey="Salary master missing" title={`People with payable days and no usable salary master (${sheet.problems.length})`} category="salary-problems" recordDateFilter={false}
    description="These people are not on the sheet. Add them in Salary master, then open the sheet again." rows={sheet.problems} columns={problemColumns} rowKey={r=>r.number} emptyMessage=""/>}
-  {sheet.noBank>0&&<p className="cr-refused">{sheet.noBank} {sheet.noBank===1?'person has':'people have'} no bank account no. or IFSC in the salary master. The salary can be worked out, but the bank file cannot pay them.</p>}
+  {sheet.noBank>0&&<p className="cr-refused">{sheet.noBank} {sheet.noBank===1?'person has':'people have'} no bank account no. or IFSC in the salary master. The salary can be worked out, but the bank file cannot pay them: at the Director's approval such a salary is put on hold by the system until the account is entered.</p>}
   <div className="am-actions">{[['HPC','HPC sheet'],['FIX','Non-HPC (fixed) sheet'],['BOTH','Salary report (HPC + Non-HPC)']].map(([key,label])=><button type="button" key={key} className={view===key?'cr-run':''} onClick={()=>setView(key)}>{label}</button>)}</div>
   <ReportSection key={'sp-sheet-'+view} reportKey={'Salary sheet '+view} title={`Step 2 · ${view==='BOTH'?'Salary report – HPC and Non-HPC':'Salary sheet – '+SCHEME_LABEL[view]} · ${site.site} · ${monthLabel(month)}`} category={'salary-sheet-'+view} recordDateFilter={false}
    description={view==='BOTH'?'A – Basic = wage rate × Basic days (payable days up to 26; unit days for a salary below the HPC rate). B – Other allowance = earning − Basic. EPF = 12% of Basic, ₹3,000 above ₹25,000.'

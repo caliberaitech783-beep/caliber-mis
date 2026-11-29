@@ -262,7 +262,7 @@ test('steps 12 and 13: a held salary is released from the ledger only with a Dir
  const steps=(await approval.review({...at,user:who.d1})).trail.map(step=>step.action);
  assert.deepEqual(steps,['saved','held','rhr-passed','auto-held','approved','ledger-release-asked','ledger-released','bank-exported','bank-exported','ledger-release-asked','ledger-released','bank-exported']);
  const step=(await approval.review({...at,user:who.d1})).trail.find(s=>s.action==='ledger-released');
- assert.deepEqual([step.by,step.role,step.employeeId,step.details.enteredBy,step.details.approvedBy,step.details.paidTo,step.details.toPay],['RHR West','Director','CMPL4410','RHR West',['director.one','director.two'],'a/c XXXXXX4455 · IFSC XXXX0009601',ledger.rows[1].toPay]);
+ assert.deepEqual([step.by,step.role,step.employeeId,step.details.enteredBy,step.details.approvedBy,step.details.paidTo,step.details.toPay],['RHR West','Director\'s OTP','CMPL4410','RHR West',['director.one','director.two'],'a/c XXXXXX4455 · IFSC XXXX0009601',ledger.rows[1].toPay],'asked and entered by RHR, on the Directors\' OTP');
 });
 
 test('an approved sheet opened again before any export takes its bank lines back; a changed line blocks the export',async t=>{

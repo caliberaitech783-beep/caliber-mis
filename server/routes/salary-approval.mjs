@@ -296,7 +296,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     if(!bank||!line||!row.bank?.accountNo||!row.bank?.ifsc)await lapse('This salary cannot be released as it stands now. Ask for a new OTP from the hold salary ledger.');
     await client.query("UPDATE mis_salary_holds SET ended_at=$2,ended_how='released',ended_by=$3,ended_name=$4,otp_id=$5,ledger=TRUE WHERE id=$1",[held.id,at_,row.requested_by,row.requested_name||row.requested_by,row.id]);
     const pay=await bank.onLedgerReleased(client,run,held,line,row.bank,{at:at_,by:{login:row.requested_by,name:row.requested_name||row.requested_by}});
-    await note(client,run,{action:'ledger-released',role:'Director',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
+    await note(client,run,{action:'ledger-released',role:'Director\'s OTP',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
      details:{...details,heldBy:held.held_name||held.held_by,heldRole:held.held_role,toPay:pay.amount,paidTo:`a/c ${maskAccount(pay.accountNo)} · IFSC ${maskIfsc(pay.ifsc)}`}});
     result={purpose:'ledger',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:pay.amount,directors:row.sent_to||[]};
    }else if(row.purpose==='release'){
