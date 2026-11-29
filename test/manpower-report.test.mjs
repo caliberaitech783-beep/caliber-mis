@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildManpowerReport,manpowerCategoryCells,manpowerFilters,lockedSiteDays,pendingSiteDays,attendanceWindows,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally} from '../server/rules/manpower-report.mjs';
-import {registerManpowerReports,otWindows,otWeekKey} from '../server/routes/manpower-report-api.mjs';
+import {registerManpowerReports,otWindows,otWeekKey,otDayKey,OT_BUILDS_AT_ONCE} from '../server/routes/manpower-report-api.mjs';
 import {linkVlbTripHandovers} from '../shared/vlb-trip-handover.mjs';
 import {createTextCache} from '../server/services/attendance-answer-cache.mjs';
 import {buildReportInWorker} from '../server/services/report-build-pool.mjs';
@@ -167,8 +167,8 @@ const lockedBatches=(open=[])=>Array.from({length:17},(_,i)=>'2026-11-'+String(i
 // The card signature read of the stored locked days: count, id sum and revision sum per card site and date.
 const signatureRows=(cards,[from,to,sites])=>{const out=new Map();for(const c of cards){if(c.book_date<from||c.book_date>to||sites&&!sites.includes(c.site))continue;const k=c.site+'|'+c.book_date,row=out.get(k)||{site:c.site,date:c.book_date,n:0,ids:0,revs:0};row.n++;row.ids+=Number(c.id);row.revs+=Number(c.revision||1);out.set(k,row);}return [...out.values()].map(r=>({...r,ids:String(r.ids),revs:String(r.revs)}));};
 function apiHarness(scope={sites:['sasti ob']},cards=[card()],{batches=[],answerCache=createTextCache(),today='2026-11-12',builds=[],more={}}={}){
- const handlers={};const calls=[];let released=false;const client={async query(sql,args){calls.push({sql,args});if(sql.startsWith('SELECT DISTINCT site'))return {rows:[{site},{site:'Jayant OC'}]};if(sql.includes('GROUP BY site,book_date'))return {rows:signatureRows(cards,args)};if(sql.includes('AS cards_json'))return {rows:[{card_count:cards.length,cards_json:JSON.stringify(cards.map(c=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[3].includes(k)))})))}]};if(sql.includes('json_agg(c ORDER BY')){const day=cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date));return {rows:[{n:day.length,cards:JSON.stringify(day)}]};}if(sql.startsWith("SELECT json_build_object('assets'"))return {rows:[{masters:JSON.stringify({assets:assets.map(a=>({...a,id:String(a.id)})),employees:employees.map(e=>({...e,id:String(e.id)})),shifts:shifts.map(x=>({...x,id:String(x.id)}))})}]};if(sql.startsWith('SELECT id,record_data FROM master_records'))return {rows:shifts.map(record_data=>({id:record_data.id,record_data}))};if(sql.includes('SELECT l.id')&&sql.includes('unnest('))return {rows:cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date))};if(sql.includes('SELECT l.id'))return {rows:Array.isArray(args?.[3])?cards.map(c=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[3].includes(k)))})):cards};if(sql.includes('FROM mis_vlb_batches'))return {rows:typeof batches==='function'?batches():batches};if(sql.startsWith('SELECT id,master_name'))return {rows:[...assets.map(record_data=>({id:record_data.id,master_name:'Equipment master',record_data})),...employees.map(record_data=>({id:record_data.id,master_name:'Employee master',record_data})),...shifts.map(record_data=>({id:record_data.id,master_name:'Shift Master',record_data}))]};return {rows:[]};},release(){released=true;}};
- const protect=[()=>{},()=>{},()=>{}];const api=registerManpowerReports({get(path,...steps){if(path==='/api/integrations/hr/attendance')assert.equal(steps.length,2);else assert.deepEqual(steps.slice(0,3),protect);handlers[path]=steps.at(-1);}},{pool:{connect:async()=>client},protect,ensureBooks:async()=>{},withHandovers:async(_,rows)=>rows,today:()=>today,answerCache,...more,buildInWorker:(task,input)=>{builds.push(task);return buildReportInWorker(task,input);}});
+ const handlers={};const calls=[];let released=false;const client={async query(sql,args){calls.push({sql,args});if(sql.includes('GROUP BY c.site,c.book_date')){const out=new Map();for(const c of cards){if(!args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date))continue;const k=c.site+'|'+c.book_date;if(!out.has(k))out.set(k,{site:c.site,date:c.book_date,list:[]});out.get(k).list.push({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[4].includes(k)))});}return {rows:[...out.values()].map(d=>({site:d.site,date:d.date,n:d.list.length,cards:JSON.stringify(d.list.sort((a,b)=>Number(a.id)-Number(b.id)))}))};}if(sql.startsWith('SELECT DISTINCT site'))return {rows:[{site},{site:'Jayant OC'}]};if(sql.includes('GROUP BY site,book_date'))return {rows:signatureRows(cards,args)};if(sql.includes('AS cards_json'))return {rows:[{card_count:cards.length,cards_json:JSON.stringify(cards.map(c=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[3].includes(k)))})))}]};if(sql.includes('json_agg(c ORDER BY')){const day=cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date));return {rows:[{n:day.length,cards:JSON.stringify(day)}]};}if(sql.startsWith("SELECT json_build_object('assets'"))return {rows:[{masters:JSON.stringify({assets:assets.map(a=>({...a,id:String(a.id)})),employees:employees.map(e=>({...e,id:String(e.id)})),shifts:shifts.map(x=>({...x,id:String(x.id)}))})}]};if(sql.startsWith('SELECT id,record_data FROM master_records'))return {rows:shifts.map(record_data=>({id:record_data.id,record_data}))};if(sql.includes('SELECT l.id')&&sql.includes('unnest('))return {rows:cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date))};if(sql.includes('SELECT l.id'))return {rows:Array.isArray(args?.[3])?cards.map(c=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[3].includes(k)))})):cards};if(sql.includes('FROM mis_vlb_batches'))return {rows:typeof batches==='function'?batches():batches};if(sql.startsWith('SELECT id,master_name'))return {rows:[...assets.map(record_data=>({id:record_data.id,master_name:'Equipment master',record_data})),...employees.map(record_data=>({id:record_data.id,master_name:'Employee master',record_data})),...shifts.map(record_data=>({id:record_data.id,master_name:'Shift Master',record_data}))]};return {rows:[]};},release(){released=true;}};
+ const protect=[()=>{},()=>{},()=>{}];const api=registerManpowerReports({get(path,...steps){if(path==='/api/integrations/hr/attendance')assert.equal(steps.length,2);else assert.deepEqual(steps.slice(0,3),protect);handlers[path]=steps.at(-1);}},{pool:{connect:async()=>client},protect,ensureBooks:async()=>{},withHandovers:async(_,rows)=>rows,today:()=>today,answerCache,...more,buildInWorker:(task,input)=>{builds.push(task);return (more.watchBuild||buildReportInWorker)(task,input);}});
  return {calls,builds,client,hrFeedDays:api.hrFeedDays,attendanceRead:api.attendanceRead,async run(query={from:date,to:date},path='/api/reports/manpower'){let result,status=200;const headers={};await handlers[path]({query,logBookScope:scope},{set(k,v){headers[k]=v;return this;},status(s){status=s;return this;},type(t){headers['Content-Type']=t;return this;},send(text){result=JSON.parse(text);},json(value){result=value;}},e=>{throw e;});return {result,status,headers,released};}};
 }
 test('API uses scope, excludes deleted cards, and reads one private consistent snapshot',async()=>{
@@ -265,6 +265,38 @@ test('OT & Multiple Duties keeps finished weeks: a repeat open builds only the o
  // Another login's sites never use this login's weeks, even with one store.
  const store=createTextCache(),otherBuilds=[],all=apiHarness({sites:null},cards,{batches,answerCache:store}),one_site=apiHarness({sites:[site]},cards,{batches,answerCache:store,builds:otherBuilds});
  await all.run(range);await one_site.run(range);assert.equal(otherBuilds.filter(t=>t==='manpower-ot-week').length,3,'its own weeks');
+});
+test('OT open days: only the site-days that changed are read again, the weeks build two at a time, the answer is the same',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'}),on(6,'2026-11-12',2,{location:'Jayant OC'})];
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'},batches=lockedBatches([site+'|2026-11-08|S1']);
+ const direct=()=>buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
+ let running=0,most=0;
+ const watchBuild=async(task,input)=>{if(task!=='manpower-ot-week')return buildReportInWorker(task,input);running++;most=Math.max(most,running);await new Promise(r=>setTimeout(r,30));try{return await buildReportInWorker(task,input);}finally{running--;}};
+ const otDays=createTextCache(),builds=[],h=apiHarness({sites:null},cards,{batches,builds,more:{otDays,watchBuild}});
+ const dayReads=()=>h.calls.filter(c=>c.sql.includes('GROUP BY c.site,c.book_date')).map(c=>c.args[0].map((s,i)=>s+'|'+c.args[1][i]).sort());
+ const same=r=>{const one=direct();assert.deepEqual(r.ot,one.ot);assert.deepEqual(r.otDuties,one.otDuties);assert.deepEqual(r.otSites,one.otSites);assert.deepEqual(r.exceptions,one.exceptions);assert.deepEqual(r.attendanceShifts,one.attendanceShifts);};
+ const first=await h.run(range);
+ assert.equal(first.status,200);same(first.result);
+ assert.ok(!h.calls.some(c=>c.sql.includes('AS cards_json')),'no whole-week card read');
+ assert.ok(most<=OT_BUILDS_AT_ONCE&&most===2,'two weeks build at once, never more');
+ // Each saved site-day is read once, though the weeks share the day on either side.
+ const once=dayReads().flat();assert.equal(new Set(once).size,once.length,'no site-day read twice');assert.equal(otDays.stats().entries,once.length);
+ // Again, nothing changed: the open days are built again from kept site-days, nothing is read.
+ const before=dayReads().length,again=await h.run(range);
+ assert.equal(dayReads().length,before,'no site-day read');assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
+ assert.match(again.headers['Server-Timing'],/cards;dur=/);
+ // A card of 8 Nov edited: only Sasti OC on 8 Nov is read again; both weeks that use it are built again and show the edit.
+ cards[2]={...cards[2],revision:2,data:{...cards[2].data,employeeId:22,caliberId:'102'}};
+ const edited=await h.run(range);
+ assert.deepEqual(dayReads().at(-1),[site+'|2026-11-08']);assert.equal(dayReads().length,before+1);same(edited.result);
+ // A card moved to another batch (its batch links change) reads that site-day again.
+ const plain=h.client.query;h.client.query=async(sql,args)=>sql.includes('string_agg(e.logbook_id')?{rows:[{site,date:'2026-11-10',mark:'moved'}]}:plain.call(h.client,sql,args);
+ await h.run(range);assert.deepEqual(dayReads().at(-1),[site+'|2026-11-10']);
+ // The key of a site-day changes with its fingerprint, its batch links and the fields read.
+ const day={site,date:'2026-11-08',signature:'1:3:1|'};
+ assert.notEqual(otDayKey(day,'',['a']),otDayKey({...day,signature:'1:3:2|'},'',['a']));
+ assert.notEqual(otDayKey(day,'',['a']),otDayKey(day,'x',['a']));assert.notEqual(otDayKey(day,'',['a']),otDayKey(day,'',['b']));
 });
 test('OT week key: the same lines in any order give one key, any change gives another',()=>{
  const base={scopeSites:['b','a'],sites:null,range:manpowerFilters({from:'2026-11-01',to:'2026-11-07'}),mastersKey:'m',batches:[{id:'2'},{id:'1'}],days:[['s','2026-11-01','x','']],entries:[],changes:[]};

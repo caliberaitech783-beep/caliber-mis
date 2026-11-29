@@ -36,6 +36,13 @@
 //    really hold is a small part of what they held as text;
 //  - a packed piece is small, so it is kept three hours, not thirty minutes. A piece is only ever asked for by a key made
 //    of everything its lines come from, so an old one is never a wrong one.
+//
+// 29 Nov 2026, evening (owner: "make the open days faster too"). With the finished OT weeks kept, a repeat open of 1 to 29 Nov
+// of every site still took 27 s on live: the weeks that sites were still saving cards into were read again (8.7 s) and
+// built again one after the other (10.1 s). Sites save a card about every half minute, so those days are never the same
+// twice, but each save changes one site-day only. So the cards of each site-day an OT read uses are kept packed
+// (otDayCards, OT_DAY_CACHE_MB, 30 MB, an hour) by a key of that site-day's card fingerprint and batch links, and a week
+// that is built again reads only the site-days that changed (readOtWeeks in server/routes/manpower-report-api.mjs).
 // Each store has its own setting; 0 switches that store off.
 import {createHash} from 'node:crypto';
 
@@ -53,6 +60,11 @@ export const attendanceAnswerBytes=(env=process.env)=>{
 export const attendanceDayBytes=(env=process.env)=>{
  const mb=Number(env.ATTENDANCE_DAY_CACHE_MB);
  return (env.ATTENDANCE_DAY_CACHE_MB!==undefined&&env.ATTENDANCE_DAY_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:30)*1024*1024;
+};
+export const OT_DAY_KEEP_MS=60*60_000;
+export const otDayBytes=(env=process.env)=>{
+ const mb=Number(env.OT_DAY_CACHE_MB);
+ return (env.OT_DAY_CACHE_MB!==undefined&&env.OT_DAY_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:30)*1024*1024;
 };
 export const fingerprint=(...parts)=>{const h=createHash('sha256');for(const p of parts)h.update(typeof p==='string'?p:JSON.stringify(p)??'null').update('\u0000');return h.digest('hex');};
 
@@ -82,3 +94,5 @@ export const attendanceAnswerCache=createTextCache();
 export const attendanceReadyAnswers=createTextCache({maxBytes:attendanceAnswerBytes()});
 // The built days of the HR feed, packed (see the note of 29 Nov 2026 above).
 export const attendanceDayPieces=createTextCache({maxBytes:attendanceDayBytes()});
+// The cards of each site-day an OT & Multiple Duties read used, packed (see the note of 29 Nov 2026, evening, above).
+export const otDayCards=createTextCache({maxBytes:otDayBytes()});

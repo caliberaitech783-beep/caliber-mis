@@ -1,3 +1,5 @@
+import {promisify} from 'node:util';
+import {gzip} from 'node:zlib';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {manpowerFilters,buildManpowerReport,attendanceWindows,joinManpowerReports,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS} from '../rules/manpower-report.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
@@ -8,7 +10,7 @@ import {requireHrAttendance} from './hr-attendance-access.mjs';
 import {readHrAbsences,readHrTimes} from './hr-attendance-change.mjs';
 import {createAttendancePunches,punchKeysBetween} from '../services/attendance-punches.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
-import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,fingerprint,ATTENDANCE_WEEK_KEEP_MS,ATTENDANCE_RECENT_KEEP_MS,ATTENDANCE_DAY_KEEP_MS} from '../services/attendance-answer-cache.mjs';
+import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,otDayCards,OT_DAY_KEEP_MS,fingerprint,ATTENDANCE_WEEK_KEEP_MS,ATTENDANCE_RECENT_KEEP_MS,ATTENDANCE_DAY_KEEP_MS} from '../services/attendance-answer-cache.mjs';
 import {attendanceReadTimes,otWeekReadTimes} from '../services/attendance-read-times.mjs';
 import {HISTORY_CARD_FIELDS,ATTENDANCE_CARD_FIELDS,ATTENDANCE_BATCH_COLUMNS,attendanceDayStoreEnabled,cardSignatures,lockedDayCards,lockedSignedDays,dayCardBatchesText} from '../services/attendance-day-store.mjs';
 
@@ -116,6 +118,35 @@ export const CARD_BATCH_MARKS_SQL=`SELECT l.site,l.book_date::text AS date,
  AND ($3::text[] IS NULL OR l.site=ANY($3::text[])) AND b.archived_at IS NULL AND b.deleted_at IS NULL
  GROUP BY l.site,l.book_date`;
 // The weeks of an OT read: whole weeks up to the day before keepBefore (those can be kept), then the days from keepBefore.
+// The cards of the listed site-days (card site as written) with their batches, one JSON text per site-day: the same lines
+// slimCards gives with asText and withBatches, so a week can be put together from kept site-days and the changed ones.
+export const OT_DAY_CARDS_SQL=`SELECT c.site,c.book_date AS date,count(*)::int AS n,json_agg(c ORDER BY c.id::bigint)::text AS cards FROM (
+ SELECT l.id::text AS id,l.book_no,l.book_type,l.book_date::text AS book_date,l.site,l.asset_id::text AS asset_id,
+  (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($5::text[])) AS data,
+  ${CARD_BATCHES} AS batches
+  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
+  AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
+ ) c GROUP BY c.site,c.book_date`;
+const gzipAsync=promisify(gzip);
+// The packed cards of a week's site-days (days: cardSignatures lines): kept site-days from the store, the rest read in one
+// query and kept. A site-day is used again only while its card fingerprint and its batch links (marks) are the same. Packing
+// runs off the main thread (zlib's own threads); the report worker unpacks.
+export const otDayKey=(day,mark,fields)=>fingerprint('ot-day-cards',day.site,day.date,day.signature,mark||'',fields);
+export async function otWeekCards(client,days,{store,marks,fields=ATTENDANCE_CARD_FIELDS,keepMs=OT_DAY_KEEP_MS,tooLarge='One week of saved cards is too large to read. Open one site and try again.'}){
+ const keyOf=day=>otDayKey(day,marks.get(day.site+'\u0000'+day.date),fields),pieces=new Map(),missing=[];
+ for(const day of days){const kept=store.get(keyOf(day));if(kept)pieces.set(day,kept);else missing.push(day);}
+ if(missing.length){
+  const dates=missing.map(d=>d.date).sort();
+  const {rows}=await client.query(OT_DAY_CARDS_SQL,[missing.map(d=>d.site),missing.map(d=>d.date),dates[0],dates.at(-1),fields]);
+  if(rows.reduce((n,r)=>n+r.n,0)>50000)throw Object.assign(new Error(tooLarge),{status:400});
+  const read=new Map(rows.map(r=>[r.site+'\u0000'+r.date,r.cards]));
+  await Promise.all(missing.map(async day=>{const packed=await gzipAsync(read.get(day.site+'\u0000'+day.date)||'[]',{level:1});store.set(keyOf(day),packed,keepMs);pieces.set(day,packed);}));
+ }
+ return {pieces:days.map(day=>pieces.get(day)),read:missing.length,kept:days.length-missing.length};
+}
+// Up to this many weeks of one OT read build at once: the report pool has two workers, and the cards a build waits with are
+// packed, so the main thread holds little.
+export const OT_BUILDS_AT_ONCE=2;
 export function otWindows(from,to,keepBefore){
  if(!(keepBefore>from&&keepBefore<=to))return attendanceWindows(from,to);
  return [...attendanceWindows(from,nextReportDate(keepBefore,-1)),...attendanceWindows(keepBefore,to)];
@@ -130,7 +161,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  readyAnswers=answerCache===attendanceAnswerCache?attendanceReadyAnswers:answerCache,
  // dayPieces: the store of the HR feed's built days, packed (29 Nov 2026: its own, so a month read for the roster cannot
  // push out the weeks the attendance screens keep). The same rule for a test that gives one store.
- dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,otWeeks=answerCache,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches})}){
+ dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,otWeeks=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches})}){
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
  // The dates of the HR feed being built now, by piece key: a second read that needs one waits for it instead of building it too.
@@ -196,7 +227,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // OT & Multiple Duties: the same week read with ATTENDANCE_CARD_FIELDS, finished weeks kept (see OT_WEEK_KEEP_MS above).
  // timing gets the Server-Timing header of the read that built the answer.
  const readOtWeeks=(req,filters,timing={})=>lane.run(reportKey('manpower-ot',req),async()=>{
-  let client,building=null;
+  let client;const weeks=[];
   const clock=otTimes.start(),about={days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1};
   try{
    client=await pool.connect();
@@ -216,8 +247,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const batches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.contextFrom,filters.contextTo])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
    clock.mark('batches');
-   const signatures=otWeeks?await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches):new Map();
-   const marks=new Map(otWeeks?(await client.query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
+   const signed=Boolean(otWeeks||otDays),signatures=signed?await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches):new Map();
+   const marks=new Map(signed?(await client.query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
    clock.mark('signatures');
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites??null},keepBefore=nextReportDate(today(),-1);
    const plans=otWindows(filters.from,filters.to,keepBefore).map(window=>{
@@ -228,32 +259,38 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     return plan;
    });
    clock.mark('keys');
-   const weeks=[];let weeksKept=0;
+   let weeksKept=0,daysRead=0,daysKept=0;const inFlight=new Set();
    for(const plan of plans){
     const kept=plan.kept?otWeeks.get(plan.key):null;
     if(kept){weeksKept++;weeks.push(Promise.resolve({window:plan.window,json:kept}));continue;}
-    const rowsJson=await slimCards(client,plan.range,sites,ATTENDANCE_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
+    // The week's cards: with the day store, only the site-days that changed since they were last read; else one read.
+    const near=value=>value>=plan.range.contextFrom&&value<=plan.range.contextTo,input={scope,attendance:plan.entries,mastersJson,batches:plan.batches,filters:plan.range,hrChanges:plan.changes};
+    if(otDays){
+     const days=[...signatures.values()].filter(d=>near(d.date)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.site<b.site?-1:a.site>b.site?1:0);
+     const cards=await otWeekCards(client,days,{store:otDays,marks});
+     input.rowsPieces=cards.pieces;daysRead+=cards.read;daysKept+=cards.kept;
+    }else input.rowsJson=await slimCards(client,plan.range,sites,ATTENDANCE_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
     clock.mark('cards');
-    // One week is built at a time on a report worker while the next week is read, so a month is never held at once.
-    if(building)await building;
+    // Weeks build on the report workers while the next week is read, up to OT_BUILDS_AT_ONCE at a time.
+    while(inFlight.size>=OT_BUILDS_AT_ONCE)await Promise.race(inFlight);
     clock.mark('build');
-    building=buildInWorker('manpower-ot-week',{rowsJson,scope,attendance:plan.entries,mastersJson,batches:plan.batches,filters:plan.range,hrChanges:plan.changes})
+    const building=buildInWorker('manpower-ot-week',input)
      .then(json=>{if(plan.kept)otWeeks.set(plan.key,json,OT_WEEK_KEEP_MS);return {window:plan.window,json};});
     // A build that fails while the next week is read is reported when it is awaited, not as an unhandled error.
-    building.catch(()=>{});
+    const settled=building.then(()=>{},()=>{}).then(()=>inFlight.delete(settled));
+    inFlight.add(settled);
     weeks.push(building);
    }
    await client.query('COMMIT');
    client.release();client=null;
    const built=await Promise.all(weeks);
-   building=null;
    clock.mark('build');
    const text=await buildInWorker('manpower-ot-answer',{weeks:built,filters,scope});
    clock.mark('answer');
-   const steps=clock.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept});
+   const steps=clock.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept,...(otDays?{daysRead,daysKept}:{})});
    timing.header=steps.header;
    return text;
-  }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await building?.catch(()=>{});throw error;}
+  }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await Promise.allSettled(weeks);throw error;}
   finally{client?.release();}
  });
  const readWeeks=(req,filters,view)=>lane.run(reportKey('manpower-'+view,req),async()=>{
