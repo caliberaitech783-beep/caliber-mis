@@ -169,35 +169,35 @@ export function approvalMessage({site,region,date,level,batches=[],summary={},tr
  ].join('\n');
 }
 // One summary message per site, level and approver (owner, 28 Nov 2026: "make it summary", after one site's 20 days
-// came as 20 messages). Every waiting day is one line with its own Approve / Send back row, so a day is still approved
-// on its own; the approvals already given are shown once when every day has the same ones.
-export const SUMMARY_DAYS_PER_MESSAGE=20;
+// came as 20 messages). Owner, 29 Nov 2026 ("instead of 20 messages I need 1 2 3 summary messages … just date, approve
+// or reject, and site name at the top"): the site name on top, the approvals already given once, then one table line per
+// date (Present, People, Batches) and a ✅ / ↩ pair of buttons per date, two dates to a row, and "Approve all N days"
+// (a second tap confirms it). The server waits until an approver has stopped approving before it sends (route).
+export const SUMMARY_DAYS_PER_MESSAGE=31;
 export const SUMMARY_MAX_CHARS=3300;
 const shortDate=value=>fmtDate(value).slice(0,5);
 const shortShift=value=>String(value||'').replace(/^shift\s*/i,'S').replace(/^SIII$/,'S3').replace(/^SII$/,'S2').replace(/^SI$/,'S1');
+const count=value=>Number(value||0).toLocaleString('en-IN');
 function approvedBy(trail=[]){
  const last=new Map();for(const t of trail)if(t.action==='approved')last.set(t.level,t);
  return [...last.values()].sort((a,b)=>a.level-b.level).map(t=>`${levelLabel(t.level)}: ${t.name||t.by}`).join(' · ');
 }
+// One line of the table (monospace): date, Present, People, the batches' shifts; * = corrected after a send back.
 export function summaryDayLine({date,batches=[],summary={},corrected=false}){
- const shifts=batches.map(b=>shortShift(b.shift)).filter(Boolean).join(' ');
- const parts=[`<b>${html(shortDate(date))}</b>`,`${batches.length} batch${batches.length===1?'':'es'}${shifts?` (${html(shifts)})`:''}`];
- if(summary.present!=null)parts.push(`Present ${Number(summary.present).toLocaleString('en-IN')}`,`${Number(summary.people||0).toLocaleString('en-IN')} people`);
- if(summary.training)parts.push(`VTC ${summary.training}`);
- if(summary.od)parts.push(`OD ${summary.od}`);
- if(summary.cards!=null)parts.push(`VLB ${summary.vlb||0} · ELB ${summary.elb||0} · LMV ${summary.lmv||0}`);
- return parts.join(' · ')+(corrected?' · ✏️ corrected':'');
+ const shifts=batches.map(b=>shortShift(b.shift)).filter(Boolean).join(' ')||String(batches.length);
+ const present=summary.present!=null?count(summary.present):'-',people=summary.present!=null?count(summary.people):'-';
+ return `${shortDate(date).padEnd(6)}${present.padStart(9)}${people.padStart(8)}  ${shifts}${corrected?' *':''}`;
 }
+export const SUMMARY_TABLE_HEAD='Date    Present  People  Batches';
 // days: [{date,batches,summary,trail,corrected}] of one site waiting at one level → [{text,dates}], oldest first.
 export function approvalSummaryMessages({site,region,level,days=[]}){
  const info=levelInfo(level);
  const sorted=[...days].sort((a,b)=>String(a.date).localeCompare(String(b.date)));
  const by=sorted.map(d=>approvedBy(d.trail));
- const same=by.length&&by.every(v=>v===by[0])?by[0]:null;
- const lines=sorted.map((d,i)=>summaryDayLine(d)+(same===null&&by[i]?`\n   ✓ ${html(by[i])}`:''));
+ const lines=sorted.map(d=>summaryDayLine(d));
  const chunks=[];let current=[];let size=0;
  sorted.forEach((d,i)=>{
-  const add=lines[i].length+1;
+  const add=lines[i].length+by[i].length+2;
   if(current.length&&(current.length>=SUMMARY_DAYS_PER_MESSAGE||size+add>SUMMARY_MAX_CHARS)){chunks.push(current);current=[];size=0;}
   current.push(i);size+=add;
  });
@@ -205,19 +205,43 @@ export function approvalSummaryMessages({site,region,level,days=[]}){
  return chunks.map((chunk,part)=>{
   const first=sorted[chunk[0]].date,last=sorted[chunk.at(-1)].date;
   const span=chunk.length===1?fmtDate(first):`${shortDate(first)} to ${fmtDate(last)}`;
+  const mine=chunk.map(i=>by[i]),same=mine.every(v=>v===mine[0])?mine[0]:null;
+  const known=chunk.filter(i=>sorted[i].summary?.present!=null);
+  const total=known.reduce((sum,i)=>sum+Number(sorted[i].summary.present||0),0);
+  const table=[SUMMARY_TABLE_HEAD,...chunk.map(i=>lines[i]),...(chunk.length>1&&known.length?[`${'Total'.padEnd(6)}${count(total).padStart(9)}`]:[])];
   return {dates:chunk.map(i=>sorted[i].date),text:[
    `<blockquote>🗓 <b>ATTENDANCE APPROVAL · LEVEL ${info.level} · ${html(info.label.toUpperCase())}</b>${region&&info.level===3?` (${html(region)})`:''}\n${html(info.task)}</blockquote>`,
-   '',
-   `<b>${html(site)}</b> · ${chunk.length} day${chunk.length===1?'':'s'} waiting · ${html(span)}${chunks.length>1?` (part ${part+1} of ${chunks.length})`:''}`,
-   ...(same?[`Approved so far: ${html(same)} ✓`]:[]),
-   '',
-   ...chunk.map(i=>lines[i]),
-   '',
-   'Tap a date to approve or send back that day. Details: Masters › Attendance approval.',
+   `📍 <b>${html(String(site||'').toUpperCase())}</b>`,
+   `<b>${chunk.length} day${chunk.length===1?'':'s'} waiting</b> · ${html(span)}${chunks.length>1?` (part ${part+1} of ${chunks.length})`:''}`,
+   ...(same?[`✓ ${html(same)}`]:chunk.filter(i=>by[i]).map(i=>`✓ ${html(shortDate(sorted[i].date))}: ${html(by[i])}`)),
+   `<pre>${html(table.join('\n'))}</pre>`,
+   ...(chunk.some(i=>sorted[i].corrected)?['* corrected after it was sent back or a batch was reopened']:[]),
+   `Tap ✅ to approve a date or ↩ to send it back.${chunk.length>1?' "Approve all" asks once more before it approves.':''}`,
+   'Details: Masters › Attendance approval',
   ].join('\n')};
  });
 }
-export const summaryButtons=(entries)=>entries.map(({date,id})=>[{text:`✅ Approve ${shortDate(date)}`,callback_data:callbackData(id,'a')},{text:`↩ Send back ${shortDate(date)}`,callback_data:callbackData(id,'b')}]);
+// Buttons: ✅ / ↩ per date, two dates to a row; "Approve all N days" (atg:<group>:a) under them when there are two or more.
+export const groupCallback=(group,action)=>`atg:${group}:${action}`;
+const approveAllRow=(group,n)=>[{text:`✅ Approve all ${n} days`,callback_data:groupCallback(group,'a')}];
+const confirmRow=(group,n)=>[{text:`✔ Yes, approve all ${n}`,callback_data:groupCallback(group,'y')},{text:'✖ Cancel',callback_data:groupCallback(group,'n')}];
+export function summaryButtons(entries,{group=null}={}){
+ const rows=[];
+ for(let i=0;i<entries.length;i+=2)rows.push(entries.slice(i,i+2).flatMap(({date,id})=>[{text:`✅ ${shortDate(date)}`,callback_data:callbackData(id,'a')},{text:`↩ ${shortDate(date)}`,callback_data:callbackData(id,'b')}]));
+ if(group&&entries.length>1)rows.push(approveAllRow(group,entries.length));
+ return rows;
+}
+// The keyboard after a tap. without: a day's button id whose ✅ / ↩ go; mode: 'confirm' | 'cancel' for "Approve all".
+// The "Approve all" count follows the dates still on the message, and the row goes when one date or none is left.
+export function nextKeyboard(keyboard,{without=null,mode=null}={}){
+ const buttons=(keyboard||[]).filter(Array.isArray).map(row=>row.filter(b=>b&&typeof b.callback_data==='string'));
+ const days=buttons.map(row=>row.filter(b=>b.callback_data.startsWith('att:')&&!(without&&b.callback_data.startsWith(`att:${without}:`)))).filter(row=>row.length);
+ const left=days.flat().filter(b=>b.callback_data.endsWith(':a')).length;
+ const group=/^atg:([0-9a-f]{16}):/.exec(buttons.flat().find(b=>b.callback_data.startsWith('atg:'))?.callback_data||'')?.[1];
+ const confirming=buttons.flat().some(b=>/^atg:[0-9a-f]{16}:y$/.test(b.callback_data));
+ if(!group||left<2)return days;
+ return [...days,(mode==='confirm'||(confirming&&mode!=='cancel'))?confirmRow(group,left):approveAllRow(group,left)];
+}
 export function lockedMessage({site,date}){
  return `🔒 <b>${html(site)} · ${html(fmtDate(date))} locked</b>\nApproved by Site HR, Office HR, RHR and Directors. The batches of this day cannot be reopened and its cards cannot change.`;
 }
@@ -227,7 +251,10 @@ export function sentBackMessage({site,date,level,by,reason}){
 export const callbackData=(id,action)=>`att:${id}:${action}`;
 export function parseCallback(data){
  const match=/^att:([0-9a-f]{16}):([ab])$/.exec(String(data||''));
- return match?{id:match[1],action:match[2]==='a'?'approve':'back'}:null;
+ if(match)return {id:match[1],action:match[2]==='a'?'approve':'back'};
+ // "Approve all": a = asks to confirm, y = confirmed, n = cancelled.
+ const all=/^atg:([0-9a-f]{16}):([ayn])$/.exec(String(data||''));
+ return all?{group:all[1],action:{a:'all',y:'all-confirmed',n:'all-cancelled'}[all[2]]}:null;
 }
 
 // RHR unlock with OTP (owner, 27 Nov 2026: "add an rhr unlock button with reason and it should be with otp; if any user
