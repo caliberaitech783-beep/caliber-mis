@@ -69,8 +69,8 @@ export function assetCoverageKind(asset={}){
  if(asset?.lmv===true)return 'lmv';
  return masterCategory(asset)||assetBookKind(asset);
 }
-// Only LMV Diesel Generators are exempt from the additional written roster reason.
-// They still need an answer/status like every other LMV machine.
+// LMV Diesel Generators do not belong in the operational LMV card roster.
+// They therefore need neither a card nor a hand-entered answer to close the batch.
 export function isLmvDieselGenerator(asset={}){
  if(assetCoverageKind(asset)!=='lmv')return false;
  const values=[assetDoor(asset),assetName(asset),asset?.group,asset?.equipmentGroup,asset?.model];
@@ -93,7 +93,8 @@ export function siteRoster(assets=[],site){
  for(const asset of assets){
   if(!activeAsset(asset)||canonicalSiteName(assetSite(asset))!==canonical)continue;
   const kind=assetCoverageKind(asset);
-  roster[kind]?.push({assetId:String(asset.id),door:assetDoor(asset),name:assetName(asset),reasonOptional:kind==='lmv'&&isLmvDieselGenerator(asset)});
+  if(kind==='lmv'&&isLmvDieselGenerator(asset))continue;
+  roster[kind]?.push({assetId:String(asset.id),door:assetDoor(asset),name:assetName(asset)});
  }
  return roster;
 }
