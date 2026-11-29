@@ -1,11 +1,12 @@
 // Masters › Attendance approval (owner, 27 Nov 2026): trip card batches, day by day for every site, approved by
 // Level 1 Site HR → Level 2 Office HR → Level 3 RHR → Level 4 Directors, then locked. The same Approve / Send back
-// as the Telegram message of that day. Drawn in the owner's report steps: Step 1 one line per site, Step 2 its days
+// as the Telegram message of that day. From Site HR's approval on a day is frozen (owner, 29 Nov 2026): Office HR, RHR
+// and Directors only approve, and a correction needs a Director's OTP (AttendanceUnlock). Drawn in the owner's report steps: Step 1 one line per site, Step 2 its days
 // (one approval per day, so one line per date), Step 3 the day pressed, with its batches, trail and the buttons.
 // An administrator sets who approves each site at each level below the steps.
 // Rule: shared/attendance-approval.mjs; routes: server/routes/attendance-approval.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,displayDate,istTime,levelLabel,scopeOptions} from '../shared/attendance-approval.mjs';
+import {APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,isFrozenLevel,displayDate,istTime,levelLabel,scopeOptions} from '../shared/attendance-approval.mjs';
 import AttendanceUnlock from './attendance-unlock.jsx';
 import './caliber-recheck.css';
 
@@ -15,9 +16,9 @@ const pill=(text,tone)=><span style={{display:'inline-block',padding:'1px 6px',b
 function statusText(day){
  if(day.status==='locked'||day.level>=LOCKED_LEVEL)return pill('🔒 Locked','#3B6D11');
  if(day.status==='sent_back')return pill('Sent back','#A32D2D');
- if(day.status==='unlocked')return pill('🔓 Unlocked by RHR OTP','#A32D2D');
+ if(day.status==='unlocked')return pill(day.sentBack?.source==='OTP from RHR'?'🔓 Unlocked by RHR OTP':'🔓 Reopened by Director OTP','#A32D2D');
  if(day.status==='not_ready')return pill(day.open?`${day.open} batch open`:'Batch reopened','#5F5E5A');
- return pill(`At ${levelLabel(day.level)}${day.corrected?' (corrected)':''}`,'#854F0B');
+ return pill(`At ${levelLabel(day.level)}${isFrozenLevel(day.level)?' · 🔒 frozen':''}${day.corrected?' (corrected)':''}`,'#854F0B');
 }
 function levelCell(day,level){
  if(day.status==='not_ready')return '—';
@@ -81,14 +82,14 @@ export default function AttendanceApproval({session,ReportSection}){
   }catch(e){setError(e.message);}
   finally{setActing(false);}
  };
- // Owner, 27 Nov 2026: see on one's own Telegram how an approval and the RHR unlock OTP arrive. Changes nothing.
+ // Owner, 27 Nov 2026: see on one's own Telegram how an approval and the Director's reopen OTP arrive. Changes nothing.
  const sendSample=async()=>{
   setActing(true);setError('');setNotice('');
   try{
    const response=await fetch('/api/attendance-approval/sample',{method:'POST',headers,body:'{}'});
    const answer=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(answer.error||'The sample could not be sent.');
-   setNotice(`Sample sent to your Telegram: the approval message for ${answer.site} · ${displayDate(answer.date)}${answer.realDay?'':' (example day)'} and the RHR unlock OTP message. Its buttons change nothing.`);
+   setNotice(`Sample sent to your Telegram: the approval message for ${answer.site} · ${displayDate(answer.date)}${answer.realDay?'':' (example day)'} and the Director's reopen OTP message. Its buttons change nothing.`);
   }catch(e){setError(e.message);}
   finally{setActing(false);}
  };
@@ -122,7 +123,7 @@ export default function AttendanceApproval({session,ReportSection}){
  return <section className="caliber-recheck">
   <header className="cr-head">
    <div><h1>Attendance approval</h1>
-    <p>Trip card batches from {data?displayDate(data.from):'01-11-2026'} to {data?displayDate(data.until):'20-11-2026'}, day by day for every site: Level 1 Site HR verifies attendance, Level 2 Office HR cross-checks and validates, Level 3 RHR reviews, Level 4 Directors give final approval, and the day is locked. A day starts at Site HR when every batch of it is closed. Each approver also gets one Telegram summary per site with every day waiting for them, each day with its own Approve / Send back. A day sent back returns to the batch creators; when they reopen, correct and close the batch it starts again at Site HR. A locked day's batches cannot be reopened and its cards cannot change, unless the RHR of the region gives an OTP: the user writes why, RHR gets the OTP, and the OTP entered unlocks the day, which then goes through the four levels again.</p></div>
+    <p>Trip card batches from {data?displayDate(data.from):'01-11-2026'} to {data?displayDate(data.until):'20-11-2026'}, day by day for every site: Level 1 Site HR verifies attendance, Level 2 Office HR cross-checks and validates, Level 3 RHR reviews, Level 4 Directors give final approval, and the day is locked. A day starts at Site HR when every batch of it is closed. Each approver also gets one Telegram summary per site with every day waiting for them, each day with its own Approve (and Send back at Site HR). A day Site HR sends back returns to the batch creators; when they reopen, correct and close the batch it starts again at Site HR. Once Site HR approves, the day is frozen: nobody, neither the batch creators nor any approver, can reopen its batches or change its cards. Only a Director can reopen it: the user writes why, the Directors get an OTP, and the OTP entered reopens the day, which then goes through the four levels again.</p></div>
    <div className="cr-actions">
     <button type="button" disabled={acting} onClick={()=>void sendSample()}>Send sample to my Telegram</button>
     <button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Reading…':'Refresh'}</button>
@@ -148,19 +149,22 @@ export default function AttendanceApproval({session,ReportSection}){
   {day&&<ReportSection key={'aa-day-'+site+date} reportKey="Attendance approval day" title={`Step 3 · ${day.site} · ${displayDate(day.date)}`} category="attendance-approval-day" dataReady={Boolean(detail)} recordDateFilter={false}
    description={detail?.summary?`Cards: VLB ${count(detail.summary.vlb)} · ELB ${count(detail.summary.elb)} · LMV ${count(detail.summary.lmv)} · present ${count(detail.summary.present)} duties · ${count(detail.summary.people)} people${detail.summary.training?` · VTC Training ${count(detail.summary.training)}`:''}`:detail?.error||'Reading the day…'}
    rows={day.trail.map((t,i)=>({...t,key:i}))} rowKey={t=>t.key}
-   columns={[{key:'level',label:'Level',value:t=>levelLabel(t.level)},{key:'action',label:'What',value:t=>({unlocked:'Unlocked with RHR OTP',approved:'Approved',sent_back:'Sent back',taken_back:'Taken back by Site HR',batch_reopened:'A batch was reopened',batches_changed:'Batches changed, back to Site HR'})[t.action]||t.action},
+   columns={[{key:'level',label:'Level',value:t=>levelLabel(t.level)},{key:'action',label:'What',value:t=>t.action==='unlocked'&&t.source==='OTP from RHR'?'Unlocked with RHR OTP':({unlocked:'Reopened with Director OTP',approved:'Approved',sent_back:'Sent back',taken_back:'Taken back by Site HR',batch_reopened:'A batch was reopened',batches_changed:'Batches changed, back to Site HR'})[t.action]||t.action},
     {key:'by',label:'By',value:t=>t.name||t.by||''},{key:'at',label:'When',value:t=>istTime(t.at)},{key:'source',label:'From',value:t=>t.source||''},{key:'reason',label:'Reason',value:t=>t.reason||''}]}
    emptyMessage={`Nothing done yet. Waiting for ${levelLabel(day.level)}.`}>
    {detail?.batches&&<p className="cr-note">Batches: {detail.batches.map(b=>`${b.shift}${b.closed?'':' (open)'} by ${b.createdBy||'—'}`).join(' · ')}</p>}
    <p className="cr-note">Approvers: {APPROVAL_LEVELS.map(l=>`${l.label}: ${(day.approvers[l.level]||[]).join(', ')||'not set'}`).join(' · ')}</p>
    {day.mine&&day.status==='waiting'&&<div className="cr-actions">
     <button type="button" disabled={acting} onClick={()=>void act('approve')}>Approve {displayDate(day.date)} as {levelLabel(day.level)}</button>
-    <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason to send back" maxLength={500} style={{minWidth:260}}/>
-    <button type="button" disabled={acting} onClick={()=>void act('back')}>Send back</button>
+    {!isFrozenLevel(day.level)&&<>
+     <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason to send back" maxLength={500} style={{minWidth:260}}/>
+     <button type="button" disabled={acting} onClick={()=>void act('back')}>Send back</button>
+    </>}
    </div>}
-   {(day.status==='locked'||day.level>=LOCKED_LEVEL)&&<AttendanceUnlock key={'unlock-'+day.siteKey+day.date} session={session} site={day.site} date={day.date} onUnlocked={load}/>}
+   {/* Frozen since Site HR approved (owner, 29 Nov 2026): no Send back; a Director's OTP reopens it. */}
+   {isFrozenLevel(day.level)&&<AttendanceUnlock key={'unlock-'+day.siteKey+day.date} session={session} site={day.site} date={day.date} onUnlocked={load}/>}
    {day.mine&&['sent_back','unlocked'].includes(day.status)&&<div className="cr-actions">
-    <span className="cr-note">{day.status==='unlocked'?'Unlocked with the OTP of RHR':'Sent back'} by {day.sentBack?.name}: “{day.sentBack?.reason}”. It starts again at Site HR by itself when a batch is reopened and closed.</span>
+    <span className="cr-note">{day.status==='unlocked'?(day.sentBack?.source==='OTP from RHR'?'Unlocked with the OTP of RHR':'Reopened with the OTP of a Director'):'Sent back'} by {day.sentBack?.name}: “{day.sentBack?.reason}”. It starts again at Site HR by itself when a batch is reopened and closed.</span>
     <button type="button" disabled={acting} onClick={()=>void act('resume')}>Take back as it is</button>
    </div>}
   </ReportSection>}
