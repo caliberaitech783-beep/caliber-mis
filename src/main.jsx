@@ -3816,7 +3816,9 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
     const worksheetRows = [...summaryRows, labels, ...bodyRows];
     // Headings wrap in narrow columns, plain-number columns are numbers (shared/xlsx-layout.mjs).
     const columnWidths = labels.map((label, index) => xlsxColumnWidth(label, bodyRows.map((row) => row[index])));
-    const numericColumns = xlsxNumericColumns(bodyRows, labels.length);
+    // A column marked `text` stays text whatever it holds: a bank account number must keep its leading zero and must
+    // not become 9.2E+14 (salary bank file, 29 Nov 2026).
+    const numericColumns = xlsxNumericColumns(bodyRows, labels.length).map((numeric, index) => numeric && !serial.columns[index]?.text);
     const headingHeight = xlsxHeadingHeight(labels, columnWidths);
     const sheetData = worksheetRows.map((row, rowIndex) => {
       const style = rowIndex < summaryRows.length ? (fillStyle(fills, headerFills?.[rowIndex], true) ?? (rowIndex === 0 ? 3 : 4)) : rowIndex === summaryRows.length ? 5 : highlightedRows.has(rowIndex - firstDataRow) ? 2 : (rowIndex - firstDataRow) % 2 === 0 ? 6 : 1;

@@ -12,15 +12,15 @@
 //
 // Who: salary is not for everyone who makes cards. A login handles a site's salary when Masters › Attendance approval
 // names it Office HR (Level 2), RHR (Level 3) or Director (Level 4) for that site, or it is an MIS administrator.
-// Office HR and administrators prepare (master, adjustments, save); RHR and Directors read here (their review screens are
-// the next payroll phase). Salary is worked out only from the Final Attendance Roster: a preview while the roster is
+// Office HR and administrators prepare (master, adjustments, save); RHR reviews and the Director approves the saved
+// calculation (server/routes/salary-approval.mjs). Salary is worked out only from the Final Attendance Roster: a preview while the roster is
 // live, and it can be saved only once the roster of the site and month is locked for salary.
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {preferredPeople} from '../../shared/a-form-people.mjs';
-import {approversFor} from '../../shared/attendance-approval.mjs';
+import {STAGE,OFFICE_MAY_SAVE,salaryRole} from '../../shared/salary-approval.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {validMonth,monthLabel,salaryLines} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
@@ -53,13 +53,15 @@ const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:ro
  pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
 const adjustOut=row=>({number:row.employee_number,name:row.employee_name,otherIncome:Number(row.other_income),otherDeduction:Number(row.other_deduction),salaryAdvance:Number(row.salary_advance),loanAdvance:Number(row.loan_advance),
  remark:row.remark,by:row.entered_name||row.entered_by,at:row.entered_at});
-const runOut=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),payDate:row.pay_date,status:row.status,totals:row.totals,
+const runOut=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),payDate:row.pay_date,status:row.status,stage:STAGE[row.status]||row.status,totals:row.totals,
  schemes:`HPC ${row.totals?.hpc||0} · Non-HPC ${row.totals?.fixed||0}`,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at,rosterLockedAt:row.roster_locked_at};
 const RUN_COLUMNS='id,calc_no,site_key,site,month,pay_date::text AS pay_date,status,totals,roster_locked_at,saved_by,saved_name,saved_at';
 
 // roster: the Final Attendance Roster (server/routes/final-roster.mjs): siteRoster({site,month}) gives the roster as
 // locked, or as it stands now. approvers(): the attendance approvers ([{level,scope,login}]).
-export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAFormPeople,now=()=>Date.now()}){
+// finance(): the Finance logins as approver-style lines (server/routes/salary-bank.mjs). A Finance login is listed its
+// locations here and nothing else: no totals, no master, no sheet ("Finance Dept receives bank sheet only").
+export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,now=()=>Date.now()}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SALARY_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -71,12 +73,9 @@ export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAF
   return {site:name,siteKey:canonicalSiteName(name),month};
  };
  // The roles of a login at a site: Office HR prepares; RHR and Directors read; an MIS administrator does both.
- async function rolesOf({login,administrator}){
-  const who=lower(login),list=await approvers();
-  return site=>{
-   const officeHr=approversFor(list,site,2).includes(who),rhr=approversFor(list,site,3).includes(who),director=approversFor(list,site,4).includes(who);
-   return {officeHr,rhr,director,administrator:Boolean(administrator),view:Boolean(administrator)||officeHr||rhr||director,prepare:Boolean(administrator)||officeHr};
-  };
+ async function rolesOf({login,administrator},financeList=[]){
+  const list=await approvers();
+  return site=>salaryRole(list,login,site,administrator,financeList);
  }
  async function allow(user,site,what='view'){
   const role=(await rolesOf(user))(site);
@@ -99,15 +98,25 @@ export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAF
  async function overview({month,user}){
   if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
   await ensure();
-  const role=await rolesOf(user),mine=SITES.filter(site=>role(site).view);
+  const role=await rolesOf(user,await Promise.resolve(finance()).catch(()=>[])),mine=SITES.filter(site=>role(site).view||role(site).finance);
   const {rows}=await pool.query(`SELECT ${RUN_COLUMNS} FROM mis_salary_runs WHERE replaced_at IS NULL AND site_key=ANY($1::text[]) ORDER BY saved_at DESC LIMIT 200`,[mine.map(canonicalSiteName)]);
+  // A login that is only Finance at a site sees where the sheet is, never its figures.
+  const bankOnly=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),status:row.status,stage:STAGE[row.status]||row.status,totals:{}};
   const sites=[];
   for(const site of mine){
-   const siteKey=canonicalSiteName(site),run=rows.find(r=>r.site_key===siteKey&&r.month===month);
-   sites.push({site,siteKey,role:role(site),rosterLocked:Boolean(await roster.monthLocked({site,month})),run:runOut(run)});
+   const siteKey=canonicalSiteName(site),run=rows.find(r=>r.site_key===siteKey&&r.month===month),mineAs=role(site);
+   sites.push({site,siteKey,role:mineAs,rosterLocked:Boolean(await roster.monthLocked({site,month})),run:mineAs.view?runOut(run):bankOnly(run)});
   }
-  return {month,monthLabel:monthLabel(month),financialYear:financialYear(month).label,sites,runs:rows.map(runOut)};
+  return {month,monthLabel:monthLabel(month),financialYear:financialYear(month).label,sites,runs:rows.filter(row=>role(row.site).view).map(runOut)};
  }
+ // The bank account the salary master holds for a person now: a held salary released from the hold salary ledger is
+ // paid to it (server/routes/salary-approval.mjs). → Map(number → {accountNo,ifsc,bankName}).
+ async function masterBanks(numbers,db=pool){
+  await ensure();
+  const masters=await readMasters(db,[...new Set((numbers||[]).map(String))]);
+  return new Map([...masters].map(([number,master])=>[number,{accountNo:master.accountNo,ifsc:master.ifsc,bankName:master.bankName}]));
+ }
+ const masterBank=async(number,db=pool)=>(await masterBanks([number],db)).get(String(number))||null;
 
  // ---- Salary master ----
  async function masterList({site,user}){
@@ -154,7 +163,8 @@ export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAF
  }
 
  // ---- Other income and deductions of the month ----
- const refuseAfterSave=run=>{if(run&&run.status!=='saved')throw fail(409,`${run.calc_no} of this location and month has moved on to approval. It has to come back to Office HR before anything changes.`);};
+ // Office HR changes the entries and saves again only while the sheet has not passed RHR, or once it was sent back (shared/salary-approval.mjs).
+ const refuseAfterSave=run=>{if(run&&!OFFICE_MAY_SAVE.includes(run.status))throw fail(409,`${run.calc_no} of this location and month has moved on to approval (${STAGE[run.status]||run.status}). It has to come back to Office HR before anything changes.`);};
  async function adjustments({site,month,user}){
   const at=place(site,month);
   await allow(user,at.site);
@@ -252,7 +262,7 @@ export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAF
    pf:{lines:pfLines,summary:pfSummary(pfLines),noUan:pfLines.filter(l=>!l.uan).length,ecr:ecrText(pfLines.filter(l=>l.uan))},
    tds:{lines:tdsLines,paid:tdsLines.reduce((t,l)=>t+l.paid,0),tds:tdsLines.reduce((t,l)=>t+l.tds,0),deducted:tdsLines.filter(l=>l.tds>0).length,noPan:tdsLines.filter(l=>l.tds>0&&!l.pan).length}};
  }
- return {ensure,overview,masterList,masterSave,adjustments,adjustmentSave,calculate,save,run,statutory};
+ return {ensure,overview,masterList,masterSave,adjustments,adjustmentSave,calculate,save,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

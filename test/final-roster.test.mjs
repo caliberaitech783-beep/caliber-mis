@@ -144,14 +144,14 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],reads=[],machine={asked:true,connected:true,error:''};
- const roster=createFinalRoster({pool,now:()=>clock.now,
+ const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''};
+ const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:PUNCHES.map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,otps,reads,machine,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,otps,reads,machine,salarySheet,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
@@ -228,7 +228,7 @@ test('a site and month is read live, decided, marked final, locked for salary an
 });
 
 test('a roster locked for salary is unlocked only with a Director\'s OTP, and then both rosters are marked final again',async t=>{
- const {db,roster,clock,otps,hr}=await fixture();
+ const {db,roster,clock,otps,salarySheet,hr}=await fixture();
  t.after(()=>db.close());
  await db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) VALUES('majri ob','2026-11-30','Majri OC',5,'locked')");
  await refused(roster.requestUnlock({site:'Majri OC',month:'2026-11',reason:'A card of 12 Nov was wrong',...hr}),409,/not locked/);
@@ -236,6 +236,11 @@ test('a roster locked for salary is unlocked only with a Director\'s OTP, and th
  for(const which of [1,2])await roster.markFinal({site:'Majri OC',month:'2026-11',roster:which,final:true,...hr});
  await roster.lock({site:'Majri OC',month:'2026-11',...hr});
  await refused(roster.requestUnlock({site:'Majri OC',month:'2026-11',reason:'short',...hr}),400,/at least 10 letters/);
+ // Nothing changes after the Director approved the salary sheet: the sheet is opened again first (owner's deck, step 4).
+ salarySheet.approved='The salary of Majri OC for November 2026 is approved for payment (SC-0001).';
+ await refused(roster.requestUnlock({site:'Majri OC',month:'2026-11',reason:'A card of 12 Nov was wrong',...hr}),423,/approved for payment \(SC-0001\)/);
+ assert.equal(otps.length,0,'no OTP goes out for a roster whose salary is approved');
+ salarySheet.approved='';
  const request=await roster.requestUnlock({site:'Majri OC',month:'2026-11',reason:'A card of 12 Nov was wrong',...hr});
  assert.deepEqual([request.sentTo,request.channels,otps.length],[['director.one'],['telegram'],1],'the OTP goes to the Directors, not to RHR');
  assert.match(otps[0].message,/HR One asks to unlock the Final Attendance Roster of Majri OC · November 2026/);
