@@ -264,3 +264,74 @@ test('a trip whose unloading comes after the next trip\'s loading is a misread t
  const edge=tripEntries(normalise([book(53,'Site A','SAMPLE DRIVER 53','V9053',[trip('EX1','06:00','06:40'),trip('EX1','06:40','06:55'),trip('EX1','','07:30')])]));
  assert.deepEqual(edge.map(e=>Boolean(e['load-unload'].outOfOrder)),[false,false,false]);
 });
+
+test('a loading time before the trip above unloaded is a misread time, also on the last row of a card',()=>{
+ // Jayant 07-11-26 Shift B (12:00 to 21:00), Form A 2464: the paper says trip 11 ran 7:21 to 7:45 pm and trip 12 8:11 to
+ // 8:23 pm. The saved loading time of trip 12 was 11:18, inside the hour before the shift, so 11:18 am to 8:23 pm counted
+ // as one 545-minute trip. Trip 12 is the last row, so the check against the next row never saw it.
+ const jayant={shiftName:'Shift B',cardShift:'II',masterShiftStart:'12:00:00',shiftHours:9};
+ const saved=tripEntries(normalise([book(61,'Site A','SAMPLE DRIVER 61','V9061',[trip('EX1','7:21','7:45'),trip('EX1','11:18','08:23')],jayant)]));
+ assert.deepEqual(saved.map(e=>[e.loadingTime,e.unloadingTime,e['load-unload'].minutes,e['load-unload'].band,Boolean(e['load-unload'].loadsEarly)]),
+  [['19:21','19:45',24,'b2',false],['11:18','20:23',545,null,true]],'trip 11 stays judged, trip 12 is not judged');
+ assert.match(entryRemark(saved[1]),/Loading 11:18 is before the trip above unloaded at 19:45: .*check the card, not judged/);
+ assert.match(entryRemark(saved[1]),/Gap not judged: this loading is before the trip above unloaded/);
+ const line=summarise(saved,'load-unload','site').total;
+ assert.deepEqual([line.timed,line.b3,line.notJudged,line.longest],[1,0,1,24],'545 is never counted as a 30+ delay or the longest trip');
+ // Corrected to the paper: 12 minutes, within 15, and nothing is marked.
+ const corrected=tripEntries(normalise([book(62,'Site A','SAMPLE DRIVER 62','V9062',[trip('EX1','7:21','7:45'),trip('EX1','8:11','8:23')],jayant)]));
+ assert.deepEqual(corrected.map(e=>[e['load-unload'].minutes,e['load-unload'].band,Boolean(e['load-unload'].loadsEarly)]),[[24,'b2',false],[12,'ok',false]]);
+ assert.deepEqual([corrected[1]['unload-load'].minutes,corrected[1]['unload-load'].band],[26,'b2']);
+ // Through 12 at night on Shift C, and a loading at the very minute the trip above unloaded, are in order.
+ const night=tripEntries(normalise([book(63,'Site A','SAMPLE DRIVER 63','V9063',[trip('EX1','23:40','23:55'),trip('EX1','23:55','00:10'),trip('EX1','12:20','12:30')],
+  {shiftName:'Shift C',cardShift:'III',masterShiftStart:'21:00:00'})]));
+ assert.deepEqual(night.map(e=>[e['load-unload'].minutes,e['load-unload'].band,Boolean(e['load-unload'].loadsEarly)]),[[15,'ok',false],[15,'ok',false],[10,'ok',false]]);
+ // One wrong time marks one row: when the next-row check already marks the row above, this row stays judged.
+ const overlap=tripEntries(normalise([book(64,'Site A','SAMPLE DRIVER 64','V9064',[trip('EX1','14:00','14:20'),trip('EX1','14:15','14:30')],{shiftName:'Shift B',cardShift:'II',masterShiftStart:'13:00:00'})]));
+ assert.deepEqual(overlap.map(e=>[Boolean(e['load-unload'].outOfOrder),Boolean(e['load-unload'].loadsEarly),e['load-unload'].band]),[[true,false,null],[false,false,'ok']]);
+ // A row above with a time outside the shift says nothing about this row.
+ const outside=tripEntries(normalise([book(65,'Site A','SAMPLE DRIVER 65','V9065',[trip('EX1','14:00','11:30'),trip('EX1','14:30','14:40')],{shiftName:'Shift B',cardShift:'II',masterShiftStart:'13:00:00'})]));
+ assert.deepEqual(outside.map(e=>[Boolean(e['load-unload'].loadsEarly),e['load-unload'].band]),[[false,null],[false,'ok']]);
+});
+
+test('a row with several trips on one line is a span, never one trip in a delay band',()=>{
+ // Dudhichua East 07-11-26 Shift C: a manual card wrote 19 trips on one line, 21:21 to 04:49 (448 minutes in all).
+ const rows=tripEntries(normalise([book(71,'Site A','SAMPLE DRIVER 71','V9071',[trip('EX1','21:00','21:12'),trip('EX1','21:21','04:49',19),trip('EX1','04:55','05:00')],
+  {shiftName:'Shift C',cardShift:'III',masterShiftStart:'21:00:00'})]));
+ const span=rows[1]['load-unload'];
+ assert.deepEqual([span.minutes,span.band,span.combined],[448,null,19],'shown as 448 minutes in all, not judged');
+ assert.match(entryRemark(rows[1]),/19 trips written on one line \(21:21 to 04:49, 448 min in all\): the time of each trip is not known, not judged/);
+ const line=summarise(rows,'load-unload','site').total;
+ assert.deepEqual([line.timed,line.over,line.b3,line.longest,line.notJudged,line.combined,line.combinedTrips],[2,0,0,12,1,1,19]);
+ assert.equal(line.percent,0,'not in the percentage');
+ assert.equal(delayedEntries(rows,'load-unload').length,0);
+ // The gaps before and after the span are real gaps.
+ assert.deepEqual(rows.map(e=>e['unload-load'].minutes),[null,9,6]);assert.deepEqual(rows.slice(1).map(e=>e['unload-load'].band),['ok','ok']);
+ assert.equal(summarise(rows,'unload-load','site').total.combined,0);
+});
+
+test('a gap is judged on its own two times, not on a wrong unloading time of the same row',()=>{
+ // Shift A 05:00 to 13:00: unloading above 06:10, this loading 06:40; this row's unloading "03:30" fits the shift neither way.
+ const rows=tripEntries(normalise([book(81,'Site A','SAMPLE DRIVER 81','V9081',[trip('EX1','05:50','06:10'),trip('EX1','06:40','03:30')],{masterShiftStart:'05:00:00'})]));
+ assert.deepEqual([rows[1]['load-unload'].band,rows[1]['load-unload'].outside],[null,true]);
+ assert.deepEqual([rows[1]['unload-load'].minutes,rows[1]['unload-load'].band],[30,'b2']);
+ // A loading time outside the shift still leaves the gap before it not judged.
+ const early=tripEntries(normalise([book(82,'Site A','SAMPLE DRIVER 82','V9082',[trip('EX1','05:50','06:10'),trip('EX1','15:40','06:50')],{masterShiftStart:'05:00:00'})]));
+ assert.deepEqual([early[1]['unload-load'].band,Boolean(early[1]['unload-load'].outside)],[null,true]);
+});
+
+test('a driver is counted once by the number of the Employee ID, whatever the spelling of the name',async()=>{
+ const {driverKeyOf}=await import('../shared/trip-timing-report.mjs');
+ assert.equal(driverKeyOf('CMPL10001','MEHATA'),driverKeyOf('CMPL10001','MEHTA'));
+ assert.equal(driverKeyOf('CMPL10001','MEHTA'),driverKeyOf('10001','MEHTA'));
+ assert.equal(driverKeyOf('cmll10001 ','MEHTA'),driverKeyOf('CMPL10001','MEHTA'));
+ assert.notEqual(driverKeyOf('CMPL10001','RAM'),driverKeyOf('CMPL10002','RAM'),'two people with one name stay two');
+ assert.notEqual(driverKeyOf('CMLL8856','ABC ONE'),driverKeyOf('CMLL8856','ABC TWO'),'a shared dummy ID keeps the name');
+ assert.notEqual(driverKeyOf('','RAM'),driverKeyOf('','SHYAM'));
+ const card=(id,caliberId,driver,minutes)=>book(id,'Site A',driver,'V9'+id,[trip('EX1','06:00','06:'+minutes)],{caliberId});
+ const rows=tripEntries(normalise([card(91,'CMPL10001','MEHATA','30'),card(92,'CMPL10001','MEHTA','40'),card(93,'10001','MEHTA ','10'),card(94,'CMPL10002','MEHTA','50')]));
+ assert.equal(rows.length,4,'no trip row is added or dropped');
+ const site=summarise(rows,'load-unload','site').total;
+ assert.deepEqual([site.driverCount,site.driversLate],[2,2]);
+ const drivers=summarise(rows,'load-unload','driver');
+ assert.deepEqual(drivers.rows.map(r=>[r.caliberId,r.timed,r.over]),[['CMPL10001',3,2],['CMPL10002',1,1]]);
+});
