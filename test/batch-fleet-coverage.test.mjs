@@ -17,13 +17,14 @@ const assets=[
  asset(8,'DT-09','Vehicle','Durgapur'),
  asset(9,'DT-OLD','Vehicle','Sasti OC',{status:'Inactive'}),
  asset(10,'DT-GONE','Vehicle','Sasti OC',{sourceMissing:true}),
+ asset(11,'DG-49','LMV'),
 ];
 
 test('the site roster takes each active machine of the site into its book by the Equipment Master category',()=>{
  const roster=siteRoster(assets,'Sasti OC');
  assert.deepEqual(roster.vehicle.map(r=>r.door),['DT-01','DT-02','DT-03'],'inactive, missing and other-site machines are left out');
  assert.deepEqual(roster.equipment.map(r=>r.door),['EX-01','EX-02']);
- assert.deepEqual(roster.lmv.map(r=>r.door),['LMV-01','LMV-02']);
+ assert.deepEqual(roster.lmv.map(r=>r.door),['LMV-01','LMV-02'],'LMV Diesel Generators are excluded from the roster entirely');
  assert.equal(assetCoverageKind({group:'Excavator'}),'equipment','no category: judged by its group');
  assert.equal(assetCoverageKind({lmv:true,category:'Vehicle'}),'lmv');
 });
