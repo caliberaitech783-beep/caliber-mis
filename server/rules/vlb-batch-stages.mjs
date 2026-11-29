@@ -105,7 +105,8 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  assets??=await equipmentAssets(client);
  const stage=batchStage(batch),vlb=await batchVlbRecords(client,batch),elb=await batchElbRecords(client,batch),dlb=await batchDlbRecords(client,batch);
  const holds=[];for(const hold of holdSummary([...vlb,...elb],assets))holds.push({...hold,pendingTransfer:await pendingTransferFor(client,hold.assetId).catch(()=>null)});
- const machines=stage==='vlb_open'?buildMachineSnapshot(vlb,assets,batch.site).machines:await machineRows(client,batch);
+ const snapshot=stage==='vlb_open'?buildMachineSnapshot(vlb,assets,batch.site):null;
+ const machines=snapshot?snapshot.machines:await machineRows(client,batch);
  let fleet=stage==='vlb_open'?[]:await fleetRows(client,batch);
  // Extend existing open batches too, without changing any saved ELB or closed snapshot. The batch
  // page reads this every 10 s and each read used to send one INSERT per machine, which did nothing
@@ -146,7 +147,7 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  const coverage=rosterShown||coverageStop(batch).active?await machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,fleet,elbRecords:elb,pulseRows}):null;
  const fleetCoverage=rosterShown?coverage:null,stop=coverage?.stop;
  return {twoStage:true,stage,stageWait:await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:await batchDrillShifts(client,batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
-  lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:buildMachineSnapshot(vlb,assets,batch.site).unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],
+  lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:snapshot.unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],
   lmvLockBlockers:stage==='lmv_open'?[...(lmvWaiting?[lmvWaiting]:[]),...coverageBlockers(coverage,['lmv'],stop)]:[],
   closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop)]:[],machineReport:report,statuses:FLEET_STATUSES};
 }

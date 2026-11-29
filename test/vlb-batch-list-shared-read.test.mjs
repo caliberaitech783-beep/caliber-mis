@@ -68,7 +68,7 @@ test('a 10 s refresh never cancels a batch list read in flight, and entry picker
  assert.match(board,/useEffect\(\(\)=>\{if\(refresh\)void listLoad\.current\?\.\(\)\},\[refresh\]\)/);
  assert.match(board,/if\(pending\)\{again=true;return\}pending=true;/);
  assert.match(board,/if\(!viewed\?\.id\|\|entryMode\)return;const controller/);
- assert.match(board,/if\(entryMode\|\|!selection\.site\|\|!selection\.date\|\|!selection\.shift\)\{setLoading\(false\)/);
+ assert.match(board,/if\(viewed\?\.id\|\|entryMode\|\|!selection\.site\|\|!selection\.date\|\|!selection\.shift\)\{setLoading\(false\)/);
  assert.match(board,/!batchStatusReady&&!error&&<p role="status">Loading batches for/);
 });
 
