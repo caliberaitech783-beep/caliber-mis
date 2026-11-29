@@ -74,7 +74,12 @@ export function registerHrMasterImport(app,{pool,requireSession,requireAdministr
  };
  // Who maintains Employee Master today, for the note on the page.
  app.get('/api/employee-master/hr-import',...protect,wrap(async(req,res)=>{
-  res.set('Cache-Control','no-store').json({owner:await employeeMasterOwner(pool)});
+  const owner=await employeeMasterOwner(pool);
+  const copy=(await pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',['hr_employee_copy']).catch(error=>{
+   if(error.code==='42P01')return {rows:[]};
+   throw error;
+  })).rows[0]?.setting_value;
+  res.set('Cache-Control','no-store').json({owner,reconciliation:copy?.lastMatch||null});
  }));
  // Nothing is written: the counts and the lists of what Apply would change.
  app.post('/api/employee-master/hr-import/preview',...protect,wrap(async(req,res)=>{

@@ -31,6 +31,7 @@ export function hrMasterChangeSheets(preview){
 
 // locked: Apply is switched off until the owner allows it on Telegram (src/employee-master-door.jsx). Looking at the changes stays open.
 export default function HrMasterImport({session,onApplied,locked=false}){
+ const [reconciliation,setReconciliation]=useState(null);
  const [owner,setOwner]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [preview,setPreview]=useState(null),[problems,setProblems]=useState(null),[sure,setSure]=useState(false);
  const file=useRef(),sheet=useRef(null),leaveOut=useRef(false);
@@ -40,7 +41,7 @@ export default function HrMasterImport({session,onApplied,locked=false}){
   if(!response.ok)throw Object.assign(new Error(data.error||"HR's master could not be read."),{data});
   return data;
  };
- useEffect(()=>{let live=true;api('').then(data=>{if(live)setOwner(data.owner||null);}).catch(()=>{});return()=>{live=false;};},[session.token]);
+ useEffect(()=>{let live=true;api('').then(data=>{if(live){setOwner(data.owner||null);setReconciliation(data.reconciliation||null);}}).catch(()=>{});return()=>{live=false;};},[session.token]);
  // leaveOut: the lines that cannot be placed were shown and the administrator applies the rest; the people named on them stay as they are.
  const look=async(applySites)=>{
   setBusy('Reading the changes…');setError('');setProblems(null);setSure(false);
@@ -74,6 +75,7 @@ export default function HrMasterImport({session,onApplied,locked=false}){
  const s=preview?.summary;
  return <section className="hr-master-import" aria-label="HR master import">
   <header><div><strong>HR's master Excel</strong>
+   {reconciliation&&<p>Latest full HR comparison: {count(reconciliation.hrLines)} source rows, {count(reconciliation.hrPeople)} identifiable employees, checked {when(reconciliation.at)}. {reconciliation.stopped?'Comparison stopped; synchronization needs review.':`${count(reconciliation.held)} identity changes held for review.`} The last full import below is historical.</p>}
    <p>{owner?`Employee Master is kept from HR's master since ${when(owner.since)}. Last file: ${owner.fileName||'not named'}, ${count(owner.lines)} lines, applied ${when(owner.lastImportAt)} by ${owner.by||'an administrator'}.`:"The copy from Oracle / ERP is switched off: Employee Master changes only in Pulse-II. HR's master is not applied yet. Choose HR's Excel, look at the changes and apply it to make it the Employee Master."}</p></div>
    <button type="button" onClick={()=>file.current.click()} disabled={Boolean(busy)}>Choose HR's master Excel</button></header>
   <input hidden type="file" ref={file} accept=".xlsx" onChange={choose}/>

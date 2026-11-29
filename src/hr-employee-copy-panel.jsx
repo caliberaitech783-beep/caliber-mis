@@ -27,7 +27,7 @@ function NightlyMatch({copy,working,onMatch}){
  return <p className="master-sync-note"><strong>Match of both whole lists (every night from {String(copy.matchHour??2).padStart(2,'0')}:00):</strong>{' '}
   {!last?'not done yet.'
    :last.stopped?`stopped on ${when(last.at)}.`
-   :last.same?`the same on ${when(last.at)}: nothing to correct (${n(last.hrPeople)} people in HR Pulse)${last.held?`, ${n(last.held)} held`:''}.`
+   :last.same?`no automatic corrections needed on ${when(last.at)} (${n(last.hrPeople)} identifiable people in HR Pulse)${last.held?`, ${n(last.held)} held`:''}.`
    :`not the same on ${when(last.at)}; corrected in Pulse-II: ${n(s.added)} added, ${n(s.updated)} updated, ${n(s.removed)} removed, ${n(s.left)} marked LEFT, ${n(s.moved)} moved${last.held?`; ${n(last.held)} held`:''}.`}
   {' '}<button type="button" disabled={Boolean(working)||Boolean(copy.stopped)} onClick={onMatch}>{working==='match'?'Matching…':'Match both lists now'}</button></p>;
 }
