@@ -3,7 +3,8 @@
 // so a month of every site does not freeze card saving on the server's main thread; the result is the same either way.
 // The cards and the masters may come as JSON text (rowsJson, mastersJson): handing one string to a worker costs the main
 // thread about a third of copying 30,000 card objects (17 Nov 2026 measurement: 140 ms against 420 ms a week).
-import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells,joinOtReports} from './manpower-report.mjs';
+import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells,joinOtDays,nextReportDate} from './manpower-report.mjs';
+import {sliceAttendanceDay} from './attendance-read.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {packJson,unpackJson} from './packed-json.mjs';
@@ -12,23 +13,43 @@ import {packJson,unpackJson} from './packed-json.mjs';
 // (date, then card id), so the build is the same as from rowsJson.
 export const joinCardPieces=pieces=>pieces.flatMap(piece=>JSON.parse(unpackJson(piece)))
  .sort((a,b)=>a.book_date<b.book_date?-1:a.book_date>b.book_date?1:Number(a.id)-Number(b.id));
-export function buildManpowerWeek({rows,rowsJson,rowsPieces,masters,mastersJson,attendance,batches,filters,view,hrChanges=[],scope}){
+export function buildManpowerWeek({rows,rowsJson,rowsPieces,masters,mastersJson,attendance,batches,filters,view,hrChanges=[],scope,dayOptions=false}){
  rows??=rowsPieces?joinCardPieces(rowsPieces):JSON.parse(rowsJson);masters??=JSON.parse(mastersJson);
  if(scope)rows=rows.filter(row=>siteAllowed(scope,row.site));
  const vehicles=linkVlbTripHandovers(rows.filter(r=>r.book_type==='vehicle'));
- const report=buildManpowerReport({records:[...vehicles,...rows.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,hrChanges,parts:view==='ot'?'ot':'all'});
+ const report=buildManpowerReport({records:[...vehicles,...rows.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,hrChanges,parts:view==='ot'?'ot':'all',dayOptions});
  return view==='ot'?report:trimManpowerWeek(report,view);
 }
-// OT & Multiple Duties (29 Nov 2026, owner: "build it, and make it live with otp"): one week as JSON text, so a finished
-// week can be kept and used again (server/routes/manpower-report-api.mjs, readOtWeeks), and the answer joined from the week
-// texts on the worker too, with the login's sites, written as the JSON text that is sent. The main thread unpacks nothing.
-export const otWeekJson=input=>JSON.stringify(buildManpowerWeek({...input,view:'ot'}));
-// The same day, a few hours on: one open of 1 to 29 Nov of every site left three week texts of about 35 MB each in the
-// weeks' store (104 of its 130 MB), so the four finished weeks of a month never all fitted and the attendance screens'
-// weeks had no room. The worker now hands a week over packed (server/rules/packed-json.mjs) and unpacks the weeks it joins.
-export const otWeekPacked=input=>packJson(otWeekJson(input));
-export function otAnswerJson({weeks,filters,scope,generatedAt=new Date().toISOString()}){
- const report=joinOtReports(weeks.map(({window,json})=>({window,report:JSON.parse(unpackJson(json))})),filters),allowed=site=>siteAllowed(scope,site);
+// OT & Multiple Duties kept date by date (29 Nov 2026).
+//
+// That morning the read began keeping its finished weeks (owner: "build it, and make it live with otp"), and that
+// afternoon the weeks were packed. Measured on live the same afternoon: a second open of 1 to 29 Nov of every site still
+// took 72 s against 93 s, because only two of its four finished weeks were found. A kept week is one text for every site
+// and seven dates, and it is thrown away when one card of those dates or of the day on either side is saved or corrected
+// at any site, or one batch is locked again. All 1,400 cards scanned that day were for 27 and 28 Nov, so the week of 22 to
+// 27 Nov was new every few seconds; 176 of the 189 batches of 14 to 22 Nov had been locked more than once.
+// (owner: "Yes, build it".) A build of several dates is now cut into one piece per date, as the HR feed's is
+// (sliceAttendanceDay in attendance-read.mjs, where the reason a date's piece is the same whichever dates it was built
+// with is written down), and each piece is kept by a key of its own date and the day on either side. A saved card now
+// builds three dates again, not nine days. The piece carries the date's own filter lists and those of the cards of the
+// day before and after; test/ot-day-pieces.test.mjs holds the pieces against one build of the dates asked.
+// Two lists come in another order than one build gives them, with the same lines: the review notes date by date, and OT
+// cases of one person on the same dates in one fixed order. The filter lists hold the same values, in the order of the
+// dates they first appear on.
+const NO_OPTIONS={sites:[],shifts:[],assets:[],employees:[],batches:[]};
+export function sliceOtDay(report,date){
+ const lists=report.optionsByDate||{};
+ return {...sliceAttendanceDay(report,date),options:lists[date]?.own||NO_OPTIONS,optionsBefore:lists[nextReportDate(date,-1)]?.rows||NO_OPTIONS,optionsAfter:lists[nextReportDate(date)]?.rows||NO_OPTIONS};
+}
+// The worker build: the dates of input.days, each as its piece's JSON text, packed ({date: bytes}).
+export const otDaysJson=({days,...input})=>{
+ const report=buildManpowerWeek({...input,view:'ot',dayOptions:true});
+ return Object.fromEntries(days.map(date=>[date,JSON.stringify(sliceOtDay(report,date))]));
+};
+export const otDaysPacked=input=>Object.fromEntries(Object.entries(otDaysJson(input)).map(([date,text])=>[date,packJson(text)]));
+// The answer, joined from the pieces on the worker too, with the login's sites, as the JSON text that is sent.
+export function otAnswerJson({days,filters,scope,generatedAt=new Date().toISOString()}){
+ const report=joinOtDays(days.map(({date,json})=>({window:{from:date,to:date},report:JSON.parse(unpackJson(json))})),filters),allowed=site=>siteAllowed(scope,site);
  return JSON.stringify({...report,otSites:report.otSites.filter(s=>allowed(s.site)),attendanceSites:report.attendanceSites.filter(s=>allowed(s.site)),attendanceShifts:report.attendanceShifts.filter(s=>allowed(s.siteKey)),generatedAt});
 }
 // The Manpower by Category counts of a month's card keys (JSON text of the joined weeks' details lines).

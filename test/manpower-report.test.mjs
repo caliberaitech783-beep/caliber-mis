@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildManpowerReport,manpowerCategoryCells,manpowerFilters,lockedSiteDays,pendingSiteDays,attendanceWindows,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally} from '../server/rules/manpower-report.mjs';
-import {registerManpowerReports,otWindows,otWeekKey,otDayKey,OT_BUILDS_AT_ONCE} from '../server/routes/manpower-report-api.mjs';
+import {registerManpowerReports,otDateKey,otKeyParts,otKeyChange,otDayKey,OT_BUILDS_AT_ONCE} from '../server/routes/manpower-report-api.mjs';
 import {linkVlbTripHandovers} from '../shared/vlb-trip-handover.mjs';
 import {createTextCache} from '../server/services/attendance-answer-cache.mjs';
 import {buildReportInWorker} from '../server/services/report-build-pool.mjs';
@@ -220,7 +220,8 @@ test('OT & Multiple Duties over a month is read a week at a time and matches one
  assert.equal(r.status,200);assert.equal(r.released,true);assert.equal(h.calls.at(-1).sql,'COMMIT');
  const reads=h.calls.filter(c=>c.sql.includes('SELECT l.id'));
  // Today is 12 Nov in the harness: whole weeks up to 10 Nov (they can be kept), then 11 to 16 Nov, each with its adjoining days.
- assert.deepEqual(reads.map(c=>[c.args[0],c.args[1]]),[['2026-11-01','2026-11-08'],['2026-11-07','2026-11-11'],['2026-11-10','2026-11-17']],'three weeks, each with its adjoining days');
+ // 29 Nov 2026 (kept date by date): the dates to build are read a week at a time from the first one, 1 to 7, 8 to 14 and 15 to 16 Nov.
+ assert.deepEqual(reads.map(c=>[c.args[0],c.args[1]]),[['2026-11-01','2026-11-08'],['2026-11-07','2026-11-15'],['2026-11-14','2026-11-17']],'three builds of at most a week, each with its adjoining days');
  for(const c of reads){assert.match(c.sql,/mis_vlb_batch_entries/,'each card comes with its batches');assert.ok(!c.sql.includes("l.data-'manualAttachments'"),'only the duty fields are read');}
  assert.deepEqual(r.result.ot,one.ot,'an OT case across the week edge is listed once');
  assert.deepEqual(r.result.otDuties,one.otDuties);assert.deepEqual(r.result.otSites,one.otSites);assert.deepEqual(r.result.exceptions,one.exceptions);
@@ -229,12 +230,7 @@ test('OT & Multiple Duties over a month is read a week at a time and matches one
  const tooMany=apiHarness({sites:null},Array.from({length:50001},(_,i)=>on(i+1,'2026-11-02',1)),{batches});
  const stop=await tooMany.run({...range,view:'ot'});assert.equal(stop.status,400);assert.match(stop.result.error,/One week of saved cards is too large/);
 });
-test('OT read cuts the range where the kept weeks end',()=>{
- assert.deepEqual(otWindows('2026-11-01','2026-11-29','2026-11-28'),[{from:'2026-11-01',to:'2026-11-07'},{from:'2026-11-08',to:'2026-11-14'},{from:'2026-11-15',to:'2026-11-21'},{from:'2026-11-22',to:'2026-11-27'},{from:'2026-11-28',to:'2026-11-29'}]);
- assert.deepEqual(otWindows('2026-11-01','2026-11-10','2026-11-28'),attendanceWindows('2026-11-01','2026-11-10'),'all dates old enough: plain weeks');
- assert.deepEqual(otWindows('2026-11-28','2026-11-29','2026-11-28'),attendanceWindows('2026-11-28','2026-11-29'),'no date old enough: plain weeks');
-});
-test('OT & Multiple Duties keeps finished weeks: a repeat open builds only the open days, and a change builds its week again',async()=>{
+test('OT & Multiple Duties keeps finished dates: a repeat open builds only the open days, and a change builds the three dates beside it again',async()=>{
  // 29 Nov 2026: dashboard Sr 3 for 1 to 29 Nov of every site took 240 s on live; Azure ends a request at 230 s.
  const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
  const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
@@ -243,36 +239,41 @@ test('OT & Multiple Duties keeps finished weeks: a repeat open builds only the o
  let marks=[];
  const builds=[],h=apiHarness({sites:null},cards,{batches,builds}),plain=h.client.query;
  h.client.query=async(sql,args)=>sql.includes('string_agg(e.logbook_id')?{rows:marks}:plain.call(h.client,sql,args);
- const weekBuilds=()=>builds.filter(t=>t==='manpower-ot-week').length,cardReads=()=>h.calls.filter(c=>c.sql.includes('SELECT l.id')).length;
+ // weekBuilds: builds of dates next to each other, at most a week of them in one build (29 Nov 2026: kept date by date).
+ const weekBuilds=()=>builds.filter(t=>t==='manpower-ot-days').length,cardReads=()=>h.calls.filter(c=>c.sql.includes('SELECT l.id')).length;
+ const cardRanges=()=>h.calls.filter(c=>c.sql.includes('SELECT l.id')).map(c=>[c.args[0],c.args[1]]);
  const first=await h.run(range);
  assert.equal(first.status,200);assert.equal(weekBuilds(),3);assert.ok(first.headers['Server-Timing'].includes('build;dur='),'the steps go out with the answer');
  const same=r=>{assert.deepEqual(r.ot,one.ot);assert.deepEqual(r.otDuties,one.otDuties);assert.deepEqual(r.otSites,one.otSites);assert.deepEqual(r.exceptions,one.exceptions);assert.deepEqual(r.attendanceShifts,one.attendanceShifts);assert.deepEqual(r.options.employees,one.options.employees);assert.deepEqual(r.options.sites,one.options.sites);};
  same(first.result);
- // Again: the week to 7 Nov and 8 to 10 Nov are kept; only 11 to 16 Nov is read and built.
+ // Again: 1 to 10 Nov are kept, date by date; only 11 to 16 Nov is read and built.
  const reads=cardReads(),again=await h.run(range);
  assert.equal(weekBuilds(),4,'only the open days are built again');assert.equal(cardReads()-reads,1,'only the open days are read');
- assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''},'the same answer from kept weeks');
- // A card of 8 Nov edited (its revision moves): both weeks that read 8 Nov (1 to 7 Nov reads it as its next day) are built again.
+ assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''},'the same answer from kept dates');
+ assert.deepEqual(cardRanges().at(-1),['2026-11-10','2026-11-17'],'11 to 16 Nov with a day on either side');
+ // A card of 8 Nov edited (its revision moves): 7, 8 and 9 Nov read it (as their own date or the day beside it) and are
+ // built again, in one build; 1 to 6 Nov and 10 Nov stay kept. Before, two whole weeks were built again.
  cards[2]={...cards[2],revision:2,data:{...cards[2].data,employeeId:22,caliberId:'102'}};
- const edited=await h.run(range);
- assert.equal(weekBuilds(),7,'both weeks that read 8 Nov, and the open days');
+ const before=cardRanges().length,edited=await h.run(range);
+ assert.equal(weekBuilds(),6,'7 to 9 Nov in one build, and the open days');
+ assert.deepEqual(cardRanges().slice(before),[['2026-11-06','2026-11-10'],['2026-11-10','2026-11-17']]);
  const moved=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
  assert.deepEqual(edited.result.ot,moved.ot,'the edit is in the answer');assert.notDeepEqual(moved.ot,one.ot,'the edit changes the OT cases');
  // A card moved to another batch, a batch locked, or a master changed builds the weeks it touches again.
- marks=[{site,date:'2026-11-02',mark:'moved'}];await h.run(range);assert.equal(weekBuilds(),9,'a card in another batch: its week again');
- batches.find(b=>b.report_date==='2026-11-08'&&b.site===site&&b.shift==='S1').closed_at='2026-11-09T01:00:00Z';await h.run(range);assert.equal(weekBuilds(),12,'a batch locked on 8 Nov: both weeks that read 8 Nov');
- await h.run(range);assert.equal(weekBuilds(),13,'unchanged again: the open days only');
+ marks=[{site,date:'2026-11-02',mark:'moved'}];await h.run(range);assert.equal(weekBuilds(),8,'a card in another batch: 1 to 3 Nov again');
+ batches.find(b=>b.report_date==='2026-11-08'&&b.site===site&&b.shift==='S1').closed_at='2026-11-09T01:00:00Z';await h.run(range);assert.equal(weekBuilds(),10,'a batch locked on 8 Nov: 7 to 9 Nov again');
+ await h.run(range);assert.equal(weekBuilds(),11,'unchanged again: the open days only');
  // Another login's sites never use this login's weeks, even with one store.
  const store=createTextCache(),otherBuilds=[],all=apiHarness({sites:null},cards,{batches,answerCache:store}),one_site=apiHarness({sites:[site]},cards,{batches,answerCache:store,builds:otherBuilds});
- await all.run(range);await one_site.run(range);assert.equal(otherBuilds.filter(t=>t==='manpower-ot-week').length,3,'its own weeks');
+ await all.run(range);await one_site.run(range);assert.equal(otherBuilds.filter(t=>t==='manpower-ot-days').length,3,'its own dates');
 });
-test('OT open days: only the site-days that changed are read again, the weeks build two at a time, the answer is the same',async()=>{
+test('OT open days: only the site-days that changed are read again, the builds run two at a time, the answer is the same',async()=>{
  const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
  const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'}),on(6,'2026-11-12',2,{location:'Jayant OC'})];
  const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'},batches=lockedBatches([site+'|2026-11-08|S1']);
  const direct=()=>buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
  let running=0,most=0;
- const watchBuild=async(task,input)=>{if(task!=='manpower-ot-week')return buildReportInWorker(task,input);running++;most=Math.max(most,running);await new Promise(r=>setTimeout(r,30));try{return await buildReportInWorker(task,input);}finally{running--;}};
+ const watchBuild=async(task,input)=>{if(task!=='manpower-ot-days')return buildReportInWorker(task,input);running++;most=Math.max(most,running);await new Promise(r=>setTimeout(r,30));try{return await buildReportInWorker(task,input);}finally{running--;}};
  const otDays=createTextCache(),builds=[],h=apiHarness({sites:null},cards,{batches,builds,more:{otDays,watchBuild}});
  const dayReads=()=>h.calls.filter(c=>c.sql.includes('GROUP BY c.site,c.book_date')).map(c=>c.args[0].map((s,i)=>s+'|'+c.args[1][i]).sort());
  const same=r=>{const one=direct();assert.deepEqual(r.ot,one.ot);assert.deepEqual(r.otDuties,one.otDuties);assert.deepEqual(r.otSites,one.otSites);assert.deepEqual(r.exceptions,one.exceptions);assert.deepEqual(r.attendanceShifts,one.attendanceShifts);};
@@ -298,10 +299,25 @@ test('OT open days: only the site-days that changed are read again, the weeks bu
  assert.notEqual(otDayKey(day,'',['a']),otDayKey({...day,signature:'1:3:2|'},'',['a']));
  assert.notEqual(otDayKey(day,'',['a']),otDayKey(day,'x',['a']));assert.notEqual(otDayKey(day,'',['a']),otDayKey(day,'',['b']));
 });
-test('OT week key: the same lines in any order give one key, any change gives another',()=>{
- const base={scopeSites:['b','a'],sites:null,range:manpowerFilters({from:'2026-11-01',to:'2026-11-07'}),mastersKey:'m',batches:[{id:'2'},{id:'1'}],days:[['s','2026-11-01','x','']],entries:[],changes:[]};
- assert.equal(otWeekKey(base),otWeekKey({...base,scopeSites:['a','b'],batches:[{id:'1'},{id:'2'}]}));
- for(const change of [{mastersKey:'n'},{days:[['s','2026-11-01','y','']]},{days:[['s','2026-11-01','x','moved']]},{sites:['s']},{range:manpowerFilters({from:'2026-11-01',to:'2026-11-07',shift:'S1'})}])assert.notEqual(otWeekKey(base),otWeekKey({...base,...change}),JSON.stringify(change));
+test('OT date key: the same lines in any order give one key, any change gives another',()=>{
+ const base={scopeSites:['b','a'],sites:null,range:manpowerFilters({from:'2026-11-05',to:'2026-11-05'}),mastersKey:'m',batches:[{id:'2'},{id:'1'}],days:[['s','2026-11-05','x',''],['t','2026-11-04','y','']],entries:[],changes:[]};
+ assert.match(otDateKey(base),/^[0-9a-f]{64}$/);
+ assert.equal(otDateKey(base),otDateKey({...base,scopeSites:['a','b'],batches:[{id:'1'},{id:'2'}],days:[...base.days].reverse()}));
+ for(const change of [{mastersKey:'n'},{days:[['s','2026-11-05','z',''],base.days[1]]},{days:[['s','2026-11-05','x','moved'],base.days[1]]},{sites:['s']},{range:manpowerFilters({from:'2026-11-05',to:'2026-11-05',shift:'S1'})},{range:manpowerFilters({from:'2026-11-06',to:'2026-11-06'})},{entries:[{date:'2026-11-05',employee_id:1}]},{changes:[{id:'c1'}]}])assert.notEqual(otDateKey(base),otDateKey({...base,...change}),JSON.stringify(change));
+});
+// Owner, 29 Nov 2026: a finished week was built again on two opens 90 seconds apart and nothing outside the server could
+// say why. The read now names what changed, by date and number of sites (no site is named on the health page).
+test('a date built again says what changed in its key',()=>{
+ const parts=(patch={})=>otKeyParts({mastersKey:'m',batches:[{id:'1',closure_revision:1}],entries:[],changes:[],days:[['Sasti OC','2026-11-05','3:6:3|b1@1',''],['Majri OC','2026-11-05','2:9:2|b7@1',''],['Sasti OC','2026-11-06','1:4:1|b2@1','']],...patch});
+ const days=(...lines)=>({days:lines});
+ assert.deepEqual(otKeyChange(parts(),parts()),['no longer kept (time or room)']);
+ assert.deepEqual(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','3:6:4|b1@1',''],['Majri OC','2026-11-05','3:19:3|b7@1',''],['Sasti OC','2026-11-06','1:4:1|b2@1','']))),['cards saved or corrected 2026-11-05 (2 sites)']);
+ assert.deepEqual(otKeyChange(parts(),parts({batches:[{id:'1',closure_revision:2}],...days(['Sasti OC','2026-11-05','3:6:3|b1@2',''],['Majri OC','2026-11-05','2:9:2|b7@1',''],['Sasti OC','2026-11-06','1:4:1|b2@1',''])})),['a batch locked or reopened 2026-11-05 (1 site)']);
+ assert.deepEqual(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','3:6:3|b1@1','moved'],['Majri OC','2026-11-05','2:9:2|b7@1',''],['Sasti OC','2026-11-06','1:4:1|b2@1','']))),['cards moved between batches 2026-11-05 (1 site)']);
+ assert.deepEqual(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','3:6:3|b1@1',''],['Majri OC','2026-11-05','2:9:2|b7@1','']))),['cards saved or corrected 2026-11-06 (1 site)'],'the first or the last card of a site-day');
+ assert.deepEqual(otKeyChange(parts(),parts({batches:[{id:'1',closure_revision:1,name:'renamed'}]})),['a batch changed']);
+ assert.deepEqual(otKeyChange(parts(),parts({mastersKey:'n',entries:[{id:1}],changes:[{id:'c'}]})),['a master changed','zero-trip entries changed','HR Pulse absences changed']);
+ assert.ok(!JSON.stringify(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','9:9:9|',''])))).includes('Sasti'),'no site name');
 });
 test('Manpower by Category, Reconciliation, Shift Performance and Equipment Wise over a month are read a week at a time and match one build',async()=>{
  // 17 Nov 2026: the four other Manpower tabs read a month of every site in one go and stopped at 50,000 cards, as OT did.
@@ -1018,53 +1034,49 @@ test('the health page shows the built days\' store beside the weeks and the answ
  assert.ok(server.includes('attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats()'),'attendanceDays is on the health page');
 });
 
-// 29 Nov 2026 (owner: "Yes, look into it"). The afternoon the OT weeks were first kept (PR 617), one open of OT & Multiple
-// Duties for 1 to 29 Nov of every site left three week texts of about 35 MB each in the weeks' store: 104 of its 130 MB.
-// A month is four finished weeks, so they never all fit, and they left no room for the weeks of the attendance screens.
-// A kept OT week is now packed on the report worker, as the built days of the HR feed are.
-test('a kept OT week is packed on the worker and unpacks to the same week',async()=>{
- const {otWeekJson,otWeekPacked,otAnswerJson}=await import('../server/rules/manpower-week.mjs');
- const {packJson,unpackJson}=await import('../server/rules/packed-json.mjs');
- const {packDay,unpackDay}=await import('../server/rules/attendance-read.mjs');
- const {REPORT_BUILDS}=await import('../server/services/report-builds.mjs');
- assert.equal(REPORT_BUILDS['manpower-ot-week'],otWeekPacked,'the worker hands the week over packed');
- assert.equal(packDay,packJson);assert.equal(unpackDay,unpackJson,'one way of packing for the days and the weeks');
- const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
- const cards=Array.from({length:60},(_,i)=>on(i+1,'2026-11-0'+(1+i%7),1+i%3,i%4?{}:{employeeId:22,caliberId:'102'}));
- const filters=manpowerFilters({from:'2026-11-01',to:'2026-11-07',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'}),batches=lockedBatches();
- const input={rowsJson:JSON.stringify(cards),attendance:[],mastersJson:JSON.stringify({assets,employees,shifts}),batches,filters,hrChanges:[]};
- const text=otWeekJson(input),packed=otWeekPacked(input);
- assert.ok(packed instanceof Uint8Array);
- assert.equal(unpackJson(packed),text);
- assert.equal(unpackJson(new Uint8Array(packed)),text,'as it arrives from a worker thread: plain bytes');
- assert.equal(unpackJson(text),text,'text is left as it is');
- assert.ok(packed.length<text.length/3,'packed '+packed.length+' of '+text.length);
- const answer=json=>({...JSON.parse(otAnswerJson({weeks:[{window:{from:filters.from,to:filters.to},json}],filters,scope:{sites:null}})),generatedAt:''});
- assert.deepEqual(answer(packed),answer(text),'the same answer from a packed week as from its text');
- assert.ok(answer(packed).otDuties.length>0);
-});
-
-test('OT & Multiple Duties keeps its finished weeks packed, and answers the same from them',async()=>{
- const {OT_WEEK_KEEP_MS}=await import('../server/routes/manpower-report-api.mjs');
+// 29 Nov 2026 (owner: "Yes, look into it", then "Yes, build it"). The afternoon the OT weeks were first kept (PR 617), one
+// open of OT & Multiple Duties for 1 to 29 Nov of every site left three week texts of about 35 MB each in the weeks' store.
+// They were packed (PR 622), and the same afternoon kept date by date, packed, because a kept week was built again whenever
+// one card of nine days was saved. test/ot-day-pieces.test.mjs holds the pieces against one build; these say what the
+// read does with them.
+test('OT & Multiple Duties keeps its finished dates packed, answers the same from them, and says why a date was built again',async()=>{
+ const {OT_DATE_KEEP_MS}=await import('../server/routes/manpower-report-api.mjs');
  const {unpackJson}=await import('../server/rules/packed-json.mjs');
+ const {createReadTimes}=await import('../server/services/attendance-read-times.mjs');
  const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
  const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
  const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'},batches=lockedBatches();
- const held=createTextCache(),put=[],builds=[];
- const weeks={get:key=>held.get(key),set(key,value,keepMs){put.push({value,keepMs});held.set(key,value,keepMs);},stats:()=>held.stats()};
- // today 30 Nov: all three weeks of 1 to 16 Nov are finished.
- const h=apiHarness({sites:null},cards,{batches,answerCache:createTextCache(),today:'2026-11-30',builds,more:{otWeeks:weeks}});
+ const held=createTextCache(),put=[],builds=[],otTimes=createReadTimes();
+ const days={get:key=>held.get(key),set(key,value,keepMs){put.push({value,keepMs});held.set(key,value,keepMs);},stats:()=>held.stats()};
+ // today 30 Nov: every date of 1 to 16 Nov is finished.
+ const h=apiHarness({sites:null},cards,{batches,answerCache:createTextCache(),today:'2026-11-30',builds,more:{otDates:days,otTimes}});
+ const dayBuilds=()=>builds.filter(t=>t==='manpower-ot-days').length,told=()=>{const r=otTimes.stats().latest[0];return {from:r.from,dates:r.dates,datesKept:r.datesKept,datesBuilt:r.datesBuilt,builds:r.builds,builtAgain:r.builtAgain};};
  const first=await h.run(range);
- assert.equal(first.status,200);assert.equal(builds.filter(t=>t==='manpower-ot-week').length,3);
- assert.equal(put.length,3,'every finished week is kept');
+ assert.equal(first.status,200);assert.equal(dayBuilds(),3,'16 dates in three builds of at most a week');
+ assert.equal(put.length,16,'every finished date is kept as its own piece');
  for(const {value,keepMs} of put){
-  assert.ok(value instanceof Uint8Array,'packed bytes, not text');assert.equal(keepMs,OT_WEEK_KEEP_MS);
-  const week=JSON.parse(unpackJson(value));assert.ok(Array.isArray(week.otDuties)&&Array.isArray(week.ot),'a whole OT week');
+  assert.ok(value instanceof Uint8Array,'packed bytes, not text');assert.equal(keepMs,OT_DATE_KEEP_MS);
+  const piece=JSON.parse(unpackJson(value));assert.ok(Array.isArray(piece.otDuties)&&Array.isArray(piece.ot)&&piece.options&&piece.optionsBefore&&piece.optionsAfter,'a whole date');
+  assert.ok(piece.otDuties.every(d=>d.date===piece.filters.from),'only its own date');
  }
- // Again: nothing is built, and the answer from the packed weeks is the same.
- const again=await h.run(range);
- assert.equal(builds.filter(t=>t==='manpower-ot-week').length,3,'no week is built again');assert.equal(held.stats().hits,3);
+ assert.deepEqual(told(),{from:'build',dates:16,datesKept:0,datesBuilt:16,builds:3,builtAgain:undefined});
+ // Again: nothing is read or built, and the answer from the packed dates is the same.
+ const reads=h.calls.filter(c=>c.sql.includes('SELECT l.id')).length,again=await h.run(range);
+ assert.equal(dayBuilds(),3,'no date is built again');assert.equal(held.stats().hits,16);assert.equal(h.calls.filter(c=>c.sql.includes('SELECT l.id')).length,reads,'no card is read');
  assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
+ assert.deepEqual(told(),{from:'kept dates',dates:16,datesKept:16,datesBuilt:0,builds:0,builtAgain:undefined});
  const one=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
- assert.deepEqual(again.result.ot,one.ot);assert.deepEqual(again.result.otDuties,one.otDuties);assert.deepEqual(again.result.attendanceShifts,one.attendanceShifts);
+ assert.deepEqual(again.result.ot,one.ot);assert.deepEqual(again.result.otDuties,one.otDuties);assert.deepEqual(again.result.attendanceShifts,one.attendanceShifts);assert.deepEqual(again.result.otSites,one.otSites);
+ // A card of 10 Nov is corrected: 9, 10 and 11 Nov are built again, in one build, and the read says why.
+ cards[3]={...cards[3],revision:2,data:{...cards[3].data,closingHmr:109}};
+ const edited=await h.run(range);
+ assert.equal(dayBuilds(),4);assert.equal(put.length,19);
+ assert.deepEqual(told(),{from:'build',dates:16,datesKept:13,datesBuilt:3,builds:1,builtAgain:['cards saved or corrected 2026-11-10 (1 site)']});
+ const moved=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
+ assert.deepEqual(edited.result.otDuties,moved.otDuties,'the correction is in the answer');
+ // A shorter range inside the month uses the same dates: nothing is built.
+ const part=await h.run({...range,from:'2026-11-03',to:'2026-11-12'});
+ assert.equal(part.status,200);assert.equal(dayBuilds(),4,'a week or a day inside the month is already there');
+ const inside=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters({...range,from:'2026-11-03',to:'2026-11-12'}),batches});
+ assert.deepEqual(part.result.otDuties,inside.otDuties);assert.deepEqual(part.result.ot,inside.ot);
 });
