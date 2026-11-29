@@ -2,13 +2,15 @@
 // login handles salary for; under it, for the opened location and month: the salary sheet (HPC sheet, Non-HPC sheet and
 // the combined report, as his prototype), the salary master with its Excel import, other income and deductions, and the
 // PF and TDS reports. Office HR saves the calculation (SC-0001 …) once the Final Attendance Roster is locked; it then goes
-// to RHR's review and the Director's approval (payroll steps 4, 9, 10: the Review and approval tab, src/salary-approval.jsx).
+// to RHR's review and the Director's approval (payroll steps 4, 9, 10: the Review and approval tab, src/salary-approval.jsx),
+// and then to the hold salary ledger and Finance's two bank files (steps 11, 12, 13: src/salary-bank.jsx).
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,readMasterSheet,REMARK_MIN} from '../shared/salary-calc.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
 import SalaryApproval from './salary-approval.jsx';
+import {BankFile,HoldLedger} from './salary-bank.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -17,12 +19,15 @@ const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round
 const shortDate=date=>date?String(date).slice(8,10)+'-'+String(date).slice(5,7)+'-'+String(date).slice(0,4):'';
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const roleText=role=>role.administrator?'MIS administrator':role.officeHr?'Office HR (prepares)':role.rhr?'RHR (reviews)':role.director?'Director (approves)':'';
+const roleText=role=>(role.administrator?'MIS administrator':role.officeHr?'Office HR (prepares)':role.rhr?'RHR (reviews)':role.director?'Director (approves)':'')+(role.finance?(role.view?' · ':'')+'Finance (bank file)':'');
 const money=(key,label)=>({key,label,value:r=>r[key]??'',render:r=>r[key]===''||r[key]===undefined?'':inr(r[key])});
 const DEDUCTIONS=[money('epf','EPF'),money('esic','ESIC'),money('pt','Professional Tax'),money('mess','Food (mess)'),money('tds','TDS (new regime)'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),money('otherDeduction','Other deduction')];
 const IDENTITY=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId||''},{key:'aadhaar',label:'Aadhaar no.',value:r=>r.aadhaar||''},{key:'uan',label:'UAN no.',value:r=>r.uan||''},{key:'name',label:'Name',value:r=>r.name||''},{key:'designation',label:'Designation',value:r=>r.designation||''}];
 const BANK=[{key:'ifsc',label:'IFSC code',value:r=>r.ifsc||''},{key:'accountNo',label:'Account no.',value:r=>r.accountNo||''},{key:'bankName',label:'Bank name',value:r=>r.bankName||''}];
-const TABS=[['sheet','Salary sheet'],['review','Review and approval'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
+const TABS=[['sheet','Salary sheet'],['review','Review and approval'],['ledger','Hold salary ledger'],['bank','Bank file'],['released','Released hold salaries'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
+// "Finance Dept receives bank sheet only" (payroll step 4): a login that is only Finance at the location gets the two bank file tabs.
+const FINANCE_TABS=['bank','released'];
+const tabsFor=role=>role.view?TABS:TABS.filter(([key])=>FINANCE_TABS.includes(key));
 const totalRow=(lines,totals,label)=>lines.length?[{total:true,name:label,...totals,deductions:totals.deductions}]:[];
 
 export default function SalaryProcessing({session,ReportSection}){
@@ -44,6 +49,7 @@ export default function SalaryProcessing({session,ReportSection}){
  useEffect(()=>{void load();return()=>{run.current++;};},[month]);
  const changed=message=>{setNotice(message||'');setStampKey(key=>key+1);void load();};
  const sites=data?.sites||[],opened=sites.find(s=>s.site===site),runs=data?.runs||[];
+ const tabs=opened?tabsFor(opened.role):[],shown=tabs.some(([key])=>key===tab)?tab:tabs[0]?.[0]||'';
  const siteColumns=[{key:'site',label:'Location',value:r=>r.site},{key:'role',label:'Your role',value:r=>roleText(r.role)},
   {key:'roster',label:'Final Attendance Roster',value:r=>r.rosterLocked?'Locked for salary':'Not locked',render:r=><span className={'fr-state '+(r.rosterLocked?'fr-locked':'fr-open')}>{r.rosterLocked?'Locked for salary':'Not locked'}</span>},
   {key:'calc',label:'Saved calculation',value:r=>r.run?.calcNo||'Not saved'},{key:'stage',label:'Approval',value:r=>r.run?.stage||'',render:r=>r.run?<span className={'fr-state '+(r.run.status==='approved'?'fr-locked':'fr-open')}>{r.run.stage}</span>:''},{key:'employees',label:'Emp.',value:r=>r.run?.totals.employees??''},
@@ -58,7 +64,7 @@ export default function SalaryProcessing({session,ReportSection}){
   <header className="cr-head">
    <div><h1>Salary Processing</h1>
     <p>Salary is worked out from the Final Attendance Roster: wage rate or fixed salary on the payable days, then other income, EPF, Professional Tax, mess, TDS and the deductions entered, and ex-gratia for OT days and public holidays worked.
-     It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. The saved sheet goes to RHR for review and to the Director for approval. Financial year {data?.financialYear||''}.</p></div>
+     It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. The saved sheet goes to RHR for review and to the Director for approval; Finance then exports the bank file, and a held salary is paid after its release from the hold salary ledger. Financial year {data?.financialYear||''}.</p></div>
    <div className="am-head-tools">
     <label>Payroll month<input type="month" value={month} min="2026-11" onChange={e=>{if(e.target.value){setMonth(e.target.value);setNotice('');}}}/></label>
     <button type="button" disabled={busy} onClick={()=>changed('')}>{busy?'Reading…':'Refresh'}</button>
@@ -68,15 +74,18 @@ export default function SalaryProcessing({session,ReportSection}){
   {notice&&<p className="am-notice" role="status">{notice}</p>}
   <ReportSection key="sp-sites" reportKey="Salary Processing locations" title={`Step 1 · Locations · ${monthLabel(month)}`} category="salary-locations" dataReady={!busy} recordDateFilter={false}
    description="The locations you handle salary for: whether the attendance roster is locked, whether Office HR has saved the calculation, and who has the sheet now. Press a location to open it."
-   rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>{setSite(r.site);setNotice('');if(!r.role.prepare&&(r.role.rhr||r.role.director))setTab('review');}}
-   emptyMessage={busy?'Reading…':'No location is given to your login for salary. Salary is handled by the Office HR, RHR and Directors named on Masters › Attendance approval, and by MIS administrators.'}/>
+   rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>{setSite(r.site);setNotice('');if(!r.role.view)setTab('bank');else if(!r.role.prepare&&(r.role.rhr||r.role.director))setTab('review');}}
+   emptyMessage={busy?'Reading…':'No location is given to your login for salary. Salary is handled by the Office HR, RHR and Directors named on Masters › Attendance approval, by the Finance logins an MIS administrator names here, and by MIS administrators.'}/>
   {opened&&<>
-   <div className="am-actions" role="tablist" aria-label="Salary sections">{TABS.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={tab===key} className={tab===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
-   {tab==='sheet'&&<Sheet key={'sheet'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
-   {tab==='review'&&<SalaryApproval key={'review'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
-   {tab==='master'&&<Master key={'master'+site+stampKey} ask={ask} site={opened} ReportSection={ReportSection} onChanged={changed}/>}
-   {tab==='adjust'&&<Adjustments key={'adjust'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
-   {(tab==='pf'||tab==='tds')&&<Statutory key={tab+site+month+stampKey} ask={ask} site={opened} month={month} which={tab} ReportSection={ReportSection}/>}
+   <div className="am-actions" role="tablist" aria-label="Salary sections">{tabs.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={shown===key} className={shown===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
+   {shown==='sheet'&&<Sheet key={'sheet'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='review'&&<SalaryApproval key={'review'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='ledger'&&<HoldLedger key={'ledger'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='bank'&&<BankFile key={'bank'+site+month+stampKey} ask={ask} site={opened} month={month} kind="main" ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='released'&&<BankFile key={'released'+site+month+stampKey} ask={ask} site={opened} month={month} kind="release" ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='master'&&<Master key={'master'+site+stampKey} ask={ask} site={opened} ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='adjust'&&<Adjustments key={'adjust'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {(shown==='pf'||shown==='tds')&&<Statutory key={shown+site+month+stampKey} ask={ask} site={opened} month={month} which={shown} ReportSection={ReportSection}/>}
   </>}
   <ReportSection key="sp-runs" reportKey="Saved salary calculations" title="Saved salary calculations" category="salary-runs" dataReady={!busy} recordDateFilter={false}
    description="Every calculation Office HR has saved at your locations, newest first, and who has it now."

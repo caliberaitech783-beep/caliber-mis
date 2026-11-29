@@ -59,7 +59,9 @@ const RUN_COLUMNS='id,calc_no,site_key,site,month,pay_date::text AS pay_date,sta
 
 // roster: the Final Attendance Roster (server/routes/final-roster.mjs): siteRoster({site,month}) gives the roster as
 // locked, or as it stands now. approvers(): the attendance approvers ([{level,scope,login}]).
-export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAFormPeople,now=()=>Date.now()}){
+// finance(): the Finance logins as approver-style lines (server/routes/salary-bank.mjs). A Finance login is listed its
+// locations here and nothing else: no totals, no master, no sheet ("Finance Dept receives bank sheet only").
+export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,now=()=>Date.now()}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SALARY_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -71,9 +73,9 @@ export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAF
   return {site:name,siteKey:canonicalSiteName(name),month};
  };
  // The roles of a login at a site: Office HR prepares; RHR and Directors read; an MIS administrator does both.
- async function rolesOf({login,administrator}){
+ async function rolesOf({login,administrator},financeList=[]){
   const list=await approvers();
-  return site=>salaryRole(list,login,site,administrator);
+  return site=>salaryRole(list,login,site,administrator,financeList);
  }
  async function allow(user,site,what='view'){
   const role=(await rolesOf(user))(site);
@@ -96,15 +98,25 @@ export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAF
  async function overview({month,user}){
   if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
   await ensure();
-  const role=await rolesOf(user),mine=SITES.filter(site=>role(site).view);
+  const role=await rolesOf(user,await Promise.resolve(finance()).catch(()=>[])),mine=SITES.filter(site=>role(site).view||role(site).finance);
   const {rows}=await pool.query(`SELECT ${RUN_COLUMNS} FROM mis_salary_runs WHERE replaced_at IS NULL AND site_key=ANY($1::text[]) ORDER BY saved_at DESC LIMIT 200`,[mine.map(canonicalSiteName)]);
+  // A login that is only Finance at a site sees where the sheet is, never its figures.
+  const bankOnly=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),status:row.status,stage:STAGE[row.status]||row.status,totals:{}};
   const sites=[];
   for(const site of mine){
-   const siteKey=canonicalSiteName(site),run=rows.find(r=>r.site_key===siteKey&&r.month===month);
-   sites.push({site,siteKey,role:role(site),rosterLocked:Boolean(await roster.monthLocked({site,month})),run:runOut(run)});
+   const siteKey=canonicalSiteName(site),run=rows.find(r=>r.site_key===siteKey&&r.month===month),mineAs=role(site);
+   sites.push({site,siteKey,role:mineAs,rosterLocked:Boolean(await roster.monthLocked({site,month})),run:mineAs.view?runOut(run):bankOnly(run)});
   }
-  return {month,monthLabel:monthLabel(month),financialYear:financialYear(month).label,sites,runs:rows.map(runOut)};
+  return {month,monthLabel:monthLabel(month),financialYear:financialYear(month).label,sites,runs:rows.filter(row=>role(row.site).view).map(runOut)};
  }
+ // The bank account the salary master holds for a person now: a held salary released from the hold salary ledger is
+ // paid to it (server/routes/salary-approval.mjs). → Map(number → {accountNo,ifsc,bankName}).
+ async function masterBanks(numbers,db=pool){
+  await ensure();
+  const masters=await readMasters(db,[...new Set((numbers||[]).map(String))]);
+  return new Map([...masters].map(([number,master])=>[number,{accountNo:master.accountNo,ifsc:master.ifsc,bankName:master.bankName}]));
+ }
+ const masterBank=async(number,db=pool)=>(await masterBanks([number],db)).get(String(number))||null;
 
  // ---- Salary master ----
  async function masterList({site,user}){
@@ -250,7 +262,7 @@ export function createSalary({pool,roster,approvers=async()=>[],readIndex=readAF
    pf:{lines:pfLines,summary:pfSummary(pfLines),noUan:pfLines.filter(l=>!l.uan).length,ecr:ecrText(pfLines.filter(l=>l.uan))},
    tds:{lines:tdsLines,paid:tdsLines.reduce((t,l)=>t+l.paid,0),tds:tdsLines.reduce((t,l)=>t+l.tds,0),deducted:tdsLines.filter(l=>l.tds>0).length,noPan:tdsLines.filter(l=>l.tds>0&&!l.pan).length}};
  }
- return {ensure,overview,masterList,masterSave,adjustments,adjustmentSave,calculate,save,run,statutory};
+ return {ensure,overview,masterList,masterSave,adjustments,adjustmentSave,calculate,save,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

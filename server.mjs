@@ -66,6 +66,7 @@ import {createFinalRoster,registerFinalRoster} from './server/routes/final-roste
 import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
+import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -8166,11 +8167,15 @@ const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(pl
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Salary processing, payroll steps 5 to 8 (owner, 28 Nov 2026): salary master, other income and deductions, the salary sheet from the
 // locked roster, saved calculations and the PF / TDS reports, for the site's Office HR, RHR and Directors (shared/salary-calc.mjs).
-const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers()});
+const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList()});
 registerSalary(app,{salary,requireSession});
+// Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
+// Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
+const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames()});
+registerSalaryBank(app,{bank:salaryBank,requireSession});
 // Salary approval, payroll steps 4, 9 and 10 (owner, 28 Nov 2026): RHR reviews and holds, the Director approves, a hold is released
-// and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs).
-const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+// and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.
+const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;

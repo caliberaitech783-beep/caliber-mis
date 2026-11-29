@@ -296,7 +296,7 @@ test('salary approval: the routes, their access, the roster unlock and the scree
  const requireSession=()=>{},seen=[];
  registerSalaryApproval({get:add('GET'),post:add('POST')},{requireSession,isAdministrator:session=>session.login==='mis.admin',
   approval:{hold:async input=>{seen.push(input);return {calcNo:'SC-0001',site:'Majri OC',month:'2026-11',employeeId:'CMPL2602',name:'Anita',remark:input.remark,role:'RHR',toPay:1};},pass:async()=>{throw Object.assign(new Error('RHR has already passed this sheet.'),{status:409});}}});
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary/review',...posts.map(path=>'POST '+path)].sort());
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary/ledger','GET /api/salary/review',...posts.map(path=>'POST '+path)].sort());
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};const request={session:{login:'RHR.WCL',name:'RHR West'},query:{},body:{},...req};await routes[key].at(-1)(request,res,error=>{out.error=error;});return {...out,audit:request.audit};};
  const held=await call('POST /api/salary/review/hold',{body:{site:'Majri OC',month:'2026-11',calcNo:'SC-0001',number:'2602',remark:'Attendance query'}});
@@ -304,7 +304,7 @@ test('salary approval: the routes, their access, the roster unlock and the scree
  assert.deepEqual([held.status,held.audit.module,held.audit.action,held.audit.details.remark],[201,'Salary approval','Hold a salary','Attendance query']);
  assert.deepEqual(await call('POST /api/salary/review/pass',{}),{status:409,body:{error:'RHR has already passed this sheet.'},audit:undefined});
  const server=source('server.mjs'),roster=source('server/routes/final-roster.mjs'),page=source('src/salary-processing.jsx');
- assert.ok(server.includes('const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});'));
+ assert.ok(server.includes('const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank});'));
  assert.ok(server.includes('registerSalaryApproval(app,{approval:salaryApproval,requireSession});'));
  assert.ok(server.includes('salaryApproved:place=>salaryApproval.approvedFor(place)'),'the roster asks before a Director\'s OTP unlocks it');
  assert.equal(roster.split('await salaryApproved({site:').length,3,'asked when the unlock OTP is requested and again when it is entered');

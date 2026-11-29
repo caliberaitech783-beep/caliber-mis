@@ -15,7 +15,12 @@ const plural=(count,one,many)=>count===1?one:many;
 const trailNote=step=>{
  const d=step.details||{};
  if(step.action==='saved')return `${d.employees??''} employees · to pay ${inr(d.toPay)}`;
- if(step.action==='rhr-passed'||step.action==='approved')return `Passing ${d.passing} · ${inr(d.passAmount)} · on hold ${d.onHold} · ${inr(d.holdAmount)}`;
+ if(step.action==='approved')return `Passing ${d.passing} · ${inr(d.passAmount)} · on hold ${d.onHold} · ${inr(d.holdAmount)}${d.autoHeld?` (${d.autoHeld} by the system: no bank details)`:''}${d.bankEmployees!==undefined?` · bank file ${d.bankEmployees} · ${inr(d.bankTotal)}`:''}`;
+ if(step.action==='rhr-passed')return `Passing ${d.passing} · ${inr(d.passAmount)} · on hold ${d.onHold} · ${inr(d.holdAmount)}`;
+ if(step.action==='auto-held')return `${step.remark} · to pay ${inr(d.toPay)}`;
+ if(step.action==='ledger-released')return `${step.remark} · ${inr(d.toPay)} to ${d.paidTo||''} · OTP of ${(d.approvedBy||[]).join(', ')}${d.enteredBy?`, entered by ${d.enteredBy}`:''}`;
+ if(step.action==='ledger-release-asked')return `${step.remark} · ${d.paidTo||''} · sent to ${(d.sentTo||[]).join(', ')}`;
+ if(step.action==='bank-exported'||step.action==='bank-downloaded')return `${d.fileNo} · ${d.employees} employees · ${inr(d.total)}${d.downloads?` · taken ${d.downloads} times`:''}`;
  if(step.action==='sent-back')return `To ${d.to}: ${step.remark}`;
  if(step.action==='released'||step.action==='reopened')return `${step.remark} · OTP of ${(d.approvedBy||[]).join(', ')}${d.enteredBy?`, entered by ${d.enteredBy}`:''}`;
  if(step.action==='release-asked'||step.action==='reopen-asked')return `${step.remark} · sent to ${(d.sentTo||[]).join(', ')}`;
@@ -50,7 +55,7 @@ export default function SalaryApproval({ask,site,month,ReportSection,onChanged})
  const total=subTotal(rows);
  const columns=[{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name,render:r=>r.total?r.name:<span>{r.name}<span className="cr-sub">{r.designation}{r.bankProblem?' · no bank details':''}</span></span>},
   money('gross','Gross salary'),money('deductions','Total deduction'),money('net','Net payment'),money('exGratia','Ex-gratia'),money('toPay','To pay'),
-  {key:'remark',label:director?'Hold remark':'Hold remark *',value:r=>r.hold?.remark||'',render:r=>r.total?'':r.hold?<span>{r.hold.remark}<span className="cr-sub">{r.hold.role} · {r.hold.by} · {stamp(r.hold.at)}</span></span>:'—'},
+  {key:'remark',label:director?'Hold remark':'Hold remark *',value:r=>r.hold?.remark||'',render:r=>r.total?'':r.hold?<span>{r.hold.remark}<span className="cr-sub">{r.hold.auto?'System, at the approval by ':r.hold.role+' · '}{r.hold.by} · {stamp(r.hold.at)}</span></span>:'—'},
   {key:'action',label:'Action',value:r=>r.total?'':r.hold?'Held':'',render:r=>r.total?'':r.hold?<span className="fr-state fr-open">Held</span>:can.hold?<span className="cr-sub">Press to hold</span>:''}];
  const act=can.hold||can.release;
  return <>
@@ -62,7 +67,7 @@ export default function SalaryApproval({ask,site,month,ReportSection,onChanged})
   </div>
   {data.sentBack&&<p className="cr-refused">Sent back to {data.sentBack.to} by {data.sentBack.by} ({data.sentBack.role}) on {stamp(data.sentBack.at)}: {data.sentBack.remark}</p>}
   {data.stale&&<p className="cr-refused">{data.stale}</p>}
-  {s.noBank>0&&run.status!=='approved'&&<p className="cr-refused">{s.noBank} passing {plural(s.noBank,'salary has','salaries have')} no bank account no. or IFSC on the sheet; the bank file cannot pay {plural(s.noBank,'it','them')}.</p>}
+  {s.noBank>0&&run.status!=='approved'&&<p className="cr-refused">{s.noBank} passing {plural(s.noBank,'salary has','salaries have')} no bank account no. or IFSC on the sheet, so the bank file cannot pay {plural(s.noBank,'it','them')}. When the Director approves, the system puts {plural(s.noBank,'it','them')} on hold ("No bank details"); {plural(s.noBank,'it waits','they wait')} in the Hold salary ledger until the salary master has the account.</p>}
   {done&&<p className="am-notice" role="status">{done}</p>}
   <ReportSection key="sa-sheet" reportKey="Salary review sheet" title={`Step ${director?4:3} · ${director?'Director':'RHR'} review: employee-wise salary sheet · ${site.site} · ${monthLabel(month)}`} category="salary-review" recordDateFilter={false}
    description={director?'The sheet as RHR passed it, with RHR\'s holds and remarks. The Director may hold more salaries or release a hold with an OTP, then approves: every salary not on hold passes for payment.'
@@ -93,7 +98,7 @@ export default function SalaryApproval({ask,site,month,ReportSection,onChanged})
    <h2>{run.status==='saved'?'RHR: save and pass':run.status==='rhr_passed'?'Director: approve':run.status==='approved'?'Approved for payment':'Sent back to Office HR'}</h2>
    <p className="am-note">Summary · Reviewed {s.employees} · On hold {s.onHold} · {inr(s.holdAmount)} · Passing {s.passing} · {inr(s.passAmount)}{s.onHold?` (held by RHR ${s.heldByRhr}, by Director ${s.heldByDirector})`:''}</p>
    {can.pass&&<div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||Boolean(data.stale)} onClick={()=>void send('pass','/api/salary/review/pass',{},a=>onChanged(`${a.calcNo} reviewed by RHR: ${a.passing} ${plural(a.passing,'salary passes','salaries pass')} to the Director (${inr(a.passAmount)}), ${a.onHold} on hold.`))}>{busy==='pass'?'Saving…':`Save and pass ${s.passing}`}</button></div>}
-   {can.approve&&<div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||Boolean(data.stale)} onClick={()=>void send('approve','/api/salary/review/approve',{},a=>onChanged(`${a.calcNo} approved: ${a.passing} ${plural(a.passing,'salary passes','salaries pass')} for payment (${inr(a.passAmount)}), ${a.onHold} on hold (${inr(a.holdAmount)}).`))}>{busy==='approve'?'Saving…':`Approve · ${s.passing} pass for payment`}</button></div>}
+   {can.approve&&<div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||Boolean(data.stale)} onClick={()=>void send('approve','/api/salary/review/approve',{},a=>onChanged(`${a.calcNo} approved: ${a.passing} ${plural(a.passing,'salary passes','salaries pass')} for payment (${inr(a.passAmount)}), ${a.onHold} on hold (${inr(a.holdAmount)})${a.autoHeld?`, of which ${a.autoHeld} put on hold by the system for no bank details`:''}. The Finance bank file has ${a.bankEmployees} ${plural(a.bankEmployees,'salary','salaries')}, ${inr(a.bankTotal)}.`))}>{busy==='approve'?'Saving…':`Approve · ${s.passing-s.noBank} pass for payment`}</button></div>}
    {can.returnTo.length>0&&<div className="fr-unlock">
     <div className="am-grid">
      {can.returnTo.length>1&&<label>Send back to<select value={back.to} onChange={e=>setBack({...back,to:e.target.value})}><option value="">Choose…</option>{can.returnTo.map(to=><option key={to} value={to}>{RETURN_TO[to]}</option>)}</select></label>}
@@ -103,7 +108,9 @@ export default function SalaryApproval({ask,site,month,ReportSection,onChanged})
    </div>}
    {!can.pass&&!can.approve&&run.status!=='approved'&&<p className="am-note">{run.status==='returned'?'Office HR corrects the entries and saves the calculation again; it then comes for review again.':`This sheet is ${run.stage.toLowerCase()}${run.turn?`. Only the ${run.turn} of the location acts on it now`:''}.`}</p>}
    {run.status==='approved'&&<div className="fr-unlock">
-    <p className="am-note">Nothing changes after approval. A change needs the sheet opened again with a Director's OTP{data.directors.length?` (${data.directors.join(', ')})`:''}; it then comes back to the Director and is approved again.</p>
+    {s.onHold>0&&<p className="am-note">{s.onHold} {plural(s.onHold,'salary is','salaries are')} on hold. A held salary is now released from the Hold salary ledger tab, with a Director's OTP, and is paid in a bank file of its own.</p>}
+    {data.exported?<p className="am-note">Nothing changes after approval. The bank file {data.exported} of this sheet was exported by Finance, so the sheet is not opened again.</p>
+     :<p className="am-note">Nothing changes after approval. A change needs the sheet opened again with a Director's OTP{data.directors.length?` (${data.directors.join(', ')})`:''}; it then comes back to the Director and is approved again. Once Finance has exported the bank file the sheet is not opened again.</p>}
     {can.reopen&&!reopenRequest&&<><label>Why does the approved sheet have to be opened again? (at least {REASON_MIN} letters)<input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>
      <div className="am-actions"><button type="button" disabled={Boolean(busy)||reason.trim().length<REASON_MIN} onClick={()=>void send('reopen','/api/salary/review/otp',{purpose:'reopen',reason},()=>{setReason('');again('The OTP to open the approved sheet was sent to the Directors.');})}>{busy==='reopen'?'Sending…':'Send OTP request to the Director'}</button></div></>}
     {can.reopen&&reopenRequest&&<><p className="am-note">OTP sent to {reopenRequest.sentTo.join(', ')} on {reopenRequest.channels.join(' / ')||'Telegram'} for: {reopenRequest.reason}. It is valid until {stamp(reopenRequest.expiresAt)}.</p>

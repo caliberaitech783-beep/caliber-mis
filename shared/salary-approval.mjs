@@ -21,7 +21,14 @@ export const REASON_MIN=10;
 export const HOLD_ROLES=Object.freeze(['RHR','Director']);
 export const TRAIL=Object.freeze({saved:'Salary calculation saved for approval',held:'Salary put on hold','hold-removed':'Hold taken off by the one who placed it','release-asked':'Director OTP asked to release a hold',
  released:'Hold released with a Director\'s OTP','rhr-passed':'Reviewed by RHR and passed to the Director','sent-back':'Sheet sent back',approved:'Approved by the Director','reopen-asked':'Director OTP asked to open the approved sheet again',
- reopened:'Approved sheet opened again with a Director\'s OTP'});
+ reopened:'Approved sheet opened again with a Director\'s OTP','auto-held':'Put on hold by the system at approval: no bank details','ledger-release-asked':'Director OTP asked to release a held salary from the hold salary ledger',
+ 'ledger-released':'Held salary released from the hold salary ledger with a Director\'s OTP','bank-exported':'Bank file exported by Finance','bank-downloaded':'Bank file downloaded again by Finance'});
+// Finance is not an attendance approver: its logins are kept in their own list (mis_salary_finance), as this level.
+export const FINANCE_LEVEL=5;
+// Owner, 29 Nov 2026: a passing salary with no bank account no. or IFSC is put on hold by the system when the Director
+// approves ("Hold them automatically"), with this remark, and waits in the hold salary ledger.
+export const NO_BANK_REMARK='No bank details';
+export const lineHasBank=line=>Boolean(String(line?.accountNo||'').trim()&&String(line?.ifsc||'').trim());
 
 const lower=value=>String(value||'').trim().toLowerCase();
 const text=(value,max=300)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
@@ -30,11 +37,19 @@ const rupees=value=>'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 // The salary roles of a login at a site, from Masters › Attendance approval: Office HR (Level 2) prepares, RHR (Level 3)
 // reviews, a Director (Level 4) approves. An MIS administrator prepares and reads, and never reviews or approves:
 // "It is only up to the director" (owner, 28 Nov 2026, on unlocking a salary roster).
-export function salaryRole(list,login,site,administrator=false){
+// Finance (step 4: "Finance Dept receives bank sheet only") is a login an MIS administrator names for the site on
+// Salary Processing › Bank file. It gives no view of the salary: only the bank files (shared/salary-bank.mjs).
+export function salaryRole(list,login,site,administrator=false,financeList=[]){
  const who=lower(login),has=level=>Boolean(who)&&approversFor(list,site,level).includes(who);
  const officeHr=has(2),rhr=has(3),director=has(4),admin=Boolean(administrator);
- return {officeHr,rhr,director,administrator:admin,view:admin||officeHr||rhr||director,prepare:admin||officeHr};
+ const finance=Boolean(who)&&approversFor(financeList,site,FINANCE_LEVEL).includes(who);
+ return {officeHr,rhr,director,administrator:admin,finance,view:admin||officeHr||rhr||director,prepare:admin||officeHr};
 }
+// The passing salaries (not on hold) the bank file could not pay: no account no. or IFSC on the saved sheet.
+export const noBankLines=(lines,holds)=>{
+ const held=new Set((holds||[]).map(hold=>String(hold.number)));
+ return (lines||[]).filter(line=>!held.has(String(line.number))&&!lineHasBank(line));
+};
 
 // What the reviewer sees of one salary line: the deck's columns, no salary breakup.
 export const reviewLine=line=>({employeeId:line.employeeId,number:String(line.number),name:line.name,designation:line.designation||'',schemeLabel:line.schemeLabel||'',payableDays:line.payableDays,
@@ -96,9 +111,12 @@ export function checkReturn({status,role,to,remark}){
  return {to:target,toLabel:RETURN_TO[target],status:target==='office'?'returned':'saved',remark:why};
 }
 // The approved sheet is opened again only with a Director's OTP; it comes back to the Director's review.
-export function checkReopen({status,role,reason}){
+// exported: the bank file of this sheet that Finance has already exported ('' when none). Money that went to the bank
+// cannot be taken back by opening the sheet, so such a sheet is not opened again.
+export function checkReopen({status,role,reason,exported=''}){
  if(status!=='approved')return {error:'Only an approved sheet is opened again with an OTP.'};
  if(!role?.view)return {error:'Salary of this location is not given to your login.'};
+ if(exported)return {error:`The bank file ${exported} of this sheet was exported by Finance. A sheet whose bank file has gone for payment is not opened again.`};
  const why=text(reason,500);
  if(why.length<REASON_MIN)return {error:`Write why the approved sheet has to be opened again (at least ${REASON_MIN} letters).`};
  return {reason:why};
