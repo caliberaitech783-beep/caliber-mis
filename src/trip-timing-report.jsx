@@ -109,11 +109,18 @@ export function overlapSummaryColumns(group,onBox){
  return [...(group==='site'?[column('site','Site')]:[column('date','Date',r=>r.total?'ALL DATES':day(r.date)),column('shift','Shift')]),column('pairs','Overlapping pairs'),column('rows','Trip rows in them'),
   ...OVERLAP_BOXES.map(box),column('longest','Longest overlap (min)')];
 }
-const tripText=e=>'Tr '+e.sr+' · '+e.loadingTime+' to '+e.unloadingTime;
+// Each card takes two columns, so the pair fits the screen with book numbers as long as the sites' own: the card (with its
+// date, shift and door below it) and the driver (with the trip below it).
+const cardWhere=e=>day(e.date)+' · '+(e.shift||'shift not recorded')+' · door '+e.door;
+const driverOf=e=>(e.driver||'Name not recorded')+' · '+(e.caliberId||'ID not recorded');
+const tripOf=e=>'Tr '+e.sr+' · '+e.loadingTime+' to '+e.unloadingTime;
+const SAME_SHORT={driver:'Driver',vehicle:'Vehicle',both:'Driver + vehicle'};
+const twoLines=(top,below)=><span>{top}<small>{below}</small></span>;
 export function overlapPairColumns(manySites=false){
- return [column('date','Date',p=>day(p.date)),column('shift','Shift'),...(manySites?[column('site','Site')]:[]),column('match','Same',p=>OVERLAP_MATCHES[p.match],p=><span className={'tt-band tt-ov-'+p.match}>{OVERLAP_MATCHES[p.match]}</span>),column('minutes','Overlap (min)'),
-  column('firstBook','Card 1',p=>p.first.book),column('firstDoor','Door no. 1',p=>p.first.door),column('firstDriver','Driver 1',p=>(p.first.driver||'Name not recorded')+' · '+(p.first.caliberId||'ID not recorded')),column('firstTrip','Trip 1',p=>tripText(p.first)),
-  column('secondBook','Card 2',p=>p.second.book),column('secondWhen','Card 2 date · shift',p=>day(p.second.date)+' · '+(p.second.shift||'—')),column('secondDoor','Door no. 2',p=>p.second.door),column('secondDriver','Driver 2',p=>(p.second.driver||'Name not recorded')+' · '+(p.second.caliberId||'ID not recorded')),column('secondTrip','Trip 2',p=>tripText(p.second))];
+ const card=(n,pick)=>[column('card'+n,'Card '+n,p=>pick(p).book+' · '+cardWhere(pick(p)),p=>twoLines(pick(p).book,cardWhere(pick(p)))),
+  column('trip'+n,'Driver and trip '+n,p=>driverOf(pick(p))+' · '+tripOf(pick(p)),p=>twoLines(driverOf(pick(p)),tripOf(pick(p))))];
+ return [column('date','Date',p=>day(p.date)),column('shift','Shift'),...(manySites?[column('site','Site')]:[]),column('match','Same',p=>SAME_SHORT[p.match],p=><span className={'tt-band tt-ov-'+p.match}>{SAME_SHORT[p.match]}</span>),column('minutes','Overlap (min)'),
+  ...card(1,p=>p.first),...card(2,p=>p.second)];
 }
 function OverlapSteps({entries,ReportSection,dataReady,period}){
  const [site,setSite]=useState(''),[slot,setSlot]=useState(null),[box,setBox]=useState(''),[pairId,setPairId]=useState('');
@@ -158,7 +165,7 @@ function OverlapSteps({entries,ReportSection,dataReady,period}){
   </>}
   {level>=4&&pair&&<ReportSection key={'tt-ov-cards-'+pair.id} reportKey="Trip timing overlap cards" dataReady={dataReady} showSearch={false} title={'Step 4 · Two cards · '+pair.first.book+' and '+pair.second.book} category="operations-timing-overlap-cards"
    description={`${OVERLAP_MATCHES[pair.match]} · ${pair.minutes} min at the same time · card 1: ${day(pair.first.date)} ${pair.first.shift}, door ${pair.first.door}, ${pair.first.driver||'name not recorded'} · card 2: ${day(pair.second.date)} ${pair.second.shift}, door ${pair.second.door}, ${pair.second.driver||'name not recorded'} · every trip row of both cards`}
-   rows={cardRows} columns={[column('book','Book no.'),...cardColumns]} rowKey={e=>e.id} rowClassName={e=>e.id===pair.first.id||e.id===pair.second.id?'report-row-picked':''} emptyMessage="No trip rows on these cards."/>}
+   rows={cardRows} columns={[column('book','Card',e=>e.book+' · '+day(e.date)+' · '+(e.shift||'—'),e=>twoLines(e.book,day(e.date)+' · '+(e.shift||'shift not recorded'))),...cardColumns.filter(c=>!['site','date','shift'].includes(c.key))]} rowKey={e=>e.id} rowClassName={e=>e.id===pair.first.id||e.id===pair.second.id?'report-row-picked':''} emptyMessage="No trip rows on these cards."/>}
   <details className="tt-notes"><summary>How overlaps are found</summary><ul>
    <li>Two trips overlap when the same driver (by the number of the Employee ID) or the same vehicle (the vehicle saved on the card, else its door number at the site) is on both for at least one minute. A trip that ends at the minute the other starts does not overlap.</li>
    <li>Every trip is placed on one clock for all cards, from the card's Book Date and shift: a Shift C trip after 12 at night counts on the next day, so cards of two dates are compared too. A card with no shift hours is not compared.</li>

@@ -165,7 +165,8 @@ export function overlapPairs(entries){
  for(const e of entries)for(const o of e.overlaps||[]){
   const other=byId.get(o.id);if(!other)continue;
   const id=[e.id,o.id].sort().join('|');if(pairs.has(id))continue;
-  const [first,second]=e.span[0]<other.span[0]||(e.span[0]===other.span[0]&&e.id<other.id)?[e,other]:[other,e];
+  const order=(x,y)=>x.span[0]-y.span[0]||String(x.recordId).localeCompare(String(y.recordId),undefined,{numeric:true})||x.id.localeCompare(y.id,undefined,{numeric:true});
+  const [first,second]=order(e,other)<=0?[e,other]:[other,e];
   pairs.set(id,{id,first,second,minutes:o.minutes,by:o.by,match:o.by.length>1?'both':o.by[0],site:first.site,date:first.date,shift:first.shift});
  }
  return [...pairs.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.shift).localeCompare(String(b.shift),undefined,{numeric:true})||b.minutes-a.minutes||a.id.localeCompare(b.id));
