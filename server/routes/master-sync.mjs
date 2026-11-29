@@ -23,7 +23,7 @@ const unavailableHr={configured:()=>false,count:async()=>null,preview:async()=>{
 
 // copy: the minute copy of Employee Master (createHrEmployeeMinuteCopy); outbox: the site moves made here that go to
 // HR Pulse (createHrSiteMoveOutbox). Each is null where it is not set up.
-export function registerMasterSync(app,{pool,pulse,erp,hr=unavailableHr,copy=null,outbox=null,requireSession,requireAdministrator}){let busy=false;const protect=[requireSession,requireAdministrator];const ensure=()=>pool.query('CREATE TABLE IF NOT EXISTS mis_master_sync_state(master_name TEXT PRIMARY KEY,last_success TIMESTAMPTZ,error TEXT NOT NULL DEFAULT \'\')');
+export function registerMasterSync(app,{pool,pulse,erp,hr=unavailableHr,copy=null,outbox=null,batchOutbox=null,requireSession,requireAdministrator}){let busy=false;const protect=[requireSession,requireAdministrator];const ensure=()=>pool.query('CREATE TABLE IF NOT EXISTS mis_master_sync_state(master_name TEXT PRIMARY KEY,last_success TIMESTAMPTZ,error TEXT NOT NULL DEFAULT \'\')');
  const status=async()=>{
   await ensure();
   const p=pulse.status(),e=await erp.status().catch(()=>({configured:false,busy:false,error:'Oracle connection is unavailable. Pulse connection remains available.'}));
@@ -36,6 +36,8 @@ export function registerMasterSync(app,{pool,pulse,erp,hr=unavailableHr,copy=nul
   const events=(await pool.query('SELECT * FROM mis_master_sync_state')).rows;
   const employeeCopy=copy?await copy.status().catch(()=>null):null;
   const siteMovesToHr=outbox?await outbox.status().catch(()=>null):null;
+  // Closed batches on their way to HR Pulse for approval on Telegram (server/services/hr-batch-outbox.mjs).
+  const batchesToHr=batchOutbox?await batchOutbox.status().catch(()=>null):null;
   const masters=MASTER_SYNC_ROWS.map(row=>{
    const event=events.find(entry=>entry.master_name===row.name);
    const count=row.name===HR_EMPLOYEE_TRANSFER?Number(transfers||0):Number(counts.find(entry=>entry.master_name===row.name)?.n||0);
@@ -46,7 +48,7 @@ export function registerMasterSync(app,{pool,pulse,erp,hr=unavailableHr,copy=nul
    if(row.name===PULSE_REGION_MASTER)return {...row,count,connected:p.connected,lastSuccess:p.region?.lastSuccess||event?.last_success,error:p.region?.error||''};
    return {...row,count,connected:row.source==='Pulse'?p.connected:e.configured,lastSuccess:event?.last_success||(row.source==='Pulse'?p.lastSuccess:e.last_success),error:event?.error||(row.source==='Oracle'?e.error:'')||''};
   });
-  return {busy:busy||p.busy||e.busy,masters,notSynced:MASTERS_NOT_SYNCED,employeeCopy,siteMovesToHr};
+  return {busy:busy||p.busy||e.busy,masters,notSynced:MASTERS_NOT_SYNCED,employeeCopy,siteMovesToHr,batchesToHr};
  };
  const run=async(name,actor,options={})=>{const row=MASTER_SYNC_ROWS.find(r=>r.name===name);if(!row)throw Object.assign(new Error('Unknown master.'),{status:400});
   // Employee Master is applied only after a Preview a person looked at: its key comes with the Apply.
@@ -90,7 +92,8 @@ export function registerMasterSync(app,{pool,pulse,erp,hr=unavailableHr,copy=nul
   }
   // First the way out: a site move made here that HR Pulse has not confirmed yet is sent again.
   const moves=outbox?await outbox.flush().catch(error=>({failed:1,error:error?.message||'HR Pulse did not answer.'})):null;
-  return {transfers,employees:copy?await copy.tick():null,...(outbox?{moves}:{})};
+  const batches=batchOutbox?await batchOutbox.flush().catch(error=>({failed:1,error:error?.message||'HR Pulse did not answer.'})):null;
+  return {transfers,employees:copy?await copy.tick():null,...(outbox?{moves}:{}),...(batchOutbox?{batches}:{})};
  };
  let timer=null,first=null,minuteTimer=null,minuteFirst=null;
  const start=({firstDelayMs=2*60*1000,minuteDelayMs=90*1000}={})=>{

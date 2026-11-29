@@ -330,7 +330,7 @@ export function scanCardsForOperations(cards){
  return cards.map(card=>({...pick(card,OPERATIONS_SCAN_CARD_FIELDS),draft:card.draft&&typeof card.draft==='object'?pick(card.draft,OPERATIONS_SCAN_DRAFT_FIELDS):card.draft??null}));
 }
 // lane: the report lane that the heavy report readings (operations, Manpower, Batch Status) go through; tests may pass their own.
-export function registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror=null,sendDeletionOtp,imageStorage,approvalOtp={},hrPunches=createHrEmployeeSync({pool}).biometricPunches,getSiteScope=async session=>logBookSiteScope(session),lane=reportLane}){
+export function registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror=null,sendDeletionOtp,imageStorage,approvalOtp={},batchEvents=()=>null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,getSiteScope=async session=>logBookSiteScope(session),lane=reportLane}){
  let ready;
  // The sites that hold cards: one list for the whole server, read once a minute as the server and
  // filtered by each login's own scope (server/services/log-book-site-list.mjs).
@@ -365,7 +365,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerProductionReports(app,{pool,protect,ensureBooks:ensure});
  registerMeterContinuityReport(app,{pool,protect,ensureBooks:ensure});
  registerBatchStatusReport(app,{pool,protect,ensureBooks:ensure,lane});
- registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp});
+ registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});
  registerLogBookDeletion(app,{pool,protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,permittedSites:req=>filterLogBookSites(pool,req.logBookScope),assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site),allowsSite:(req,site)=>siteAllowed(req.logBookScope,site)});
 
  app.get('/api/reports/operations',...protect,async(req,res,next)=>{

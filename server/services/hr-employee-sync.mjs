@@ -121,6 +121,16 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   if(!response.ok||!body)throw fail(502,`HR Pulse refused the changed days (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
+ // A batch closed or reopened here, told to HR Pulse for its approval on Telegram (caliber-hr server/trip-batch-bot.mjs).
+ async function sendBatchEvent(event){
+  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
+  let response;
+  try{response=await request(new URL('/api/integrations/mis/trip-batch',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(event),redirect:'error',signal:AbortSignal.timeout(30_000)});}
+  catch{throw fail(502,'HR Pulse did not answer.');}
+  const body=await response.json().catch(()=>null);
+  if(!response.ok||!body)throw fail(502,`HR Pulse refused the batch (${response.status}${body?.error?': '+body.error:''}).`);
+  return body;
+ }
  const sheetOf=async()=>{const data=await read('employees');return readHrMasterSheet(hrEmployeeSheet(data.employees),{leaveOut:true});};
  const leftOut=sheet=>({lines:sheet.problems.length,problems:sheet.problems.slice(0,LIST_LIMIT)});
 
@@ -182,6 +192,7 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   // The site machines' punches of up to 31 days (caliber-hr server/mis-biometric-punches.mjs), for Attendance Sheet Mismatch.
   biometricPunches:({from,to})=>read('biometric-punches?'+new URLSearchParams({from,to})),
   sendSiteMove,
+  sendBatchEvent,
   // HR Pulse's saved trip card days of up to 62 days, without their cards (site, day, the signature it was saved with).
   tripCardDays:({from,to})=>read('trip-card-days?'+new URLSearchParams({from,to})),
   tripCardDaysChanged,
