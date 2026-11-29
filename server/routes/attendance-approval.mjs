@@ -86,6 +86,9 @@ export const ATTENDANCE_APPROVAL_SCHEMA=`
 
 const REASON_WAIT_MINUTES=30;
 const SEND_PER_RUN=300;
+// Telegram after an approval waits this long for more approvals close behind it, and never longer than NOTIFY_LATEST_MS.
+const NOTIFY_DELAY_MS=2500,NOTIFY_LATEST_MS=15000;
+const ACT_MANY_MAX=62;
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
@@ -95,7 +98,7 @@ const asState=row=>row&&{level:Number(row.level),status:row.status,signature:row
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // salaryLocked({site,date}) → why the day cannot be unlocked, or '': a day of a month whose Final Attendance Roster is locked for
 // salary stays locked until a Director unlocks that roster (owner, 28 Nov 2026; server/routes/final-roster.mjs).
-export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error}){
+export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error,notifyDelayMs=NOTIFY_DELAY_MS}){
  let schema=null;
  const ensure=()=>schema??=pool.query(ATTENDANCE_APPROVAL_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -142,10 +145,14 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   return (await db.query('SELECT login_name,chat_id FROM mis_telegram_links WHERE lower(login_name)=ANY($1::text[])',[logins])).rows.map(r=>({login:lower(r.login_name),chatId:String(r.chat_id)}));
  }
  // The day's cards and Present entries under every spelling of the site ("Sasti OB" is Sasti OC).
+ // The spellings are found first from the plain site column, so only this site's cards are read and opened
+ // (29 Nov 2026: reading every site's cards of the date made each approval wait seconds on a busy server).
  async function daySummary(db,day){
   const ours=row=>siteKey(row.site)===day.siteKey;
-  const cards=(await db.query(`SELECT site,book_type,NULLIF(COALESCE(data->>'employeeRecordId',data->>'employeeId',data->>'caliberId',''),'') AS person
-   FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date`,[day.date]).catch(()=>({rows:[]}))).rows.filter(ours);
+  const spellings=(await db.query('SELECT DISTINCT site FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date',[day.date]).catch(()=>({rows:[]}))).rows
+   .map(r=>r.site).filter(site=>site!=null&&siteKey(site)===day.siteKey);
+  const cards=spellings.length?(await db.query(`SELECT site,book_type,NULLIF(COALESCE(data->>'employeeRecordId',data->>'employeeId',data->>'caliberId',''),'') AS person
+   FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND site=ANY($2::text[])`,[day.date,spellings]).catch(()=>({rows:[]}))).rows.filter(ours):[];
   const present=(await db.query('SELECT site,employee_id::text AS id,reason FROM mis_shift_attendance WHERE book_date=$1::date',[day.date]).catch(()=>({rows:[]}))).rows.filter(ours);
   const by=type=>cards.filter(c=>c.book_type===type).length;
   const withPerson=cards.filter(c=>c.person);
@@ -214,6 +221,31 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   for(const chat of await chatsOf(pool,[...new Set(logins.map(lower).filter(Boolean))])){try{await sendText(chat.chatId,text,{parse_mode:'HTML'});}catch{/* the next one is tried */}}
  }
 
+ // Telegram goes out after the approval has answered (owner, 29 Nov 2026: Approve took 8.5 s on average, up to 30 s,
+ // because each one waited for notifyDue and its Telegram sends). Approvals close together share one run, so
+ // "Approve all" gives the next level one summary instead of a message per day. idle() waits for all of it (tests).
+ const pending=new Set();
+ const background=work=>{const job=Promise.resolve().then(work).catch(error=>log('Attendance approval send failed:',error?.message)).finally(()=>pending.delete(job));pending.add(job);return job;};
+ let notifyTimer=null,notifyBy=0,notifyRun=null,notifyAgain=false;
+ function runNotify(){
+  if(notifyRun){notifyAgain=true;return notifyRun;}
+  notifyRun=background(async()=>{try{do{notifyAgain=false;await notifyDue();}while(notifyAgain);}finally{notifyRun=null;}});
+  return notifyRun;
+ }
+ function notifySoon(){
+  if(!sendButtons)return;
+  const at=Date.now();if(!notifyTimer)notifyBy=at+NOTIFY_LATEST_MS;
+  clearTimeout(notifyTimer);
+  notifyTimer=setTimeout(()=>{notifyTimer=null;void runNotify();},Math.max(0,Math.min(notifyDelayMs,notifyBy-at)));notifyTimer.unref?.();
+ }
+ async function idle(){
+  for(;;){
+   if(notifyTimer){clearTimeout(notifyTimer);notifyTimer=null;void runNotify();}
+   if(!pending.size)return;
+   await Promise.all([...pending]);
+  }
+ }
+
  // Approve, send back or take back one day. Checked again under the day's row lock.
  async function act({site,date,action,login,name,source,reason}){
   if(!validDate(date))throw fail(400,'Choose a date.');
@@ -248,14 +280,27 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
-  const list=await approvers();
   if(after.level>=LOCKED_LEVEL){
-   const chain=APPROVAL_LEVELS.flatMap(l=>approversFor(list,day.site,l.level));
-   await tell([...chain,...day.creators],lockedMessage({site:day.site,date}));
+   background(async()=>{const list=await approvers();await tell([...APPROVAL_LEVELS.flatMap(l=>approversFor(list,day.site,l.level)),...day.creators],lockedMessage({site:day.site,date}));});
   }else if(action==='back'){
-   await tell([...day.creators,...approversFor(list,day.site,1)],sentBackMessage({site:day.site,date,level:before.level,by:name||who,reason:after.sentBack.reason}));
-  }else await notifyDue().catch(error=>log("Attendance approval send failed:",error?.message));
+   background(async()=>{const list=await approvers();await tell([...day.creators,...approversFor(list,day.site,1)],sentBackMessage({site:day.site,date,level:before.level,by:name||who,reason:after.sentBack.reason}));});
+  }else notifySoon();
   return {site:day.site,date,level:after.level,status:after.status};
+ }
+
+ // "Approve all day(s) waiting for me" in one request (owner, 29 Nov 2026: the screen sent one request per day and
+ // waited for each). Every day is still its own approval with its own checks; one day refused does not stop the others.
+ async function actMany({site,dates,action,login,name,source}){
+  if(action!=='approve')throw fail(400,'Only Approve can be done for several days at once.');
+  const list=[...new Set((Array.isArray(dates)?dates:[]).map(String))].sort();
+  if(!list.length)throw fail(400,'Choose the days.');
+  if(list.length>ACT_MANY_MAX)throw fail(400,`At most ${ACT_MANY_MAX} days at once.`);
+  const done=[],failed=[];
+  for(const date of list){
+   try{done.push(await act({site,date,action,login,name,source}));}
+   catch(error){if(!error.status)throw error;failed.push({date,error:error.message});}
+  }
+  return {site:done[0]?.site||siteLabel(site),done,failed};
  }
 
  // "Send sample to my Telegram" (owner, 27 Nov 2026): the approval message as an approver gets it, and the RHR
@@ -465,7 +510,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:row.date,by:row.requested_name||row.requested_by,reason:row.reason,rhr:(row.sent_to||[]).join(', ')}));
   return {site:day.site,date:row.date,unlocked:true,status:'unlocked'};
  }
- return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,act,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
+ return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,idle,act,actMany,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
   start({everyMs=120000,firstMs=45000}={}){if(timer)return;setTimeout(()=>void tick(),firstMs).unref?.();timer=setInterval(()=>void tick(),everyMs);timer.unref?.();},
   stop(){clearInterval(timer);timer=null;}};
 }
@@ -484,7 +529,14 @@ export function registerAttendanceApproval(app,{approval,requireSession,isAdmini
   res.set('Cache-Control','no-store').json(await approval.dayDetail({site:req.query.site,date:req.query.date}));
  }));
  app.post('/api/attendance-approval/act',requireSession,wrap(async(req,res)=>{
-  const {site,date,action,reason}=req.body||{};
+  const {site,date,dates,action,reason}=req.body||{};
+  // {site,dates:[...],action:'approve'}: "Approve all day(s) waiting for me" in one request.
+  if(Array.isArray(dates)){
+   const result=await approval.actMany({site,dates,action,...who(req),source:'MIS'});
+   req.audit={eventType:'Approval',module:'Attendance approval',action:'Approve attendance days',targetType:'Site day',targetReference:`${result.site} ${result.done.length} day(s)`,
+    details:{approved:result.done.map(d=>({date:d.date,level:d.level,status:d.status})),refused:result.failed.length?result.failed:undefined}};
+   return res.json(result);
+  }
   const result=await approval.act({site,date,action,reason,...who(req),source:'MIS'});
   req.audit={eventType:'Approval',module:'Attendance approval',action:action==='approve'?(result.level>=LOCKED_LEVEL?'Approve and lock attendance day':'Approve attendance day'):action==='back'?'Send attendance day back':'Take attendance day back',
    targetType:'Site day',targetReference:`${result.site} ${date}`,details:{level:result.level,status:result.status,reason:clean(reason,500)||undefined}};

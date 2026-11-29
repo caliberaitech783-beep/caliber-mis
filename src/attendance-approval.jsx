@@ -98,12 +98,12 @@ export default function AttendanceApproval({session,ReportSection}){
   if(!window.confirm(`Approve ${mine.length} day(s) of ${mine[0].site} waiting for you?`))return;
   setActing(true);setError('');setNotice('');let done=0;
   try{
-   for(const one of mine){
-    const response=await fetch('/api/attendance-approval/act',{method:'POST',headers,body:JSON.stringify({site:one.site,date:one.date,action:'approve'})});
-    const answer=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(`${displayDate(one.date)}: ${answer.error||'not saved'}`);
-    done++;
-   }
+   // One request for every day (owner, 29 Nov 2026: one request per day, each waited for, made it take minutes).
+   const response=await fetch('/api/attendance-approval/act',{method:'POST',headers,body:JSON.stringify({site:mine[0].site,dates:mine.map(one=>one.date),action:'approve'})});
+   const answer=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(answer.error||'Not saved.');
+   done=answer.done?.length||0;
+   if(answer.failed?.length)setError(answer.failed.map(f=>`${displayDate(f.date)}: ${f.error}`).join(' · '));
   }catch(e){setError(e.message);}
   finally{setNotice(`${done} day(s) approved.`);setActing(false);await load();}
  };
