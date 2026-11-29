@@ -8,8 +8,10 @@ const menu=main.slice(main.indexOf('function ExportMenu('),main.indexOf('functio
 
 test('one menu named Smart Print with the three items in the owner\'s order',()=>{
   assert.match(menu,/label = "Smart Print"/);
-  const pdf=menu.indexOf('Export PDF (A3)</button>'),excel=menu.indexOf('<FileSpreadsheet /> Export Excel</button>'),print=menu.indexOf('<Printer /> Smart Print</button>}</div>');
+  const pdf=menu.indexOf('Export PDF (A3)</button>'),excel=menu.indexOf('<FileSpreadsheet /> Export Excel</button>'),print=menu.indexOf('<Printer /> Smart Print</button>}{extraItems.map(');
   assert.ok(pdf>0&&excel>pdf&&print>excel,'Export PDF (A3), then Export Excel, then Smart Print');
+  // A screen may add its own downloads after the three (OT & Multiple Duties Step 2: Dhruv-1 and Dhruv-2, 29 Nov 2026).
+  assert.ok(menu.includes('extraItems.map((item) => <button key={item.label} type="button" role="menuitem" onClick={() => runExtra(item)}'),'extra downloads come after Smart Print');
   assert.doesNotMatch(menu,/smartLabels|Smart PDF|Smart Excel/);
   // Every report heading and every shared table names it the same way.
   assert.match(main,/exportLabel = "Smart Print"/);

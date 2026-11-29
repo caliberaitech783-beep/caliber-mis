@@ -4029,7 +4029,7 @@ function PrintButton({ title, columns = [], rows = [], className = "secondary", 
 // excelSheets: a function returning [{name, title, columns, rows}]; Excel then has one sheet per table.
 // source: for a table drawn by hand, a function that reads {columns, rows} from the screen when an item is clicked.
 // The same three items everywhere, in this order: Export PDF (A3), Export Excel (Save As), Smart Print.
-function ExportMenu({ title, columns = [], rows = [], smartPrintColumns = columns, smartPrintRows = rows, className = "secondary", label = "Smart Print", printOnly = false, smartPrintItem = true, highlightRow, reportGrouping, dashboardPdf = false, portalClassName = "", printSection = false, excelSheets = null, source = null, onSmartPrint = null }) {
+function ExportMenu({ title, columns = [], rows = [], smartPrintColumns = columns, smartPrintRows = rows, className = "secondary", label = "Smart Print", printOnly = false, smartPrintItem = true, highlightRow, reportGrouping, dashboardPdf = false, portalClassName = "", printSection = false, excelSheets = null, source = null, onSmartPrint = null, extraItems = [] }) {
   const {shifts}=useRequestShiftData();
   columns=requestShiftColumns(columns,rows,shifts);
   smartPrintColumns=requestShiftColumns(smartPrintColumns,smartPrintRows,shifts);
@@ -4058,7 +4058,7 @@ function ExportMenu({ title, columns = [], rows = [], smartPrintColumns = column
       if (!rect) return;
       const viewport = visibleViewportBounds();
       setPopoverPosition({
-        top: Math.max(viewport.top + 12, Math.min(viewport.bottom - 176, rect.bottom + 6)),
+        top: Math.max(viewport.top + 12, Math.min(viewport.bottom - 176 - 58 * extraItems.length, rect.bottom + 6)),
         left: Math.max(viewport.left + 12, Math.min(rect.right - 214, viewport.right - 226)),
       });
     };
@@ -4150,8 +4150,14 @@ function ExportMenu({ title, columns = [], rows = [], smartPrintColumns = column
     if (!model) return;
     openSmartPrint({ title, columns: model.smartPrintColumns, rows: model.smartPrintRows, highlightRow, reportGrouping, onPrint: printTableReport, formatCell: exportCellText });
   };
+  // Further downloads a screen adds after the three items (OT & Multiple Duties Step 2: Dhruv-1 and Dhruv-2).
+  // `run` builds and saves the file and returns {name}.
+  const runExtra = (item) => runDownload(`Preparing ${item.label}...`, async () => {
+    recordUserActivity({module:"Reports",action:`Download ${item.label}`,targetReference:title,reason:item.title||item.label});
+    return { saved: false, ...(await item.run()) };
+  }, "Excel");
   if (printOnly) return <button type="button" className={className} onClick={printReport} aria-label={`Smart Print ${title}`}><Printer /><span>Smart Print</span></button>;
-  return <><div className="export-menu"><button ref={triggerRef} type="button" className={`${className} export-menu-trigger`} onClick={() => setOpen((current) => !current)} disabled={Boolean(downloadActivity)} aria-expanded={open} aria-haspopup="menu"><Printer /><span>{label}</span><ChevronDown /></button>{open && createPortal(<div className={`export-menu-popover${portalClassName ? ` ${portalClassName}` : ""}`} style={popoverPosition} role="menu" aria-label={`${title} export options`}><button type="button" role="menuitem" onClick={downloadPdf} disabled={Boolean(downloadActivity)}><Download /> Export PDF (A3)</button><button type="button" role="menuitem" onClick={downloadExcel} disabled={Boolean(downloadActivity)} title="Downloads the Excel file to this browser's Downloads folder"><FileSpreadsheet /> Export Excel</button>{smartPrintItem && <button type="button" role="menuitem" onClick={printReport}><Printer /> Smart Print</button>}</div>, reportPortalTarget())}</div><CaliberActivityOverlay message={downloadActivity} className={portalClassName} /></>;
+  return <><div className="export-menu"><button ref={triggerRef} type="button" className={`${className} export-menu-trigger`} onClick={() => setOpen((current) => !current)} disabled={Boolean(downloadActivity)} aria-expanded={open} aria-haspopup="menu"><Printer /><span>{label}</span><ChevronDown /></button>{open && createPortal(<div className={`export-menu-popover${portalClassName ? ` ${portalClassName}` : ""}`} style={popoverPosition} role="menu" aria-label={`${title} export options`}><button type="button" role="menuitem" onClick={downloadPdf} disabled={Boolean(downloadActivity)}><Download /> Export PDF (A3)</button><button type="button" role="menuitem" onClick={downloadExcel} disabled={Boolean(downloadActivity)} title="Downloads the Excel file to this browser's Downloads folder"><FileSpreadsheet /> Export Excel</button>{smartPrintItem && <button type="button" role="menuitem" onClick={printReport}><Printer /> Smart Print</button>}{extraItems.map((item) => <button key={item.label} type="button" role="menuitem" onClick={() => runExtra(item)} disabled={Boolean(downloadActivity)} title={item.title}><FileSpreadsheet /> {item.label}</button>)}</div>, reportPortalTarget())}</div><CaliberActivityOverlay message={downloadActivity} className={portalClassName} /></>;
 }
 // Screens that draw their own table reach this menu through <TableSmartPrint/>.
 registerSmartPrintMenu(ExportMenu);
@@ -7434,7 +7440,7 @@ function showOpenedStep(node) {
   setTimeout(() => { stepOpenedInThisPress = false; }, 0);
   if (node.getBoundingClientRect().top > window.innerHeight * 0.6) node.scrollIntoView({ block: "start" });
 }
-function ReportSection({ title, description, category = "general", icon: ReportIcon = FileBarChart, rows = [], columns = [], query = "", showSearch = true, emptyMessage = "No records available", rowKey, rowClassName, isTotalRow, isSubtotalRow, headingControl = null, controls = null, exportLabel = "Smart Print", smartPrintAction = false, onResetSearch = null, recordDateFilter = null, reportKey = "", dataReady = true, rowAction, rowEditor, onRowClick = null, onBack = null, backLabel = "Back", quickSort = false, children }) {
+function ReportSection({ title, description, category = "general", icon: ReportIcon = FileBarChart, rows = [], columns = [], query = "", showSearch = true, emptyMessage = "No records available", rowKey, rowClassName, isTotalRow, isSubtotalRow, headingControl = null, controls = null, exportLabel = "Smart Print", smartPrintAction = false, onResetSearch = null, recordDateFilter = null, reportKey = "", dataReady = true, rowAction, rowEditor, onRowClick = null, onBack = null, backLabel = "Back", quickSort = false, extraExports = [], children }) {
   const recordCount = rows.filter((row) => !isTotalRow?.(row) && !isSubtotalRow?.(row)).length;
   const [exportView, setExportView] = useState(null);
   const TableViewport = category === "vehicle-history" ? VehicleHistoryScroll : "div";
@@ -7462,7 +7468,7 @@ function ReportSection({ title, description, category = "general", icon: ReportI
         <div className="generated-report-heading-actions">
           {headingControl}
           <div className="report-heading-table-actions" ref={setTableToolbarTarget} />
-          {dataReady && <ExportMenu title={title} columns={exportView?.sourceRows === rows ? exportView.columns : visibleColumns} rows={exportView?.sourceRows === rows ? exportView.rows : rows} smartPrintColumns={exportView?.sourceRows === rows ? exportView.allColumns : columns} smartPrintRows={exportView?.sourceRows === rows ? exportView.rows : rows} className="secondary" label={exportLabel} />}
+          {dataReady && <ExportMenu title={title} columns={exportView?.sourceRows === rows ? exportView.columns : visibleColumns} rows={exportView?.sourceRows === rows ? exportView.rows : rows} smartPrintColumns={exportView?.sourceRows === rows ? exportView.allColumns : columns} smartPrintRows={exportView?.sourceRows === rows ? exportView.rows : rows} className="secondary" label={exportLabel} extraItems={extraExports} />}
         </div>
       </div>
       {controls}

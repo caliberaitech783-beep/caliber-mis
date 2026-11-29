@@ -11,6 +11,7 @@ import {AttendanceSheetMismatch} from './hr-sheet-biometric.jsx';
 import SiteSheetTripCard from './site-sheet-trip-card.jsx';
 import TripCardBioPunch from './trip-card-biopunch.jsx';
 import MisHrOtReport from './mis-hr-ot-report.jsx';
+import {downloadOtDayFile} from './ot-day-sheets.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {OPERATIONAL_START,monthStartDate} from '../shared/operational-start.mjs';
 import './manpower-reports.css';
@@ -201,6 +202,10 @@ function otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,s
  const dateColumns=columns([['date','Date'],...gridShifts.flatMap(code=>[[code+'_duties',shiftName(code)+' duties'],[code+'_red',shiftName(code)+' red'],[code+'_orange',shiftName(code)+' orange'],[code+'_yellow',shiftName(code)+' dark yellow'],[code+'_lightyellow',shiftName(code)+' light yellow'],[code+'_review',shiftName(code)+' brown']]),['duties','Day duties'],['ot','OT duties'],['redPct','Red OT %'],['orangePct','Orange OT %']]);
  const categoryColumns=columns([['equipment','Equipment category'],['people','People'],...(wide?[['duties','Duties']]:[]),['machines','Equipment worked (nos.)'],['red','Red OT'],['redPct','Red OT %'],['orange','Orange OT'],['orangePct','Orange OT %'],['yellow','Dark yellow'],['lightyellow','Light yellow'],['review','Brown'],['ot','Total OT'],['otPct','Total OT %']]);
  const twoSiteList=twoSiteCases(cases);
+ // Step 2 Smart Print adds Dhruv-1 (every duty) and Dhruv-2 (OT drivers only): one sheet per date of the table,
+ // the duties of that date in Shift A, B, C, Day and Night blocks (owner, 29 Nov 2026).
+ const dayFiles=[['dhruv-1','Dhruv-1','OT and manpower: every duty'],['dhruv-2','Dhruv-2','OT drivers only: red, orange, yellow and brown duties']].map(([mode,label,about])=>({label,title:label+' · '+about+' · one Excel sheet per date, Shift A, B, C, Day and Night',
+  run:()=>downloadOtDayFile({mode,lines:shown,dates:gridDates,siteLabel,allSites:siteKey===EVERY,filter,books,from:filters.from,to:filters.to})}));
  return <>
   <p className="mp-notice">A case is one driver working more than one shift: back to back (red), Shift A and Shift C on one day (orange), or a pattern that needs checking (brown). {many(otCases(cases).length,'OT case')} and {many(driversIn(otCases(cases)),'driver')} in the selected dates, out of {duties(lines.length)}. Dark yellow is back to back at two different sites, light yellow Shift A and Shift C at two sites; they are shown at both sites and are not OT for HR{twoSiteList.length?<> ({many(twoSiteList.length,'two-site case')}, counting each site)</>:''}.</p>
   <div className="mp-book-pick" role="group" aria-label="Log book">{[['','All log books'],...logBooks].map(([code,name])=><button key={code||'all'} type="button" aria-pressed={logBook===code} title={name} onClick={()=>setLogBook(code)}>{code||name}</button>)}</div>
@@ -213,7 +218,7 @@ function otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,s
    </div>
   </ReportSection>
   {siteKey?<>
-   <ReportSection key={'ot-dates-'+query+'-'+siteKey+'-'+logBook+'-'+filter} title={'Step 2 · '+siteLabel+' · date by shift · '+dateLabel+(filter?' · '+filter:'')} category="manpower-ot-dates" description="In each box: duties worked, then the red, orange, dark yellow, light yellow and brown duties among them. Press a box for its equipment categories; press a colour for those drivers." rows={dateRows} columns={dateColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
+   <ReportSection key={'ot-dates-'+query+'-'+siteKey+'-'+logBook+'-'+filter} title={'Step 2 · '+siteLabel+' · date by shift · '+dateLabel+(filter?' · '+filter:'')} category="manpower-ot-dates" description="In each box: duties worked, then the red, orange, dark yellow, light yellow and brown duties among them. Press a box for its equipment categories; press a colour for those drivers." rows={dateRows} columns={dateColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false} extraExports={dayFiles}>
     <div className="mp-category mp-att mp-ot-grid" role="group" aria-label="Duties by date and shift">
      {strip.length>0&&<div className="mp-book-pick mp-ot-filter" role="group" aria-label="Equipment category">{[['','All categories',inSite.length],...strip.map(g=>[g.equipment,g.equipment,g.list.length])].map(([id,name,n])=><button key={id||'all'} type="button" aria-pressed={filter===id} aria-label={name+' · '+duties(n)} onClick={()=>setOtPick({...noOtPick,siteKey,filter:id})}>{name} <small>{n}</small></button>)}</div>}
      <p className="mp-category-hint">Only the later shift of a case is OT: Shift A + Shift B colours Shift B, and Shift A stays a normal duty. At two sites (dark or light yellow, not OT) both shifts are coloured.{scope&&<> Showing <strong>{scopeLabel}</strong> below. <button type="button" onClick={()=>setOtPick(base)}>Close</button></>}</p>
