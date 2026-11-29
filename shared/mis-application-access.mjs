@@ -91,6 +91,9 @@ export function misRequestAllowed(session,req){
  if(['/api/salary','/api/salary/calculate','/api/salary/run','/api/salary/statutory'].includes(route))return read;
  if(route==='/api/salary/master'||route==='/api/salary/adjustments')return read||req.method==='POST';
  if(route==='/api/salary/save')return req.method==='POST';
+ // Salary approval: the routes check that the login is the site's RHR or Director, and whose turn it is.
+ if(route==='/api/salary/review')return read;
+ if(['/api/salary/review/hold','/api/salary/review/unhold','/api/salary/review/pass','/api/salary/review/approve','/api/salary/review/return','/api/salary/review/otp','/api/salary/review/otp/verify'].includes(route))return req.method==='POST';
  // Only session maintenance and menu discovery are unconditional. New routes fail closed.
  if(['/api/logout','/api/session-heartbeat','/api/session-messages','/api/preferred-language','/api/navigation-settings','/api/request-shifts','/api/announcements','/api/notifications'].includes(route))return read||['/api/logout','/api/session-heartbeat','/api/preferred-language'].includes(route);
  if(route==='/api/session-location')return read||req.method==='POST';

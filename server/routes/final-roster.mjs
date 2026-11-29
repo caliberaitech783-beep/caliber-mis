@@ -71,8 +71,9 @@ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(v
 // approvers(): the attendance approvers ([{level,scope,login}]); Level 4 are the Directors who get the unlock OTP.
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // leaveFor({siteKey,site,range}) → {workType,rule,records}: the Leave Master of other staff (server/routes/leave-master.mjs).
+// salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
- deliverOtp=null,readPunches=readBiometricDays,now=()=>Date.now(),today=()=>indiaToday(now())}){
+ deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now())}){
  let schema=null;
  const ensure=()=>schema??=pool.query(FINAL_ROSTER_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -355,6 +356,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
   await ensure();
   if(!(await readState(pool,at.siteKey,month))?.locked_at)throw fail(409,'This roster is not locked.');
+  const approved=await salaryApproved({site:at.site,month});
+  if(approved)throw fail(423,approved);
   const directors=approversFor(await approvers(),at.site,4);
   if(!directors.length)throw fail(409,`No Director is set for ${at.site} on Masters › Attendance approval, so the OTP cannot be sent.`);
   const live=(await pool.query("SELECT * FROM mis_final_roster_unlock_otps WHERE site_key=$1 AND month=$2 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[at.siteKey,month])).rows[0];
@@ -388,6 +391,9 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    }
    const state=await readState(client,row.site_key,row.month,true);
    if(!state?.locked_at){await client.query("UPDATE mis_final_roster_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(409,'This roster is not locked any more.');}
+   // The salary sheet was approved after this OTP was asked: nothing changes after approval.
+   const approved=await salaryApproved({site:row.site,month:row.month});
+   if(approved){await client.query("UPDATE mis_final_roster_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(423,approved);}
    const fields=fieldsOf(state);
    await saveState(client,{siteKey:row.site_key,site:row.site,month:row.month},{...fields,roster1:null,roster2:null,lockedAt:null,lockedBy:null,lockedName:null,snapshot:null},
     {action:'unlocked',by:row.requested_by,name:row.requested_name||row.requested_by,at:at_,reason:row.reason,source:'OTP from a Director',approvedBy:row.sent_to,enteredBy:clean(name,80)||who,otpId:row.id,wasLockedAt:state.locked_at});

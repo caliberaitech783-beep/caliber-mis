@@ -1,11 +1,14 @@
 // Salary Processing, payroll steps 5 to 8 (owner, 28 Nov 2026): Masters, after Leave Master. Step 1 the locations the
 // login handles salary for; under it, for the opened location and month: the salary sheet (HPC sheet, Non-HPC sheet and
 // the combined report, as his prototype), the salary master with its Excel import, other income and deductions, and the
-// PF and TDS reports. Office HR saves the calculation (SC-0001 …) once the Final Attendance Roster is locked.
+// PF and TDS reports. Office HR saves the calculation (SC-0001 …) once the Final Attendance Roster is locked; it then goes
+// to RHR's review and the Director's approval (payroll steps 4, 9, 10: the Review and approval tab, src/salary-approval.jsx).
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,readMasterSheet,REMARK_MIN} from '../shared/salary-calc.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
+import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
+import SalaryApproval from './salary-approval.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -14,12 +17,12 @@ const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round
 const shortDate=date=>date?String(date).slice(8,10)+'-'+String(date).slice(5,7)+'-'+String(date).slice(0,4):'';
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const roleText=role=>role.administrator?'MIS administrator':role.officeHr?'Office HR (prepares)':role.rhr?'RHR (reads)':role.director?'Director (reads)':'';
+const roleText=role=>role.administrator?'MIS administrator':role.officeHr?'Office HR (prepares)':role.rhr?'RHR (reviews)':role.director?'Director (approves)':'';
 const money=(key,label)=>({key,label,value:r=>r[key]??'',render:r=>r[key]===''||r[key]===undefined?'':inr(r[key])});
 const DEDUCTIONS=[money('epf','EPF'),money('esic','ESIC'),money('pt','Professional Tax'),money('mess','Food (mess)'),money('tds','TDS (new regime)'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),money('otherDeduction','Other deduction')];
 const IDENTITY=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId||''},{key:'aadhaar',label:'Aadhaar no.',value:r=>r.aadhaar||''},{key:'uan',label:'UAN no.',value:r=>r.uan||''},{key:'name',label:'Name',value:r=>r.name||''},{key:'designation',label:'Designation',value:r=>r.designation||''}];
 const BANK=[{key:'ifsc',label:'IFSC code',value:r=>r.ifsc||''},{key:'accountNo',label:'Account no.',value:r=>r.accountNo||''},{key:'bankName',label:'Bank name',value:r=>r.bankName||''}];
-const TABS=[['sheet','Salary sheet'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
+const TABS=[['sheet','Salary sheet'],['review','Review and approval'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
 const totalRow=(lines,totals,label)=>lines.length?[{total:true,name:label,...totals,deductions:totals.deductions}]:[];
 
 export default function SalaryProcessing({session,ReportSection}){
@@ -43,10 +46,10 @@ export default function SalaryProcessing({session,ReportSection}){
  const sites=data?.sites||[],opened=sites.find(s=>s.site===site),runs=data?.runs||[];
  const siteColumns=[{key:'site',label:'Location',value:r=>r.site},{key:'role',label:'Your role',value:r=>roleText(r.role)},
   {key:'roster',label:'Final Attendance Roster',value:r=>r.rosterLocked?'Locked for salary':'Not locked',render:r=><span className={'fr-state '+(r.rosterLocked?'fr-locked':'fr-open')}>{r.rosterLocked?'Locked for salary':'Not locked'}</span>},
-  {key:'calc',label:'Saved calculation',value:r=>r.run?.calcNo||'Not saved'},{key:'employees',label:'Emp.',value:r=>r.run?.totals.employees??''},
+  {key:'calc',label:'Saved calculation',value:r=>r.run?.calcNo||'Not saved'},{key:'stage',label:'Approval',value:r=>r.run?.stage||'',render:r=>r.run?<span className={'fr-state '+(r.run.status==='approved'?'fr-locked':'fr-open')}>{r.run.stage}</span>:''},{key:'employees',label:'Emp.',value:r=>r.run?.totals.employees??''},
   {key:'gross',label:'Gross salary',value:r=>r.run?.totals.gross??'',render:r=>inr(r.run?.totals.gross)},{key:'net',label:'Net payment',value:r=>r.run?.totals.net??'',render:r=>inr(r.run?.totals.net)},
   {key:'toPay',label:'To pay',value:r=>r.run?.totals.toPay??'',render:r=>inr(r.run?.totals.toPay)}];
- const runColumns=[{key:'calcNo',label:'Calc no.',value:r=>r.calcNo},{key:'site',label:'Location',value:r=>r.site},{key:'month',label:'Month',value:r=>r.monthLabel},{key:'schemes',label:'Salary scheme',value:r=>r.schemes},
+ const runColumns=[{key:'calcNo',label:'Calc no.',value:r=>r.calcNo},{key:'site',label:'Location',value:r=>r.site},{key:'month',label:'Month',value:r=>r.monthLabel},{key:'stage',label:'Approval',value:r=>r.stage||''},{key:'schemes',label:'Salary scheme',value:r=>r.schemes},
   {key:'employees',label:'Emp.',value:r=>r.totals.employees},{key:'gross',label:'Gross salary',value:r=>r.totals.gross,render:r=>inr(r.totals.gross)},{key:'deductions',label:'Total deduction',value:r=>r.totals.deductions,render:r=>inr(r.totals.deductions)},
   {key:'net',label:'Net payment',value:r=>r.totals.net,render:r=>inr(r.totals.net)},{key:'exGratia',label:'Ex-gratia',value:r=>r.totals.exGratia,render:r=>inr(r.totals.exGratia)},
   {key:'toPay',label:'To pay',value:r=>r.totals.toPay,render:r=>inr(r.totals.toPay)},{key:'savedAt',label:'Saved on',value:r=>stamp(r.savedAt)},{key:'savedBy',label:'Saved by',value:r=>r.savedBy}];
@@ -55,7 +58,7 @@ export default function SalaryProcessing({session,ReportSection}){
   <header className="cr-head">
    <div><h1>Salary Processing</h1>
     <p>Salary is worked out from the Final Attendance Roster: wage rate or fixed salary on the payable days, then other income, EPF, Professional Tax, mess, TDS and the deductions entered, and ex-gratia for OT days and public holidays worked.
-     It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. Financial year {data?.financialYear||''}.</p></div>
+     It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. The saved sheet goes to RHR for review and to the Director for approval. Financial year {data?.financialYear||''}.</p></div>
    <div className="am-head-tools">
     <label>Payroll month<input type="month" value={month} min="2026-11" onChange={e=>{if(e.target.value){setMonth(e.target.value);setNotice('');}}}/></label>
     <button type="button" disabled={busy} onClick={()=>changed('')}>{busy?'Reading…':'Refresh'}</button>
@@ -64,18 +67,19 @@ export default function SalaryProcessing({session,ReportSection}){
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {notice&&<p className="am-notice" role="status">{notice}</p>}
   <ReportSection key="sp-sites" reportKey="Salary Processing locations" title={`Step 1 · Locations · ${monthLabel(month)}`} category="salary-locations" dataReady={!busy} recordDateFilter={false}
-   description="The locations you handle salary for: whether the attendance roster is locked and whether Office HR has saved the calculation. Press a location to open it."
-   rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>{setSite(r.site);setNotice('');}}
+   description="The locations you handle salary for: whether the attendance roster is locked, whether Office HR has saved the calculation, and who has the sheet now. Press a location to open it."
+   rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>{setSite(r.site);setNotice('');if(!r.role.prepare&&(r.role.rhr||r.role.director))setTab('review');}}
    emptyMessage={busy?'Reading…':'No location is given to your login for salary. Salary is handled by the Office HR, RHR and Directors named on Masters › Attendance approval, and by MIS administrators.'}/>
   {opened&&<>
    <div className="am-actions" role="tablist" aria-label="Salary sections">{TABS.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={tab===key} className={tab===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
    {tab==='sheet'&&<Sheet key={'sheet'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {tab==='review'&&<SalaryApproval key={'review'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
    {tab==='master'&&<Master key={'master'+site+stampKey} ask={ask} site={opened} ReportSection={ReportSection} onChanged={changed}/>}
    {tab==='adjust'&&<Adjustments key={'adjust'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
    {(tab==='pf'||tab==='tds')&&<Statutory key={tab+site+month+stampKey} ask={ask} site={opened} month={month} which={tab} ReportSection={ReportSection}/>}
   </>}
   <ReportSection key="sp-runs" reportKey="Saved salary calculations" title="Saved salary calculations" category="salary-runs" dataReady={!busy} recordDateFilter={false}
-   description="Every calculation Office HR has saved at your locations, newest first."
+   description="Every calculation Office HR has saved at your locations, newest first, and who has it now."
    rows={runs} columns={runColumns} rowKey={r=>r.calcNo} emptyMessage="No salary calculation is saved yet."/>
  </section>;
 }
@@ -97,7 +101,8 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
     {key:'basicDays',label:'A – Basic days',value:r=>r.total?'':r.basicDays,render:r=>r.total?'':<span>{r.basicDays}{r.unitDays!==null&&r.unitDays!==undefined?<span className="cr-sub">unit days {r.unitDays}</span>:r.payableDays>PAY.basicDays?<span className="cr-sub">of {r.payableDays} paid</span>:null}</span>},
     money('basic','A – Basic'),money('otherAllowance','B – Other allowance'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,money('deductions','Total deduction'),money('net','Net earning'),money('exGratia','Ex-gratia'),money('toPay','To pay'),...BANK];
  const problemColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'designation',label:'Designation',value:r=>r.designation},{key:'payableDays',label:'Payable days',value:r=>r.payableDays},{key:'problem',label:'Why the salary cannot be worked out',value:r=>r.problem}];
- const blocked=!sheet.locked?'The Final Attendance Roster of this location and month is not locked for salary yet. Until then this sheet is a preview.':sheet.problems.length?'Complete the salary master of the people listed above first.':!sheet.lines.length?'Nobody has payable days.':'';
+ const movedOn=sheet.saved&&!OFFICE_MAY_SAVE.includes(sheet.saved.status)?`${sheet.saved.calcNo} is ${String(sheet.saved.stage||'').toLowerCase()}. It has to be sent back to Office HR before the calculation is saved again.`:'';
+ const blocked=movedOn||(!sheet.locked?'The Final Attendance Roster of this location and month is not locked for salary yet. Until then this sheet is a preview.':sheet.problems.length?'Complete the salary master of the people listed above first.':!sheet.lines.length?'Nobody has payable days.':'');
  const save=async()=>{
   setBusy(true);setError('');
   try{const saved=await ask('/api/salary/save',{method:'POST',body:JSON.stringify({site:site.site,month,payDate})});onChanged(`${saved.calcNo} saved for ${site.site}, ${monthLabel(month)}: ${saved.totals.employees} employees, to pay ${inr(saved.totals.toPay)}.${saved.replaced?` It replaces ${saved.replaced}.`:''}`);}
@@ -109,7 +114,7 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
    <span><strong>{inr(all.gross)}</strong> gross salary</span><span><strong>{inr(all.deductions)}</strong> total deductions</span><span><strong>{inr(all.net)}</strong> net</span><span><strong>{inr(all.exGratia)}</strong> ex-gratia</span>
    <span><strong>{inr(all.toPay)}</strong> to pay · {all.employees} employees (HPC {all.hpc} · Non-HPC {all.fixed})</span>
    <span className={'fr-state '+(sheet.locked?'fr-locked':'fr-open')}>{sheet.locked?'From the locked roster':'Preview: roster not locked'}</span>
-   {sheet.saved&&<span className="fr-state fr-locked">Saved as {sheet.saved.calcNo} · {sheet.saved.savedBy} · {stamp(sheet.saved.savedAt)}</span>}
+   {sheet.saved&&<span className="fr-state fr-locked">Saved as {sheet.saved.calcNo} · {sheet.saved.savedBy} · {stamp(sheet.saved.savedAt)} · {sheet.saved.stage}</span>}
   </div>
   {sheet.problems.length>0&&<ReportSection key="sp-problems" reportKey="Salary master missing" title={`People with payable days and no usable salary master (${sheet.problems.length})`} category="salary-problems" recordDateFilter={false}
    description="These people are not on the sheet. Add them in Salary master, then open the sheet again." rows={sheet.problems} columns={problemColumns} rowKey={r=>r.number} emptyMessage=""/>}
@@ -124,7 +129,7 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
    <h2>Save the salary calculation</h2>
    <div className="am-grid"><label>Date<input type="date" value={payDate} onChange={e=>setPayDate(e.target.value)}/></label>
     <label> <button type="button" className="cr-run" disabled={busy||Boolean(blocked)} onClick={()=>void save()}>{busy?'Saving…':sheet.saved?'Save again (replaces '+sheet.saved.calcNo+')':'Save salary calculation'}</button></label></div>
-   {blocked?<p className="am-note">{blocked}</p>:<p className="am-note">Check each employee's salary components and bank account on the sheet, then save. The saved calculation is what goes for approval.</p>}
+   {blocked?<p className="am-note">{blocked}</p>:<p className="am-note">Check each employee's salary components and bank account on the sheet, then save. The saved calculation goes to RHR for review and then to the Director for approval (Review and approval).</p>}
    {error&&<p className="cr-error" role="alert">{error}</p>}
   </div>}
  </>;
@@ -225,7 +230,7 @@ function Adjustments({ask,site,month,ReportSection,onChanged}){
     <label>Loan instalment (₹)<input type="number" min={0} step={1} value={form.loanAdvance} onChange={set('loanAdvance')}/></label>
     <label>Remark<input value={form.remark} minLength={REMARK_MIN} maxLength={300} placeholder="e.g. arrears, canteen dues" onChange={set('remark')}/></label>
    </div>
-   <p className="am-note">Saving all four amounts as 0 clears the person's entry. Entries cannot change once the saved calculation has gone for approval.</p>
+   <p className="am-note">Saving all four amounts as 0 clears the person's entry. Entries cannot change once RHR has passed the saved calculation, unless the sheet is sent back to Office HR.</p>
    {error&&<p className="cr-error" role="alert">{error}</p>}
    <button type="submit" disabled={busy}>{busy?'Saving…':'Save entry'}</button>
   </form>}
