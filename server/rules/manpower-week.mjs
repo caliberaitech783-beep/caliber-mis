@@ -8,8 +8,12 @@ import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {packJson,unpackJson} from './packed-json.mjs';
 
-export function buildManpowerWeek({rows,rowsJson,masters,mastersJson,attendance,batches,filters,view,hrChanges=[],scope}){
- rows??=JSON.parse(rowsJson);masters??=JSON.parse(mastersJson);
+// rowsPieces: the cards as one packed (or plain) JSON array per site-day, put in the order one read of the week gives
+// (date, then card id), so the build is the same as from rowsJson.
+export const joinCardPieces=pieces=>pieces.flatMap(piece=>JSON.parse(unpackJson(piece)))
+ .sort((a,b)=>a.book_date<b.book_date?-1:a.book_date>b.book_date?1:Number(a.id)-Number(b.id));
+export function buildManpowerWeek({rows,rowsJson,rowsPieces,masters,mastersJson,attendance,batches,filters,view,hrChanges=[],scope}){
+ rows??=rowsPieces?joinCardPieces(rowsPieces):JSON.parse(rowsJson);masters??=JSON.parse(mastersJson);
  if(scope)rows=rows.filter(row=>siteAllowed(scope,row.site));
  const vehicles=linkVlbTripHandovers(rows.filter(r=>r.book_type==='vehicle'));
  const report=buildManpowerReport({records:[...vehicles,...rows.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,hrChanges,parts:view==='ot'?'ot':'all'});
