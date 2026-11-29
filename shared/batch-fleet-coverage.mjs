@@ -49,10 +49,11 @@ export function rosterCode(row={}){
 }
 
 // The error for an answer by hand, '' when it can be saved.
-export function idleAnswerIssue({book,status,reason}={}){
+export function idleAnswerIssue({book,status,reason,reasonOptional=false}={}){
  if(!ANSWER_BOOKS.includes(book))return 'Only a VLB, ELB or LMV machine takes an answer here.';
  if(!HAND_ANSWERS[status])return 'Choose why the machine has no card: '+Object.values(HAND_ANSWERS).join(', ')+'.';
  const written=text(reason);
+ if(book==='lmv'&&reasonOptional&&status!=='custom'&&!written)return '';
  if(written.length<MIN_REASON_LENGTH)return 'Write the reason (at least '+MIN_REASON_LENGTH+' letters).';
  if(written.length>500)return 'Keep the reason under 500 letters.';
  return '';
@@ -67,6 +68,13 @@ const byDoor=(a,b)=>String(a.door).localeCompare(String(b.door),undefined,{numer
 export function assetCoverageKind(asset={}){
  if(asset?.lmv===true)return 'lmv';
  return masterCategory(asset)||assetBookKind(asset);
+}
+// Only LMV Diesel Generators are exempt from the additional written roster reason.
+// They still need an answer/status like every other LMV machine.
+export function isLmvDieselGenerator(asset={}){
+ if(assetCoverageKind(asset)!=='lmv')return false;
+ const values=[assetDoor(asset),assetName(asset),asset?.group,asset?.equipmentGroup,asset?.model];
+ return values.some(value=>/^DG(?:\s*[-/]?\s*\d|\s*$)/i.test(text(value))||/\bdiesel\s+generator\b/i.test(text(value)));
 }
 export const activeAsset=asset=>Boolean(asset)&&!asset.sourceMissing&&!RETIRED.test(text(asset.status||asset.equipmentStatus));
 const BOOK_OF_KIND={vehicle:'vlb',equipment:'elb',lmv:'lmv'};
@@ -85,7 +93,7 @@ export function siteRoster(assets=[],site){
  for(const asset of assets){
   if(!activeAsset(asset)||canonicalSiteName(assetSite(asset))!==canonical)continue;
   const kind=assetCoverageKind(asset);
-  roster[kind]?.push({assetId:String(asset.id),door:assetDoor(asset),name:assetName(asset)});
+  roster[kind]?.push({assetId:String(asset.id),door:assetDoor(asset),name:assetName(asset),reasonOptional:kind==='lmv'&&isLmvDieselGenerator(asset)});
  }
  return roster;
 }

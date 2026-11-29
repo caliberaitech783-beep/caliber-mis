@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pulseShiftStatus,sitePulseRequests,shiftWindow,pulseTime} from '../shared/pulse-shift-status.mjs';
 import {PGlite} from '@electric-sql/pglite';
-import {batchFleetCoverage,siteRoster,assetCoverageKind,idleAnswerIssue,answerMachineIssue,IDLE_REASONS,HAND_ANSWERS,rosterCode} from '../shared/batch-fleet-coverage.mjs';
+import {batchFleetCoverage,siteRoster,assetCoverageKind,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator,IDLE_REASONS,HAND_ANSWERS,rosterCode} from '../shared/batch-fleet-coverage.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,readBatchMachineAnswers,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../server/rules/batch-machine-answers.mjs';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -146,11 +146,22 @@ test('an idle reason needs a VLB / LMV book, a listed reason and written details
  assert.match(idleAnswerIssue({book:'vlb',status:'holiday',reason:'abc'}),/Choose why/);
  assert.match(idleAnswerIssue({book:'vlb',status:'no_work',reason:'  '}),/Write the reason/);
  assert.equal(idleAnswerIssue({book:'vlb',status:'no_work',reason:'No face'}),'');
+ assert.equal(idleAnswerIssue({book:'lmv',status:'standby',reason:'',reasonOptional:true}),'','an LMV Diesel Generator does not need a written reason');
+ assert.match(idleAnswerIssue({book:'lmv',status:'custom',reason:'',reasonOptional:true}),/Write the reason/,'a custom answer still needs its own text');
+ assert.match(idleAnswerIssue({book:'vlb',status:'standby',reason:'',reasonOptional:true}),/Write the reason/,'the exception cannot affect VLB');
  assert.deepEqual(Object.keys(IDLE_REASONS),['no_operator','not_in_use','no_work','standby','transferred_out','used_shift1_12h','custom']);
  assert.equal(answerMachineIssue(assets[0],{site:'Sasti OC',book:'vlb'}),'');
  assert.match(answerMachineIssue(assets[0],{site:'Sasti OC',book:'lmv'}),/does not belong to the LMV book/);
  assert.match(answerMachineIssue(assets[7],{site:'Sasti OC',book:'vlb'}),/does not put this machine at this site/);
  assert.match(answerMachineIssue(assets[8],{site:'Sasti OC',book:'vlb'}),/not active/);
+});
+
+test('only LMV Diesel Generators are marked as not needing a written roster reason',()=>{
+ assert.equal(isLmvDieselGenerator({lmv:true,door:'DG10 - 2222028 PARSA SV 2'}),true);
+ assert.equal(isLmvDieselGenerator({lmv:true,door:'DG-49'}),true);
+ assert.equal(isLmvDieselGenerator({lmv:true,door:'GEN-1',equipmentName:'Diesel Generator'}),true);
+ assert.equal(isLmvDieselGenerator({lmv:true,door:'BUS-7'}),false);
+ assert.equal(isLmvDieselGenerator({category:'Vehicle',door:'DG-1'}),false,'a non-LMV DG cannot receive the LMV exception');
 });
 
 test('answers by hand are saved once per batch and machine, replaced, cleared, and refused on a closed batch',async()=>{
@@ -170,6 +181,23 @@ test('answers by hand are saved once per batch and machine, replaced, cleared, a
  assert.deepEqual(await clearMachineAnswer(db,batch,'2'),{cleared:true});
  assert.equal((await readBatchMachineAnswers(db,batch)).length,0);
  await assert.rejects(saveIdleAnswer(db,{...batch,closed_at:new Date()},'2',{book:'vlb',status:'no_work',reason:'xyz'},'mis1'),/closed/);
+ await db.close();
+});
+
+test('an LMV Diesel Generator saves without a written reason, while other and mixed LMV selections still require one',async()=>{
+ const db=new PGlite();
+ await db.exec('CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY);CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);');
+ await db.exec(BATCH_MACHINE_ANSWER_SCHEMA);
+ const id='6f1c1d1e-0000-4000-8000-000000000011',batch={id,name:'DG batch',site:'Sasti OC',closed_at:null};
+ await db.query('INSERT INTO mis_vlb_batches VALUES($1)',[id]);
+ const dg=asset(101,'DG10 - 2222028 PARSA SV 2','LMV'),bus=asset(102,'BUS-7','LMV');
+ for(const one of [dg,bus])await db.query("INSERT INTO master_records VALUES($1,'Equipment master',$2::jsonb)",[one.id,JSON.stringify(one)]);
+ const single=await saveIdleAnswer(db,batch,'101',{book:'lmv',status:'standby',reason:''},'mis1');
+ assert.deepEqual([single.status,single.reason],['standby','']);
+ const bulk=await saveBulkAnswers(db,batch,{book:'lmv',status:'no_work',reason:'',assetIds:['101']},'mis1');
+ assert.equal(bulk.saved,1);
+ await assert.rejects(saveIdleAnswer(db,batch,'102',{book:'lmv',status:'standby',reason:''},'mis1'),/Write the reason/);
+ await assert.rejects(saveBulkAnswers(db,batch,{book:'lmv',status:'standby',reason:'',assetIds:['101','102']},'mis1'),/Write the reason/);
  await db.close();
 });
 

@@ -31,13 +31,14 @@ function BulkBar({book,rows,ticked,setTicked,reasons,busy,onSave,onClear,said,ed
  const custom=status==='custom';
  const tickedRows=rows.filter(row=>ticked.has(row.assetId));
  const open=tickedRows.filter(takesHandAnswer),byHand=tickedRows.filter(row=>row.saved&&takesHandAnswer(row)&&row.answer);
+ const reasonOptional=book.book==='lmv'&&open.length>0&&open.every(row=>row.reasonOptional);
  const tickAll=()=>setTicked(new Set(rows.map(row=>row.assetId)));
  const tickNa=()=>setTicked(new Set(rows.filter(row=>row.code==='NA').map(row=>row.assetId)));
  const save=()=>{
   if(!tickedRows.length)return setIssue('Tick at least one machine.');
   if(!open.length)return setIssue('The ticked machines have T, BD or ID from a card or Pulse-1; nothing to fill.');
   if(!status)return setIssue('Choose the answer.');
-  if(reason.trim().length<3)return setIssue(custom?'Write the answer (at least 3 letters).':'Write the reason (at least 3 letters).');
+  if((custom||!reasonOptional)&&reason.trim().length<3)return setIssue(custom?'Write the answer (at least 3 letters).':'Write the reason (at least 3 letters).');
   setIssue('');onSave(book,open,{status,reason:reason.trim()},()=>{setStatus('');setReason('');});
  };
  const left=tickedRows.length-open.length;
@@ -54,7 +55,7 @@ function BulkBar({book,rows,ticked,setTicked,reasons,busy,onSave,onClear,said,ed
     <option value="">Answer for ticked…</option>
     {Object.entries(reasons).map(([key,label])=><option key={key} value={key}>{key==='custom'?'Custom (write your own)':label}</option>)}
    </select>}
-   {!custom&&<input type="text" aria-label={'Reason for ticked '+book.label+' machines'} placeholder="Reason" maxLength={500} value={reason} disabled={busy} onChange={event=>{setReason(event.target.value);setIssue('');}}/>}
+   {!custom&&!reasonOptional&&<input type="text" aria-label={'Reason for ticked '+book.label+' machines'} placeholder="Reason" maxLength={500} value={reason} disabled={busy} onChange={event=>{setReason(event.target.value);setIssue('');}}/>}
    <button type="button" className="primary" disabled={busy} onClick={save}>Save for ticked ({open.length})</button>
    {byHand.length>0&&<button type="button" disabled={busy} onClick={()=>onClear(book,byHand)}>Clear answer ({byHand.length})</button>}
   </>}
