@@ -7,6 +7,20 @@ const when=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/K
 const ACCEPTABLE=new Set(['other-name','old-person']);
 const n=value=>Number(value||0).toLocaleString('en-IN');
 
+// Closed batches on their way to HR Pulse for approval on Telegram (server/services/hr-batch-outbox.mjs). Shown only when
+// something waits: a batch HR Pulse has not taken yet, one whose Site HR has not linked the bot, or one that was given up.
+const BATCH_STATE={waiting:'Waiting for the approver to link the bot',expired:'Not sent: HR Pulse could not be reached'};
+export function BatchesToHr({batches}){
+ const lines=[...(batches?.notSent||[]),...(batches?.notReached||[])];
+ if(!batches?.enabled||!lines.length)return null;
+ return <>
+  <p className="master-sync-note"><strong>Closed batches for approval on Telegram:</strong> {n(batches.waiting)} waiting to reach HR Pulse{batches.waitingSince?` (since ${when(batches.waitingSince)})`:''}. A waiting batch is sent again every minute. The approval holds nothing back here.</p>
+  <div className="master-sync-table"><table><thead><tr><th>Batch</th><th>Site</th><th>What happened</th><th>When</th><th>In HR Pulse</th></tr></thead><tbody>
+   {lines.map(item=><tr key={item.eventId}><td>{item.batch}</td><td>{item.site}</td><td>{item.kind==='reopened'?'Reopened':'Closed'}</td><td>{when(item.createdAt)}</td><td>{item.sentAt?BATCH_STATE[item.outcome]||item.detail:item.detail||'Not sent yet'}</td></tr>)}
+  </tbody></table></div>
+ </>;
+}
+
 // The site moves made in Pulse-II with an OTP on a card, on their way to HR Pulse (server/services/hr-site-move-outbox.mjs).
 function SiteMovesToHr({moves}){
  if(!moves||(!moves.waiting&&!(moves.held||[]).length))return null;

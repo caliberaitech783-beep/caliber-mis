@@ -117,7 +117,7 @@ export function createSharedRead({ttlMs=3000,now=()=>Date.now()}={}){
  return shared;
 }
 
-export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ensureBooks,sendOtp,imageStorage,logBookOps=null,approvalOtp={},getActor=(session,client)=>vlbBatchActor(client,session),listCacheMs=3000}){
+export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ensureBooks,sendOtp,imageStorage,logBookOps=null,approvalOtp={},batchEvents=()=>null,getActor=(session,client)=>vlbBatchActor(client,session),listCacheMs=3000}){
  let ready;
  const prefetchFleetBreakdownRows=createBreakdownRowsPrefetchCache(logBookOps?.readBreakdownRows);
  // Every open batch board asks for the batch list every 4 s, and on 11 Nov 2026 those reads
@@ -150,6 +150,9 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   await ensureBooks();
   await(ready??=(async()=>{
    await pool.query(VLB_BATCH_SCHEMA);
+   // The line a close writes for HR Pulse's approval on Telegram (server/services/hr-batch-outbox.mjs).
+   // If that table cannot be made, batches still work: the line is then simply not written.
+   await batchEvents()?.ensure().catch(()=>{});
    await pool.query(BATCH_MACHINE_ANSWER_SCHEMA);
   })().catch(e=>{ready=null;throw e}));
  };
@@ -178,6 +181,8 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  // A batch's site, date and shift never change, so they are read before its lock is
  // taken; the batch state itself is read again inside the lock.
  const batchScope=batch=>({site:batch.site,bookDate:batch.report_date,shift:batch.shift});
+ // After the commit: what a close or a reopening wrote for HR Pulse is sent at once (and again every minute until it answers).
+ const tellHr=()=>void Promise.resolve().then(()=>batchEvents()?.flush()).catch(()=>{});
  const batchTransaction=async(req,fn,{exclusive=false}={})=>{
   const scope=exclusive?null:batchScope(await visible(pool,req.params.id,req));
   return transaction(async client=>fn(client,await visible(client,req.params.id,req)),scope);
@@ -310,7 +315,8 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   await assertCloseAllowed(client,batch,{pulseRows});
   const closed=(await client.query("UPDATE mis_vlb_batches SET closed_at=NOW(),amendment_by=NULL,closure_revision=closure_revision+1,stage='closed' WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
   await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled()});
- });res.json(await actionAnswer(req));}));
+  await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});
+ });tellHr();res.json(await actionAnswer(req));}));
  app.post('/api/vlb-batches/:id/lock-vlb',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
   if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin)fail('Only the active batch owner can lock VLB for this batch.',403);
   await lockVlb(client,batch,req.batchActor.login,{pulseRows});
@@ -438,12 +444,15 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    if(!multiDay&&!req.batchActor.admin&&(await client.query('SELECT id FROM mis_vlb_batches WHERE book_date>=$$2026-11-01$$ AND closed_at IS NULL AND (lower(COALESCE(creator_login,created_by))=ANY($1::text[]) OR lower(amendment_by)=$2)',[[req.batchActor.login,batchLogin(creator(batch))],req.batchActor.login])).rows.length)fail('Close the existing open batch before reopening this batch.');
    const opened=(await client.query("UPDATE mis_vlb_batches SET closed_at=NULL,amendment_by=$1,trial_reopened_until=NULL,creator_login=COALESCE(creator_login,created_by),created_by=NULL,stage=CASE WHEN dlb_locked_at IS NOT NULL THEN 'elb_open' WHEN lmv_locked_at IS NOT NULL THEN 'dlb_open' WHEN vlb_locked_at IS NOT NULL THEN 'lmv_open' ELSE 'vlb_open' END WHERE id=$2 RETURNING *,book_date::text AS report_date",[req.batchActor.login,batch.id])).rows[0];
    if(request)await client.query("UPDATE mis_vlb_reopen_requests SET status='used',used_at=NOW() WHERE id=$1",[request.id]);
+   // HR Pulse withdraws the approval request of this closing; closing the batch again raises a new one.
+   await batchEvents()?.queueReopened(client,batch,{actor:req.batchActor.login});
    await auditVlbBatch(client,batch,req.batchActor.login,'reopened',{requestId:request?.id||null,approvedBy:request?.decided_by||null,pmApproval:request?'approved':'not required'});
    const records=await eligible(client,{site:canonicalSiteName(batch.site),date:batch.report_date,shift:batch.shift});for(const record of records)await syncVlbBatchRecord(client,record,req.batchActor.login,{relock:false});
  };
  app.post('/api/vlb-batches/:id/reopen',...protect,handle(async(req,res)=>{
   // Owner, 19 Nov 2026: every login that may use VLB batches reopens a saved batch, whatever its role.
   await batchTransaction(req,(client,batch)=>performReopen(client,batch,req));
+  tellHr();
   res.json(await actionAnswer(req));
  }));
  app.get('/api/vlb-batches/:id/approval-otp',...protect,handle(async(req,res)=>{const batch=await visible(pool,req.params.id,req);res.json({otps:(await liveApprovalOtps(pool,batch.id,req.batchActor.login)).map(publicApprovalOtp)})}));
@@ -465,7 +474,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    await auditVlbBatch(client,batch,req.batchActor.login,'reopen_approved',{requestId:request.id,requestedBy:request.requested_by,via:'otp',otpId:row.id,sentTo:row.sent_to,note});
   },{exclusive:true});
   if(outcome?.refused)fail(outcome.refused,400);
-  try{await batchTransaction(req,(client,current)=>performReopen(client,current,req));}
+  try{await batchTransaction(req,(client,current)=>performReopen(client,current,req));tellHr();}
   catch(error){if(!error.status)throw error;const batch=await details(pool,await visible(pool,req.params.id,req),req);return res.json({approved:true,reopened:false,error:error.message,batch});}
   return res.json({approved:true,reopened:true,batch:await actionAnswer(req)});
  }));

@@ -50,6 +50,7 @@ import {createHrEmployeeSync} from './server/services/hr-employee-sync.mjs';
 import {createHrEmployeeMinuteCopy} from './server/services/hr-employee-minute-copy.mjs';
 import {createDriveSpaceAlert} from './server/services/drive-space-alert.mjs';
 import {createHrSiteMoveOutbox} from './server/services/hr-site-move-outbox.mjs';
+import {createHrBatchOutbox} from './server/services/hr-batch-outbox.mjs';
 import {createHrAttendanceDayWatch} from './server/services/hr-attendance-day-watch.mjs';
 import {registerEmployeeMaster} from './server/routes/employee-master.mjs';
 import {createEmployeeMasterDoor,registerEmployeeMasterDoor} from './server/routes/employee-master-door.mjs';
@@ -8120,7 +8121,10 @@ registerHrMasterImport(app,{pool,requireSession,requireAdministrator,door:employ
 registerAFormMaster(app,{pool,requireSession,requireAdministrator});
 const scanImageStorage=createScanBlobStorage(scanBlobConfig());
 pulseBreakdownMirror=String(process.env.PULSE_BREAKDOWN_MIRROR||'').trim().toLowerCase()==='off'?null:createPulseBreakdownMirror({pool,readFeed:()=>pulseMasterSync.readFullBreakdownFeed(),readFeedRaw:()=>pulseMasterSync.readFullBreakdownFeedRaw()});
-const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)}});
+// A closed batch is told to HR Pulse for its approval on Telegram (server/services/hr-batch-outbox.mjs). Like the site-move
+// outbox it is made further down, with the HR connection; it is read only when a batch is closed or reopened.
+let hrBatchOutbox=null;
+const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},batchEvents:()=>hrBatchOutbox});
 // PM approvals by OTP for express site transfers and new equipment raised from a VLB/ELB batch.
 // Telegram first, WhatsApp fallback. Pulse is the only Equipment master: vehicle transfers are
 // completed in Pulse through its MIS bridge (switch on the Pulse Master Sync page); new assets are
@@ -8268,12 +8272,13 @@ const hrEmployeeCopyTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.dr
 const hrEmployeeCopy=createHrEmployeeMinuteCopy({pool,hr:hrEmployeeSync,live:isLiveSlot(),
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await hrEmployeeCopyTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
 hrSiteMoveOutbox=createHrSiteMoveOutbox({pool,hr:hrEmployeeSync});
+hrBatchOutbox=createHrBatchOutbox({pool,hr:hrEmployeeSync});
 // HR Pulse's saved trip card days are kept in step with Pulse-II (owner, 28 Nov 2026; server/services/hr-attendance-day-watch.mjs):
 // every two minutes the live server tells HR Pulse which site-days changed, and once a night it checks every saved day.
 // When the two were not the same, or HR Pulse cannot be told, the release approvers are told on Telegram (A29).
 const hrDayWatch=createHrAttendanceDayWatch({pool,hr:hrEmployeeSync,feedDays:range=>logBooks.hrFeedDays(range),ensureBooks:()=>logBooks.initialize(),live:isLiveSlot(),
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await hrEmployeeCopyTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
-const masterSync=registerMasterSync(app,{pool,pulse:pulseMasterSync,erp:erpMasters,hr:hrEmployeeSync,copy:hrEmployeeCopy,outbox:hrSiteMoveOutbox,requireSession,requireAdministrator});
+const masterSync=registerMasterSync(app,{batchOutbox:hrBatchOutbox,pool,pulse:pulseMasterSync,erp:erpMasters,hr:hrEmployeeSync,copy:hrEmployeeCopy,outbox:hrSiteMoveOutbox,requireSession,requireAdministrator});
 app.get('/api/masters',requireSession,async(req,res,next)=>{
   try{
     const requestedMasters=[...new Set(String(req.query?.names||'').split('|').map(value=>value.trim()).filter(Boolean))];

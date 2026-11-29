@@ -391,3 +391,15 @@ Set by the owner on 29 November 2026 ("plz build all the 13 points"), from his p
 - **Reopening**: opening the approved sheet again (before any export) withdraws its waiting lines (`cancelled_at`); the approval that follows writes them again. A hold, also the system's, stands on the sheet saved again.
 - Not built, and his to rule on: telling Finance or RHR on Telegram when a file or a held salary waits; a held salary that is never to be paid (it stays on hold); the bank's own upload template (the Excel is his deck's layout; the banking software may need another); the Finance login of a location named with a Director's OTP instead of by an administrator.
 - `shared/salary-bank.mjs` holds the rule, `server/routes/salary-bank.mjs` the bank files and Finance logins, `server/routes/salary-approval.mjs` the ledger and its OTP, `src/salary-bank.jsx` the screens; `test/salary-bank.test.mjs` checks it.
+
+# A closed batch is told to HR Pulse for approval on Telegram
+
+Asked for on 29 November 2026: a closed trip card batch is approved on Telegram by Site HR → Office HR → RHR → Director. The bot and its rules are in HR Pulse (caliber-hr repo `server/trip-batch-bot.mjs`); Pulse-II only tells it.
+
+- Close batch writes one line into `mis_hr_batch_outbox` in the transaction of the close (the batch, its closing number, how many VLB / ELB / LMV cards, people, machines and trips, who closed it), and Reopen writes one too. `server/services/hr-batch-outbox.mjs` sends it to HR Pulse right after the commit and again every minute until HR Pulse answers. HR Pulse takes an event once, by its id.
+- The approval holds nothing back here: a closed batch, its attendance and its reports work as before, approved or not. Pulse-II does not show the approval yet.
+- Off until the Azure setting `HR_BATCH_APPROVAL=1` is set: nothing is written and nothing is sent. Which sites are switched on is decided in HR Pulse (its approver list); a batch of another site is answered "skipped".
+- A fault while the line is written never stops a batch from closing (a savepoint). A line still waiting after 48 hours is given up, so a long outage does not end in a burst of old requests on the approvers' phones.
+- A reopened batch withdraws its request in HR Pulse; closing it again raises a new one (`closure_revision` is the closing number).
+- Sync all masters shows the batches still waiting to reach HR Pulse and the ones whose approver has not linked the bot.
+- `test/hr-batch-outbox.test.mjs` checks this.
