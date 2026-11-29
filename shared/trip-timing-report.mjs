@@ -6,7 +6,9 @@ import {tripSerialNumber} from './log-book-labels.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {equipmentGroupName} from './equipment-group.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
-import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading} from './shift-clock.mjs';
+import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,loadsBeforePreviousUnloading,readOnShiftClock} from './shift-clock.mjs';
+import {personKey} from './employee-identity.mjs';
+import {isDummyEmployeeId} from './dummy-employee-ids.mjs';
 
 // Owner's limit (11 Nov 2026): a time above 15 minutes is a delay. It was 10 at first; real cards showed a usual trip takes 10 to 20 minutes.
 export const DELAY_LIMIT=15;
@@ -35,9 +37,31 @@ const round1=n=>Math.round(n*10)/10;
 // times as written, and stay so when an exception time (below) takes minutes out. `start` is the minute of the day it begins.
 // `outside`: a time of the row fits the card's shift neither way (shared/shift-clock.mjs), so it is not judged.
 // `outOfOrder`: the row's unloading time falls after the loading time of the next trip on the card (see tripEntries).
-const timing=(counted,minutes,startsAt,outside=false,outOfOrder=false)=>{const band=outside||outOfOrder?null:bandOf(minutes);return {counted,minutes,band,rawMinutes:minutes,rawBand:band,excepted:0,start:minuteOfDay(startsAt),...(outside?{outside:true}:{}),...(outOfOrder?{outOfOrder:true}:{})};};
+// `loadsEarly`: the row's loading time falls before the row above unloaded, on the shift's own line (see tripEntries).
+// `combined`: the number of trips written on this one row, when it is more than one (see tripEntries).
+const timing=(counted,minutes,startsAt,{outside=false,outOfOrder=false,loadsEarly=false,combined=0}={})=>{
+ const band=outside||outOfOrder||loadsEarly||combined?null:bandOf(minutes);
+ return {counted,minutes,band,rawMinutes:minutes,rawBand:band,excepted:0,start:minuteOfDay(startsAt),...(outside?{outside:true}:{}),...(outOfOrder?{outOfOrder:true}:{}),...(loadsEarly?{loadsEarly:true}:{}),...(combined?{combined}:{})};
+};
 // A trip whose unloading comes after the next trip's loading on the same card (shared/shift-clock.mjs,
-// unloadsAfterNextLoading) has a misread or wrongly written time, so it is not judged.
+// unloadsAfterNextLoading), or whose loading comes before the trip above unloaded (loadsBeforePreviousUnloading), has a
+// misread or wrongly written time, so it is not judged.
+// Several trips on one row (owner, 29 Nov 2026): Dudhichua East 07-11-26 Shift C, a manual card wrote 19 trips on one
+// line, 21:21 to 04:49. 448 minutes is the span of all 19 with the gaps between them, not one trip, and the time of each
+// trip is not known; so such a row is never put in a delay band, a percentage or the longest time. It is counted under
+// Not judged, and `combined` / `combinedTrips` say how many such rows and trips are among them. Its gaps before and after
+// are real gaps and are judged as usual.
+const severalTrips=value=>{const n=Number(value);return Number.isFinite(n)&&n>1?n:0;};
+// One driver per person (owner, 29 Nov 2026): the driver lists counted each Caliber ID and name as written, so "MEHATA"
+// and "MEHTA" on CMPL10001, or CMPL10001 and 10001, were two drivers. An Employee ID is now counted by its number
+// (CMPL / CMLL / bare number are one person, personKey), whatever the name says. A shared dummy ID (many temporary
+// drivers), an ID that is not such a number and a card with no ID keep the ID and the name, so two people are never
+// joined only because their names match.
+export function driverKeyOf(caliberId,driver){
+ const id=text(caliberId),person=personKey(id);
+ if(person&&!isDummyEmployeeId(id))return JSON.stringify(['id',person]);
+ return JSON.stringify([id.toUpperCase(),text(driver).toUpperCase().replace(/\s+/g,' ')]);
+}
 
 // Cards carry the site as it was typed or read ("Majri OB", "majri ob", "Dudhicua East OB"). All spellings of one site
 // are shown as one site, under the spelling used most among those that are not all in small letters.
@@ -62,18 +86,23 @@ export function tripEntries(records,{assets=[]}={}){
  for(const record of records){
   if(record.kind!=='vehicle')continue;
   // Times are read on the card's shift clock (owner, 17 Nov 2026): "12:50" on a Shift C card is 00:50.
-  const r=cardOnShiftClock(record),window=shiftWindowOf(record)?.label||'';
+  const r=cardOnShiftClock(record),shiftWindow=shiftWindowOf(record),window=shiftWindow?.label||'';
   const timed=r.timeMode!=='without',trips=r.trips||[];
-  const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r);
+  const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r),driverKey=driverKeyOf(caliberId,driver);
+  // A gap is judged on its own two times: the unloading above and this loading. Until 29 Nov 2026 a wrong unloading time
+  // on this row (outside the shift) also left the gap before it not judged.
+  const outsideAt=value=>Boolean(shiftWindow&&value&&readOnShiftClock(value,shiftWindow).outside);
   trips.forEach((t,i)=>{
    const previous=i>0?trips[i-1]:null,next=trips[i+1]||null,outOfOrder=timed&&unloadsAfterNextLoading(t,next);
+   const loadsEarly=timed&&loadsBeforePreviousUnloading(previous,t,shiftWindow),combined=timed?severalTrips(t.tripCount):0;
    const taken=timed?minutesBetween(t.loadingTime,t.unloadingTime):null,gap=timed&&previous?minutesBetween(previous.unloadingTime,t.loadingTime):null;
    out.push({id:r.id+'-'+i,recordId:String(r.id),book:r.book,date:r.bookDate,site:siteName(r.location),shift:r.shiftName||'',door:text(r.door)||'Not recorded',category,caliberId,driver,
-    driverKey:JSON.stringify([caliberId,driver]),sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
+    driverKey,sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
     loadingTime:clock(t.loadingTime),unloadingTime:clock(t.unloadingTime),previousUnloadingTime:previous?clock(previous.unloadingTime):'',first:i===0,
     clockNote:shiftClockNote(t,r.shiftName,window),writtenLoading:t.writtenLoadingTime||'',writtenUnloading:t.writtenUnloadingTime||'',outsideShift:Boolean(t.outsideShift),
     ...(outOfOrder?{nextLoadingTime:clock(next.loadingTime)}:{}),
-    'load-unload':timing(true,taken,t.loadingTime,Boolean(t.outsideShift),outOfOrder),'unload-load':timing(i>0,gap,previous?.unloadingTime,Boolean(t.outsideShift||previous?.outsideShift))});
+    'load-unload':timing(true,taken,t.loadingTime,{outside:Boolean(t.outsideShift),outOfOrder,loadsEarly,combined}),
+    'unload-load':timing(i>0,gap,previous?.unloadingTime,{outside:i>0&&(outsideAt(previous.unloadingTime)||outsideAt(t.loadingTime)),loadsEarly})});
   });
  }
  return out;
@@ -86,8 +115,8 @@ const OTHER={'load-unload':'unload-load','unload-load':'load-unload'};
 const keyFor=(group,bySite)=>bySite&&group!=='site'?e=>JSON.stringify([e.site,keyOf[group](e)]):keyOf[group];
 export const groupKey=(group,entry,bySite=false)=>keyFor(group,bySite)(entry);
 function counts(entries,mode){
- const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,[EXCEPTION_KEY]:0};const late=new Set();
- for(const e of entries){const m=e[mode];if(!m.counted)continue;if(!m.band){c.notJudged++;continue;}c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
+ const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,combined:0,combinedTrips:0,[EXCEPTION_KEY]:0};const late=new Set();
+ for(const e of entries){const m=e[mode];if(!m.counted)continue;if(!m.band){c.notJudged++;if(m.combined){c.combined++;c.combinedTrips+=m.combined;}continue;}c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
  c.percent=c.timed?Math.round(c.over/c.timed*1000)/10:null;c.driversLate=late.size;
  // Delays of the same rows in the other timing, so one line shows everything against a driver.
  c.otherOver=entries.filter(e=>{const o=e[OTHER[mode]];return o.counted&&o.band&&o.band!=='ok';}).length;return c;
@@ -114,9 +143,12 @@ export function entryRemark(e){
  const notes=[];
  if(e.first)notes.push('First trip of the card: no gap before it');
  if(e.clockNote)notes.push(e.clockNote);
- if(e['load-unload'].outOfOrder)notes.push(`Unloading ${e.unloadingTime} is after the next trip's loading ${e.nextLoadingTime}: a time on the card is misread or wrongly written, check the card, not judged`);
- else if(!e['load-unload'].band&&!e['load-unload'].outside)notes.push(e['load-unload'].minutes===null?'Loading or unloading time not written: not judged':'Time is longer than a shift: check the times');
- if(!e.first&&!e['unload-load'].band)notes.push(e['unload-load'].outside?'Gap not judged: a time is outside the shift':e['unload-load'].minutes===null?'Gap not judged: a time is not written':'Gap is longer than a shift: check the times');
+ const trip=e['load-unload'];
+ if(trip.outOfOrder)notes.push(`Unloading ${e.unloadingTime} is after the next trip's loading ${e.nextLoadingTime}: a time on the card is misread or wrongly written, check the card, not judged`);
+ if(trip.loadsEarly)notes.push(`Loading ${e.loadingTime} is before the trip above unloaded at ${e.previousUnloadingTime}: a time on the card is misread or wrongly written, check the card, not judged`);
+ if(trip.combined)notes.push(`${trip.combined} trips written on one line (${e.loadingTime||'—'} to ${e.unloadingTime||'—'}${trip.minutes===null?'':', '+trip.minutes+' min in all'}): the time of each trip is not known, not judged`);
+ if(!trip.band&&!trip.outside&&!trip.outOfOrder&&!trip.loadsEarly&&!trip.combined)notes.push(trip.minutes===null?'Loading or unloading time not written: not judged':'Time is longer than a shift: check the times');
+ if(!e.first&&!e['unload-load'].band)notes.push(e['unload-load'].loadsEarly?'Gap not judged: this loading is before the trip above unloaded':e['unload-load'].outside?'Gap not judged: a time is outside the shift':e['unload-load'].minutes===null?'Gap not judged: a time is not written':'Gap is longer than a shift: check the times');
  for(const [mode,what] of [['load-unload','loading to unloading'],['unload-load','gap before this loading']]){const m=e[mode];if(m.excepted>0)notes.push(`Exception time: ${m.excepted} of ${m.rawMinutes} min not counted (${what})`);}
  return notes.join(' · ');
 }

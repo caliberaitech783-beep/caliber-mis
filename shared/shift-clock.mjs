@@ -91,6 +91,24 @@ export function tripTimesOutOfOrder(card){
  return out;
 }
 
+// Loads before the trip above has unloaded (owner, 29 Nov 2026). unloadsAfterNextLoading looks from a row to the row
+// below it, so a wrong loading time on the last row of a card was never checked. Jayant 07-11-26 Shift B (12:00 to
+// 21:00), Form A 2464: the paper says trip 12 ran 8:11 to 8:23 pm; the saved loading time was 11:18, which fits the hour
+// before the shift, so the report counted 11:18 am to 8:23 pm as one 545-minute trip after trip 11 had unloaded at
+// 7:45 pm. Each time is placed on the shift's own line, from SLACK_BEFORE minutes before the shift starts, so a loading
+// time that falls before the row above unloaded is caught, through 12 at night as well. A row above with a time outside
+// the shift says nothing about this row. Cards with no shift window are not judged this way.
+// One wrong time marks one row, not two: when the row above is already marked because its unloading comes after this
+// loading (unloadsAfterNextLoading, Gauri Pauni 20-11-26: unloading "10:07" read as 04:07), its unloading is the time in
+// doubt and this row stays judged. This check catches what that one cannot see: a loading time that, counted forward
+// from the row above, only looks later because it went round the clock.
+export function shiftPosition(value,window){const t=clockMinute(value);return t===null||!window?null:((t-window.start+SLACK_BEFORE)%DAY+DAY)%DAY;}
+export function loadsBeforePreviousUnloading(previous,trip,window){
+ if(!window||!previous||!trip||previous.outsideShift||!previous.unloadingTime||!trip.loadingTime||unloadsAfterNextLoading(previous,trip))return false;
+ const unloaded=shiftPosition(previous.unloadingTime,window),loaded=shiftPosition(trip.loadingTime,window);
+ return unloaded!==null&&loaded!==null&&loaded<unloaded;
+}
+
 // Remark for one trip row: what was read differently, or that a time is outside the shift.
 export function shiftClockNote(trip,shiftName,windowLabel){
  if(!trip)return '';
