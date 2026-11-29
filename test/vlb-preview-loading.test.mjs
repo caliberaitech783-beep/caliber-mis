@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
+test('an open batch does not fetch an unused unbatched preview',()=>{
+ const source=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
+ const start=source.indexOf(' const previewLoad=useRef(null);'),end=source.indexOf(' useEffect(()=>{if(!options||!selection.site)return;',start);
+ const effects=[];let loading=true;
+ const setup=new Function('useRef','useEffect','entryMode','selection','session','refresh','viewed','read','setPreview','setLoading','setError',source.slice(start,end));
+ setup(()=>({current:null}),(run)=>effects.push(run),false,{site:'Sasti OC',date:'2026-11-27',shift:'S2'},{token:'test'},1,{id:'open'},
+  ()=>assert.fail('the unbatched preview is not shown'),()=>{},value=>loading=value,()=>{});
+ const cleanup=effects[0]();effects[1]();assert.equal(loading,false);cleanup();
+});
+
 test('slow open batch reads survive refreshes, coalesce requests and stop after switching batches',async()=>{
  const source=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
  const start=source.indexOf(' const detailLoad=useRef(null);'),end=source.indexOf(' // Refreshes must not cancel',start);
