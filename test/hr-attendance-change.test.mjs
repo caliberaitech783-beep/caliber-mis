@@ -209,7 +209,8 @@ test('the routes are HR Pulse\'s, the table is made with the log books, and ever
  assert.match(server,/registerHrAttendanceChange\(app,\{requireHr:requireHrAttendance\(\)/);
  for(const path of ["app.post('/api/integrations/hr/attendance/change',requireHr","app.post('/api/integrations/hr/attendance/change/verify',requireHr","app.get('/api/integrations/hr/attendance/changes',requireHr"])assert.ok(routes.includes(path),path);
  assert.match(source('server/routes/log-book.mjs'),/SHIFT_ATTENDANCE_SCHEMA\+HR_ATTENDANCE_CHANGE_SCHEMA/);
- assert.equal(reports.split('readHrAbsences(client,').length-1,4,'the full report, the weekly reads, the attendance read and the dates the HR feed builds ahead');
+ assert.equal(reports.split('readHrAbsences(client,').length-1,5,'the full report, the weekly reads, the OT read, the attendance read and the dates the HR feed builds ahead');
+ assert.match(reports,/entries:plan\.entries,changes:plan\.changes/,'a change makes a new key for a kept OT week');
  assert.match(reports,/plan\.punched,plan\.hrChanges\)/,'a change makes a new cache key');
  // The HR feed's pieces (28 Nov 2026): a change of a date or of the day beside it makes a new key for that date's piece.
  assert.match(reports,/punched:punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),changes:data\.hrAbsent\.filter\(c=>near\(c\.date\)\)\}\)\}/);

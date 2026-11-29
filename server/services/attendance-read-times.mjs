@@ -46,3 +46,5 @@ export function createReadTimes({kept=200,now=()=>performance.now(),clock=()=>ne
  };
 }
 export const attendanceReadTimes=createReadTimes();
+// The OT & Multiple Duties read (29 Nov 2026): its steps, with how many weeks were kept, under performance.otReads.
+export const otWeekReadTimes=createReadTimes();

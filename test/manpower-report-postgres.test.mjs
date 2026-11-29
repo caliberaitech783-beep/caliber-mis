@@ -14,8 +14,8 @@ test('manpower HTTP report reads scoped saved books and batches from PostgreSQL'
  const pool=new pg.Pool({connectionString,options:'-c search_path='+schema});
  t.after(async()=>{await pool.end();await bootstrap.query('DROP SCHEMA '+schema+' CASCADE');await bootstrap.end();});
  await pool.query(`CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);
-  CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,deleted_at TIMESTAMPTZ);
-  CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY,name TEXT,site TEXT,book_date DATE,closed_at TIMESTAMPTZ,archived_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,shift TEXT,stage TEXT);
+  CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,deleted_at TIMESTAMPTZ,revision INTEGER NOT NULL DEFAULT 1);
+  CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY,name TEXT,site TEXT,book_date DATE,closed_at TIMESTAMPTZ,archived_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,shift TEXT,stage TEXT,closure_revision INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id BIGINT);`+SHIFT_ATTENDANCE_SCHEMA+VLB_TRIP_HANDOVER_SCHEMA);
  for(const [id,master_name,record_data] of [[1,'Equipment master',{door:'V1',site:'Sasti OC',category:'Vehicle',group:'Tipper',make:'Volvo',model:'FMX'}],[21,'Employee master',{caliberId:'101',caliberCode:'CMLL101',name:'Example Driver'}],[31,'Shift Master',{site:'Sasti OC',shiftCode:'A',startTime:'05:00',endTime:'13:00'}],[32,'Shift Master',{site:'Sasti OC',shiftCode:'B',startTime:'13:00',endTime:'21:00'}]])await pool.query('INSERT INTO master_records VALUES($1,$2,$3)',[id,master_name,record_data]);
  const batchId=randomUUID();await pool.query("INSERT INTO mis_vlb_batches VALUES($1,'TEST BATCH','Sasti OC','2026-11-10',NOW(),NULL,NULL,'S1','closed')",[batchId]);
@@ -37,6 +37,12 @@ test('manpower HTTP report reads scoped saved books and batches from PostgreSQL'
  assert.deepEqual(ot.ot,payload.ot);assert.deepEqual(ot.otDuties,payload.otDuties);assert.deepEqual(ot.otSites,payload.otSites);assert.deepEqual(ot.options.batches,payload.options.batches);
  assert.match(ot.ot[0].batches,/TEST BATCH/);
  const otBatch=await (await fetch(url+'&view=ot&batch='+batchId,{headers:{Authorization:'Bearer fixture'}})).json();assert.deepEqual(otBatch.ot,filtered.ot);
+ // 29 Nov 2026: 10 Nov is long finished, so its week is kept; a repeat gives the same answer, and a card put into another
+ // batch (of another date, so neither the card nor the week's batches change) is still seen: its week is built again.
+ const otAgain=await (await fetch(url+'&view=ot',{headers:{Authorization:'Bearer fixture'}})).json();assert.deepEqual({...otAgain,generatedAt:''},{...ot,generatedAt:''});
+ const lateBatch=randomUUID();await pool.query("INSERT INTO mis_vlb_batches VALUES($1,'LATE BATCH','Sasti OC','2026-11-20',NULL,NULL,NULL,'S2','vlb_open')",[lateBatch]);await pool.query('INSERT INTO mis_vlb_batch_entries VALUES($1,2)',[lateBatch]);
+ const otMoved=await (await fetch(url+'&view=ot',{headers:{Authorization:'Bearer fixture'}})).json();assert.match(otMoved.ot[0].batches,/LATE BATCH/,'the card in another batch is seen');
+ await pool.query('DELETE FROM mis_vlb_batch_entries WHERE batch_id=$1',[lateBatch]);
  // The other four Manpower tabs read week by week as well and get only their own tables, the same as the full read.
  for(const [view,tables] of Object.entries({category:['details','summary'],reconciliation:['fleet','fleetWork'],performance:['performance'],equipment:['attendanceEquipment','attendanceShifts']})){
   const response=await fetch(url+'&view='+view,{headers:{Authorization:'Bearer fixture'}}),weekly=await response.json();assert.equal(response.status,200,view+' '+JSON.stringify(weekly));
