@@ -335,3 +335,45 @@ test('a driver is counted once by the number of the Employee ID, whatever the sp
  const drivers=summarise(rows,'load-unload','driver');
  assert.deepEqual(drivers.rows.map(r=>[r.caliberId,r.timed,r.over]),[['CMPL10001',3,2],['CMPL10002',1,1]]);
 });
+
+test('two cards that put one driver or one vehicle on two trips at once are a pair, and nothing is dropped',async()=>{
+ const {overlapPairs,summariseOverlaps}=await import('../shared/trip-timing-report.mjs');
+ const B={shiftName:'Shift B',cardShift:'II',masterShiftStart:'13:00:00',bookDate:'2026-11-01'},C={shiftName:'Shift C',cardShift:'III',masterShiftStart:'21:00:00',bookDate:'2026-11-01'};
+ const at=(id,trips,extra)=>book(id,'Gauri Pauni OC',`SAMPLE DRIVER ${id}`,'V649',trips,{assetId:2386,caliberId:'CMPL20780',...extra});
+ // Gauri Pauni 01-11-26: the same driver and vehicle, the same trip 21:36 to 21:58, on a Shift B card and a Shift C card.
+ const rows=tripEntries(normalise([at(101,[trip('EX1','8:50','9:10'),trip('EX1','21:36','21:58')],B),at(102,[trip('EX1','21:36','21:58'),trip('EX1','22:10','22:30')],C)]));
+ const pairs=overlapPairs(rows);
+ assert.equal(pairs.length,1,'matched by driver and by vehicle, still one pair');
+ assert.deepEqual([pairs[0].minutes,pairs[0].match,pairs[0].first.id,pairs[0].second.id,pairs[0].shift],[22,'both','101-1','102-0','Shift B']);
+ assert.deepEqual(rows.map(e=>e['load-unload'].band),['b1','b2','b2','b1'],'both trips stay judged');
+ assert.match(entryRemark(rows[1]),/Overlaps 22 min with VLB_S102 trip 1 \(01-11-26 · Shift C, 21:36 to 21:58\), same driver and vehicle: check both papers/);
+ assert.equal(summarise(rows,'load-unload','site').total.overlapping,2);
+ const site=summariseOverlaps(pairs,'site').total;
+ assert.deepEqual([site.pairs,site.rows,site.both,site.driver,site.vehicle,site.longest],[1,2,1,0,0,22]);
+ // Shift C after 12 at night is the next day. 23:55 to 00:10 is a 15-minute trip. The 02-11 Shift C trip at 00:20 to 00:40
+ // (3 Nov) does not meet the 01-11 Shift C trip at 00:30 to 00:50 (2 Nov) only because the clock reads alike, while the
+ // 01-11 Shift C trip at 04:50 to 05:05 (2 Nov) does meet the 02-11 Shift A trip at 04:55 to 05:10.
+ const A2={shiftName:'Shift A',cardShift:'I',masterShiftStart:'05:00:00',bookDate:'2026-11-02'};
+ const night=tripEntries(normalise([
+  book(111,'Site N','SAMPLE DRIVER 111','V700',[trip('EX1','23:55','00:10'),trip('EX1','12:20','12:40')],{assetId:700,caliberId:'CMPL40001',...C,bookDate:'2026-11-02'}),
+  book(113,'Site N','SAMPLE DRIVER 113','V700',[trip('EX1','00:30','00:50'),trip('EX1','04:50','05:05')],{assetId:700,caliberId:'CMPL40003',...C}),
+  book(112,'Site N','SAMPLE DRIVER 112','V700',[trip('EX1','04:55','05:10')],{assetId:700,caliberId:'CMPL40002',...A2})]));
+ assert.deepEqual(night.map(e=>[e['load-unload'].minutes,e['load-unload'].band]),[[15,'ok'],[20,'b1'],[20,'b1'],[15,'ok'],[15,'ok']]);
+ assert.deepEqual(overlapPairs(night).map(p=>[p.first.id,p.second.id,p.minutes,p.match,p.date]),[['113-1','112-0',10,'vehicle','2026-11-01']],'across two dates, by the clock of each card');
+ // A trip ending at the minute the other starts is not an overlap; one minute more is.
+ const touch=(start)=>tripEntries(normalise([book(121,'Site T','SAMPLE DRIVER 121','V701',[trip('EX1','14:00','14:20')],{assetId:701,caliberId:'CMPL40011',...B}),
+  book(122,'Site T','SAMPLE DRIVER 122','V701',[trip('EX1',start,'14:35')],{assetId:701,caliberId:'CMPL40012',...B})]));
+ assert.equal(overlapPairs(touch('14:20')).length,0);
+ assert.deepEqual(overlapPairs(touch('14:19')).map(p=>[p.minutes,p.match]),[[1,'vehicle']]);
+ // The same driver on two vehicles at once; a dummy ID or no ID is never matched by driver.
+ const driver=(caliberId)=>tripEntries(normalise([book(131,'Site D',"SAMPLE DRIVER",'V702',[trip('EX1','14:00','14:20')],{assetId:702,caliberId,...B}),
+  book(132,'Site D','SAMPLE DRIVER','V703',[trip('EX1','14:10','14:25')],{assetId:703,caliberId,...B})]));
+ assert.deepEqual(overlapPairs(driver('CMPL50001')).map(p=>[p.minutes,p.match]),[[10,'driver']]);
+ assert.equal(overlapPairs(driver('CMLL8856')).length,0,'shared dummy ID');assert.equal(overlapPairs(driver('')).length,0,'no ID');
+ // A trip not judged (misread time) takes no part: the Jayant 545-minute trip would cover the other card's correct trips.
+ const misread=tripEntries(normalise([book(141,'Site J','SAMPLE DRIVER 141','V704',[trip('EX1','7:21','7:45'),trip('EX1','11:18','08:23')],{assetId:704,caliberId:'CMPL60001',shiftName:'Shift B',cardShift:'II',masterShiftStart:'12:00:00',shiftHours:9}),
+  book(142,'Site J','SAMPLE DRIVER 142','V704',[trip('EX1','14:00','14:15')],{assetId:704,caliberId:'CMPL60002',shiftName:'Shift B',cardShift:'II',masterShiftStart:'12:00:00',shiftHours:9})]));
+ assert.equal(overlapPairs(misread).length,0);
+ // Filtered to one card, the pair has no partner and is not listed.
+ assert.equal(overlapPairs(rows.filter(e=>e.recordId==='101')).length,0);
+});

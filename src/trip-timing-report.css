@@ -25,6 +25,10 @@
 :root[data-theme="dark"] .tt-report .dsg-ranged thead .tt-b1{color:#8db6f2}
 :root[data-theme="dark"] .tt-report .dsg-ranged thead .tt-b2{color:#f3a456}
 :root[data-theme="dark"] .tt-report .dsg-ranged thead .tt-b3{color:#f08a8a}
+/* Overlaps (29 Nov 2026): same driver purple, same vehicle teal, both red. */
+.tt-report .tt-ov-driver,.tt-report .tt-chips button.tt-ov-driver{background:#6b3fa8;border-color:#55308a;color:#fff}
+.tt-report .tt-ov-vehicle,.tt-report .tt-chips button.tt-ov-vehicle{background:#0f7f7a;border-color:#0b625e;color:#fff}
+.tt-report .tt-ov-both,.tt-report .tt-chips button.tt-ov-both{background:#c92c2c;border-color:#a31f20;color:#fff}
 @media print{.tt-report .tt-band{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 .tt-report tr.tt-total td{font-weight:750;background:rgba(89,51,139,.07)}
 .tt-report .tt-notes{font-size:13px;color:#4f4660}

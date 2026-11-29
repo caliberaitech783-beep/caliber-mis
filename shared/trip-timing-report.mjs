@@ -6,7 +6,7 @@ import {tripSerialNumber} from './log-book-labels.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {equipmentGroupName} from './equipment-group.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
-import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,loadsBeforePreviousUnloading,readOnShiftClock} from './shift-clock.mjs';
+import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,loadsBeforePreviousUnloading,readOnShiftClock,shiftPosition,SLACK_BEFORE} from './shift-clock.mjs';
 import {personKey} from './employee-identity.mjs';
 import {isDummyEmployeeId} from './dummy-employee-ids.mjs';
 
@@ -92,12 +92,13 @@ export function tripEntries(records,{assets=[]}={}){
   // A gap is judged on its own two times: the unloading above and this loading. Until 29 Nov 2026 a wrong unloading time
   // on this row (outside the shift) also left the gap before it not judged.
   const outsideAt=value=>Boolean(shiftWindow&&value&&readOnShiftClock(value,shiftWindow).outside);
+  const vehicleKey=text(r.assetId)?'asset:'+text(r.assetId):fleetDoorKey(r.door)?'door:'+canonicalSiteName(r.location)+'|'+fleetDoorKey(r.door):'';
   trips.forEach((t,i)=>{
    const previous=i>0?trips[i-1]:null,next=trips[i+1]||null,outOfOrder=timed&&unloadsAfterNextLoading(t,next);
    const loadsEarly=timed&&loadsBeforePreviousUnloading(previous,t,shiftWindow),combined=timed?severalTrips(t.tripCount):0;
    const taken=timed?minutesBetween(t.loadingTime,t.unloadingTime):null,gap=timed&&previous?minutesBetween(previous.unloadingTime,t.loadingTime):null;
    out.push({id:r.id+'-'+i,recordId:String(r.id),book:r.book,date:r.bookDate,site:siteName(r.location),shift:r.shiftName||'',door:text(r.door)||'Not recorded',category,caliberId,driver,
-    driverKey,sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
+    driverKey,vehicleKey,span:timed?absoluteSpan(r.bookDate,shiftWindow,t.loadingTime,t.unloadingTime):null,sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
     loadingTime:clock(t.loadingTime),unloadingTime:clock(t.unloadingTime),previousUnloadingTime:previous?clock(previous.unloadingTime):'',first:i===0,
     clockNote:shiftClockNote(t,r.shiftName,window),writtenLoading:t.writtenLoadingTime||'',writtenUnloading:t.writtenUnloadingTime||'',outsideShift:Boolean(t.outsideShift),
     ...(outOfOrder?{nextLoadingTime:clock(next.loadingTime)}:{}),
@@ -105,7 +106,83 @@ export function tripEntries(records,{assets=[]}={}){
     'unload-load':timing(i>0,gap,previous?.unloadingTime,{outside:i>0&&(outsideAt(previous.unloadingTime)||outsideAt(t.loadingTime)),loadsEarly})});
   });
  }
- return out;
+ return markOverlaps(out);
+}
+
+// Overlaps across cards (owner, 29 Nov 2026). Gauri Pauni 01-11-26: one driver on one vehicle was saved on a Shift B card
+// and on a Shift C card with the same trip, 21:36 to 21:58, so both cards put him on two trips at once. One of the two
+// cards has a wrong time or shift, or it is the same paper saved twice; only the papers can say which, so nothing is
+// dropped or re-timed here: both trips stay as judged, each carries `overlaps`, and the Overlaps view lists the pairs.
+// Every trip is placed on one clock for all cards: the Book Date's day, from SLACK_BEFORE minutes before the card's shift
+// starts (so a Shift C trip after 12 at night falls on the next day). Cards with no shift window have no place on it.
+const dayNumber=date=>{const m=String(date||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]))/86400000:null;};
+function absoluteSpan(date,window,loading,unloading){
+ const day=dayNumber(date);if(day===null||!window)return null;
+ const from=shiftPosition(loading,window),to=shiftPosition(unloading,window);
+ if(from===null||to===null||to<from)return null;
+ const base=day*1440+window.start-SLACK_BEFORE;return [base+from,base+to];
+}
+// Two trips overlap when the same driver (an Employee ID number; never a dummy ID or a card with no ID) or the same
+// vehicle (the master vehicle saved on the card, else its door number at the site) is on both for at least one minute.
+// A trip ending at the minute the other starts does not overlap. Only trips that are judged take part: a trip already
+// not judged for a misread or wrongly written time, a time outside the shift or several trips on one line would mark
+// correct trips around it. Trips of one card are left to the order checks above. A pair matched by both the driver and
+// the vehicle is one pair.
+const overlapKeys={driver:e=>e.driverKey.startsWith('["id"')?e.driverKey:'',vehicle:e=>e.vehicleKey};
+function markOverlaps(entries){
+ const candidates=entries.filter(e=>e.span&&e['load-unload'].band),pairs=new Map();
+ for(const [by,keyOf] of Object.entries(overlapKeys)){
+  const groups=new Map();
+  for(const e of candidates){const key=keyOf(e);if(!key)continue;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(e);}
+  for(const list of groups.values()){
+   if(list.length<2)continue;
+   list.sort((x,y)=>x.span[0]-y.span[0]||x.span[1]-y.span[1]);
+   let open=[];
+   for(const e of list){
+    open=open.filter(o=>o.span[1]>e.span[0]);
+    for(const o of open){
+     if(o.recordId===e.recordId)continue;
+     const minutes=Math.min(o.span[1],e.span[1])-Math.max(o.span[0],e.span[0]);if(minutes<=0)continue;
+     const id=[o.id,e.id].sort().join('|');
+     if(!pairs.has(id))pairs.set(id,{a:o,b:e,minutes,by:new Set()});
+     pairs.get(id).by.add(by);
+    }
+    open.push(e);
+   }
+  }
+ }
+ if(!pairs.size)return entries;
+ const marks=new Map(),about=(other,pair)=>({id:other.id,recordId:other.recordId,book:other.book,date:other.date,shift:other.shift,site:other.site,sr:other.sr,door:other.door,driver:other.driver,caliberId:other.caliberId,
+  loadingTime:other.loadingTime,unloadingTime:other.unloadingTime,minutes:pair.minutes,by:[...pair.by].sort()});
+ for(const pair of pairs.values())for(const [one,other] of [[pair.a,pair.b],[pair.b,pair.a]]){if(!marks.has(one.id))marks.set(one.id,[]);marks.get(one.id).push(about(other,pair));}
+ return entries.map(e=>marks.has(e.id)?{...e,overlaps:marks.get(e.id)}:e);
+}
+// The pairs behind the Overlaps view, from entries tripEntries marked; a pair whose other trip is not among `entries`
+// (filtered out) is left out. `first` is the trip that starts first; the pair is listed under its site, date and shift.
+// `match`: driver, vehicle or both.
+export function overlapPairs(entries){
+ const byId=new Map(entries.map(e=>[e.id,e])),pairs=new Map();
+ for(const e of entries)for(const o of e.overlaps||[]){
+  const other=byId.get(o.id);if(!other)continue;
+  const id=[e.id,o.id].sort().join('|');if(pairs.has(id))continue;
+  const order=(x,y)=>x.span[0]-y.span[0]||String(x.recordId).localeCompare(String(y.recordId),undefined,{numeric:true})||x.id.localeCompare(y.id,undefined,{numeric:true});
+  const [first,second]=order(e,other)<=0?[e,other]:[other,e];
+  pairs.set(id,{id,first,second,minutes:o.minutes,by:o.by,match:o.by.length>1?'both':o.by[0],site:first.site,date:first.date,shift:first.shift});
+ }
+ return [...pairs.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.shift).localeCompare(String(b.shift),undefined,{numeric:true})||b.minutes-a.minutes||a.id.localeCompare(b.id));
+}
+export const OVERLAP_MATCHES={driver:'Same driver',vehicle:'Same vehicle',both:'Same driver and vehicle'};
+export const overlapSlotKey=p=>JSON.stringify([p.date,p.shift]);
+// One line per site, or per date and shift, with the pairs in it. `rows` counts each trip row once (record and trip index).
+export function summariseOverlaps(pairs,group){
+ const keyOf=group==='site'?p=>p.site:overlapSlotKey,groups=new Map();
+ for(const p of pairs){const key=keyOf(p);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p);}
+ const line=(key,list,extra)=>{const rows=new Set();for(const p of list){rows.add(p.first.id);rows.add(p.second.id);}
+  return {id:group+':'+key,key,site:list[0]?.site||'',date:list[0]?.date||'',shift:list[0]?.shift||'',pairs:list.length,rows:rows.size,driver:list.filter(p=>p.match==='driver').length,vehicle:list.filter(p=>p.match==='vehicle').length,both:list.filter(p=>p.match==='both').length,
+   longest:list.length?Math.max(...list.map(p=>p.minutes)):null,...extra};};
+ const rows=[...groups.entries()].map(([key,list])=>line(key,list));
+ if(group==='site')rows.sort((a,b)=>a.site.localeCompare(b.site));else rows.sort((a,b)=>String(b.date).localeCompare(String(a.date))||a.shift.localeCompare(b.shift,undefined,{numeric:true}));
+ return {rows,total:line(null,pairs,{id:group+':total',total:true,site:'ALL SITES',date:'',shift:'ALL SHIFTS'})};
 }
 
 const keyOf={site:e=>e.site,shift:e=>JSON.stringify([e.date,e.shift]),category:e=>e.category,driver:e=>e.driverKey,door:e=>e.door,machine:e=>e.machine};
@@ -115,8 +192,9 @@ const OTHER={'load-unload':'unload-load','unload-load':'load-unload'};
 const keyFor=(group,bySite)=>bySite&&group!=='site'?e=>JSON.stringify([e.site,keyOf[group](e)]):keyOf[group];
 export const groupKey=(group,entry,bySite=false)=>keyFor(group,bySite)(entry);
 function counts(entries,mode){
- const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,combined:0,combinedTrips:0,[EXCEPTION_KEY]:0};const late=new Set();
- for(const e of entries){const m=e[mode];if(!m.counted)continue;if(!m.band){c.notJudged++;if(m.combined){c.combined++;c.combinedTrips+=m.combined;}continue;}c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
+ const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,combined:0,combinedTrips:0,overlapping:0,[EXCEPTION_KEY]:0};const late=new Set();
+ for(const e of entries){const m=e[mode];if(!m.counted)continue;if(!m.band){c.notJudged++;if(m.combined){c.combined++;c.combinedTrips+=m.combined;}continue;}
+  if(mode==='load-unload'&&e.overlaps?.length)c.overlapping++;c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
  c.percent=c.timed?Math.round(c.over/c.timed*1000)/10:null;c.driversLate=late.size;
  // Delays of the same rows in the other timing, so one line shows everything against a driver.
  c.otherOver=entries.filter(e=>{const o=e[OTHER[mode]];return o.counted&&o.band&&o.band!=='ok';}).length;return c;
@@ -149,6 +227,8 @@ export function entryRemark(e){
  if(trip.combined)notes.push(`${trip.combined} trips written on one line (${e.loadingTime||'—'} to ${e.unloadingTime||'—'}${trip.minutes===null?'':', '+trip.minutes+' min in all'}): the time of each trip is not known, not judged`);
  if(!trip.band&&!trip.outside&&!trip.outOfOrder&&!trip.loadsEarly&&!trip.combined)notes.push(trip.minutes===null?'Loading or unloading time not written: not judged':'Time is longer than a shift: check the times');
  if(!e.first&&!e['unload-load'].band)notes.push(e['unload-load'].loadsEarly?'Gap not judged: this loading is before the trip above unloaded':e['unload-load'].outside?'Gap not judged: a time is outside the shift':e['unload-load'].minutes===null?'Gap not judged: a time is not written':'Gap is longer than a shift: check the times');
+ const ddmmyy=d=>/^\d{4}-\d{2}-\d{2}/.test(String(d))?d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4):String(d||'');
+ for(const o of e.overlaps||[])notes.push(`Overlaps ${o.minutes} min with ${o.book} trip ${o.sr} (${ddmmyy(o.date)} · ${o.shift||'shift not recorded'}, ${o.loadingTime} to ${o.unloadingTime}), ${o.by.length>1?'same driver and vehicle':'same '+o.by[0]}: check both papers`);
  for(const [mode,what] of [['load-unload','loading to unloading'],['unload-load','gap before this loading']]){const m=e[mode];if(m.excepted>0)notes.push(`Exception time: ${m.excepted} of ${m.rawMinutes} min not counted (${what})`);}
  return notes.join(' · ');
 }

@@ -3,6 +3,7 @@ import {StepBackButton} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport} from './date-shift-grid.jsx';
 import {tableLayoutAccount} from './table-layouts.mjs';
 import {BANDS,BAND_LABELS,MODES,GROUPS,DELAY_LIMIT,EXCEPTION_KEY,EXCEPTION_LABEL,tripEntries,summarise,delayedEntries,entryRemark,groupKey,
+ overlapPairs,summariseOverlaps,overlapSlotKey,OVERLAP_MATCHES,
  withExceptionTime,addExceptionRule,exceptionRulesFor,exceptionSiteKey,exceptionStorageKey,readExceptionView,storeExceptionView} from '../shared/trip-timing-report.mjs';
 import './trip-timing-report.css';
 
@@ -99,6 +100,82 @@ function useStep2InView(){
 // The minutes of each colour, written above it in Step 2: "15–20 min", "20–30 min", "30+ min".
 export const bandRange=b=>b.upTo===Infinity?b.above+'+ min':b.above+'–'+b.upTo+' min';
 
+// Overlaps (owner, 29 Nov 2026): the same driver or the same vehicle on two trips at the same time, on two cards. Steps as
+// every report: Step 1 sites, Step 2 date by shift, Step 3 the pairs of one shift, Step 4 the two cards side by side.
+// A pair is listed under the site, date and shift of the trip that starts first.
+const OVERLAP_BOXES=Object.entries(OVERLAP_MATCHES).map(([key,label])=>({key,label,className:'tt-band tt-ov-'+key}));
+export function overlapSummaryColumns(group,onBox){
+ const box=b=>column(b.key,b.label,null,r=>r[b.key]>0?(onBox?<button type="button" className={b.className} title={'Show only '+b.label} onClick={e=>{e.stopPropagation();onBox(r,b.key);}}>{r[b.key]}</button>:<span className={b.className}>{r[b.key]}</span>):r[b.key]);
+ return [...(group==='site'?[column('site','Site')]:[column('date','Date',r=>r.total?'ALL DATES':day(r.date)),column('shift','Shift')]),column('pairs','Overlapping pairs'),column('rows','Trip rows in them'),
+  ...OVERLAP_BOXES.map(box),column('longest','Longest overlap (min)')];
+}
+// Each card takes two columns, so the pair fits the screen with book numbers as long as the sites' own: the card (with its
+// date, shift and door below it) and the driver (with the trip below it).
+const cardWhere=e=>day(e.date)+' · '+(e.shift||'shift not recorded')+' · door '+e.door;
+const driverOf=e=>(e.driver||'Name not recorded')+' · '+(e.caliberId||'ID not recorded');
+const tripOf=e=>'Tr '+e.sr+' · '+e.loadingTime+' to '+e.unloadingTime;
+const SAME_SHORT={driver:'Driver',vehicle:'Vehicle',both:'Driver + vehicle'};
+const twoLines=(top,below)=><span>{top}<small>{below}</small></span>;
+export function overlapPairColumns(manySites=false){
+ const card=(n,pick)=>[column('card'+n,'Card '+n,p=>pick(p).book+' · '+cardWhere(pick(p)),p=>twoLines(pick(p).book,cardWhere(pick(p)))),
+  column('trip'+n,'Driver and trip '+n,p=>driverOf(pick(p))+' · '+tripOf(pick(p)),p=>twoLines(driverOf(pick(p)),tripOf(pick(p))))];
+ return [column('date','Date',p=>day(p.date)),column('shift','Shift'),...(manySites?[column('site','Site')]:[]),column('match','Same',p=>SAME_SHORT[p.match],p=><span className={'tt-band tt-ov-'+p.match}>{SAME_SHORT[p.match]}</span>),column('minutes','Overlap (min)'),
+  ...card(1,p=>p.first),...card(2,p=>p.second)];
+}
+function OverlapSteps({entries,ReportSection,dataReady,period}){
+ const [site,setSite]=useState(''),[slot,setSlot]=useState(null),[box,setBox]=useState(''),[pairId,setPairId]=useState('');
+ const pairs=useMemo(()=>overlapPairs(entries),[entries]);
+ const sites=summariseOverlaps(pairs,'site');
+ const sitePairs=!site?[]:site===EVERY?pairs:pairs.filter(p=>p.site===site),siteLabel=site===EVERY?'All sites':site;
+ const slots=summariseOverlaps(sitePairs,'shift');
+ const slotPairs=!slot?[]:slot.key===EVERY?sitePairs:sitePairs.filter(p=>overlapSlotKey(p)===slot.key);
+ const listed=box?slotPairs.filter(p=>p.match===box):slotPairs;
+ const pair=pairId?pairs.find(p=>p.id===pairId):null;
+ const cardRows=pair?entries.filter(e=>e.recordId===pair.first.recordId||e.recordId===pair.second.recordId):[];
+ const level=!site?1:!slot?2:!pair?3:4;
+ const openSite=(r,only='')=>{setSite(r.total?EVERY:r.key);setSlot(null);setBox(only);setPairId('');};
+ const openSlot=(r,only=box)=>{setSlot(r.total?{key:EVERY,label:'All dates and shifts'}:{key:r.key,label:day(r.date)+' · '+r.shift});setBox(only);setPairId('');};
+ const crumbs=[['All sites',()=>{setSite('');setSlot(null);setBox('');setPairId('');}],...(site?[[siteLabel,()=>{setSlot(null);setPairId('');}]]:[]),...(slot?[[slot.label,()=>setPairId('')]]:[]),...(pair?[[pair.first.book+' and '+pair.second.book,null]]:[])];
+ const back=level>1?crumbs[level-2][1]:null;
+ const picked=(r,key)=>key&&(r.total?key===EVERY:r.key===key)?' report-row-picked':'';
+ const line=t=>t.pairs?`${t.pairs} pair${t.pairs===1?'':'s'} of trips overlap (${t.rows} trip rows): the same driver or the same vehicle on two trips at the same time, on two cards. ${OVERLAP_BOXES.map(b=>t[b.key]+' '+b.label.toLowerCase()).join(', ')}. One of the two cards usually has a wrong time or shift, or it is the same paper saved twice: compare both papers before correcting either. These trips are still counted in the delay views.`:'No two trips of the same driver or vehicle overlap in these dates and filters.';
+ const grid=dateShiftGrid(slots.rows,{sumKeys:['pairs','rows','driver','vehicle','both']});
+ const boxes=OVERLAP_BOXES.filter(b=>!box||b.key===box);
+ const dayColumns=[{key:'pairs',label:'Day pairs',value:t=>t.pairs}];
+ const gridExport=dateShiftExport(grid,{count:r=>r.pairs,countLabel:'pairs',boxes,dayColumns});
+ const chips=t=><nav className="tt-chips" aria-label="Same driver or vehicle">{[['','All pairs',t.pairs],...OVERLAP_BOXES.map(b=>[b.key,b.label,t[b.key]])].map(([key,label,n])=><button key={key||'all'} type="button" className={key?'tt-ov-'+key:''} aria-current={box===key?'page':undefined} onClick={()=>setBox(key)}>{label} · {n}</button>)}</nav>;
+ return <>
+  <nav className="tt-crumbs" aria-label="Steps">{back&&<StepBackButton onBack={back} label={'Back to '+crumbs[level-2][0]}/>}{crumbs.map(([label,go],i)=><React.Fragment key={i}>{i>0&&<span aria-hidden="true">›</span>}{go&&i<crumbs.length-1?<button type="button" onClick={go}>{label}</button>:<strong aria-current="step">{label}</strong>}</React.Fragment>)}</nav>
+  <p className="tt-insight">{line(sites.total)}</p>
+  <ReportSection key="tt-ov-sites" reportKey="Trip timing overlaps sites" dataReady={dataReady} title={'Step 1 · Overlaps · All sites · '+period} category="operations-timing-overlap-sites" description="One line per site. Press a site to see it date by date and shift by shift. Press a coloured number to see only those pairs."
+   rows={sites.rows.length?[...sites.rows,sites.total]:[]} columns={overlapSummaryColumns('site',openSite)} rowKey={r=>r.id} rowClassName={r=>(r.total?'tt-total':'')+picked(r,site)} onRowClick={r=>openSite(r)} emptyMessage="No overlapping trips in these dates and filters."/>
+  {level>=2&&<>
+   <p className="tt-insight">{line(slots.total)}</p>
+   {chips(slots.total)}
+   <ReportSection key={'tt-ov-shifts-'+site+box} reportKey="Trip timing overlaps shifts" dataReady={dataReady} title={'Step 2 · Overlaps · '+siteLabel+' · date by shift · '+period+(box?' · '+OVERLAP_MATCHES[box]:'')} category="operations-timing-overlap-shifts" description="In each box: the pairs of that shift (by the trip that starts first), then how many are the same driver, the same vehicle, or both. Press a box for its pairs."
+    rows={gridExport.rows} columns={gridExport.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
+    <DateShiftGrid grid={grid} count={r=>r.pairs} countLabel="Pairs" boxes={boxes} dayColumns={dayColumns} onOpen={(r,b)=>openSlot(r,b||box)} onOpenAll={()=>openSlot(slots.total)}
+     isPicked={r=>slot?.key===r.key} pickedBox={box} allPicked={slot?.key===EVERY} ariaLabel="Overlapping pairs by date and shift" emptyMessage="No overlapping trips here."/>
+   </ReportSection>
+  </>}
+  {level>=3&&<>
+   {chips(summariseOverlaps(slotPairs,'site').total)}
+   <ReportSection key={'tt-ov-pairs-'+site+slot.key+box} reportKey="Trip timing overlap pairs" dataReady={dataReady} title={'Step 3 · Overlaps · '+siteLabel+' · '+slot.label+(box?' · '+OVERLAP_MATCHES[box]:'')} category="operations-timing-overlap-pairs" description="Every pair, newest first, longest overlap first. Press a pair to see both cards."
+    rows={listed} columns={overlapPairColumns(site===EVERY)} rowKey={p=>p.id} rowClassName={p=>p.id===pairId?'report-row-picked':''} onRowClick={p=>setPairId(p.id)} emptyMessage="No pair here."/>
+  </>}
+  {level>=4&&pair&&<ReportSection key={'tt-ov-cards-'+pair.id} reportKey="Trip timing overlap cards" dataReady={dataReady} showSearch={false} title={'Step 4 · Two cards · '+pair.first.book+' and '+pair.second.book} category="operations-timing-overlap-cards"
+   description={`${OVERLAP_MATCHES[pair.match]} · ${pair.minutes} min at the same time · card 1: ${day(pair.first.date)} ${pair.first.shift}, door ${pair.first.door}, ${pair.first.driver||'name not recorded'} · card 2: ${day(pair.second.date)} ${pair.second.shift}, door ${pair.second.door}, ${pair.second.driver||'name not recorded'} · every trip row of both cards`}
+   rows={cardRows} columns={[column('book','Card',e=>e.book+' · '+day(e.date)+' · '+(e.shift||'—'),e=>twoLines(e.book,day(e.date)+' · '+(e.shift||'shift not recorded'))),...cardColumns.filter(c=>!['site','date','shift'].includes(c.key))]} rowKey={e=>e.id} rowClassName={e=>e.id===pair.first.id||e.id===pair.second.id?'report-row-picked':''} emptyMessage="No trip rows on these cards."/>}
+  <details className="tt-notes"><summary>How overlaps are found</summary><ul>
+   <li>Two trips overlap when the same driver (by the number of the Employee ID) or the same vehicle (the vehicle saved on the card, else its door number at the site) is on both for at least one minute. A trip that ends at the minute the other starts does not overlap.</li>
+   <li>Every trip is placed on one clock for all cards, from the card's Book Date and shift: a Shift C trip after 12 at night counts on the next day, so cards of two dates are compared too. A card with no shift hours is not compared.</li>
+   <li>Only trips that are judged are compared. A trip not judged for a misread time, a time outside the shift or several trips on one line is left out, so it cannot mark the correct trips around it. Trips of one card are checked by the order checks of the delay views.</li>
+   <li>A pair with the same driver and the same vehicle is one pair. Shared dummy IDs and cards with no ID are compared by vehicle only.</li>
+   <li>Nothing is dropped or corrected here: both trips stay in the delay views, and the trip card's Remark names the other trip.</li>
+  </ul></details>
+ </>;
+}
+
 export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null}){
  const step2InView=useStep2InView();
  const [mode,setMode]=useState('load-unload'),[group,setGroup]=useState('driver'),[site,setSite]=useState(''),[item,setItem]=useState(null),[band,setBand]=useState(''),[card,setCard]=useState(''),[slot,setSlot]=useState(null);
@@ -114,8 +191,9 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  const rawEntries=useMemo(()=>tripEntries(records,{assets}),[records,assets]);
  const entries=useMemo(()=>exception?withExceptionTime(rawEntries,personal.rules):rawEntries,[rawEntries,exception,personal.rules]);
  const visible=useMemo(()=>loading?entries.filter(e=>e.machine===loading):entries,[entries,loading]);
- const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[...Object.entries(MODES).map(([key,m])=>[key,m.label]),['rows','All trip rows']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}}>{label}</button>)}</nav>;
+ const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[...Object.entries(MODES).map(([key,m])=>[key,m.label]),['overlaps','Overlaps'],['rows','All trip rows']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}}>{label}</button>)}</nav>;
  if(mode==='rows')return <div className="tt-report">{tabs}{rowsView}</div>;
+ if(mode==='overlaps')return <div className="tt-report">{tabs}<OverlapSteps entries={visible} ReportSection={ReportSection} dataReady={dataReady} period={period}/></div>;
  const m=MODES[mode],what=mode==='load-unload'?'from loading to unloading':'from unloading to the next loading';
  const sites=summarise(visible,mode,'site');
  const siteEntries=!site?[]:site===EVERY?visible:visible.filter(e=>e.site===site),siteLabel=site===EVERY?'All sites':site;
@@ -138,7 +216,7 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
   ...(category?[[category.label,()=>{setItem(null);setCard('');}]]:[]),...(item?[[item.label,()=>setCard('')]]:[]),...(card?[[cardHead?.book||'Trip card',null]]:[])];
  const chips=(total,count)=><nav className="tt-chips" aria-label="Delay band">{[['','All over '+DELAY_LIMIT+' min',total],...BANDS.map(b=>[b.key,b.label,count(b.key)]),...(exception?[[EXCEPTION_KEY,EXCEPTION_LABEL,count(EXCEPTION_KEY)]]:[])].map(([key,label,n])=><button key={key||'all'} type="button" className={key?'tt-'+key:''} aria-current={band===key?'page':undefined} onClick={()=>setBand(key)}>{label} · {n}</button>)}</nav>;
  const exceptionLine=t=>!exception?'':t[EXCEPTION_KEY]?` Personalised view: your exception time moved ${t[EXCEPTION_KEY]} ${m.noun}${t[EXCEPTION_KEY]===1?'':'s'} to a lower band.`:` Personalised view: no ${m.noun} here falls in your exception time.`;
- const summaryLine=t=>(t.timed?`${t.over} of ${t.timed} timed ${m.noun}s (${t.percent}%) took more than ${DELAY_LIMIT} minutes ${what}: ${BANDS.map(b=>t[b.key]+' in '+b.label).join(', ')}.${t.notJudged?' '+t.notJudged+' could not be judged'+(t.combined?` (${t.combined} of them ${t.combined===1?'is a row':'are rows'} with several trips written on one line, ${t.combinedTrips} trips in all)`:'')+'.':''}`:`No ${m.noun} with both times written in these dates and filters.`)+exceptionLine(t);
+ const summaryLine=t=>(t.timed?`${t.over} of ${t.timed} timed ${m.noun}s (${t.percent}%) took more than ${DELAY_LIMIT} minutes ${what}: ${BANDS.map(b=>t[b.key]+' in '+b.label).join(', ')}.${t.notJudged?' '+t.notJudged+' could not be judged'+(t.combined?` (${t.combined} of them ${t.combined===1?'is a row':'are rows'} with several trips written on one line, ${t.combinedTrips} trips in all)`:'')+'.':''}${t.overlapping?` ${t.overlapping} of the timed ${m.noun}s overlap a trip of the same driver or vehicle on another card: see Overlaps.`:''}`:`No ${m.noun} with both times written in these dates and filters.`)+exceptionLine(t);
  const withTotal=(rows,total)=>rows.length?[...rows,total]:[];
  // Step 2 is the date by shift table of the OT report: a colour chosen above it keeps only that colour in the boxes.
  const gridBoxes=[...BANDS,...(exception?[{key:EXCEPTION_KEY,label:EXCEPTION_LABEL}]:[])].filter(b=>!band||b.key===band).map(b=>({key:b.key,label:LABELS[b.key],range:b.key===EXCEPTION_KEY?'Exception':bandRange(b),className:'tt-band tt-'+b.key}));
