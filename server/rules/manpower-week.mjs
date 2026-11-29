@@ -6,6 +6,7 @@
 import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells,joinOtReports} from './manpower-report.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
+import {packJson,unpackJson} from './packed-json.mjs';
 
 export function buildManpowerWeek({rows,rowsJson,masters,mastersJson,attendance,batches,filters,view,hrChanges=[]}){
  rows??=JSON.parse(rowsJson);masters??=JSON.parse(mastersJson);
@@ -17,8 +18,12 @@ export function buildManpowerWeek({rows,rowsJson,masters,mastersJson,attendance,
 // week can be kept and used again (server/routes/manpower-report-api.mjs, readOtWeeks), and the answer joined from the week
 // texts on the worker too, with the login's sites, written as the JSON text that is sent. The main thread unpacks nothing.
 export const otWeekJson=input=>JSON.stringify(buildManpowerWeek({...input,view:'ot'}));
+// The same day, a few hours on: one open of 1 to 29 Nov of every site left three week texts of about 35 MB each in the
+// weeks' store (104 of its 130 MB), so the four finished weeks of a month never all fitted and the attendance screens'
+// weeks had no room. The worker now hands a week over packed (server/rules/packed-json.mjs) and unpacks the weeks it joins.
+export const otWeekPacked=input=>packJson(otWeekJson(input));
 export function otAnswerJson({weeks,filters,scope,generatedAt=new Date().toISOString()}){
- const report=joinOtReports(weeks.map(({window,json})=>({window,report:JSON.parse(json)})),filters),allowed=site=>siteAllowed(scope,site);
+ const report=joinOtReports(weeks.map(({window,json})=>({window,report:JSON.parse(unpackJson(json))})),filters),allowed=site=>siteAllowed(scope,site);
  return JSON.stringify({...report,otSites:report.otSites.filter(s=>allowed(s.site)),attendanceSites:report.attendanceSites.filter(s=>allowed(s.site)),attendanceShifts:report.attendanceShifts.filter(s=>allowed(s.siteKey)),generatedAt});
 }
 // The Manpower by Category counts of a month's card keys (JSON text of the joined weeks' details lines).

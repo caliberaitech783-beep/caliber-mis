@@ -97,7 +97,8 @@ export function createKeptMasters({read=reportMastersText}={}){
 // OT & Multiple Duties kept week by week (29 Nov 2026). Measured on live that morning: dashboard Sr 3 for 1 to 29 Nov of
 // every site took 240 s on the server, and Azure ends any request at 230 s, so the page got an empty answer ("Unexpected end
 // of JSON input"). Every open read and built every week of the month again, also the weeks that ended long ago.
-// Now a week that ended at least two days ago is kept as the JSON text of its build, by a key made of everything it is
+// Now a week that ended at least two days ago is kept as the JSON text of its build (packed, since the afternoon of the
+// same day: server/rules/packed-json.mjs), by a key made of everything it is
 // built from: the login's sites and the sites read, the dates and filters, the masters, the batches of the week and the
 // day on either side, the fingerprint of every saved site-day in those dates (count, ids and revisions of its cards, with
 // its batches' lock counts), the batches each of those cards sits in (CARD_BATCH_MARKS_SQL), the zero-trip entries and

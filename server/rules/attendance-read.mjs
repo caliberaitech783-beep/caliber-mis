@@ -6,7 +6,7 @@
 // saves, auto-saves and every page waited behind it. Now the database hands over each week's cards as JSON text, a report
 // worker (report-build-pool.mjs) unpacks and builds the week, and the worker also joins the weeks and writes the answer as
 // JSON text. The main thread only passes text along. The figures are the same as before; only where the work runs changed.
-import {gzipSync,gunzipSync} from 'node:zlib';
+import {packJson,unpackJson} from './packed-json.mjs';
 import {buildManpowerReport,joinAttendanceReports,pendingSiteDays,manpowerFilters,TWO_SITE_FLAGS} from './manpower-report.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
@@ -141,7 +141,6 @@ export const attendanceDaysJson=({days,...input})=>{
 // A built day is kept packed (29 Nov 2026; see server/services/attendance-answer-cache.mjs). Both ways run on the report
 // worker: the build hands the days over packed, and the answer unpacks the days it is given. Level 1: the fastest, and
 // a day of every site still packs to about a sixteenth. A week of the register stays text and is passed through as it is.
-export const packDay=text=>gzipSync(text,{level:1});
-export const unpackDay=piece=>typeof piece==='string'?piece:gunzipSync(piece).toString();
+export const packDay=packJson,unpackDay=unpackJson;
 export const attendanceDaysPacked=input=>Object.fromEntries(Object.entries(attendanceDaysJson(input)).map(([date,text])=>[date,packDay(text)]));
 export const attendanceAnswerJson=({weeks,...rest})=>JSON.stringify(attendanceAnswer({...rest,parts:weeks.map(({window,json})=>({window,report:JSON.parse(unpackDay(json))}))}));

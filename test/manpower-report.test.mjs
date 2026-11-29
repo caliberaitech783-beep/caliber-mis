@@ -985,3 +985,54 @@ test('the health page shows the built days\' store beside the weeks and the answ
  const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
  assert.ok(server.includes('attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats()'),'attendanceDays is on the health page');
 });
+
+// 29 Nov 2026 (owner: "Yes, look into it"). The afternoon the OT weeks were first kept (PR 617), one open of OT & Multiple
+// Duties for 1 to 29 Nov of every site left three week texts of about 35 MB each in the weeks' store: 104 of its 130 MB.
+// A month is four finished weeks, so they never all fit, and they left no room for the weeks of the attendance screens.
+// A kept OT week is now packed on the report worker, as the built days of the HR feed are.
+test('a kept OT week is packed on the worker and unpacks to the same week',async()=>{
+ const {otWeekJson,otWeekPacked,otAnswerJson}=await import('../server/rules/manpower-week.mjs');
+ const {packJson,unpackJson}=await import('../server/rules/packed-json.mjs');
+ const {packDay,unpackDay}=await import('../server/rules/attendance-read.mjs');
+ const {REPORT_BUILDS}=await import('../server/services/report-builds.mjs');
+ assert.equal(REPORT_BUILDS['manpower-ot-week'],otWeekPacked,'the worker hands the week over packed');
+ assert.equal(packDay,packJson);assert.equal(unpackDay,unpackJson,'one way of packing for the days and the weeks');
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=Array.from({length:60},(_,i)=>on(i+1,'2026-11-0'+(1+i%7),1+i%3,i%4?{}:{employeeId:22,caliberId:'102'}));
+ const filters=manpowerFilters({from:'2026-11-01',to:'2026-11-07',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'}),batches=lockedBatches();
+ const input={rowsJson:JSON.stringify(cards),attendance:[],mastersJson:JSON.stringify({assets,employees,shifts}),batches,filters,hrChanges:[]};
+ const text=otWeekJson(input),packed=otWeekPacked(input);
+ assert.ok(packed instanceof Uint8Array);
+ assert.equal(unpackJson(packed),text);
+ assert.equal(unpackJson(new Uint8Array(packed)),text,'as it arrives from a worker thread: plain bytes');
+ assert.equal(unpackJson(text),text,'text is left as it is');
+ assert.ok(packed.length<text.length/3,'packed '+packed.length+' of '+text.length);
+ const answer=json=>({...JSON.parse(otAnswerJson({weeks:[{window:{from:filters.from,to:filters.to},json}],filters,scope:{sites:null}})),generatedAt:''});
+ assert.deepEqual(answer(packed),answer(text),'the same answer from a packed week as from its text');
+ assert.ok(answer(packed).otDuties.length>0);
+});
+
+test('OT & Multiple Duties keeps its finished weeks packed, and answers the same from them',async()=>{
+ const {OT_WEEK_KEEP_MS}=await import('../server/routes/manpower-report-api.mjs');
+ const {unpackJson}=await import('../server/rules/packed-json.mjs');
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'},batches=lockedBatches();
+ const held=createTextCache(),put=[],builds=[];
+ const weeks={get:key=>held.get(key),set(key,value,keepMs){put.push({value,keepMs});held.set(key,value,keepMs);},stats:()=>held.stats()};
+ // today 30 Nov: all three weeks of 1 to 16 Nov are finished.
+ const h=apiHarness({sites:null},cards,{batches,answerCache:createTextCache(),today:'2026-11-30',builds,more:{otWeeks:weeks}});
+ const first=await h.run(range);
+ assert.equal(first.status,200);assert.equal(builds.filter(t=>t==='manpower-ot-week').length,3);
+ assert.equal(put.length,3,'every finished week is kept');
+ for(const {value,keepMs} of put){
+  assert.ok(value instanceof Uint8Array,'packed bytes, not text');assert.equal(keepMs,OT_WEEK_KEEP_MS);
+  const week=JSON.parse(unpackJson(value));assert.ok(Array.isArray(week.otDuties)&&Array.isArray(week.ot),'a whole OT week');
+ }
+ // Again: nothing is built, and the answer from the packed weeks is the same.
+ const again=await h.run(range);
+ assert.equal(builds.filter(t=>t==='manpower-ot-week').length,3,'no week is built again');assert.equal(held.stats().hits,3);
+ assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
+ const one=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
+ assert.deepEqual(again.result.ot,one.ot);assert.deepEqual(again.result.otDuties,one.otDuties);assert.deepEqual(again.result.attendanceShifts,one.attendanceShifts);
+});
