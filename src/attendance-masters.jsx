@@ -186,7 +186,7 @@ function RecordDays({kind,record,month,today,headers,onChanged}){
   </form>}
   {removing&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('DELETE',{reason});}}>
    <label>Why is this entry removed?<input required minLength={5} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
-   <p className="am-note">Its days leave attendance. A day the Directors have locked cannot change until RHR unlocks it.</p>
+   <p className="am-note">Its days leave attendance. A day Site HR has approved (frozen) cannot change until a Director reopens it with an OTP.</p>
    <div className="am-actions"><button type="submit" disabled={busy}>{busy?'Removing…':'Remove '+info.short}</button><button type="button" onClick={()=>setRemoving(false)}>Cancel</button></div>
   </form>}
   {error&&<p className="cr-error" role="alert">{error}</p>}

@@ -263,7 +263,8 @@ test('a roster locked for salary is unlocked only with a Director\'s OTP, and th
  await refused(noDirector.requestUnlock({site:'Majri OC',month:'2026-11',reason:'A card of 12 Nov was wrong',...hr}),409,/No Director is set for Majri OC/);
 });
 
-test('RHR cannot unlock a day of a month that is locked for salary',async t=>{
+// The attendance day is reopened with a Director's OTP since 29 Nov 2026 (it was RHR's).
+test('no OTP reopens a day of a month that is locked for salary',async t=>{
  const db=new PGlite();
  t.after(()=>db.close());
  await db.exec(`CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB);
@@ -276,12 +277,12 @@ test('RHR cannot unlock a day of a month that is locked for salary',async t=>{
  const approval=createAttendanceApproval({pool,env:{},log:()=>{},now:()=>Date.parse('2026-12-02T06:00:00Z'),salaryLocked:async day=>{asked.push(day);return salary;},
   deliverOtp:async request=>{sent.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};}});
  await approval.ensure();
- await db.query("INSERT INTO mis_attendance_approvers(level,scope,login) VALUES(3,'WCL','rhr.wcl')");
+ await db.query("INSERT INTO mis_attendance_approvers(level,scope,login) VALUES(3,'WCL','rhr.wcl'),(4,'*','director.one')");
  await db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,signature) VALUES('sasti ob','2026-11-18','Sasti OC',5,'locked','x')");
  await refused(approval.requestUnlock({site:'Sasti OC',date:'2026-11-18',reason:'Shift III card has the wrong driver',login:'maker1',name:'Maker'}),423,/locked for salary/);
- assert.deepEqual([asked[0],sent.length],[{site:'Sasti OC',date:'2026-11-18'},0],'no OTP goes to RHR');
+ assert.deepEqual([asked[0],sent.length],[{site:'Sasti OC',date:'2026-11-18'},0],'no OTP goes to a Director');
  salary='';
- assert.deepEqual((await approval.requestUnlock({site:'Sasti OC',date:'2026-11-18',reason:'Shift III card has the wrong driver',login:'maker1',name:'Maker'})).sentTo,['rhr.wcl']);
+ assert.deepEqual((await approval.requestUnlock({site:'Sasti OC',date:'2026-11-18',reason:'Shift III card has the wrong driver',login:'maker1',name:'Maker'})).sentTo,['director.one']);
 });
 
 test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, the routes listed, wired into the server and the menu',async()=>{

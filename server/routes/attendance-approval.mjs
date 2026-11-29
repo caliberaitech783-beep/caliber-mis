@@ -7,11 +7,12 @@
 // Telegram: one summary per approver, site and level, each day with its own Approve / Send back (att:<id>:a|b). Send back asks
 // for the reason as the next message in that chat. A timer (one server at a time) moves days whose batches are all
 // closed to Level 1 and sends the messages that are due.
-// A locked day: its raw site spellings and date go into mis_attendance_locked_sites, and database triggers on
-// mis_log_books, mis_shift_attendance and mis_vlb_batches refuse every change of that day (SQLSTATE CA423).
+// A frozen day (Site HR approved it, owner 29 Nov 2026; it was the Directors' lock until then): its raw site spellings
+// and date go into mis_attendance_locked_sites, and database triggers on mis_log_books, mis_shift_attendance and
+// mis_vlb_batches refuse every change of that day (SQLSTATE CA423), until a Director's OTP reopens it.
 import {randomBytes,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,ATTENDANCE_LOCKED_SQLSTATE,approvalUntil,levelInfo,levelLabel,siteKey,siteLabel,siteRegion,normalScope,scopeCovers,
+import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,FROZEN_HELP,isFrozenLevel,ALL_SITES,ATTENDANCE_LOCKED_SQLSTATE,approvalUntil,levelInfo,levelLabel,siteKey,siteLabel,siteRegion,normalScope,scopeCovers,
  approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
  UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage} from '../../shared/attendance-approval.mjs';
 import {VTC_TRAINING_REASON,OD_REASON} from '../../shared/vtc-training.mjs';
@@ -31,10 +32,10 @@ const LOCK_GUARD=`
    END IF;
   END IF;
   IF TG_OP IN ('UPDATE','DELETE') AND mis_attendance_day_locked(OLD.site,OLD.book_date) THEN
-   RAISE EXCEPTION 'Attendance of % on % is locked after the Directors approved it. Nothing of this day can change.',OLD.site,to_char(OLD.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
+   RAISE EXCEPTION 'Attendance of % on % is frozen by attendance approval (Site HR approved it); only a Director reopens it with an OTP. Nothing of this day can change.',OLD.site,to_char(OLD.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
   END IF;
   IF TG_OP IN ('INSERT','UPDATE') AND mis_attendance_day_locked(NEW.site,NEW.book_date) THEN
-   RAISE EXCEPTION 'Attendance of % on % is locked after the Directors approved it. Nothing of this day can change.',NEW.site,to_char(NEW.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
+   RAISE EXCEPTION 'Attendance of % on % is frozen by attendance approval (Site HR approved it); only a Director reopens it with an OTP. Nothing of this day can change.',NEW.site,to_char(NEW.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
   END IF;
   IF TG_OP='DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
@@ -42,15 +43,15 @@ const LOCK_GUARD=`
  CREATE OR REPLACE FUNCTION mis_attendance_batch_guard() RETURNS trigger LANGUAGE plpgsql AS $g$
  BEGIN
   IF TG_OP='INSERT' AND mis_attendance_day_locked(NEW.site,NEW.book_date) THEN
-   RAISE EXCEPTION 'Attendance of % on % is locked after the Directors approved it. No batch can be added for this day.',NEW.site,to_char(NEW.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
+   RAISE EXCEPTION 'Attendance of % on % is frozen by attendance approval (Site HR approved it); only a Director reopens it with an OTP. No batch can be added for this day.',NEW.site,to_char(NEW.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
   END IF;
   IF TG_OP='DELETE' AND mis_attendance_day_locked(OLD.site,OLD.book_date) THEN
-   RAISE EXCEPTION 'Attendance of % on % is locked after the Directors approved it. Its batches cannot be deleted.',OLD.site,to_char(OLD.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
+   RAISE EXCEPTION 'Attendance of % on % is frozen by attendance approval (Site HR approved it); only a Director reopens it with an OTP. Its batches cannot be deleted.',OLD.site,to_char(OLD.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
   END IF;
   IF TG_OP='UPDATE' AND (mis_attendance_day_locked(OLD.site,OLD.book_date) OR mis_attendance_day_locked(NEW.site,NEW.book_date)) AND (
-     (OLD.closed_at IS NOT NULL AND NEW.closed_at IS NULL) OR NEW.site IS DISTINCT FROM OLD.site OR NEW.book_date IS DISTINCT FROM OLD.book_date
+     NEW.closed_at IS DISTINCT FROM OLD.closed_at OR NEW.closure_revision IS DISTINCT FROM OLD.closure_revision OR NEW.site IS DISTINCT FROM OLD.site OR NEW.book_date IS DISTINCT FROM OLD.book_date
      OR NEW.shift IS DISTINCT FROM OLD.shift OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at OR NEW.archived_at IS DISTINCT FROM OLD.archived_at) THEN
-   RAISE EXCEPTION 'Attendance of % on % is locked after the Directors approved it. Its batches cannot be reopened, moved or deleted.',OLD.site,to_char(OLD.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
+   RAISE EXCEPTION 'Attendance of % on % is frozen by attendance approval (Site HR approved it); only a Director reopens it with an OTP. Its batches cannot be reopened, moved or deleted.',OLD.site,to_char(OLD.book_date,'DD-MM-YYYY') USING ERRCODE='${ATTENDANCE_LOCKED_SQLSTATE}';
   END IF;
   IF TG_OP='DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
@@ -89,6 +90,9 @@ export const ATTENDANCE_APPROVAL_SCHEMA=`
 
 const REASON_WAIT_MINUTES=30;
 const SEND_PER_RUN=300;
+// Telegram after an approval waits this long for more approvals close behind it, and never longer than NOTIFY_LATEST_MS.
+const NOTIFY_DELAY_MS=2500,NOTIFY_LATEST_MS=15000;
+const ACT_MANY_MAX=62;
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
@@ -101,7 +105,7 @@ const asState=row=>row&&{level:Number(row.level),status:row.status,signature:row
 // quietMinutes / maxWaitMinutes (owner, 29 Nov 2026: 20 days approved one by one came as 20 messages): the days of one site
 // and level wait until no day has reached that level for quietMinutes, or the first of them has waited maxWaitMinutes,
 // and then go in one message.
-export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error,quietMinutes=10,maxWaitMinutes=30}){
+export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error,notifyDelayMs=NOTIFY_DELAY_MS,quietMinutes=10,maxWaitMinutes=30}){
  let schema=null;
  const ensure=()=>schema??=pool.query(ATTENDANCE_APPROVAL_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -130,15 +134,34 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  }
  async function savedDays(db){return new Map((await db.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE book_date BETWEEN $1::date AND $2::date',[APPROVAL_FROM,until()])).rows.map(r=>[r.site_key+'|'+r.date,r]));}
 
+ // The raw site spellings of a day (batches, cards, Present entries) go into mis_attendance_locked_sites: the triggers
+ // then refuse every change of that day. Called from Site HR's approval on (the freeze) and for the Directors' lock.
+ async function freezeDay(db,day,date){
+  const key=day.siteKey,raws=new Set(day.rawSites);
+  for(const table of ['mis_log_books','mis_shift_attendance']){
+   const {rows}=await db.query(`SELECT DISTINCT lower(btrim(site)) AS site FROM ${table} WHERE book_date=$1::date`,[date]).catch(()=>({rows:[]}));
+   for(const r of rows)if(siteKey(r.site)===key)raws.add(r.site);
+  }
+  for(const raw of raws)await db.query('INSERT INTO mis_attendance_locked_sites(site,book_date) VALUES($1,$2::date) ON CONFLICT DO NOTHING',[raw,date]);
+ }
+
  // Every closed day of the window gets its line; a changed day drops back to Level 1 (shared rule).
+ // A day already past Site HR when the freeze came in (29 Nov 2026), or frozen with no lock line, gets its lock line here.
  async function reconcile(){
   await ensure();
   const at=iso(),days=groupDays(await readBatches(pool)),saved=await savedDays(pool);
-  let changed=0;
+  let changed=0;const states=new Map();
   for(const day of days){
    const row=saved.get(day.siteKey+'|'+day.date);
    const result=reconcileDay(asState(row),day,{at});
    if(result.changed&&result.state){await saveDay(pool,day,result.state,at);changed++;}
+   if(result.state)states.set(day.siteKey+'|'+day.date,result.state);
+  }
+  const frozen=days.filter(day=>isFrozenLevel(states.get(day.siteKey+'|'+day.date)?.level));
+  if(frozen.length){
+   const marked=new Set((await pool.query('SELECT site,book_date::text AS date FROM mis_attendance_locked_sites WHERE book_date BETWEEN $1::date AND $2::date',[APPROVAL_FROM,until()])).rows
+    .map(r=>siteKey(r.site)+'|'+r.date));
+   for(const day of frozen)if(!marked.has(day.siteKey+'|'+day.date))await freezeDay(pool,day,day.date);
   }
   return {days:days.length,changed};
  }
@@ -148,10 +171,14 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   return (await db.query('SELECT login_name,chat_id FROM mis_telegram_links WHERE lower(login_name)=ANY($1::text[])',[logins])).rows.map(r=>({login:lower(r.login_name),chatId:String(r.chat_id)}));
  }
  // The day's cards and Present entries under every spelling of the site ("Sasti OB" is Sasti OC).
+ // The spellings are found first from the plain site column, so only this site's cards are read and opened
+ // (29 Nov 2026: reading every site's cards of the date made each approval wait seconds on a busy server).
  async function daySummary(db,day){
   const ours=row=>siteKey(row.site)===day.siteKey;
-  const cards=(await db.query(`SELECT site,book_type,NULLIF(COALESCE(data->>'employeeRecordId',data->>'employeeId',data->>'caliberId',''),'') AS person
-   FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date`,[day.date]).catch(()=>({rows:[]}))).rows.filter(ours);
+  const spellings=(await db.query('SELECT DISTINCT site FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date',[day.date]).catch(()=>({rows:[]}))).rows
+   .map(r=>r.site).filter(site=>site!=null&&siteKey(site)===day.siteKey);
+  const cards=spellings.length?(await db.query(`SELECT site,book_type,NULLIF(COALESCE(data->>'employeeRecordId',data->>'employeeId',data->>'caliberId',''),'') AS person
+   FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND site=ANY($2::text[])`,[day.date,spellings]).catch(()=>({rows:[]}))).rows.filter(ours):[];
   const present=(await db.query('SELECT site,employee_id::text AS id,reason FROM mis_shift_attendance WHERE book_date=$1::date',[day.date]).catch(()=>({rows:[]}))).rows.filter(ours);
   const by=type=>cards.filter(c=>c.book_type===type).length;
   const withPerson=cards.filter(c=>c.person);
@@ -200,11 +227,11 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    for(const chat of mine){
     for(const message of messages){
      if(sent>=SEND_PER_RUN)return {sent};
-     const entries=[],group=randomBytes(8).toString('hex');
+     const entries=[],messageGroup=randomBytes(8).toString('hex');
      for(const date of message.dates){
       const {row}=days.find(d=>d.date===date);
       const id=randomBytes(8).toString('hex');
-      const claimed=(await pool.query('INSERT INTO mis_attendance_messages(id,site_key,book_date,level,signature,login,chat_id,group_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id',[id,row.site_key,row.date,row.level,row.signature,chat.login,chat.chatId,group])).rows[0];
+      const claimed=(await pool.query('INSERT INTO mis_attendance_messages(id,site_key,book_date,level,signature,login,chat_id,group_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id',[id,row.site_key,row.date,row.level,row.signature,chat.login,chat.chatId,messageGroup])).rows[0];
       if(claimed)entries.push({date,id});
      }
      if(!entries.length)continue;
@@ -212,7 +239,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
      const text=entries.length===message.dates.length?message.text:approvalSummaryMessages({site:group.site,region:siteRegion(group.site),level:group.level,days:days.filter(d=>entries.some(e=>e.date===d.date))})[0].text;
      const drop=()=>pool.query('DELETE FROM mis_attendance_messages WHERE id=ANY($1::text[])',[entries.map(e=>e.id)]);
      try{
-      const ok=await sendButtons(chat.chatId,text,summaryButtons(entries,{group}),{parse_mode:'HTML'});
+      const ok=await sendButtons(chat.chatId,text,summaryButtons(entries,{group:messageGroup,level:group.level}),{parse_mode:'HTML'});
       if(ok)sent++;else await drop();
      }catch(error){await drop().catch(()=>{});log('Attendance approval message failed:',error?.message);}
     }
@@ -224,6 +251,31 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  async function tell(logins,text){
   if(!sendText)return;
   for(const chat of await chatsOf(pool,[...new Set(logins.map(lower).filter(Boolean))])){try{await sendText(chat.chatId,text,{parse_mode:'HTML'});}catch{/* the next one is tried */}}
+ }
+
+ // Telegram goes out after the approval has answered (owner, 29 Nov 2026: Approve took 8.5 s on average, up to 30 s,
+ // because each one waited for notifyDue and its Telegram sends). Approvals close together share one run, so
+ // "Approve all" gives the next level one summary instead of a message per day. idle() waits for all of it (tests).
+ const pending=new Set();
+ const background=work=>{const job=Promise.resolve().then(work).catch(error=>log('Attendance approval send failed:',error?.message)).finally(()=>pending.delete(job));pending.add(job);return job;};
+ let notifyTimer=null,notifyBy=0,notifyRun=null,notifyAgain=false;
+ function runNotify(){
+  if(notifyRun){notifyAgain=true;return notifyRun;}
+  notifyRun=background(async()=>{try{do{notifyAgain=false;await notifyDue();}while(notifyAgain);}finally{notifyRun=null;}});
+  return notifyRun;
+ }
+ function notifySoon(){
+  if(!sendButtons)return;
+  const at=Date.now();if(!notifyTimer)notifyBy=at+NOTIFY_LATEST_MS;
+  clearTimeout(notifyTimer);
+  notifyTimer=setTimeout(()=>{notifyTimer=null;void runNotify();},Math.max(0,Math.min(notifyDelayMs,notifyBy-at)));notifyTimer.unref?.();
+ }
+ async function idle(){
+  for(;;){
+   if(notifyTimer){clearTimeout(notifyTimer);notifyTimer=null;void runNotify();}
+   if(!pending.size)return;
+   await Promise.all([...pending]);
+  }
  }
 
  // Approve, send back or take back one day. Checked again under the day's row lock.
@@ -249,25 +301,32 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    if(!canApprove(list,who,row.site,level))throw fail(403,`Only ${levelLabel(level)} of ${row.site} can ${action==='back'?'send this day back':'approve this day'} now.`);
    after=action==='approve'?approveDay(before,{login:who,name,at,source}):action==='back'?sendBackDay(before,{login:who,name,at,source,reason}):resumeDay(before,{login:who,name,at,source});
    await saveDay(client,{...day,site:row.site},after,at);
-   if(after.level>=LOCKED_LEVEL){
-    const raws=new Set(day.rawSites);
-    for(const table of ['mis_log_books','mis_shift_attendance']){
-     const {rows}=await client.query(`SELECT DISTINCT lower(btrim(site)) AS site FROM ${table} WHERE book_date=$1::date`,[date]).catch(()=>({rows:[]}));
-     for(const r of rows)if(siteKey(r.site)===key)raws.add(r.site);
-    }
-    for(const raw of raws)await client.query('INSERT INTO mis_attendance_locked_sites(site,book_date) VALUES($1,$2::date) ON CONFLICT DO NOTHING',[raw,date]);
-   }
+   // Frozen from Site HR's approval on (owner, 29 Nov 2026); the Directors' approval adds any new spelling.
+   if(isFrozenLevel(after.level))await freezeDay(client,day,date);
    await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
-  const list=await approvers();
   if(after.level>=LOCKED_LEVEL){
-   const chain=APPROVAL_LEVELS.flatMap(l=>approversFor(list,day.site,l.level));
-   await tell([...chain,...day.creators],lockedMessage({site:day.site,date}));
+   background(async()=>{const list=await approvers();await tell([...APPROVAL_LEVELS.flatMap(l=>approversFor(list,day.site,l.level)),...day.creators],lockedMessage({site:day.site,date}));});
   }else if(action==='back'){
-   await tell([...day.creators,...approversFor(list,day.site,1)],sentBackMessage({site:day.site,date,level:before.level,by:name||who,reason:after.sentBack.reason}));
-  }else await notifyDue().catch(error=>log("Attendance approval send failed:",error?.message));
+   background(async()=>{const list=await approvers();await tell([...day.creators,...approversFor(list,day.site,1)],sentBackMessage({site:day.site,date,level:before.level,by:name||who,reason:after.sentBack.reason}));});
+  }else notifySoon();
   return {site:day.site,date,level:after.level,status:after.status};
+ }
+
+ // "Approve all day(s) waiting for me" in one request (owner, 29 Nov 2026: the screen sent one request per day and
+ // waited for each). Every day is still its own approval with its own checks; one day refused does not stop the others.
+ async function actMany({site,dates,action,login,name,source}){
+  if(action!=='approve')throw fail(400,'Only Approve can be done for several days at once.');
+  const list=[...new Set((Array.isArray(dates)?dates:[]).map(String))].sort();
+  if(!list.length)throw fail(400,'Choose the days.');
+  if(list.length>ACT_MANY_MAX)throw fail(400,`At most ${ACT_MANY_MAX} days at once.`);
+  const done=[],failed=[];
+  for(const date of list){
+   try{done.push(await act({site,date,action,login,name,source}));}
+   catch(error){if(!error.status)throw error;failed.push({date,error:error.message});}
+  }
+  return {site:done[0]?.site||siteLabel(site),done,failed};
  }
 
  // "Send sample to my Telegram" (owner, 27 Nov 2026): the approval message as an approver gets it, and the RHR
@@ -289,7 +348,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   const head='🧪 <b>SAMPLE</b> · this is how an approval reaches you. Tapping its buttons changes nothing.\n\n';
   const text=head+approvalSummaryMessages({site,region:siteRegion(site),level:1,days})[0].text;
   const buttons=summaryButtons(days.map(d=>({date:d.date,id:'sample'})),{group:'sample'}).map(row=>row.map(b=>({...b,callback_data:b.callback_data.startsWith('atg:')?'atts:g':b.callback_data.endsWith(':a')?'atts:a':'atts:b'})));
-  const otpText='🧪 SAMPLE · this is how the RHR gets an unlock OTP. Not a real OTP.\n\n'+unlockOtpMessage({site,region:siteRegion(site),date,requestedBy:'An MIS user',reason:'Shift III card of DT-112 has the wrong driver',otp:'123456',minutes:OTP_TTL_MINUTES});
+  const otpText='🧪 SAMPLE · this is how a Director gets the reopen OTP. Not a real OTP.\n\n'+unlockOtpMessage({site,region:siteRegion(site),date,requestedBy:'An MIS user',reason:'Shift III card of DT-112 has the wrong driver',otp:'123456',minutes:OTP_TTL_MINUTES});
   let sent=0;
   for(const chat of chats){
    try{
@@ -322,6 +381,8 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    return after(parsed.id,{answer:tag+(Number(row?.level)>=LOCKED_LEVEL?'This day is already locked.':'This day has moved on. See Masters › Attendance approval.')});
   }
   const names=await loginNames();
+  // A Send back button of a message sent before the freeze (Office HR, RHR, Directors): the day is frozen now.
+  if(parsed.action==='back'&&isFrozenLevel(message.level))return {answer:tag+'Frozen since Site HR approved it: it cannot be sent back. '+FROZEN_HELP};
   if(parsed.action==='back'){
    await pool.query(`INSERT INTO mis_attendance_reason_waits(chat_id,message_id,login,expires_at) VALUES($1,$2,$3,$4)
     ON CONFLICT(chat_id) DO UPDATE SET message_id=EXCLUDED.message_id,login=EXCLUDED.login,expires_at=EXCLUDED.expires_at`,[String(chatId||message.chat_id),message.id,lower(message.login),new Date(now()+REASON_WAIT_MINUTES*60000).toISOString()]);
@@ -441,45 +502,48 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   }catch(error){log('Attendance approval run failed:',error?.message);}
   finally{client?.release();running=false;}
  }
- // ---- RHR unlock with OTP (owner, 27 Nov 2026) ----
+ // ---- Reopen with a Director's OTP (owner, 27 Nov 2026 with RHR's OTP for a locked day; 29 Nov 2026: a Director's,
+ // for every frozen day) ----
  const publicUnlock=row=>row&&{id:row.id,status:row.status,sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,requestedAt:row.requested_at,requestedBy:row.requested_name||row.requested_by,reason:row.reason};
- // Whether a site's day is locked, and the OTP request waiting for it, for the reopen window and the screen.
+ // Whether a site's day is frozen (`locked`, kept for the reopen window), and the OTP request waiting for it.
+ // `final` = the Directors approved it. `rhr` carries the Directors too, for a screen file of a release before 29 Nov 2026.
  async function lockStatus({site,date}){
   if(!validDate(date))throw fail(400,'Choose a date.');
   await ensure();
   const key=siteKey(site);
   const row=(await pool.query('SELECT level,status,trail FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[key,date])).rows[0];
-  const locked=Number(row?.level)>=LOCKED_LEVEL;
+  const locked=isFrozenLevel(row?.level);
   const live=locked?(await pool.query("SELECT * FROM mis_attendance_unlock_otps WHERE site_key=$1 AND book_date=$2::date AND status='sent' AND expires_at>$3 ORDER BY requested_at DESC LIMIT 1",[key,date,iso()])).rows[0]:null;
-  const list=await approvers();
-  return {site:siteLabel(site),date,locked,status:row?.status||null,level:row?Number(row.level):null,rhr:approversFor(list,site,3),request:publicUnlock(live)};
+  const directors=approversFor(await approvers(),site,4);
+  return {site:siteLabel(site),date,locked,final:Number(row?.level)>=LOCKED_LEVEL,status:row?.status||null,level:row?Number(row.level):null,
+   levelLabel:row?levelLabel(row.level):'',directors,rhr:directors,request:publicUnlock(live)};
  }
- // A user who needs to reopen a batch of a locked day asks; the RHR of the region gets the OTP.
+ // A user who needs to reopen a batch of a frozen day asks; the Directors of the site (Level 4) get the OTP.
  async function requestUnlock({site,date,reason,login,name}){
   if(!validDate(date))throw fail(400,'Choose a date.');
   const why=clean(reason,500);
-  if(why.length<UNLOCK_REASON_MIN)throw fail(400,'Write why this locked day has to be reopened (at least '+UNLOCK_REASON_MIN+' letters).');
+  if(why.length<UNLOCK_REASON_MIN)throw fail(400,'Write why this day has to be reopened (at least '+UNLOCK_REASON_MIN+' letters).');
   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
   await ensure();
   const key=siteKey(site),label=siteLabel(site);
   const row=(await pool.query('SELECT level FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[key,date])).rows[0];
-  if(!(Number(row?.level)>=LOCKED_LEVEL))throw fail(409,'This day is not locked. Reopen the batch as usual.');
+  if(!isFrozenLevel(row?.level))throw fail(409,'This day is not frozen: Site HR has not approved it yet. Reopen the batch as usual.');
   const salary=await salaryLocked?.({site:label,date});
   if(salary)throw fail(423,salary);
-  const rhr=approversFor(await approvers(),label,3);
-  if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance approval, so the OTP cannot be sent.');
+  const directors=approversFor(await approvers(),label,4);
+  if(!directors.length)throw fail(409,'No Director is set for '+label+' on Masters › Attendance approval, so the OTP cannot be sent.');
   const live=(await pool.query("SELECT * FROM mis_attendance_unlock_otps WHERE site_key=$1 AND book_date=$2::date AND status='sent' ORDER BY requested_at DESC LIMIT 1",[key,date])).rows[0];
-  if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to RHR less than a minute ago. Wait before asking again.');
+  if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),requestedName=clean(name,80)||lower(login);
   const message=unlockOtpMessage({site:label,region:siteRegion(label),date,requestedBy:requestedName,reason:why,otp,minutes:OTP_TTL_MINUTES});
-  const delivery=await deliverOtp({logins:rhr,message,otp,eventKey:'attendance-unlock-otp:'+id});
-  if(!delivery?.sentTo?.length)throw fail(409,('RHR of '+label+' has no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
+  const delivery=await deliverOtp({logins:directors,message,otp,eventKey:'attendance-unlock-otp:'+id});
+  if(!delivery?.sentTo?.length)throw fail(409,('No Director of '+label+' has Telegram or a mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
   if(live)await pool.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1 AND status='sent'",[live.id]);
   const saved=(await pool.query(`INSERT INTO mis_attendance_unlock_otps(id,site_key,book_date,site,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at)
    VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,[id,key,date,label,why,lower(login),requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),iso()])).rows[0];
   return publicUnlock(saved);
  }
- // The OTP entered by the person who asked (or by the RHR). Right: the day is unlocked; wrong: counted, five at most.
+ // The OTP entered by the person who asked (or by a Director). Right: the day is reopened; wrong: counted, five at most.
  async function verifyUnlock({id,otp,login,name}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
@@ -488,7 +552,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   try{
    await client.query('BEGIN');
    const row=(await client.query('SELECT *,book_date::text AS date FROM mis_attendance_unlock_otps WHERE id=$1 FOR UPDATE',[id])).rows[0];
-   if(row&&who!==row.requested_by&&!(row.sent_to||[]).includes(who))throw fail(403,'Only the person who asked, or the RHR, can enter this OTP.');
+   if(row&&who!==row.requested_by&&!(row.sent_to||[]).includes(who))throw fail(403,'Only the person who asked, or a Director it was sent to, can enter this OTP.');
    const check=checkOtpAttempt(row,otp,{now:now()});
    if(!check.ok){
     if(row&&check.status!=='missing'&&(check.status!==row.status||(check.attempts??row.attempts)!==row.attempts))await client.query('UPDATE mis_attendance_unlock_otps SET status=$2,attempts=$3 WHERE id=$1',[row.id,check.status,check.attempts??row.attempts]);
@@ -496,7 +560,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
     throw fail(400,check.message);
    }
    const day=(await client.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date FOR UPDATE',[row.site_key,row.date])).rows[0];
-   if(!(Number(day?.level)>=LOCKED_LEVEL)){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(409,'This day is not locked any more.');}
+   if(!isFrozenLevel(day?.level)){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(409,'This day is not frozen any more.');}
    // The month was locked for salary after the OTP was asked: the day stays locked.
    const salary=await salaryLocked?.({site:day.site,date:row.date});
    if(salary){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(423,salary);}
@@ -510,10 +574,10 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
   const {row,day}=result,list=await approvers();
-  await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:row.date,by:row.requested_name||row.requested_by,reason:row.reason,rhr:(row.sent_to||[]).join(', ')}));
+  await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:row.date,by:row.requested_name||row.requested_by,reason:row.reason,directors:(row.sent_to||[]).join(', ')}));
   return {site:day.site,date:row.date,unlocked:true,status:'unlocked'};
  }
- return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,act,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
+ return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,idle,act,actMany,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
   start({everyMs=120000,firstMs=45000}={}){if(timer)return;setTimeout(()=>void tick(),firstMs).unref?.();timer=setInterval(()=>void tick(),everyMs);timer.unref?.();},
   stop(){clearInterval(timer);timer=null;}};
 }
@@ -532,13 +596,20 @@ export function registerAttendanceApproval(app,{approval,requireSession,isAdmini
   res.set('Cache-Control','no-store').json(await approval.dayDetail({site:req.query.site,date:req.query.date}));
  }));
  app.post('/api/attendance-approval/act',requireSession,wrap(async(req,res)=>{
-  const {site,date,action,reason}=req.body||{};
+  const {site,date,dates,action,reason}=req.body||{};
+  // {site,dates:[...],action:'approve'}: "Approve all day(s) waiting for me" in one request.
+  if(Array.isArray(dates)){
+   const result=await approval.actMany({site,dates,action,...who(req),source:'MIS'});
+   req.audit={eventType:'Approval',module:'Attendance approval',action:'Approve attendance days',targetType:'Site day',targetReference:`${result.site} ${result.done.length} day(s)`,
+    details:{approved:result.done.map(d=>({date:d.date,level:d.level,status:d.status})),refused:result.failed.length?result.failed:undefined}};
+   return res.json(result);
+  }
   const result=await approval.act({site,date,action,reason,...who(req),source:'MIS'});
   req.audit={eventType:'Approval',module:'Attendance approval',action:action==='approve'?(result.level>=LOCKED_LEVEL?'Approve and lock attendance day':'Approve attendance day'):action==='back'?'Send attendance day back':'Take attendance day back',
    targetType:'Site day',targetReference:`${result.site} ${date}`,details:{level:result.level,status:result.status,reason:clean(reason,500)||undefined}};
   res.json(result);
  }));
- // RHR unlock with OTP: any login that may reopen batches of the site (siteAllowed), an approver of the site or an administrator.
+ // Reopen with a Director's OTP: any login that may reopen batches of the site (siteAllowed), an approver of the site or an administrator.
  const mayAsk=async(req,site)=>admin(req)||Boolean(await siteAllowed?.(req.session,site))||(await approval.approvers()).some(a=>lower(a.login)===who(req).login&&scopeCovers(a.scope,site));
  app.post('/api/attendance-approval/sample',requireSession,wrap(async(req,res)=>{
   const result=await approval.sendSample(who(req));
@@ -550,12 +621,12 @@ export function registerAttendanceApproval(app,{approval,requireSession,isAdmini
   const {site,date,reason}=req.body||{};
   if(!await mayAsk(req,site))throw fail(403,'This site is not assigned to your login.');
   const request=await approval.requestUnlock({site,date,reason,...who(req)});
-  req.audit={eventType:'Approval',module:'Attendance approval',action:'Ask RHR for the unlock OTP',targetType:'Site day',targetReference:siteLabel(site)+' '+date,details:{reason:clean(reason,500),sentTo:request.sentTo,channels:request.channels}};
+  req.audit={eventType:'Approval',module:'Attendance approval',action:'Ask a Director for the reopen OTP',targetType:'Site day',targetReference:siteLabel(site)+' '+date,details:{reason:clean(reason,500),sentTo:request.sentTo,channels:request.channels}};
   res.status(201).json({request});
  }));
  app.post('/api/attendance-approval/unlock/verify',requireSession,wrap(async(req,res)=>{
   const result=await approval.verifyUnlock({id:req.body?.id,otp:req.body?.otp,...who(req)});
-  req.audit={eventType:'Approval',module:'Attendance approval',action:'Unlock attendance day with RHR OTP',targetType:'Site day',targetReference:result.site+' '+result.date,details:{}};
+  req.audit={eventType:'Approval',module:'Attendance approval',action:'Reopen attendance day with Director OTP',targetType:'Site day',targetReference:result.site+' '+result.date,details:{}};
   res.json(result);
  }));
  // The levels and sites the signed-in login approves (the "connect your Telegram" pop-up asks this once per sign-in).

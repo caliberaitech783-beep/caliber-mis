@@ -3,8 +3,13 @@
 //   Level 1 · Site HR (verify attendance) → Level 2 · Office HR (cross-check and validate)
 //   → Level 3 · RHR, Regional HR (review) → Level 4 · Directors (final approval) → Locked.
 // Each approver gets one Telegram message per site and day with Approve / Send back, or does the same from
-// Masters › Attendance approval. Any level can send a day back with a reason: it returns to the batch creators
-// and starts again at Level 1. A locked day's batches cannot be reopened and its cards cannot change.
+// Masters › Attendance approval. Site HR can send a day back with a reason: it returns to the batch creators
+// and starts again at Level 1.
+// Frozen from the first approval (owner, 29 Nov 2026: "If b approves a, then any batch of a can not be edited, deleted by a
+// and not even by b ... if change has to happen then it is only director who can do it"): once Site HR approves a day,
+// its batches cannot be reopened, added, moved or deleted and its cards cannot change, for the batch makers and for every
+// approver alike, at Office HR, RHR, Directors and after the lock. Office HR, RHR and Directors only approve; a day that
+// needs a correction is reopened with a Director's OTP (unlockDay below), and then climbs the four levels again.
 // The approvers are set per site (Site HR, Office HR), per region (RHR) or for all sites (any level).
 // This file holds the pure rules; server/routes/attendance-approval.mjs holds the tables, routes and Telegram.
 import {REGION_DATA,displaySiteName} from './region-scope.mjs';
@@ -17,6 +22,10 @@ export const APPROVAL_LEVELS=Object.freeze([
  {level:4,key:'director',label:'Directors',task:'Final approval'},
 ]);
 export const LOCKED_LEVEL=5;
+// The level from which a day is frozen: Site HR (Level 1) has approved it. Sent back, reopened and open days are Level 1.
+export const FROZEN_LEVEL=2;
+export const isFrozenLevel=level=>Number(level)>=FROZEN_LEVEL;
+export const FROZEN_HELP='To correct it, ask a Director for the reopen OTP on Masters › Attendance approval.';
 export const ALL_SITES='*';
 // The days that go through approval: trip card batches from 1 Nov 2026 up to 20 Nov 2026 (owner, 27 Nov 2026).
 // The Azure setting ATTENDANCE_APPROVAL_UNTIL=YYYY-MM-DD moves the last day.
@@ -116,7 +125,7 @@ export function reconcileDay(saved,day,{at}){
 export function approveDay(saved,{login,name,at,source}){
  const level=Number(saved.level);
  if(level>=LOCKED_LEVEL)throw Object.assign(new Error('This day is already locked.'),{status:409});
- if(saved.status!=='waiting')throw Object.assign(new Error(saved.status==='sent_back'?'This day was sent back. It waits for the batch creators to correct it.':saved.status==='unlocked'?'This day was unlocked by RHR for a correction. It waits for the batch to be reopened and closed again.':'Not every batch of this day is closed.'),{status:409});
+ if(saved.status!=='waiting')throw Object.assign(new Error(saved.status==='sent_back'?'This day was sent back. It waits for the batch creators to correct it.':saved.status==='unlocked'?'This day was reopened with the OTP of a Director for a correction. It waits for the batch to be reopened and closed again.':'Not every batch of this day is closed.'),{status:409});
  const next=level+1;
  return {...saved,level:next,status:next>=LOCKED_LEVEL?'locked':'waiting',sentBack:null,corrected:false,
   lockedAt:next>=LOCKED_LEVEL?at:saved.lockedAt||null,
@@ -126,6 +135,7 @@ export function approveDay(saved,{login,name,at,source}){
 export function sendBackDay(saved,{login,name,at,source,reason}){
  const level=Number(saved.level);
  if(level>=LOCKED_LEVEL)throw Object.assign(new Error('This day is already locked.'),{status:409});
+ if(isFrozenLevel(level))throw Object.assign(new Error('This day is frozen since Site HR approved it: nobody can change it now. '+FROZEN_HELP),{status:409});
  if(saved.status!=='waiting')throw Object.assign(new Error('This day is not waiting for approval.'),{status:409});
  const why=String(reason||'').replace(/\s+/g,' ').trim().slice(0,500);
  if(why.length<SEND_BACK_REASON_MIN)throw Object.assign(new Error('Write why this day is sent back.'),{status:400});
@@ -216,18 +226,20 @@ export function approvalSummaryMessages({site,region,level,days=[]}){
    ...(same?[`✓ ${html(same)}`]:chunk.filter(i=>by[i]).map(i=>`✓ ${html(shortDate(sorted[i].date))}: ${html(by[i])}`)),
    `<pre>${html(table.join('\n'))}</pre>`,
    ...(chunk.some(i=>sorted[i].corrected)?['* corrected after it was sent back or a batch was reopened']:[]),
-   `Tap ✅ to approve a date or ↩ to send it back.${chunk.length>1?' "Approve all" asks once more before it approves.':''}`,
+   (isFrozenLevel(info.level)?'Tap ✅ to approve a date. These days are frozen since Site HR approved them: to correct one, ask a Director for the reopen OTP on Masters › Attendance approval.'
+    :'Tap ✅ to approve a date or ↩ to send it back.')+(chunk.length>1?' "Approve all" asks once more before it approves.':''),
    'Details: Masters › Attendance approval',
   ].join('\n')};
  });
 }
 // Buttons: ✅ / ↩ per date, two dates to a row; "Approve all N days" (atg:<group>:a) under them when there are two or more.
+// From Office HR on, a day is frozen: ✅ only, four dates to a row (owner, 29 Nov 2026). Site HR keeps Send back.
 export const groupCallback=(group,action)=>`atg:${group}:${action}`;
 const approveAllRow=(group,n)=>[{text:`✅ Approve all ${n} days`,callback_data:groupCallback(group,'a')}];
 const confirmRow=(group,n)=>[{text:`✔ Yes, approve all ${n}`,callback_data:groupCallback(group,'y')},{text:'✖ Cancel',callback_data:groupCallback(group,'n')}];
-export function summaryButtons(entries,{group=null}={}){
- const rows=[];
- for(let i=0;i<entries.length;i+=2)rows.push(entries.slice(i,i+2).flatMap(({date,id})=>[{text:`✅ ${shortDate(date)}`,callback_data:callbackData(id,'a')},{text:`↩ ${shortDate(date)}`,callback_data:callbackData(id,'b')}]));
+export function summaryButtons(entries,{group=null,level=1}={}){
+ const rows=[],frozen=isFrozenLevel(level),step=frozen?4:2;
+ for(let i=0;i<entries.length;i+=step)rows.push(entries.slice(i,i+step).flatMap(({date,id})=>[{text:`✅ ${shortDate(date)}`,callback_data:callbackData(id,'a')},...(frozen?[]:[{text:`↩ ${shortDate(date)}`,callback_data:callbackData(id,'b')}])]));
  if(group&&entries.length>1)rows.push(approveAllRow(group,entries.length));
  return rows;
 }
@@ -257,23 +269,23 @@ export function parseCallback(data){
  return all?{group:all[1],action:{a:'all',y:'all-confirmed',n:'all-cancelled'}[all[2]]}:null;
 }
 
-// RHR unlock with OTP (owner, 27 Nov 2026: "add an rhr unlock button with reason and it should be with otp; if any user
-// needs to reopen the batch he needs to send request for otp to rhr to open it with otp request").
-// A user who needs to reopen a batch of a locked day asks with a reason; the RHR of the site's region gets a six-digit
-// OTP on Telegram (WhatsApp if Telegram is not connected); the OTP entered unlocks the day. The day then waits, like a
-// day sent back, for its batch to be reopened, corrected and closed, and climbs the four levels again from Site HR.
+// Reopen with OTP. It was the RHR's OTP for a locked day (owner, 27 Nov 2026); since 29 Nov 2026 only a Director reopens,
+// and every frozen day (owner: "if change has to happen then it is only director who can do it").
+// A user who needs to reopen a batch of a frozen day asks with a reason; the Directors of the site (Level 4) get a
+// six-digit OTP on Telegram (WhatsApp if Telegram is not connected); the OTP entered reopens the day. The day then waits,
+// like a day sent back, for its batch to be reopened, corrected and closed, and climbs the four levels again from Site HR.
 export const UNLOCK_REASON_MIN=10;
 export function unlockDay(saved,{login,name,at,reason,approvedBy=[],otpId}){
- if(!(Number(saved?.level)>=LOCKED_LEVEL))throw Object.assign(new Error('This day is not locked.'),{status:409});
- const entry={level:LOCKED_LEVEL,action:'unlocked',by:login,name:name||login,at,source:'OTP from RHR',reason,approvedBy,otpId};
+ if(!isFrozenLevel(saved?.level))throw Object.assign(new Error('This day is not frozen.'),{status:409});
+ const entry={level:Number(saved.level),action:'unlocked',by:login,name:name||login,at,source:'OTP from a Director',reason,approvedBy,otpId};
  return {...saved,level:1,status:'unlocked',lockedAt:null,corrected:true,sentBack:entry,trail:[...(saved.trail||[]),entry]};
 }
 export function unlockOtpMessage({site,region,date,requestedBy,reason,otp,minutes}){
  return ['🔓 PULSE-II · ATTENDANCE UNLOCK',
   `${requestedBy} asks to unlock ${site} · ${fmtDate(date)}${region?` (${region})`:''} to reopen its batch.`,
   `Reason: ${reason}`,'',
-  `OTP ${otp}, valid ${minutes} minutes. Share it only if this day should be reopened. It then goes through Site HR, Office HR, RHR and Directors again.`].join('\n');
+  `OTP ${otp}, valid ${minutes} minutes. Only a Director can reopen this day: share it only if it should be reopened. It then goes through Site HR, Office HR, RHR and Directors again.`].join('\n');
 }
-export function unlockedMessage({site,date,by,reason,rhr}){
- return `🔓 <b>${html(site)} · ${html(fmtDate(date))} unlocked</b> with the OTP of RHR (${html(rhr)}) for ${html(by)}\n<b>Reason:</b> ${html(reason)}\nReopen the batch, correct it and close it again. The day then starts again at Site HR.`;
+export function unlockedMessage({site,date,by,reason,directors}){
+ return `🔓 <b>${html(site)} · ${html(fmtDate(date))} reopened</b> with the OTP of a Director (${html(directors)}) for ${html(by)}\n<b>Reason:</b> ${html(reason)}\nReopen the batch, correct it and close it again. The day then starts again at Site HR.`;
 }

@@ -187,13 +187,14 @@ test('refused: nothing to mark absent, an unknown or twice-listed person, anothe
  await assert.rejects(ask({mark:'absent'}),refused(409,/No RHR is set for Sasti OC/));
 });
 
-test('a day the Directors locked is not changed, before or after the OTP',async()=>{
+// Owner, 29 Nov 2026: frozen from Site HR's approval on; only a Director reopens it.
+test('a day frozen by attendance approval is not changed, before or after the OTP',async()=>{
  const {db,pool,changes,otps,all,ask}=await fixture();
  const asked=await ask({mark:'absent'});
  await db.query(`INSERT INTO mis_attendance_locked_sites VALUES('sasti oc',$1)`,[date]);
- await assert.rejects(changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'}),refused(423,/locked after the Directors approved[\s\S]*unlock/));
+ await assert.rejects(changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'}),refused(423,/frozen by attendance approval[\s\S]*Director to reopen/));
  assert.deepEqual(await readHrAbsences(pool,{from:date,to:date}),[]);
- await assert.rejects(ask({mark:'absent'}),refused(423,/locked after the Directors approved/));
+ await assert.rejects(ask({mark:'absent'}),refused(423,/frozen by attendance approval/));
 });
 
 test('the OTP message names the change and what it does',()=>{
