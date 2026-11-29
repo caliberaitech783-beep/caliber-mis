@@ -24,9 +24,14 @@ export const IDLE_REASONS=Object.freeze({
  no_work:'No work',
  standby:'Standby',
  transferred_out:'Transferred out / at another site',
+ // 29 Nov 2026: a machine that already worked a 12-hour duty from Shift 1, and an answer the user writes ('custom', the
+ // written text is kept as its reason).
+ used_shift1_12h:'Already used in shift 1 for 12 HRS',
+ custom:'Custom',
 });
 // The answers by hand: the idle reasons, and a breakdown Pulse-1 has no entry for (counted as BD).
-export const HAND_ANSWERS=Object.freeze({...IDLE_REASONS,breakdown_not_in_pulse:'Breakdown not in Pulse-1'});
+const {used_shift1_12h,custom,...BASE_IDLE}=IDLE_REASONS;
+export const HAND_ANSWERS=Object.freeze({...BASE_IDLE,breakdown_not_in_pulse:'Breakdown not in Pulse-1',used_shift1_12h,custom});
 export const ANSWER_LABELS=Object.freeze({card:'Card saved',pulse:'Breakdown / maintenance (Pulse-1)',pulse_idle:'Idle in Pulse-1',pulse_partial:'Part-shift breakdown in Pulse-1: card needed',...HAND_ANSWERS});
 export const ANSWER_BOOKS=Object.freeze(['vlb','elb','lmv']);
 export const MIN_REASON_LENGTH=3;

@@ -28,6 +28,7 @@ const codeChip=code=><span className={'roster-code roster-code-'+code} title={CO
 
 function BulkBar({book,rows,ticked,setTicked,reasons,busy,onSave,onClear,said,editable}){
  const [status,setStatus]=useState(''),[reason,setReason]=useState(''),[issue,setIssue]=useState('');
+ const custom=status==='custom';
  const tickedRows=rows.filter(row=>ticked.has(row.assetId));
  const open=tickedRows.filter(takesHandAnswer),byHand=tickedRows.filter(row=>row.saved&&takesHandAnswer(row)&&row.answer);
  const tickAll=()=>setTicked(new Set(rows.map(row=>row.assetId)));
@@ -36,7 +37,7 @@ function BulkBar({book,rows,ticked,setTicked,reasons,busy,onSave,onClear,said,ed
   if(!tickedRows.length)return setIssue('Tick at least one machine.');
   if(!open.length)return setIssue('The ticked machines have T, BD or ID from a card or Pulse-1; nothing to fill.');
   if(!status)return setIssue('Choose the answer.');
-  if(reason.trim().length<3)return setIssue('Write the reason (at least 3 letters).');
+  if(reason.trim().length<3)return setIssue(custom?'Write the answer (at least 3 letters).':'Write the reason (at least 3 letters).');
   setIssue('');onSave(book,open,{status,reason:reason.trim()},()=>{setStatus('');setReason('');});
  };
  const left=tickedRows.length-open.length;
@@ -46,11 +47,14 @@ function BulkBar({book,rows,ticked,setTicked,reasons,busy,onSave,onClear,said,ed
   {ticked.size>0&&<button type="button" disabled={busy} onClick={()=>setTicked(new Set())}>Untick all</button>}
   <span className="roster-ticked">{tickedRows.length} ticked{left>0?' · '+left+' already answered by card or Pulse-1, left as they are':''}</span>
   {editable&&<>
-   <select aria-label={'Answer for ticked '+book.label+' machines'} value={status} disabled={busy} onChange={event=>{setStatus(event.target.value);setIssue('');}}>
+   {custom?<>
+    <input type="text" autoFocus aria-label={'Custom answer for ticked '+book.label+' machines'} placeholder="Write the answer" maxLength={500} value={reason} disabled={busy} onChange={event=>{setReason(event.target.value);setIssue('');}}/>
+    <button type="button" disabled={busy} title="Back to the answer list" onClick={()=>{setStatus('');setReason('');setIssue('');}}>×</button>
+   </>:<select aria-label={'Answer for ticked '+book.label+' machines'} value={status} disabled={busy} onChange={event=>{setStatus(event.target.value);setIssue('');if(event.target.value==='custom')setReason('');}}>
     <option value="">Answer for ticked…</option>
-    {Object.entries(reasons).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-   </select>
-   <input type="text" aria-label={'Reason for ticked '+book.label+' machines'} placeholder="Reason" maxLength={500} value={reason} disabled={busy} onChange={event=>{setReason(event.target.value);setIssue('');}}/>
+    {Object.entries(reasons).map(([key,label])=><option key={key} value={key}>{key==='custom'?'Custom (write your own)':label}</option>)}
+   </select>}
+   {!custom&&<input type="text" aria-label={'Reason for ticked '+book.label+' machines'} placeholder="Reason" maxLength={500} value={reason} disabled={busy} onChange={event=>{setReason(event.target.value);setIssue('');}}/>}
    <button type="button" className="primary" disabled={busy} onClick={save}>Save for ticked ({open.length})</button>
    {byHand.length>0&&<button type="button" disabled={busy} onClick={()=>onClear(book,byHand)}>Clear answer ({byHand.length})</button>}
   </>}
@@ -92,12 +96,13 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
   finally{setWorking(false);}
  };
  const onSave=(book,rows,{status,reason},done)=>run(book,()=>call('PUT','answers',{book:book.book,status,reason,assetIds:rows.map(row=>row.assetId)}),
-  answer=>(answer.saved||rows.length)+' '+book.label+' machine'+((answer.saved||rows.length)===1?'':'s')+': '+(reasons[status]||status)+' saved.',done);
+  answer=>(answer.saved||rows.length)+' '+book.label+' machine'+((answer.saved||rows.length)===1?'':'s')+': '+(status==='custom'?reason:(reasons[status]||status))+' saved.',done);
  const onClear=(book,rows)=>run(book,()=>call('POST','answers/clear',{assetIds:rows.map(row=>row.assetId)}),answer=>(answer.cleared??rows.length)+' answer(s) cleared.');
  const answerText=row=>{
   if(row.answer==='card')return (row.cards.length?'Card '+row.cards.join(', '):'Card saved')+(row.fleetStatus&&row.code!=='T'?' · '+(labels[row.fleetStatus]||row.fleetStatus.replace(/_/g,' ')):'');
   const label=labels[row.answer]||(row.note?row.note:'No answer: fill the detail');
   const saved=row.saved&&!BY_CARD_OR_PULSE.has(row.answer)?row.saved:null;
+  if(saved&&row.answer==='custom'&&saved.reason)return saved.reason+(saved.savedBy?' · by '+saved.savedBy:'');
   return saved?label+(saved.reason?' · '+saved.reason:'')+(saved.savedBy?' · by '+saved.savedBy:''):label;
  };
  const pulseRead=coverage.pulseRead;
