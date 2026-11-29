@@ -1,5 +1,5 @@
 import {canonicalSiteName} from '../../shared/site-location.mjs';
-import {manpowerFilters,buildManpowerReport,attendanceWindows,joinOtReports,joinManpowerReports,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS} from '../rules/manpower-report.mjs';
+import {manpowerFilters,buildManpowerReport,attendanceWindows,joinManpowerReports,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS} from '../rules/manpower-report.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {directLane,reportKey} from '../services/report-lane.mjs';
@@ -9,7 +9,7 @@ import {readHrAbsences,readHrTimes} from './hr-attendance-change.mjs';
 import {createAttendancePunches,punchKeysBetween} from '../services/attendance-punches.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {attendanceAnswerCache,attendanceReadyAnswers,fingerprint,ATTENDANCE_WEEK_KEEP_MS,ATTENDANCE_RECENT_KEEP_MS} from '../services/attendance-answer-cache.mjs';
-import {attendanceReadTimes} from '../services/attendance-read-times.mjs';
+import {attendanceReadTimes,otWeekReadTimes} from '../services/attendance-read-times.mjs';
 import {HISTORY_CARD_FIELDS,ATTENDANCE_CARD_FIELDS,ATTENDANCE_BATCH_COLUMNS,attendanceDayStoreEnabled,cardSignatures,lockedDayCards,lockedSignedDays,dayCardBatchesText} from '../services/attendance-day-store.mjs';
 
 const todayIst=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -94,11 +94,36 @@ export function createKeptMasters({read=reportMastersText}={}){
  };
 }
 
+// OT & Multiple Duties kept week by week (29 Nov 2026). Measured on live that morning: dashboard Sr 3 for 1 to 29 Nov of
+// every site took 240 s on the server, and Azure ends any request at 230 s, so the page got an empty answer ("Unexpected end
+// of JSON input"). Every open read and built every week of the month again, also the weeks that ended long ago.
+// Now a week that ended at least two days ago is kept as the JSON text of its build, by a key made of everything it is
+// built from: the login's sites and the sites read, the dates and filters, the masters, the batches of the week and the
+// day on either side, the fingerprint of every saved site-day in those dates (count, ids and revisions of its cards, with
+// its batches' lock counts), the batches each of those cards sits in (CARD_BATCH_MARKS_SQL), the zero-trip entries and
+// what HR Pulse marked absent. A card saved or edited, a batch locked, reopened or renamed, a card moved to another batch
+// or a master changed makes a new key, and that week is built again. Only the last days are read and built on every open.
+// The range is cut where the kept part ends (otWindows), so the open week is a day or two, not seven.
+export const OT_WEEK_KEEP_MS=3*60*60_000;
+export const CARD_BATCH_MARKS_SQL=`SELECT l.site,l.book_date::text AS date,
+ md5(string_agg(e.logbook_id::text||':'||b.id::text||':'||COALESCE(b.closed_at::text,'')||':'||md5(COALESCE(b.name::text,'')),',' ORDER BY e.logbook_id,b.id)) AS mark
+ FROM mis_log_books l JOIN mis_vlb_batch_entries e ON e.logbook_id=l.id JOIN mis_vlb_batches b ON b.id=e.batch_id
+ WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$ AND l.book_date BETWEEN $1 AND $2
+ AND ($3::text[] IS NULL OR l.site=ANY($3::text[])) AND b.archived_at IS NULL AND b.deleted_at IS NULL
+ GROUP BY l.site,l.book_date`;
+// The weeks of an OT read: whole weeks up to the day before keepBefore (those can be kept), then the days from keepBefore.
+export function otWindows(from,to,keepBefore){
+ if(!(keepBefore>from&&keepBefore<=to))return attendanceWindows(from,to);
+ return [...attendanceWindows(from,nextReportDate(keepBefore,-1)),...attendanceWindows(keepBefore,to)];
+}
+export const otWeekKey=({scopeSites,sites,range,mastersKey,batches,days,entries,changes})=>
+ fingerprint('manpower-ot-week',Array.isArray(scopeSites)?[...scopeSites].sort():scopeSites??null,Array.isArray(sites)?[...sites].sort():sites??null,range,mastersKey,inOrder(batches),inOrder(days),inOrder(entries),inOrder(changes));
+
 // readPunches: ({from,to}) => who punched the biometric machine ("number|siteKey|date"; server/services/attendance-punches.mjs).
 // A card left out for an ID mix-up counts when its Caliber ID punched (owner, 24 Nov 2026, "Card + punch").
 export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandovers=async(_,rows)=>rows,today=todayIst,lane=directLane,useDayStore=attendanceDayStoreEnabled(),buildInWorker=buildReportInWorker,answerCache=attendanceAnswerCache,
  // readyAnswers: the store of the finished answers (its own on the server; a test that gives one store uses it for both).
- readyAnswers=answerCache===attendanceAnswerCache?attendanceReadyAnswers:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches})}){
+ readyAnswers=answerCache===attendanceAnswerCache?attendanceReadyAnswers:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,otWeeks=answerCache,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches})}){
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
  // The dates of the HR feed being built now, by piece key: a second read that needs one waits for it instead of building it too.
@@ -110,7 +135,12 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    await ensureBooks();
    // The Category card list is one day's cards, read when a date is opened; a longer list is the old 38 MB read.
    if(req.query.view==='category-cards'&&filters.from!==filters.to)return res.status(400).json({error:'The saved card list is read one day at a time. Open a date first.'});
-   if(req.query.view==='ot'||Object.hasOwn(MANPOWER_VIEWS,req.query.view))return res.set('Cache-Control','private, no-store').json(await readWeeks(req,filters,req.query.view));
+   if(req.query.view==='ot'){
+    const timing={},body=await readOtWeeks(req,filters,timing);
+    if(timing.header)res.set('Server-Timing',timing.header);
+    return res.set('Cache-Control','private, no-store').type('application/json').send(body);
+   }
+   if(Object.hasOwn(MANPOWER_VIEWS,req.query.view))return res.set('Cache-Control','private, no-store').json(await readWeeks(req,filters,req.query.view));
    const body=await lane.run(reportKey('manpower',req),async()=>{
    let client;
    try{
@@ -156,7 +186,70 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // Attendance Equipment Wise: one week of cards at a time from one snapshot, each week with its adjoining days, so a month of
  // every site stays under the card read limit. Only the card fields the report uses are read, with each card's batches.
  // Every saved card counts, as before; open batches are not left out here. Trip counts come from each card's own trip rows.
- const readWeeks=(req,filters,view)=>lane.run(reportKey(view==='ot'?'manpower-ot':'manpower-'+view,req),async()=>{
+ // OT & Multiple Duties: the same week read with ATTENDANCE_CARD_FIELDS, finished weeks kept (see OT_WEEK_KEEP_MS above).
+ // timing gets the Server-Timing header of the read that built the answer.
+ const readOtWeeks=(req,filters,timing={})=>lane.run(reportKey('manpower-ot',req),async()=>{
+  let client,building=null;
+  const clock=otTimes.start(),about={days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1};
+  try{
+   client=await pool.connect();
+   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   let sites=await filterLogBookSites(client,req.logBookScope);
+   if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
+   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
+    FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
+    ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
+   [filters.from,filters.to,filters.site?[canonicalSiteName(filters.site)]:req.logBookScope.sites]);
+   if(attendance.length>50000)throw Object.assign(new Error('This range contains too many attendance entries. Select a shorter date range.'),{status:400});
+   clock.mark('entries');
+   const {mastersJson,mastersKey,kept:mastersKept}=await keptMasters(client);
+   clock.mark('masters');
+   const hrAbsent=(await readHrAbsences(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey));
+   // Each week is given the batches of its own dates and the day on either side (it lists only its own dates' batches).
+   const batches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
+    WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.contextFrom,filters.contextTo])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
+   clock.mark('batches');
+   const signatures=otWeeks?await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches):new Map();
+   const marks=new Map(otWeeks?(await client.query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
+   clock.mark('signatures');
+   const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites??null},keepBefore=nextReportDate(today(),-1);
+   const plans=otWindows(filters.from,filters.to,keepBefore).map(window=>{
+    const range=manpowerFilters({...filters,...window}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
+    const plan={window,range,batches:batches.filter(b=>near(b.report_date)),entries:present.filter(r=>r.date>=window.from&&r.date<=window.to),changes:hrAbsent.filter(c=>near(c.date)),kept:Boolean(otWeeks)&&window.to<keepBefore};
+    if(plan.kept)plan.key=otWeekKey({scopeSites:scope.sites,sites,range,mastersKey,batches:plan.batches,entries:plan.entries,changes:plan.changes,
+     days:[...signatures.values()].filter(d=>near(d.date)).map(d=>[d.site,d.date,d.signature,marks.get(d.site+'\u0000'+d.date)||''])});
+    return plan;
+   });
+   clock.mark('keys');
+   const weeks=[];let weeksKept=0;
+   for(const plan of plans){
+    const kept=plan.kept?otWeeks.get(plan.key):null;
+    if(kept){weeksKept++;weeks.push(Promise.resolve({window:plan.window,json:kept}));continue;}
+    const rows=(await slimCards(client,plan.range,sites,ATTENDANCE_CARD_FIELDS,{withBatches:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'})).filter(r=>siteAllowed(req.logBookScope,r.site));
+    clock.mark('cards');
+    // One week is built at a time on a report worker while the next week is read, so a month is never held at once.
+    if(building)await building;
+    clock.mark('build');
+    building=buildInWorker('manpower-ot-week',{rowsJson:JSON.stringify(rows),attendance:plan.entries,mastersJson,batches:plan.batches,filters:plan.range,hrChanges:plan.changes})
+     .then(json=>{if(plan.kept)otWeeks.set(plan.key,json,OT_WEEK_KEEP_MS);return {window:plan.window,json};});
+    // A build that fails while the next week is read is reported when it is awaited, not as an unhandled error.
+    building.catch(()=>{});
+    weeks.push(building);
+   }
+   await client.query('COMMIT');
+   client.release();client=null;
+   const built=await Promise.all(weeks);
+   building=null;
+   clock.mark('build');
+   const text=await buildInWorker('manpower-ot-answer',{weeks:built,filters,scope});
+   clock.mark('answer');
+   const steps=clock.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept});
+   timing.header=steps.header;
+   return text;
+  }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await building?.catch(()=>{});throw error;}
+  finally{client?.release();}
+ });
+ const readWeeks=(req,filters,view)=>lane.run(reportKey('manpower-'+view,req),async()=>{
   let client;
   try{
    client=await pool.connect();
@@ -174,23 +267,19 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.from,filters.to])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),parts=[],mastersJson=JSON.stringify(masters);
    for(const window of attendanceWindows(filters.from,filters.to)){
-    const range=manpowerFilters({...filters,...window}),rows=(await slimCards(client,range,sites,view==='ot'?ATTENDANCE_CARD_FIELDS:REPORT_CARD_FIELDS,{withBatches:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'})).filter(r=>siteAllowed(req.logBookScope,r.site));
+    const range=manpowerFilters({...filters,...window}),rows=(await slimCards(client,range,sites,REPORT_CARD_FIELDS,{withBatches:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'})).filter(r=>siteAllowed(req.logBookScope,r.site));
     // The week is built on a worker thread (buildManpowerWeek), so card saving is not frozen while a month is read;
     // the cards and masters go over as JSON text, the cheapest hand-over for the main thread.
     parts.push({window,report:await buildInWorker('manpower-week',{rowsJson:JSON.stringify(rows),attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),mastersJson,batches,filters:range,view,hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo)})});
    }
    await client.query('COMMIT');
    client.release();client=null;
-   if(view!=='ot'){
-    // The Category counts of every card are worked out on the worker too (about 1.3 s for a month of every site).
-    const cells=MANPOWER_VIEWS[view].includes('cells')?await buildInWorker('manpower-cells',JSON.stringify(parts.flatMap(({report})=>report.details))):undefined;
-    const report=joinManpowerReports(parts,filters,view,{cells}),fleetSites=new Set(report.otSites.filter(s=>siteAllowed(req.logBookScope,s.site)).map(s=>s.siteKey));
-    return {...report,...(report.fleet?{fleet:report.fleet.filter(m=>fleetSites.has(m.siteKey)),fleetWork:report.fleetWork.filter(w=>fleetSites.has(w.siteKey))}:{}),
-     ...(report.attendanceShifts?{attendanceShifts:report.attendanceShifts.filter(s=>siteAllowed(req.logBookScope,s.siteKey))}:{}),
-     otSites:report.otSites.filter(s=>siteAllowed(req.logBookScope,s.site)),attendanceSites:report.attendanceSites.filter(s=>siteAllowed(req.logBookScope,s.site)),generatedAt:new Date().toISOString()};
-   }
-   const report=joinOtReports(parts,filters);
-   return {...report,otSites:report.otSites.filter(s=>siteAllowed(req.logBookScope,s.site)),attendanceSites:report.attendanceSites.filter(s=>siteAllowed(req.logBookScope,s.site)),attendanceShifts:report.attendanceShifts.filter(s=>siteAllowed(req.logBookScope,s.siteKey)),generatedAt:new Date().toISOString()};
+   // The Category counts of every card are worked out on the worker too (about 1.3 s for a month of every site).
+   const cells=MANPOWER_VIEWS[view].includes('cells')?await buildInWorker('manpower-cells',JSON.stringify(parts.flatMap(({report})=>report.details))):undefined;
+   const report=joinManpowerReports(parts,filters,view,{cells}),fleetSites=new Set(report.otSites.filter(s=>siteAllowed(req.logBookScope,s.site)).map(s=>s.siteKey));
+   return {...report,...(report.fleet?{fleet:report.fleet.filter(m=>fleetSites.has(m.siteKey)),fleetWork:report.fleetWork.filter(w=>fleetSites.has(w.siteKey))}:{}),
+    ...(report.attendanceShifts?{attendanceShifts:report.attendanceShifts.filter(s=>siteAllowed(req.logBookScope,s.siteKey))}:{}),
+    otSites:report.otSites.filter(s=>siteAllowed(req.logBookScope,s.site)),attendanceSites:report.attendanceSites.filter(s=>siteAllowed(req.logBookScope,s.site)),generatedAt:new Date().toISOString()};
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client?.release();}
  });

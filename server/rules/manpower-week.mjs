@@ -3,14 +3,23 @@
 // so a month of every site does not freeze card saving on the server's main thread; the result is the same either way.
 // The cards and the masters may come as JSON text (rowsJson, mastersJson): handing one string to a worker costs the main
 // thread about a third of copying 30,000 card objects (17 Nov 2026 measurement: 140 ms against 420 ms a week).
-import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells} from './manpower-report.mjs';
+import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells,joinOtReports} from './manpower-report.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
+import {siteAllowed} from '../../shared/log-book-access.mjs';
 
 export function buildManpowerWeek({rows,rowsJson,masters,mastersJson,attendance,batches,filters,view,hrChanges=[]}){
  rows??=JSON.parse(rowsJson);masters??=JSON.parse(mastersJson);
  const vehicles=linkVlbTripHandovers(rows.filter(r=>r.book_type==='vehicle'));
  const report=buildManpowerReport({records:[...vehicles,...rows.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,hrChanges,parts:view==='ot'?'ot':'all'});
  return view==='ot'?report:trimManpowerWeek(report,view);
+}
+// OT & Multiple Duties (29 Nov 2026, owner: "build it, and make it live with otp"): one week as JSON text, so a finished
+// week can be kept and used again (server/routes/manpower-report-api.mjs, readOtWeeks), and the answer joined from the week
+// texts on the worker too, with the login's sites, written as the JSON text that is sent. The main thread unpacks nothing.
+export const otWeekJson=input=>JSON.stringify(buildManpowerWeek({...input,view:'ot'}));
+export function otAnswerJson({weeks,filters,scope,generatedAt=new Date().toISOString()}){
+ const report=joinOtReports(weeks.map(({window,json})=>({window,report:JSON.parse(json)})),filters),allowed=site=>siteAllowed(scope,site);
+ return JSON.stringify({...report,otSites:report.otSites.filter(s=>allowed(s.site)),attendanceSites:report.attendanceSites.filter(s=>allowed(s.site)),attendanceShifts:report.attendanceShifts.filter(s=>allowed(s.siteKey)),generatedAt});
 }
 // The Manpower by Category counts of a month's card keys (JSON text of the joined weeks' details lines).
 export const manpowerCellsOf=detailsJson=>manpowerCategoryCells(typeof detailsJson==='string'?JSON.parse(detailsJson):detailsJson);
