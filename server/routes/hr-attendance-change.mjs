@@ -8,7 +8,8 @@
 // mark times {start,end} / card-times (28 Nov 2026): the corrected duty times of a present duty, on a track of their own
 // (one live times change per duty, whatever its present / absent change); they reach HR Pulse in the feed (readHrTimes).
 // The OTP goes to the RHR of the site's region (Level 3 on Masters › Attendance approval): six digits, 10 minutes, single
-// use, five wrong attempts, one request a minute. A day the Directors locked is not changed; it is unlocked first.
+// use, five wrong attempts, one request a minute. A day frozen by attendance approval (from Site HR's approval on, owner
+// 29 Nov 2026) is not changed; a Director reopens it with an OTP first.
 import {randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {HR_PRESENT_KIND,HR_PRESENT_REASON,HR_TIME_MARKS,marksOfTrack,hrChangeInput,hrChangeOtpMessage,hrChangeDoneMessage,presentRemarks} from '../../shared/hr-attendance-change.mjs';
@@ -72,7 +73,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
  const dutyArgs=change=>[change.siteKey,change.date,change.shift,change.person];
  const DUTY=`site_key=$1 AND book_date=$2::date AND shift=$3 AND person=$4`;
 
- // The Directors locked this site's day (server/routes/attendance-approval.mjs keeps its raw spellings).
+ // This site's day is frozen by attendance approval (server/routes/attendance-approval.mjs keeps its raw spellings).
  async function dayLocked(db,change){
   if(!await hasTable(db,'mis_attendance_locked_sites'))return false;
   const {rows}=await db.query(`SELECT site FROM mis_attendance_locked_sites WHERE book_date=$1::date`,[change.date]);
@@ -116,7 +117,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   }
   if(change.mark==='card-times'&&!state.liveTimes)throw fail(409,`HR Pulse corrected no duty times of ${who} · ${when}. There is nothing to take back.`);
  }
- const lockedError=change=>fail(423,`Attendance of ${siteLabel(change.site)} on ${change.date.slice(8,10)}-${change.date.slice(5,7)}-${change.date.slice(0,4)} is locked after the Directors approved it. Ask RHR to unlock the day on Masters › Attendance approval first.`);
+ const lockedError=change=>fail(423,`Attendance of ${siteLabel(change.site)} on ${change.date.slice(8,10)}-${change.date.slice(5,7)}-${change.date.slice(0,4)} is frozen by attendance approval (Site HR approved it). Ask a Director to reopen the day with an OTP on Masters › Attendance approval first.`);
 
  // HR Pulse asks; the RHR of the region gets the OTP. Nothing changes yet.
  async function request({input,scope=null,actor,actorName}){

@@ -22,7 +22,7 @@ export default function VlbReopenDialog({session,batch,onChanged,onDismiss}){
   <h2 id="vlb-reopen-title">Reopen saved batch</h2>
   <p>This batch has already been saved. Reopen it to add cards or correct saved cards.</p>
   <dl className="vlb-approval-meta"><div><dt>Batch number</dt><dd>{batch.name}</dd></div><div><dt>Site</dt><dd>{displaySiteName(batch.site)}</dd></div><div><dt>Saved on · IST</dt><dd>{batchDateTime(batch.closed_at)}</dd></div></dl>
-  {/* A day locked by attendance approval reopens only with an OTP from RHR (owner, 27 Nov 2026). */}
+  {/* A day frozen by attendance approval (Site HR approved it) reopens only with a Director's OTP (owner, 29 Nov 2026). */}
   <AttendanceUnlock session={session} site={batch.site} date={batch.report_date} onLockChange={setDayLocked}/>
   {error&&<p className="logbook-message error" role="alert">{error}</p>}
   <p className="vlb-approval-help">Only you can change this batch while it is reopened. The next successful Manual or Scan save locks the batch again.</p>
