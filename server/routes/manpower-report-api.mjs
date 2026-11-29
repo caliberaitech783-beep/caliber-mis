@@ -61,6 +61,16 @@ export async function reportMastersText(client){
 // to HR_BUILD_DAYS dates in all (the size of one read's build before), so the roster's next two days find theirs ready
 // and a read never builds more than it did. Two reads that need the same date at the same moment share one build.
 export const HR_BUILD_DAYS=3,HR_AHEAD_MAX_ASK=7;
+// The key of one date's piece. Every list goes in in one fixed order, whatever order the database gave it in.
+// 29 Nov 2026, measured on live an hour after the pieces went out: every read still built all three of its dates
+// ("found 0, built 3"; 9 pieces kept, 0 found again). The sites and the signed days were put into the key in the order the
+// database returned them, and it returns them in another order for another range of dates (those two queries have no
+// ORDER BY), so the same date had a different key in each read. No figure was wrong; the dates were only built again.
+// The tests used a made-up database that always answers in one order, which is why they did not see it; the test of this
+// function and the route test with a database that answers in a changing order are there for that now.
+const inOrder=list=>list.map(item=>typeof item==='string'?item:JSON.stringify(item)).sort();
+export const hrDayKey=({sites,range,mastersKey,siteNames,batches,signed,entries,punched,changes})=>
+ fingerprint('attendance-day',sites??null,range,mastersKey,inOrder(siteNames),inOrder(batches),inOrder(signed.map(d=>[d.site,d.date,d.signature])),inOrder(entries),inOrder(punched),inOrder(changes));
 // The master lists kept until one of them changes (28 Nov 2026, owner: "plz make the MIS read faster also").
 // Every Attendance read asked the database to write all six lists out again (the Employee master alone is about 21,000
 // lines), also when the answer was already kept: measured on live, 3 to 5 seconds went before a kept answer was sent.
@@ -246,12 +256,11 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    if(hr){
     // The HR feed: one piece per date (see the note at HR_BUILD_DAYS above).
     const dates=[];for(let date=filters.from;date<=filters.to;date=nextReportDate(date))dates.push(date);
-    const byId=(a,b)=>String(a.id).localeCompare(String(b.id));
     // A date's key: everything its lines come from. data: what was read for the dates (or for the wider dates built ahead).
     const dayPlan=(date,data)=>{
      const range=manpowerFilters({from:date,to:date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
-     return {date,kept:Boolean(answerCache)&&date<keepBefore,key:fingerprint('attendance-day',scope.sites??null,range,mastersKey,data.siteNames,data.batches.filter(b=>near(b.report_date)).sort(byId),
-      lockedSignedDays(data.signatures,{from:range.contextFrom,to:range.contextTo},data.locked).map(d=>[d.site,d.date,d.signature]),data.present.filter(r=>r.date===date),punchKeysBetween(punched,range.contextFrom,range.contextTo),data.hrAbsent.filter(c=>near(c.date)))};
+     return {date,kept:Boolean(answerCache)&&date<keepBefore,key:hrDayKey({sites:scope.sites,range,mastersKey,siteNames:data.siteNames,batches:data.batches.filter(b=>near(b.report_date)),
+      signed:lockedSignedDays(data.signatures,{from:range.contextFrom,to:range.contextTo},data.locked),entries:data.present.filter(r=>r.date===date),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),changes:data.hrAbsent.filter(c=>near(c.date))})};
     };
     let data={present,batches,hrAbsent,signatures,locked,siteNames};
     const plans=dates.map(date=>dayPlan(date,data));

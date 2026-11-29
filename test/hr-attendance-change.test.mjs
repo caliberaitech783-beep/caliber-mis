@@ -211,7 +211,7 @@ test('the routes are HR Pulse\'s, the table is made with the log books, and ever
  assert.equal(reports.split('readHrAbsences(client,').length-1,4,'the full report, the weekly reads, the attendance read and the dates the HR feed builds ahead');
  assert.match(reports,/plan\.punched,plan\.hrChanges\)/,'a change makes a new cache key');
  // The HR feed's pieces (28 Nov 2026): a change of a date or of the day beside it makes a new key for that date's piece.
- assert.match(reports,/punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),data\.hrAbsent\.filter\(c=>near\(c\.date\)\)\)\}/);
+ assert.match(reports,/punched:punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),changes:data\.hrAbsent\.filter\(c=>near\(c\.date\)\)\}\)\}/);
  assert.match(source('AGENTS.md'),/# Trip card attendance has one master: Pulse-II/);
  // Duty times (28 Nov 2026): the HR feed reads them, a times change makes a new answer key, and the answer is written with them.
  assert.match(reports,/readHrTimes\(client,\{from:filters\.contextFrom,to:filters\.contextTo\}\)/);
