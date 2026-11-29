@@ -855,9 +855,12 @@ test('the times of the reads are kept per step, the newest few are listed, and o
  assert.equal(s.reads,3,'only the newest three are kept');assert.deepEqual(s.latest.map(r=>r.ms),[5,30,10]);
 });
 
-test('the kept answers and the kept weeks share the room the one store had',async()=>{
- const {attendanceCacheBytes,attendanceAnswerBytes}=await import('../server/services/attendance-answer-cache.mjs');
- assert.equal((attendanceCacheBytes({})+attendanceAnswerBytes({}))/1048576,200);
+test('the kept answers, the kept weeks and the built days share the room the one store had',async()=>{
+ const {attendanceCacheBytes,attendanceAnswerBytes,attendanceDayBytes}=await import('../server/services/attendance-answer-cache.mjs');
+ // 29 Nov 2026: the built days got a store of their own. The three together are still the 200 MB the one store had.
+ assert.equal((attendanceCacheBytes({})+attendanceAnswerBytes({})+attendanceDayBytes({}))/1048576,200);
+ assert.equal(attendanceDayBytes({})/1048576,30);
+ assert.equal(attendanceDayBytes({ATTENDANCE_DAY_CACHE_MB:'0'}),0);assert.equal(attendanceDayBytes({ATTENDANCE_DAY_CACHE_MB:'64'}),64*1048576);assert.equal(attendanceDayBytes({ATTENDANCE_DAY_CACHE_MB:'x'}),30*1048576);
  assert.equal(attendanceAnswerBytes({ATTENDANCE_ANSWER_CACHE_MB:'0'}),0);assert.equal(attendanceAnswerBytes({ATTENDANCE_ANSWER_CACHE_MB:'64'}),64*1048576);
  assert.equal(attendanceCacheBytes({ATTENDANCE_CACHE_MB:'300'}),300*1048576);
 });
@@ -892,4 +895,93 @@ test('the day reads share built days also when the database answers in a changin
  for(const n of [5,6,7,8])assert.equal((await h.run({from:day(n-1),to:day(n+1),site:'Sasti',cut:'site'},path)).status,200);
  assert.deepEqual(cardReads(),[[day(3),day(7)],[day(6),day(10)]],'two builds for four day reads');
  assert.equal(kept.stats().hits>0,true,'kept dates are found again');
+});
+
+// 29 Nov 2026 (owner: "Yes, build it"). Measured on live the morning the built days worked: one date of every site is about
+// 5 MB of text, and the built days sat in the store of the kept weeks (160 MB), so about thirty dates filled it. One month
+// read for HR Pulse's roster could push out the weeks the Pulse-II attendance screens keep. The live server had no clear
+// room for a second store of that size (2.7 to 4.4 GB in use that noon), so the built days are kept packed, in a store of
+// their own.
+test('a store keeps packed bytes as it keeps text, by their size',()=>{
+ const store=createTextCache({maxBytes:100});
+ const bytes=new Uint8Array(40).fill(7);
+ store.set('a',bytes,1000);store.set('b','x'.repeat(40),1000);
+ assert.equal(store.get('a'),bytes,'the same bytes come back');assert.equal(store.get('b'),'x'.repeat(40));
+ assert.deepEqual([store.stats().entries,store.stats().kilobytes],[2,0]);
+ // 40 more do not fit beside 80: the one used longest ago leaves.
+ store.set('c',Buffer.alloc(40),1000);
+ assert.equal(store.get('a'),null);assert.equal(store.stats().entries,2);
+ // Nothing but text and bytes is kept, and nothing over half the room.
+ store.set('d',{length:10},1000);store.set('e',12345,1000);store.set('f',new Uint8Array(51),1000);
+ assert.deepEqual([store.get('d'),store.get('e'),store.get('f')],[null,null,null]);
+ const big=createTextCache({maxBytes:4*1048576});big.set('k',new Uint8Array(1536*1024),1000);
+ assert.deepEqual([big.stats().megabytes,big.stats().kilobytes],[2,1536]);
+});
+
+test('a built day packs to a fraction of its text and unpacks to the same text',async()=>{
+ const {packDay,unpackDay,attendanceDaysJson,attendanceDaysPacked,attendanceAnswerJson}=await import('../server/rules/attendance-read.mjs');
+ const {REPORT_BUILDS}=await import('../server/services/report-builds.mjs');
+ assert.equal(REPORT_BUILDS['attendance-days'],attendanceDaysPacked,'the worker hands the days over packed');
+ const cards=feedCards(),filters=manpowerFilters({from:'2026-11-05',to:'2026-11-07'}),days=['2026-11-05','2026-11-06','2026-11-07'];
+ const input={cardsJson:[JSON.stringify(cards.filter(c=>c.book_date>=filters.contextFrom&&c.book_date<=filters.contextTo))],linksJson:null,mastersJson:JSON.stringify({assets:assets.map(a=>({...a,id:String(a.id)})),employees:employees.map(e=>({...e,id:String(e.id)})),shifts:shifts.map(x=>({...x,id:String(x.id)}))}),
+  attendance:[],batches:lockedBatches(),filters,hr:true,scope:{sites:null},punched:[],hrChanges:[],days};
+ const texts=attendanceDaysJson(input),packed=attendanceDaysPacked(input);
+ assert.deepEqual(Object.keys(packed),days);
+ for(const date of days){
+  assert.ok(packed[date] instanceof Uint8Array);
+  assert.equal(unpackDay(packed[date]),texts[date],date);
+  // As it arrives from a worker thread: plain bytes, no longer a Buffer.
+  assert.equal(unpackDay(new Uint8Array(packed[date])),texts[date]);
+  assert.ok(packed[date].length<texts[date].length/2,'packed '+packed[date].length+' of '+texts[date].length);
+ }
+ assert.equal(unpackDay(texts[days[0]]),texts[days[0]],'text is left as it is (the weeks of the register)');
+ assert.equal(unpackDay(packDay('{"नाम":"रमेश"}')),'{"नाम":"रमेश"}','other scripts survive');
+ // The answer is the same from packed days as from their text.
+ const answer=json=>({...JSON.parse(attendanceAnswerJson({weeks:days.map(date=>({window:{from:date,to:date},json:json[date]})),filters,hr:true,scope:{sites:null},locked:[...lockedSiteDays(shifts,lockedBatches())],only:'',site:'Sasti',hrTimes:[]})),generatedAt:''});
+ assert.deepEqual(answer(packed),answer(texts));
+});
+
+test('the HR feed\'s built days go to their own store, packed, and never push out a kept week',async()=>{
+ const {ATTENDANCE_DAY_KEEP_MS,ATTENDANCE_WEEK_KEEP_MS,attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces}=await import('../server/services/attendance-answer-cache.mjs');
+ const {unpackDay}=await import('../server/rules/attendance-read.mjs');
+ assert.ok(ATTENDANCE_DAY_KEEP_MS>ATTENDANCE_WEEK_KEEP_MS,'a packed day is small, so it is kept longer');
+ assert.ok(attendanceDayPieces&&attendanceDayPieces!==attendanceAnswerCache&&attendanceDayPieces!==attendanceReadyAnswers,'the server has three stores');
+ const cards=feedCards(),builds=[],put=[];
+ // The weeks store is full to its last byte with two week texts of the register.
+ const weeks=createTextCache({maxBytes:2000}),held=createTextCache(),answers=createTextCache();
+ weeks.set('week-1','w'.repeat(1000),60_000);weeks.set('week-2','x'.repeat(1000),60_000);
+ const days={get:key=>held.get(key),set(key,value,keepMs){put.push({value,keepMs});held.set(key,value,keepMs);},stats:()=>held.stats()};
+ const h=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:weeks,today:'2026-11-30',builds,more:{readyAnswers:answers,dayPieces:days}});
+ const path='/api/integrations/hr/attendance',day=n=>'2026-11-'+String(n).padStart(2,'0');
+ const cardReads=()=>h.calls.filter(c=>c.sql.includes('json_agg(c ORDER BY')).map(c=>[c.args[2],c.args[3]]);
+ const ask=async n=>{const r=await h.run({from:day(n-1),to:day(n+1),site:'Sasti',cut:'site'},path);assert.equal(r.status,200);return r;};
+ const first=await ask(5),second=await ask(6),third=await ask(7),fourth=await ask(8);
+ // The reads build as before: 4 to 6 Nov, then 7 to 9 Nov, then nothing.
+ assert.deepEqual(cardReads(),[[day(3),day(7)],[day(6),day(10)]]);
+ assert.deepEqual(builds,['attendance-days','attendance-answer','attendance-days','attendance-answer','attendance-answer','attendance-answer']);
+ // The answers are those of one build of the dates asked.
+ assert.deepEqual(feedResult(first),await directFeed(cards,day(4),day(6),{site:'Sasti'}));
+ assert.deepEqual(feedResult(second),await directFeed(cards,day(5),day(7),{site:'Sasti'}));
+ assert.deepEqual(feedResult(third),await directFeed(cards,day(6),day(8),{site:'Sasti'}));
+ assert.deepEqual(feedResult(fourth),await directFeed(cards,day(7),day(9),{site:'Sasti'}));
+ // Six dates were kept: all in the days' store, packed, for the days' own time.
+ assert.equal(put.length,6);assert.equal(held.stats().entries,6);assert.ok(held.stats().hits>=5,'kept dates are found again');
+ for(const {value,keepMs} of put){
+  assert.ok(value instanceof Uint8Array,'packed bytes, not text');assert.equal(keepMs,ATTENDANCE_DAY_KEEP_MS);
+  assert.match(JSON.parse(unpackDay(value)).filters.from,/^2026-11-0[4-9]$/);
+ }
+ // The weeks store was not touched: its two weeks are still there, and no read of the feed looked into it.
+ assert.deepEqual(weeks.stats(),{entries:2,megabytes:0,kilobytes:2,maxMegabytes:0,hits:0,misses:0});
+ assert.equal(weeks.get('week-1'),'w'.repeat(1000));assert.equal(weeks.get('week-2'),'x'.repeat(1000));
+ // The register (Attendance Batch-wise and the other Pulse-II screens) keeps its weeks where it did, as text.
+ const registerWeeks=createTextCache(),before=put.length;
+ const r=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:registerWeeks,today:'2026-11-30',more:{readyAnswers:createTextCache(),dayPieces:days}});
+ assert.equal((await r.run({from:day(3),to:day(14),view:'attendance'},'/api/reports/manpower/attendance')).status,200);
+ assert.ok(registerWeeks.stats().entries>0,'weeks kept');assert.equal(put.length,before,'no week goes to the days\' store');
+});
+
+test('the health page shows the built days\' store beside the weeks and the answers',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
+ assert.ok(server.includes('attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats()'),'attendanceDays is on the health page');
 });

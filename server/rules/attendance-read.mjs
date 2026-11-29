@@ -6,6 +6,7 @@
 // saves, auto-saves and every page waited behind it. Now the database hands over each week's cards as JSON text, a report
 // worker (report-build-pool.mjs) unpacks and builds the week, and the worker also joins the weeks and writes the answer as
 // JSON text. The main thread only passes text along. The figures are the same as before; only where the work runs changed.
+import {gzipSync,gunzipSync} from 'node:zlib';
 import {buildManpowerReport,joinAttendanceReports,pendingSiteDays,manpowerFilters,TWO_SITE_FLAGS} from './manpower-report.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
@@ -132,9 +133,15 @@ export function sliceAttendanceDay(report,date){
   // An OT case belongs to every date it has a duty on, as a build of that one date would list it; the join keeps it once.
   ot:(report.ot||[]).filter(event=>(event.dutyDates||[]).includes(date)).sort((a,b)=>a.dates.localeCompare(b.dates)||a.employeeId.localeCompare(b.employeeId)||String(a.id).localeCompare(String(b.id))),otSites:(report.otSites||[]).map(({site,siteKey})=>({site,siteKey})),attendanceSites:report.attendanceSites,notes:report.notes};
 }
-// The worker build: the dates of input.days, each as its piece's JSON text ({date: text}).
+// The dates of input.days, each as its piece's JSON text ({date: text}). The worker build is attendanceDaysPacked below.
 export const attendanceDaysJson=({days,...input})=>{
  const report=trimAttendanceWeek(buildAttendanceWeek(input));
  return Object.fromEntries(days.map(date=>[date,JSON.stringify(sliceAttendanceDay(report,date))]));
 };
-export const attendanceAnswerJson=({weeks,...rest})=>JSON.stringify(attendanceAnswer({...rest,parts:weeks.map(({window,json})=>({window,report:JSON.parse(json)}))}));
+// A built day is kept packed (29 Nov 2026; see server/services/attendance-answer-cache.mjs). Both ways run on the report
+// worker: the build hands the days over packed, and the answer unpacks the days it is given. Level 1: the fastest, and
+// a day of every site still packs to about a sixteenth. A week of the register stays text and is passed through as it is.
+export const packDay=text=>gzipSync(text,{level:1});
+export const unpackDay=piece=>typeof piece==='string'?piece:gunzipSync(piece).toString();
+export const attendanceDaysPacked=input=>Object.fromEntries(Object.entries(attendanceDaysJson(input)).map(([date,text])=>[date,packDay(text)]));
+export const attendanceAnswerJson=({weeks,...rest})=>JSON.stringify(attendanceAnswer({...rest,parts:weeks.map(({window,json})=>({window,report:JSON.parse(unpackDay(json))}))}));

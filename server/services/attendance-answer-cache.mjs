@@ -22,21 +22,41 @@
 //  - the HR feed no longer keeps a week text per read at all: every date is kept as its own piece, which the reads of
 //    the neighbouring days, of the other sites and the saved-days check all use (HR_BUILD_DAYS in
 //    server/routes/manpower-report-api.mjs). A month of every site is about thirty pieces.
+//
+// 29 Nov 2026 (owner: "Yes, build it"). Measured on live the morning the pieces worked: one date of every site is about
+// 5 MB of text, and the pieces sat in the weeks' store, so about thirty dates filled its 160 MB. One month read for HR
+// Pulse's roster could push out the weeks the Pulse-II attendance screens keep, and two months pushed each other out. The
+// live server had no clear room for a second store of that size (2.7 to 4.4 GB in use that noon, read from
+// /api/diagnostics/performance). So:
+//  - the pieces have a store of their own (attendanceDayPieces, ATTENDANCE_DAY_CACHE_MB, 30 MB), which a week can never
+//    push out and which can never push out a week;
+//  - a piece is kept packed (gzip, done on the report worker: packDay in server/rules/attendance-read.mjs). With made-up
+//    data of live size a date of 4 MB packs to a quarter of a MB in 18 ms and unpacks in 12 ms, also on the worker;
+//  - the weeks keep 130 MB, so the three stores together are still the 200 MB the one store had, and what the pieces
+//    really hold is a small part of what they held as text;
+//  - a packed piece is small, so it is kept three hours, not thirty minutes. A piece is only ever asked for by a key made
+//    of everything its lines come from, so an old one is never a wrong one.
+// Each store has its own setting; 0 switches that store off.
 import {createHash} from 'node:crypto';
 
 export const ATTENDANCE_WEEK_KEEP_MS=30*60_000;
 export const ATTENDANCE_RECENT_KEEP_MS=5*60_000;
+export const ATTENDANCE_DAY_KEEP_MS=3*60*60_000;
 export const attendanceCacheBytes=(env=process.env)=>{
  const mb=Number(env.ATTENDANCE_CACHE_MB);
- return (env.ATTENDANCE_CACHE_MB!==undefined&&env.ATTENDANCE_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:160)*1024*1024;
+ return (env.ATTENDANCE_CACHE_MB!==undefined&&env.ATTENDANCE_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:130)*1024*1024;
 };
 export const attendanceAnswerBytes=(env=process.env)=>{
  const mb=Number(env.ATTENDANCE_ANSWER_CACHE_MB);
  return (env.ATTENDANCE_ANSWER_CACHE_MB!==undefined&&env.ATTENDANCE_ANSWER_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:40)*1024*1024;
 };
+export const attendanceDayBytes=(env=process.env)=>{
+ const mb=Number(env.ATTENDANCE_DAY_CACHE_MB);
+ return (env.ATTENDANCE_DAY_CACHE_MB!==undefined&&env.ATTENDANCE_DAY_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:30)*1024*1024;
+};
 export const fingerprint=(...parts)=>{const h=createHash('sha256');for(const p of parts)h.update(typeof p==='string'?p:JSON.stringify(p)??'null').update('\u0000');return h.digest('hex');};
 
-// Text kept by key, newest use last; at most maxBytes (string length) in all, each until its own time.
+// Text (or packed bytes) kept by key, newest use last; at most maxBytes (its length) in all, each until its own time.
 export function createTextCache({maxBytes=attendanceCacheBytes(),now=()=>Date.now()}={}){
  const entries=new Map();let bytes=0,hits=0,misses=0;
  const drop=key=>{const e=entries.get(key);if(e){bytes-=e.text.length;entries.delete(key);}};
@@ -47,16 +67,18 @@ export function createTextCache({maxBytes=attendanceCacheBytes(),now=()=>Date.no
    entries.delete(key);entries.set(key,e);hits++;return e.text;
   },
   set(key,text,keepMs){
-   if(typeof text!=='string'||maxBytes<=0||text.length>maxBytes/2||!(keepMs>0))return;
+   if((typeof text!=='string'&&!(text instanceof Uint8Array))||maxBytes<=0||text.length>maxBytes/2||!(keepMs>0))return;
    drop(key);
    const time=now();
    for(const [k,e] of entries)if(e.until<=time)drop(k);
    while(bytes+text.length>maxBytes&&entries.size)drop(entries.keys().next().value);
    entries.set(key,{text,until:time+keepMs});bytes+=text.length;
   },
-  stats:()=>({entries:entries.size,megabytes:Math.round(bytes/1048576),maxMegabytes:Math.round(maxBytes/1048576),hits,misses}),
+  stats:()=>({entries:entries.size,megabytes:Math.round(bytes/1048576),kilobytes:Math.round(bytes/1024),maxMegabytes:Math.round(maxBytes/1048576),hits,misses}),
  };
 }
 export const attendanceAnswerCache=createTextCache();
 // The finished answers (see the note of 28 Nov 2026 above).
 export const attendanceReadyAnswers=createTextCache({maxBytes:attendanceAnswerBytes()});
+// The built days of the HR feed, packed (see the note of 29 Nov 2026 above).
+export const attendanceDayPieces=createTextCache({maxBytes:attendanceDayBytes()});
