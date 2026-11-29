@@ -33,7 +33,8 @@ import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
-import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,monthLabel,checkHoliday,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber} from '../../shared/final-roster.mjs';
+import {STAFF,DRIVER,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,monthLabel,checkHoliday,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber} from '../../shared/final-roster.mjs';
+import {hrSiteKey} from './hr-attendance-access.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_public_holidays(id BIGSERIAL PRIMARY KEY,holiday_date DATE NOT NULL,name TEXT NOT NULL,scope TEXT NOT NULL,
@@ -62,6 +63,7 @@ const PUNCH_KEEP_MS=60_000;
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
+const round2=n=>Math.round(n*100)/100;
 const missing=error=>error?.code==='42P01'||/does not exist/.test(String(error?.message));
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
@@ -173,12 +175,13 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   return new Set(rows.map(row=>row.number));
  }
  // The live roster of a site and month, from what Pulse-II holds now.
- async function liveRoster({site,siteKey,month,range}){
+ // driversOnly (HR Pulse's read of Roster 1): no machine punches and no Leave Master are read, as both are of other staff only.
+ async function liveRoster({site,siteKey,month,range,driversOnly=false}){
   const day=today(),to=range.to<day?range.to:day,scope={sites:[siteKey]};
   const started=range.from<=day;
   const listed=await sitePeople(siteKey),settled=await settledElsewhere(siteKey,month,listed.map(p=>p.number));
   const people=listed.filter(p=>!settled.has(p.number)),numbers=people.map(p=>p.number);
-  const leave=leaveFor?await leaveFor({siteKey,site,range,numbers}):{workType:'',rule:null,records:[]};
+  const leave=leaveFor&&!driversOnly?await leaveFor({siteKey,site,range,numbers}):{workType:'',rule:null,records:[]};
   const opening=leave.rule||leave.records.length?await leaveOpening({site,siteKey,month,numbers}):new Map();
   const [answer,locked,holidayList,sanctions,staffOt,odStaff]=await Promise.all([
    started?attendanceRead({from:range.from,to,scope}):{otDuties:[],attendanceEquipment:[]},
@@ -187,7 +190,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   const onCard=new Set([...duties,...presence].map(lineNumber).filter(Boolean));
   const punchNumbers=people.map(p=>p.number).filter(number=>!onCard.has(number));
-  const read=started?await punchDays({site,from:range.from,to,numbers:punchNumbers}):{days:[],machine:{asked:false,connected:false,error:''},imported:{asked:false,lines:0}};
+  const read=started&&!driversOnly?await punchDays({site,from:range.from,to,numbers:punchNumbers}):{days:[],machine:{asked:false,connected:false,error:''},imported:{asked:false,lines:0}};
   // A punch at another site's machine still shows the person was at work; its site is written beside the day.
   const punches=read.days.map(d=>({...d,site:d.site&&canonicalSiteName(d.site)!==siteKey?displaySiteName(hrSiteName(d.site)||d.site)||d.site:''}));
   const roster=buildRoster({site,month,today:day,people,duties,presence,locked,punches,holidays:holidayList,odStaff,sanctions,staffOt,leaves:leave.records,leaveRule:leave.rule,leaveOpening:opening});
@@ -219,6 +222,25 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const roster=await liveRoster(at),noPunch=punchRefusal(roster);
   return {...roster,locked:false,state,
    refusals:{roster1:finalRefusal(1,state,roster.summary),roster2:noPunch||finalRefusal(2,state,roster.summary),lock:noPunch||lockRefusal(state,roster.summary)}};
+ }
+ // HR Pulse's Final Attendance Roster (owner, 29 Nov 2026: "Option A", a view in HR, the lock stays here): Roster 1 of a site and
+ // month exactly as this page shows it, as locked for salary or live, drivers and operators only. HR Pulse adds its own other staff.
+ // site: Pulse-II's name, or HR Pulse's (hrSiteKey); allowed(site) is the HR login's site check.
+ async function hrRoster1({site,month,allowed=()=>true}){
+  const name=SITES.find(one=>canonicalSiteName(one)===hrSiteKey(site))||knownSite(site);
+  if(!name)throw fail(400,'This site has no Final Attendance Roster in Pulse-II.');
+  if(!allowed(name))throw fail(403,'This site is not in your Pulse HR sites.');
+  const at=place(name,month);
+  await ensure();
+  const row=await readState(pool,at.siteKey,month),state=stateOf(row),locked=Boolean(row?.locked_at&&row.snapshot);
+  const roster=locked?row.snapshot:await liveRoster({...at,driversOnly:true});
+  const drivers=(roster.people||[]).filter(p=>p.category===DRIVER).map(p=>({number:p.number,employeeId:p.employeeId,name:p.name,designation:p.designation,
+   days:Object.fromEntries(Object.entries(p.days||{}).map(([date,d])=>[date,{mark:d.mark||'',note:d.note||'',ot:d.ot||0}])),
+   counts:p.counts||{},payableDays:p.payableDays||0,otDays:p.otDays||0,phWorkedDays:p.phWorkedDays||0}));
+  const pendingDates=roster.pendingDates||[];
+  return {site:at.site,siteKey:at.siteKey,month,monthLabel:monthLabel(month),today:today(),days:roster.days||[],pendingDates,holidays:roster.holidays||[],
+   locked,state:{roster1:state.roster1,roster2:state.roster2,lockedAt:state.lockedAt,lockedBy:state.lockedBy},people:drivers,
+   summary:{drivers:drivers.length,pendingDays:pendingDates.length,payableDays:round2(drivers.reduce((s,p)=>s+p.payableDays,0)),otDays:round2(drivers.reduce((s,p)=>s+p.otDays,0))}};
  }
  const refuseLocked=async(db,siteKey,month)=>{if((await readState(db,siteKey,month))?.locked_at)throw fail(423,`The roster of ${monthLabel(month)} is locked for salary. A Director unlocks it with an OTP.`);};
 
@@ -424,12 +446,18 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,staffOt,holidays,addHoliday,removeHoliday,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
+ return {ensure,overview,siteRoster,hrRoster1,sanction,sanctions,staffOt,holidays,addHoliday,removeHoliday,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
-export function registerFinalRoster(app,{roster,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),isAdministrator=session=>isMisAdministrator(session)}){
+// requireHr: the Pulse HR grant check (requireHrAttendance()); it sets req.logBookScope from the HR login's sites.
+export function registerFinalRoster(app,{roster,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),isAdministrator=session=>isMisAdministrator(session),requireHr=null}){
  const protect=[requireSession,requireAdministrator];
+ // HR Pulse › Biometric Attendance › Final Attendance Roster reads Roster 1 here, read only (owner, 29 Nov 2026).
+ if(requireHr)app.get('/api/integrations/hr/final-roster',requireHr,async(req,res,next)=>{
+  try{res.json(await roster.hrRoster1({site:String(req.query?.site||''),month:String(req.query?.month||''),allowed:site=>siteAllowed(req.logBookScope,site)}));}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
+ });
  const wrap=fn=>async(req,res,next)=>{try{res.set('Cache-Control','no-store');req.logBookScope=await getSiteScope(req.session);await fn(req,res);}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}};
  const who=req=>({login:lower(req.session?.login||req.session?.name),name:String(req.session?.name||req.session?.login||'').trim()});
  const mine=(req,site)=>{const name=knownSite(site);if(!name)throw fail(400,'Choose a site.');requireLogBookSite(req.logBookScope,name);return name;};
