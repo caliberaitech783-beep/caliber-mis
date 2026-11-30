@@ -716,7 +716,11 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      const response=kind==='vehicle'?await savedCardAnswer(req,saved):saved;mark('handovers');finish();res.status(updating?200:201).json(response);
    }catch(error){mark('failed');finish();if(client)await client.query('ROLLBACK').catch(()=>{});if(error.status)return res.status(error.status).json({error:error.message,...(error.details||{})});next(error)}finally{client?.release();}
  }
- app.post('/api/log-books/:kind',...protect,save);
+ // Only the three actual book kinds belong to the generic save route. Keep named
+ // endpoints such as employee-lookup, employee-refresh and employee-site-move
+ // out of this handler even if registration order changes during a deployment.
+ const requireSaveKind=(req,_res,next)=>['vehicle','equipment','lmv'].includes(req.params.kind)?next():next('route');
+ app.post('/api/log-books/:kind',requireSaveKind,...protect,save);
  app.put('/api/log-books/:kind/:id',requireSession,batchEditAccess,batchScope,save);
  const authorizeBatchDeletion=async(req,res,next)=>{
    try{
