@@ -71,7 +71,7 @@ test('PDF uploads skip duplicate first and later pages and continue with new car
  assert.equal((await db.query('SELECT count(*)::int n FROM mis_scan_cards WHERE batch_id=$1 AND duplicate_of IS NULL',[repeat.id])).rows[0].n,0);
 });
 
-test('rescanned cards are skipped at upload across entries for the same date, site and shift; new cards are read',async t=>{
+test('rescanned cards are skipped at upload across entries for the same date and site, in every shift; new cards are read',async t=>{
  const {call,entry,upload,db}=await harness(t);
  const b01=await entry(shift1,'B01'),b02=await entry(shift1,'B02'),other=await entry(shift2,'shift II');
  const originals=[];
@@ -98,9 +98,9 @@ test('rescanned cards are skipped at upload across entries for the same date, si
  // A genuinely new card is accepted and queued.
  const fresh=await upload(b02.id,drawCard({seed:4,writing:'NEW'}),4);
  assert.equal(fresh.status,201,JSON.stringify(fresh));assert.equal(fresh.data.duplicateSuspect,undefined);
- // Another shift is another context: the same paper is not a duplicate there.
+ // Owner, 30 Nov 2026 (Pulse errors 6-10): the same paper in another shift's entry of the day is still the same paper.
  const otherShift=await upload(other.id,drawCard({seed:1,writing:'S1',shiftX:3,noise:5}),1);
- assert.equal(otherShift.status,201,JSON.stringify(otherShift));
+ assert.equal(otherShift.status,200,JSON.stringify(otherShift));assert.equal(otherShift.data.duplicateSkipped,true);assert.equal(otherShift.data.original.cardId,originals[0]);
  const view=await call('/api/scan-batches/'+b02.id);assert.equal(view.status,200,JSON.stringify(view));
  assert.deepEqual(view.data.cards.map(c=>c.ordinal),[4],'only the new card is in the entry');
  assert.deepEqual(view.data.duplicates.map(d=>[d.ordinal,d.reason,d.original.ordinal,d.original.entryName]),[[1,'exact',1,b01.name],[2,'fingerprint',2,b01.name],[3,'fingerprint',3,b01.name]]);

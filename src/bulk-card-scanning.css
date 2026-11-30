@@ -443,3 +443,25 @@
  .scan-review-page:not(.scan-review-compact) .scan-selected-card:not(.scan-source-expanded) .scan-preview-fit>.scan-preview-image{flex:none;display:block;height:100%}
 }
 .scan-refresh-notice{padding:10px 14px;border:1px solid #e0c76a;border-radius:6px;background:#fff8df;color:#654b0c}
+
+/* FORM A box does not match (owner, 30 Nov 2026): the Fetch box's pop-up, shown over the page. */
+.employee-id-aform-dialog{box-sizing:border-box;position:fixed;inset:0;z-index:2000;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:16px;border:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center}
+.employee-id-aform-box{box-sizing:border-box;width:min(520px,100%);background:#fff;color:#1d2433;border-radius:10px;border-top:5px solid #b42318;box-shadow:0 18px 50px rgba(0,0,0,.35);padding:18px 20px;text-align:left}
+.employee-id-aform-box h3{margin:0 0 8px;font-size:18px;color:#7a1d14}
+.employee-id-aform-box p{margin:0 0 10px;font-size:15px;line-height:1.45}
+.employee-id-aform-box p[role=alert]{font-weight:600;color:#7a1d14;background:#fdf2f1;border:1px solid #f0b4ae;border-radius:6px;padding:8px 10px}
+.employee-id-aform-note{color:#5b6476}
+.employee-id-aform-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.employee-id-aform-dialog .employee-id-aform-actions button{padding:8px 12px;border-radius:6px;font:600 14px/1.3 inherit;cursor:pointer}
+.employee-id-aform-dialog .employee-id-aform-yes{border:1px solid #1f7a4d;background:#eaf7f0;color:#14532d}
+.employee-id-aform-dialog .employee-id-aform-actions .employee-id-correct{border:1px solid #b9c0cc;background:#fff;color:#1d2433}
+.employee-id-aform-actions button:disabled{opacity:.55;cursor:default}
+/* Check the Caliber ID on the paper card (owner, 30 Nov 2026): opened once for each card the scan held. */
+.scan-caliber-dialog{width:min(560px,calc(100vw - 24px));border:0;border-top:5px solid #b42318;border-radius:10px;padding:18px 20px;color:#1d2433;background:#fff;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.scan-caliber-dialog::backdrop{background:rgba(15,23,42,.55)}
+.scan-caliber-dialog h2{margin:0 0 6px;font-size:19px;color:#7a1d14}
+.scan-caliber-dialog p{margin:0 0 10px;font-size:15px;line-height:1.45}
+.scan-caliber-card{color:#5b6476;font-size:13px!important}
+.scan-caliber-line{font-weight:600;color:#7a1d14;background:#fdf2f1;border:1px solid #f0b4ae;border-radius:6px;padding:8px 10px}
+.scan-caliber-dialog footer{display:flex;justify-content:flex-end}
+.scan-caliber-dialog .scan-caliber-check,.scan-page .scan-caliber-dialog .scan-caliber-check{padding:9px 14px;border:1px solid #1f4fa0;border-radius:6px;background:#1f4fa0;color:#fff;font:600 14px/1.3 inherit;cursor:pointer}

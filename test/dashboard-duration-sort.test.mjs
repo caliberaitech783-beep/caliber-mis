@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { sortRows } from "../src/sort-rows.mjs";
+import { sortRows, nextSort } from "../src/sort-rows.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithOxc } from "vite";
@@ -20,7 +20,7 @@ const source = main.slice(main.indexOf("function FilterableHeader("), main.index
 const { code } = await transformWithOxc(source, "duration-menu.jsx", { jsx: { runtime: "classic" } });
 const bindings = {SmartSelect: "select", reportPortalTarget: () => ({}), React, isDurationColumn, twoLineHeading, columnWidthStyle, ...dateRanges, ...multiFilters, EMPTY_TABLE_FILTER_VALUE: "__empty_table_filter_value__", CalendarDays: () => null, createPortal: (child) => child, document: { body: {} },
   useState: (initial) => [initial, () => {}], useRef: () => ({ current: null }), useEffect() {},
-  matchesSmartSearch: () => true, ...Object.fromEntries(["ArrowUp", "ArrowDown", "ArrowUpDown", "X", "Search"].map((name) => [name, () => null])) };
+  matchesSmartSearch: () => true, ...Object.fromEntries(["ArrowUp", "ArrowDown", "ArrowUpDown", "X", "Search", "ListFilter"].map((name) => [name, () => null])) };
 const Header = new Function(...Object.keys(bindings), `${code}; return FilterableHeader;`)(...Object.values(bindings));
 const descendants = (node, test) => Array.isArray(node) ? node.flatMap((item) => descendants(item, test))
   : React.isValidElement(node) ? [...(test(node) ? [node] : []), ...descendants(node.props.children, test)] : [];
@@ -32,18 +32,15 @@ function menu(props = {}) {
   return { tree, events, html: renderToStaticMarkup(tree) };
 }
 
-test("duration menus show clear sort choices instead of individual time values", () => {
+const headingButton = (tree, kind = "sort-header") => descendants(tree, (node) => node.type === "button" && String(node.props.className || "").includes(kind))[0];
+
+// Owner, 30 Nov 2026 (sorting audit): every heading sorts on one click; a time-taken column has nothing to filter, so no menu.
+test("time-taken headings sort on one click, with no menu and no filter icon", () => {
   const { tree, events, html } = menu();
-  assert.ok(html.includes("Lowest to highest time taken"));
-  assert.ok(html.includes("Highest to lowest time taken"));
-  for (const unwanted of ["Filter...", "All values", "0d 0h 7m", "0d 0h 38m"]) assert.ok(!html.includes(unwanted), unwanted);
-  const buttons = descendants(tree, (node) => node.type === "button" && descendants(node, (child) => child.type === "span").length);
-  buttons.find((button) => renderToStaticMarkup(button).includes("Lowest to highest")).props.onClick();
-  assert.deepEqual(events.splice(0), [["filter", ""], ["sort", "breakdownDays", "asc"], ["toggle", "breakdownDays"]]);
-  buttons.find((button) => renderToStaticMarkup(button).includes("Highest to lowest")).props.onClick();
-  assert.deepEqual(events.splice(0), [["filter", ""], ["sort", "breakdownDays", "desc"], ["toggle", "breakdownDays"]]);
-  buttons.find((button) => renderToStaticMarkup(button).includes("Clear sort")).props.onClick();
-  assert.deepEqual(events, [["filter", ""], ["sort", "", "asc"], ["toggle", "breakdownDays"]]);
+  for (const unwanted of ["Filter...", "All values", "0d 0h 7m", "Lowest to highest time taken", "Clear sort", "aria-haspopup", "column-filter-trigger"]) assert.ok(!html.includes(unwanted), unwanted);
+  assert.ok(html.includes('title="Sort by Days of breakdown"'));
+  headingButton(tree).props.onClick({ stopPropagation() {} });
+  assert.deepEqual(events, [["sort", "breakdownDays"]]);
 });
 
 test("Reports offer duration shortcuts while dates, status and meter readings keep their filters", () => {
@@ -107,7 +104,7 @@ test("request and report sorting keeps manual ascending through live data update
   const sortable = readFileSync(new URL("../src/sortable-table.jsx", import.meta.url), "utf8");
   const source = sortable.slice(sortable.indexOf("export function useSortableRows("), sortable.indexOf("export function SortableHeader(")).replaceAll("export function", "function");
   let state;
-  const bindings = {SmartSelect: "select", sortRows, useMemo: (fn) => fn(),
+  const bindings = {SmartSelect: "select", sortRows, nextSort, useMemo: (fn) => fn(),
     useState(initial) { state ??= typeof initial === "function" ? initial() : initial; return [state, (next) => { state = typeof next === "function" ? next(state) : next; }]; } };
   const useRows = new Function(...Object.keys(bindings), `${source}; return useSortableRows;`)(...Object.values(bindings));
   for (const key of ["breakdownDays", "hours", "tat", "prodToMis"]) {
@@ -129,12 +126,10 @@ test("request and report sorting keeps manual ascending through live data update
   }
 });
 
-test("highest to lowest is selected in the duration menu by default", () => {
-  const { tree, html } = menu({ sort: defaultDurationSort([{ key: "breakdownDays", label: "Days of breakdown" }]) });
+test("a time-taken table opens highest first and its heading shows it", () => {
+  const { html } = menu({ sort: defaultDurationSort([{ key: "breakdownDays", label: "Days of breakdown" }]) });
   assert.match(html, /aria-sort="descending"/);
-  const buttons = descendants(tree, (node) => node.type === "button");
-  assert.equal(buttons.find(button => renderToStaticMarkup(button).includes("Highest to lowest")).props["aria-pressed"], true);
-  assert.equal(buttons.find(button => renderToStaticMarkup(button).includes("Lowest to highest")).props["aria-pressed"], false);
+  assert.ok(!html.includes("Highest to lowest"));
 });
 
 test("login session duration defaults also sort hours, minutes and seconds numerically", () => {
@@ -170,12 +165,16 @@ test("quickSort headings sort on one click with no menu, and both Attendance tab
   for (const unwanted of ["Filter...", "All values", "Close window"]) assert.ok(!html.includes(unwanted), unwanted);
   assert.ok(!html.includes("aria-haspopup"));
   assert.ok(html.includes('title="Sort by Duties"'));
-  const heading = descendants(tree, (node) => node.type === "button" && String(node.props.className || "").includes("sort-header"))[0];
-  heading.props.onClick({ stopPropagation() {} });
+  assert.ok(!html.includes("column-filter-trigger"), "a Step table has no filter icon");
+  headingButton(tree).props.onClick({ stopPropagation() {} });
   assert.deepEqual(events, [["sort", "duties"]]);
-  const plain = menu({ durationSortOnly: false, label: "Duties", sortKey: "duties" });
-  descendants(plain.tree, (node) => node.type === "button" && String(node.props.className || "").includes("sort-header"))[0].props.onClick({ stopPropagation() {} });
-  assert.deepEqual(plain.events, [["toggle", "duties"]], "tables that are not Steps keep the heading menu");
+  // Owner, 30 Nov 2026: tables that are not Steps sort on one click too; their filter opens from its own icon.
+  const plain = menu({ durationSortOnly: false, label: "Duties", sortKey: "duties", open: false });
+  assert.ok(plain.html.includes('title="Sort by Duties"'));
+  assert.ok(plain.html.includes('aria-label="Filter Duties"'));
+  headingButton(plain.tree).props.onClick({ stopPropagation() {} });
+  headingButton(plain.tree, "column-filter-trigger").props.onClick({ stopPropagation() {} });
+  assert.deepEqual(plain.events, [["sort", "duties"], ["toggle", "duties"]]);
   assert.ok(menu({ quickSort: true, durationSortOnly: false, label: "Hours", labelText: "BD hours", sortKey: "hours" }).html.includes('title="Sort by BD hours"'));
   const report = main.slice(main.indexOf("function ReportTable("), main.indexOf("function MasterField(", main.indexOf("function ReportTable(")));
   assert.match(report, /quickSort=\{quickSort\}/);

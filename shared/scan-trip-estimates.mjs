@@ -2,12 +2,16 @@ import {operationalDate} from './operational-start.mjs';
 import {validScannedTime,normalizeScannedTime} from './scan-clock.mjs';
 import {ignoreScanLoadingWithoutEquipment,isUnloadingOnlyTrip} from './trip-card-rules.mjs';
 import {identifyCardMachine} from './scan-machine-rules.mjs';
+import {estimatedTime} from './trip-time-estimate.mjs';
 
 const empty=value=>value==null||String(value).trim()==='';
+// Owner, 30 Nov 2026 (Pulse errors 6-10): the 22-minute estimate is a hint on the review screen only. The time field
+// stays blank (an estimate filled in by an older draft is cleared) and `timeEstimates[field].hint` holds the suggestion.
 export function estimateMissingTripTimes(input={},raw={}){
  if(input.timeMode==='without'||!input.trips?.length)return input;
  return {...input,trips:(input.trips||[]).map((original,index)=>{
   const row={...original};
+  for(const key of ['loadingTime','unloadingTime'])if(estimatedTime(row,key)){row[key]='';const {[key]:_,...rest}=row.timeEstimates;row.timeEstimates=rest;}
   for(const [missing,known,sign] of [['loadingTime','unloadingTime',-1],['unloadingTime','loadingTime',1]]){
    if(!empty(row[missing])||!validScannedTime(row[known]))continue;
    const number=row.rowNumber||index+1,cell=raw.tripGrid?.rows?.find(r=>r.rowNumber===number)?.[missing==='loadingTime'?'loading':'unloading'];
@@ -15,8 +19,7 @@ export function estimateMissingTripTimes(input={},raw={}){
    if(cell?.present&&!cell.value||literal?.[missing==='loadingTime'?2:3]===null)continue;
    const time=normalizeScannedTime(row[known]),[h,m]=time.split(':').map(Number),minutes=(h*60+m+sign*22+1440)%1440;
    const value=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
-   row[missing]=value;
-   row.timeEstimates={...row.timeEstimates,[missing]:{value,minutes:22,anchorField:known,anchorValue:row[known],dayOffset:Math.floor((h*60+m+sign*22)/1440)}};
+   row.timeEstimates={...row.timeEstimates,[missing]:{value,minutes:22,anchorField:known,anchorValue:row[known],dayOffset:Math.floor((h*60+m+sign*22)/1440),hint:true}};
   }
   return row;
  })};
@@ -84,7 +87,8 @@ export function previousShiftRecordReader(query,assetIds=[]){
 
 export function tripEstimateNote(row,key){
  const estimate=row.timeEstimates?.[key];
- if(estimate&&row[key]===estimate.value&&row[estimate.anchorField]===estimate.anchorValue)return 'Estimated · 22 minutes '+(key==='loadingTime'?'before unloading':'after loading')+'.';
+ if(estimate&&estimate.hint&&!String(row[key]??'').trim()&&row[estimate.anchorField]===estimate.anchorValue)return 'Not read from the card. A 22-minute trip would '+(key==='loadingTime'?'load at':'unload at')+' about '+estimate.value+', but that is not saved: type a time only if the card shows one.';
+ if(estimatedTime(row,key))return 'Estimated 22 minutes, not from the card: it will not be saved. Type the time the card shows, or clear it.';
  const source=row.equipmentProvenance;
  if(key==='equipmentName'&&source&&row.equipmentName===source.value)return 'Taken from previous shift · '+source.date+' · '+source.shift+(source.bookNo?' · '+source.bookNo:'')+'.';
  return '';

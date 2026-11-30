@@ -35,7 +35,8 @@ test('a saved card stands when its driver is a working driver of that site on th
  const masters=lists();
  assert.equal(recheckSavedCard(masters,card('CMPL4401')),null);
  assert.equal(recheckSavedCard(masters,card('4401',{aFormNo:'15'})),null,'the FORM A box agrees');
- assert.equal(recheckSavedCard(masters,card('CMPL4401',{aFormNo:'777'})),null,'a FORM A box that names nobody stops no card');
+ // Owner, 30 Nov 2026: a FORM A box that is not the driver's own A Form no. lists the card (test/caliber-a-form-confirm.test.mjs).
+ assert.equal(recheckSavedCard(masters,card('CMPL4401',{aFormNo:'777'})).reason,'a-form-mismatch');
  assert.equal(recheckSavedCard(masters,card('CMPL12227')),null,'the dummy ID of the site');
  assert.equal(recheckSavedCard(masters,card('',{employeeId:'2'})),null,'an old card that kept only the master line: the number comes from that line');
  assert.equal(recheckSavedCard(masters,card('',{employeeId:''})),null,'a card saved with nobody on it has nothing to judge');
@@ -67,7 +68,7 @@ test('a card is listed, with one plain line, when its driver does not stand',()=
  assert.deepEqual(pair(far),['a-form-differs','4400 is DRIVER ONE, VOLVO DRIVER. But the FORM A box says 900: at Majri OC that is 18126 (REAL MAN), a different person.']);
  assert.equal(canConfirmSaved(far),true,'the site can still say the card is right');
  assert.deepEqual(listed('CMPL1610').lookAlikes,[{id:'1618',name:'LOOK ALIKE'}]);
- assert.deepEqual(recheckCounts([listed('CMPL2000'),listed('CMPL2100'),listed('CMPL1610'),listed('CMPL1610')]),{'not-listed':1,left:1,unknown:0,'other-site':2,'a-form-differs':0,'not-driver':0,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
+ assert.deepEqual(recheckCounts([listed('CMPL2000'),listed('CMPL2100'),listed('CMPL1610'),listed('CMPL1610')]),{'not-listed':1,left:1,unknown:0,'other-site':2,'a-form-differs':0,'a-form-mismatch':0,'not-driver':0,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
  for(const reason of Object.keys(RECHECK_REASONS))assert.notEqual(recheckLine({reason,read:'1',at:MAJRI,name:'A'},'vehicle'),'',reason);
 });
 
@@ -94,14 +95,14 @@ const fixture=async({scope={sites:null,label:'All sites'}}={})=>{
   if(table)await db.query('INSERT INTO '+table+'(batch_id,logbook_id,snapshot) VALUES($1,$2,$3)',['batch-1',id,JSON.stringify({id,book_no:'BOOK-'+id,book_type:type,data:full,revision:3})]);
  };
  // 20 Nov at Majri: one good card, one saved under the resigned man, one under the Sasti man, one helper; one ELB; one Sasti card.
- await book(1,'vehicle','2026-11-20',MAJRI,{employeeId:'2',caliberId:'CMPL4401',employeeName:'DRIVER TWO',aFormNo:'A-1',scanCardId:'s1'});
+ await book(1,'vehicle','2026-11-20',MAJRI,{employeeId:'2',caliberId:'CMPL4401',employeeName:'DRIVER TWO',aFormNo:'15',scanCardId:'s1'});
  await book(2,'vehicle','2026-11-20',MAJRI,{employeeId:'3',caliberId:'CMPL1826',employeeName:'GONE MAN',aFormNo:'900',scanCardId:'s2',assetId:51});
  await book(3,'vehicle','2026-11-20',MAJRI,{employeeId:'5',caliberId:'CMPL1610',employeeName:'SASTI MAN',aFormNo:'A-3',assetId:52,bookShiftCode:'S2'});
  await book(4,'equipment','2026-11-20',MAJRI,{employeeId:'7',caliberId:'CMPL15970',employeeName:'HELPING HAND',jobCardNo:'J-4',assetId:60});
  await book(5,'vehicle','2026-11-20',SASTI,{employeeId:'5',caliberId:'CMPL1610',employeeName:'SASTI MAN',aFormNo:'A-5',assetId:53});
  await book(6,'vehicle','2026-11-21',MAJRI,{employeeId:'8',caliberId:'CMPL2000',employeeName:'NOT LISTED',aFormNo:'A-6',assetId:54});
  // A second card of vehicle 51 in the same shift, under the man who really drove card 2.
- await book(7,'vehicle','2026-11-20',MAJRI,{employeeId:'4',caliberId:'CMPL18126',employeeName:'REAL MAN',aFormNo:'A-7',assetId:51,duplicateReason:''});
+ await book(7,'vehicle','2026-11-20',MAJRI,{employeeId:'4',caliberId:'CMPL18126',employeeName:'REAL MAN',aFormNo:'900',assetId:51,duplicateReason:''});
  const query=(sql,params)=>!params&&sql.includes(';')?db.exec(sql):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
  const state={admin:true,login:'majri.operator',name:'Majri Operator'},audits=[];
@@ -124,13 +125,69 @@ const fixture=async({scope={sites:null,label:'All sites'}}={})=>{
  return {db,call,saved,day,wait,state,audits,book,close:async()=>{server.close();await db.close();}};
 };
 
+test('November legacy corrections stay cleared across reads, preserve audit, and reopen on relevant changes',async()=>{
+ const f=await fixture();
+ try{
+  await f.book(80,'vehicle','2026-11-01',MAJRI,{employeeId:'8',caliberId:'CMPL2000',aFormNo:'77',assetId:880});
+  assert.equal((await f.call('/api/caliber-recheck/pick',{logbookId:'80',employeeId:'1'})).status,201);
+  const before=(await f.db.query("SELECT * FROM mis_caliber_corrections WHERE logbook_id=80 AND status='applied'")).rows[0];
+  // This is what an older correction has: the driver/correction marker remains,
+  // but FORM A was not a conflict under the rules in force on the correction day.
+  await f.db.query("UPDATE mis_caliber_corrections SET form_a_clearance=NULL WHERE logbook_id=80");
+  await f.db.query("UPDATE mis_caliber_confirmed_cards SET status='withdrawn' WHERE logbook_id=80");
+  for(let i=0;i<3;i++)assert.equal((await f.day('2026-11-01')).body.listed.some(row=>row.id==='80'),false);
+  const after=(await f.db.query('SELECT * FROM mis_caliber_corrections WHERE id=$1',[before.id])).rows[0];
+  assert.equal(after.form_a_clearance.source,'legacy-correction');
+  assert.equal(String(after.applied_at),String(before.applied_at));assert.equal(after.applied_by,before.applied_by);
+  assert.equal((await f.saved(80)).data.caliberId,'CMPL4400');
+  await f.db.query("UPDATE mis_log_books SET data=data||'{\"remark\":\"new remark\",\"closingKmr\":999}'::jsonb,revision=revision+1 WHERE id=80");
+  assert.equal((await f.day('2026-11-01')).body.listed.some(row=>row.id==='80'),false,'unrelated edit stays cleared');
+  await f.db.query("UPDATE mis_log_books SET data=data||'{\"aFormNo\":\"78\"}'::jsonb WHERE id=80");
+  assert.equal((await f.day('2026-11-01')).body.listed.find(row=>row.id==='80').reason,'a-form-mismatch');
+  assert.deepEqual((await f.db.query('SELECT form_a_clearance FROM mis_caliber_corrections WHERE id=$1',[before.id])).rows[0].form_a_clearance,after.form_a_clearance,'never silently replace a changed baseline');
+ }finally{await f.close();}
+});
+
+test('legacy confirmation persists, relevant master changes reopen, and employee/shift problems remain visible',async()=>{
+ const f=await fixture();
+ try{
+  await f.book(81,'vehicle','2026-11-30',MAJRI,{employeeId:'1',caliberId:'CMPL4400',aFormNo:'15',assetId:881});
+  await f.db.query("INSERT INTO mis_caliber_confirmed_cards(logbook_id,book_no,book_type,book_date,site,reason,employee_id,caliber_id,name,a_form,confirmed_by) VALUES(81,'BOOK-81','vehicle','2026-11-30',$1,'a-form-differs','1','CMPL4400','DRIVER ONE','15','original.user')",[MAJRI]);
+  for(let i=0;i<2;i++)assert.equal((await f.day('2026-11-30')).body.listed.some(row=>row.id==='81'),false);
+  const audit=(await f.db.query('SELECT * FROM mis_caliber_confirmed_cards WHERE logbook_id=81')).rows[0];
+  assert.equal(audit.confirmed_by,'original.user');assert.equal(audit.form_a_clearance.source,'legacy-confirmation');
+  await f.db.query("UPDATE master_records SET record_data=record_data||'{\"aFormNo\":\"13\"}'::jsonb WHERE id=101");
+  assert.equal((await f.day('2026-11-30')).body.listed.find(row=>row.id==='81').reason,'a-form-differs','relevant master mapping changed');
+  await f.db.query("UPDATE master_records SET record_data=record_data||'{\"aFormNo\":\"12\"}'::jsonb WHERE id=101");
+  await f.db.query("UPDATE mis_log_books SET data=data-'bookShiftCode' WHERE id=81");
+  assert.equal((await f.day('2026-11-30')).body.listed.find(row=>row.id==='81').reason,'no-shift');
+  await f.db.query("UPDATE master_records SET record_data=record_data||'{\"hrLeft\":true}'::jsonb WHERE id=1");
+  assert.equal((await f.day('2026-11-30')).body.listed.find(row=>row.id==='81').reason,'left');
+ }finally{await f.close();}
+});
+
+test('a legacy corrected card with a different employee is not adopted; explicit Undo reopens a correction clearance',async()=>{
+ const f=await fixture();
+ try{
+  await f.book(82,'vehicle','2026-11-20',MAJRI,{employeeId:'8',caliberId:'CMPL2000',aFormNo:'77',assetId:882});
+  assert.equal((await f.call('/api/caliber-recheck/pick',{logbookId:'82',employeeId:'1'})).status,201);
+  assert.equal((await f.day('2026-11-20')).body.listed.some(row=>row.id==='82'),false);
+  assert.equal((await f.call('/api/caliber-recheck/confirm/82',null,'DELETE')).status,200);
+  assert.equal((await f.day('2026-11-20')).body.listed.find(row=>row.id==='82').reason,'a-form-mismatch');
+  await f.db.query("UPDATE mis_caliber_corrections SET form_a_clearance=NULL WHERE logbook_id=82");
+  await f.db.query("UPDATE mis_log_books SET data=data||'{\"employeeId\":\"2\",\"caliberId\":\"CMPL4401\"}'::jsonb WHERE id=82");
+  assert.equal((await f.day('2026-11-20')).body.listed.find(row=>row.id==='82').reason,'a-form-mismatch');
+  assert.equal((await f.db.query('SELECT form_a_clearance FROM mis_caliber_corrections WHERE logbook_id=82')).rows[0].form_a_clearance,null);
+ }finally{await f.close();}
+});
+
 test('the report: one day judged, the cards to check listed by site with their line and look-alike IDs',async()=>{
  const f=await fixture();
  try{
   const report=(await f.day('2026-11-20')).body;
   assert.deepEqual([report.cards,report.listed.length,report.picked,report.canApply],[6,3,0,true]);
   assert.deepEqual(report.sites.map(site=>[site.site,site.cards,site.listed]),[[MAJRI,5,3],[SASTI,1,0]]);
-  assert.deepEqual(report.counts,{'not-listed':0,left:1,unknown:0,'other-site':1,'a-form-differs':0,'not-driver':1,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
+  assert.deepEqual(report.counts,{'not-listed':0,left:1,unknown:0,'other-site':1,'a-form-differs':0,'a-form-mismatch':0,'not-driver':1,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
   const gone=report.listed.find(row=>row.id==='2');
   assert.deepEqual([gone.bookNo,gone.book,gone.kind,gone.date,gone.shift,gone.site,gone.door,gone.cardNo,gone.scanned,gone.scanCardId,gone.savedId,gone.savedName,gone.reason,gone.reasonLabel],['BOOK-2','VLB','vehicle','2026-11-20','S1',MAJRI,'V942','900',true,'s2','CMPL1826','GONE MAN','left','Has left']);
   assert.equal(gone.line,'1826 is GONE MAN, VOLVO DRIVER. Employee Master says this person has resigned. Please contact your HR team. The FORM A box says 900: at Majri OC that is 18126 (REAL MAN).');

@@ -360,10 +360,10 @@ test('bank file and ledger: the routes, their access and the screen are wired',a
  registerSalaryApproval({get:(path,...steps)=>{ledgerRoutes[path]=steps;},post:()=>{}},{requireSession,approval:{}});
  assert.equal(ledgerRoutes['/api/salary/ledger'][0],requireSession);
  const server=source('server.mjs'),page=source('src/salary-processing.jsx'),bankPage=source('src/salary-bank.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList()});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});'));
  assert.ok(server.includes('const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames()});'));
  assert.ok(server.includes('registerSalaryBank(app,{bank:salaryBank,requireSession});'));
- assert.ok(server.includes('deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank});'),'the approval writes the bank lines');
+ assert.ok(server.includes('deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices});'),'the approval writes the bank lines');
  for(const tab of ["['ledger','Hold salary ledger']","['bank','Bank file']","['released','Released hold salaries']"])assert.ok(page.includes(tab),tab);
  assert.match(page,/const FINANCE_TABS=\['bank','released'\];/,'a login that is only Finance gets the two bank file tabs');
  assert.match(page,/<HoldLedger /);

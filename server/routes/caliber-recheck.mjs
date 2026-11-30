@@ -1,3 +1,4 @@
+import {formAClearanceContext,formAClearanceHolds,canAdoptFormAClearance} from '../../shared/form-a-clearance.mjs';
 // The re-check of saved cards against Employee Master, and the one correction run (owner, 22 Nov 2026).
 //
 //  1. GET  /api/caliber-recheck        every saved card of the dates is judged again (shared/caliber-recheck.mjs);
@@ -27,7 +28,7 @@
 import {readScanMasters} from '../services/scan-master-cache.mjs';
 import {SCAN_MASTER_NAMES} from '../services/a-form-people-index.mjs';
 import {logBookSiteScope,siteAllowed,requireLogBookSite,employeeAtLocation,employeeOnHrList} from '../../shared/log-book-access.mjs';
-import {recheckSavedCard,recheckCard,recheckCounts,RECHECK_REASONS,SHIFT_REASONS,canConfirmSaved,canRefreshFromHr,confirmationHolds} from '../../shared/caliber-recheck.mjs';
+import {recheckSavedCard,recheckCard,recheckCounts,RECHECK_REASONS,SHIFT_REASONS,canConfirmSaved,canRefreshFromHr,attendanceGap} from '../../shared/caliber-recheck.mjs';
 import {cardDutyShift} from '../../shared/duty-shift.mjs';
 import {bookShiftCode,selectedMasterShift} from '../../shared/trip-card-rules.mjs';
 import {matchesEmployeeReference} from '../../shared/employee-identity.mjs';
@@ -66,7 +67,9 @@ export const CALIBER_RECHECK_SCHEMA=`
   a_form TEXT NOT NULL DEFAULT '',named_id TEXT NOT NULL DEFAULT '',named_name TEXT NOT NULL DEFAULT '',
   confirmed_by TEXT NOT NULL,confirmed_name TEXT NOT NULL DEFAULT '',confirmed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','withdrawn')),withdrawn_by TEXT,withdrawn_at TIMESTAMPTZ);
- CREATE UNIQUE INDEX IF NOT EXISTS mis_caliber_confirmed_cards_one ON mis_caliber_confirmed_cards(logbook_id) WHERE status='confirmed';`;
+ CREATE UNIQUE INDEX IF NOT EXISTS mis_caliber_confirmed_cards_one ON mis_caliber_confirmed_cards(logbook_id) WHERE status='confirmed';
+ ALTER TABLE mis_caliber_corrections ADD COLUMN IF NOT EXISTS form_a_clearance JSONB;
+ ALTER TABLE mis_caliber_confirmed_cards ADD COLUMN IF NOT EXISTS form_a_clearance JSONB;`;
 
 const text=value=>String(value??'').trim();
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
@@ -77,12 +80,13 @@ const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status
 export const RECHECK_MAX_DAYS=7;
 export const RECHECK_CARDS_SQL=`SELECT l.id,l.book_no,l.book_type,l.book_date::text AS date,l.site,
   COALESCE(x."employeeId",'') AS employee_id,COALESCE(x."caliberId",'') AS caliber_id,COALESCE(x."employeeName",'') AS employee_name,
+  COALESCE(x."caliberCorrection"->>'correctionId','') AS correction_id,
   COALESCE(x."aFormNo",'') AS a_form,COALESCE(x."jobCardNo",'') AS job_card,COALESCE(x.door,'') AS door,
   COALESCE(x."bookShiftCode",'') AS book_shift,COALESCE(x."cardShift",'') AS card_shift,COALESCE(x."shiftName",'') AS shift_name,
   COALESCE(x."scanCardId",'') AS scan_card_id,COALESCE(x."manualShift",'') AS manual_shift,COALESCE(x."shiftId",'') AS shift_id,
   COALESCE(x."totalTrips",'') AS total_trips,COALESCE(x."completedTrips",'') AS completed_trips,COALESCE(x."fleetTrips",'') AS fleet_trips,
   COALESCE(x."openingHmr",'') AS opening_hmr,COALESCE(x."closingHmr",'') AS closing_hmr,COALESCE(x."openingKmr",'') AS opening_kmr,COALESCE(x."closingKmr",'') AS closing_kmr
- FROM mis_log_books l CROSS JOIN LATERAL jsonb_to_record(l.data) AS x("employeeId" text,"caliberId" text,"employeeName" text,"aFormNo" text,"jobCardNo" text,door text,"bookShiftCode" text,"cardShift" text,"shiftName" text,"scanCardId" text,
+ FROM mis_log_books l CROSS JOIN LATERAL jsonb_to_record(l.data) AS x("caliberCorrection" jsonb,"employeeId" text,"caliberId" text,"employeeName" text,"aFormNo" text,"jobCardNo" text,door text,"bookShiftCode" text,"cardShift" text,"shiftName" text,"scanCardId" text,
   "manualShift" text,"shiftId" text,"totalTrips" text,"completedTrips" text,"fleetTrips" text,"openingHmr" text,"closingHmr" text,"openingKmr" text,"closingKmr" text)
  WHERE l.deleted_at IS NULL AND l.book_date>=$1::date AND l.book_date<=$2::date ORDER BY l.book_date,l.id`;
 // Machine Category Re-check: the machine of each card and the loading machines of its trips, nothing else.
@@ -97,9 +101,9 @@ export const MACHINE_CARDS_SQL=`SELECT l.id,l.book_no,l.book_type,l.book_date::t
 const IMPORTED_PUNCHES_SQL="SELECT caliber_code,punch_date::text AS date,in_time,out_time,site FROM mis_biometric_punches WHERE punch_date BETWEEN $1 AND $2 LIMIT 100001";
 const PENDING_SQL="SELECT id,logbook_id,new_employee_id,new_caliber_id,new_name,picked_by,picked_name,picked_at,note FROM mis_caliber_corrections WHERE status='pending'";
 // The confirmations of the dates asked (book_date is kept as YYYY-MM-DD text, so it compares as a date does).
-const CONFIRMED_OF_DATES_SQL="SELECT logbook_id,employee_id,a_form FROM mis_caliber_confirmed_cards WHERE status='confirmed' AND book_date>=$1 AND book_date<=$2";
+const CONFIRMED_OF_DATES_SQL="SELECT id,logbook_id,employee_id,caliber_id,a_form,site,book_date,form_a_clearance FROM mis_caliber_confirmed_cards WHERE status='confirmed' AND book_date>=$1 AND book_date<=$2";
 // The cards of the dates asked that carry a correction (one taken back is 'cancelled', so it is not counted).
-const CORRECTED_OF_DATES_SQL="SELECT DISTINCT logbook_id FROM mis_caliber_corrections WHERE status='applied' AND book_date>=$1 AND book_date<=$2";
+const CORRECTED_OF_DATES_SQL="SELECT DISTINCT ON(logbook_id) id,logbook_id,new_employee_id,new_caliber_id,site,book_date,form_a_clearance FROM mis_caliber_corrections WHERE status='applied' AND book_date>=$1 AND book_date<=$2 ORDER BY logbook_id,applied_at DESC,id DESC";
 const CONFIRMED_SQL="SELECT id,logbook_id,book_no,book_type,book_date,site,caliber_id,name,a_form,named_id,named_name,confirmed_by,confirmed_name,confirmed_at FROM mis_caliber_confirmed_cards WHERE status='confirmed' ORDER BY confirmed_at DESC,id DESC LIMIT 20000";
 const WITHDRAW_SQL="UPDATE mis_caliber_confirmed_cards SET status='withdrawn',withdrawn_by=$2,withdrawn_at=NOW() WHERE logbook_id=$1 AND status='confirmed'";
 const CANCEL_PICK_SQL="UPDATE mis_caliber_corrections SET status='cancelled' WHERE logbook_id=$1 AND status='pending'";
@@ -138,7 +142,7 @@ export function pickRefusal(record,{site,date,kind='vehicle'}){
 
 // Puts one waiting pick on its card, inside the caller's transaction. Returns {applied:true} or {refused:reason}.
 // The pick is checked again here: the card or Employee Master may have changed since it was made.
-export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Date().toISOString()}){
+export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Date().toISOString(),masters=null}){
  const card=(await client.query(CARD_SQL+' FOR UPDATE',[pick.logbook_id,OPERATIONAL_START])).rows[0];
  if(!card)return {refused:'The card was deleted.'};
  const data=card.data||{};
@@ -159,6 +163,9 @@ export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Da
   caliberCorrection:{correctionId:String(pick.id),fromEmployeeId:text(data.employeeId),fromCaliberId:text(data.caliberId),fromName:text(data.employeeName),reason:pick.reason||'',pickedBy:pick.picked_by,at,by,...(data.caliberCorrection?{earlier:data.caliberCorrection}:{})}};
  const saved=(await client.query(UPDATE_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
  await followBatchCopy(client,card,saved);
+ const clearanceMasters=masters||(await client.query('SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])',[SCAN_MASTER_NAMES])).rows;
+ const clearance={context:formAClearanceContext(clearanceMasters,{...next,kind:card.book_type,site:card.site,date:card.date}),recordedAt:at,source:'correction'};
+ await client.query('UPDATE mis_caliber_corrections SET form_a_clearance=$2::jsonb WHERE id=$1',[pick.id,JSON.stringify(clearance)]);
  await client.query("UPDATE mis_caliber_corrections SET status='applied',applied_by=$2,applied_name=$3,applied_at=$4,new_caliber_id=$5,new_name=$6,note='' WHERE id=$1",[pick.id,by,byName,at,identity.employeeId,name]);
  return {applied:true,bookNo:card.book_no,from:text(data.caliberId),to:identity.employeeId};
 }
@@ -207,7 +214,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  // ('number|date': the driver stands, or the card was confirmed right). Shared by the re-check and the punch re-check.
  const judgeDays=async(scope,from,to)=>{
   const [masters,cards,picks,kept,done]=await Promise.all([readMasters(pool).then(result=>result.rows),pool.query(RECHECK_CARDS_SQL,[from,to]).then(result=>result.rows),pool.query(PENDING_SQL).then(result=>result.rows),pool.query(CONFIRMED_OF_DATES_SQL,[from,to]).then(result=>result.rows),pool.query(CORRECTED_OF_DATES_SQL,[from,to]).then(result=>result.rows)]);
-  const waiting=new Map(picks.map(row=>[String(row.logbook_id),row])),right=new Map(kept.map(row=>[String(row.logbook_id),row])),changed=new Set(done.map(row=>String(row.logbook_id))),sites=new Map(),listed=[],standing=new Map(),all=[];
+  const waiting=new Map(picks.map(row=>[String(row.logbook_id),row])),right=new Map(kept.map(row=>[String(row.logbook_id),row])),changed=new Set(done.map(row=>String(row.logbook_id))),corrections=new Map(done.map(row=>[String(row.logbook_id),row])),adoptedCorrections=[],adoptedConfirmations=[],sites=new Map(),listed=[],standing=new Map(),all=[];
   const masterLines=new Map(masters.filter(row=>EMPLOYEE_LISTS.includes(row.master_name)).map(row=>[String(row.id),row]));
   // Who a card counts, with the card: number|date -> the cards (Caliber Punch Re-check shows them on the person's line).
   const numberOfRow=row=>employeeNumber(row.caliber_id)||recordNumberOf(masterLines.get(String(row.employee_id))?.record_data);
@@ -223,10 +230,35 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
    const site=sites.get(key);site.cards++;
    // A card that carries a correction is counted, so the work done shows after its line has left the list.
    if(changed.has(String(row.id))){site.corrected++;corrected++;}
-   const verdict=recheckCard(masters,{kind:row.book_type,site:row.site,date:row.date,employeeId:row.employee_id,caliberId:row.caliber_id,aFormNo:row.a_form,...attendanceFacts(rowData(row),masters)});
+   const facts={kind:row.book_type,site:row.site,date:row.date,employeeId:row.employee_id,caliberId:row.caliber_id,aFormNo:row.a_form,correctionId:row.correction_id};
+   let verdict=recheckCard(masters,{...facts,...attendanceFacts(rowData(row),masters)});
+   const priorConfirmation=right.get(String(row.id)),priorCorrection=corrections.get(String(row.id));
+   // Adopt the missing November baseline beside the original audit row. The
+   // original actor/time and correction chain remain unchanged and readable.
+   let confirmedForm=false,correctedForm=false;
+   if(!verdict||canConfirmSaved(verdict)){
+    const context=formAClearanceContext(masters,facts);
+    const holds=(history,source,pending)=>{
+     if(!history)return false;
+     if(!history.form_a_clearance&&canAdoptFormAClearance(history,facts,source)){
+      history.form_a_clearance={context,recordedAt:new Date().toISOString(),source:'legacy-'+source};
+      pending.push({id:String(history.id),clearance:history.form_a_clearance});
+     }
+     return formAClearanceHolds(history.form_a_clearance,context);
+    };
+    confirmedForm=holds(priorConfirmation,'confirmation',adoptedConfirmations);
+    correctedForm=holds(priorCorrection,'correction',adoptedCorrections);
+   }
    if(!verdict){counts(row);keep(row,key,site.site,numberOfRow(row)?'counted':'idle');continue;}
    // A person confirmed this card from the paper card: it is counted, not listed.
-   if(confirmationHolds(right.get(String(row.id)),{employeeId:row.employee_id,aFormNo:row.a_form},verdict)){site.confirmed++;confirmed++;counts(row);keep(row,key,site.site,'counted');continue;}
+   if(canConfirmSaved(verdict)&&(confirmedForm||correctedForm)){
+    const gap=attendanceGap(masters,{...facts,...attendanceFacts(rowData(row),masters)});
+    if(gap)verdict=gap;
+    else{
+     if(confirmedForm){site.confirmed++;confirmed++;}
+     counts(row);keep(row,key,site.site,'counted');continue;
+    }
+   }
    const pick=publicPick(waiting.get(String(row.id)));
    site.listed++;if(pick)site.picked++;
    listed.push({id:String(row.id),bookNo:row.book_no,book:kindLabel(row.book_type),kind:row.book_type==='equipment'?'equipment':'vehicle',date:row.date,shift:shiftOf(row),siteKey:key,site:site.site,door:row.door,
@@ -235,6 +267,9 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
     // HR settles this one: the line says so and has a Refresh that asks HR Pulse for the saved number.
     canRefresh:canRefreshFromHr(verdict),pickShift:SHIFT_REASONS.includes(verdict.reason),pick});
    keep(row,key,site.site,'error',listed.at(-1));
+  }
+  for(const [table,rows,status] of [['mis_caliber_corrections',adoptedCorrections,'applied'],['mis_caliber_confirmed_cards',adoptedConfirmations,'confirmed']]){
+   if(rows.length)await pool.query(`UPDATE ${table} h SET form_a_clearance=x.clearance FROM jsonb_to_recordset($1::jsonb) AS x(id bigint,clearance jsonb) WHERE h.id=x.id AND h.status=$2 AND h.form_a_clearance IS NULL`,[JSON.stringify(rows),status]);
   }
   return {masters,judged,confirmed,corrected,listed,standing,sites,all};
  };
@@ -307,8 +342,8 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   await transaction(async client=>{
    await client.query(CANCEL_PICK_SQL,[card.id]);
    await client.query(WITHDRAW_SQL,[card.id,login(req)]);
-   await client.query('INSERT INTO mis_caliber_confirmed_cards(logbook_id,book_no,book_type,book_date,site,reason,employee_id,caliber_id,name,a_form,named_id,named_name,confirmed_by,confirmed_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
-    [card.id,card.book_no,card.book_type,card.date,card.site,verdict.reason,text(data.employeeId),identity.employeeId,name,text(data.aFormNo),text(verdict.aForm?.id),text(verdict.aForm?.name),login(req),nameOf(req)]);
+   await client.query('INSERT INTO mis_caliber_confirmed_cards(logbook_id,book_no,book_type,book_date,site,reason,employee_id,caliber_id,name,a_form,named_id,named_name,confirmed_by,confirmed_name,form_a_clearance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)',
+    [card.id,card.book_no,card.book_type,card.date,card.site,verdict.reason,text(data.employeeId),identity.employeeId,name,text(data.aFormNo),text(verdict.aForm?.id),text(verdict.aForm?.name),login(req),nameOf(req),JSON.stringify({context:formAClearanceContext(masters,{...data,kind:card.book_type,site:card.site,date:card.date}),recordedAt:new Date().toISOString(),source:'confirmation'})]);
   });
   req.audit={eventType:'Log book',module:'Caliber ID re-check',action:'Confirm the saved driver',targetType:'Log book',targetReference:card.book_no,details:{driver:identity.employeeId,name,site:card.site,date:card.date,formA:text(data.aFormNo),formANames:text(verdict.aForm?.id)}};
   return {confirmed:true,card:{bookNo:card.book_no,employeeId:identity.employeeId,name}};
@@ -385,15 +420,15 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
    await client.query(WITHDRAW_SQL,[card.id,by]);
    const pick=(await client.query('INSERT INTO mis_caliber_corrections(logbook_id,book_no,book_type,book_date,site,reason,old_employee_id,old_caliber_id,old_name,new_employee_id,new_caliber_id,new_name,picked_by,picked_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *',
     [card.id,card.book_no,card.book_type,card.date,card.site,verdict?.reason||(anyCard?'changed-on-trip-cards':''),text(data.employeeId),text(data.caliberId),text(data.employeeName),String(employee.id),identity.employeeId,name,by,byName])).rows[0];
-   const result=await applyCaliberCorrection(client,pick,{by,byName,at});
+   const result=await applyCaliberCorrection(client,pick,{by,byName,at,masters});
    if(result.refused)fail(result.refused,409);
    // The card as it is now, judged again. The chosen driver stands on every count a person can answer for; when
    // only the FORM A box still points at a colleague, the number typed from the paper card is the same answer as
    // "This card is right", so the card leaves the list. Anything else (the number on two people) is said.
    const after=recheckSavedCard(masters,{kind:card.book_type,site:card.site,date:card.date,employeeId:String(employee.id),caliberId:identity.employeeId,aFormNo:data.aFormNo});
    const settles=canConfirmSaved(after);
-   if(settles)await client.query('INSERT INTO mis_caliber_confirmed_cards(logbook_id,book_no,book_type,book_date,site,reason,employee_id,caliber_id,name,a_form,named_id,named_name,confirmed_by,confirmed_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
-    [card.id,card.book_no,card.book_type,card.date,card.site,after.reason,String(employee.id),identity.employeeId,name,text(data.aFormNo),text(after.aForm?.id),text(after.aForm?.name),by,byName]);
+   if(settles)await client.query('INSERT INTO mis_caliber_confirmed_cards(logbook_id,book_no,book_type,book_date,site,reason,employee_id,caliber_id,name,a_form,named_id,named_name,confirmed_by,confirmed_name,form_a_clearance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)',
+    [card.id,card.book_no,card.book_type,card.date,card.site,after.reason,String(employee.id),identity.employeeId,name,text(data.aFormNo),text(after.aForm?.id),text(after.aForm?.name),by,byName,JSON.stringify({context:formAClearanceContext(masters,{...data,kind:card.book_type,site:card.site,date:card.date,employeeId:String(employee.id),caliberId:identity.employeeId}),recordedAt:at,source:'confirmation'})]);
    return {id:String(pick.id),still:after&&!settles?after.line:''};
   });
   req.audit={eventType:'Log book',module:'Caliber ID re-check',action:'Correct the driver',targetType:'Log book',targetReference:card.book_no,details:{from:text(data.caliberId),fromName:text(data.employeeName),to:identity.employeeId,toName:name,site:card.site,date:card.date,correction:done.id}};
@@ -474,7 +509,12 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   const row=(await pool.query("SELECT id,site,book_no FROM mis_caliber_confirmed_cards WHERE logbook_id=$1 AND status='confirmed'",[req.params.logbookId])).rows[0];
   if(!row)return res.json({removed:false});
   requireLogBookSite(scope,row.site);
-  await pool.query(WITHDRAW_SQL,[req.params.logbookId,login(req)]);
+  await transaction(async client=>{
+   await client.query(WITHDRAW_SQL,[req.params.logbookId,login(req)]);
+   // An explicit withdrawal also ends clearance derived from the correction.
+   // Keep the snapshot and record who withdrew it, rather than deleting it.
+   await client.query("UPDATE mis_caliber_corrections SET form_a_clearance=COALESCE(form_a_clearance,'{}'::jsonb)||$2::jsonb WHERE logbook_id=$1 AND status='applied'",[req.params.logbookId,JSON.stringify({withdrawnAt:new Date().toISOString(),withdrawnBy:login(req)})]);
+  });
   req.audit={eventType:'Log book',module:'Caliber ID re-check',action:'Take back the confirmation',targetType:'Log book',targetReference:row.book_no,details:{site:row.site}};
   res.json({removed:true});
  }));

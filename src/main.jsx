@@ -3438,7 +3438,9 @@ function FilterableHeader({
   width = 0,
   onResize = null,
   className = "",
-  // quickSort: one click on the heading sorts it (again reverses it), with no ↑ / ↓ / filter menu.
+  // One click on any heading sorts it: low to high, high to low, then the opening order
+  // (owner, 30 Nov 2026; Step tables since 19 Nov). The filter opens from its own small icon.
+  // quickSort: a Step table, which has no filter, so no icon either.
   quickSort = false,
   labelText = "",
 }) {
@@ -3483,12 +3485,10 @@ function FilterableHeader({
     visibleValues = values.filter((value) => matchesSmartSearch(valueSearch, value)),
     // Date columns open only From / To pickers that filter the column by day.
     dateColumn = looksLikeDateColumn(values),
-    dateRange = parseDateRange(filterValue) || { from: "", to: "" };
-  const chooseDurationSort = (direction) => {
-    onFilterChange?.("");
-    onSort(direction ? sortKey : "", direction || "asc");
-    onToggle(sortKey);
-  };
+    dateRange = parseDateRange(filterValue) || { from: "", to: "" },
+    // A time-taken or date-sort column only sorted in its menu, so it has no filter to open.
+    hasFilter = !quickSort && !durationSortOnly && !dateSortOnly && Boolean(onFilterChange),
+    headingName = labelText || (typeof label === "string" ? label : sortKey);
   useEffect(() => {
     if (!open) setValueSearch("");
   }, [open]);
@@ -3515,19 +3515,30 @@ function FilterableHeader({
     };
   }, [open]);
   return (
-    <th className={`column-filter-header ${open ? "open" : ""} ${wrapHeader ? "report-wrap-header" : ""} ${fitHeader ? "report-fit-header" : ""} ${width ? "column-resized" : ""} ${className}`} style={columnWidthStyle(width)} aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
+    <th className={`column-filter-header ${open ? "open" : ""} ${hasFilter ? "has-filter" : ""} ${wrapHeader ? "report-wrap-header" : ""} ${fitHeader ? "report-fit-header" : ""} ${width ? "column-resized" : ""} ${className}`} style={columnWidthStyle(width)} aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
       <button
-        ref={triggerRef}
         className={`sort-header ${active ? "active" : ""} ${filterValue ? "filtered" : ""}`}
-        onClick={(event) => { event.stopPropagation(); if (quickSort) onSort(sortKey); else onToggle(sortKey); }}
+        onClick={(event) => { event.stopPropagation(); onSort(sortKey); }}
         type="button"
-        {...(quickSort ? { title: `Sort by ${labelText || (typeof label === "string" ? label : sortKey)}` } : { "aria-expanded": open, "aria-haspopup": "dialog" })}
+        title={`Sort by ${headingName}`}
       >
         <span>{headingLines ? <>{headingLines[0]}<br />{headingLines[1]}</> : label}</span><Icon aria-hidden="true" />
-        {filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
       </button>
+      {hasFilter && <button
+        ref={triggerRef}
+        className={`column-filter-trigger ${filterValue ? "filtered" : ""}`}
+        onClick={(event) => { event.stopPropagation(); onToggle(sortKey); }}
+        type="button"
+        title={`Filter ${headingName}`}
+        aria-label={`Filter ${headingName}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+      >
+        <ListFilter aria-hidden="true" />
+        {filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
+      </button>}
       {onResize && <span className={`column-resize-handle ${resizing ? "dragging" : ""}`} role="separator" aria-orientation="vertical" aria-label={`Change the width of ${typeof label === "string" ? label : "this column"}`} title="Drag to make this column wider or narrower. Double-click to fit it again." tabIndex={0} onPointerDown={startResize} onDoubleClick={(event) => { event.stopPropagation(); onResize(null); }} onClick={(event) => event.stopPropagation()} onKeyDown={nudgeWidth} />}
-      {open && !quickSort && createPortal(
+      {open && hasFilter && createPortal(
         <div className="column-filter-popover column-filter-popover-portal" style={popoverPosition} role="dialog" aria-label={`${label} filter`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={() => onToggle(sortKey)}  aria-label="Close window">× Close</button></div>
           <div className="column-filter-popover-head">
             <strong>{label}</strong>
@@ -3535,17 +3546,9 @@ function FilterableHeader({
               <X aria-hidden="true" />
             </button>
           </div>
-          {dateSortOnly ? <div className="column-filter-sort duration-sort-options" aria-label={`Sort ${label}`}>
-            <button type="button" className={active && sort.direction === "asc" ? "active" : ""} aria-pressed={active && sort.direction === "asc"} onClick={() => chooseDurationSort("asc")}><ArrowUp /><span>Oldest to latest</span></button>
-            <button type="button" className={active && sort.direction === "desc" ? "active" : ""} aria-pressed={active && sort.direction === "desc"} onClick={() => chooseDurationSort("desc")}><ArrowDown /><span>Latest to oldest</span></button>
-            <button type="button" onClick={() => chooseDurationSort("")}><X /><span>Clear sort</span></button>
-          </div> : dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
+          {dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
             <label><span>From</span><DateInput autoFocus value={dateRange.from} max={dateRange.to || undefined} onChange={(event) => onFilterChange(encodeDateRange(event.target.value, dateRange.to))} /></label>
             <label><span>To</span><DateInput value={dateRange.to} min={dateRange.from || undefined} onChange={(event) => onFilterChange(encodeDateRange(dateRange.from, event.target.value))} /></label>
-          </div> : durationSortOnly ? <div className="column-filter-sort duration-sort-options" aria-label={`Sort ${label}`}>
-            <button type="button" className={active && sort.direction === "asc" ? "active" : ""} aria-pressed={active && sort.direction === "asc"} onClick={() => chooseDurationSort("asc")}><ArrowUp /><span>Lowest to highest time taken</span></button>
-            <button type="button" className={active && sort.direction === "desc" ? "active" : ""} aria-pressed={active && sort.direction === "desc"} onClick={() => chooseDurationSort("desc")}><ArrowDown /><span>Highest to lowest time taken</span></button>
-            <button type="button" onClick={() => chooseDurationSort("")}><X /><span>Clear sort</span></button>
           </div> : <><div className="column-filter-sort" aria-label={`Sort ${label}`}>
             <button type="button" className={active && sort.direction === "asc" ? "active" : ""} onClick={() => onSort(sortKey, "asc")} title="Sort ascending"><ArrowUp /></button>
             <button type="button" className={active && sort.direction === "desc" ? "active" : ""} onClick={() => onSort(sortKey, "desc")} title="Sort descending"><ArrowDown /></button>
@@ -3571,6 +3574,16 @@ function FilterableHeader({
   );
 }
 const EMPTY_TABLE_FILTER_VALUE = "__empty_table_filter_value__";
+// A report's total line stays at the bottom however the table is sorted (sorting audit, 30 Nov 2026), also
+// where the report did not name it: a line marked total, or whose first column reads Total, Grand total,
+// All sites or All dates. A subtotal line inside a group is never one.
+const TOTAL_LINE_TEXT = /^(?:grand total|total|all sites|all dates)$/i;
+function reportTotalLine(isTotalRow, isSubtotalRow, columns) {
+  if (isTotalRow) return isTotalRow;
+  const first = columns.find((column) => column.key !== "requestShift");
+  return (row) => Boolean(row) && typeof row === "object" && !isSubtotalRow?.(row)
+    && (row.total === true || row.isTotal === true || row.kind === "total" || TOTAL_LINE_TEXT.test(tableFilterText(first?.value?.(row))));
+}
 function tableFilterText(value) {
   if (Array.isArray(value)) return value.map(tableFilterText).filter(Boolean).join(" · ");
   if (value && typeof value === "object") return Object.values(value).map(tableFilterText).filter(Boolean).join(" · ");
@@ -4371,6 +4384,7 @@ function figureColumnKeys(columns, rows, valueOf) {
 function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], onVisibleColumnsChange, rows = [], query = "", emptyMessage, rowKey, rowClassName, isTotalRow, isSubtotalRow, toolbarTarget = null, toolbarPortal = false, title = "", layoutKey = "", onExportViewChange = null, onResetSearch = null, smartPrintAction = false, recordDateFilter = null, dataReady = true, rowAction, rowEditor, serialColumn = true, stepLook = false, figuresRight = false, quickSort = false }) {
   const {shifts}=useRequestShiftData();
   columns=requestShiftColumns(columns,rows,shifts);
+  if(columns.some(column=>column.stepColumnFilter))quickSort=false;
   const [appliedColumns, applyColumns] = useColumnPreferences(layoutKey || "report-table", columns, visibleColumnKeys);
   const notifyColumnsChange = onVisibleColumnsChange;
   // A report step (Step 1, Step 2...) is a fixed table, as in the OT report: every column, no saved layout to hide one.
@@ -4395,8 +4409,8 @@ function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], 
   const displayedColumnKeys = ensureJobReferenceVisibleKeys(visibleColumnKeys.length ? visibleColumnKeys : allColumnKeys, columns);
   const displayedColumns = displayedColumnKeys.map((key) => columns.find((column) => column.key === key)).filter(Boolean);
   const activeFilterColumn = openFilter ? columns.find((column) => column.key === openFilter) : null;
-  const totalRows = isTotalRow ? rows.filter(isTotalRow) : [];
-  const detailRows = isTotalRow ? rows.filter((row) => !isTotalRow(row)) : rows;
+  const totalLine = reportTotalLine(isTotalRow, isSubtotalRow, columns), totalRows = rows.filter(totalLine);
+  const detailRows = totalRows.length ? rows.filter((row) => !totalLine(row)) : rows;
   const columnValues = activeFilterColumn ? {[activeFilterColumn.key]: tableColumnValues(detailRows, activeFilterColumn)} : {};
   const filteredRows = detailRows.filter((row) =>
     matchesSmartSearch(deferredQuery, row) &&
@@ -7442,8 +7456,8 @@ function showOpenedStep(node) {
   setTimeout(() => { stepOpenedInThisPress = false; }, 0);
   if (node.getBoundingClientRect().top > window.innerHeight * 0.6) node.scrollIntoView({ block: "start" });
 }
-function ReportSection({ title, description, category = "general", icon: ReportIcon = FileBarChart, rows = [], columns = [], query = "", showSearch = true, emptyMessage = "No records available", rowKey, rowClassName, isTotalRow, isSubtotalRow, headingControl = null, controls = null, exportLabel = "Smart Print", smartPrintAction = false, onResetSearch = null, recordDateFilter = null, reportKey = "", dataReady = true, rowAction, rowEditor, onRowClick = null, onBack = null, backLabel = "Back", quickSort = false, extraExports = [], children }) {
-  const recordCount = rows.filter((row) => !isTotalRow?.(row) && !isSubtotalRow?.(row)).length;
+function ReportSection({ title, description, category = "general", icon: ReportIcon = FileBarChart, rows = [], columns = [], query = "", showSearch = true, stepSearch = false, stepColumnFilters = false, emptyMessage = "No records available", rowKey, rowClassName, isTotalRow, isSubtotalRow, headingControl = null, controls = null, exportLabel = "Smart Print", smartPrintAction = false, onResetSearch = null, recordDateFilter = null, reportKey = "", dataReady = true, rowAction, rowEditor, onRowClick = null, onBack = null, backLabel = "Back", quickSort = false, extraExports = [], children }) {
+  const totalLine = reportTotalLine(isTotalRow, isSubtotalRow, columns), recordCount = rows.filter((row) => !totalLine(row) && !isSubtotalRow?.(row)).length;
   const [exportView, setExportView] = useState(null);
   const TableViewport = category === "vehicle-history" ? VehicleHistoryScroll : "div";
   const [visibleColumnKeys, setVisibleColumnKeys] = useState(() => columns.map((column) => column.key));
@@ -7455,6 +7469,7 @@ function ReportSection({ title, description, category = "general", icon: ReportI
   // above it: no search box, record count, Rows or Actions, and every line on screen.
   const stepLook = /^Step \d/.test(String(title));
   const searchShown = showSearch && !stepLook;
+  const stepSearchShown = showSearch && stepLook && stepSearch;
   // Owner, 19 Nov 2026: the column headings of a step stay in view under its heading (step-table-heads.js).
   const stepRef = useStepTableHeads(stepLook, laterStep ? showOpenedStep : null);
   return (
@@ -7474,7 +7489,7 @@ function ReportSection({ title, description, category = "general", icon: ReportI
         </div>
       </div>
       {controls}
-      {!children && (searchShown || onBack) && <div className="generated-report-search">{onBack && <StepBackButton onBack={onBack} label={backLabel} />}{searchShown && <><label><Search /><input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search this report" aria-label={`Search ${title}`} /></label><span>{recordCount.toLocaleString("en-IN")} record{recordCount === 1 ? "" : "s"}</span></>}</div>}
+      {!children && (searchShown || stepSearchShown || onBack) && <div className="generated-report-search">{onBack && <StepBackButton onBack={onBack} label={backLabel} />}{(searchShown || stepSearchShown) && <><label><Search /><input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search this report" aria-label={`Search ${title}`} /></label><span>{recordCount.toLocaleString("en-IN")} record{recordCount === 1 ? "" : "s"}</span></>}</div>}
       {children || (
         <TableViewport className="reports-detail-table emptytable">
           <ReportTable
@@ -7483,14 +7498,14 @@ function ReportSection({ title, description, category = "general", icon: ReportI
             title={title}
             onExportViewChange={setExportView} smartPrintAction={smartPrintAction}
             onResetSearch={() => { setSearchQuery(""); onResetSearch?.(); }}
-            query={searchShown ? searchQuery : query}
+            query={searchShown || stepSearchShown ? searchQuery : query}
             rows={rows}
             rowKey={rowKey}
             rowClassName={rowClassName}
             isTotalRow={isTotalRow} isSubtotalRow={isSubtotalRow}
             rowAction={rowAction} rowEditor={rowEditor} onRowClick={onRowClick} figuresRight stepLook={stepLook} quickSort={quickSort || stepLook}
             emptyMessage={emptyMessage}
-            columns={columns}
+            columns={stepColumnFilters ? columns.map(column=>({...column,stepColumnFilter:true})) : columns}
             visibleColumnKeys={visibleColumnKeys}
             onVisibleColumnsChange={setVisibleColumnKeys}
             toolbarTarget={tableToolbarTarget}

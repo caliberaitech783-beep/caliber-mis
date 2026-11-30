@@ -49,8 +49,9 @@ test('the department is read with the designation: the designation decides, the 
  assert.match(caliberCheckMessage(held.check),/^Scan read 5000\. This is NO TITLE, MAINTENANCE department\. Confirm NO TITLE drove this vehicle, or correct the number\./);
 });
 
-test('the right number with the right A Form no., with none, or with one that names nobody, is taken as before',()=>{
- for(const aForm of ['467','A467','0467','','999']){
+// Owner, 30 Nov 2026: a box that is not the driver's own A Form no. now stops the card (test/caliber-a-form-confirm.test.mjs).
+test('the right number with the right A Form no., or with none, is taken as before',()=>{
+ for(const aForm of ['467','A467','0467','']){
   const verdict=judge({read:'1618',aForm});
   assert.equal(verdict.employee?.id,1,'FORM A box '+(aForm||'(blank)'));assert.equal(verdict.check,null);assert.equal(verdict.aForm,undefined);
  }
@@ -163,8 +164,10 @@ test('the FORM A box naming another working driver of the site stops the card, h
  assert.equal(judge({read:'1618',aForm:'12'}).check.reason,'a-form-differs');
  // The one-digit case keeps its own words.
  assert.match(caliberCheckMessage(judge({read:'4400',aForm:'15'}).check),/that is 4401 \(SUNIL\), one digit away\./);
- // A box that names nobody, a helper, two people of the site or no number at all stops nothing by itself.
- for(const aForm of ['999','88','500','A'])assert.equal(judge({read:'4400',aForm}).employee.id,3,'FORM A box '+aForm);
+ // A box that is one of his own A Form numbers (500 is written against him and a colleague), or holds no number, stops
+ // nothing. A box that names nobody or a helper is not his: 'a-form-mismatch' (test/caliber-a-form-confirm.test.mjs).
+ for(const aForm of ['500','A'])assert.equal(judge({read:'4400',aForm}).employee.id,3,'FORM A box '+aForm);
+ for(const aForm of ['999','88'])assert.equal(judge({read:'4400',aForm}).check.reason,'a-form-mismatch','FORM A box '+aForm);
  // A number of another site, with a box naming a driver here who is nothing like it, is not filled from the box.
  const far=judge({read:'1610',aForm:'15'});
  assert.equal(far.employee,null);assert.equal(far.check.reason,'other-site');
@@ -179,7 +182,10 @@ test('a FORM A box read with an S in front of the number is read as a 5 too',()=
  assert.equal(judge({read:'6100',aForm:'S19'},masters).employee.id,30,'the box agrees with the number');
  const held=judge({read:'4400',aForm:'S19'},masters);
  assert.equal(held.check.reason,'a-form-differs');assert.deepEqual(held.check.aForm,{no:'S19',id:'6100',name:'FIVE NINETEEN'});
- // A register that really holds "S19" for one man and "519" for another: the box names nobody.
+ // A register that really holds "S19" for one man and "519" for another: the box names nobody, but it is still not
+ // the A Form no. of 4400, so the card waits; for either of those two men it is his own box.
  const both=[...masters,person(31,6200,'ESS NINETEEN','VOLVO DRIVER'),form(131,'S19',6200)];
- assert.equal(judge({read:'4400',aForm:'S19'},both).employee.id,3);
+ assert.equal(judge({read:'4400',aForm:'S19'},both).check.reason,'a-form-mismatch');
+ assert.equal(judge({read:'6200',aForm:'S19'},both).employee.id,31);
+ assert.equal(judge({read:'6100',aForm:'S19'},both).employee.id,30);
 });

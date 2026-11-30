@@ -236,7 +236,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',user:{login:'office.hr',name:'Office HR',administrator:false}});
  assert.deepEqual(await call('POST /api/salary/master',{body:{site:'Majri OC',lines:[]}}),{status:400,body:{error:'2 lines have a problem. Nothing was saved.',problems:[{line:3,employeeId:'CMPL1',problem:'x'}]}});
  const server=source('server.mjs'),main=source('src/main.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList()});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});'));
  assert.ok(server.includes('registerSalary(app,{salary,requireSession});'));
  assert.match(main,/'Leave Master','Salary Processing','Capacity master'/);
  assert.match(main,/renderedActive==='Salary Processing' \? \(<SalaryProcessing /);

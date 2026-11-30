@@ -28,7 +28,7 @@ export const operationsDayStoreEnabled=(env=process.env)=>env.OPERATIONS_DAY_STO
 // The card fields the step reports read (src/operations-report-model.mjs and src/saved-report-steps-model.mjs).
 // test/operations-day-store.test.mjs builds every step report from these and from whole cards and expects the same tables.
 export const OPERATIONS_RECORD_FIELDS=['bookDate','location','shiftName','shiftId','masterShiftStart','assetId','door','caliberId',
- 'employeeName','employeeId','workOrderContract','openingKmr','closingKmr','replacementKmr','openingHmr','closingHmr','shiftHours',
+ 'employeeName','employeeId','workOrderContract','openingKmr','closingKmr','replacementKmr','openingHmr','closingHmr','replacementHmr','shiftHours',
  'remark','breakdownHours','breakdownHoursSource','hoursWarning','rigNo','operatorName','drillCardNo','compressorOpening',
  'compressorClosing','compressorRunning','machineOpening','machineClosing','machineRunning','jobs','breakdowns'];
 // What a live read takes from each card: the fields above plus what the trip count is worked out from.

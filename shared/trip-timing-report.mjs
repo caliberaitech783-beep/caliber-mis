@@ -9,6 +9,7 @@ import {fleetDoorKey} from './scan-fleet-door.mjs';
 import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,loadsBeforePreviousUnloading,readOnShiftClock,shiftPosition,SLACK_BEFORE} from './shift-clock.mjs';
 import {personKey} from './employee-identity.mjs';
 import {isDummyEmployeeId} from './dummy-employee-ids.mjs';
+import {estimatedTime,withoutEstimatedTimes} from './trip-time-estimate.mjs';
 
 // Owner's limit (11 Nov 2026): a time above 15 minutes is a delay. It was 10 at first; real cards showed a usual trip takes 10 to 20 minutes.
 export const DELAY_LIMIT=15;
@@ -87,7 +88,9 @@ export function tripEntries(records,{assets=[]}={}){
   if(record.kind!=='vehicle')continue;
   // Times are read on the card's shift clock (owner, 17 Nov 2026): "12:50" on a Shift C card is 00:50.
   const r=cardOnShiftClock(record),shiftWindow=shiftWindowOf(record),window=shiftWindow?.label||'';
-  const timed=r.timeMode!=='without',trips=r.trips||[];
+  // A time that is still the 22-minute estimate was never on the card (owner, 30 Nov 2026, Pulse errors 6-10): it is
+  // treated as not written, so the trip and the gap that depend on it are not judged and never meet an overlap.
+  const timed=r.timeMode!=='without',estimated=(r.trips||[]).map(t=>['loadingTime','unloadingTime'].filter(key=>estimatedTime(t,key))),trips=(r.trips||[]).map(withoutEstimatedTimes);
   const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r),driverKey=driverKeyOf(caliberId,driver);
   // A gap is judged on its own two times: the unloading above and this loading. Until 29 Nov 2026 a wrong unloading time
   // on this row (outside the shift) also left the gap before it not judged.
@@ -100,7 +103,7 @@ export function tripEntries(records,{assets=[]}={}){
    out.push({id:r.id+'-'+i,recordId:String(r.id),book:r.book,date:r.bookDate,site:siteName(r.location),shift:r.shiftName||'',door:text(r.door)||'Not recorded',category,caliberId,driver,
     driverKey,vehicleKey,span:timed?absoluteSpan(r.bookDate,shiftWindow,t.loadingTime,t.unloadingTime):null,sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
     loadingTime:clock(t.loadingTime),unloadingTime:clock(t.unloadingTime),previousUnloadingTime:previous?clock(previous.unloadingTime):'',first:i===0,
-    clockNote:shiftClockNote(t,r.shiftName,window),writtenLoading:t.writtenLoadingTime||'',writtenUnloading:t.writtenUnloadingTime||'',outsideShift:Boolean(t.outsideShift),
+    clockNote:shiftClockNote(t,r.shiftName,window),...(estimated[i].length?{estimated:estimated[i].map(key=>key==='loadingTime'?'loading':'unloading')}:{}),writtenLoading:t.writtenLoadingTime||'',writtenUnloading:t.writtenUnloadingTime||'',outsideShift:Boolean(t.outsideShift),
     ...(outOfOrder?{nextLoadingTime:clock(next.loadingTime)}:{}),
     'load-unload':timing(true,taken,t.loadingTime,{outside:Boolean(t.outsideShift),outOfOrder,loadsEarly,combined}),
     'unload-load':timing(i>0,gap,previous?.unloadingTime,{outside:i>0&&(outsideAt(previous.unloadingTime)||outsideAt(t.loadingTime)),loadsEarly})});
@@ -221,11 +224,12 @@ export function entryRemark(e){
  const notes=[];
  if(e.first)notes.push('First trip of the card: no gap before it');
  if(e.clockNote)notes.push(e.clockNote);
+ if(e.estimated?.length)notes.push(`${e.estimated.map(word=>word[0].toUpperCase()+word.slice(1)).join(' and ')} time not written on the card: the 22-minute estimate is not counted, not judged`);
  const trip=e['load-unload'];
  if(trip.outOfOrder)notes.push(`Unloading ${e.unloadingTime} is after the next trip's loading ${e.nextLoadingTime}: a time on the card is misread or wrongly written, check the card, not judged`);
  if(trip.loadsEarly)notes.push(`Loading ${e.loadingTime} is before the trip above unloaded at ${e.previousUnloadingTime}: a time on the card is misread or wrongly written, check the card, not judged`);
  if(trip.combined)notes.push(`${trip.combined} trips written on one line (${e.loadingTime||'—'} to ${e.unloadingTime||'—'}${trip.minutes===null?'':', '+trip.minutes+' min in all'}): the time of each trip is not known, not judged`);
- if(!trip.band&&!trip.outside&&!trip.outOfOrder&&!trip.loadsEarly&&!trip.combined)notes.push(trip.minutes===null?'Loading or unloading time not written: not judged':'Time is longer than a shift: check the times');
+ if(!trip.band&&!trip.outside&&!trip.outOfOrder&&!trip.loadsEarly&&!trip.combined&&!e.estimated?.length)notes.push(trip.minutes===null?'Loading or unloading time not written: not judged':'Time is longer than a shift: check the times');
  if(!e.first&&!e['unload-load'].band)notes.push(e['unload-load'].loadsEarly?'Gap not judged: this loading is before the trip above unloaded':e['unload-load'].outside?'Gap not judged: a time is outside the shift':e['unload-load'].minutes===null?'Gap not judged: a time is not written':'Gap is longer than a shift: check the times');
  const ddmmyy=d=>/^\d{4}-\d{2}-\d{2}/.test(String(d))?d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4):String(d||'');
  for(const o of e.overlaps||[])notes.push(`Overlaps ${o.minutes} min with ${o.book} trip ${o.sr} (${ddmmyy(o.date)} · ${o.shift||'shift not recorded'}, ${o.loadingTime} to ${o.unloadingTime}), ${o.by.length>1?'same driver and vehicle':'same '+o.by[0]}: check both papers`);

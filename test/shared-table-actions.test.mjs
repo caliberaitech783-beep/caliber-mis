@@ -42,7 +42,7 @@ test("status leads, then non-report dates, while remaining columns retain their 
   assert.deepEqual(tableSlots(projectTableRow(row("record", ...labels), ordered.map(c => c.index))).map(s => tableCellText(s.cell)), ordered.map(c => c.label));
   assert.deepEqual(columns.map(c => c.label), labels);
   const main = fs.readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
-  const report = main.slice(main.indexOf("function ReportTable("), main.indexOf("function ReportTable(") + 12000);
+  const report = main.slice(main.indexOf("function ReportTable("), main.indexOf("function MasterField(", main.indexOf("function ReportTable(")));
   assert.match(report, /<table className="report-filter-table">/);
   assert.doesNotMatch(report, /dateColumnsFirst/);
 });
@@ -115,7 +115,9 @@ test("plain column headings in shared Actions tables sort on click", () => {
   assert.match(shared, /const sortableHeaderRow = \(row\) =>/);
   assert.match(shared, /cell\.type !== "th" \|\| !column \|\| span > 1 \|\| cell\.props\.onSort/);
   assert.match(shared, /className=\{`sort-header\$\{active \? " active" : ""\}`\}/);
-  assert.match(shared, /applySort\(column\.key, active && sort\.direction === "asc" \? "desc" : "asc"\)/);
+  // Owner, 30 Nov 2026: low to high, high to low, then the order the table opened in.
+  assert.match(shared, /onClick=\{\(\) => applySort\(column\.key\)\}/);
+  assert.match(shared, /nextSort\(current, key, defaultSort\)/);
   assert.match(shared, /section\.type === "thead"\) sectionRows = sectionRows\.map/);
 });
 
@@ -144,7 +146,7 @@ test("date range filters apply to shared Actions tables using the raw sort value
 test("date column headings open only From / To date pickers", () => {
   const main = fs.readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
   assert.match(main, /dateColumn = looksLikeDateColumn\(values\)/);
-  assert.match(main, / : dateColumn \? <div className="column-filter-range" role="group"/, "date columns open only the From / To pickers");
+  assert.match(main, /\{dateColumn \? <div className="column-filter-range" role="group"/, "date columns open only the From / To pickers");
   assert.doesNotMatch(main, /rangeOpen|Filter by date range/);
   assert.match(main, /<label><span>From<\/span><DateInput autoFocus value=\{dateRange\.from\}/);
   assert.match(main, /<label><span>To<\/span><DateInput value=\{dateRange\.to\}/);
@@ -166,9 +168,10 @@ test("Total Fleet lists sort Started oldest-to-latest from the heading instead o
   assert.match(shared, /dateSortOnly=\{cell\.props\["data-filter-mode"\] === "date-sort"\}/);
   assert.match(browser, /<th data-filter-mode=\{requestRecords \? undefined : "date-sort"\}>Started<\/th>/);
   assert.match(main, /dateSortOnly = false,/);
-  assert.match(main, /\{dateSortOnly \? <div className="column-filter-sort duration-sort-options"/);
-  assert.match(main, /<span>Oldest to latest<\/span>/);
-  assert.match(main, /<span>Latest to oldest<\/span>/);
+  // Since 30 Nov 2026 the heading itself sorts (oldest first, then latest first, then as it opened); no menu, no filter icon.
+  assert.match(main, /hasFilter = !quickSort && !durationSortOnly && !dateSortOnly/);
+  const heading = main.slice(main.indexOf("function FilterableHeader("), main.indexOf("const EMPTY_TABLE_FILTER_VALUE ="));
+  assert.doesNotMatch(heading, /Oldest to latest|Lowest to highest time taken/);
 });
 
 test("column arrangements are remembered per table and cleared by Reset table", async () => {

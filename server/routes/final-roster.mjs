@@ -72,7 +72,7 @@ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(v
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // leaveFor({siteKey,site,range}) → {workType,rule,records}: the Leave Master of other staff (server/routes/leave-master.mjs).
 // salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
-export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
+export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
  deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now())}){
  let schema=null;
  const ensure=()=>schema??=pool.query(FINAL_ROSTER_SCHEMA).catch(error=>{schema=null;throw error;});
@@ -188,10 +188,14 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   const onCard=new Set([...duties,...presence].map(lineNumber).filter(Boolean));
   const punchNumbers=people.map(p=>p.number).filter(number=>!onCard.has(number));
-  const read=started?await punchDays({site,from:range.from,to,numbers:punchNumbers}):{days:[],machine:{asked:false,connected:false,error:''},imported:{asked:false,lines:0}};
+  const [read,finalRead]=started?await Promise.all([
+   punchDays({site,from:range.from,to,numbers:punchNumbers}),
+   hrFinal({from:range.from,to})
+  ]):[{days:[],machine:{asked:false,connected:false,error:''},imported:{asked:false,lines:0}},{attendance:[]}];
   // A punch at another site's machine still shows the person was at work; its site is written beside the day.
   const punches=read.days.map(d=>({...d,site:d.site&&canonicalSiteName(d.site)!==siteKey?displaySiteName(hrSiteName(d.site)||d.site)||d.site:''}));
-  const roster=buildRoster({site,month,today:day,people,duties,presence,locked,punches,holidays:holidayList,odStaff,sanctions,staffOt,leaves:leave.records,leaveRule:leave.rule,leaveOpening:opening});
+  const finalAttendance=(finalRead.attendance||[]).filter(line=>canonicalSiteName(line.site)===siteKey).map(line=>({...line,caliberCode:line.employeeCode}));
+  const roster=buildRoster({site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,odStaff,sanctions,staffOt,leaves:leave.records,leaveRule:leave.rule,leaveOpening:opening});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
   return {...roster,biometric,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};

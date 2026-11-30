@@ -161,6 +161,14 @@ export const AUTOMATIONS=[
   format:'How many saved days were not the same, site-wise with their dates, how many were marked, and how many old HR-only corrections are still listed',controlledIn:'This page; live server only',
   telegram:context=>state(context.hrDayWatch?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['hr-trip-card-days']},
   why:context=>[need(context.hrDayWatch?.running,'this is not the live server'),misBotWhy(context)]},
+ // Owner, 30 Nov 2026 (payroll fix "Telegram notice at each approval stage"). Never in a channel: salary figures are personal.
+ {code:'A30',key:'salary-stage',name:'Salary sheet waiting for you (payroll stage notice)',category:'Approvals',
+  rule:'A salary sheet reaches the next person: Office HR saves it (RHR is told), RHR passes it (the Directors), the Director approves it (Finance, bank file), it is sent back (Office HR or RHR, whoever it went to), a held salary is released from the ledger (Finance) or the approved sheet is opened again with an OTP (the Directors). Nobody above that person is copied and the one who did it is not told',
+  trigger:'One summary per person and site, once nothing new has come for 10 minutes (30 at most); live server only',
+  people:'The person whose turn it is: RHR, Directors, Finance or Office HR of the site (Masters › Attendance approval, Salary Processing › Bank file)',
+  format:'The site, then one line per sheet: calc no., month, who did what, how many and how much, and the tab to open',controlledIn:'This page; live server only',
+  telegram:context=>state(context.salaryNotices?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['salary-stage']},
+  why:context=>[need(context.salaryNotices?.running,'this is not the live server'),misBotWhy(context)]},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 

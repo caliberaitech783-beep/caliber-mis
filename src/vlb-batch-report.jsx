@@ -119,7 +119,8 @@ export function MachineReport({report,statuses}){
   return sort.direction==='asc'?result:-result;
  });
  const loaders=sorted(report?.loaders||[]),others=sorted(report?.others||[]);
- const changeSort=key=>setSort(current=>({key,direction:current.key===key&&current.direction==='asc'?'desc':'asc'}));
+ // One click: low to high, high to low, then back to the order it opened in.
+ const changeSort=key=>setSort(current=>current.key===key&&current.direction==='desc'?{key:'',direction:'asc'}:{key,direction:current.key===key&&current.direction==='asc'?'desc':'asc'});
  return <details className="logbook-section vlb-machine-report" aria-label="ELB -- Machine-wise shift report"><summary>ELB -- Machine-wise shift report</summary>
   <TableSmartPrint row title="ELB -- Machine-wise shift report"/>
   <div className="logbook-table-wrap"><table className="logbook-table"><thead><tr>{columns.map(([key,title])=><th key={key} aria-sort={sort.key===key?(sort.direction==='asc'?'ascending':'descending'):'none'}><button type="button" className={'sort-header'+(sort.key===key?' active':'')} onClick={()=>changeSort(key)}><span>{title}</span><span aria-hidden="true">{sort.key===key?(sort.direction==='asc'?'↑':'↓'):'↕'}</span></button></th>)}</tr></thead><tbody>

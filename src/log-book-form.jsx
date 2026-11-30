@@ -17,7 +17,7 @@ import ManualAliasDialog from './manual-alias-dialog.jsx';
 import {missingAssetMessage} from './log-book-asset-options.mjs';
 import {saveManualLogBook,confirmedManualLogBook} from './manual-log-book-save.mjs';
 import {vlbCountedTrips} from '../shared/vlb-trip-handover.mjs';
-import {activeWorkOrders,matchingWorkOrders,machineSummary,machineTripTotal,CARD_SHIFTS,machineLabel,latestWorkOrder,interTripGap,tripEquipmentRequired,kmrMeterReplaced,shiftMeterIssues,normalizeCardShift} from '../shared/trip-card-rules.mjs';
+import {activeWorkOrders,matchingWorkOrders,machineSummary,machineTripTotal,CARD_SHIFTS,machineLabel,latestWorkOrder,interTripGap,tripEquipmentRequired,kmrMeterReplaced,hmrMeterReplaced,shiftMeterIssues,normalizeCardShift} from '../shared/trip-card-rules.mjs';
 import {fixedMinuteInput,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift} from '../shared/manual-trip-time.mjs';
 import EmployeeIdLookup from './employee-id-lookup.jsx';
 import ManualBookDate from './manual-book-date.jsx';
@@ -174,7 +174,8 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
  const equipmentValidation=vehicle?validateTripEquipment({...form,trips:noTrips?[]:form.trips.filter(row=>!isEmptyTripPlaceholder(row))},datedAssets):{draft:form,issues:{}};
  const replacedKmr=vehicle&&kmrMeterReplaced(form,kind);
  const meterIssues=vehicle?shiftMeterIssues(form,kind):{};
- const kmr=replacedKmr?delta(0,form.replacementKmr??''):delta(form.openingKmr,form.closingKmr),hmr=delta(form.openingHmr,form.closingHmr);
+ const replacedHmr=vehicle&&hmrMeterReplaced(form);
+ const kmr=replacedKmr?delta(0,form.replacementKmr??''):delta(form.openingKmr,form.closingKmr),hmr=replacedHmr?delta(0,form.replacementHmr??''):delta(form.openingHmr,form.closingHmr);
 
  useEffect(()=>{const controller=new AbortController();setHours(null);setHoursError('');if(!form.bookDate||!form.assetId||!form.shiftId||!form.location){setHoursLoading(false);return;}setHoursLoading(true);const timer=setTimeout(()=>{api('/api/log-books/hours',{method:'POST',signal:controller.signal,body:JSON.stringify({bookDate:form.bookDate,assetId:form.assetId,shiftId:form.shiftId,location:form.location,shiftHours:form.shiftHours||CARD_SHIFTS[form.cardShift]?.hours||8,manualEntry:true,manualShift:form.manualShift,runningHours:hmr})}).then(value=>{if(!controller.signal.aborted)setHours(value)}).catch(e=>{if(!controller.signal.aborted)setHoursError(e.message)}).finally(()=>{if(!controller.signal.aborted)setHoursLoading(false)});},500);return ()=>{controller.abort();clearTimeout(timer)};},[vehicle,form.bookDate,form.assetId,form.shiftId,form.location,form.shiftHours,form.manualShift,hmr,session.token,hoursRefresh]);
 
@@ -286,6 +287,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 {replacedKmr&&<Field label="Actual distance (km)" hint="KMR meter replaced during the shift"><input type="number" min="0" max="250" step="0.001" required value={form.replacementKmr??''} onChange={e=>update('replacementKmr',e.target.value)}/></Field>}
 </>}<Field label="Opening HMR"><input type="number" step="0.001" required={hmrRequired} value={form.openingHmr} onChange={e=>update('openingHmr',e.target.value)}/></Field>
 <Field label="Closing HMR"><input type="number" step="0.001" required={hmrRequired} value={form.closingHmr} onChange={e=>update('closingHmr',e.target.value)}/></Field>
+{replacedHmr&&<Field label="Actual working hours" hint="HMR meter replaced during the shift"><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}
 <Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR"><output>{fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR"><output>{fixed(hmr)}</output></Field>
      </div></section>
 

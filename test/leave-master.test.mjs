@@ -127,6 +127,7 @@ const fixture=async()=>{
  const change=async(body,by={login:'hr.one',name:'HR One'})=>{clock.now+=61_000;const request=await leave.requestChange({body,...by});return leave.verifyChange({id:request.id,otp:otps.at(-1).otp,...by});};
  roster=createFinalRoster({pool,now:()=>clock.now,readIndex,leaveFor:place=>leave.forSite(place),attendanceRead:async()=>({otDuties:[],attendanceEquipment:[]}),
   readPunches:async({from,to})=>({days:punches.filter(p=>p.date>=from&&p.date<=to).map(p=>({...p,site:'Majri OC',source:'machine'})),machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),
+  hrFinal:async()=>({attendance:[]}),
   approvers:async()=>[{level:4,scope:'*',login:'director.one'}],deliverOtp:async({logins})=>({sentTo:logins,channels:['telegram'],failures:[]})});
  return {db,pool,leave,roster,clock,siteOf,otps,change,hr:{login:'hr.one',name:'HR One'}};
 };

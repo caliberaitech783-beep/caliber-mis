@@ -171,6 +171,7 @@ test("Reports tables apply the same saved column order through their controlled 
     primaryRecordDateColumn, isDurationColumn,
     useRequestShiftData:()=>({shifts:[]}),requestShiftColumns:columns=>columns,
     defaultDurationSort, reportTime12, mobileTablePageSize: () => 0, tableFilterText: value => String(value || ""),
+    reportTotalLine: (given) => given || (() => false),
     sortCollator: new Intl.Collator(), matchesSmartSearch: () => true, tableRowMatchesFilters: () => true,
     useSortableRows: rows => [rows, { key: "", direction: "asc" }, () => {}],
     useColumnPreferences: (key, columns, fallback) => [fallback, () => {}],
