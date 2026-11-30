@@ -1,43 +1,126 @@
 import { compareDurationValues, isDurationColumn } from "./duration-sort.mjs";
 
 // Row ordering shared by every sortable table (report tables and hand-drawn ones).
+// Smart sorting (owner, 30 Nov 2026, sorting audit part 1): a column is read for
+// what it holds, so ₹2,49,597 sorts after ₹41,110, "29 Nov 2026" and "November 2026"
+// sort as dates, 2:05 pm after 11:00 am, and a blank or "—" stays at the bottom.
 export const sortCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+// "Nov", "Nov.", "November", "Sept" → 0-11; anything else → -1.
+function monthIndex(word) {
+  const text = String(word || "").toLowerCase().replace(/\.$/, "");
+  if (text.length < 3) return -1;
+  const short = MONTHS.indexOf(text.slice(0, 3));
+  if (short < 0) return -1;
+  return text.length === 3 || text === "sept" || MONTH_NAMES[short] === text ? short : -1;
+}
+
+// "14:05", "14:05:30", "2:05 pm", "02:05 PM" → seconds after midnight; anything else → null.
+function clockSeconds(text) {
+  const match = String(text || "").trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?$|^(\d{1,2}):(\d{2})(?::(\d{2}))?$/i);
+  if (!match) return null;
+  const twelve = Boolean(match[4]);
+  let hour = Number(twelve ? match[1] : match[5]);
+  const minute = Number(twelve ? match[2] : match[6]), second = Number((twelve ? match[3] : match[7]) || 0);
+  if (minute > 59 || second > 59) return null;
+  if (twelve) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (match[4].toLowerCase() === "p" ? 12 : 0);
+  } else if (hour > 23) return null;
+  return hour * 3600 + minute * 60 + second;
+}
+
+const fullYear = (year) => year.length === 2 ? 2000 + Number(year) : Number(year);
+
+// A date with an optional time after it, as a number that sorts in time order.
+function dateValue(year, month, day, time = "") {
+  if (month < 0 || month > 11 || day < 1 || day > 31) return null;
+  const seconds = time ? clockSeconds(time.replace(/^[,\sT]+/, "")) : 0;
+  if (seconds === null) return null;
+  const stamp = Date.UTC(year, month, day);
+  return Number.isNaN(stamp) ? null : stamp + seconds * 1000;
+}
+
+const AMOUNT = /^([-−]?)\s*(?:₹|rs\.?|inr)?\s*([-−]?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(%|\/-)?$/i;
 
 export function comparableValue(value) {
   if (typeof value === "boolean") return value ? 1 : 0;
   if (typeof value === "number") return value;
   const text = String(value ?? "").trim();
-  const indianDate = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:\s+(.*))?$/);
-  if (indianDate) {
-    const [, day, month, year, time = "00:00:00"] = indianDate;
-    const timestamp = Date.parse(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}T${time}`);
-    if (!Number.isNaN(timestamp)) return timestamp;
+  if (!text) return text;
+  // Amounts and counts written as text, with ₹ and Indian commas, and percentages.
+  const amount = text.match(AMOUNT);
+  if (amount && !/,,|^,|,$/.test(amount[3]) && (!amount[3].includes(",") || /^\d{1,3}(?:,\d{2})*(?:,\d{3})?(?:\.\d+)?$|^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(amount[3]))) {
+    const number = Number(amount[3].replaceAll(",", ""));
+    if (Number.isFinite(number)) return amount[1] || amount[2] ? -number : number;
   }
+  // 29-11-2026, 29/11/2026, 29-11-26, with an optional time.
+  const indianDate = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?:[,\s]+(.*))?$/);
+  if (indianDate) {
+    const stamp = dateValue(fullYear(indianDate[3]), Number(indianDate[2]) - 1, Number(indianDate[1]), indianDate[4]);
+    if (stamp !== null) return stamp;
+  }
+  // 2026-11-29, 2026-11-29 14:05, 2026-11-29T14:05:00.
+  const isoDate = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/);
+  if (isoDate) {
+    const stamp = dateValue(Number(isoDate[1]), Number(isoDate[2]) - 1, Number(isoDate[3]), isoDate[4]);
+    if (stamp !== null) return stamp;
+  }
+  // 29 Nov 2026, 29-Nov-2026, 29 November 2026, 29 Nov 2026, 2:05 pm.
+  const wordDate = text.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s\-/]+([A-Za-z]{3,9}\.?)[\s\-/,]+(\d{4}|\d{2})(?:[,\s]+(.*))?$/);
+  if (wordDate) {
+    const stamp = dateValue(fullYear(wordDate[3]), monthIndex(wordDate[2]), Number(wordDate[1]), wordDate[4]);
+    if (stamp !== null) return stamp;
+  }
+  // Nov 2026, November 2026, Nov-26: the month in calendar order.
+  const monthLabel = text.match(/^([A-Za-z]{3,9}\.?)[\s\-/,']+(\d{4}|\d{2})$/);
+  if (monthLabel && monthIndex(monthLabel[1]) >= 0) return Date.UTC(fullYear(monthLabel[2]), monthIndex(monthLabel[1]), 1);
+  // A time of day alone: 2:05 pm after 11:00 am.
+  const seconds = clockSeconds(text);
+  if (seconds !== null) return seconds;
   return text;
+}
+
+// A cell with nothing in it: blank, or a dash standing for nothing.
+export const emptySortValue = (value) => value === null || value === undefined || (typeof value === "string" && /^(?:|—|–|-|--|n\/a)$/i.test(value.trim()));
+
+// One click on a heading: low to high first, then high to low, then back to the
+// order the table opened in. A table that opened sorted by this column keeps going
+// round between its two directions, so every click changes something.
+export function nextSort(current = {}, key, initial = {}) {
+  const opening = { key: initial?.key || "", direction: initial?.direction === "desc" ? "desc" : "asc" };
+  if (!key) return opening;
+  if (current?.key !== key) return { key, direction: "asc" };
+  if (current.direction !== "desc") return { key, direction: "desc" };
+  return opening.key === key ? { key, direction: "asc" } : opening;
 }
 
 export function sortRows(rows, sort, valueForKey = (row, key) => row[key], durationSorting = true) {
   if (!sort?.key) return rows;
   const durationColumn = typeof durationSorting === "function" ? durationSorting(sort.key) : durationSorting && isDurationColumn("", sort.key);
-  return rows.map((row, index) => ({ row, index })).sort((left, right) => {
-    const a = comparableValue(valueForKey(left.row, sort.key));
-    const b = comparableValue(valueForKey(right.row, sort.key));
+  return rows.map((row, index) => {
+    const raw = valueForKey(row, sort.key);
+    // A duration column reads its own way (2d 0h 7m, minutes); the missing ones go last there too.
+    return { row, index, empty: !durationColumn && emptySortValue(raw), value: durationColumn ? raw : comparableValue(raw) };
+  }).sort((left, right) => {
+    const a = left.value, b = right.value;
     if (durationColumn) return compareDurationValues(a, b, sort.direction) || left.index - right.index;
+    // Rows with no value stay at the bottom whichever way the column is sorted.
+    if (left.empty || right.empty) return left.empty === right.empty ? left.index - right.index : left.empty ? 1 : -1;
     let result;
     if (typeof a === "number" && typeof b === "number") result = a - b;
     else result = sortCollator.compare(String(a), String(b));
-    if (!result) result = left.index - right.index;
+    if (!result) return left.index - right.index;
     return sort.direction === "asc" ? result : -result;
   }).map(({ row }) => row);
 }
 
-const emptySortValue = (value) => value === null || value === undefined || (typeof value === "string" && (!value.trim() || value.trim() === "—"));
-
 // Rows with no value (blank or "—") stay at the bottom in both directions,
 // so a column like "Job card" does not open with a page of dashes.
+// sortRows does this itself now; this name stays for the tables that ask for it.
 export function sortRowsBlanksLast(rows, sort, valueForKey) {
-  if (!sort?.key) return rows;
-  const filled = [], empty = [];
-  for (const row of rows) (emptySortValue(valueForKey(row, sort.key)) ? empty : filled).push(row);
-  return [...sortRows(filled, sort, valueForKey, false), ...empty];
+  return sortRows(rows, sort, valueForKey, false);
 }

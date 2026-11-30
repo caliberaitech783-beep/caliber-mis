@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import RecordDateRange from "./record-date-range.jsx";
 import { primaryRecordDateColumn } from "./record-date-range.mjs";
 import { defaultDurationSort } from "./duration-sort.mjs";
-import { tableElements, tableCellText, tableModel, projectTableRow, selectTableRows, tableExportModel, dateColumnsFirst, jobReferenceColumnsLast, requestColumnsInWorkflowOrder, closedTimeAfterStartedColumns, SERIAL_COLUMN_KEY, SERIAL_COLUMN_LABEL, restoreColumnOrder, storeColumnOrder, ensureJobReferenceVisibleKeys } from "./table-actions-model.mjs";
+import { nextSort, tableElements, tableCellText, tableModel, projectTableRow, selectTableRows, tableExportModel, dateColumnsFirst, jobReferenceColumnsLast, requestColumnsInWorkflowOrder, closedTimeAfterStartedColumns, SERIAL_COLUMN_KEY, SERIAL_COLUMN_LABEL, restoreColumnOrder, storeColumnOrder, ensureJobReferenceVisibleKeys } from "./table-actions-model.mjs";
 import { mobileTablePageSize } from "./mobile-performance.mjs";
 import { useTableLayouts, TableLayoutSelect } from "./table-layouts.jsx";
 import { useColumnPreferences } from "./use-column-preferences.jsx";
@@ -121,11 +121,12 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
     columns.forEach((column) => { if (column.header.props.filterValue) column.header.props.onFilterChange?.(""); });
     onClearToolbarFilters?.();
   };
+  // No direction is a heading click: low to high, high to low, then the opening order (nextSort).
   const applySort = (key, direction) => {
     const column = columns.find((item) => item.key === key);
     const external = column?.header.props.onSort || (!key && columns.find((item) => item.header.props.onSort)?.header.props.onSort);
     if (external) { setSort({ key: "", direction: "asc" }); external(key, direction); }
-    else setSort({ key, direction });
+    else setSort((current) => direction || !key ? { key, direction: direction || "asc" } : nextSort(current, key, defaultSort));
     setDialog("");
   };
   const localFilters = Object.fromEntries(filterableColumns.filter((column) => !column.header.props.onFilterChange).map((column) => [column.key, filters[column.key]]));
@@ -251,7 +252,7 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
       }
       const Icon = active ? (sort.direction === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
       return React.cloneElement(cell, { "aria-sort": active ? (sort.direction === "asc" ? "ascending" : "descending") : "none" },
-        <button type="button" className={`sort-header${active ? " active" : ""}`} title={`Sort by ${column.label}`} onClick={() => applySort(column.key, active && sort.direction === "asc" ? "desc" : "asc")}>
+        <button type="button" className={`sort-header${active ? " active" : ""}`} title={`Sort by ${column.label}`} onClick={() => applySort(column.key)}>
           <span>{cell.props.children}</span><Icon aria-hidden="true" />
         </button>);
     }));

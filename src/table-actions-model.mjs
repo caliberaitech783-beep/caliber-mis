@@ -4,6 +4,9 @@ import { matchesDateRange, parseDateRange } from "./date-range-filter.mjs";
 import { cellMatchesFilterValues } from "./multi-value-filter.mjs";
 import { recordDateKey } from "./record-date-range.mjs";
 import { isDurationColumn, compareDurationValues } from "./duration-sort.mjs";
+import { sortRows } from "./sort-rows.mjs";
+// The shared table takes its heading-click rule from here, beside its other table rules.
+export { nextSort } from "./sort-rows.mjs";
 
 // Re-exported so the shared table (and its test harness) read the serial column contract from one place.
 export { SERIAL_COLUMN_KEY, SERIAL_COLUMN_LABEL } from "../shared/serial-column.mjs";
@@ -204,7 +207,6 @@ export function dateColumnsFirst(columns, statusFirst = true) {
 }
 
 export function selectTableRows(rows, columns, filters, sort) {
-  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   const filtered = rows.filter((row) => columns.every((column) => {
     const expected = filters[column.key];
     if (!expected) return true;
@@ -216,19 +218,9 @@ export function selectTableRows(rows, columns, filters, sort) {
   if (!column) return filtered;
   const sortValue = (row) => column.sortValue ? column.sortValue(row) : column.value(row);
   if (isDurationColumn(column.label, column.key)) return [...filtered].sort((a, b) => compareDurationValues(sortValue(a), sortValue(b), sort.direction));
-  const compare = (a, b) => {
-    const left = sortValue(a), right = sortValue(b), leftNumber = Number(left), rightNumber = Number(right);
-    if (left !== "" && right !== "" && Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) return leftNumber - rightNumber;
-    return collator.compare(String(left), String(right));
-  };
-  // Rows without a value ("—" or blank) stay at the bottom whichever way the column is sorted.
-  const isEmpty = (value) => value == null || String(value).trim() === "" || String(value).trim() === "—";
-  return [...filtered].sort((a, b) => {
-    const leftEmpty = isEmpty(sortValue(a)), rightEmpty = isEmpty(sortValue(b));
-    if (leftEmpty !== rightEmpty) return leftEmpty ? 1 : -1;
-    if (leftEmpty && rightEmpty) return 0;
-    return compare(a, b) * (sort.direction === "desc" ? -1 : 1);
-  });
+  // Smart sorting (₹ amounts, word dates, months, times); rows without a value ("—" or blank)
+  // stay at the bottom whichever way the column is sorted.
+  return sortRows(filtered, sort, (row) => sortValue(row), false);
 }
 
 export function tableExportModel(rows, columns, visibleKeys, filters = {}, sort = { key: "", direction: "asc" }) {
