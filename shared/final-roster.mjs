@@ -258,6 +258,15 @@ export function finalRefusal(roster,state,summary){
  if(roster===2&&summary.roster2Open)return `${summary.roster2Open} miss punch${summary.roster2Open===1?' is':'es are'} still to be decided. Roster 2 is final only when none is left.`;
  return '';
 }
+// The miss punches that stop Roster 2 (owner, 30 Nov 2026: pressing "15 miss punches" shows who they are): every day of
+// other staff still MP, one line each, by name then date. The same days roster2Open counts.
+export function openMissPunches(people=[]){
+ return people.filter(person=>person.category===STAFF).flatMap(person=>Object.entries(person.days||{}).filter(([,day])=>day?.mark==='MP')
+  .map(([date,day])=>({number:person.number,employeeId:person.employeeId,name:person.name,designation:person.designation,date,
+   inTime:text(day.inTime),outTime:text(day.outTime),note:text(day.note)})))
+  .sort((a,b)=>a.name.localeCompare(b.name)||a.number.localeCompare(b.number,undefined,{numeric:true})||a.date.localeCompare(b.date));
+}
+
 export function lockRefusal(state,summary){
  if(state?.lockedAt)return 'This roster is already locked for salary.';
  if(!summary.monthEnded)return 'The month has not ended yet.';

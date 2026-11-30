@@ -4,7 +4,7 @@
 // user-wise report of single-punch decisions, "Final from HR" for Roster 1 and Roster 2, Lock for salary, and the
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {MARKS,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,STAFF_RULES,monthLabel,markInfo} from '../shared/final-roster.mjs';
+import {MARKS,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
@@ -24,7 +24,7 @@ export default function FinalRoster({session,ReportSection}){
  const [month,setMonth]=useState(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7));
  const [list,setList]=useState(null),[roster,setRoster]=useState(null),[site,setSite]=useState(''),[person,setPerson]=useState('');
  const [busy,setBusy]=useState(false),[reading,setReading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [panel,setPanel]=useState('');
+ const [panel,setPanel]=useState(''),[showOpen,setShowOpen]=useState(false),[pickDate,setPickDate]=useState('');
  const run=useRef(0),siteRun=useRef(0);
  const ask=async(url,options)=>{
   const response=await fetch(url,{headers,...options}),answer=await response.json().catch(()=>({}));
@@ -45,8 +45,10 @@ export default function FinalRoster({session,ReportSection}){
   finally{if(siteRun.current===mine)setReading(false);}
  };
  const reload=async message=>{if(message)setNotice(message);await Promise.all([loadSites(),loadSite()]);};
- useEffect(()=>{setRoster(null);setPerson('');void loadSites();if(site)void loadSite(site);return()=>{run.current++;siteRun.current++;};},[month]);
- const openSite=name=>{setSite(name);setPerson('');setRoster(null);setNotice('');void loadSite(name);};
+ useEffect(()=>{setRoster(null);setPerson('');setShowOpen(false);void loadSites();if(site)void loadSite(site);return()=>{run.current++;siteRun.current++;};},[month]);
+ const openSite=name=>{setSite(name);setPerson('');setPickDate('');setShowOpen(false);setRoster(null);setNotice('');void loadSite(name);};
+ // A line of the open miss punches opens that person's Step 3 with the date chosen to decide.
+ const openPerson=(number,date='')=>{setPerson(number);setPickDate(date);if(date)requestAnimationFrame(()=>document.getElementById('fr-step3')?.scrollIntoView({behavior:'smooth',block:'start'}));};
 
  const sites=list?.sites||[];
  const siteColumns=[{key:'site',label:'Site',value:r=>r.site},
@@ -64,7 +66,10 @@ export default function FinalRoster({session,ReportSection}){
   {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
  const totalLine=people.length?{total:true,employeeId:'',name:'All '+people.length,category:'',counts:Object.fromEntries(MARKS.map(m=>[m.mark,people.reduce((sum,p)=>sum+(p.counts[m.mark]||0),0)])),
   openIssues:people.reduce((sum,p)=>sum+p.openIssues,0),payableDays:roster.summary.payableDays,otDays:roster.summary.otDays,phWorkedDays:roster.summary.phWorked}:null;
- const summary=roster?.summary;
+ const summary=roster?.summary,openPunches=useMemo(()=>openMissPunches(people),[people]);
+ const openColumns=[{key:'sr',label:'Sr. No.',value:r=>r.sr},{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name},
+  {key:'designation',label:'Designation',value:r=>r.designation},{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},
+  {key:'punch',label:'Single punch',value:r=>r.inTime?'In '+r.inTime:r.outTime?'Out '+r.outTime:''},{key:'note',label:'Where it comes from',value:r=>r.note}];
 
  return <section className="caliber-recheck attendance-masters final-roster">
   <header className="cr-head">
@@ -93,14 +98,20 @@ export default function FinalRoster({session,ReportSection}){
    <div className="cr-summary" aria-label="Summary">
     <span><strong>{count(summary.drivers)}</strong> drivers / operators</span><span><strong>{count(summary.staff)}</strong> other staff</span>
     <span><strong>{count(summary.payableDays)}</strong> payable days</span><span><strong>{count(summary.otDays)}</strong> OT days</span><span><strong>{count(summary.phWorked)}</strong> PH worked days</span>
-    <span><strong>{count(summary.pendingDays)}</strong> days not locked by the Directors</span><span><strong>{count(summary.missPunch)}</strong> single punches to decide</span>
+    <span><strong>{count(summary.pendingDays)}</strong> days not locked by the Directors</span>{summary.missPunch>0
+     ?<button type="button" className="fr-open-link" aria-expanded={showOpen} onClick={()=>setShowOpen(!showOpen)}><strong>{count(summary.missPunch)}</strong> single punches to decide</button>
+     :<span><strong>{count(summary.missPunch)}</strong> single punches to decide</span>}
     <span className={'fr-state '+(roster.locked?'fr-locked':'fr-open')}>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
    </div>
-   <FinalAndLock ask={ask} roster={roster} site={site} month={month} onChanged={message=>void reload(message)}/>
+   <FinalAndLock ask={ask} roster={roster} site={site} month={month} onChanged={message=>void reload(message)} showOpen={showOpen} onShowOpen={()=>setShowOpen(!showOpen)}/>
+   {showOpen&&<ReportSection key={'fr-open-'+site} reportKey="Final Attendance Roster open miss punches" title={`Miss punches still to decide · ${site} · ${monthLabel(month)}`} category="final-roster-open" dataReady={!reading} recordDateFilter={false}
+    description="Every day of other staff with only one punch (only In or only Out) that HR has not decided. These stop Roster 2 from being marked final. Press a line to decide it in Step 3."
+    rows={openPunches.map((r,i)=>({...r,sr:i+1}))} columns={openColumns} rowKey={r=>r.number+'|'+r.date} rowClassName={r=>r.number===person&&r.date===pickDate?'report-row-picked':''}
+    onRowClick={r=>openPerson(r.number,r.date)} emptyMessage="No single punch is left to decide."/>}
    <ReportSection key={'fr-roster-'+site} reportKey="Final Attendance Roster people" title={`Step 2 · ${site} · person × date · ${monthLabel(month)}`} category="final-roster-people" dataReady={!reading} recordDateFilter={false}
     description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day, to decide a single punch, or to enter OT days of other staff."
-    rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>setPerson(r.number)} emptyMessage="No one at this site in the month."/>
-   {chosen&&<PersonDays key={chosen.number+month} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
+    rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>openPerson(r.number)} emptyMessage="No one at this site in the month."/>
+   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
    <ReportSection key={'fr-salary-'+site} reportKey="Final Attendance Roster salary" title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} category="final-roster-salary" dataReady={!reading} recordDateFilter={false}
     description={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
     rows={totalLine?[...people,totalLine]:[]} columns={salaryColumns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="No one at this site in the month."/>
@@ -109,7 +120,7 @@ export default function FinalRoster({session,ReportSection}){
 }
 
 // Final from HR for each roster, Lock for salary, and the unlock with a Director's OTP.
-function FinalAndLock({ask,roster,site,month,onChanged}){
+function FinalAndLock({ask,roster,site,month,onChanged,showOpen=false,onShowOpen}){
  const [reason,setReason]=useState(''),[otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[request,setRequest]=useState(roster.unlockRequest||null);
  useEffect(()=>{setRequest(roster.unlockRequest||null);},[roster.unlockRequest?.id]);
  const state=roster.state||{},refusals=roster.refusals||{};
@@ -127,7 +138,9 @@ function FinalAndLock({ask,roster,site,month,onChanged}){
    {!roster.locked&&(mark
     ?<button type="button" disabled={Boolean(busy)||reason.trim().length<REASON_MIN} title={reason.trim().length<REASON_MIN?'Write the reason below first':''} onClick={()=>void final(which,false)}>{busy==='final'+which?'Saving…':'Take back'}</button>
     :<button type="button" disabled={Boolean(busy)||Boolean(refusal)} onClick={()=>void final(which,true)}>{busy==='final'+which?'Saving…':`Mark Roster ${which} final`}</button>)}
-   {!roster.locked&&!mark&&refusal&&<small className="fr-why">{refusal}</small>}
+   {!roster.locked&&!mark&&refusal&&(which===2&&roster.summary?.roster2Open&&onShowOpen
+    ?<button type="button" className="fr-why fr-why-link" aria-expanded={showOpen} onClick={onShowOpen}>{refusal} {showOpen?'Hide the list':'Show who they are'}</button>
+    :<small className="fr-why">{refusal}</small>)}
   </div>;
  };
  return <div className="am-form fr-lock">
@@ -158,10 +171,10 @@ function FinalAndLock({ask,roster,site,month,onChanged}){
 }
 
 // Step 3: one person's days with the rule behind each. A single punch is decided here; OT days of other staff are entered here.
-function PersonDays({ask,person,site,month,locked,ReportSection,onChanged}){
+function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startDate=''}){
  const staff=person.category===STAFF;
  const single=Object.entries(person.days).filter(([,day])=>day.single).map(([date])=>date);
- const [date,setDate]=useState(single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
+ const [date,setDate]=useState(single.includes(startDate)?startDate:single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
  const [otDays,setOtDays]=useState(String(person.otDays||0)),[otReason,setOtReason]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const rows=Object.entries(person.days).filter(([,day])=>day.mark).map(([day,value])=>({date:day,...value}));
  const columns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},{key:'mark',label:'Mark',value:r=>r.mark,render:r=><Mark day={r}/>},
@@ -172,6 +185,7 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged}){
   catch(e){setError(e.message);}finally{setBusy('');}
  };
  return <>
+  <span id="fr-step3"/>
   <ReportSection key={'fr-person-'+person.number} reportKey="Final Attendance Roster person" title={`Step 3 · ${person.employeeId} ${person.name} · ${monthLabel(month)}`} category="final-roster-person" recordDateFilter={false}
    description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''} · ${person.payableDays} payable days · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}.`}
    rows={rows} columns={columns} rowKey={r=>r.date} rowClassName={r=>r.mark==='MP'||r.mark==='?'?'fr-has-open':''} emptyMessage="No day of the month has arrived."/>
