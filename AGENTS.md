@@ -54,6 +54,18 @@ Set by the owner on 15 November 2026: every report, today's and every future one
 - Owner, 19 Nov 2026: a Step table's headings sort on one click (a second click reverses it), with no ↑ / ↓ / filter menu; the total line stays at the bottom. `ReportSection` does this by itself for every `Step N · …` title; hand-drawn step tables use `SortableHeader` from `src/sortable-table.jsx`.
 - `test/report-step-style.test.mjs` checks this.
 
+# Smart sorting on every table
+
+Set by the owner on 30 November 2026, from the sorting audit (`docs/Sorting-Audit-MIS-and-HR-Pulse-2026-11-30.pdf`, part 1): every table sorts the same way, on one click.
+
+- One click on a heading sorts it low to high (A→Z, oldest first, smallest first); a second click reverses it; a third goes back to the order the table opened in. A table that opened sorted by that column (time taken, highest first) keeps going round between its two directions. `nextSort` in `src/sort-rows.mjs` holds the rule; `useSortableRows`, the shared Actions table and `SortableHeader` use it.
+- No heading opens a menu to sort any more (it did on 113 tables). The shared heading (`FilterableHeader`) sorts on click; its filter (values, or From / To for a date column) opens from the small filter icon at its right. A time-taken or date-sort column has nothing to filter, so no icon; a Step table has none either. Actions › Sort keeps its explicit choice of column and direction.
+- A column is read for what it holds (`comparableValue`): ₹ amounts and figures with Indian or western commas (₹9,850 → ₹41,110 → ₹2,49,597), percentages, dates written 29-11-2026, 29 Nov 2026, 2026-11-29 (with a time after them), months (Sept 2026 → Nov 2026 → Jan 2027), times of day (11:00 am before 2:05 pm), IDs with numbers (CMPL2 → CMPL10 → CMPL101). A blank, "—", "-" or N/A goes to the bottom in both directions. Time-taken columns keep their own reading (`src/duration-sort.mjs`).
+- A report's total line stays at the bottom: the line the report names (`isTotalRow`), else a line marked total or whose first column reads Total, Grand total, All sites or All dates (`reportTotalLine` in `src/main.jsx`). A subtotal line inside a group stays in its group.
+- Smart Print, PDF and Excel take the rows in the order on the screen.
+- Fleet reconciliation's two tables sort from their headings; the "Sort by" and "Order" drop-downs were removed.
+- `test/smart-sorting.test.mjs` checks this.
+
 # Sidebar auto-hides while a scan card is open
 
 Set by the owner on 15 November 2026.
