@@ -18,7 +18,7 @@ import {registerOperationsSteps} from './operations-steps-api.mjs';
 export {assetBookKind} from '../../shared/equipment-kind.mjs';
 import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs';
 import {normalizeManualDetails} from '../../shared/manual-log-book-details.mjs';
-import {cardOnShiftClock} from '../../shared/shift-clock.mjs';
+import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
 import {registerManpowerReports} from './manpower-report-api.mjs';
@@ -108,6 +108,13 @@ export function normalizeDrillLogBook(input={}){
  return {docType:'DLB',batchId:text(input.batchId),bookDate,location,projectName:text(input.projectName||location,200),assetId,employeeId,shiftId,workOrderId,shiftPeriod,shiftHours,drillCardNo:text(input.drillCardNo,100),compressorOpening,compressorClosing,compressorRunning,machineOpening,machineClosing,machineRunning,jobs,breakdowns,requestKey:text(input.requestKey||randomUUID())};
 }
 
+// Pulse errors 6-10 (owner, 30 Nov 2026): a trip time that cannot be true stops every save of a Vehicle Log Book,
+// not only the scan auto-save. Times are judged on the card's shift clock (shared/shift-clock.mjs tripTimeConflicts).
+export function assertTripTimesInOrder(data){
+ if(!data||data.timeMode==='without')return;
+ const conflicts=tripTimeConflicts(data);
+ if(conflicts.length)fail(conflicts.map(row=>row.message).join(' '));
+}
 export function employeeCode(record={}){return text(record.employeeId||record.empId||record.employeeCode||record.empCode||record.caliberId||record.code||record.idNo);}
 export function timeGapMinutes(start,end){
  const parse=value=>{const m=text(value).match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);if(!m||Number(m[1])>23||Number(m[2])>59||Number(m[3]||0)>59)fail('Loading and unloading times must be valid clock times.');return Number(m[1])*3600+Number(m[2])*60+Number(m[3]||0)};
@@ -229,6 +236,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  if(kind==='vehicle'&&data.timeMode==='with'){
   const read=cardOnShiftClock(data);
   if(read!==data){data.trips=read.trips;data.trips.forEach((row,index)=>{row.durationMinutes=row.loadingTime&&row.unloadingTime?timeGapMinutes(row.loadingTime,row.unloadingTime):null;row.gapMinutes=interTripGap(data.trips,index);});}
+  assertTripTimesInOrder(data);
  }
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
  if(kind!=='lmv'||data.masterShiftStart){
@@ -277,6 +285,7 @@ export async function joinVlbCardSheet(client,target,sheetData,{actor='',applyHo
  for(const entry of [...(saved.scanMachineSummary||[]),...(sheetData.scanMachineSummary||[])]){const key=summaryKey(entry.equipmentName);if(!key)continue;const prior=summary.get(key);summary.set(key,{...(prior||entry),tripCount:(prior?.tripCount||0)+Number(entry.tripCount||0)});}
  const joined={sheet:label,scanCardId:sheetData.scanCardId,scanBatchId:sheetData.scanBatchId,scanCardNumber:sheetData.scanCardNumber||null,tripRows:(sheetData.trips||[]).length,totalTrips:sheetData.totalTrips??null,openingHmr:sheetData.openingHmr??null,closingHmr:sheetData.closingHmr??null,openingKmr:sheetData.openingKmr??null,closingKmr:sheetData.closingKmr??null,...(sheetData.scanSaveMode?{scanSaveMode:sheetData.scanSaveMode}:{}),joinedBy:actor,joinedAt:new Date().toISOString()};
  const normalized=normalizeLogBook('vehicle',{...saved,...meters,trips,scanMachineSummary:[...summary.values()]});
+ assertTripTimesInOrder({...saved,...normalized});
  const loaderHolds=(sheetData.siteHolds||[]).filter(hold=>hold.role==='vlb_loader');
  const next={...saved,...normalized,joinedSheets:[...(Array.isArray(saved.joinedSheets)?saved.joinedSheets:[]),joined],siteHolds:[...(saved.siteHolds||[]),...loaderHolds]};
  // The first sheet saved before its box was read: with two sheets, it is sheet 1 of 2.

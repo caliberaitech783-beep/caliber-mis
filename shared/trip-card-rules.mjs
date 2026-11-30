@@ -93,8 +93,8 @@ export function hmrMeterReplaced(draft={}){
   &&!hmrMisreadReadings(draft).length&&wholeDigits(closingHmr)<=wholeDigits(openingHmr)-2;
 }
 export function hmrBelowOpeningIssue(draft={}){
- const {openingHmr,closingHmr}=draft;
- if(!meterReading(openingHmr)||!meterReading(closingHmr)||!(Number(closingHmr)<Number(openingHmr))||hmrMeterReplaced(draft))return '';
+ const {openingHmr,closingHmr}=draft,blank=value=>value===null||value===undefined||String(value).trim()==='';
+ if(blank(openingHmr)||blank(closingHmr)||!Number.isFinite(Number(openingHmr))||!Number.isFinite(Number(closingHmr))||!(Number(closingHmr)<Number(openingHmr))||hmrMeterReplaced(draft))return '';
  const open=String(openingHmr).trim(),close=String(closingHmr).trim(),readings=hmrMisreadReadings(draft);
  const hours=full=>Number((Number(full)-Number(openingHmr)).toFixed(3));
  if(readings.length)return `Closing HMR ${close} is below opening HMR ${open}: the decimal point or a digit was misread. This is not a meter replacement. Enter the closing reading from the card, for example ${readings.slice(0,3).map(full=>full+' ('+hours(full)+' hours)').join(', ')}, or correct the opening HMR.`;

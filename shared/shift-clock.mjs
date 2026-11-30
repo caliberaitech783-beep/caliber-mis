@@ -109,6 +109,32 @@ export function loadsBeforePreviousUnloading(previous,trip,window){
  return unloaded!==null&&loaded!==null&&loaded<unloaded;
 }
 
+// Unloading before loading on one row (Pulse errors 6-10, owner 30 Nov 2026). Dudhichua East 4 Nov Shift A, V865,
+// record 21399, trip 3: loading 07:02, unloading 06:17. Counted forward that was saved as a 1395-minute trip. On the
+// shift's own line (from SLACK_BEFORE minutes before the start) unloading must not come before loading; a trip that
+// runs through midnight stays in order on that line. A card with no shift window is judged by length: a forward span
+// longer than 12 hours is a reversed time, not a trip.
+export const REVERSED_TRIP_MINUTES=720;
+export function tripRowReversed(trip,window){
+ if(!trip||!trip.loadingTime||!trip.unloadingTime)return false;
+ const taken=forward(trip.loadingTime,trip.unloadingTime);if(taken===null)return false;
+ if(window&&!trip.outsideShift){const loaded=shiftPosition(trip.loadingTime,window),unloaded=shiftPosition(trip.unloadingTime,window);if(loaded!==null&&unloaded!==null)return unloaded<loaded;}
+ return taken>REVERSED_TRIP_MINUTES;
+}
+// Every time on a card that cannot be true, as {key, message}: a row unloading before it loads, a row unloading after
+// the next row loads, and a row loading before the row above unloaded. Each card is judged on its shift clock; the
+// messages quote the times as entered. Saving stops on any of them (manual, scan, approve, post and API saves alike).
+export function tripTimeConflicts(card){
+ if(!card||card.timeMode==='without'||!Array.isArray(card.trips))return [];
+ const entered=card.trips,trips=(cardOnShiftClock(card)||card).trips||[],window=shiftWindowOf(card),out=[],seen=new Set();
+ const at=(i,field)=>String(entered[i]?.[field]??'').trim();
+ const add=(key,message)=>{if(!seen.has(key)){seen.add(key);out.push({key,message});}};
+ trips.forEach((trip,i)=>{if(tripRowReversed(trip,window))add(`trips.${i}.unloadingTime`,`Trip ${i+1}: unloading ${at(i,'unloadingTime')} comes before loading ${at(i,'loadingTime')}. Check both times against the card.`);});
+ for(let i=0;i<trips.length-1;i++)if(unloadsAfterNextLoading(trips[i],trips[i+1]))add(`trips.${i}.unloadingTime`,`Unloading ${at(i,'unloadingTime')} comes after the next trip's loading ${at(i+1,'loadingTime')}. A vehicle unloads before it loads again: check both times against the card.`);
+ for(let i=1;i<trips.length;i++)if(loadsBeforePreviousUnloading(trips[i-1],trips[i],window)&&!seen.has(`trips.${i-1}.unloadingTime`))add(`trips.${i}.loadingTime`,`Trip ${i+1}: loading ${at(i,'loadingTime')} comes before trip ${i} unloaded at ${at(i-1,'unloadingTime')}. Trips on one card cannot overlap: check both times against the card.`);
+ return out;
+}
+
 // Remark for one trip row: what was read differently, or that a time is outside the shift.
 export function shiftClockNote(trip,shiftName,windowLabel){
  if(!trip)return '';

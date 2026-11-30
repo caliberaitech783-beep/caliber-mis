@@ -4,15 +4,17 @@ import {responseReviewNeeded,recoveredTripNumberIssues} from '../shared/scan-res
 import {manualBreakdownHours} from '../shared/breakdown-hours-source.mjs';
 import {validTripTime} from '../shared/vlb-trip-handover.mjs';
 import {CARD_SHIFTS,machineDiscrepancies} from '../shared/trip-card-rules.mjs';
-import {tripTimesOutOfOrder} from '../shared/shift-clock.mjs';
+import {tripTimeConflicts} from '../shared/shift-clock.mjs';
 import {caliberCheckMessage,caliberNumber} from '../shared/caliber-id-check.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {bookCategoryIssue} from '../shared/equipment-kind.mjs';
 // Owner, 21 Nov 2026: a trip whose unloading comes after the next trip's loading has a misread time (the scan read
 // "10:07" as 16:07 on Gauri Pauni card 157). The card is held for review, with both times named as written on the draft.
+// Owner, 30 Nov 2026 (Pulse errors 6-10): a row that unloads before it loads, and a row that loads before the row above
+// unloaded, are held the same way (shared/shift-clock.mjs tripTimeConflicts); the server refuses to save any of them.
 export function tripOrderIssues(draft={}){
- const issues={},trips=draft.trips||[];
- for(const i of tripTimesOutOfOrder(draft))issues[`trips.${i}.unloadingTime`]=`Unloading ${String(trips[i].unloadingTime).trim()} comes after the next trip's loading ${String(trips[i+1].loadingTime).trim()}. A vehicle unloads before it loads again: check both times against the card.`;
+ const issues={};
+ for(const {key,message} of tripTimeConflicts(draft))issues[key]||=message;
  return issues;
 }
 // The line on a card whose driver or operator the scan did not fill (owner, 22 Nov 2026: the Caliber ID decides

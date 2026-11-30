@@ -96,7 +96,7 @@ test('Trip Timing reads the Shift C card of 1 Nov on the night clock', () => {
 
 test('both save paths read trip times on the shift clock', () => {
   const route=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
-  assert.match(route,/import \{cardOnShiftClock\} from '\.\.\/\.\.\/shared\/shift-clock\.mjs'/);
+  assert.match(route,/import \{cardOnShiftClock[,\w]*\} from '\.\.\/\.\.\/shared\/shift-clock\.mjs'/);
   assert.match(route,/kind==='vehicle'&&data\.timeMode==='with'\)\{\s*const read=cardOnShiftClock\(data\)/);
   assert.match(route,/writtenLoadingTime:text\(row\.writtenLoadingTime,8\)/);
   const machine=fs.readFileSync(new URL('../shared/loading-machine-report.mjs',import.meta.url),'utf8');
