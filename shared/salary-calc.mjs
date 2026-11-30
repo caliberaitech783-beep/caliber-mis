@@ -51,9 +51,16 @@ export function newRegimeTax(income){
  if(income<=PAY.rebateUpTo)tax=0;else tax=Math.min(tax,income-PAY.rebateUpTo);
  return Math.round(tax*(1+PAY.cess));
 }
-export function professionalTax(state,gross,month){
+// gender: the Employee Master's gender of the person. Maharashtra has its own slab for women (owner, 30 Nov 2026): up to
+// ₹25,000 a month nil; above it ₹200 a month and ₹300 in February, ₹2,500 a year at most (11 × 200 + 300 = 2,500, so the
+// slab itself keeps to the cap). A blank gender takes the general slab until HR fills it in (the sheet lists them).
+export const PT_WOMEN_EXEMPT_UPTO=25000;
+export const isWoman=gender=>/^\s*f/i.test(String(gender||''));
+export function professionalTax(state,gross,month,gender=''){
  if(state==='Madhya Pradesh'){const annual=gross*12;return annual<=225000?0:annual<=300000?125:annual<=400000?167:208;}
- if(state==='Maharashtra')return gross<=7500?0:gross<=10000?175:text(month).slice(5,7)==='02'?300:200;
+ const february=text(month).slice(5,7)==='02';
+ if(state==='Maharashtra'&&isWoman(gender))return gross<=PT_WOMEN_EXEMPT_UPTO?0:february?300:200;
+ if(state==='Maharashtra')return gross<=7500?0:gross<=10000?175:february?300:200;
  return 0;
 }
 
@@ -113,7 +120,8 @@ export function readMasterSheet(rows){
 // adjust: {otherIncome, otherDeduction, salaryAdvance, loanAdvance} entered for the month;
 // prior: what was already paid in this financial year in saved salary calculations: {months, paid, tds}. A month of the
 // year with no saved calculation is taken at the expected salary, as the prototype does.
-export function salaryLine({master,roster={},month,adjust={},prior={}}){
+// gender: the person's gender in Employee Master, for Maharashtra's slab for women (professionalTax).
+export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
  const paid=Math.max(0,Math.min(Number(roster.payableDays)||0,monthDays));
  const perDay=hpc?rate:Math.round(master.fixedSalary/monthDays);
@@ -125,7 +133,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={}}){
  const otherIncome=money(adjust.otherIncome),gross=earning+otherIncome;
  const pfWage=master.pfApplicable===false?0:basic,pfFixed=pfWage>PAY.pfCeiling;
  const epf=pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate),esic=0;
- const pt=professionalTax(master.ptState,gross,month);
+ const pt=professionalTax(master.ptState,gross,month,gender);
  const mess=!paid?0:master.messUnit==='day'?money(master.messAmount*paid):master.messUnit==='month'?money(master.messAmount):0;
  const otDays=Number(roster.otDays)||0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*perDay);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
@@ -138,6 +146,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={}}){
  const salaryAdvance=money(adjust.salaryAdvance),loanAdvance=money(adjust.loanAdvance),otherDeduction=money(adjust.otherDeduction);
  const deductions=epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction,net=gross-deductions;
  return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,otherIncome,gross,
+  ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
   pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phWorkedDays,exGratia,toPay:net+exGratia,
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }

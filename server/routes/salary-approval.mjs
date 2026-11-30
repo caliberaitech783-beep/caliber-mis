@@ -26,6 +26,7 @@ import {validMonth,monthLabel} from '../../shared/final-roster.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {STAGE,NO_BANK_REMARK,salaryRole,reviewSheet,noBankLines,hasTurn,turnOf,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../../shared/salary-approval.mjs';
 import {ledgerSheet,ledgerReleaseRefusal,ledgerOtpText,maskAccount,maskIfsc,payAmount} from '../../shared/salary-bank.mjs';
+import {returnKind} from '../../shared/salary-notices.mjs';
 
 export const SALARY_APPROVAL_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_holds(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',
@@ -61,7 +62,8 @@ const trailOut=row=>({at:row.at,action:row.action,calcNo:row.calc_no,role:row.ro
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}.
 // bank: the Finance bank file (server/routes/salary-bank.mjs). The approval writes the lines it pays, a release from the
 // hold salary ledger writes its own, and a sheet whose bank file was exported is not opened again.
-export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],deliverOtp=null,bank=null,now=()=>Date.now()}){
+// notices: the Telegram notice of each salary stage (server/routes/salary-notices.mjs), written in the stage's transaction.
+export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],deliverOtp=null,bank=null,notices=null,now=()=>Date.now()}){
  let schema=null;
  const ensure=()=>schema??=Promise.resolve(salary?.ensure?.()).then(()=>pool.query(SALARY_APPROVAL_SCHEMA)).then(()=>bank?.ensure?.()).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -171,6 +173,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    await client.query('UPDATE mis_salary_runs SET status=$2 WHERE id=$1',[run.id,status]);
    await fixHolds(client,run,at_);
    await note(client,run,{action,role:turnOf(run.status),by,at:at_,details:figures(summary)});
+   if(status==='rhr_passed')await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'passed',actor:by.login,details:{by:by.name,...figures(summary)}});
    return {site:at.site,month,calcNo:run.calc_no,status,stage:STAGE[status],...figures(summary)};
   });
  };
@@ -202,6 +205,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    const paid=bank?await bank.onApproved(client,run,holds,{at:at_,by}):{bankEmployees:0,bankTotal:0,nothingToPay:0};
    const details={...figures(summary),autoHeld:noBank.length,...paid};
    await note(client,run,{action:'approved',role:'Director',by,at:at_,details});
+   if(paid.bankEmployees>0)await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'approved',actor:by.login,details:{by:by.name,bankEmployees:paid.bankEmployees,bankTotal:paid.bankTotal}});
    return {site:at.site,month,calcNo:run.calc_no,status:'approved',stage:STAGE.approved,...details};
   });
  }
@@ -215,6 +219,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    await fixHolds(client,run,at_);
    await cancelOtps(client,run);
    await note(client,run,{action:'sent-back',role:turnOf(run.status),by,at:at_,remark:check.remark,details:{to:check.toLabel}});
+   await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:returnKind(check.status),actor:by.login,details:{by:by.name,role:turnOf(run.status),remark:check.remark}});
    return {site:at.site,month,calcNo:run.calc_no,status:check.status,stage:STAGE[check.status],to:check.toLabel,remark:check.remark};
   });
  }
@@ -298,6 +303,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     const pay=await bank.onLedgerReleased(client,run,held,line,row.bank,{at:at_,by:{login:row.requested_by,name:row.requested_name||row.requested_by}});
     await note(client,run,{action:'ledger-released',role:'Director\'s OTP',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
      details:{...details,heldBy:held.held_name||held.held_by,heldRole:held.held_role,toPay:pay.amount,paidTo:`a/c ${maskAccount(pay.accountNo)} · IFSC ${maskIfsc(pay.ifsc)}`}});
+    await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'released',actor:by.login,details:{name:held.employee_name,amount:pay.amount}});
     result={purpose:'ledger',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:pay.amount,directors:row.sent_to||[]};
    }else if(row.purpose==='release'){
     const held=(await client.query('SELECT * FROM mis_salary_holds WHERE id=$1 AND ended_at IS NULL FOR UPDATE',[row.hold_id])).rows[0];
@@ -314,6 +320,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     if(bank)await bank.onReopened(client,run,{at:at_});
     await client.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE id=$1",[run.id]);
     await note(client,run,{action:'reopened',role:'Director',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,remark:row.reason,details});
+    await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'reopened',actor:by.login,details:{by:row.requested_name||row.requested_by,reason:row.reason}});
     result={purpose:'reopen',site:row.site,month:row.month,calcNo:run.calc_no,status:'rhr_passed',stage:STAGE.rhr_passed,reason:row.reason,directors:row.sent_to||[]};
    }
    await client.query("UPDATE mis_salary_otps SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at_,by.login,check.attempts]);

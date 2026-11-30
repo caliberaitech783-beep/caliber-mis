@@ -68,6 +68,7 @@ import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-maste
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
+import {createSalaryNotices} from './server/routes/salary-notices.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -8171,7 +8172,13 @@ const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(pl
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Salary processing, payroll steps 5 to 8 (owner, 28 Nov 2026): salary master, other income and deductions, the salary sheet from the
 // locked roster, saved calculations and the PF / TDS reports, for the site's Office HR, RHR and Directors (shared/salary-calc.mjs).
-const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList()});
+// Telegram notice at each salary stage (owner, 30 Nov 2026): one summary per person and site, to the person whose turn it is
+// (shared/salary-notices.mjs); Automation Centre line A30. Sent from the live server only.
+const salaryNoticeTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
+const salaryNotices=createSalaryNotices({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),live:isLiveSlot(),
+ send:(login,message,eventKey)=>salaryNoticeTelegram.send(login,message,eventKey,{html:true})});
+salaryNotices.start();
+const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
@@ -8179,7 +8186,7 @@ const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.
 registerSalaryBank(app,{bank:salaryBank,requireSession});
 // Salary approval, payroll steps 4, 9 and 10 (owner, 28 Nov 2026): RHR reviews and holds, the Director approves, a hold is released
 // and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.
-const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank});
+const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
@@ -8228,7 +8235,7 @@ const automationCentre=createAutomationCentre({pool,ensureSchema:()=>logBooks.in
   pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',['mis_deletion_whatsapp']).then(result=>result.rows[0]?.setting_value,()=>null)]);
  return {whatsappSettings,whatsappConfigured:metaWhatsAppConfiguration(whatsappEnv).configured,misTelegram:{enabled:Boolean(misBot?.enabled&&misBot?.webhookReady)},
   pulseTelegram:telegramConfiguration(),pulseTelegramPurpose:purpose=>telegramPurposeEnabled(whatsappSettings,purpose),vlbAlerts,vlbAlertsRunning:process.env.VLB_BATCH_ALERTS!=='0',scanBatchReportRunning:scanBatchReportEnabled(),healthReportRunning:healthReportEnabled()&&isLiveSlot(),
-  driveSpace:driveSpaceAlert.status(),hrDayWatch:hrDayWatch.last(),scheduledJobs:scheduledJobsEnabled,emailConfigured:ticketEmailConfiguration().configured,deletionWhatsApp:deletion?.enabled===true};
+  driveSpace:driveSpaceAlert.status(),hrDayWatch:hrDayWatch.last(),salaryNotices:{running:isLiveSlot()},scheduledJobs:scheduledJobsEnabled,emailConfigured:ticketEmailConfiguration().configured,deletionWhatsApp:deletion?.enabled===true};
 }});
 // Site-wise batch completion report on Telegram to the owner: one message per VLB batch when it is closed (MIS_SCAN_BATCH_REPORT=off stops it).
 // The Automation Centre sends a sample of it on request.

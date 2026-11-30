@@ -11,6 +11,7 @@ import {subTotal} from '../shared/salary-approval.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
+import {PersonSearch,personMatches} from './salary-search.jsx';
 
 const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -77,13 +78,15 @@ export function BankFile({ask,site,month,kind,ReportSection,onChanged}){
 // Step 12: the hold salary ledger of the approved sheet, on the RHR screen.
 export function HoldLedger({ask,site,month,ReportSection,onChanged}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(''),[turn,setTurn]=useState(0),[picked,setPicked]=useState(''),[otp,setOtp]=useState('');
+ // "Search employee ID or name" (owner's deck, step 12): narrows the lines shown only.
+ const [query,setQuery]=useState('');
  useEffect(()=>{let live=true;
   ask(`/api/salary/ledger?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[turn]);
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
  if(!data)return <p className="cr-progress" role="status">Reading the hold salary ledger of {site.site}…</p>;
  if(!data.run||data.run.status!=='approved')return <p className="am-note">{data.run?`${data.run.calcNo} is ${String(data.run.stage||'').toLowerCase()}. `:`Office HR has not saved the salary calculation of ${site.site} for ${monthLabel(month)} yet. `}After the Director's approval every held salary moves to this ledger. Until then a hold is placed and released on Review and approval.</p>;
- const {run,rows,summary:s,released,can}=data,total=subTotal(rows);
+ const {run,rows,summary:s,released,can}=data,shown=rows.filter(row=>personMatches(row,query)),filtered=shown.length!==rows.length,total=subTotal(shown);
  const chosen=rows.find(r=>r.number===picked),request=chosen?data.requests.find(r=>r.number===chosen.number):null;
  const send=async(what,url,body,after)=>{
   setBusy(what);setError('');setDone('');
@@ -104,10 +107,11 @@ export function HoldLedger({ask,site,month,ReportSection,onChanged}){
    <span className="fr-state fr-locked">{run.calcNo} · approved by {run.approvedBy} · {stamp(run.approvedAt)}</span>
   </div>
   {done&&<p className="am-notice" role="status">{done}</p>}
+  {rows.length>0&&<PersonSearch query={query} setQuery={setQuery} shown={shown.length} total={rows.length}/>}
   <ReportSection key="sb-ledger" reportKey="Hold salary ledger" title={`Step 6 · RHR: hold salary ledger · ${site.site} · ${monthLabel(month)}`} category="salary-hold-ledger" recordDateFilter={false}
    description="Held salaries land here after the Director's approval. RHR presses Release: the Director gets an OTP on Telegram with the hold remark. RHR enters the Director's OTP and the salary goes to Finance in the next bank file."
-   rows={rows.length?[...rows,{total:true,number:'total',name:`Sub total · ${rows.length} on hold`,...total}]:[]} columns={columns} rowKey={r=>r.number} isTotalRow={r=>Boolean(r.total)}
-   rowClassName={r=>r.total?'tt-total':'fr-has-open '+(r.number===picked?'report-row-picked':'')} onRowClick={can.release?r=>{if(!r.total){setPicked(r.number);setOtp('');setError('');setDone('');}}:null} emptyMessage="No salary is on hold."/>
+   rows={shown.length?[...shown,{total:true,number:'total',name:filtered?`Sub total · ${shown.length} shown of ${rows.length} on hold`:`Sub total · ${rows.length} on hold`,...total}]:[]} columns={columns} rowKey={r=>r.number} isTotalRow={r=>Boolean(r.total)}
+   rowClassName={r=>r.total?'tt-total':'fr-has-open '+(r.number===picked?'report-row-picked':'')} onRowClick={can.release?r=>{if(!r.total){setPicked(r.number);setOtp('');setError('');setDone('');}}:null} emptyMessage={rows.length?'No held salary matches the search.':'No salary is on hold.'}/>
   <p className="am-note">Ledger · Held {s.held} · {inr(s.heldAmount)} · Released {s.released}{s.released?` · ${inr(s.releasedAmount)}`:''} · Pending release {s.onHold} · {inr(s.holdAmount)}</p>
   {chosen&&can.release&&<div className="am-form">
    <h2>{chosen.employeeId} {chosen.name} · to pay {inr(chosen.toPay)}</h2>
