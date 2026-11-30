@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {tripSerialNumber} from '../shared/log-book-labels.mjs';
 
 const shown=value=>value==null||value===''?'—':value;
@@ -21,12 +21,11 @@ function TripCard({card,indices,token}){
  },[card.id,data.scanCardId,token]);
  const timed=data.timeMode!=='without';
  return <div><p>{[data.aFormNo&&'Trip card '+data.aFormNo,data.door,data.employeeName].filter(Boolean).join(' · ')}</p>
-  <TableSmartPrint row title={'Related VLB trip card'+(data.aFormNo?' '+data.aFormNo:'')+(data.door?' · '+data.door:'')}/>
-  <div className="logbook-table-wrap"><table className="logbook-table"><thead><tr><th>Trip row</th><th>Equipment</th>{timed&&<><th>Loading</th><th>Unloading</th></>}<th>Trips</th></tr></thead>
+  <div className="logbook-table-wrap"><ActionsTable className="logbook-table" exportTitle={'Related VLB trip card'+(data.aFormNo?' '+data.aFormNo:'')+(data.door?' · '+data.door:'')} printTitle={'Related VLB trip card'+(data.aFormNo?' '+data.aFormNo:'')+(data.door?' · '+data.door:'')} preserveColumnOrder recordDateFilter={false}><thead><tr><th>Trip row</th><th>Equipment</th>{timed&&<><th>Loading</th><th>Unloading</th></>}<th>Trips</th></tr></thead>
   <tbody>{indices.map(index=>{
    const trip=data.trips?.[index];if(!trip)return null;
    return <tr key={index}><td>{tripSerialNumber(trip,index)}</td><td>{shown(trip.equipmentName)}</td>{timed&&<><td>{shown(trip.loadingTime)}</td><td>{shown(trip.unloadingTime)}</td></>}<td>{shown(trip.tripCount)}</td></tr>;
-  })}</tbody></table></div>
+  })}</tbody></ActionsTable></div>
   {!data.scanCardId?<p>No original scan was saved for this trip card.</p>:error?<p role="alert">{error}</p>:scan?<><a href={scan} target="_blank" rel="noreferrer">Open full-size trip card scan</a><img className="saved-logbook-image" src={scan} alt={'Original trip card for '+card.book_no}/></>:<p role="status">Loading trip card scan…</p>}
  </div>;
 }

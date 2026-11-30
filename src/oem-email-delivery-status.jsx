@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
 
 // Every heading sorts the list: BD cases as a number, the scheduled, attempt and accepted times by date and time.
@@ -72,8 +72,7 @@ export default function OemEmailDeliveryStatus({session,ReportSection}) {
     {ReportSection?<ReportSection title={'OEM Email Delivery Status'+(query.trim()?' · '+query.trim():'')} category="oem-email-deliveries" description={rows.length+' recorded attempt'+(rows.length===1?'':'s')} showSearch={false} recordDateFilter={false} smartPrintAction
       columns={deliveryColumns.map(([key,label])=>({key,label,blanksLast:true,duration:false,value:row=>deliveryText(row,key,time),sortValue:row=>deliveryValue(row,key),render:key==='files'||key==='error'?row=>deliveryCell(row,key,{time,busy,retry}):undefined}))}
       rows={rows} rowKey={row=>row.day+':'+row.recipient_key} emptyMessage={data?'No recorded attempts match this view.':'Loading…'}/>:<>
-    {rows.length>0&&<TableSmartPrint row title={'OEM Email Delivery Status'+(query.trim()?' · '+query.trim():'')}/>}
-    <div style={{overflowX:'auto',marginTop:16}}><table><thead><tr>{deliveryColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead>
+    <div style={{overflowX:'auto',marginTop:16}}><ActionsTable exportTitle={'OEM Email Delivery Status'+(query.trim()?' · '+query.trim():'')} printTitle={'OEM Email Delivery Status'+(query.trim()?' · '+query.trim():'')} preserveColumnOrder><thead><tr>{deliveryColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead>
       <tbody>{sortRowsBlanksLast(rows,sort,deliveryValue).map(row=><tr key={`${row.day}:${row.recipient_key}`}>
         <td>{row.day} {row.recipient_key.includes(':test-1300')?'1:00 PM':row.recipient_key.includes(':test-1100')?'11:00 AM':row.recipient_key.includes(':extra-1900')?'7:00 PM':'5:00 PM'}</td>
         <td>{row.oem} / {row.level}</td><td>{row.email}</td><td>{row.case_count}</td><td>{row.status}</td>
@@ -81,7 +80,7 @@ export default function OemEmailDeliveryStatus({session,ReportSection}) {
         <td>{time(row.last_attempt_at)}</td><td>{time(row.sent_at)}</td><td>{row.message_id||'Not recorded'}</td><td>{row.acknowledgement_status||'Not recorded / not requested'}</td>
         <td>{row.error||'—'}{row.retry_safe&&row.status==='Failed / review required'&&!row.message_id?<button data-print-hide="" disabled={busy} onClick={()=>retry(row)}>Retry failed email</button>:row.status==='Failed / review required'?<p>Manual review required; retry blocked to prevent duplicates.</p>:null}
           {!!row.attempts?.length&&<details><summary>Retry history</summary>{row.attempts.map((attempt,index)=><p key={index}>{time(attempt.at)} · {attempt.actor} · {attempt.reason} · Previous: {attempt.previousError}</p>)}</details>}
-        </td></tr>)}{!rows.length&&<tr><td colSpan={11}>{data?'No recorded attempts match this view.':'Loading…'}</td></tr>}</tbody></table></div>
+        </td></tr>)}{!rows.length&&<tr><td colSpan={11}>{data?'No recorded attempts match this view.':'Loading…'}</td></tr>}</tbody></ActionsTable></div>
     </>}
   </section>;
 }

@@ -44,6 +44,9 @@ import { saveOutcomeMessage } from "./save-as.mjs";
 import { downloadBlob } from "./download-history.mjs";
 import DownloadHistoryButton from "./download-history.jsx";
 import { registerSmartPrintMenu } from "./table-smart-print.jsx";
+import { registerActionsTable } from "./actions-table.jsx";
+import MasterImportPreview from "./master-import-preview.jsx";
+import { previewImportRows, defaultImportSelection, selectedImportRecords } from "./master-import-preview.mjs";
 import { readDomTable } from "./dom-table-model.mjs";
 import {beginDownload,runDownloadNotice} from './download-notice.mjs';
 import {pendingPdfRows,REMOVED_REPORT_TITLES} from './lib/report-pending-export.mjs';
@@ -4360,6 +4363,7 @@ function ActionsTable(props) {
   const children=/\b(dashboard-location-dates|workflow-table|breakdown-table-auto-fit)\b/.test(props.className || "")?withDashboardResponsibilityCells(props.children,shiftData.requests):props.children;
   return <SharedActionsTable {...props} printReport={printSavedReport} SavedReports={SavedReportsPanel} children={withRequestShiftCells(children,shiftData)} Menu={ReportActionsMenu} ColumnsDialog={ReportColumnSelector} SortDialog={ReportSortDialog} FilterDialog={TableParameterFilter} ExportMenu={ExportMenu} FilterableHeader={FilterableHeader} />;
 }
+registerActionsTable(ActionsTable);
 // A click on a control inside the row (button, link, field) or a text selection is not a row click.
 const plainRowClick = (event) => !event.target.closest?.("button,a,input,select,textarea,label") && !window.getSelection?.().toString();
 // Codes, ids, dates and door numbers (no space in any value) stay on one line in a report step; names may wrap.
@@ -4916,6 +4920,8 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
   const [mode, setMode] = useState(null),
     [selectedFile, setSelectedFile] = useState(null),
     [importing, setImporting] = useState(false),
+    [importPreview, setImportPreview] = useState(null),
+    [importSelected, setImportSelected] = useState(() => new Set()),
     [dragActive, setDragActive] = useState(false),
     [syncingOracle, setSyncingOracle] = useState(false),
     [deletingSelected, setDeletingSelected] = useState(false),
@@ -4983,14 +4989,28 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
       return;
     }
     setSelectedFile(file);
+    setImportPreview(null);
+    // Read the file at once so the rows can be checked, filtered and ticked before anything is saved.
+    (async () => {
+      try {
+        const rows = onLmvImported ? await readLmvExport(file,parseCsv) : parseCsv(await file.text(), fields);
+        const preview = previewImportRows(rows, onLmvImported ? [] : records, onLmvImported ? lmvCsvFields : fields);
+        setImportPreview(preview);
+        setImportSelected(defaultImportSelection(preview));
+      } catch (error) {
+        setImportPreview([]);
+        alert(error?.message || "Could not read this file.");
+      }
+    })();
   };
+  const clearImportFile = () => { setSelectedFile(null); setImportPreview(null); setImportSelected(new Set()); };
   const importFile = async () => {
     const file = selectedFile;
-    if (!file || importing) return;
+    if (!file || importing || !importPreview) return;
     setImporting(true);
     try {
-      const records = onLmvImported ? await readLmvExport(file,parseCsv) : parseCsv(await file.text(), fields);
-      if (!records.length) throw new Error("No usable rows were found.");
+      const records = selectedImportRecords(importPreview, importSelected);
+      if (!records.length) throw new Error("Tick at least one row to import.");
       if (onLmvImported) {
         const result = await saveLmvExport(authToken,records);
         onLmvImported();
@@ -4998,7 +5018,7 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
       } else {
         await onAdd(records);
       }
-      setSelectedFile(null);
+      clearImportFile();
       setMode(null);
     } catch (error) {
       alert(error.message);
@@ -5008,7 +5028,7 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
   };
   const closeImport = () => {
     if (importing) return;
-    setSelectedFile(null);
+    clearImportFile();
     setDragActive(false);
     setMode(null);
   };
@@ -5319,13 +5339,16 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
                   <button
                     type="button"
                     aria-label="Remove selected file"
-                    onClick={() => setSelectedFile(null)}
+                    onClick={clearImportFile}
                   >
                     <X />
                   </button>
                 )}
               </div>
             )}
+
+            {selectedFile && !importPreview && <p className="import-preview-reading" role="status">Reading the file...</p>}
+            {selectedFile && importPreview && <MasterImportPreview name={name} fields={onLmvImported ? lmvCsvFields : fields} preview={importPreview} selected={importSelected} onSelectedChange={setImportSelected} />}
 
             {importing && (
               <div className="import-loading" role="status" aria-live="polite">
@@ -5345,9 +5368,9 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
                 type="button"
                 className="primary"
                 onClick={importFile}
-                disabled={!selectedFile || importing}
+                disabled={!selectedFile || importing || !importPreview || !selectedImportRecords(importPreview, importSelected).length}
               >
-                {importing ? "Importing..." : "Import records"}
+                {importing ? "Importing..." : importPreview ? `Import ${selectedImportRecords(importPreview, importSelected).length} ticked row${selectedImportRecords(importPreview, importSelected).length === 1 ? "" : "s"}` : "Import records"}
                 {!importing && <Upload />}
               </button>
             </div>

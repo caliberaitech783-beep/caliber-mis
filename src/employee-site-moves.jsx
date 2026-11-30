@@ -6,6 +6,7 @@ import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
 import {SITE_MOVE_HEADINGS,siteMoveCells,siteMoveSheets} from './employee-site-move-sheet.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+import ActionsTable from './actions-table.jsx';
 
 // Every heading sorts the register (owner, 30 Nov 2026, sorting audit), one key per heading of SITE_MOVE_HEADINGS: the
 // From date by its ISO date, Approved on by the moment. The Excel takes the lines in the order on the screen.
@@ -32,7 +33,7 @@ export default function EmployeeSiteMoves({session}){
   {error&&<p className="employee-error" role="alert">{error}</p>}
   {moves&&!moves.length&&<p>No worker has been moved yet.</p>}
   {moves&&moves.length>0&&<><button type="button" onClick={download}>Download the register (Excel)</button>
-   <div className="employee-site-moves-table"><table><thead><tr>{SITE_MOVE_HEADINGS.map((label,i)=><SortableHeader key={label} label={label} sortKey={MOVE_KEYS[i]} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead>
-    <tbody>{listed.map(move=><tr key={move.id}>{siteMoveCells(move).map((cell,i)=><td key={i}>{cell}</td>)}</tr>)}</tbody></table></div></>}
+   <div className="employee-site-moves-table"><ActionsTable exportTitle="Employee Master · Site moves approved by OTP" printTitle="Employee Master · Site moves approved by OTP" preserveColumnOrder><thead><tr>{SITE_MOVE_HEADINGS.map((label,i)=><SortableHeader key={label} label={label} sortKey={MOVE_KEYS[i]} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead>
+    <tbody>{listed.map(move=><tr key={move.id}>{siteMoveCells(move).map((cell,i)=><td key={i}>{cell}</td>)}</tr>)}</tbody></ActionsTable></div></>}
  </details>;
 }

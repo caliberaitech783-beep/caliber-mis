@@ -7,6 +7,7 @@ import {Download,FileSpreadsheet,FileText,FolderOpen,Trash2,X} from 'lucide-reac
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {DOWNLOAD_HISTORY_EVENT,KEEP_FILES,clearDownloads,downloadBlob,listDownloads,readCsvRows,readXlsxSheets,removeDownload,setDownloadHistoryOwner} from './download-history.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+import ActionsTable from './actions-table.jsx';
 import './download-history.css';
 
 const sizeText=bytes=>bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' KB';
@@ -82,13 +83,13 @@ export default function DownloadHistoryButton({session}){
       <p className="dlh-note">Every Excel, PDF and CSV file you downloaded or saved in this browser on this PC, newest first. Open shows it again without downloading it; the newest {KEEP_FILES} files are kept.</p>
       <div className="dlh-tools"><input type="search" data-smart-search value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search file or report name" aria-label="Search Download History"/><span>{shown.length} of {rows.length} files</span>{rows.length>0&&<button type="button" className="secondary" onClick={clear}><Trash2/> Clear all</button>}</div>
       {note&&<p className="dlh-error" role="status">{note}</p>}
-      {shown.length?<div className="dlh-table-wrap"><table className="dlh-list"><thead><tr><th>Sr. No.</th><SortableHeader label="File" sortKey="name" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Type" sortKey="kind" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Downloaded on" sortKey="savedAt" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Saved in" sortKey="where" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Size" sortKey="size" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><th>Actions</th></tr></thead>
+      {shown.length?<div className="dlh-table-wrap"><ActionsTable className="dlh-list" exportTitle="Download History" printTitle="Download History" preserveColumnOrder showRowNumbers={false}><thead><tr><th>Sr. No.</th><SortableHeader label="File" sortKey="name" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Type" sortKey="kind" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Downloaded on" sortKey="savedAt" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Saved in" sortKey="where" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Size" sortKey="size" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><th>Actions</th></tr></thead>
        <tbody>{sortRows(shown,fileSort,downloadValue,false).map((row,i)=><tr key={row.id}><td>{i+1}</td><td><b>{row.name}</b>{row.title&&<small>{row.title}</small>}</td>
         <td><span className={'dlh-kind dlh-kind-'+row.kind.toLowerCase()}>{row.kind==='PDF'?<FileText/>:<FileSpreadsheet/>}{row.kind}</span></td>
         <td>{formatDisplayDateTime(row.savedAt)}</td><td>{whereText(row)}</td><td>{sizeText(row.size)}</td>
         <td className="dlh-actions"><button type="button" className="primary" onClick={()=>openFile(row)}><FolderOpen/> Open</button>
          <button type="button" className="secondary" onClick={()=>downloadBlob(row.blob,row.name,{title:row.title,record:null})} title="Download a fresh copy"><Download/> Save again</button>
-         <button type="button" className="secondary dlh-remove" onClick={()=>void remove(row)} aria-label={'Remove '+row.name+' from Download History'} title="Remove from Download History"><Trash2/></button></td></tr>)}</tbody></table></div>
+         <button type="button" className="secondary dlh-remove" onClick={()=>void remove(row)} aria-label={'Remove '+row.name+' from Download History'} title="Remove from Download History"><Trash2/></button></td></tr>)}</tbody></ActionsTable></div>
        :<p className="dlh-empty">{rows.length?'No file matches the search.':'No downloads yet. Files you export with Smart Print (PDF or Excel) appear here.'}</p>}
      </>}
     </section></div>,document.body)}

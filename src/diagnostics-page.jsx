@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleOff, Database, Gauge, HardDrive, Mail, MessageCircle, RefreshCw, Send, Server, Stethoscope, XCircle, Cable } from "lucide-react";
-import TableSmartPrint from "./table-smart-print.jsx";
+import ActionsTable from "./actions-table.jsx";
 import { SortableHeader, sortRows, nextSort } from "./sortable-table.jsx";
 import "./diagnostics-page.css";
 
@@ -92,12 +92,12 @@ function PerformanceDetails({ performance }) {
     <h2><Gauge aria-hidden="true" /> Speed details</h2>
     <p>Measured since {istTime(performance.measuredSince)} (numbers reset when the server restarts). A freeze means the server could not answer anyone for that long.</p>
     <h3>Recent server freezes</h3>
-    {recentFreezes.length ? <><TableSmartPrint row title="Diagnostics · Recent server freezes" /><div className="diagnostics-table"><table>
+    {recentFreezes.length ? <><div className="diagnostics-table"><ActionsTable exportTitle="Diagnostics · Recent server freezes" printTitle="Diagnostics · Recent server freezes" preserveColumnOrder>
       <thead><tr><SortableHeader label="When" sortKey="at" sort={freezeSort} onSort={changeFreezeSort} filterIcon={false} /><SortableHeader label="Frozen for at least" sortKey="blockedMs" sort={freezeSort} onSort={changeFreezeSort} filterIcon={false} /><SortableHeader label="What was running" sortKey="running" sort={freezeSort} onSort={changeFreezeSort} filterIcon={false} /></tr></thead>
       <tbody>{sortRows(recentFreezes, freezeSort, freezeValue, false).map((freeze) => <tr key={freeze.at + freeze.blockedMs}>
         <td>{istTime(freeze.at)}</td><td>{freeze.blockedMs} ms</td><td>{freezeRunning(freeze) || "Nothing recorded"}</td>
       </tr>)}</tbody>
-    </table></div></> : <p>No freezes recorded.</p>}
+    </ActionsTable></div></> : <p>No freezes recorded.</p>}
     <h3>Slowest pages and actions</h3>
     <RouteTable rows={slowestRoutes} title="Diagnostics · Slowest pages and actions" />
     <h3>Pages using the most server time</h3>
@@ -109,11 +109,11 @@ function RouteTable({ rows, title }) {
   const [routeSort, setRouteSort] = useState({ key: "", direction: "asc" });
   const changeRouteSort = (key) => setRouteSort((current) => nextSort(current, key));
   if (!rows.length) return <p>No requests recorded yet.</p>;
-  return <><TableSmartPrint row title={title} /><div className="diagnostics-table"><table>
+  return <><div className="diagnostics-table"><ActionsTable exportTitle={title} printTitle={title} preserveColumnOrder recordDateFilter={false}>
     <thead><tr><SortableHeader label="Request" sortKey="route" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Count" sortKey="count" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Average" sortKey="averageMs" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="95% within" sortKey="p95Ms" sort={routeSort} onSort={changeRouteSort} filterIcon={false} />
       <SortableHeader label="Slowest" sortKey="maxMs" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Over 1 s" sortKey="slow" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Total time" sortKey="totalSeconds" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /></tr></thead>
     <tbody>{sortRows(rows, routeSort, routeValue, false).map((row) => <tr key={row.route}>
       <td>{row.route}</td><td>{row.count}</td><td>{row.averageMs} ms</td><td>{row.p95Ms} ms</td><td>{row.maxMs} ms</td><td>{row.slow}</td><td>{row.totalSeconds} s</td>
     </tr>)}</tbody>
-  </table></div></>;
+  </ActionsTable></div></>;
 }

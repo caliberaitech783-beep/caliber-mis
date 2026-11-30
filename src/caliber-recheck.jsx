@@ -17,6 +17,7 @@ import {shiftChoiceLabel} from '../shared/report-filter-options.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
 import {REFRESH_HINT} from '../shared/caliber-id-check.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+import ActionsTable from './actions-table.jsx';
 import {EVERY,dmy,when,todayInIndia,recheckDates,emptyRecheck,addRecheckAnswer,recheckSiteRows,cardsOfSite,recheckSlotRows,cardsOfSlot,lookAlikeText,reasonCounts,recheckListSheets,recheckRecordSheets,recheckConfirmedSheets,keepRecheckAnswer,keptRecheckAnswer} from './caliber-recheck-model.mjs';
 import './caliber-recheck.css';
 
@@ -293,16 +294,16 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
    <p>Every card that was corrected: who it was under, who it is under now, who corrected it and when. Undo puts the earlier person back on the card, and the card is listed again.</p>
    {record&&!record.length&&<p>No card has been corrected yet.</p>}
    {record&&record.length>0&&<><button type="button" onClick={()=>downloadBlob(buildXlsxSheetsWorkbook('Caliber ID re-check: corrections done',recheckRecordSheets(record)),`Caliber-ID-corrections-${todayInIndia()}.xlsx`,{title:'Caliber ID re-check: corrections done'})}>Download the record (Excel)</button>
-    <div className="cr-record-table"><table><thead><tr>{RECORD_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={recordSort} onSort={changeRecordSort} filterIcon={false}/>)}<th>Take back</th></tr></thead>
-     <tbody>{sortRows(record,recordSort,recordValue,false).map(row=><tr key={row.id}><td>{row.site}</td><td>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.reason}</td><td>{row.from} {row.fromName}</td><td>{row.to} {row.toName}</td><td>{row.pickedBy}</td><td>{row.appliedBy}</td><td>{when(row.appliedAt)}</td><td><button type="button" onClick={()=>uncorrect(row.id,row.date,row.logbookId)}>Undo</button></td></tr>)}</tbody></table></div></>}
+    <div className="cr-record-table"><ActionsTable exportTitle="Caliber ID re-check · Corrections done" printTitle="Caliber ID re-check · Corrections done" preserveColumnOrder><thead><tr>{RECORD_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={recordSort} onSort={changeRecordSort} filterIcon={false}/>)}<th>Take back</th></tr></thead>
+     <tbody>{sortRows(record,recordSort,recordValue,false).map(row=><tr key={row.id}><td>{row.site}</td><td data-sort-value={row.date}>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.reason}</td><td>{row.from} {row.fromName}</td><td>{row.to} {row.toName}</td><td>{row.pickedBy}</td><td>{row.appliedBy}</td><td data-sort-value={row.appliedAt}>{when(row.appliedAt)}</td><td><button type="button" onClick={()=>uncorrect(row.id,row.date,row.logbookId)}>Undo</button></td></tr>)}</tbody></ActionsTable></div></>}
   </details>
   <details className="cr-record" onToggle={event=>{if(event.currentTarget.open&&!confirmedList)void loadConfirmed();}}>
    <summary>Cards confirmed right{confirmedList?` (${count(confirmedList.length)})`:held.confirmed?` (${count(held.confirmed)})`:''}</summary>
    <p>Every card a person confirmed from the paper card: the driver it is saved under stays on it. Undo puts the card back on the list.</p>
    {confirmedList&&!confirmedList.length&&<p>No card has been confirmed yet.</p>}
    {confirmedList&&confirmedList.length>0&&<><button type="button" onClick={()=>downloadBlob(buildXlsxSheetsWorkbook('Caliber ID re-check: cards confirmed right',recheckConfirmedSheets(confirmedList)),`Caliber-ID-confirmed-right-${todayInIndia()}.xlsx`,{title:'Caliber ID re-check: cards confirmed right'})}>Download the list (Excel)</button>
-    <div className="cr-record-table"><table><thead><tr>{CONFIRMED_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={confirmedSort} onSort={changeConfirmedSort} filterIcon={false}/>)}<th>Take back</th></tr></thead>
-     <tbody>{sortRows(confirmedList,confirmedSort,confirmedValue,false).map(row=><tr key={row.id}><td>{row.site}</td><td>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.driver} {row.driverName}</td><td>{row.formA?row.formA+': ':''}{row.namedId} {row.namedName}</td><td>{row.by}</td><td>{when(row.at)}</td><td><button type="button" onClick={()=>unconfirm(row.logbookId,row.date)}>Undo</button></td></tr>)}</tbody></table></div></>}
+    <div className="cr-record-table"><ActionsTable exportTitle="Caliber ID re-check · Cards confirmed right" printTitle="Caliber ID re-check · Cards confirmed right" preserveColumnOrder><thead><tr>{CONFIRMED_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={confirmedSort} onSort={changeConfirmedSort} filterIcon={false}/>)}<th>Take back</th></tr></thead>
+     <tbody>{sortRows(confirmedList,confirmedSort,confirmedValue,false).map(row=><tr key={row.id}><td>{row.site}</td><td data-sort-value={row.date}>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.driver} {row.driverName}</td><td>{row.formA?row.formA+': ':''}{row.namedId} {row.namedName}</td><td>{row.by}</td><td data-sort-value={row.at}>{when(row.at)}</td><td><button type="button" onClick={()=>unconfirm(row.logbookId,row.date)}>Undo</button></td></tr>)}</tbody></ActionsTable></div></>}
   </details></>}
  </section>;
 }

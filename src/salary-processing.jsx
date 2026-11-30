@@ -12,6 +12,7 @@ import {monthLabel} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
 import SalaryApproval from './salary-approval.jsx';
 import {BankFile,HoldLedger} from './salary-bank.jsx';
+import TableSmartPrint from './table-smart-print.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -123,6 +124,7 @@ function Arrears({ask,site,month,number,onChanged}){
    <label>Why<input value={reason} maxLength={300} onChange={e=>setReason(e.target.value)} placeholder="At least 10 letters"/></label>
    <div className="am-actions"><button type="button" disabled={busy||reason.trim().length<10} onClick={()=>void send({action:'delete',reason},r=>`${r.arNo} deleted.`)}>Delete arrear</button><button type="button" onClick={()=>setConfirm(false)}>Cancel</button></div></div>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
+  {mine&&<TableSmartPrint row title={`Salary processing · Arrear by month · ${arrear?.arNo||''} · ${monthLabel(month)}`}/>}
   {mine&&<div className="cr-record-table sp-rules"><table aria-label="Arrear by month">
    <thead><tr><th>Month</th><th style={{textAlign:'right'}}>Paid days</th><th style={{textAlign:'right'}}>Salary then</th><th style={{textAlign:'right'}}>Revised salary</th><th style={{textAlign:'right'}}>Paid</th><th style={{textAlign:'right'}}>Revised</th><th style={{textAlign:'right'}}>Rev. diff (arrear)</th><th style={{textAlign:'right'}}>EPF arrear</th></tr></thead>
    <tbody>{mine.months.map(m=><tr key={m.month}><td>{monthLabel(m.month)}</td><td style={{textAlign:'right'}}>{m.payableDays}</td><td style={{textAlign:'right'}}>{inr(m.paidSalary)}</td><td style={{textAlign:'right'}}>{inr(m.revisedSalary)}</td><td style={{textAlign:'right'}}>{inr(m.earnedThen)}</td><td style={{textAlign:'right'}}>{inr(m.earnedNow)}</td><td style={{textAlign:'right'}}>{inr(m.amount)}</td><td style={{textAlign:'right'}}>{inr(m.epf)}</td></tr>)}
@@ -178,6 +180,7 @@ function EmployeeSalary({ask,site,month,onChanged}){
   </div>
   <Arrears ask={ask} site={site} month={month} number={line?.number||''} onChanged={onChanged}/>
   {line&&!line.ok&&<p className="cr-refused">{line.employeeId} {line.name}: {line.problem}</p>}
+  {line?.ok&&<TableSmartPrint row title={`Salary processing · ${line.employeeId} ${line.name} · ${monthLabel(month)}`}/>}
   {line?.ok&&<div className="cr-record-table sp-rules"><table aria-label={`Salary of ${line.name}`}>
    <thead><tr><th>SN</th><th>Salary head</th><th style={{textAlign:'right'}}>Value for current month</th><th style={{textAlign:'right'}}>Net value</th><th>How</th></tr></thead>
    <tbody>{salaryHeads(line).map(h=><tr key={h.sn} className={['GROSS EARNING','NET PAY','TO PAY'].includes(h.head)?'tt-total':''}><td>{h.sn}</td><td>{h.head}</td><td style={{textAlign:'right'}}>{fmt(h)}</td><td style={{textAlign:'right'}}>{fmt(h)}</td><td className="cr-sub">{h.note}</td></tr>)}</tbody>

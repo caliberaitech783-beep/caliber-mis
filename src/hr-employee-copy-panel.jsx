@@ -3,6 +3,7 @@
 // for a person to look at. A changed name can be accepted here; everything else is corrected in HR Pulse.
 import React,{useState} from 'react';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+import ActionsTable from './actions-table.jsx';
 
 const when=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'';
 const ACCEPTABLE=new Set(['other-name','old-person']);
@@ -26,9 +27,9 @@ export function BatchesToHr({batches}){
  if(!batches?.enabled||!lines.length)return null;
  return <>
   <p className="master-sync-note"><strong>Closed batches for approval on Telegram:</strong> {n(batches.waiting)} waiting to reach HR Pulse{batches.waitingSince?` (since ${when(batches.waitingSince)})`:''}. A waiting batch is sent again every minute. The approval holds nothing back here.</p>
-  <div className="master-sync-table"><table><thead><tr>{headings(BATCH_HEADINGS,sort,changeSort)}</tr></thead><tbody>
+  <div className="master-sync-table"><ActionsTable exportTitle="Sync all masters · Closed batches to HR Pulse" printTitle="Sync all masters · Closed batches to HR Pulse" preserveColumnOrder><thead><tr>{headings(BATCH_HEADINGS,sort,changeSort)}</tr></thead><tbody>
    {sortRows(lines,sort,batchValue,false).map(item=><tr key={item.eventId}><td>{item.batch}</td><td>{item.site}</td><td>{item.kind==='reopened'?'Reopened':'Closed'}</td><td>{when(item.createdAt)}</td><td>{batchState(item)}</td></tr>)}
-  </tbody></table></div>
+  </tbody></ActionsTable></div>
  </>;
 }
 
@@ -42,10 +43,10 @@ function SiteMovesToHr({moves}){
  const lines=[...(moves.notSent||[]),...(moves.held||[])];
  return <>
   <p className="master-sync-note"><strong>Site moves made here with an OTP:</strong> {n(moves.waiting)} waiting to reach HR Pulse{moves.waitingSince?` (since ${when(moves.waitingSince)})`:''}, {n((moves.held||[]).length)} held by HR Pulse. A waiting move is sent again every minute. A held one changed nothing in HR Pulse: HR corrects its line there.</p>
-  <div className="master-sync-table"><table><thead><tr>{headings(MOVE_HEADINGS,sort,changeSort)}</tr></thead><tbody>
+  <div className="master-sync-table"><ActionsTable exportTitle="Sync all masters · Site moves to HR Pulse" printTitle="Sync all masters · Site moves to HR Pulse" preserveColumnOrder><thead><tr>{headings(MOVE_HEADINGS,sort,changeSort)}</tr></thead><tbody>
    {sortRows(lines,sort,moveValue,false).map(line=><tr key={line.moveId}><td>{line.employeeId}</td><td>{line.name}</td><td>{line.from} → {line.to}</td><td>{line.fromDate?new Date(line.fromDate+'T00:00:00').toLocaleDateString('en-IN'):''}</td>
     <td>{moveState(line)}</td></tr>)}
-  </tbody></table></div>
+  </tbody></ActionsTable></div>
  </>;
 }
 const HELD_HEADINGS=[['employeeId','Employee ID'],['name','Name in HR Pulse'],['detail','Why it is held'],['since','Held since']];
@@ -78,10 +79,10 @@ export default function HrEmployeeCopyPanel({copy,moves,working,onAccept,onMatch
   {!copy.stopped&&copy.error&&<p className="master-sync-error" role="alert">{copy.error}</p>}
   {held.length>0&&<>
    <p className="master-sync-note"><strong>{n(held.length)} change{held.length===1?' is':'s are'} held.</strong> Nothing was changed for these people. Correct the line in HR Pulse; a changed name that is right can be accepted here.</p>
-   <div className="master-sync-table"><table><thead><tr>{headings(HELD_HEADINGS,heldSort,changeHeldSort)}<th>Action</th></tr></thead><tbody>
+   <div className="master-sync-table"><ActionsTable exportTitle="Sync all masters · Held HR Pulse changes" printTitle="Sync all masters · Held HR Pulse changes" preserveColumnOrder><thead><tr>{headings(HELD_HEADINGS,heldSort,changeHeldSort)}<th>Action</th></tr></thead><tbody>
     {sortRows(held,heldSort,heldValue,false).map(item=><tr key={item.number+item.reason}><td>{item.employeeId}</td><td>{item.name}</td><td>{item.detail}</td><td>{when(item.since)}</td>
      <td>{ACCEPTABLE.has(item.reason)?<button type="button" disabled={Boolean(working)} onClick={()=>onAccept(item)}>{working==='accept:'+item.number?'Accepting…':'Accept this name'}</button>:'Correct in HR Pulse'}</td></tr>)}
-   </tbody></table></div>
+   </tbody></ActionsTable></div>
   </>}
   <SiteMovesToHr moves={moves}/>
  </section>;

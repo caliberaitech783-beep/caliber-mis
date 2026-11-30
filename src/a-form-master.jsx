@@ -7,6 +7,8 @@ import {REGION_DATA} from '../shared/region-scope.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+import ActionsTable from './actions-table.jsx';
+import TableSmartPrint from './table-smart-print.jsx';
 import './employee-master.css';
 
 const count=value=>Number(value||0).toLocaleString('en-IN');
@@ -104,6 +106,7 @@ export default function AFormMaster({session}){
   {notice&&<p role="status" className="hr-master-done">{notice}</p>}
   {s&&<section className="hr-master-import hr-master-preview" aria-label="A Form Excel preview">
    <p><strong>{sheet.current?.fileName}</strong> · {count(s.lines)} lines, {count(s.withForm)} with an A Form no. Nothing is changed yet.</p>
+   <TableSmartPrint row title="A Form Master · A Form Excel preview by site"/>
    <table><thead><tr>{[['site','Site'],['lines','Lines in the file'],['withForm','With A Form no.'],['added','New'],['changed','A Form no. changed'],['removed','Removed (not in the file)'],['unchanged','Already the same']].map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={importSort} onSort={changeImportSort} filterIcon={false}/>)}</tr></thead>
    <tbody>{sortRows(s.sites,importSort,cellOf,false).map(row=><tr key={row.site}><td>{row.site}</td><td>{count(row.lines)}</td><td>{count(row.withForm)}</td><td>{count(row.added)}</td><td>{count(row.changed)}</td><td>{count(row.removed)}</td><td>{count(row.unchanged)}</td></tr>)}
    <tr className="hr-master-total"><td>All sites in the file</td><td>{count(s.lines)}</td><td>{count(s.withForm)}</td><td>{count(s.added)}</td><td>{count(s.changed)}</td><td>{count(s.removed)}</td><td>{count(s.unchanged)}</td></tr></tbody></table>
@@ -132,9 +135,9 @@ export default function AFormMaster({session}){
    <label>Show<select value={only} onChange={e=>{setOnly(e.target.value);setPage(0);}}><option value="">All lines</option><option value="check">Lines to check</option><option value="blank">Without an A Form no.</option><option value="left">HR marks LEFT</option></select></label>
    <strong>{count(data.total)} lines</strong>
   </div>
-  <div className="employee-register"><table><thead><tr>{[['aFormNo','A Form no.'],['employeeId','CMLL id'],['site','Site'],['name','Name (Employee Master)'],['designation','Designation']].map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={lineSort} onSort={changeLineSort} filterIcon={false}/>)}<th>Link</th><th></th></tr></thead>
+  <div className="employee-register"><ActionsTable exportTitle="A Form Master · Lines" printTitle="A Form Master · Lines" preserveColumnOrder recordDateFilter={false}><thead><tr>{[['aFormNo','A Form no.'],['employeeId','CMLL id'],['site','Site'],['name','Name (Employee Master)'],['designation','Designation']].map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={lineSort} onSort={changeLineSort} filterIcon={false}/>)}<th>Link</th><th></th></tr></thead>
    <tbody>{sortRows(data.lines,lineSort,cellOf,false).map(row=><tr key={row.id}><td>{row.aFormNo||'—'}</td><td>{row.employeeId}</td><td>{row.site}</td><td>{row.name||'—'}</td><td>{row.designation||'—'}</td><td title={stateHelp(row.state)}>{row.state}</td><td><button type="button" disabled={Boolean(busy)} onClick={()=>remove(row)}>Remove</button></td></tr>)}
-   {!data.lines.length&&<tr><td colSpan={7}>{c&&!c.lines?'A Form Master is empty. Choose the A Form Excel to fill it.':'No line matches this search.'}</td></tr>}</tbody></table></div>
+   {!data.lines.length&&<tr><td colSpan={7}>{c&&!c.lines?'A Form Master is empty. Choose the A Form Excel to fill it.':'No line matches this search.'}</td></tr>}</tbody></ActionsTable></div>
   <div className="employee-pagination"><button type="button" disabled={page<=0} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page+1} of {count(pages)}</span><button type="button" disabled={page+1>=pages} onClick={()=>setPage(p=>p+1)}>Next</button></div>
  </section>;
 }

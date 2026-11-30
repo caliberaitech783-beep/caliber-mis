@@ -1,5 +1,6 @@
 import {SortableHeader,sortRows,sortRowsBlanksLast,nextSort} from './helpers/sortable-table-stub.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
+import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -89,7 +90,7 @@ test('Pulse breakdowns sort hours as numbers and an ongoing breakdown ends last'
 
 test('held machines: a heading click sorts trips low to high, then high to low, then back to the batch order',async()=>{
  const h=hooks();
- const {VlbBatchHolds}=await compile('vlb-batch-holds.jsx',{React,useState:h.useState,useEffect(){},fetch:async()=>({}),displaySiteName,TableSmartPrint,SortableHeader,sortRowsBlanksLast,nextSort},['VlbBatchHolds']);
+ const {VlbBatchHolds}=await compile('vlb-batch-holds.jsx',{React,useState:h.useState,useEffect(){},fetch:async()=>({}),displaySiteName,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,nextSort},['VlbBatchHolds']);
  const batch={id:'b1',name:'Batch 001',site:'Jayant OC',holds:[{assetId:'19',label:'VPC-019',assetSite:'Nigahi',roles:['vlb_loader'],cardCount:2,trips:17},{assetId:'7',label:'D-07',assetSite:'Amlohri',roles:['vlb_door'],cardCount:11,trips:3},{assetId:'8',label:'G-08',assetSite:'Dudhichua',roles:['elb_door'],cardCount:1,trips:120}]};
  const render=()=>{h.reset();return VlbBatchHolds({session:{token:'t'},batch})};
  const order=tree=>nodes(tree,node=>node.type==='tr'&&node.key!==null).map(node=>node.key);
@@ -104,24 +105,24 @@ test('held machines: a heading click sorts trips low to high, then high to low, 
 
 test('machines that differ: sorting keeps Sr. No. counting 1, 2, 3 and the counts table sorts its difference as a number',async()=>{
  const h=hooks();
- const scope={React,useState:h.useState,useEffect(){},useCallback:fn=>fn,useRef:h.useRef,createPortal:node=>node,startVisiblePoll:()=>()=>{},MISMATCH_KINDS,TableSmartPrint,SortableHeader,sortRows,nextSort,fetch:async()=>({})};
+ const scope={React,useState:h.useState,useEffect(){},useCallback:fn=>fn,useRef:h.useRef,createPortal:node=>node,startVisiblePoll:()=>()=>{},MISMATCH_KINDS,TableSmartPrint,ActionsTable,SortableHeader,sortRows,nextSort,fetch:async()=>({})};
  const {EquipmentPulseMatch}=await compile('equipment-pulse-mismatch.jsx',scope,['EquipmentPulseMatch']);
  const machines=[{door:'TP-20',make:'Volvo',model:'FMX',kind:'site-differs',pulseIISite:'Jayant OC',pulseSite:'Nigahi'},{door:'DZ-03',make:'BEML',model:'D155',kind:'missing-in-pulse',pulseIISite:'Amlohri'},{door:'',registration:'MH34AB1234',kind:'missing-in-pulse-ii',pulseSite:'Dudhichua'}];
  const counts=[{equipment:'Tipper',site:'Jayant OC',siteKey:'j',pulseII:12,pulse:10,difference:2},{equipment:'Dozer',site:'Amlohri',siteKey:'a',pulseII:3,pulse:13,difference:-10},{equipment:'Grader',site:'Nigahi',siteKey:'n',pulseII:4,pulse:5,difference:-1}];
  const render=()=>{h.reset();return EquipmentPulseMatch({session:{token:'t'}})};
  render();h.slots[0]={settings:{enabled:true,intervalHours:6},run:{checkedAt:'2026-11-29T10:00:00Z',matches:false,machineCount:3,result:{pulseIITotal:19,pulseTotal:28,counts,machines}},canCheck:false};
- const machineRows=tree=>[...renderToStaticMarkup(nodes(tree,node=>node.type==='table')[1]).matchAll(/<tr><td>(\d+)<\/td><td>([^<]*)<\/td>/g)].map(match=>match[1]+' '+match[2]);
+ const machineRows=tree=>[...renderToStaticMarkup(nodes(tree,node=>node.type==='table'||node.type===ActionsTable)[1]).matchAll(/<tr><td>(\d+)<\/td><td>([^<]*)<\/td>/g)].map(match=>match[1]+' '+match[2]);
  let tree=render();assert.deepEqual(machineRows(tree),['1 TP-20','2 DZ-03','3 MH34AB1234']);
  click(tree,'machine');tree=render();assert.deepEqual(machineRows(tree),['1 DZ-03','2 MH34AB1234','3 TP-20'],'machines A to Z, Sr. No. still 1, 2, 3');
  click(tree,'machine');tree=render();assert.deepEqual(machineRows(tree),['1 TP-20','2 MH34AB1234','3 DZ-03']);
- const countRows=tree=>[...renderToStaticMarkup(nodes(tree,node=>node.type==='table')[0]).matchAll(/<tr><td>([^<]*)<\/td>/g)].map(match=>match[1]);
+ const countRows=tree=>[...renderToStaticMarkup(nodes(tree,node=>node.type==='table'||node.type===ActionsTable)[0]).matchAll(/<tr><td>([^<]*)<\/td>/g)].map(match=>match[1]);
  click(tree,'difference');tree=render();assert.deepEqual(countRows(tree),['Dozer','Grader','Tipper'],'-10, -1, +2');
  assert.ok(!nodes(tree,node=>node.type===SortableHeader).some(node=>node.props.label==='Sr. No.'),'Sr. No. is a plain heading');
 });
 
 test('batch audit history sorts by time and previous ELBs by working HMR; the master list compiles with its headings',async()=>{
  const h=hooks();
- const {VlbBatchGovernance}=await compile('vlb-batch-governance.jsx',{React,useState:h.useState,TableSmartPrint,SortableHeader,sortRows,nextSort},['VlbBatchGovernance']);
+ const {VlbBatchGovernance}=await compile('vlb-batch-governance.jsx',{React,useState:h.useState,TableSmartPrint,ActionsTable,SortableHeader,sortRows,nextSort},['VlbBatchGovernance']);
  const audit=[{id:'e2',occurred_at:'2026-11-29T10:00:00Z',actor:'bob',action:'batch_closed',detail:{}},{id:'e1',occurred_at:'2026-11-03T08:00:00Z',actor:'alice',action:'card_saved',detail:{reason:'New card'}},{id:'e3',occurred_at:'2026-11-30T01:00:00Z',actor:'carol',action:'batch_reopened',detail:{note:'Late card'}}];
  const renderAudit=()=>{h.reset();return VlbBatchGovernance({batch:{name:'B01',closed_at:'2026-11-29T10:00:00Z',audit}})};
  const auditOrder=tree=>nodes(tree,node=>node.type==='tr'&&node.key!==null).map(node=>node.key);
@@ -129,13 +130,13 @@ test('batch audit history sorts by time and previous ELBs by working HMR; the ma
  click(tree,'time');tree=renderAudit();assert.deepEqual(auditOrder(tree),['e1','e2','e3'],'oldest first');
  click(tree,'details');tree=renderAudit();assert.deepEqual(auditOrder(tree),['e3','e1','e2'],'Late card, New card, then the one with no details');
  const p=hooks();
- const {PreviousElbEntries}=await compile('previous-elb-entries.jsx',{React,useState:p.useState,useEffect(){},TableSmartPrint,SortableHeader,sortRows,nextSort,LogBookDeletion:()=>null,vlbRecordShift:()=>'',bookShiftCode:()=>''},['PreviousElbEntries']);
+ const {PreviousElbEntries}=await compile('previous-elb-entries.jsx',{React,useState:p.useState,useEffect(){},TableSmartPrint,ActionsTable,SortableHeader,sortRows,nextSort,LogBookDeletion:()=>null,vlbRecordShift:()=>'',bookShiftCode:()=>''},['PreviousElbEntries']);
  const renderPrevious=()=>{p.reset();return PreviousElbEntries({session:{token:'t'},batch:{site:'Jayant OC',report_date:'2026-11-29',shift:'S1'},assetId:'19',canDelete:true})};
  renderPrevious();p.slots[0]={loading:false,error:'',records:[{id:'a',book_no:'ELB/1',data:{totalWorkingHmr:'7.5'}},{id:'b',book_no:'ELB/2',data:{}},{id:'c',book_no:'ELB/3',data:{totalWorkingHmr:'11.25',scanCardId:'s1'}}]};
  const previousOrder=tree=>nodes(tree,node=>node.type==='tr'&&node.key!==null).map(node=>node.key);
  tree=renderPrevious();click(tree,'workingHmr');tree=renderPrevious();assert.deepEqual(previousOrder(tree),['a','c','b'],'7.5 before 11.25, the missing one last');
  assert.match(renderToStaticMarkup(tree),/Working HMR<\/button><\/th><th>Action<\/th>/,'Action stays a plain heading');
- const {PulseMasterSync}=await compile('pulse-master-sync.jsx',{React,useState(){},useEffect(){},TableSmartPrint,SortableHeader,sortRows,nextSort},['PulseMasterSync']);
+ const {PulseMasterSync}=await compile('pulse-master-sync.jsx',{React,useState(){},useEffect(){},ActionsTable,SortableHeader,sortRows,nextSort},['PulseMasterSync']);
  assert.equal(typeof PulseMasterSync,'function');
 });
 
