@@ -21,6 +21,7 @@ import {normalizeManualDetails} from '../../shared/manual-log-book-details.mjs';
 import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {withoutEstimatedTimes} from '../../shared/trip-time-estimate.mjs';
 import {assertTripsFinished} from '../rules/vlb-unfinished-trip.mjs';
+import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
 import {registerManpowerReports} from './manpower-report-api.mjs';
@@ -242,6 +243,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
   assertTripTimesInOrder(data);
   await assertTripsFinished(client,data,{recordId});
  }
+ if(kind==='vehicle')await assertMeterContinuity(client,data,{recordId});
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
  if(kind!=='lmv'||data.masterShiftStart){
   const windows=assignmentWindows(historicalRecord||{...asset,id:data.assetId},historicalRecord?.transferHistory||[]);
