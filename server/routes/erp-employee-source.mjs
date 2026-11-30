@@ -1,7 +1,9 @@
 import {displaySiteSelection,displaySiteName} from '../../shared/region-scope.mjs';
 import {logBookSiteScope,siteAllowed,requireLogBookSite,employeeAtLocation,employeeOnHrList} from '../../shared/log-book-access.mjs';
 import {employeeIdentity,employeeReferenceVariants} from '../../shared/employee-identity.mjs';
-import {needsDriverConfirm,driverConfirmQuestion,fetchRefusal,employeeDesignation,employeeLeft,ID_NOT_FOUND,CONTACT_HR} from '../../shared/caliber-id-check.mjs';
+import {needsDriverConfirm,driverConfirmQuestion,fetchRefusal,employeeDesignation,employeeLeft,aFormMismatch,aFormConfirmQuestion,ID_NOT_FOUND,CONTACT_HR} from '../../shared/caliber-id-check.mjs';
+import {readScanMasters} from '../services/scan-master-cache.mjs';
+import {SCAN_MASTER_NAMES} from '../services/a-form-people-index.mjs';
 import {employeeSiteOn,isBookDate} from '../../shared/employee-site-moves.mjs';
 export const EMPLOYEE_FIND_SQL="SELECT id,record_data FROM master_records WHERE master_name='Employee master' AND (upper(record_data->>'caliberId')=ANY($1::text[]) OR upper(record_data->>'employeeId')=ANY($1::text[]) OR upper(record_data->>'caliberCode')=ANY($1::text[]) OR (COALESCE(record_data->>'caliberCode','')='' AND upper(COALESCE(record_data->>'caliberId',record_data->>'employeeId')) ~ '^(CMPL|CMLL)?[0-9]+$' AND ('CMLL'||substring(COALESCE(record_data->>'caliberId',record_data->>'employeeId') from '[0-9]+$'))=ANY($1::text[])) OR (COALESCE(record_data->>'caliberId',record_data->>'employeeId','')='' AND upper(record_data->>'employeeCode')=ANY($1::text[])))";
 // A person says, once, that this employee drives or operates although the designation says otherwise.
@@ -18,7 +20,8 @@ export function hrRefreshBlockLine(held){
 }
 export const REFRESH_NOT_CONNECTED='Pulse-II is not connected to HR Pulse right now, so it could not be asked. Please tell your MIS administrator.';
 // hrCopy: () => the copy from HR Pulse (server/services/hr-employee-minute-copy.mjs), asked when a person presses Refresh.
-export function registerErpEmployees(app,{pool,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),hrCopy=()=>null}){
+// readAFormMasters: the employee lists and A Form Master, from the copy card matching already keeps in memory.
+export function registerErpEmployees(app,{pool,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),hrCopy=()=>null,readAFormMasters=async()=>(await readScanMasters(pool,SCAN_MASTER_NAMES)).rows}){
  // refresh:true on a refusal tells the Fetch box to offer Refresh: the number is one HR settles (not found, or left).
  const answered=handler=>async(req,res)=>{try{await handler(req,res)}catch(e){res.status(e.status||500).json({error:e.status?e.message:'Could not look up Employee Master. Please retry.'});}};
  const lookup=async(req,res)=>{
@@ -47,6 +50,20 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
     const by=String(req.session?.login||req.session?.name||'');
     await pool.query(CONFIRM_DRIVER_SQL,[r.id,JSON.stringify({driverConfirmedAt:new Date().toISOString(),driverConfirmedBy:by,driverConfirmedAtSite:location})]);
     req.audit={eventType:'Master data',module:'Employee master',action:'Confirm driver or operator',targetType:'Employee',targetReference:identity.employeeId,details:{designation:employeeDesignation(r.record_data),site:location,kind}};
+   }
+   // Owner, 30 Nov 2026: on a scanned trip card a person whose A Form no. is not in the card's FORM A box is not put on
+   // the card until a person has looked at the paper card and said yes (a pop-up in the Fetch box). Job cards have no
+   // FORM A box. When the A Form register cannot be read, the Fetch box goes on: the scan has already held the card.
+   const aForm=String(req.body.aForm??'').trim().slice(0,40);
+   if(req.query.scan==='1'&&req.body.kind!=='equipment'&&aForm&&location){
+    let mismatch=null;
+    try{mismatch=aFormMismatch(await readAFormMasters(),{record:r.record_data,aForm,location,date:bookDate});}catch{mismatch=null;}
+    if(mismatch){
+     if(req.body.confirmAForm!==true)return res.status(409).json({error:aFormConfirmQuestion(r.record_data,mismatch,location),confirmAForm:{name:r.record_data.name||r.record_data.employee||'',box:mismatch.no,own:mismatch.own,...(mismatch.id?{other:{id:mismatch.id,name:mismatch.name||''}}:{})}});
+     const said={aForm,own:mismatch.own,...(mismatch.id?{boxNames:mismatch.id}:{}),site:location,bookDate};
+     // Both yeses in one request: the driver confirmation stays the audit line and carries this one too.
+     req.audit=req.audit?{...req.audit,details:{...req.audit.details,aFormConfirmed:said}}:{eventType:'Log book',module:'Scanned card',action:'Confirm driver against FORM A',targetType:'Employee',targetReference:identity.employeeId,details:said};
+    }
    }
    return res.set('Cache-Control','no-store').json(fetchedEmployee(r));
   }

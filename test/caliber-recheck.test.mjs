@@ -35,7 +35,8 @@ test('a saved card stands when its driver is a working driver of that site on th
  const masters=lists();
  assert.equal(recheckSavedCard(masters,card('CMPL4401')),null);
  assert.equal(recheckSavedCard(masters,card('4401',{aFormNo:'15'})),null,'the FORM A box agrees');
- assert.equal(recheckSavedCard(masters,card('CMPL4401',{aFormNo:'777'})),null,'a FORM A box that names nobody stops no card');
+ // Owner, 30 Nov 2026: a FORM A box that is not the driver's own A Form no. lists the card (test/caliber-a-form-confirm.test.mjs).
+ assert.equal(recheckSavedCard(masters,card('CMPL4401',{aFormNo:'777'})).reason,'a-form-mismatch');
  assert.equal(recheckSavedCard(masters,card('CMPL12227')),null,'the dummy ID of the site');
  assert.equal(recheckSavedCard(masters,card('',{employeeId:'2'})),null,'an old card that kept only the master line: the number comes from that line');
  assert.equal(recheckSavedCard(masters,card('',{employeeId:''})),null,'a card saved with nobody on it has nothing to judge');
@@ -67,7 +68,7 @@ test('a card is listed, with one plain line, when its driver does not stand',()=
  assert.deepEqual(pair(far),['a-form-differs','4400 is DRIVER ONE, VOLVO DRIVER. But the FORM A box says 900: at Majri OC that is 18126 (REAL MAN), a different person.']);
  assert.equal(canConfirmSaved(far),true,'the site can still say the card is right');
  assert.deepEqual(listed('CMPL1610').lookAlikes,[{id:'1618',name:'LOOK ALIKE'}]);
- assert.deepEqual(recheckCounts([listed('CMPL2000'),listed('CMPL2100'),listed('CMPL1610'),listed('CMPL1610')]),{'not-listed':1,left:1,unknown:0,'other-site':2,'a-form-differs':0,'not-driver':0,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
+ assert.deepEqual(recheckCounts([listed('CMPL2000'),listed('CMPL2100'),listed('CMPL1610'),listed('CMPL1610')]),{'not-listed':1,left:1,unknown:0,'other-site':2,'a-form-differs':0,'a-form-mismatch':0,'not-driver':0,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
  for(const reason of Object.keys(RECHECK_REASONS))assert.notEqual(recheckLine({reason,read:'1',at:MAJRI,name:'A'},'vehicle'),'',reason);
 });
 
@@ -94,14 +95,14 @@ const fixture=async({scope={sites:null,label:'All sites'}}={})=>{
   if(table)await db.query('INSERT INTO '+table+'(batch_id,logbook_id,snapshot) VALUES($1,$2,$3)',['batch-1',id,JSON.stringify({id,book_no:'BOOK-'+id,book_type:type,data:full,revision:3})]);
  };
  // 20 Nov at Majri: one good card, one saved under the resigned man, one under the Sasti man, one helper; one ELB; one Sasti card.
- await book(1,'vehicle','2026-11-20',MAJRI,{employeeId:'2',caliberId:'CMPL4401',employeeName:'DRIVER TWO',aFormNo:'A-1',scanCardId:'s1'});
+ await book(1,'vehicle','2026-11-20',MAJRI,{employeeId:'2',caliberId:'CMPL4401',employeeName:'DRIVER TWO',aFormNo:'15',scanCardId:'s1'});
  await book(2,'vehicle','2026-11-20',MAJRI,{employeeId:'3',caliberId:'CMPL1826',employeeName:'GONE MAN',aFormNo:'900',scanCardId:'s2',assetId:51});
  await book(3,'vehicle','2026-11-20',MAJRI,{employeeId:'5',caliberId:'CMPL1610',employeeName:'SASTI MAN',aFormNo:'A-3',assetId:52,bookShiftCode:'S2'});
  await book(4,'equipment','2026-11-20',MAJRI,{employeeId:'7',caliberId:'CMPL15970',employeeName:'HELPING HAND',jobCardNo:'J-4',assetId:60});
  await book(5,'vehicle','2026-11-20',SASTI,{employeeId:'5',caliberId:'CMPL1610',employeeName:'SASTI MAN',aFormNo:'A-5',assetId:53});
  await book(6,'vehicle','2026-11-21',MAJRI,{employeeId:'8',caliberId:'CMPL2000',employeeName:'NOT LISTED',aFormNo:'A-6',assetId:54});
  // A second card of vehicle 51 in the same shift, under the man who really drove card 2.
- await book(7,'vehicle','2026-11-20',MAJRI,{employeeId:'4',caliberId:'CMPL18126',employeeName:'REAL MAN',aFormNo:'A-7',assetId:51,duplicateReason:''});
+ await book(7,'vehicle','2026-11-20',MAJRI,{employeeId:'4',caliberId:'CMPL18126',employeeName:'REAL MAN',aFormNo:'900',assetId:51,duplicateReason:''});
  const query=(sql,params)=>!params&&sql.includes(';')?db.exec(sql):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
  const state={admin:true,login:'majri.operator',name:'Majri Operator'},audits=[];
@@ -130,7 +131,7 @@ test('the report: one day judged, the cards to check listed by site with their l
   const report=(await f.day('2026-11-20')).body;
   assert.deepEqual([report.cards,report.listed.length,report.picked,report.canApply],[6,3,0,true]);
   assert.deepEqual(report.sites.map(site=>[site.site,site.cards,site.listed]),[[MAJRI,5,3],[SASTI,1,0]]);
-  assert.deepEqual(report.counts,{'not-listed':0,left:1,unknown:0,'other-site':1,'a-form-differs':0,'not-driver':1,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
+  assert.deepEqual(report.counts,{'not-listed':0,left:1,unknown:0,'other-site':1,'a-form-differs':0,'a-form-mismatch':0,'not-driver':1,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
   const gone=report.listed.find(row=>row.id==='2');
   assert.deepEqual([gone.bookNo,gone.book,gone.kind,gone.date,gone.shift,gone.site,gone.door,gone.cardNo,gone.scanned,gone.scanCardId,gone.savedId,gone.savedName,gone.reason,gone.reasonLabel],['BOOK-2','VLB','vehicle','2026-11-20','S1',MAJRI,'V942','900',true,'s2','CMPL1826','GONE MAN','left','Has left']);
   assert.equal(gone.line,'1826 is GONE MAN, VOLVO DRIVER. Employee Master says this person has resigned. Please contact your HR team. The FORM A box says 900: at Majri OC that is 18126 (REAL MAN).');

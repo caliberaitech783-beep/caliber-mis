@@ -25,11 +25,13 @@ const text=value=>String(value??'').replace(/\s+/g,' ').trim();
 export const RECHECK_REASONS={
  'unknown':'No such number','not-listed':'ID not found','left':'Has left','other-site':'Another site',
  'not-driver':'Not a driver or operator','several':'Number on two people','a-form-differs':'FORM A names a colleague',
+ // Owner, 30 Nov 2026: the FORM A box is not the A Form no. of the saved driver (shared/caliber-id-check.mjs).
+ 'a-form-mismatch':'FORM A is not this person\'s',
  // Attendance not counted (owner, 24 Nov 2026): the driver stands, but the card still marks no attendance.
  'no-driver':'No driver on a working card','id-mismatch':'Employee ID and Caliber ID differ','no-shift':'Shift missing or two shifts',
 };
 // The order a list of reasons is shown in: the surest first.
-export const RECHECK_REASON_ORDER=['not-listed','left','unknown','other-site','a-form-differs','not-driver','several','no-driver','id-mismatch','no-shift'];
+export const RECHECK_REASON_ORDER=['not-listed','left','unknown','other-site','a-form-differs','a-form-mismatch','not-driver','several','no-driver','id-mismatch','no-shift'];
 // The reasons fixed by choosing the shift on the line, not the driver.
 export const SHIFT_REASONS=['no-shift'];
 
@@ -53,6 +55,7 @@ export function recheckLine(check,kind='vehicle'){
   case 'not-driver':return is+': not a driver or operator.'+box;
   case 'several':return 'More than one employee at '+check.at+' has number '+check.read+'.'+box;
   case 'a-form-differs':return is+'. But the FORM A box says '+(check.aForm?.no||'another number')+': at '+check.at+' that is '+(check.aForm?.id||'another person')+(check.aForm?.name?' ('+check.aForm.name+')':'')+(check.farApart?', a different person.':', one digit away.');
+  case 'a-form-mismatch':return is+'. The A Form no. of '+(check.name||'this person')+' at '+check.at+' is '+(check.own||[]).join(' or ')+', but the FORM A box says '+(check.boxNo||'another number')+'.';
   case 'no-driver':return 'Nobody is saved on this card, but it shows work, so no attendance is marked.';
   case 'id-mismatch':return 'The Employee ID and the Caliber ID on this card name different people, so no attendance is marked.';
   case 'no-shift':return 'The card names no shift, or two, so no attendance is marked.';
@@ -74,7 +77,7 @@ export function recheckSavedCard(masters,card){
  // The FORM A box is on trip cards (VLB and LMV), not on job cards.
  const form=card.kind!=='equipment'&&text(card.aFormNo)?judgeCaliberId(masters,{read,location:card.site,date:card.date,aForm:card.aFormNo}):null;
  let check=base.check;
- if(!check&&form?.check?.reason==='a-form-differs')check=form.check;
+ if(!check&&['a-form-differs','a-form-mismatch'].includes(form?.check?.reason))check=form.check;
  // A card whose site is not one the judge knows is left alone, as a new scan would be.
  if(!check||!RECHECK_REASONS[check.reason])return null;
  // Whom the box names: on a held verdict it is in the check; when the box alone would have given the driver, in the verdict.
@@ -86,7 +89,7 @@ export function recheckSavedCard(masters,card){
 // driver stands on every other count: only the FORM A box points at a colleague. Every other reason is about the
 // saved person (left, not in HR's list, another site, a helper, two people with the number): those need the right
 // driver, the helper's "Yes", an approved move or HR, never a tick.
-export const CONFIRMABLE_REASONS=['a-form-differs'];
+export const CONFIRMABLE_REASONS=['a-form-differs','a-form-mismatch'];
 export const canConfirmSaved=verdict=>Boolean(verdict&&CONFIRMABLE_REASONS.includes(verdict.reason));
 // A confirmation holds for the card as it was confirmed: the same driver and the same FORM A number. A card that is
 // changed afterwards, or whose driver stops standing for another reason, is judged afresh and listed again.

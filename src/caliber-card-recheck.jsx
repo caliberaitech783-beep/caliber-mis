@@ -132,7 +132,7 @@ export default function CardRecheckView({session,ReportSection}){
    {e.pickShift?<div className="cr-shift" role="group" aria-label={'Shift of card '+line.bookNo}>
     <select aria-label="Shift from the paper card" value={shiftPicks[line.id]||''} disabled={busyLine} onChange={event=>setShiftPicks(now=>({...now,[line.id]:event.target.value}))}><option value="">Select shift</option>{SHIFT_OPTIONS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
     <button type="button" className="cr-keep-yes" disabled={Boolean(working)||busy} onClick={()=>saveShift(line)}>{busyLine?'Saving…':'Save shift'}</button></div>
-   :<EmployeeIdLookup key={line.id} submitLabel="Submit" scanMode submitHint="to put this person on the card" token={session.token} location={line.site} bookDate={line.date} role={line.kind==='equipment'?'operator':'driver'} card={{door:line.door,cardNo:e.cardNo,book:line.bookNo}} onResolved={employee=>choose(line,employee)}/>}
+   :<EmployeeIdLookup key={line.id} submitLabel="Submit" scanMode submitHint="to put this person on the card" token={session.token} location={line.site} bookDate={line.date} role={line.kind==='equipment'?'operator':'driver'} card={{door:line.door,cardNo:e.cardNo,book:line.bookNo}} aForm={line.kind==='equipment'?'':line.cardNo||e.cardNo||''} onResolved={employee=>choose(line,employee)}/>}
    {e.canConfirm&&<button type="button" className="cr-keep" disabled={Boolean(working)||busy} onClick={()=>confirm(line)}>This card is right ({line.savedId})</button>}
   </div>;
  };
