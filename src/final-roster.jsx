@@ -98,6 +98,7 @@ export default function FinalRoster({session,ReportSection}){
    </div>
    <FinalAndLock ask={ask} roster={roster} site={site} month={month} onChanged={message=>void reload(message)}/>
    <ReportSection key={'fr-roster-'+site} reportKey="Final Attendance Roster people" title={`Step 2 · ${site} · person × date · ${monthLabel(month)}`} category="final-roster-people" dataReady={!reading} recordDateFilter={false}
+    stepSearch stepColumnFilters
     description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day, to decide a single punch, or to enter OT days of other staff."
     rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>setPerson(r.number)} emptyMessage="No one at this site in the month."/>
    {chosen&&<PersonDays key={chosen.number+month} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
