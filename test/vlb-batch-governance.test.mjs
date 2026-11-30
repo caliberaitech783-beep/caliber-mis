@@ -52,7 +52,7 @@ test('live saves auto-attach, closure blocks existing-card edits, and an MIS use
  assert.equal((await call('/api/log-books/vehicle/'+manual.data.id,'PUT',{...input,revision:1})).status,409);assert.equal(Number((await db.query('SELECT count(*) AS n FROM mis_log_books')).rows[0].n),countBefore);
  assert.equal((await call('/api/log-books/vehicle/'+manual.data.id,'PUT',{...input,revision:1},'bob')).status,409);
  assert.equal((await call('/api/vlb-batches','POST',{...createBody,requestKey:randomUUID()})).status,409,'closed scopes cannot get B02');
- const s2=await save({shiftId:4,cardShift:'II'});assert.equal(s2.status,409);assert.equal((await call(path)).data.entry_count,3,'next shift requires its own batch');
+ const s2=await save({assetId:34,shiftId:4,cardShift:'II'});assert.equal(s2.status,409,JSON.stringify(s2.data));assert.equal((await call(path)).data.entry_count,3,'next shift requires its own batch');
  assert.equal((await call(path,'GET',undefined,'pm')).data.canReopen,true,'a site PM who is not an MIS user may reopen too (owner, 19 Nov 2026)');
  const reopened=await call(path+'/reopen','POST',{});assert.equal(reopened.status,200,JSON.stringify(reopened.data));assert.equal(reopened.data.name,created.data.name);assert.equal(reopened.data.amendment_by,'alice');
  // An open batch never stops a user of the site (owner, 19 Nov 2026): another MIS user adds and
@@ -63,7 +63,10 @@ test('live saves auto-attach, closure blocks existing-card edits, and an MIS use
  const retryKey=randomUUID();const added=await call('/api/log-books/vehicle','POST',{...input,requestKey:retryKey});assert.equal(added.status,201,JSON.stringify(added.data));
  let batch=(await call(path)).data;assert.equal(batch.closed_at,null,'saving a card keeps a reopened batch open');assert.equal(batch.amendment_by,'alice');assert.equal(batch.entry_count,6);assert.equal(batch.closure_revision,1);
  assert.equal((await call('/api/log-books/vehicle','POST',{...input,requestKey:retryKey})).status,200,'retry returns the already saved record without a second write');
- assert.equal((await call('/api/log-books/vehicle/'+manual.data.id,'PUT',{...input,bookDate:'2026-12-29',revision:2})).status,409,'batched cards cannot move to another scope');
+ const moved=await call('/api/log-books/vehicle/'+manual.data.id,'PUT',{
+  ...input,bookDate:'2026-12-29',openingKmr:990,closingKmr:1000,openingHmr:99,closingHmr:100,revision:2,
+ });
+ assert.equal(moved.status,409,'batched cards cannot move to another scope: '+JSON.stringify(moved.data));
  const amended=await call('/api/log-books/vehicle/'+manual.data.id,'PUT',{...input,remark:'Approved amendment',revision:2});assert.equal(amended.status,200,JSON.stringify(amended.data));
  batch=(await call(path)).data;assert.equal(batch.closed_at,null,'editing a saved card keeps its batch open');assert.equal(batch.records.find(r=>r.id===manual.data.id).data.remark,'Approved amendment');
  await db.exec(LOG_BOOK_SCHEMA);assert.equal((await call(path)).data.closed_at,null,'reapplying schema does not lock an open batch');
