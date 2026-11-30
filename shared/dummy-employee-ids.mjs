@@ -15,6 +15,12 @@ export const DUMMY_EMPLOYEE_IDS=Object.freeze([
 
 const DUMMY=new Set(DUMMY_EMPLOYEE_IDS.map(row=>row.id));
 
+// DCH OB is an MIS-only shared driver identity; it has no HR employee row.
+export function isMisOnlyDriver(record={}){
+ return [record.caliberId,record.employeeId,record.caliberCode].some(value=>
+  /^(?:CMLL|CMPL)12893$/.test(String(value??'').toUpperCase().replace(/[\s/-]/g,'')));
+}
+
 // An Employee ID (CMPL…) and its Caliber ID (CMLL…) share the number, so either spelling,
 // with or without spaces ("CMLL 12238"), names the dummy ID.
 export function isDummyEmployeeId(value){
