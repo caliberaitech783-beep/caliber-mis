@@ -3,6 +3,9 @@
 //  GET  /api/salary?month=YYYY-MM              the sites the login handles salary for, their roster lock and saved calculation
 //  GET  /api/salary/master?site=               the salary master of the site's people
 //  POST /api/salary/master                     {site,lines:[…]}: an Excel import or one edited line; all saved or none
+//  GET  /api/salary/rules?site=                the Designation Salary Rule, with the designations of the site and their head-count
+//  POST /api/salary/rules                      {rules:[{designation,scheme,skill,fixedSalary}]}: an MIS administrator; scheme '' removes
+//  (The salary master and the sheet build missing lines themselves from HR Pulse and the rule: autoBuild below.)
 //  GET  /api/salary/adjustments?site=&month=   other income / deductions entered for the month
 //  POST /api/salary/adjustments                {site,month,number,otherIncome,otherDeduction,salaryAdvance,loanAdvance,remark}
 //  GET  /api/salary/calculate?site=&month=     the salary sheet worked out now (a preview until the roster is locked)
@@ -24,7 +27,8 @@ import {STAGE,OFFICE_MAY_SAVE,salaryRole} from '../../shared/salary-approval.mjs
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {validMonth,monthLabel,salaryLines} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
-import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL} from '../../shared/salary-calc.mjs';
+import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
+ designationKey,checkRule,builtMaster,sameMaster,sitePtState} from '../../shared/salary-calc.mjs';
 
 export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
@@ -40,7 +44,11 @@ export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_runs(id BIGSERIAL PRIMARY KEY,calc_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,pay_date DATE NOT NULL,status TEXT NOT NULL DEFAULT 'saved',
   lines JSONB NOT NULL,totals JSONB NOT NULL,roster_locked_at TIMESTAMPTZ,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_runs_live ON mis_salary_runs(site_key,month) WHERE replaced_at IS NULL;
- CREATE INDEX IF NOT EXISTS mis_salary_runs_month ON mis_salary_runs(month) WHERE replaced_at IS NULL;`;
+ CREATE INDEX IF NOT EXISTS mis_salary_runs_month ON mis_salary_runs(month) WHERE replaced_at IS NULL;
+ ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual';
+ CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
+  skill TEXT NOT NULL CHECK(skill IN ('A','B','C','D')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ CREATE TABLE IF NOT EXISTS mis_salary_rule_log(id BIGSERIAL PRIMARY KEY,designation_key TEXT NOT NULL,before JSONB,after JSONB,by_login TEXT NOT NULL,by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL DEFAULT NOW());`;
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 export const IMPORT_MAX_LINES=5000;
@@ -50,7 +58,10 @@ const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' '
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),ptState:row.pt_state,messUnit:row.mess_unit,messAmount:Number(row.mess_amount),
- pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
+ pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
+const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at});
+// HR Pulse's salary details are read at most every 10 minutes; a failed read keeps the last answer.
+const HR_DETAILS_KEEP_MS=10*60_000;
 const adjustOut=row=>({number:row.employee_number,name:row.employee_name,otherIncome:Number(row.other_income),otherDeduction:Number(row.other_deduction),salaryAdvance:Number(row.salary_advance),loanAdvance:Number(row.loan_advance),
  remark:row.remark,by:row.entered_name||row.entered_by,at:row.entered_at});
 const runOut=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),payDate:row.pay_date,status:row.status,stage:STAGE[row.status]||row.status,totals:row.totals,
@@ -62,7 +73,9 @@ const RUN_COLUMNS='id,calc_no,site_key,site,month,pay_date::text AS pay_date,sta
 // finance(): the Finance logins as approver-style lines (server/routes/salary-bank.mjs). A Finance login is listed its
 // locations here and nothing else: no totals, no master, no sheet ("Finance Dept receives bank sheet only").
 // notices: the Telegram notice of each salary stage (server/routes/salary-notices.mjs); a save tells the site's RHR.
-export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now()}){
+// hrDetails(): HR Pulse's salary details ({people:[{number,bankName,accountNo,ifsc,pan,uan,scheme,skill,fixedSalary,ptState}]},
+// caliber-hr server/mis-salary-details.mjs), or null where HR Pulse is not connected.
+export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now(),hrDetails=null}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SALARY_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -119,14 +132,102 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
  const masterBank=async(number,db=pool)=>(await masterBanks([number],db)).get(String(number))||null;
 
+ // ---- The salary master builds itself (owner, 30 Nov 2026) from HR Pulse's details and the Designation Salary Rule ----
+ let hrKept={at:0,people:new Map(),warning:''},hrReading=null;
+ async function hrPeople(){
+  if(!hrDetails)return {people:new Map(),warning:''};
+  if(now()-hrKept.at<HR_DETAILS_KEEP_MS)return hrKept;
+  hrReading??=Promise.resolve().then(hrDetails).then(answer=>{
+   hrKept={at:now(),people:new Map((answer?.people||[]).map(p=>[String(employeeNumber(p.number)||p.number),p])),warning:''};
+  },error=>{hrKept={...hrKept,at:now()-HR_DETAILS_KEEP_MS+60_000,warning:`Bank details could not be read from HR Pulse (${error?.message||'no answer'}); the last copy is used.`};})
+   .finally(()=>{hrReading=null;});
+  await hrReading;
+  return hrKept;
+ }
+ const readRules=async(db=pool)=>new Map((await db.query('SELECT * FROM mis_salary_designation_rules')).rows.map(row=>[row.designation_key,ruleOut(row)]));
+ const ptOf=site=>sitePtState(REGION_DATA.find(region=>region.sites.includes(site))?.state);
+ // people: [{number,name,designation}] of one site. Writes what changed; a line HR entered keeps its choices.
+ async function autoBuild(people,site){
+  const [rules,hr,masters]=await Promise.all([readRules(),hrPeople(),readMasters(pool,people.map(p=>String(p.number)))]);
+  const writes=[];
+  for(const person of people){
+   const number=String(person.number),existing=masters.get(number)||null;
+   const built=builtMaster({rule:rules.get(designationKey(person.designation))||null,hr:hr.people.get(number)||null,existing,ptState:ptOf(site)});
+   if(built&&!sameMaster({origin:'manual',...built},existing))writes.push({number,name:person.name,line:{origin:'manual',...built},existing});
+  }
+  if(writes.length)await transaction(async client=>{
+   const at_=iso();
+   for(const {number,name,line,existing} of writes){
+    if(line.origin==='manual'){
+     // Only the blanks of HR's own line, and only while it is still HR's own line.
+     await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7
+      WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10`,[number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan]);
+    }else{
+     await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,origin,updated_by,updated_name,updated_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17)
+      ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,
+       mess_unit=EXCLUDED.mess_unit,mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,bank_name=EXCLUDED.bank_name,account_no=EXCLUDED.account_no,
+       ifsc=EXCLUDED.ifsc,origin=EXCLUDED.origin,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at
+      WHERE mis_salary_master.origin<>'manual'`,
+      [number,name||'',line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4||'',line.origin,at_]);
+    }
+    const {updatedBy,updatedAt,...before}=existing||{};
+    await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',
+     [number,existing?JSON.stringify(before):null,JSON.stringify(line),'auto','system','Built from masters',at_]);
+   }
+  });
+  return {built:writes.length,hrWarning:hr.warning,hrConnected:Boolean(hrDetails)};
+ }
+
+ // ---- Designation Salary Rule: one scheme and category per designation, for every site ----
+ async function rules({site,user}){
+  await ensure();
+  const at=site?place(site):null;
+  if(at)await allow(user,at.site);else if(!user.administrator)throw fail(403,'Choose a location.');
+  const saved=await readRules(),counts=new Map();
+  if(at)for(const person of (await sitePeople(at.siteKey)).values()){
+   const key=designationKey(person.designation);if(!key)continue;
+   const one=counts.get(key)||{designation:person.designation,key,people:0};one.people++;counts.set(key,one);
+  }
+  const keys=new Set([...counts.keys(),...(at?[]:saved.keys())]);
+  const list=[...keys].map(key=>({designation:counts.get(key)?.designation||saved.get(key)?.designation||key,key,people:counts.get(key)?.people||0,rule:saved.get(key)||null}))
+   .sort((a,b)=>b.people-a.people||a.designation.localeCompare(b.designation));
+  return {site:at?.site||'',designations:list,canEdit:Boolean(user.administrator)};
+ }
+ async function rulesSave({rules:list,user}){
+  if(!user.administrator)throw fail(403,'The Designation Salary Rule is set by an MIS administrator: it applies to every site.');
+  if(!Array.isArray(list)||!list.length||list.length>500)throw fail(400,'Send 1 to 500 designation rules.');
+  await ensure();
+  const checked=list.map(checkRule),wrong=checked.filter(r=>r.error);
+  if(wrong.length)throw Object.assign(fail(400,`${wrong.length} rule${wrong.length===1?' is':'s are'} not complete. Nothing was saved.`),{problems:wrong.map((r,i)=>({line:i+1,employeeId:'',problem:r.error}))});
+  const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();let saved=0,removed=0;
+  await transaction(async client=>{
+   const before=await readRules(client);
+   for(const rule of checked){
+    const old=before.get(rule.key)||null;
+    if(rule.remove){if(!old)continue;await client.query('DELETE FROM mis_salary_designation_rules WHERE designation_key=$1',[rule.key]);removed++;}
+    else{
+     if(old&&old.scheme===rule.scheme&&old.skill===rule.skill&&old.fixedSalary===rule.fixedSalary)continue;
+     await client.query(`INSERT INTO mis_salary_designation_rules(designation_key,designation,scheme,skill,fixed_salary,updated_by,updated_name,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT(designation_key) DO UPDATE SET designation=EXCLUDED.designation,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at`,
+      [rule.key,rule.designation,rule.scheme,rule.skill,rule.fixedSalary,who,label,at_]);saved++;
+    }
+    await client.query('INSERT INTO mis_salary_rule_log(designation_key,before,after,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6)',
+     [rule.key,old?JSON.stringify(old):null,rule.remove?null:JSON.stringify(rule),who,label,at_]);
+   }
+  });
+  return {saved,removed};
+ }
+
  // ---- Salary master ----
  async function masterList({site,user}){
   const at=place(site);
   await allow(user,at.site);
   await ensure();
-  const people=await sitePeople(at.siteKey),masters=await readMasters(pool,[...people.keys()]);
+  const people=await sitePeople(at.siteKey),build=await autoBuild([...people.values()],at.site),masters=await readMasters(pool,[...people.keys()]);
   const lines=[...people.values()].map(person=>{const master=masters.get(person.number)||null;return {...person,master,problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
-  return {site:at.site,people:lines,missing:lines.filter(l=>l.problem).length,noBank:lines.filter(l=>!l.problem&&l.bankProblem).length};
+  return {site:at.site,people:lines,missing:lines.filter(l=>l.problem).length,noBank:lines.filter(l=>!l.problem&&l.bankProblem).length,
+   built:build.built,hrWarning:build.hrWarning,hrConnected:build.hrConnected,origins:Object.fromEntries(['rule','hr','manual'].map(o=>[o,lines.filter(l=>l.master?.origin===o).length]))};
  }
  // lines: salary master lines as entered or read from the Excel. Every person must be of this site; all saved or none.
  async function masterSave({site,lines,source='edit',user}){
@@ -154,7 +255,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,mess_unit=EXCLUDED.mess_unit,
       mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,bank_name=EXCLUDED.bank_name,account_no=EXCLUDED.account_no,ifsc=EXCLUDED.ifsc,
-      aadhaar_last4=CASE WHEN EXCLUDED.aadhaar_last4='' THEN mis_salary_master.aadhaar_last4 ELSE EXCLUDED.aadhaar_last4 END,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at`,
+      aadhaar_last4=CASE WHEN EXCLUDED.aadhaar_last4='' THEN mis_salary_master.aadhaar_last4 ELSE EXCLUDED.aadhaar_last4 END,origin='manual',updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at`,
      [line.number,people.get(line.number).name,line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4,who,label,at_]);
     const {updatedBy,updatedAt,...old}=before.get(line.number)||{};
     await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',[line.number,before.has(line.number)?JSON.stringify(old):null,JSON.stringify(line),source==='import'?'import':'edit',who,label,at_]);
@@ -208,6 +309,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
+  await autoBuild(people,at.site);
   const [masters,entries,prior,index]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[];let idle=0;
   // The person's gender in Employee Master, for Maharashtra's Professional Tax slab for women (owner, 30 Nov 2026).
@@ -272,7 +374,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    pf:{lines:pfLines,summary:pfSummary(pfLines),noUan:pfLines.filter(l=>!l.uan).length,ecr:ecrText(pfLines.filter(l=>l.uan))},
    tds:{lines:tdsLines,paid:tdsLines.reduce((t,l)=>t+l.paid,0),tds:tdsLines.reduce((t,l)=>t+l.tds,0),deducted:tdsLines.filter(l=>l.tds>0).length,noPan:tdsLines.filter(l=>l.tds>0&&!l.pan).length}};
  }
- return {ensure,overview,masterList,masterSave,adjustments,adjustmentSave,calculate,save,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterList,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -284,6 +386,12 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
  app.post('/api/salary/master',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.masterSave({site:body.site,lines:body.lines,source:body.source,user:user(req)});
   audit(req,body.source==='import'?'Import the salary master':'Change a salary master line',result.site,{lines:result.saved});
+  res.json(result);
+ }));
+ app.get('/api/salary/rules',requireSession,wrap(async(req,res)=>{res.json(await salary.rules({site:req.query.site||'',user:user(req)}));}));
+ app.post('/api/salary/rules',requireSession,wrap(async(req,res)=>{
+  const result=await salary.rulesSave({rules:req.body?.rules,user:user(req)});
+  audit(req,'Change the Designation Salary Rule','Every site',{saved:result.saved,removed:result.removed});
   res.json(result);
  }));
  app.get('/api/salary/adjustments',requireSession,wrap(async(req,res)=>{res.json(await salary.adjustments({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
