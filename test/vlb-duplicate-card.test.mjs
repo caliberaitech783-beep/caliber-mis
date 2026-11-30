@@ -82,7 +82,10 @@ test('a relief driver can save a separate manual card within the shared shift li
  assert.equal((await call('/api/log-books/vehicle/'+other.data.id,'PUT',{...otherVehicle,revision:other.data.revision})).status,200);
  // a different shift or site is a different card
  await prepareVlbFixture(db,{...input,cardShift:'II'},'alice');
- assert.equal((await call('/api/log-books/vehicle','POST',{...input,shiftId:4,cardShift:'II',requestKey:randomUUID()})).status,201);
+ const nextShift=await call('/api/log-books/vehicle','POST',{
+  ...otherVehicle,shiftId:4,cardShift:'II',openingKmr:1010,closingKmr:1020,openingHmr:502,closingHmr:504,requestKey:randomUUID(),
+ });
+ assert.equal(nextShift.status,201,JSON.stringify(nextShift.data));
 });
 
 test('a second scanned card for the same driver is allowed only with a different printed card number',async t=>{
