@@ -334,7 +334,7 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  const server=source('server.mjs'),main=source('src/main.jsx');
  assert.ok(server.includes("registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});"));
  assert.ok(server.includes('salaryLocked:day=>finalRoster.salaryLocked(day)'));
- assert.match(main,/'VTC Master','OD Master','Final Attendance Roster',(?:'Leave Master',(?:'Salary Processing',)?)?'Capacity master'/);
+ assert.match(main,/'Attendance approval','Final Attendance Roster','Salary Processing','Capacity master'/);
  assert.match(main,/renderedActive==='Final Attendance Roster' \? \(<FinalRoster /);
  assert.match(source('src/mis-navigation.mjs'),/'final-attendance-roster':'Final Attendance Roster'/);
 });

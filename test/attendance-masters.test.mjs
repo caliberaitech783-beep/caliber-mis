@@ -142,7 +142,7 @@ test('an OD day on which the person also worked counts once, as the duty',()=>{
  assert.deepEqual(r.attendanceEquipment.filter(l=>l.employeeName==='Driver One').map(l=>[l.shift,l.flag]),[['S2','normal']]);
 });
 
-test('Masters › VTC Master and OD Master: the people of Caliber ID Re-check, the routes listed, the colours drawn',()=>{
+test('VTC Master and OD Master: off the Masters menu (owner, 30 Nov 2026), the routes kept for the VTC that HR Pulse sends and for the roster',()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages}});
  assert.equal(misPageAllowed(login(['Employee master']),'VTC Master','desktop'),true);
  assert.equal(misPageAllowed(login(['Vehicle Log Book']),'OD Master','desktop'),true);
@@ -156,15 +156,15 @@ test('Masters › VTC Master and OD Master: the people of Caliber ID Re-check, t
  assert.equal(allowed('POST','/api/attendance-masters/12'),false);
  assert.equal(allowed('GET','/api/attendance-masters',['Reports']),false);
  const main=read('../src/main.jsx');
- assert.match(main,/'Attendance approval','VTC Master','OD Master',(?:'Final Attendance Roster',(?:'Leave Master',(?:'Salary Processing',)?)?)?'Capacity master'/);
- assert.match(main,/renderedActive==='VTC Master'\|\|renderedActive==='OD Master' \? \(<AttendanceMasters /);
+ // Owner, 30 Nov 2026: "Remove VTC module from Pulse-ii MIS, remove OD and Leave Master also". VTC, leave and OD are kept in HR Pulse.
+ assert.match(main,/'Attendance approval','Final Attendance Roster','Salary Processing','Capacity master'/);
+ assert.doesNotMatch(main,/'VTC Master'|'OD Master'|<AttendanceMasters /);
+ assert.doesNotMatch(read('../src/mis-navigation.mjs'),/vtc-master|od-master/);
  assert.ok(read('../server.mjs').includes('registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});'),'the day writer runs even with scheduled jobs off; HR Pulse puts approved VTC in');
  assert.match(read('../src/attendance-register.jsx'),/\['od','Teal','On Duty, OD \(present\)'\]/);
  assert.match(read('../src/manpower-reports.jsx'),/\['od','Teal','On Duty, OD \(present\)'\]/);
  assert.match(read('../src/attendance-register.css'),/\.ar-flag-od\{/);
  assert.match(read('../src/manpower-reports.css'),/\.mp-flag-od\{[\s\S]*tr\.mp-duty-od>td\{/);
- const screen=read('../src/attendance-masters.jsx');
- for(const step of ['Step 1 · ${info.title}','Step 2 · ${info.title}','Step 3 · ${record.caliberCode}'])assert.ok(screen.includes(step),step);
 });
 
 test('OD Master takes other staff too; a staff OD writes nothing into trip card attendance',async t=>{
