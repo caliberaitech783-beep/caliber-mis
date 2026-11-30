@@ -263,7 +263,7 @@ export function sitePtState(regionState){return regionState==='MH'?'Maharashtra'
 // Salary Rule; bank, PAN and UAN from HR Pulse (caliber-hr server/mis-salary-details.mjs). A line Office HR entered or
 // imported (origin 'manual') is never changed by this, except that its blank bank, PAN or UAN is filled from HR Pulse.
 export const ORIGINS=Object.freeze(['manual','rule','hr']);
-export const ORIGIN_LABEL={manual:'Entered by HR',rule:'Designation rule',hr:'HR Pulse joining record'};
+export const ORIGIN_LABEL={manual:'Entered by HR',rule:'Designation rule',hr:'HR Pulse (Employee Master category or joining form)'};
 // "ASST. MECHANIC TIPPER" and "ASST MECHANIC TIPPER" are one designation.
 export const designationKey=value=>text(value).toUpperCase().replace(/[^A-Z0-9]+/g,'');
 // A Designation Salary Rule line: {designation, key, scheme, skill, fixedSalary} or {error}. Scheme '' removes the rule.
