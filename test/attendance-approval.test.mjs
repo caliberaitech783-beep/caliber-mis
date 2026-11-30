@@ -12,7 +12,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE,nextKeyboard} from '../shared/attendance-approval.mjs';
+import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE,nextKeyboard,
+ withNoWorkDays,noBatchDates,markNoWorkDay,summaryDayLine} from '../shared/attendance-approval.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {describeServerError} from '../server/middleware/server-error-response.mjs';
 import {misRequestAllowed,misPageAllowed} from '../shared/mis-application-access.mjs';
@@ -500,4 +501,120 @@ test('the day count reads only that site\'s cards, not every site\'s cards of th
  assert.deepEqual({cards:detail.summary.cards,vlb:detail.summary.vlb,elb:detail.summary.elb,people:detail.summary.people},{cards:2,vlb:1,elb:1,people:3},'Sasti OC and its spelling "sasti ob" only');
  const cardReads=f.queries.filter(sql=>/FROM mis_log_books/.test(sql)&&/data->>/.test(sql));
  assert.equal(cardReads.length,1);assert.match(cardReads[0],/site=ANY\(\$2::text\[\]\)/,'only the site\'s spellings are opened');
+});
+
+// Owner, 30 Nov 2026 ("Lock a day that has no batch"): a date with no batch never reaches Site HR, so it can never be
+// locked and the month's Roster 1 can never be final (Lalpeth OC has no batch at all). Site HR marks such a date
+// "No work at site" with a reason once it has ended; the mark is Site HR's approval, so the date is frozen at once and
+// climbs Office HR, RHR and Directors. Never automatic: sites enter their shifts up to a week late.
+test('the rule: a mark never hides a batch day, the dates with neither are listed, the mark is Site HR\'s approval',()=>{
+ const batchDay=groupDays([{id:'a',site:'Sasti OC',reportDate:'2026-11-05',shift:'Shift I',closedAt:'2026-11-06T00:00:00Z'}]);
+ const marks=[{id:'0123456789abcdef',site:'Sasti OC',siteKey:batchDay[0].siteKey,date:'2026-11-05',reason:'Strike at the mine',markedBy:'sasti.hr'},
+  {id:'fedcba9876543210',site:'Sasti OC',siteKey:batchDay[0].siteKey,date:'2026-11-06',reason:'Strike at the mine',markedBy:'sasti.hr'}];
+ const days=withNoWorkDays(batchDay,marks);
+ assert.deepEqual(days.map(d=>[d.date,d.batches.length,Boolean(d.noWork)]),[['2026-11-05',1,false],['2026-11-06',0,true]]);
+ assert.equal(days[1].ready,true);assert.equal(days[1].signature,'no-work:fedcba9876543210');
+ const open=noBatchDates({days,sites:['Sasti OC','Lalpeth OC'],from:'2026-11-04',to:'2026-11-07'});
+ assert.deepEqual(open.map(d=>`${d.site} ${d.date}`),['Sasti OC 2026-11-04','Sasti OC 2026-11-07','Lalpeth OC 2026-11-04','Lalpeth OC 2026-11-05','Lalpeth OC 2026-11-06','Lalpeth OC 2026-11-07']);
+ const state=markNoWorkDay(null,{login:'Sasti.HR',name:'Sasti HR',at:'t',source:'MIS',reason:'  Strike   at the mine ',signature:'no-work:x'});
+ assert.deepEqual({level:state.level,status:state.status,frozen:isFrozenLevel(state.level)},{level:2,status:'waiting',frozen:true});
+ assert.deepEqual(state.trail.map(t=>[t.action,t.level,t.by]),[['no_work_marked',1,'sasti.hr'],['approved',1,'sasti.hr']]);
+ assert.equal(state.trail[0].reason,'Strike at the mine');
+ assert.throws(()=>markNoWorkDay(null,{login:'x',reason:'strike',signature:'s'}),/at least 10 letters/);
+ assert.throws(()=>markNoWorkDay({level:3,status:'waiting',trail:[]},{login:'x',reason:'Strike at the mine',signature:'s'}),/already frozen/);
+ assert.match(summaryDayLine({date:'2026-11-06',batches:[],summary:{present:0,people:0},noWork:{reason:'x'}}),/^06-11\s+0\s+0  No work$/);
+});
+
+test('a date with no batch: Site HR marks it "No work at site", it is frozen at once and climbs to the Directors\' lock',async()=>{
+ const f=await fixture();
+ await f.approval.reconcile();
+ const mine=await f.approval.overview({login:'sasti.hr'});
+ const sasti=mine.noBatch.filter(d=>d.site==='Sasti OC');
+ assert.equal(sasti.length,18,'1 to 20 Nov less 18 Nov (closed batches) and 19 Nov (open batch)');
+ assert.ok(sasti.every(d=>d.mayMark));
+ assert.equal(mine.noBatch.some(d=>d.site!=='Sasti OC'),false,'only the sites of the login');
+ const office=await f.approval.overview({login:'office.hr'});
+ assert.ok(office.noBatch.some(d=>d.site==='Lalpeth OC'&&d.date==='2026-11-01'&&!d.mayMark),'Office HR sees every site and marks none');
+
+ await assert.rejects(f.approval.markNoWork({site:'Sasti OC',date:'2026-11-10',reason:'Mine closed for a strike',login:'office.hr'}),/Only Site HR of Sasti OC/);
+ await assert.rejects(f.approval.markNoWork({site:'Sasti OC',date:'2026-11-10',reason:'strike',login:'sasti.hr'}),/at least 10 letters/);
+ await assert.rejects(f.approval.markNoWork({site:'Sasti OC',date:'2026-11-18',reason:'Mine closed for a strike',login:'sasti.hr'}),/has 3 batches on 18-11-2026/);
+ await assert.rejects(f.approval.markNoWork({site:'Sasti OC',date:'2026-11-19',reason:'Mine closed for a strike',login:'sasti.hr'}),/has 1 batch on 19-11-2026/);
+ await assert.rejects(f.approval.markNoWork({site:'Sasti OC',date:'2026-11-21',reason:'Mine closed for a strike',login:'sasti.hr'}),/Only days from 01-11-2026 to 20-11-2026/);
+ await assert.rejects(f.approval.markNoWork({site:'Mars OC',date:'2026-11-10',reason:'Mine closed for a strike',login:'sasti.hr'}),/Choose a site/);
+
+ const marked=await f.approval.markNoWork({site:'SASTI OB',date:'2026-11-10',reason:'Mine closed for a strike',login:'sasti.hr',name:'Sasti HR'});
+ assert.deepEqual(marked,{site:'Sasti OC',date:'2026-11-10',level:2,status:'waiting'});
+ await assert.rejects(f.approval.markNoWork({site:'Sasti OC',date:'2026-11-10',reason:'Mine closed for a strike',login:'sasti.hr'}),/already frozen|already marked/);
+ // Frozen: no batch, card or Present entry for that date, under any spelling of the site.
+ const frozen=async sql=>{const error=await f.db.query(sql).then(()=>null,e=>e);assert.equal(error?.code,'CA423','refused: '+sql);};
+ await frozen("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES('b10','Sasti OC','2026-11-10','Shift I',NULL,'maker1')");
+ await frozen("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES('b11','sasti ob','2026-11-10','Shift II',NULL,'maker1')");
+ await frozen(`INSERT INTO mis_log_books(book_type,book_date,site,asset_id,data) VALUES('vehicle','2026-11-10','Sasti OC',5,'{}')`);
+ await frozen("INSERT INTO mis_shift_attendance VALUES('2026-11-10','Sasti OC','Shift I',14,'Present')");
+ // Another date of the site, and the same date of another site, are not touched.
+ await f.db.query("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES('b12','Sasti OC','2026-11-11','Shift I',NULL,'maker1')");
+ await f.db.query("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES('b13','Majri OC','2026-11-10','Shift I',NULL,'maker1')");
+
+ const day=(await f.db.query("SELECT level,status,trail FROM mis_attendance_days WHERE book_date='2026-11-10' AND site='Sasti OC'")).rows[0];
+ assert.deepEqual(day.trail.map(t=>t.action),['no_work_marked','approved']);assert.equal(day.trail[0].name,'Sasti HR');
+ const after=await f.approval.overview({login:'sasti.hr'});
+ const listed=after.days.find(d=>d.date==='2026-11-10');
+ assert.deepEqual({batches:listed.batches,level:listed.level,reason:listed.noWork.reason},{batches:0,level:2,reason:'Mine closed for a strike'});
+ assert.equal(after.noBatch.some(d=>d.date==='2026-11-10'||d.date==='2026-11-11'),false);
+ assert.match((await f.approval.dayDetail({site:'Sasti OC',date:'2026-11-10'})).noWork.reason,/strike/);
+ // Office HR gets it in its summary, ✅ only; RHR; the Directors lock it.
+ await f.approval.idle();
+ const message=[...f.sent].reverse().find(m=>m.chatId==='chat-office.hr');
+ assert.match(message.text,/10-11\s+0\s+0  No work/);
+ assert.match(message.text,/No work 10-11: no batch; Site HR \(Sasti HR\) marked no work at the site: “Mine closed for a strike”/);
+ assert.deepEqual(message.buttons.map(row=>row.map(b=>b.text)),[['✅ 10-11']]);
+ for(const chat of ['chat-office.hr','chat-rhr.wcl','chat-director.one'])await tap(f,chat);
+ assert.deepEqual((await f.db.query("SELECT level,status FROM mis_attendance_days WHERE book_date='2026-11-10' AND site='Sasti OC'")).rows[0],{level:LOCKED_LEVEL,status:'locked'});
+ // The next run leaves it as it is.
+ await f.approval.reconcile();
+ assert.equal((await f.db.query("SELECT level FROM mis_attendance_days WHERE book_date='2026-11-10' AND site='Sasti OC'")).rows[0].level,LOCKED_LEVEL);
+});
+
+test('a date is marked only after it has ended, and a month locked for salary refuses the mark',async()=>{
+ const f=await fixture();
+ f.clock.now=Date.parse('2026-11-15T06:00:00Z');
+ await assert.rejects(f.approval.markNoWork({site:'Sasti OC',date:'2026-11-15',reason:'Mine closed for a strike',login:'sasti.hr'}),/only after it has ended/);
+ const view=await f.approval.overview({login:'sasti.hr'});
+ assert.equal(view.noBatch.at(-1).date,'2026-11-14','up to yesterday (India)');
+ const query=(sql,params)=>!params?.length?f.db.exec(sql).then(results=>results.at(-1)||{rows:[]}):f.db.query(sql,params);
+ const locked=createAttendanceApproval({pool:{query,connect:async()=>({query,release(){}})},env:{},now:()=>f.clock.now,log:()=>{},
+  salaryLocked:async()=>'The Final Attendance Roster of Sasti OC for November 2026 is locked for salary. A Director unlocks it with an OTP.'});
+ await assert.rejects(locked.markNoWork({site:'Sasti OC',date:'2026-11-10',reason:'Mine closed for a strike',login:'sasti.hr'}),e=>e.status===423&&/locked for salary/.test(e.message));
+});
+
+test('a Director\'s OTP reopens a "No work at site" date: the mark goes, the date is listed again and its batches can be made',async()=>{
+ const f=await fixture();
+ await f.approval.markNoWork({site:'Sasti OC',date:'2026-11-12',reason:'Heavy rain, the pit was flooded',login:'sasti.hr',name:'Sasti HR'});
+ assert.equal((await f.approval.lockStatus({site:'Sasti OC',date:'2026-11-12'})).locked,true);
+ const request=await f.approval.requestUnlock({site:'Sasti OC',date:'2026-11-12',reason:'Shift III did work, its batch is to be made',login:'maker1',name:'Maker One'});
+ await f.approval.verifyUnlock({id:request.id,otp:f.otps.at(-1).otp,login:'director.one'});
+ assert.ok(f.texts.some(t=>t.chatId==='chat-sasti.hr'&&/"No work at site" mark is taken away/.test(t.text)),'Site HR is told');
+ const mark=(await f.db.query("SELECT removed_at,removed_by FROM mis_attendance_no_work WHERE book_date='2026-11-12'")).rows[0];
+ assert.ok(mark.removed_at);assert.equal(mark.removed_by,'Director OTP for maker1');
+ const view=await f.approval.overview({login:'sasti.hr'});
+ assert.equal(view.days.some(d=>d.date==='2026-11-12'),false);
+ assert.ok(view.noBatch.some(d=>d.date==='2026-11-12'));
+ await f.db.query("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES('b14','Sasti OC','2026-11-12','Shift III','2026-11-13T00:00:00Z','maker1')");
+ await f.approval.reconcile();
+ assert.deepEqual((await f.db.query("SELECT level,status,corrected FROM mis_attendance_days WHERE book_date='2026-11-12'")).rows[0],{level:1,status:'waiting',corrected:true});
+ // Marked again once its batch is gone (deleted before Site HR approved it).
+ await f.db.query("UPDATE mis_vlb_batches SET deleted_at=NOW() WHERE id='b14'");
+ await f.approval.markNoWork({site:'Sasti OC',date:'2026-11-12',reason:'Heavy rain again, pit flooded',login:'sasti.hr'});
+ assert.equal((await f.db.query("SELECT count(*)::int AS n FROM mis_attendance_no_work WHERE book_date='2026-11-12' AND removed_at IS NULL")).rows[0].n,1);
+});
+
+test('the no-work route is open to every MIS login and the screen offers the mark in Step 2',()=>{
+ const session={permissions:{separateMisCredentials:true,misDesktopAccess:[]}};
+ assert.equal(misRequestAllowed(session,{path:'/api/attendance-approval/no-work',method:'POST'}),true);
+ assert.equal(misRequestAllowed(session,{path:'/api/attendance-approval/no-work',method:'GET'}),false);
+ const screen=source('src/attendance-approval.jsx');
+ assert.match(screen,/<NoBatchDates key=\{'nb-'\+site\}/);
+ assert.match(screen,/Mark no work at site/);
+ assert.match(screen,/label:'No batch'/);
 });

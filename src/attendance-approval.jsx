@@ -6,7 +6,7 @@
 // An administrator sets who approves each site at each level below the steps.
 // Rule: shared/attendance-approval.mjs; routes: server/routes/attendance-approval.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,isFrozenLevel,displayDate,istTime,levelLabel,scopeOptions} from '../shared/attendance-approval.mjs';
+import {APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,NO_WORK_REASON_MIN,isFrozenLevel,displayDate,istTime,levelLabel,scopeOptions} from '../shared/attendance-approval.mjs';
 import AttendanceUnlock from './attendance-unlock.jsx';
 import './caliber-recheck.css';
 
@@ -54,18 +54,24 @@ export default function AttendanceApproval({session,ReportSection}){
  },[site,date]);
 
  const days=data?.days||[];
+ // Dates with no batch and no "No work at site" mark (owner, 30 Nov 2026); Site HR marks them in Step 2.
+ const noBatch=data?.noBatch||[];
  const sites=useMemo(()=>{
   const map=new Map();
+  const blank=(key,name,region)=>({key,site:name,region,days:0,notReady:0,l1:0,l2:0,l3:0,l4:0,back:0,locked:0,mine:0,noBatch:0});
   for(const day of days){
-   const row=map.get(day.siteKey)||{key:day.siteKey,site:day.site,region:day.region,days:0,notReady:0,l1:0,l2:0,l3:0,l4:0,back:0,locked:0,mine:0};
+   const row=map.get(day.siteKey)||blank(day.siteKey,day.site,day.region);
    row.days++;if(day.mine)row.mine++;
    if(day.status==='locked'||day.level>=LOCKED_LEVEL)row.locked++;else if(day.status==='sent_back')row.back++;else if(day.status==='not_ready')row.notReady++;else row['l'+day.level]++;
    map.set(day.siteKey,row);
   }
+  for(const one of noBatch){const row=map.get(one.siteKey)||blank(one.siteKey,one.site,one.region);row.noBatch++;map.set(one.siteKey,row);}
   return [...map.values()].sort((a,b)=>a.site.localeCompare(b.site));
- },[days]);
- const total=useMemo(()=>sites.length?sites.reduce((t,r)=>{for(const k of ['days','notReady','l1','l2','l3','l4','back','locked','mine'])t[k]+=r[k];return t;},{key:'*total',site:'All sites',total:true,days:0,notReady:0,l1:0,l2:0,l3:0,l4:0,back:0,locked:0,mine:0}):null,[sites]);
+ },[days,noBatch]);
+ const total=useMemo(()=>sites.length?sites.reduce((t,r)=>{for(const k of ['days','notReady','l1','l2','l3','l4','back','locked','mine','noBatch'])t[k]+=r[k];return t;},{key:'*total',site:'All sites',total:true,days:0,notReady:0,l1:0,l2:0,l3:0,l4:0,back:0,locked:0,mine:0,noBatch:0}):null,[sites]);
  const siteDays=days.filter(d=>d.siteKey===site).sort((a,b)=>a.date.localeCompare(b.date));
+ const siteNoBatch=noBatch.filter(d=>d.siteKey===site).sort((a,b)=>a.date.localeCompare(b.date));
+ const siteName=sites.find(r=>r.key===site)?.site||siteDays[0]?.site||'';
  const day=siteDays.find(d=>d.date===date);
 
  const act=async(action,target=day)=>{
@@ -114,16 +120,17 @@ export default function AttendanceApproval({session,ReportSection}){
   {key:'notReady',label:'Batch open',value:r=>r.notReady,render:figure('notReady')},
   ...APPROVAL_LEVELS.map(l=>({key:'l'+l.level,label:`At ${l.level} · ${l.label}`,value:r=>r['l'+l.level],render:figure('l'+l.level)})),
   {key:'back',label:'Sent back',value:r=>r.back,render:figure('back')},{key:'locked',label:'Locked',value:r=>r.locked,render:figure('locked')},
-  {key:'mine',label:'Waiting for you',value:r=>r.mine,render:figure('mine')}];
+  {key:'mine',label:'Waiting for you',value:r=>r.mine,render:figure('mine')},
+  {key:'noBatch',label:'No batch',value:r=>r.noBatch,render:figure('noBatch')}];
  const dayColumns=[{key:'date',label:'Date',value:d=>d.date,render:d=><strong>{displayDate(d.date)}</strong>},
-  {key:'batches',label:'Batches',value:d=>d.batches,render:d=><>{count(d.batches)}<small className="cr-sub">{d.shifts.join(', ')}</small></>},
+  {key:'batches',label:'Batches',value:d=>d.noWork?-1:d.batches,render:d=>d.noWork?<>{pill('No work at site','#5F5E5A')}<small className="cr-sub">{d.noWork.reason}</small></>:<>{count(d.batches)}<small className="cr-sub">{d.shifts.join(', ')}</small></>},
   ...APPROVAL_LEVELS.map(l=>({key:'lv'+l.level,label:`${l.level} · ${l.label}`,value:d=>d.level>l.level?1:0,render:d=><>{levelCell(d,l.level)}{lastBy(d,l.level)&&<small className="cr-sub">{lastBy(d,l.level).name} · {istTime(lastBy(d,l.level).at)}</small>}</>})),
   {key:'status',label:'Status',value:d=>d.status,render:statusText}];
 
  return <section className="caliber-recheck">
   <header className="cr-head">
    <div><h1>Attendance approval</h1>
-    <p>Trip card batches from {data?displayDate(data.from):'01-11-2026'} to {data?displayDate(data.until):'20-11-2026'}, day by day for every site: Level 1 Site HR verifies attendance, Level 2 Office HR cross-checks and validates, Level 3 RHR reviews, Level 4 Directors give final approval, and the day is locked. A day starts at Site HR when every batch of it is closed. Each approver also gets one Telegram summary per site with every day waiting for them, each day with its own Approve (and Send back at Site HR). A day Site HR sends back returns to the batch creators; when they reopen, correct and close the batch it starts again at Site HR. Once Site HR approves, the day is frozen: nobody, neither the batch creators nor any approver, can reopen its batches or change its cards. Only a Director can reopen it: the user writes why, the Directors get an OTP, and the OTP entered reopens the day, which then goes through the four levels again.</p></div>
+    <p>Trip card batches from {data?displayDate(data.from):'01-11-2026'} to {data?displayDate(data.until):'20-11-2026'}, day by day for every site: Level 1 Site HR verifies attendance, Level 2 Office HR cross-checks and validates, Level 3 RHR reviews, Level 4 Directors give final approval, and the day is locked. A day starts at Site HR when every batch of it is closed. Each approver also gets one Telegram summary per site with every day waiting for them, each day with its own Approve (and Send back at Site HR). A day Site HR sends back returns to the batch creators; when they reopen, correct and close the batch it starts again at Site HR. Once Site HR approves, the day is frozen: nobody, neither the batch creators nor any approver, can reopen its batches or change its cards. Only a Director can reopen it: the user writes why, the Directors get an OTP, and the OTP entered reopens the day, which then goes through the four levels again. A date with no batch at all never reaches Site HR by itself: once the date has ended, Site HR marks it "No work at site" with a reason in Step 2. That mark is Site HR's approval, so no batch can be made for that date any more, and it goes on to Office HR, RHR and Directors like any day.</p></div>
    <div className="cr-actions">
     <button type="button" disabled={acting} onClick={()=>void sendSample()}>Send sample to my Telegram</button>
     <button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Reading…':'Refresh'}</button>
@@ -140,19 +147,25 @@ export default function AttendanceApproval({session,ReportSection}){
    rows={sites.length&&total?[...sites,total]:[]} columns={siteColumns} rowKey={r=>r.key} isTotalRow={r=>Boolean(r.total)}
    rowClassName={r=>(r.total?'tt-total':'')+(site&&r.key===site?' report-row-picked':'')}
    onRowClick={r=>{if(!r.total){setSite(r.key);setDate('');}}} emptyMessage={busy?'Reading the batches…':'No day of your sites is in attendance approval. An administrator sets the approvers below.'}/>
-  {site&&<ReportSection key={'aa-days-'+site} reportKey="Attendance approval days" title={`Step 2 · ${siteDays[0]?.site||''} · Days`} category="attendance-approval-days" dataReady={!busy} recordDateFilter={false}
+  {/* The buttons and the no-batch dates go under Step 2, not inside it: ReportSection draws its children in place of its
+      table, so "Approve all" used to hide the day list whenever a day was waiting for the login (found 30 Nov 2026). */}
+  {site&&<ReportSection key={'aa-days-'+site} reportKey="Attendance approval days" title={`Step 2 · ${siteName} · Days`} category="attendance-approval-days" dataReady={!busy} recordDateFilter={false}
    description="One approval per day: all batches of that date. Press a day to see it and approve or send it back."
    rows={siteDays} columns={dayColumns} rowKey={d=>d.date} rowClassName={d=>d.date===date?'report-row-picked':''}
-   onRowClick={d=>setDate(d.date)} emptyMessage="No day of this site.">
-   {siteDays.some(d=>d.mine&&d.status==='waiting')&&<div className="cr-actions"><button type="button" disabled={acting} onClick={()=>void approveAllMine()}>Approve all {siteDays.filter(d=>d.mine&&d.status==='waiting').length} day(s) waiting for me</button></div>}
-  </ReportSection>}
+   onRowClick={d=>setDate(d.date)} emptyMessage="No day of this site has a batch or a no-work mark yet."/>}
+  {site&&siteDays.some(d=>d.mine&&d.status==='waiting')&&<div className="cr-actions"><button type="button" disabled={acting} onClick={()=>void approveAllMine()}>Approve all {siteDays.filter(d=>d.mine&&d.status==='waiting').length} day(s) waiting for me</button></div>}
+  {site&&siteNoBatch.length>0&&<NoBatchDates key={'nb-'+site} site={siteName} dates={siteNoBatch} headers={headers} busy={acting}
+   onMarked={async text=>{setError('');setNotice(text);await load();}} onError={setError}/>}
   {day&&<ReportSection key={'aa-day-'+site+date} reportKey="Attendance approval day" title={`Step 3 · ${day.site} · ${displayDate(day.date)}`} category="attendance-approval-day" dataReady={Boolean(detail)} recordDateFilter={false}
-   description={detail?.summary?`Cards: VLB ${count(detail.summary.vlb)} · ELB ${count(detail.summary.elb)} · LMV ${count(detail.summary.lmv)} · present ${count(detail.summary.present)} duties · ${count(detail.summary.people)} people${detail.summary.training?` · VTC Training ${count(detail.summary.training)}`:''}`:detail?.error||'Reading the day…'}
+   description={detail?.noWork?`No batch on this date. No work at site, marked by Site HR ${detail.noWork.name||detail.noWork.by} on ${istTime(detail.noWork.at)}: “${detail.noWork.reason}”. Drivers and operators are A that day unless they have OD, VTC or a public holiday.`
+    :detail?.summary?`Cards: VLB ${count(detail.summary.vlb)} · ELB ${count(detail.summary.elb)} · LMV ${count(detail.summary.lmv)} · present ${count(detail.summary.present)} duties · ${count(detail.summary.people)} people${detail.summary.training?` · VTC Training ${count(detail.summary.training)}`:''}`:detail?.error||'Reading the day…'}
    rows={day.trail.map((t,i)=>({...t,key:i}))} rowKey={t=>t.key}
-   columns={[{key:'level',label:'Level',value:t=>levelLabel(t.level)},{key:'action',label:'What',value:t=>t.action==='unlocked'&&t.source==='OTP from RHR'?'Unlocked with RHR OTP':({unlocked:'Reopened with Director OTP',approved:'Approved',sent_back:'Sent back',taken_back:'Taken back by Site HR',batch_reopened:'A batch was reopened',batches_changed:'Batches changed, back to Site HR'})[t.action]||t.action},
+   columns={[{key:'level',label:'Level',value:t=>levelLabel(t.level)},{key:'action',label:'What',value:t=>t.action==='unlocked'&&t.source==='OTP from RHR'?'Unlocked with RHR OTP':({unlocked:'Reopened with Director OTP',approved:'Approved',sent_back:'Sent back',taken_back:'Taken back by Site HR',batch_reopened:'A batch was reopened',batches_changed:'Batches changed, back to Site HR',no_work_marked:'Marked no work at site'})[t.action]||t.action},
     {key:'by',label:'By',value:t=>t.name||t.by||''},{key:'at',label:'When',value:t=>istTime(t.at)},{key:'source',label:'From',value:t=>t.source||''},{key:'reason',label:'Reason',value:t=>t.reason||''}]}
-   emptyMessage={`Nothing done yet. Waiting for ${levelLabel(day.level)}.`}>
-   {detail?.batches&&<p className="cr-note">Batches: {detail.batches.map(b=>`${b.shift}${b.closed?'':' (open)'} by ${b.createdBy||'—'}`).join(' · ')}</p>}
+   emptyMessage={`Nothing done yet. Waiting for ${levelLabel(day.level)}.`}/>}
+  {/* Under Step 3, not inside it, so its trail table shows (ReportSection draws children in place of its table). */}
+  {day&&<div className="cr-embedded" aria-label="Day actions">
+   {detail?.batches?.length>0&&<p className="cr-note">Batches: {detail.batches.map(b=>`${b.shift}${b.closed?'':' (open)'} by ${b.createdBy||'—'}`).join(' · ')}</p>}
    <p className="cr-note">Approvers: {APPROVAL_LEVELS.map(l=>`${l.label}: ${(day.approvers[l.level]||[]).join(', ')||'not set'}`).join(' · ')}</p>
    {day.mine&&day.status==='waiting'&&<div className="cr-actions">
     <button type="button" disabled={acting} onClick={()=>void act('approve')}>Approve {displayDate(day.date)} as {levelLabel(day.level)}</button>
@@ -167,9 +180,43 @@ export default function AttendanceApproval({session,ReportSection}){
     <span className="cr-note">{day.status==='unlocked'?(day.sentBack?.source==='OTP from RHR'?'Unlocked with the OTP of RHR':'Reopened with the OTP of a Director'):'Sent back'} by {day.sentBack?.name}: “{day.sentBack?.reason}”. It starts again at Site HR by itself when a batch is reopened and closed.</span>
     <button type="button" disabled={acting} onClick={()=>void act('resume')}>Take back as it is</button>
    </div>}
-  </ReportSection>}
+  </div>}
   <Approvers session={session} headers={headers} onSaved={()=>void load()}/>
  </section>;
+}
+
+// Dates of a site with no batch at all (owner, 30 Nov 2026: "Lock a day that has no batch"). Site HR of the site picks
+// one, writes why there was no work and marks it; the mark is Site HR's approval and the date goes to Office HR, frozen.
+// Never marked by itself: sites enter their shifts up to a week late.
+function NoBatchDates({site,dates,headers,busy,onMarked,onError}){
+ const mayMark=dates.some(d=>d.mayMark);
+ const [pick,setPick]=useState(''),[why,setWhy]=useState(''),[saving,setSaving]=useState(false);
+ const mark=async()=>{
+  const one=dates.find(d=>d.date===pick);
+  if(!one){onError('Choose the date with no work.');return;}
+  if(why.trim().length<NO_WORK_REASON_MIN){onError(`Write why there was no work at the site that day (at least ${NO_WORK_REASON_MIN} letters).`);return;}
+  if(!window.confirm(`Mark ${one.site} · ${displayDate(one.date)} as "No work at site"? It counts as your approval: no batch can be made for that date afterwards, and only a Director's OTP reopens it.`))return;
+  setSaving(true);
+  try{
+   const response=await fetch('/api/attendance-approval/no-work',{method:'POST',headers,body:JSON.stringify({site:one.site,date:one.date,reason:why})});
+   const answer=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(answer.error||'Not saved.');
+   setPick('');setWhy('');
+   await onMarked(`${answer.site} · ${displayDate(answer.date)} marked "No work at site" and sent to ${levelLabel(answer.level)}.`);
+  }catch(e){onError(e.message);}
+  finally{setSaving(false);}
+ };
+ return <div className="cr-embedded" aria-label="Dates with no batch">
+  <p className="cr-note"><strong>{dates.length} date{dates.length===1?'':'s'} with no batch</strong> at {site}: {dates.map(d=>displayDate(d.date).slice(0,5)).join(', ')}. A date with no batch never reaches Site HR, so the month's roster cannot be made final until each one has its batches or is marked "No work at site".</p>
+  {mayMark?<div className="cr-actions">
+   <select value={pick} onChange={e=>setPick(e.target.value)} aria-label="Date with no work">
+    <option value="">Choose the date</option>
+    {dates.map(d=><option key={d.date} value={d.date}>{displayDate(d.date)}</option>)}
+   </select>
+   <input value={why} onChange={e=>setWhy(e.target.value)} placeholder={`Why there was no work (at least ${NO_WORK_REASON_MIN} letters)`} maxLength={500} style={{minWidth:280}}/>
+   <button type="button" disabled={busy||saving} onClick={()=>void mark()}>{saving?'Saving…':'Mark no work at site'}</button>
+  </div>:<p className="cr-note">Only Site HR of {site} can mark a date as no work at the site.</p>}
+ </div>;
 }
 
 function Approvers({headers,onSaved}){

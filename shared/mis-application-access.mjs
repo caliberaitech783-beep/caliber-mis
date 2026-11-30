@@ -81,7 +81,7 @@ export function misRequestAllowed(session,req){
  // and sites given to that login, and only an administrator changes the approver list.
  if(route==='/api/attendance-approval'||route==='/api/attendance-approval/day'||route==='/api/attendance-approval/mine')return read;
  if(route==='/api/attendance-approval/approvers')return read||req.method==='PUT';
- if(route==='/api/attendance-approval/act')return req.method==='POST';
+ if(route==='/api/attendance-approval/act'||route==='/api/attendance-approval/no-work')return req.method==='POST';
  // RHR unlock with OTP: the route checks that the site is the login's.
  if(route==='/api/attendance-approval/lock')return read;
  // Send sample to my Telegram: only to the login's own chat.
