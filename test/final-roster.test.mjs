@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
+import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -81,6 +81,14 @@ test('Roster 2: the biometric punch is final; a single punch is MP until HR deci
  assert.equal(staffDay({date:'2026-11-29',today:'2026-11-28'}).mark,'');
 });
 
+test('Roster 2 uses HR Final Attendance instead of recalculating a locked day from punches',()=>{
+ assert.deepEqual(finalStaffDay({date:'2026-11-09',today:'2026-11-30',attendance:{status:'A'}}),{mark:'A',final:true,hrMark:'A',note:'Final Attendance from HR Pulse: A'});
+ const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-11-30',people:[{number:'3417',name:'Mahesh Kumar',designation:'Welder'}],
+  punches:[{caliberCode:'3417',date:'2026-11-09',inTime:'09:00',outTime:''}],finalAttendance:[{caliberCode:'CMPL3417',date:'2026-11-09',status:'A'}]});
+ const day=roster.people[0].days['2026-11-09'];
+ assert.deepEqual([day.mark,day.final,day.hrMark],['A',true,'A'],'HR Final Attendance A replaces the raw-punch MP');
+});
+
 test('the Public Holiday calendar: one site, a region or all sites',()=>{
  assert.deepEqual(checkHoliday({date:'2026-11-09',name:'Guru Nanak Jayanti',scope:'*'}),{date:'2026-11-09',name:'Guru Nanak Jayanti',scope:'*',wide:true});
  assert.equal(checkHoliday({date:'2026-11-09',name:'Regional',scope:'wcl'}).scope,'WCL');
@@ -151,6 +159,7 @@ const fixture=async()=>{
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:PUNCHES.map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
+  hrFinal:async()=>({attendance:[]}),
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  return {db,pool,roster,clock,otps,reads,machine,salarySheet,hr:{login:'hr.one',name:'HR One'}};
@@ -266,7 +275,7 @@ test('a roster locked for salary is unlocked only with a Director\'s OTP, and th
  const alone=await fixture();t.after(()=>alone.db.close());
  await alone.db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) VALUES('majri ob','2026-11-30','Majri OC',5,'locked')");
  await alone.db.query("INSERT INTO mis_final_roster_months(site_key,month,site,locked_at,locked_by,snapshot) VALUES('majri ob','2026-11','Majri OC',NOW(),'hr.one','{}'::jsonb)").catch(async()=>{await alone.roster.ensure();await alone.db.query("INSERT INTO mis_final_roster_months(site_key,month,site,locked_at,locked_by,snapshot) VALUES('majri ob','2026-11','Majri OC',NOW(),'hr.one','{}'::jsonb)");});
- const noDirector=createFinalRoster({pool:alone.pool,attendanceRead:async()=>({}),readIndex:async()=>({byNumber:new Map()}),readPunches:async()=>({days:[]}),approvers:async()=>[],deliverOtp:async()=>({sentTo:[]}),now:()=>clock.now});
+ const noDirector=createFinalRoster({pool:alone.pool,attendanceRead:async()=>({}),readIndex:async()=>({byNumber:new Map()}),readPunches:async()=>({days:[]}),hrFinal:async()=>({attendance:[]}),approvers:async()=>[],deliverOtp:async()=>({sentTo:[]}),now:()=>clock.now});
  await refused(noDirector.requestUnlock({site:'Majri OC',month:'2026-11',reason:'A card of 12 Nov was wrong',...hr}),409,/No Director is set for Majri OC/);
 });
 

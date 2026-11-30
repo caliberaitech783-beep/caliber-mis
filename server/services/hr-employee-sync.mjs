@@ -191,6 +191,8 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   transfers:()=>read('transfers'),
   // The site machines' punches of up to 31 days (caliber-hr server/mis-biometric-punches.mjs), for Attendance Sheet Mismatch.
   biometricPunches:({from,to})=>read('biometric-punches?'+new URLSearchParams({from,to})),
+  // HR Pulse's locked Final Attendance, authoritative for Other Staff in the Final Roster.
+  finalAttendance:({from,to})=>read('final-attendance?'+new URLSearchParams({from,to})),
   sendSiteMove,
   sendBatchEvent,
   // HR Pulse's saved trip card days of up to 62 days, without their cards (site, day, the signature it was saved with).

@@ -173,6 +173,14 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,sanction=n
  return {...out,mark:'A',note:note+by};
 }
 
+// A locked day from HR Pulse's Final Attendance is already judged there. Only marks the MIS roster already supports
+// are accepted here; calendar marks retain their existing MIS rules until HR has locked them under a supported mark.
+export function finalStaffDay({date,today,attendance=null}){
+ if(today&&date>today)return {mark:''};
+ const source=text(attendance?.status).toUpperCase(),mark=['P','HD','A','OD','PH','L'].includes(source)?source:source==='CO'?'L':'';
+ return mark?{mark,final:true,hrMark:source,note:`Final Attendance from HR Pulse: ${source}`} : null;
+}
+
 // ---- The roster of one site and month ----
 const countMarks=days=>{const counts={};for(const day of Object.values(days))if(day.mark)counts[day.mark]=(counts[day.mark]||0)+1;return counts;};
 export const payableDays=counts=>round2(MARKS.reduce((sum,m)=>sum+(counts[m.mark]||0)*m.paid,0));
@@ -191,7 +199,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           a day worked, on OD, a holiday or an undecided single punch keeps its own mark.
 // A person on a trip card of the site in the month is a driver / operator whatever the designation says; everyone else
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
-export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],holidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),rules=STAFF_RULES}){
+export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),rules=STAFF_RULES}){
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
  const inMonth=line=>days.includes(line.date);
@@ -200,6 +208,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const onCard=new Map();
  for(const line of [...duties,...presence].filter(inMonth)){const n=lineNumber(line);if(n&&!onCard.has(n))onCard.set(n,line);}
  const punchOf=new Map(punches.map(p=>[lineNumber(p)+'|'+p.date,p]));
+ const finalOf=new Map(finalAttendance.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const sanctionOf=new Map(sanctions.map(s=>[text(s.number)+'|'+s.date,s]));
  const otOf=new Map(staffOt.map(o=>[text(o.number),o]));
  const odOf=(number,date)=>odStaff.some(o=>text(o.number)===number&&o.from<=date&&date<=o.to);
@@ -215,9 +224,9 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    const holiday=holidayOn(holidays,site,date);
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday})
-    :staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
+    :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
    if(account){
-    const leave=day.mark==='A'?leaveOf(number,date):null;
+    const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=account.decide(leave.id);day={...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`};}
     account.present(day.mark);
    }
