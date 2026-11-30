@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {Plus,Save,Trash2} from 'lucide-react';
 import SmartSelect from './smart-select.jsx';
 import {canonicalSiteName} from '../shared/site-location.mjs';
-import {employeeAtLocation} from '../shared/log-book-access.mjs';
+import {logBookEmployees} from '../shared/log-book-employees.mjs';
 import {matchingWorkOrders} from '../shared/trip-card-rules.mjs';
 import {bookShiftCode} from '../shared/trip-card-rules.mjs';
 import {DRILL_SHIFT_PERIODS,blankDrillBreakdown,drillJobMetrics,fixedDrillJobs,isDrillMachine} from '../shared/drill-log-book.mjs';
@@ -27,7 +27,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  const update=(key,value)=>{setNotice('');setForm(current=>({...current,[key]:value}))};
  const sameSite=row=>!form.location||canonicalSiteName(row.site)===canonicalSiteName(form.location);
  const rigs=useMemo(()=>(options?.assets||[]).filter(row=>isDrillMachine(row)&&sameSite(row)),[options,form.location]);
- const employees=useMemo(()=>(options?.employees||[]).filter(row=>!form.location||employeeAtLocation(row,form.location,form.bookDate)),[options,form.location,form.bookDate]);
+ const employees=useMemo(()=>logBookEmployees(options?.employees,form.location,form.bookDate),[options,form.location,form.bookDate]);
  const shifts=useMemo(()=>(options?.shifts||[]).filter(sameSite),[options,form.location]);
  const drillPeriods=useMemo(()=>drillShiftsOf(batch,options?.shifts),[batch,options]);
  const workOrders=useMemo(()=>matchingWorkOrders(options?.workOrders||[],form.location,form.bookDate),[options,form.location,form.bookDate]);
@@ -49,7 +49,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
     <Field label="Book NO"><input readOnly value="AUTO"/></Field><Field label="Project name"><input readOnly value={form.location}/></Field>
     <Field label="Door NO"><SmartSelect searchable required disabled={Boolean(initialRecord)} value={form.assetId} onChange={e=>update('assetId',e.target.value)}><option value="">Select site drill machine</option>{rigs.map(row=><option key={row.id} value={row.id}>{row.door||row.name} · {row.name}</option>)}</SmartSelect><small>{form.location?rigs.length===1?'Fetched automatically from Equipment Master':`${rigs.length} drill machines fetched from Equipment Master for this site`:'Select location first'}</small></Field>
     <Field label="WO / Contract"><SmartSelect searchable disabled={Boolean(initialRecord)} value={form.workOrderId} onChange={e=>update('workOrderId',e.target.value)}><option value="">Select Work Order</option>{workOrders.map(row=><option key={row.id} value={row.id}>{row.number}</option>)}</SmartSelect></Field>
-    <Field label="Employee ID"><SmartSelect searchable required disabled={Boolean(initialRecord)} value={form.employeeId} onChange={e=>update('employeeId',e.target.value)}><option value="">Select operator</option>{employees.map(row=><option key={row.id} value={row.id}>{row.caliberId} · {row.name}</option>)}</SmartSelect></Field>
+    <Field label="Employee ID / Caliber ID"><SmartSelect searchable showOverflowValue name="employeeId" aria-label="Employee ID / Caliber ID" required disabled={Boolean(initialRecord)||saving||!form.location} value={form.employeeId} onChange={e=>update('employeeId',e.target.value)}><option value="">Select driver or operator at this location</option>{employees.map(row=><option key={row.id} value={row.id}>{row.lookupLabel}</option>)}</SmartSelect></Field>
     <Field label="Shift"><SmartSelect searchable required disabled={Boolean(initialRecord)} value={form.shiftId} onChange={e=>update('shiftId',e.target.value)}><option value="">Select batch shift</option>{shifts.filter(row=>[row.shiftCode,row.shiftName,row.name].some(value=>bookShiftCode(value)===batch?.shift)).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</SmartSelect></Field>
     <Field label="Shift Hrs"><select required disabled={Boolean(initialRecord)} value={form.shiftPeriod} onChange={e=>update('shiftPeriod',e.target.value)}>{!drillPeriods.length&&<option value="">No drill shift in this batch</option>}{DRILL_SHIFT_PERIODS.filter(row=>drillPeriods.includes(row.id)).map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select><small>{drillPeriods.length?`${drillPeriods.map(drillPeriodLabel).join(' and ')} drill shift starts in this batch`:'A drill shift goes in the batch in which it starts'}</small></Field>
     <Field label="Drill card NO"><input value={form.drillCardNo} onChange={e=>update('drillCardNo',e.target.value)}/></Field>
