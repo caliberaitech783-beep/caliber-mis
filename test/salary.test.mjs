@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,salaryHeads,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -20,15 +20,23 @@ const hpc=(skill,more={})=>({scheme:'HPC',skill,fixedSalary:0,ptState:'Maharasht
 const fixed=(skill,fixedSalary,more={})=>({scheme:'FIX',skill,fixedSalary,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,...more});
 
 test('every figure of the owner\'s salary sheet prototype is reproduced: 16 employees in three months',()=>{
- let lines=0;
+ // Owner, 30 Nov 2026: a fixed salary's per-day salary is no longer rounded ("keep the actual"); only the month is.
+ // HPC lines are the prototype's figures as they were; a Non-HPC line differs from it only by that rounding.
+ let lines=0,fixedLines=0;
  for(const [label,rows] of Object.entries(PROTOTYPE))for(const r of rows){
   const line=salaryLine({month:MONTH[label],master:{scheme:r.t,skill:r.skill,fixedSalary:r.sal,ptState:r.pt,messUnit:r.mu,messAmount:r.ma,pfApplicable:true},
    roster:{payableDays:r.paid,otDays:r.ot,phWorkedDays:r.ph},adjust:{otherIncome:r.oi,otherDeduction:r.od,salaryAdvance:r.sa,loanAdvance:r.la}});
-  assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
+  if(r.t==='FIX'){
+   const exact=r.sal/monthDaysOf(MONTH[label]);
+   assert.deepEqual([line.perDay,line.earning,line.exGratia],[Math.round(exact*100)/100,Math.round(exact*line.payableDays),Math.round(exact*(r.ot+r.ph))],`${label} ${r.id}: exact per day, rounded once`);
+   assert.ok(Math.abs(line.earning-r.earn)<=Math.ceil(r.paid/2),`${label} ${r.id}: only the per-day rounding differs from the prototype`);
+   assert.deepEqual([line.net,line.toPay],[line.gross-line.deductions,line.net+line.exGratia]);
+   fixedLines++;
+  }else assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
    [r.perDay,r.earn,r.basic,r.gross,r.epf,r.pt_,r.mess,r.tds,r.ded,r.net,r.exg,r.total],`${label} ${r.id}`);
   lines++;
  }
- assert.equal(lines,48);
+ assert.deepEqual([lines,fixedLines>0],[48,true]);
 });
 
 test('HPC: wage rate × payable days; Basic on up to 26 days, the rest is Other allowance',()=>{
@@ -46,13 +54,13 @@ test('HPC: wage rate × payable days; Basic on up to 26 days, the rest is Other 
 
 test('a salary above the HPC daily rate: Basic stays on the HPC rate, the difference is Other allowance',()=>{
  const above=salaryLine({month:'2026-11',master:fixed('C',50000),roster:{payableDays:20}});
- assert.deepEqual([above.perDay,above.earning,above.unitDays,above.basicDays,above.basic,above.otherAllowance],[1667,33340,null,20,28180,5160],'the same formula as HPC: Basic for the 20 payable days');
- assert.equal(above.otherAllowance,(1667-1409)*20);
+ assert.deepEqual([above.perDay,above.earning,above.unitDays,above.basicDays,above.basic,above.otherAllowance],[1666.67,33333,null,20,28180,5153],'the same formula as HPC: Basic for the 20 payable days; 50,000 × 20 ÷ 30 rounded once');
+ assert.equal(above.otherAllowance,33333-1409*20);
  const full=salaryLine({month:'2026-11',master:fixed('C',50000),roster:{payableDays:30}});
- assert.deepEqual([full.basicDays,full.basic,full.otherAllowance],[26,36634,50010-36634]);
+ assert.deepEqual([full.basicDays,full.basic,full.otherAllowance],[26,36634,50000-36634],'a full month earns exactly the fixed salary');
  // Below the HPC daily rate the prototype's unit days stay: whole days of earning ÷ HPC rate, up to 26.
  const below=salaryLine({month:'2026-11',master:fixed('B',28000),roster:{payableDays:30}});
- assert.deepEqual([below.perDay,below.earning,below.unitDays,below.basicDays,below.basic,below.otherAllowance],[933,27990,20.36,20,27500,490]);
+ assert.deepEqual([below.perDay,below.earning,below.unitDays,below.basicDays,below.basic,below.otherAllowance],[933.33,28000,20.36,20,27500,500]);
 });
 
 test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered',()=>{
@@ -69,17 +77,17 @@ test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered
  assert.deepEqual(financialYear('2026-11'),{from:'2026-04',to:'2027-03',label:'2026-27',before:7,after:4});
  assert.deepEqual([financialYear('2027-03').before,financialYear('2027-04').before,financialYear('2027-04').label],[11,0,'2027-28']);
  const expected=salaryLine({month:'2026-11',master:fixed('D',160000),roster:{payableDays:30}});
- assert.equal(expected.tds,14646,'with no saved month, earlier months are taken at the fixed salary, as the prototype does');
+ assert.equal(expected.tds,14647,'with no saved month, earlier months are taken at the fixed salary, as the prototype does');
  // Saved months replace the assumption: less paid and no TDS so far → the balance is spread over the months left.
  const actual=salaryLine({month:'2026-11',master:fixed('D',160000),roster:{payableDays:30},prior:{months:7,paid:7*100000,tds:0}});
- assert.equal(actual.tax.annualIncome,7*100000+159990+4*160000);
+ assert.equal(actual.tax.annualIncome,7*100000+160000+4*160000);
  assert.equal(actual.tds,Math.round(newRegimeTax(actual.tax.annualIncome-75000)/5));
  assert.deepEqual([actual.tax.deductedBefore,actual.tax.deductedToDate,actual.tax.monthsLeft],[0,actual.tds,4]);
 });
 
 test('a salary master line is checked; an Excel with one bad line saves nothing',()=>{
  const good={employeeId:'CMPL8812',scheme:'hpc',skill:'c',ptState:'mh',messUnit:'day',messAmount:'150',pfApplicable:'Y',pan:'abcde1234f',uan:'100091234567',bankName:'SBI',accountNo:"'38200114567",ifsc:'sbin0010455',aadhaar:'1234 5678 3381'};
- assert.deepEqual(checkMasterLine(good),{number:'8812',scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'ABCDE1234F',uan:'100091234567',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:'3381'});
+ assert.deepEqual(checkMasterLine(good),{number:'8812',scheme:'HPC',skill:'C',fixedSalary:0,monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'ABCDE1234F',uan:'100091234567',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:'3381'});
  assert.equal(checkMasterLine({...good,scheme:'Non-HPC',fixedSalary:'50,000'}).fixedSalary,50000);
  assert.equal(checkMasterLine({...good,pfApplicable:'No'}).pfApplicable,false);
  assert.match(checkMasterLine({...good,employeeId:''}).error,/Employee ID/);
@@ -109,7 +117,7 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
  // A person with no master yet: the picks and the site's PT state make a whole line.
  const fresh={number:'19880',employeeId:'CMPL19880',name:'AAR MOHAMMAD',designation:'TIPPER DRIVER',master:null};
  assert.deepEqual(checkMasterLine(quickMasterLine(fresh,{scheme:'HPC',skill:'C'},'Maharashtra')),
-  {number:'19880',scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',aadhaarLast4:''});
+  {number:'19880',scheme:'HPC',skill:'C',fixedSalary:0,monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',aadhaarLast4:''});
  assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'HPC'},'Maharashtra')).error,/A, B, C or D/,'a scheme alone is not enough');
  assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B'},'Maharashtra')).error,/fixed monthly salary/);
  assert.equal(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B',fixedSalary:'28000'},'Maharashtra')).fixedSalary,28000);
@@ -137,7 +145,7 @@ test('PF return lines and the salary TDS register',()=>{
  assert.deepEqual([summary.members,summary.account1,summary.account10,summary.account2,summary.account21,summary.total],[2,3000+1750+1609+492,2367,500,142,6851+2367+500+142]);
  assert.equal(ecrText(pf),'100091234567#~#RAMESH YADAV#~#39452#~#25000#~#15000#~#15000#~#3000#~#1250#~#1750#~#2#~#0\r\n100091379380#~#SANJAY KOL#~#13410#~#13410#~#13410#~#13410#~#1609#~#1117#~#492#~#20#~#0');
  const high=salaryLine({month:'2026-11',master:fixed('D',160000),roster:{payableDays:30}}),tds=tdsLine(high,{pan:'ABCDE1234F',name:'Anil Shukla'});
- assert.deepEqual([tds.pan,tds.paid,tds.tds,tds.standardDeduction,tds.taxableIncome,tds.monthsLeft],['ABCDE1234F',159990,14646,75000,high.tax.annualIncome-75000,4]);
+ assert.deepEqual([tds.pan,tds.paid,tds.tds,tds.standardDeduction,tds.taxableIncome,tds.monthsLeft],['ABCDE1234F',160000,14647,75000,high.tax.annualIncome-75000,4]);
  assert.equal(tds.yearTax,tds.deductedToDate+tds.balance);
  const totals=salaryTotals([line,small,high]);
  assert.deepEqual([totals.employees,totals.hpc,totals.fixed,totals.toPay],[3,2,1,line.toPay+small.toPay+high.toPay]);
@@ -252,7 +260,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const requireSession=()=>{},seen=[];
  registerSalary({get:add('GET'),post:add('POST')},{requireSession,isAdministrator:session=>session.login==='mis.admin',
   salary:{calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'Office.HR',name:'Office HR'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
  await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11'}});
@@ -273,7 +281,7 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  assert.match(checkRule({designation:'Supervisor',scheme:'FIX',skill:'D'}).error,/fixed monthly salary/);
  assert.equal(checkRule({designation:'Helper',scheme:''}).remove,true);
  const rule={scheme:'HPC',skill:'B',fixedSalary:0},hrBank={bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'',uan:''};
- assert.deepEqual(builtMaster({rule,hr:hrBank,ptState:'Maharashtra'}),{scheme:'HPC',skill:'B',fixedSalary:0,origin:'rule',ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:''});
+ assert.deepEqual(builtMaster({rule,hr:hrBank,ptState:'Maharashtra'}),{scheme:'HPC',skill:'B',fixedSalary:0,origin:'rule',monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:''});
  assert.equal(builtMaster({rule,hr:{...hrBank,scheme:'FIX',skill:'D',fixedSalary:45000}}).origin,'hr','the person\'s own joining record comes before the rule');
  assert.equal(builtMaster({hr:hrBank}),null,'no rule and no own salary: nothing is built');
  const manual={scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',origin:'manual'};
@@ -322,4 +330,38 @@ test('the salary master page shows the Designation Salary Rule and where each li
  assert.match(page,/key:'origin',label:'From'/);
  assert.match(page,/<summary>Import the salary master from Excel \(optional/);
  assert.match(source('server/services/hr-employee-sync.mjs'),/salaryDetails:\(\)=>read\('salary-details'\)/);
+});
+
+test('the ERP salary screen: other income a month paid pro rata, the heads in its order, and Delete salary for given month',async t=>{
+ // CMPL20457, Majri, October 2026 on the owner's ERP screen: Basic 33,000, category C, 25 paid days of 31.
+ const master=checkMasterLine({employeeId:'CMPL20457',scheme:'FIX',skill:'C',fixedSalary:33000,monthlyOtherIncome:'1,321',ptState:'Maharashtra'});
+ assert.equal(master.monthlyOtherIncome,1321);
+ const line={...salaryLine({master,roster:{payableDays:25},month:'2026-10'}),present:25,holidays:0,od:0,paidLeave:0};
+ assert.deepEqual([line.earning,line.unitDays,line.basicDays,line.basic,line.otherAllowance,line.earnedOtherIncome],[26613,18.89,18,25362,1251,1065],'GOVBASIC 1,409 × 18 = 25,362; other income 1,321 × 25 ÷ 31 = 1,065, as on the ERP');
+ assert.equal(line.gross,line.earning+line.earnedOtherIncome);
+ assert.deepEqual([line.pfWage,line.epf],[25362,3000],'other income is not PF wages; earned basic above ₹25,000 takes the fixed ₹3,000');
+ const heads=salaryHeads(line),value=name=>heads.find(h=>h.head===name)?.value;
+ assert.deepEqual(heads.slice(0,4).map(h=>h.head),['TOTAL DAYS','PRESENT DAYS','OVER TIME','ACTUAL PAID DAYS']);
+ assert.deepEqual([value('TOTAL DAYS'),value('PRESENT DAYS'),value('ACTUAL PAID DAYS'),value('BASIC'),value('PAID DAYS'),value('EARNEDBASICACT'),value('CTC'),value('GOVBASIC'),value('CALCULATEPAIDDAYS'),value('LPC DAYS'),value('EARNED BASIC'),value('PERFORMANCE INCENTIVE'),value('EARNED OTHER INCOME'),value('GROSS EARNING')],
+  [31,25,25,33000,25,26613,26613,1409,18,18,25362,1251,1065,27678],'every head 1 to 17 of the ERP slip, figure for figure');
+ assert.equal(value('PERFORMANCE INCENTIVE'),line.earning-25362);
+ assert.equal(heads.at(-1).head,'TO PAY');
+ // Delete salary for given month: only Office HR, with a reason, only while the sheet is with Office HR.
+ const {db,salary,state,office,rhr}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
+ state.locked=true;
+ const saved=await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office});
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'Wrong roster lock',user:rhr}),403);
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'oops',user:office}),400,/at least 10 letters/);
+ assert.deepEqual(await salary.remove({site:'Majri OC',month:'2026-11',reason:'Roster to be corrected',user:office}),{site:'Majri OC',month:'2026-11',calcNo:saved.calcNo,deleted:true});
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',user:office})).saved,null,'the month is no longer saved');
+ const kept=(await db.query('SELECT replaced_by FROM mis_salary_runs WHERE calc_no=$1',[saved.calcNo])).rows[0].replaced_by;
+ assert.match(kept,/^deleted by office\.hr \(Office HR\): Roster to be corrected$/,'the deleted calculation is kept with who and why');
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'Roster to be corrected',user:office}),404);
+ assert.equal((await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-03',user:office})).replaced,'','it can be prepared again');
+ const page=source('src/salary-processing.jsx');
+ assert.match(page,/\['employee','Employee salary'\]/);
+ assert.match(page,/Prepare for all<\/button>/);
+ assert.match(page,/Delete salary for given month<\/button>/);
 });
