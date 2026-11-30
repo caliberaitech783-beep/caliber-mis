@@ -94,3 +94,35 @@ export async function withVlbTripHandovers(client,records,permittedSites=null){
  const linked=new Map(linkVlbTripHandovers([...all.values()]).map(row=>[String(row.id),row]));
  return records.map(row=>linked.get(String(row.id)));
 }
+
+// Unfinished trips (Pulse errors 6-10, owner 30 Nov 2026: "for the unfinished trip we will not change anything in back
+// but I don't want this thing to continue further"). Jayant V118, 1 Nov Shift C, record 7224: the last trip loaded at
+// 04:03 and was never unloaded on any card. Cards saved before UNFINISHED_TRIP_RULE_FROM keep what they hold; a card
+// saved from then on follows two rules, on every save (manual, scan, approve, post, API):
+// 1. On one card a trip with a loading time and no unloading time can only be the last trip: a later trip that loads
+//    means the earlier one ended, and its unloading time must be entered from the card.
+// 2. When the vehicle's card of the previous shift ends with such an open trip, this card must begin with that trip's
+//    unloading (a row with the unloading time only) before its first new loading. The linker above then joins the two
+//    rows and counts the trip once.
+export const UNFINISHED_TRIP_RULE_FROM='2026-11-30T18:30:00.000Z';
+const filled=value=>String(value??'').trim()!=='';
+const loadingOnlyRow=row=>Boolean(row)&&filled(row.loadingTime)&&!filled(row.unloadingTime)&&!isUnloadingOnlyTrip(row);
+const timedRows=card=>(card?.trips||[]).filter(row=>row&&(filled(row.loadingTime)||filled(row.unloadingTime)));
+export function unfinishedTripIssues(card){
+ if(!card||card.timeMode==='without'||!Array.isArray(card.trips))return {};
+ const trips=card.trips,issues={};
+ trips.forEach((row,i)=>{
+  if(!loadingOnlyRow(row))return;
+  const j=trips.findIndex((next,k)=>k>i&&next&&filled(next.loadingTime)&&!isUnloadingOnlyTrip(next));
+  if(j<0)return;
+  issues[`trips.${i}.unloadingTime`]=`Trip ${i+1} loaded at ${String(row.loadingTime).trim()} has no unloading time, but trip ${j+1} loads after it. Enter trip ${i+1}'s unloading time from the card: a trip cannot stay unfinished while new trips start.`;
+ });
+ return issues;
+}
+// The open last trip of a card ({row, index}), or null.
+export function openLastTrip(card){
+ if(!card||card.timeMode==='without')return null;
+ const last=timedRows(card).at(-1);
+ return loadingOnlyRow(last)?{row:last,index:card.trips.indexOf(last)}:null;
+}
+export const startsWithUnloading=card=>{const first=timedRows(card)[0];return Boolean(first&&isUnloadingOnlyTrip(first));};

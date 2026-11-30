@@ -78,6 +78,25 @@ export async function sameContextBatches(client,batch){
  return rows.filter(row=>row.id===batch.id||(row.expected_context?.logBookKind||'')===(context.logBookKind||'')&&canonicalSiteName(row.expected_context?.location)===site);
 }
 
+// Scan entries of the same card date and site in every shift (Pulse errors 6-10, owner 30 Nov 2026). Jayant V137,
+// 15 Nov, Form 1724: one Shift B paper was uploaded twice, once upside down, into a Shift B and a Shift C entry, and
+// both were saved (records 88545 and 60432). The same paper is the same paper whatever entry it lands in, so the
+// picture and content checks look across the shifts of the day; a shift continuation (isShiftContinuation) still is not
+// a duplicate.
+export async function sameDayBatches(client,batch){
+ const context=batch.expected_context;if(!context?.bookDate)return [batch];
+ const rows=(await client.query("SELECT id,name,kind,expected_context FROM mis_scan_batches WHERE kind=$1 AND expected_context->>'bookDate'=$2 AND NOT(expected_context ?| ARRAY['deletedVlbBatch','deletedScanEntry'])",[batch.kind,context.bookDate])).rows;
+ const site=canonicalSiteName(context.location);
+ return rows.filter(row=>row.id===batch.id||(row.expected_context?.logBookKind||'')===(context.logBookKind||'')&&canonicalSiteName(row.expected_context?.location)===site);
+}
+const batchShift=(batches,id)=>batches.find(row=>row.id===id)?.expected_context?.cardShift||'';
+// The sibling that makes this card a duplicate: a card of the same shift, else (unless sameShiftOnly) a card of
+// another shift of the day that is not a shift continuation of this one.
+function duplicateSibling(candidates,batches,shiftOf,current,sameShiftOnly){
+ const data=row=>({...(row.draft||{}),cardShift:batchShift(batches,row.batch_id)||row.draft?.cardShift});
+ return candidates.find(row=>!otherShift(data(row),shiftOf))||(!sameShiftOnly&&candidates.find(row=>otherShift(data(row),shiftOf)&&!isShiftContinuation(data(row),current)))||null;
+}
+
 export function originalSummary(row){return {cardId:row.id,batchId:row.batch_id,entryName:row.batch_name||null,ordinal:row.ordinal,bookNo:row.book_no||null};}
 
 // Exact byte match anywhere in the operational period (unchanged rule, now with the entry name).
@@ -85,10 +104,10 @@ export async function findExactDuplicate(client,imageHash,excludeId=null){
  return (await client.query(`SELECT c.id,c.batch_id,b.name AS batch_name,c.ordinal,l.book_no FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${liveCardSql('c')} AND c.image_hash=$1 AND ($2::uuid IS NULL OR c.id<>$2) ORDER BY c.created_at,c.id LIMIT 1`,[imageHash,excludeId])).rows[0]||null;
 }
 
-// Closest fingerprint among live cards for the same date, site and shift.
+// Closest fingerprint among live cards for the same date and site, in every shift of the day.
 export async function findVisualDuplicate(client,batch,fingerprint,settings=scanFingerprintSettings(),excludeId=null){
  if(!settings.enabled||!fingerprint)return null;
- const batches=await sameContextBatches(client,batch);
+ const batches=await sameDayBatches(client,batch);
  const rows=(await client.query(`SELECT c.id,c.batch_id,b.name AS batch_name,c.ordinal,c.fingerprint,l.book_no FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${liveCardSql('c')} AND c.batch_id=ANY($1::uuid[]) AND c.fingerprint IS NOT NULL AND ($2::uuid IS NULL OR c.id<>$2)`,[batches.map(b=>b.id),excludeId])).rows;
  const best=closestFingerprint(fingerprint,rows,settings);
  if(!best||best.match==='different')return null;
@@ -136,14 +155,14 @@ const savedDoorKeys=(door,kind,doorKey)=>new Set([doorKey,separatorCorrectedKey(
 export async function findContentDuplicate(client,kind,card,batch,{bookDate,door,number,current=null,sameShiftOnly=false}){
  const doorKey=cardMachineKey(door||scanDoorValue(card),kind);
  if(!bookDate||!doorKey||!number)return null;
- const batches=await sameContextBatches(client,batch);
+ const batches=sameShiftOnly?await sameContextBatches(client,batch):await sameDayBatches(client,batch);
+ const shiftOf=current||{...card.draft,cardShift:batch.expected_context?.cardShift||card.draft?.cardShift};
  const siblings=(await client.query(`SELECT c.id,c.batch_id,b.name AS batch_name,c.ordinal,c.raw_fields,c.draft,l.book_no FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.deleted_at IS NULL WHERE c.batch_id=ANY($1::uuid[]) AND c.id<>$2 AND c.duplicate_of IS NULL AND c.status NOT IN('rejected','posted') AND c.draft->>'bookDate'=$3 AND regexp_replace(upper(COALESCE(NULLIF(c.draft->>'aFormNo',''),c.draft->>'jobCardNo','')),'[^A-Z0-9]','','g')=$4 AND (c.created_at<$5 OR (c.created_at=$5 AND c.id<$2)) ORDER BY c.created_at,c.id`,[batches.map(b=>b.id),card.id,bookDate,number,card.created_at])).rows;
- const sibling=siblings.map(row=>decodeScanRow(row)).find(row=>scanDoorKey(row,kind)===doorKey);
+ const sibling=duplicateSibling(siblings.map(row=>decodeScanRow(row)).filter(row=>scanDoorKey(row,kind)===doorKey),batches,shiftOf,current,sameShiftOnly);
  if(sibling)return {kind:'card',...originalSummary(sibling)};
  const savedRows=(await client.query(`SELECT l.id,l.book_no,l.data,l.data->>'scanCardId' AS scan_card_id,l.data->>'scanBatchId' AS scan_batch_id FROM mis_log_books l WHERE l.book_type=$1 AND l.book_date=$2 AND l.deleted_at IS NULL AND ${await savedNumberSql(client)}=$3 AND COALESCE(l.data->>'scanCardId','')<>$4`,[batch.expected_context?.logBookKind==='lmv'?'lmv':kind,bookDate,number,card.id])).rows;
  const savedKeys=savedDoorKeys(door||scanDoorValue(card),kind,doorKey);
  const matching=savedRows.filter(row=>savedKeys.has(cardMachineKey(row.data?.door||row.data?.doorText,kind)));
- const shiftOf=current||{...card.draft,cardShift:batch.expected_context?.cardShift||card.draft?.cardShift};
  const saved=matching.find(row=>!(sameShiftOnly&&otherShift(row.data,shiftOf))&&!isShiftContinuation(row.data,current));
  const continued=!saved&&current&&matching.find(row=>isShiftContinuation(row.data,current));
  if(continued)return {kind:'continuation',bookNo:continued.book_no,shift:vlbRecordShift(continued.data)};
@@ -288,12 +307,12 @@ export async function preloadDuplicateChecks(client,batch,cards,{lap=()=>{}}={})
  const numbers=[...new Set(cards.map(card=>cardNumberKey(kind==='vehicle'?card.draft?.aFormNo:card.draft?.jobCardNo)).filter(Boolean))];
  const dates=[...new Set([batch.expected_context?.bookDate,...cards.map(card=>card.draft?.bookDate)].filter(date=>/^\d{4}-\d{2}-\d{2}$/.test(date||'')))];
  const imageDuplicates=new Set(ids.size?(await client.query(`SELECT current.id FROM mis_scan_cards current WHERE current.id=ANY($1::uuid[]) AND EXISTS(SELECT 1 FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.image_hash=current.image_hash AND c.id<>current.id AND c.status NOT IN('rejected') AND (c.status<>'posted' OR (l.id IS NOT NULL AND l.deleted_at IS NULL)) AND (c.created_at<current.created_at OR (c.created_at=current.created_at AND c.id<current.id)))`,[[...ids]])).rows.map(row=>row.id):[]);lap('duplicate-image');
- let siblings=[],savedRows=[];
+ let siblings=[],savedRows=[],batches=[];
  if(numbers.length){
-  const batches=await sameContextBatches(client,batch);lap('duplicate-batches');
+  batches=await sameDayBatches(client,batch);lap('duplicate-batches');
   // Only the identity of each candidate is read (date, card number, door), not its whole draft.
   const number=NUMBER_KEY_SQL("NULLIF(c.draft->>'aFormNo',''),c.draft->>'jobCardNo'");
-  siblings=(await client.query(`SELECT c.id,c.batch_id,b.name AS batch_name,c.ordinal,c.created_at,c.draft->>'bookDate' AS book_date,${number} AS number,CASE WHEN c.raw_fields ? '__caliberUtf8JsonV1' THEN c.raw_fields ELSE jsonb_build_object('door',c.raw_fields->'door') END AS raw_fields,CASE WHEN c.draft ? '__caliberUtf8JsonV1' THEN c.draft ELSE jsonb_build_object('doorTextWritten',c.draft->'doorTextWritten','doorText',c.draft->'doorText','door',c.draft->'door') END AS draft,l.book_no FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.deleted_at IS NULL WHERE c.batch_id=ANY($1::uuid[]) AND c.duplicate_of IS NULL AND c.status NOT IN('rejected','posted') AND ${number}=ANY($2::text[]) ORDER BY c.created_at,c.id`,[batches.map(b=>b.id),numbers])).rows.map(row=>decodeScanRow(row));lap('duplicate-cards');
+  siblings=(await client.query(`SELECT c.id,c.batch_id,b.name AS batch_name,c.ordinal,c.created_at,c.draft->>'bookDate' AS book_date,${number} AS number,CASE WHEN c.raw_fields ? '__caliberUtf8JsonV1' THEN c.raw_fields ELSE jsonb_build_object('door',c.raw_fields->'door') END AS raw_fields,CASE WHEN c.draft ? '__caliberUtf8JsonV1' THEN c.draft ELSE jsonb_build_object('doorTextWritten',c.draft->'doorTextWritten','doorText',c.draft->'doorText','door',c.draft->'door',${CONTINUATION_FIELDS.map(field=>`'${field}',c.draft->'${field}'`).join(',')}) END AS draft,l.book_no FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.deleted_at IS NULL WHERE c.batch_id=ANY($1::uuid[]) AND c.duplicate_of IS NULL AND c.status NOT IN('rejected','posted') AND ${number}=ANY($2::text[]) ORDER BY c.created_at,c.id`,[batches.map(b=>b.id),numbers])).rows.map(row=>decodeScanRow(row));lap('duplicate-cards');
   if(dates.length){
    const savedNumber=await savedNumberSql(client);
    savedRows=(await client.query(`SELECT l.id,l.book_no,to_char(l.book_date,'YYYY-MM-DD') AS book_date,${savedNumber} AS number,jsonb_build_object('door',l.data->'door','doorText',l.data->'doorText',${CONTINUATION_FIELDS.map(field=>`'${field}',l.data->'${field}'`).join(',')}) AS data,l.data->>'scanCardId' AS scan_card_id,oc.id AS origin_id,oc.batch_id AS origin_batch_id,ob.name AS origin_batch_name,oc.ordinal AS origin_ordinal FROM mis_log_books l LEFT JOIN mis_scan_cards oc ON oc.id=CASE WHEN l.data->>'scanCardId' ~ ${UUID_SQL} THEN (l.data->>'scanCardId')::uuid END LEFT JOIN mis_scan_batches ob ON ob.id=oc.batch_id WHERE l.book_type=$1 AND l.book_date=ANY($2::date[]) AND l.deleted_at IS NULL AND ${savedNumber}=ANY($3::text[]) ORDER BY l.id`,[batch.expected_context?.logBookKind==='lmv'?'lmv':kind,dates,numbers])).rows;lap('duplicate-saved');
@@ -307,7 +326,8 @@ export async function preloadDuplicateChecks(client,batch,cards,{lap=()=>{}}={})
    if(!bookDate||!doorKey||!number)return null;
    if(!numbers.includes(number)||!dates.includes(bookDate))return findContentDuplicate(client,kind,card,batch,{bookDate,door,number,current});
    const created=time(card.created_at);
-   const sibling=siblings.find(row=>row.id!==card.id&&row.number===number&&row.book_date===bookDate&&(time(row.created_at)<created||(time(row.created_at)===created&&row.id<card.id))&&scanDoorKey(row,kind)===doorKey);
+   const shiftOf=current||{...card.draft,cardShift:batch.expected_context?.cardShift||card.draft?.cardShift};
+   const sibling=duplicateSibling(siblings.filter(row=>row.id!==card.id&&row.number===number&&row.book_date===bookDate&&(time(row.created_at)<created||(time(row.created_at)===created&&row.id<card.id))&&scanDoorKey(row,kind)===doorKey),batches,shiftOf,current,false);
    if(sibling)return {kind:'card',...originalSummary(sibling)};
    const matching=savedRows.filter(row=>row.number===number&&row.book_date===bookDate&&(row.scan_card_id||'')!==card.id&&savedDoorKeys(door||scanDoorValue(card),kind,doorKey).has(cardMachineKey(row.data?.door||row.data?.doorText,kind)));
    const saved=matching.find(row=>!isShiftContinuation(row.data,current));

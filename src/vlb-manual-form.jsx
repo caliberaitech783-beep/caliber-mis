@@ -1,5 +1,5 @@
 import {transferPeriodLabel} from '../shared/log-book-transfers.mjs';
-import {shiftMeterIssues} from '../shared/trip-card-rules.mjs';
+import {shiftMeterIssues,hmrMeterReplaced} from '../shared/trip-card-rules.mjs';
 import {idleShiftHours} from '../shared/breakdown-hours-source.mjs';
 import BreakdownHoursField from './breakdown-hours-field.jsx';
 import {logBookEmployees} from '../shared/log-book-employees.mjs';
@@ -130,7 +130,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch}){
  const transferNote=transferPeriodLabel(asset,form,selectedShift);
 
  const meterIssues=shiftMeterIssues(form,kind);
- const kmr=delta(form.openingKmr,form.closingKmr),hmr=delta(form.openingHmr,form.closingHmr);
+ const kmr=delta(form.openingKmr,form.closingKmr),hmr=hmrMeterReplaced(form)?delta(0,form.replacementHmr??''):delta(form.openingHmr,form.closingHmr);
 
  useEffect(()=>{let stale=false;setHours(null);setHoursError('');if(!form.bookDate||!form.assetId||!form.shiftId||!form.location){setHoursLoading(false);return;}setHoursLoading(true);const timer=setTimeout(()=>{api('/api/log-books/hours',{method:'POST',body:JSON.stringify({bookDate:form.bookDate,assetId:form.assetId,shiftId:form.shiftId,location:form.location,shiftHours:form.shiftHours,runningHours:hmr})}).then(value=>{if(!stale)setHours(value)}).catch(e=>{if(!stale)setHoursError(e.message)}).finally(()=>{if(!stale)setHoursLoading(false)});},500);return ()=>{stale=true;clearTimeout(timer)};},[vehicle,form.bookDate,form.assetId,form.shiftId,form.location,form.shiftHours,hmr,session.token]);
 
@@ -199,7 +199,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch}){
 {vehicle&&<><Field label="Opening reading (KMR)"><input type="number" min="0" step="0.001" required value={form.openingKmr} onChange={e=>update('openingKmr',e.target.value)}/></Field>
 <Field label="Closing reading (KMR)" issue={meterIssues.closingKmr}><input type="number" min="0" step="0.001" required value={form.closingKmr} onChange={e=>update('closingKmr',e.target.value)}/></Field>
 </>}<Field label="Opening reading (HMR)"><input type="number" min="0" step="0.001" required value={form.openingHmr} onChange={e=>update('openingHmr',e.target.value)}/></Field>
-<Field label="Closing reading (HMR)" issue={meterIssues.closingHmr}><input type="number" min="0" step="0.001" required value={form.closingHmr} onChange={e=>update('closingHmr',e.target.value)}/></Field>
+<Field label="Closing reading (HMR)" issue={meterIssues.closingHmr}><input type="number" min="0" step="0.001" required value={form.closingHmr} onChange={e=>update('closingHmr',e.target.value)}/></Field>{hmrMeterReplaced(form)&&<Field label="Actual working hours" hint="HMR meter replaced during the shift" issue={meterIssues.replacementHmr}><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}
 <Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR" issue={meterIssues.closingKmr}><output>{fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR" issue={meterIssues.closingHmr}><output>{fixed(hmr)}</output></Field>
      </div></section>
 

@@ -18,7 +18,10 @@ import {registerOperationsSteps} from './operations-steps-api.mjs';
 export {assetBookKind} from '../../shared/equipment-kind.mjs';
 import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs';
 import {normalizeManualDetails} from '../../shared/manual-log-book-details.mjs';
-import {cardOnShiftClock} from '../../shared/shift-clock.mjs';
+import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
+import {withoutEstimatedTimes} from '../../shared/trip-time-estimate.mjs';
+import {assertTripsFinished} from '../rules/vlb-unfinished-trip.mjs';
+import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
 import {registerManpowerReports} from './manpower-report-api.mjs';
@@ -52,7 +55,7 @@ import {mirrorReadAt,readBreakdownRowsWithMirror,withPulseCopyTime} from '../ser
 import {registerElbPulseRepair} from './elb-pulse-repair.mjs';
 import {logBookSiteScope,logBookAccountLocation,siteAllowed,requireLogBookSite,employeeAtLocation} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
-import {activeWorkOrders,workOrderJobTypes,WORK_ORDER_MASTERS,meterRuleIssues,shiftMeterIssues,kmrMeterReplaced,normalizeCardShift,CARD_SHIFTS,formatBookNumber,bookShiftCode,matchingWorkOrders,machineLabel,machineSummary,machineDiscrepancies,systemBookDate,latestWorkOrder,interTripGap,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
+import {activeWorkOrders,workOrderJobTypes,WORK_ORDER_MASTERS,meterRuleIssues,shiftMeterIssues,kmrMeterReplaced,hmrMeterReplaced,normalizeCardShift,CARD_SHIFTS,formatBookNumber,bookShiftCode,matchingWorkOrders,machineLabel,machineSummary,machineDiscrepancies,systemBookDate,latestWorkOrder,interTripGap,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
 import {assignmentWindows,logBookAssignment,applyTransferPortion} from '../../shared/log-book-transfers.mjs';
 import {summarizePulseHours} from '../rules/log-book-hours.mjs';
@@ -108,6 +111,13 @@ export function normalizeDrillLogBook(input={}){
  return {docType:'DLB',batchId:text(input.batchId),bookDate,location,projectName:text(input.projectName||location,200),assetId,employeeId,shiftId,workOrderId,shiftPeriod,shiftHours,drillCardNo:text(input.drillCardNo,100),compressorOpening,compressorClosing,compressorRunning,machineOpening,machineClosing,machineRunning,jobs,breakdowns,requestKey:text(input.requestKey||randomUUID())};
 }
 
+// Pulse errors 6-10 (owner, 30 Nov 2026): a trip time that cannot be true stops every save of a Vehicle Log Book,
+// not only the scan auto-save. Times are judged on the card's shift clock (shared/shift-clock.mjs tripTimeConflicts).
+export function assertTripTimesInOrder(data){
+ if(!data||data.timeMode==='without')return;
+ const conflicts=tripTimeConflicts(data);
+ if(conflicts.length)fail(conflicts.map(row=>row.message).join(' '));
+}
 export function employeeCode(record={}){return text(record.employeeId||record.empId||record.employeeCode||record.empCode||record.caliberId||record.code||record.idNo);}
 export function timeGapMinutes(start,end){
  const parse=value=>{const m=text(value).match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);if(!m||Number(m[1])>23||Number(m[2])>59||Number(m[3]||0)>59)fail('Loading and unloading times must be valid clock times.');return Number(m[1])*3600+Number(m[2])*60+Number(m[3]||0)};
@@ -134,11 +144,13 @@ export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false}
 const openingKmr=vehicle?number(input.openingKmr,'Opening KMR',{signed:true}):null,closingKmr=vehicle?number(input.closingKmr,'Closing KMR',{signed:true}):null;
 if(vehicle){const limits=Object.values(shiftMeterIssues(input,meterKind));if(limits.length)fail(limits.join(' '));}
 const replacementKmr=vehicle&&kmrMeterReplaced(input,meterKind)?number(input.replacementKmr,'Actual KMR distance'):null;
+const replacementHmr=vehicle&&hmrMeterReplaced(input)?number(input.replacementHmr,'Actual HMR hours'):null;
 const timeMode=input.timeMode==='without'?'without':'with';
  if(!Array.isArray(input.trips??[]))fail('Trip details must be a list.');
  if((input.trips||[]).length>300)fail('A log book can contain up to 300 trip rows.');
  const trips=vehicle?(input.trips||[]).map((row,index)=>{
    if(!row||typeof row!=='object'||Array.isArray(row))fail('Invalid trip row.');
+   row=withoutEstimatedTimes(row);
    const equipmentName=text(row.equipmentName);if(tripEquipmentRequired(row,timeMode)&&!equipmentName)fail(`Enter the loading equipment for trip row ${index+1}.`);
    const tripCount=number(row.tripCount,`Trips in row ${index+1}`,{integer:true});if(tripCount<1)fail('Each trip row must contain at least one trip.');
    const loadingTime=timeMode==='with'?text(row.loadingTime,8):'',unloadingTime=timeMode==='with'?text(row.unloadingTime,8):'';
@@ -147,9 +159,9 @@ const timeMode=input.timeMode==='without'?'without':'with';
  }):[];
  if(noTrips&&trips.length)fail(NO_TRIP_VEHICLE_MESSAGE);
  trips.forEach((row,index)=>{row.gapMinutes=timeMode==='with'?interTripGap(trips,index):null});
- const workingHmr=openingHmr===null||closingHmr===null?null:rounded(closingHmr-openingHmr);
+ const workingHmr=replacementHmr!==null?rounded(replacementHmr):openingHmr===null||closingHmr===null?null:rounded(closingHmr-openingHmr);
  return {...normalizeManualDetails(input,kind),bookDate,location,...(input.bookShiftCode?{bookShiftCode:input.bookShiftCode}:{}),assetId,employeeId,shiftId,shiftHours,...(manualEntry?{manualShift:isManualShift(input.manualShift)?input.manualShift:'',manualShiftOverride:true}:{}),docType:kind==='lmv'?'LMV':vehicle?'VLB':'QLB',
-   meterRuleErrors:meterRuleIssues(input,meterKind),openingKmr,closingKmr,openingHmr,closingHmr,...(replacementKmr!==null?{replacementKmr}:{}),totalRunningKmr:vehicle?rounded(replacementKmr??(closingKmr-openingKmr)):null,totalWorkingHmr:workingHmr,
+   meterRuleErrors:meterRuleIssues(input,meterKind),openingKmr,closingKmr,openingHmr,closingHmr,...(replacementKmr!==null?{replacementKmr}:{}),...(replacementHmr!==null?{replacementHmr}:{}),totalRunningKmr:vehicle?rounded(replacementKmr??(closingKmr-openingKmr)):null,totalWorkingHmr:workingHmr,
    cardShift:CARD_SHIFTS[input.cardShift]?input.cardShift:'',bookDateSource:text(input.bookDateSource||'manual'),machineSummary:machineSummary(trips),scanMachineSummary:Array.isArray(input.scanMachineSummary)?input.scanMachineSummary.map(r=>({...r,equipmentName:text(r.equipmentName),tripCount:number(r.tripCount,'Machine summary trips',{integer:true})})):[],
    aFormNo:vehicle?text(input.aFormNo):'',jobCardNo:kind==='equipment'?text(input.jobCardNo):'',remark:text(input.remark,4000),timeMode,trips,shiftStatus,statusReason:kind==='equipment'?text(input.statusReason,2000):'',
    totalRecords:trips.length,openingTrips:trips.reduce((sum,row)=>sum+(row.loadingTime?row.tripCount:0),0),endingTrips:trips.reduce((sum,row)=>sum+(row.unloadingTime?row.tripCount:0),0),totalTrips:trips.reduce((sum,row)=>sum+vlbCountedTrips(row,timeMode),0),
@@ -160,7 +172,7 @@ const woNames=WORK_ORDER_MASTERS;
 const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r.number||r.code||r.name);
 // assets: the Equipment master with aliases attached when the caller has already read it (a scan card
 // save reads it once, from the shared master copy, before its transaction starts).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null}={}){
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId=null}={}){
  requireOperationalDate(input.bookDate||systemBookDate());
  // knownAssets already carry their transfer history and aliases (readSaveEquipment in the scan routes).
  const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
@@ -228,7 +240,10 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  if(kind==='vehicle'&&data.timeMode==='with'){
   const read=cardOnShiftClock(data);
   if(read!==data){data.trips=read.trips;data.trips.forEach((row,index)=>{row.durationMinutes=row.loadingTime&&row.unloadingTime?timeGapMinutes(row.loadingTime,row.unloadingTime):null;row.gapMinutes=interTripGap(data.trips,index);});}
+  assertTripTimesInOrder(data);
+  await assertTripsFinished(client,data,{recordId});
  }
+ if(kind==='vehicle')await assertMeterContinuity(client,data,{recordId});
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
  if(kind!=='lmv'||data.masterShiftStart){
   const windows=assignmentWindows(historicalRecord||{...asset,id:data.assetId},historicalRecord?.transferHistory||[]);
@@ -270,12 +285,13 @@ export async function joinVlbCardSheet(client,target,sheetData,{actor='',applyHo
  if((saved.timeMode||'with')!==(sheetData.timeMode||'with'))throw Object.assign(new Error(`Sheet ${label} was read ${sheetData.timeMode==='without'?'without':'with'} trip times but ${row.book_no} was saved ${saved.timeMode==='without'?'without':'with'} them. Use the same With time / Without time choice on both sheets.`),{status:409});
  const heldNumbers=savedCardSheets(saved).map(held=>held.sheetNo),firstHeld=heldNumbers.length?Math.min(...heldNumbers):1;
  const trips=sheet.sheetNo<firstHeld?[...(sheetData.trips||[]),...(saved.trips||[])]:[...(saved.trips||[]),...(sheetData.trips||[])];
- const meters={openingHmr:sheetMeter([saved.openingHmr,sheetData.openingHmr],Math.min),closingHmr:sheetMeter([saved.closingHmr,sheetData.closingHmr],Math.max)};
+ const meters=hmrMeterReplaced(saved)?{}:{openingHmr:sheetMeter([saved.openingHmr,sheetData.openingHmr],Math.min),closingHmr:sheetMeter([saved.closingHmr,sheetData.closingHmr],Math.max)};
  if(!kmrMeterReplaced(saved))Object.assign(meters,{openingKmr:sheetMeter([saved.openingKmr,sheetData.openingKmr],Math.min),closingKmr:sheetMeter([saved.closingKmr,sheetData.closingKmr],Math.max)});
  const summary=new Map();
  for(const entry of [...(saved.scanMachineSummary||[]),...(sheetData.scanMachineSummary||[])]){const key=summaryKey(entry.equipmentName);if(!key)continue;const prior=summary.get(key);summary.set(key,{...(prior||entry),tripCount:(prior?.tripCount||0)+Number(entry.tripCount||0)});}
  const joined={sheet:label,scanCardId:sheetData.scanCardId,scanBatchId:sheetData.scanBatchId,scanCardNumber:sheetData.scanCardNumber||null,tripRows:(sheetData.trips||[]).length,totalTrips:sheetData.totalTrips??null,openingHmr:sheetData.openingHmr??null,closingHmr:sheetData.closingHmr??null,openingKmr:sheetData.openingKmr??null,closingKmr:sheetData.closingKmr??null,...(sheetData.scanSaveMode?{scanSaveMode:sheetData.scanSaveMode}:{}),joinedBy:actor,joinedAt:new Date().toISOString()};
  const normalized=normalizeLogBook('vehicle',{...saved,...meters,trips,scanMachineSummary:[...summary.values()]});
+ assertTripTimesInOrder({...saved,...normalized});
  const loaderHolds=(sheetData.siteHolds||[]).filter(hold=>hold.role==='vlb_loader');
  const next={...saved,...normalized,joinedSheets:[...(Array.isArray(saved.joinedSheets)?saved.joinedSheets:[]),joined],siteHolds:[...(saved.siteHolds||[]),...loaderHolds]};
  // The first sheet saved before its box was read: with two sheets, it is sheet 1 of 2.
@@ -638,7 +654,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      mark('prepare');
      const actor=req.session.login||req.session.name,prefetched=await prefetchBreakdownRows(readBreakdownRows,actor);mark('breakdown_feed');
      client=await pool.connect();mark('connection');await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock_shared(709224102)');mark('transaction_lock');
-     const data=await resolveLogBookData(client,kind,req.body,{enforceEmployeeSite:true,manualEntry:true});
+     const data=await resolveLogBookData(client,kind,req.body,{enforceEmployeeSite:true,manualEntry:true,recordId:updating?req.params.id:null});
      mark('validation');
      // The site, date and shift scope is locked before the record row, the same order the
      // batch routes use, so a batch action and a card edit never wait on each other.

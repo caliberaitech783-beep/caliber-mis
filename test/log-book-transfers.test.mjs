@@ -7,6 +7,7 @@ test('both books accept historical assignments and enforce the exact overnight t
  const db=new PGlite();
  t.after(()=>db.close());
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
+ await db.exec('CREATE TABLE mis_log_books(id BIGSERIAL PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,created_at TIMESTAMPTZ DEFAULT NOW(),deleted_at TIMESTAMPTZ)'); // read by the unfinished-trip and meter continuity checks
  const source='Majari',destination='Gauri Pauni';
  const date='2026-11-12',next='2026-11-13';
  const move={status:'Completed',transferDate:next,transferTime:'02:30:15',source,destination};
@@ -56,6 +57,7 @@ test('Sasti keeps entering up to the transfer time on VLB, ELB and LMV; Majri fr
  const db=new PGlite();
  t.after(()=>db.close());
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
+ await db.exec('CREATE TABLE mis_log_books(id BIGSERIAL PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,created_at TIMESTAMPTZ DEFAULT NOW(),deleted_at TIMESTAMPTZ)'); // read by the unfinished-trip and meter continuity checks
  const source='Sasti',destination='Majri',day='2026-11-15';
  const move={status:'Completed',transferDate:day,transferTime:'12:00:00',source,destination};
  const masters=[

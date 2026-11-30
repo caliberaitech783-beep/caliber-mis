@@ -44,6 +44,7 @@ test('VPC52 and VPC53 remain at Jayant through 17 November only',()=>{
 test('manual and scan validation use the transfer date for a previous site',async t=>{
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY, master_name TEXT, record_data JSONB)');
+ await db.exec('CREATE TABLE mis_log_books(id BIGSERIAL PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,created_at TIMESTAMPTZ DEFAULT NOW(),deleted_at TIMESTAMPTZ)'); // read by the unfinished-trip and meter continuity checks
  const add=async(name,data)=>(await db.query('INSERT INTO master_records(master_name,record_data) VALUES($1,$2) RETURNING id',[name,data])).rows[0].id;
  const id=await add('Equipment master',{category:'Vehicle',door:'VPC60',currentLocation:'Gauri Pauni'});
  const machine=await add('Equipment master',{category:'Equipment',door:'TPC 63',currentLocation:'Gauri Pauni'});

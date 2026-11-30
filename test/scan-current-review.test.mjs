@@ -38,7 +38,8 @@ test('scan save excludes a borrowed opening loader and counts a final load witho
 });
 test('genuinely missing values, invalid readings, summaries and missing pages still need correction',async()=>{
  const missing=await checkScanCard(client,'vehicle',card,{...draft,shiftHours:''});assert.ok(missing.errors.some(s=>/Shift hours/.test(s)));
- const invalid=await checkScanCard(client,'vehicle',card,{...draft,closingHmr:-1});assert.deepEqual(invalid.errors,[]);assert.match(invalid.data.meterRuleErrors.closingHmr,/below opening/);
+ // Pulse errors 6-10 (owner, 30 Nov 2026): a closing HMR below the opening no longer saves.
+ const invalid=await checkScanCard(client,'vehicle',card,{...draft,closingHmr:-1});assert.ok(invalid.errors.some(s=>/Closing HMR -1 is below opening HMR/.test(s)),JSON.stringify(invalid.errors));
  const summary=await checkScanCard(client,'vehicle',card,{...draft,scanMachineSummary:[{equipmentName:'D19',tripCount:2}]});assert.ok(summary.errors.some(s=>/summary mismatch/.test(s)));
  const back=await checkScanCard(client,'vehicle',{...card,expected_pages:2});assert.ok(back.errors.some(s=>/back page/.test(s)));
  const hours=await checkScanCard(client,'vehicle',card,{...draft,closingHmr:9});assert.match(hours.errors.join(' '),/HMR.*Exceeds limit/);
