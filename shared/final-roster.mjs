@@ -55,10 +55,27 @@ export const isOpenMark=mark=>Boolean(MARK.get(mark)?.open);
 const text=value=>String(value??'').trim();
 const round2=n=>Math.round(n*100)/100;
 export const validMonth=month=>Boolean(monthRange(month))&&String(month)>=ROSTER_FIRST_MONTH;
-export const monthDays=month=>{const range=monthRange(month);return range?daysBetween(range.from,range.to):[];};
+// Testing (30 Nov 2026, asked for Majri OC: "we need the month closer to 20th of this month and active it for lock the
+// salary roaster"): trip cards were approved only for 1 to 20 Nov 2026 (the attendance approval window), so the roster of
+// November 2026 closes on 20 Nov: it holds 1 to 20 Nov, its month has ended from 21 Nov, and Roster 1, Roster 2 and Lock
+// for salary open on those 20 days. Salary keeps the calendar month's days (shared/salary-calc.mjs).
+// The Azure setting FINAL_ROSTER_CLOSE_ON=YYYY-MM-DD closes that date's month on that date; =off gives every month whole.
+export const ROSTER_CLOSE_DEFAULT='2026-11-20';
+export function rosterCloseDay(env=process.env){
+ const value=String(env?.FINAL_ROSTER_CLOSE_ON??'').trim();
+ if(value.toLowerCase()==='off')return '';
+ return /^\d{4}-\d{2}-\d{2}$/.test(value)?value:ROSTER_CLOSE_DEFAULT;
+}
+// The days a month's roster holds: the calendar month, or up to the close day when it falls inside the month.
+export function rosterRange(month,env=process.env){
+ const range=monthRange(month);if(!range)return null;
+ const close=rosterCloseDay(env);
+ return close&&range.from<=close&&close<range.to?{...range,to:close,closesOn:close}:range;
+}
+export const monthDays=(month,env=process.env)=>{const range=rosterRange(month,env);return range?daysBetween(range.from,range.to):[];};
 export const monthLabel=month=>{const range=monthRange(month);return range?new Date(range.from+'T00:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}):text(month);};
-// The month has ended once today (India) is after its last day.
-export const monthEnded=(month,today)=>{const range=monthRange(month);return Boolean(range&&today>range.to);};
+// The month has ended once today (India) is after its last day (the close day, when the roster closes early).
+export const monthEnded=(month,today,env=process.env)=>{const range=rosterRange(month,env);return Boolean(range&&today>range.to);};
 export const lineNumber=line=>employeeNumber(line?.caliberCode)||employeeNumber(line?.employeeId)||employeeNumber(line?.number);
 export const employeeIdOf=number=>'CMPL'+number;
 

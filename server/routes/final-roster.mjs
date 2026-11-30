@@ -33,7 +33,7 @@ import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
-import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,monthLabel,checkHoliday,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber} from '../../shared/final-roster.mjs';
+import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,checkHoliday,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_public_holidays(id BIGSERIAL PRIMARY KEY,holiday_date DATE NOT NULL,name TEXT NOT NULL,scope TEXT NOT NULL,
@@ -83,7 +83,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const name=knownSite(site);
   if(!name)throw fail(400,'Choose a site.');
   if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
-  return {site:name,siteKey:canonicalSiteName(name),month,range:monthRange(month)};
+  return {site:name,siteKey:canonicalSiteName(name),month,range:rosterRange(month)};
  };
  const stateOf=row=>({roster1:row?.roster1||null,roster2:row?.roster2||null,lockedAt:row?.locked_at||null,lockedBy:row?.locked_name||row?.locked_by||'',trail:row?.trail||[]});
  const readState=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT * FROM mis_final_roster_months WHERE site_key=$1 AND month=$2${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
@@ -152,7 +152,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const prior=carryFrom(month);
   if(!prior)return new Map();
   const row=await readState(pool,siteKey,prior);
-  const roster=row?.locked_at&&row.snapshot?row.snapshot:await liveRoster({site,siteKey,month:prior,range:monthRange(prior)});
+  const roster=row?.locked_at&&row.snapshot?row.snapshot:await liveRoster({site,siteKey,month:prior,range:rosterRange(prior)});
   const opening=new Map((roster.people||[]).filter(p=>p.leave).map(p=>[p.number,p.leave]));
   const moved=numbers.filter(number=>!opening.has(number));
   if(moved.length){
@@ -194,7 +194,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const roster=buildRoster({site,month,today:day,people,duties,presence,locked,punches,holidays:holidayList,odStaff,sanctions,staffOt,leaves:leave.records,leaveRule:leave.rule,leaveOpening:opening});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
-  return {...roster,biometric,today:day,leaveRule:{workType:leave.workType,rule:leave.rule}};
+  return {...roster,biometric,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};
  }
  const punchRefusal=roster=>roster.biometric.machineAsked&&!roster.biometric.machineRead?'The machine punches could not be read from HR Pulse just now, so Roster 2 cannot be judged. '+roster.biometric.machineError:'';
 
@@ -340,7 +340,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    const refusal=punchRefusal(live)||lockRefusal(stateOf(row),live.summary);
    if(refusal)throw fail(409,refusal);
    const at_=iso();
-   const snapshot={site:live.site,month:live.month,days:live.days,people:live.people,pendingDates:live.pendingDates,summary:live.summary,holidays:live.holidays,biometric:live.biometric,today:live.today,leaveRule:live.leaveRule,
+   const snapshot={site:live.site,month:live.month,days:live.days,people:live.people,pendingDates:live.pendingDates,summary:live.summary,holidays:live.holidays,biometric:live.biometric,today:live.today,closesOn:live.closesOn||'',leaveRule:live.leaveRule,
     lockedAt:at_,lockedBy:label,salary:salaryLines(live)};
    await saveState(client,at,{...fields,lockedAt:at_,lockedBy:who,lockedName:label,snapshot},{action:'locked',by:who,name:label,at:at_,people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays});
    return {site:at.site,month,locked:true,lockedAt:at_,people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays};
