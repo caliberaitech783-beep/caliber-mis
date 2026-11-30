@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
+import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,findPeople,PEOPLE_SHOW,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -339,4 +339,23 @@ test('the open miss punches that stop Roster 2 are listed one per day, the same 
  const ui=source('src/final-roster.jsx');
  for(const piece of ['openMissPunches(people)','Show who they are','onRowClick={r=>openPerson(r.number,r.date)}','single.includes(startDate)?startDate'])
   assert.ok(ui.includes(piece),piece);
+});
+
+test('Step 2 smart search: ID with or without CMPL / CMLL and zeros, name words in any order, and Show',()=>{
+ const people=[
+  {number:'21959',employeeId:'CMPL21959',name:'ZADE SUNDAR LAL',designation:'TYRE HELPER',category:'staff',days:{'2026-11-01':{mark:'A'}}},
+  {number:'5982',employeeId:'CMPL5982',name:'SAGAR KORAM',designation:'MAINTENANCE INCHARGE',category:'staff',days:{'2026-11-06':{mark:'MP'}}},
+  {number:'19880',employeeId:'CMPL19880',name:'AAR MOHAMMAD',designation:'TIPPER DRIVER',category:'driver',days:{'2026-11-01':{mark:'P'}}}];
+ const ids=(query,show)=>findPeople(people,{query,show}).map(p=>p.number);
+ assert.deepEqual(ids(''),['21959','5982','19880']);
+ assert.deepEqual(ids('cmll5982'),['5982']);
+ assert.deepEqual(ids('CMPL05982'),['5982']);
+ assert.deepEqual(ids('598'),['5982']);
+ assert.deepEqual(ids('koram sagar'),['5982']);
+ assert.deepEqual(ids('tyre'),['21959']);
+ assert.deepEqual(ids('helper 5982'),[]);
+ assert.deepEqual(ids('','open'),['5982']);
+ assert.deepEqual(ids('','driver'),['19880']);
+ assert.deepEqual(ids('','staff'),['21959','5982']);
+ assert.deepEqual(PEOPLE_SHOW.map(o=>o.key),['all','open','staff','driver']);
 });
