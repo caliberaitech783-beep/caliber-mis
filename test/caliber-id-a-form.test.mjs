@@ -49,8 +49,8 @@ test('the department is read with the designation: the designation decides, the 
  assert.match(caliberCheckMessage(held.check),/^Scan read 5000\. This is NO TITLE, MAINTENANCE department\. Confirm NO TITLE drove this vehicle, or correct the number\./);
 });
 
-test('the right number with the right A Form no., with none, or with one that is merely different, is taken as before',()=>{
- for(const aForm of ['467','A467','0467','','999','12']){
+test('the right number with the right A Form no., with none, or with one that names nobody, is taken as before',()=>{
+ for(const aForm of ['467','A467','0467','','999']){
   const verdict=judge({read:'1618',aForm});
   assert.equal(verdict.employee?.id,1,'FORM A box '+(aForm||'(blank)'));assert.equal(verdict.check,null);assert.equal(verdict.aForm,undefined);
  }
@@ -107,8 +107,8 @@ test('the two boxes naming two working people of the site, one digit apart, stop
  assert.equal(verdict.employee,null);assert.equal(verdict.check.reason,'a-form-differs');
  assert.equal(caliberCheckMessage(verdict.check),'Scan read 4400. This is ANIL, TIPPER DRIVER. But the FORM A box says 15: at Majri OC that is 4401 (SUNIL), one digit away. Check the card and choose the driver from the list.');
  assert.equal(judge({read:'4401',aForm:'12'}).check.reason,'a-form-differs','and the other way round');
- // The box naming someone whose number is nothing like the one read is a misread A Form no.: the card goes on.
- assert.equal(judge({read:'4400',aForm:'467'}).employee.id,3);
+ // Owner, 30 Nov 2026: the box naming another working driver stops the card however far apart the numbers are
+ // (test 'the FORM A box naming another working driver of the site stops the card, however far apart').
  // An A Form no. written against two people of the site names neither: no stop, no correction.
  assert.equal(judge({read:'4400',aForm:'500'}).employee.id,3);
  assert.equal(judge({read:'1610',aForm:'500'}).check.aForm,undefined);
@@ -146,4 +146,40 @@ test('without A Form Master the scan judges exactly as it did',()=>{
  assert.equal(judge({read:'1610',aForm:'467'},noMaster).check.reason,'other-site');
  assert.equal(judge({read:'1610',aForm:'467'},noMaster).check.aForm,undefined);
  assert.equal(judge({read:'4400',aForm:'15'},noMaster).employee.id,3);
+ assert.equal(judge({read:'4400',aForm:'467'},noMaster).employee.id,3);
+});
+
+// Owner, 30 Nov 2026 ("Yes, build it"): a card on which the driver wrote a colleague's Caliber ID, while his name
+// and his own A Form no. were written correctly, was saved under the colleague, who was then counted for two shifts
+// that day. The two numbers were nothing alike, so the one-digit rule let it through. Now a working driver or
+// operator of the site named by the FORM A box, other than the person the number belongs to, stops the card.
+test('the FORM A box naming another working driver of the site stops the card, however far apart',()=>{
+ const verdict=judge({read:'4400',aForm:'467'});
+ assert.equal(verdict.employee,null);assert.equal(verdict.check.reason,'a-form-differs');
+ assert.deepEqual(verdict.check.aForm,{no:'467',id:'1618',name:'RAM'});
+ assert.equal(caliberCheckMessage(verdict.check),'Scan read 4400. This is ANIL, TIPPER DRIVER. But the FORM A box says 467: at Majri OC that is 1618 (RAM), a different person. Check the card and choose the driver from the list.');
+ assert.match(caliberCheckMessage(verdict.check,'equipment'),/choose the operator from the list\.$/);
+ // The right number with a box naming another man: the same stop.
+ assert.equal(judge({read:'1618',aForm:'12'}).check.reason,'a-form-differs');
+ // The one-digit case keeps its own words.
+ assert.match(caliberCheckMessage(judge({read:'4400',aForm:'15'}).check),/that is 4401 \(SUNIL\), one digit away\./);
+ // A box that names nobody, a helper, two people of the site or no number at all stops nothing by itself.
+ for(const aForm of ['999','88','500','A'])assert.equal(judge({read:'4400',aForm}).employee.id,3,'FORM A box '+aForm);
+ // A number of another site, with a box naming a driver here who is nothing like it, is not filled from the box.
+ const far=judge({read:'1610',aForm:'15'});
+ assert.equal(far.employee,null);assert.equal(far.check.reason,'other-site');
+ // The scan leaves the card without a driver, so it is never saved on its own.
+ const held=applyCaliberCheck({raw:{employeeCode:'4400'},draft:{location:MAJRI,aFormNo:'467'}},lists());
+ assert.equal(held.draft.employeeId,'');assert.equal(held.raw.caliberCheck.reason,'a-form-differs');
+});
+
+test('a FORM A box read with an S in front of the number is read as a 5 too',()=>{
+ // The scan read a written "519" as "S19".
+ const masters=[...lists(),person(30,6100,'FIVE NINETEEN','VOLVO DRIVER'),form(130,'519',6100)];
+ assert.equal(judge({read:'6100',aForm:'S19'},masters).employee.id,30,'the box agrees with the number');
+ const held=judge({read:'4400',aForm:'S19'},masters);
+ assert.equal(held.check.reason,'a-form-differs');assert.deepEqual(held.check.aForm,{no:'S19',id:'6100',name:'FIVE NINETEEN'});
+ // A register that really holds "S19" for one man and "519" for another: the box names nobody.
+ const both=[...masters,person(31,6200,'ESS NINETEEN','VOLVO DRIVER'),form(131,'S19',6200)];
+ assert.equal(judge({read:'4400',aForm:'S19'},both).employee.id,3);
 });

@@ -6,7 +6,8 @@
 //   - was read, and the two readings of the card (where there are two) agree,
 //   - belongs to exactly one employee at the card's site who is on HR's list (shared/log-book-access.mjs),
 //   - that employee has not left, and
-//   - that employee is a driver or operator, or a person has already confirmed once that he or she drives.
+//   - that employee is a driver or operator, or a person has already confirmed once that he or she drives, and
+//   - the FORM A box of a trip card does not name another working driver or operator of the site (see judgeCaliberId).
 // Every other card is held for one of the reasons below. Nothing here reads the name written on the card or the
 // vehicle's earlier drivers: the owner removed those checks on 22 Nov 2026.
 import {employeeReferenceKeys,employeeReferenceVariants} from './employee-identity.mjs';
@@ -159,9 +160,12 @@ function namedByAForm(masters,index,aForm,location,date){
 //    readings that differ), and the box names one working driver or operator here whose number is one digit away
 //    from the number read (or is one of the two readings): he is taken. Two boxes of the card agree on him.
 //    The verdict then carries aForm:{read, no, id}, kept on the card as raw.caliberAForm.
-//  - The number read is a working driver of this site, but the box names another one whose number is one digit
-//    away: the card waits ('a-form-differs'). This is the misread that lands on a colleague (4400 for 4401).
-//  - A box that merely differs stops no card: it is misread about as often as the Caliber ID itself.
+//  - The number read is a working driver of this site, but the box names another working driver or operator of
+//    this site: the card waits ('a-form-differs'). One digit away, it is the misread that lands on a colleague
+//    (4400 for 4401). Further apart, it is a card on which the driver wrote a colleague's Caliber ID beside his own
+//    A Form no. (owner, 30 Nov 2026: such cards were saved under the colleague, who was counted for two shifts a day).
+//    The check carries farApart:true then, and the line does not say "one digit away".
+//  - A box that names nobody, a helper, a person who left or two people of the site stops no card.
 //  - A held card says whom the box names, so the person checking has it in front of him.
 // date: the card's book date, so that a worker moved to another site by an approved move is judged by the site of
 // that date (shared/employee-site-moves.mjs).
@@ -187,6 +191,9 @@ export function judgeCaliberId(masters,{read='',readings=null,location='',aForm=
   if(employeeLeft(record))return stop('left',{read:shown,...about(chosen,date),left:employeeLeft(record),...alike()});
   if(needsDriverConfirm(record))return stop('not-driver',{read:shown,...about(chosen,date),...alike()});
   if(oneDigitAway)return held('a-form-differs',{read:shown,...about(chosen,date)});
+  // The box names another working driver or operator of the site, whose number is nothing like the one read.
+  const own=caliberNumber(employeeIdOf(record));
+  if(named&&named.row!==chosen&&named.number!==number&&named.number!==own)return held('a-form-differs',{read:shown,...about(chosen,date),farApart:true});
   return {employee:chosen,check:null};
  }
  if(!owners.length)return stop('unknown',{read:shown,...alike()});
@@ -231,7 +238,7 @@ export function caliberCheckMessage(check,kind='vehicle'){
   case 'left':return read+'This is '+person(check)+'. '+(check.left==='hr'?"HR's list says this person has left.":'Employee Master says this person has resigned.')+CONTACT_HR+box+lookAlikeLine(check);
   case 'not-driver':return read+'This is '+person(check)+'. Confirm '+(check.name||'this person')+' '+did+', or correct the number.'+box+lookAlikeLine(check);
   // The two boxes of the card name two working people of this site, one digit apart: only the card can say which.
-  case 'a-form-differs':return read+'This is '+person(check)+'. But the FORM A box says '+(check.aForm?.no||'another number')+': at '+check.at+' that is '+(check.aForm?.id||'another person')+(check.aForm?.name?' ('+check.aForm.name+')':'')+', one digit away. Check the card and choose the '+(kind==='vehicle'?'driver':'operator')+' from the list.';
+  case 'a-form-differs':return read+'This is '+person(check)+'. But the FORM A box says '+(check.aForm?.no||'another number')+': at '+check.at+' that is '+(check.aForm?.id||'another person')+(check.aForm?.name?' ('+check.aForm.name+')':'')+(check.farApart?', a different person':', one digit away')+'. Check the card and choose the '+(kind==='vehicle'?'driver':'operator')+' from the list.';
   default:return read+'More than one employee at '+check.at+' has this number. Choose the '+(kind==='vehicle'?'driver':'operator')+' from the list.';
  }
 }

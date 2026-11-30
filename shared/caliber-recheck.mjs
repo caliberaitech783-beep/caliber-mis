@@ -10,8 +10,9 @@
 //   - belongs to a worker of another site on that date (an approved site move counts from its date),
 //   - belongs to a helper, mechanic or supervisor nobody has confirmed as a driver,
 //   - is on two people of the site, or
-//   - is a working driver of the site, but the card's FORM A box names another one, one digit away
-//     (A Form Master): the misread that lands on a colleague.
+//   - is a working driver of the site, but the card's FORM A box names another working driver or operator of the
+//     site (A Form Master): one digit away, the misread that lands on a colleague; further apart (owner, 30 Nov
+//     2026), a colleague's Caliber ID written on the card beside the driver's own A Form no.
 // Each listed card carries the look-alike IDs of its site and whom the FORM A box names. Nothing here reads the
 // name written on the card or the vehicle's other drivers: the owner removed those checks.
 import {judgeCaliberId,caliberNumber,EMPLOYEE_LISTS,ID_NOT_FOUND,CONTACT_HR,HR_REFRESH_REASONS} from './caliber-id-check.mjs';
@@ -51,7 +52,7 @@ export function recheckLine(check,kind='vehicle'){
   case 'other-site':return is+(check.site?', of '+check.site+' on this date.':', of another site on this date.')+box;
   case 'not-driver':return is+': not a driver or operator.'+box;
   case 'several':return 'More than one employee at '+check.at+' has number '+check.read+'.'+box;
-  case 'a-form-differs':return is+'. But the FORM A box says '+(check.aForm?.no||'another number')+': at '+check.at+' that is '+(check.aForm?.id||'another person')+(check.aForm?.name?' ('+check.aForm.name+')':'')+', one digit away.';
+  case 'a-form-differs':return is+'. But the FORM A box says '+(check.aForm?.no||'another number')+': at '+check.at+' that is '+(check.aForm?.id||'another person')+(check.aForm?.name?' ('+check.aForm.name+')':'')+(check.farApart?', a different person.':', one digit away.');
   case 'no-driver':return 'Nobody is saved on this card, but it shows work, so no attendance is marked.';
   case 'id-mismatch':return 'The Employee ID and the Caliber ID on this card name different people, so no attendance is marked.';
   case 'no-shift':return 'The card names no shift, or two, so no attendance is marked.';
