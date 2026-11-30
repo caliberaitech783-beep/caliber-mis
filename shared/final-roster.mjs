@@ -258,8 +258,29 @@ export function finalRefusal(roster,state,summary){
  if(roster===2&&summary.roster2Open)return `${summary.roster2Open} miss punch${summary.roster2Open===1?' is':'es are'} still to be decided. Roster 2 is final only when none is left.`;
  return '';
 }
+// Step 2's smart search (owner, 30 Nov 2026: "need smart search"). Every word typed must match the person: a number
+// matches the Employee ID with or without CMPL / CMLL and leading zeros (cmll0882, 882 and CMPL882 are one person);
+// other words match the name or designation, in any order. show: 'all', 'open' (a single punch still to decide),
+// STAFF or DRIVER.
+export const PEOPLE_SHOW=[{key:'all',label:'Everyone'},{key:'open',label:'Single punch to decide (MP)'},{key:STAFF,label:'Other staff'},{key:DRIVER,label:'Drivers / operators'}];
+const idDigits=value=>text(value).toUpperCase().replace(/^CM[PL]L/,'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
+export function findPeople(people=[],{query='',show='all'}={}){
+ const words=text(query).toUpperCase().split(/[\s,]+/).filter(Boolean);
+ return people.filter(person=>{
+  if(show==='open'&&!Object.values(person.days||{}).some(day=>day?.mark==='MP'))return false;
+  if((show===STAFF||show===DRIVER)&&person.category!==show)return false;
+  const words2=(text(person.name)+' '+text(person.designation)).toUpperCase();
+  const id=idDigits(person.employeeId||person.number)||idDigits(person.number),idText=text(person.employeeId).toUpperCase();
+  return words.every(word=>{
+   if(/^(CM[PL]L)?\d+$/.test(word)){const digits=idDigits(word);return Boolean(digits)&&id.includes(digits);}
+   return words2.includes(word)||idText.includes(word);
+  });
+ });
+}
+
 // The miss punches that stop Roster 2 (owner, 30 Nov 2026: pressing "15 miss punches" shows who they are): every day of
 // other staff still MP, one line each, by name then date. The same days roster2Open counts.
+
 export function openMissPunches(people=[]){
  return people.filter(person=>person.category===STAFF).flatMap(person=>Object.entries(person.days||{}).filter(([,day])=>day?.mark==='MP')
   .map(([date,day])=>({number:person.number,employeeId:person.employeeId,name:person.name,designation:person.designation,date,
