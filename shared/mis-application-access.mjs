@@ -91,6 +91,10 @@ export function misRequestAllowed(session,req){
  if(['/api/salary','/api/salary/calculate','/api/salary/run','/api/salary/statutory'].includes(route))return read;
  if(route==='/api/salary/master'||route==='/api/salary/adjustments')return read||req.method==='POST';
  if(route==='/api/salary/save')return req.method==='POST';
+ // 30 Nov 2026: the owner's MIS login got "This MIS menu is not assigned to your login" on the Designation Salary Rule
+ // because PRs 645, 647 and 648 left these routes off the list. The routes check the role themselves (rule: MIS administrator).
+ if(route==='/api/salary/rules'||route==='/api/salary/arrears')return read||req.method==='POST';
+ if(route==='/api/salary/delete')return req.method==='POST';
  // Salary approval: the routes check that the login is the site's RHR or Director, and whose turn it is.
  if(route==='/api/salary/review')return read;
  if(['/api/salary/review/hold','/api/salary/review/unhold','/api/salary/review/pass','/api/salary/review/approve','/api/salary/review/return','/api/salary/review/otp','/api/salary/review/otp/verify'].includes(route))return req.method==='POST';
