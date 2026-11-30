@@ -371,7 +371,7 @@ test('the screens pass the card date, and the driver list carries the moves',()=
  const scan=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
  assert.ok(scan.includes("<EmployeeIdLookup scanMode location={draft.location} bookDate={draft.bookDate||''} card={{batchId:card?.batch_id,cardId:card?.id,door:draft.doorText,cardNo:kind==='vehicle'?draft.aFormNo:draft.jobCardNo}}"));
  assert.ok(scan.includes('employeeAtLocation(r,draft.location,draft.bookDate)'));
- for(const file of ['log-book-form.jsx','vlb-manual-form.jsx'])assert.equal(readFileSync(new URL('../src/'+file,import.meta.url),'utf8').split('employeeAtLocation(row,form.location,form.bookDate)').length,3,file);
+ for(const file of ['log-book-form.jsx','vlb-manual-form.jsx','drill-log-book.jsx'])assert.ok(readFileSync(new URL('../src/'+file,import.meta.url),'utf8').includes('logBookEmployees(options?.employees,form.location,form.bookDate)'),file);
  const options=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
  assert.ok(options.includes('siteMoves:r.siteMoves.map(move=>({from:move.from,to:move.to,fromDate:move.fromDate,at:move.at}))'));
  assert.ok(options.includes('employeeAtLocation(employee,data.location,data.bookDate)'),'a save checks the site of the card date');
