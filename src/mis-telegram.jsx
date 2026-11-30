@@ -1,7 +1,13 @@
 import React,{useEffect,useState} from 'react';
 import {isMisAdministrator} from '../shared/mis-admin-access.mjs';
 import TableSmartPrint from './table-smart-print.jsx';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './mis-admin.css';
+// Heading sorting (owner, 30 Nov 2026, sorting audit): a time sorts by when it was, an alert by the words shown.
+const timeValue=value=>{const time=Date.parse(value||'');return Number.isNaN(time)?null:time;};
+const personValue=(person,key)=>key==='linkedAt'?timeValue(person.linkedAt):person[key];
+const alertText=row=>row.type==='not_created'?'Batch not created':'Batch still open';
+const alertValue=(row,key)=>key==='type'?alertText(row):key==='last_sent_at'?timeValue(row.last_sent_at):key==='recipients'?(row.recipients||[]).join(', '):row[key];
 export default function MisTelegram({session}){
  const admin=isMisAdministrator(session);
  const [me,setMe]=useState(null),[settings,setSettings]=useState(null),[botToken,setBotToken]=useState(''),[chat,setChat]=useState(''),[enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[link,setLink]=useState('');
@@ -13,6 +19,8 @@ export default function MisTelegram({session}){
   void check();if(admin)void loadPeople();if(admin)request('settings').then(result=>{if(active){setSettings(result);setChat(result.adminChatId);setEnabled(result.enabled)}}).catch(e=>{if(active)setError(e.message)});
   const timer=setInterval(check,5000);return()=>{active=false;clearInterval(timer)};
  },[session.token,admin]);
+ const [peopleSort,setPeopleSort]=useState({key:'',direction:'asc'});
+ const changePeopleSort=key=>setPeopleSort(current=>nextSort(current,key));
  const action=async task=>{setBusy(true);setError('');setNotice('');try{await task()}catch(e){setError(e.message)}finally{setBusy(false)}};
  const save=event=>{event.preventDefault();void action(async()=>{try{const result=await request('settings','PUT',{botToken,adminChatId:chat,enabled});setSettings(result);setMe(await request('me'));setNotice('Telegram settings saved privately on the MIS server.')}finally{setBotToken('')}})};
  return <section className="panel mis-admin-page"><h1>Telegram Integration</h1>
@@ -33,7 +41,7 @@ export default function MisTelegram({session}){
   </section>}
   {admin&&people&&<section><h2>Who has connected Telegram</h2>
    <p>{people.length?people.length+(people.length===1?' person has':' people have')+' connected Telegram to their MIS login.':'Nobody has connected Telegram yet.'} <button type="button" disabled={busy} onClick={()=>void loadPeople()}>Refresh</button></p>
-   {people.length>0&&<table className="mis-telegram-people"><thead><tr><th>Name</th><th>Login</th><th>Connected on</th></tr></thead><tbody>{people.map(person=><tr key={person.login}><td>{person.name||'—'}</td><td>{person.login}</td><td>{person.linkedAt?new Date(person.linkedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):''}</td></tr>)}</tbody></table>}
+   {people.length>0&&<table className="mis-telegram-people"><thead><tr><SortableHeader label="Name" sortKey="name" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Login" sortKey="login" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Connected on" sortKey="linkedAt" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/></tr></thead><tbody>{sortRows(people,peopleSort,personValue,false).map(person=><tr key={person.login}><td>{person.name||'—'}</td><td>{person.login}</td><td>{person.linkedAt?new Date(person.linkedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):''}</td></tr>)}</tbody></table>}
   </section>}
   {admin&&<VlbBatchAlertSettings session={session}/>}
  </section>;
@@ -45,6 +53,8 @@ export function VlbBatchAlertSettings({session}){
  const call=async(path,method='GET',body)=>{const response=await fetch('/api/vlb-batch-alerts/'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+session.token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const result=await response.json();if(!response.ok)throw Error(result.error||'Alert settings request failed.');return result};
  const load=()=>Promise.all([call('settings'),call('state')]).then(([settings,status])=>{setForm({...settings,productionHeadLogins:settings.productionHeadLogins.join(', '),pulseAdminLogins:(settings.pulseAdminLogins||[]).join(', ')});setState(status.alerts||[])}).catch(e=>setError(e.message));
  useEffect(()=>{void load()},[session.token]);
+ const [alertSort,setAlertSort]=useState({key:'',direction:'asc'});
+ const changeAlertSort=key=>setAlertSort(current=>nextSort(current,key));
  const save=async event=>{event.preventDefault();setBusy(true);setError('');setNotice('');try{const saved=await call('settings','PUT',{...form,productionHeadLogins:String(form.productionHeadLogins||''),pulseAdminLogins:String(form.pulseAdminLogins||'')});setForm({...saved,productionHeadLogins:saved.productionHeadLogins.join(', '),pulseAdminLogins:(saved.pulseAdminLogins||[]).join(', ')});setNotice('VLB batch alert settings saved.')}catch(e){setError(e.message)}finally{setBusy(false)}};
  const runNow=async()=>{setBusy(true);setError('');setNotice('');try{const result=await call('run','POST');setNotice(`Checked now: ${result.due??0} due, ${result.sent??0} sent, ${result.cleared??0} cleared.`);await load()}catch(e){setError(e.message)}finally{setBusy(false)}};
  if(!form)return <section><h2>VLB batch alerts</h2>{error?<p role="alert">{error}</p>:<p role="status">Loading alert settings…</p>}</section>;
@@ -62,8 +72,9 @@ export function VlbBatchAlertSettings({session}){
    <div className="mis-admin-actions"><button type="submit" disabled={busy}>Save alert settings</button><button type="button" disabled={busy} onClick={()=>void runNow()}>Check now</button></div>
   </form>
   <h3>Open alerts ({open.length})</h3>
-  {open.length?<><TableSmartPrint row title="VLB batch alerts · Open alerts"/><div className="logbook-table-wrap"><table className="logbook-table"><thead><tr><th>Site</th><th>Date</th><th>Shift</th><th>Alert</th><th>Sent</th><th>Last sent</th><th>Recipients</th><th>Note</th></tr></thead><tbody>
-   {open.map(row=><tr key={row.alert_key}><td>{row.site}</td><td>{row.date}</td><td>{row.shift}</td><td>{row.type==='not_created'?'Batch not created':'Batch still open'}</td><td>{row.sent_count}</td><td>{row.last_sent_at?new Date(row.last_sent_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</td><td>{(row.recipients||[]).join(', ')||'—'}</td><td>{row.last_error||''}</td></tr>)}
+  {open.length?<><TableSmartPrint row title="VLB batch alerts · Open alerts"/><div className="logbook-table-wrap"><table className="logbook-table"><thead><tr><SortableHeader label="Site" sortKey="site" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Date" sortKey="date" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Shift" sortKey="shift" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Alert" sortKey="type" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/>
+   <SortableHeader label="Sent" sortKey="sent_count" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Last sent" sortKey="last_sent_at" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Recipients" sortKey="recipients" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Note" sortKey="last_error" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/></tr></thead><tbody>
+   {sortRows(open,alertSort,alertValue,false).map(row=><tr key={row.alert_key}><td>{row.site}</td><td>{row.date}</td><td>{row.shift}</td><td>{alertText(row)}</td><td>{row.sent_count}</td><td>{row.last_sent_at?new Date(row.last_sent_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</td><td>{(row.recipients||[]).join(', ')||'—'}</td><td>{row.last_error||''}</td></tr>)}
   </tbody></table></div></>:<p>No shift is late right now.</p>}
  </section>;
 }

@@ -4,6 +4,7 @@ import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport} from './date-shift-grid.jsx';
 import {StepBackButton} from './step-back.jsx';
 import {downloadBlob} from './download-history.mjs';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import {buildMisHrOt,siteLines,gridLines,otSummary,otWorkbookSheets,datesBetween} from './mis-hr-ot-model.mjs';
 import './attendance-register.css';
 import './mis-hr-ot-report.css';
@@ -31,6 +32,9 @@ export default function MisHrOtReport({report,filters,mode='ot-payroll',ReportSe
  const model=useMemo(()=>{const m=buildMisHrOt({duties:(report.otDuties||[]).filter(d=>keys.has(d.siteKey)),lockedDays,from:filters.from,to:filters.to});return m;},[report,keys,lockedDays,filters.from,filters.to]);
  const summary=useMemo(()=>otSummary(model),[model]);
  const sitesTable=useMemo(()=>siteLines({model,sites:siteList,lockedDays,from:filters.from,to:filters.to}),[model,siteList,lockedDays,filters.from,filters.to]);
+ // Step 3: the Caliber ID, Name, Site and total headings sort its people (sorting audit, 30 Nov 2026); the date columns stay plain.
+ const [peopleSort,setPeopleSort]=useState({key:'',direction:'asc'});
+ const changePeopleSort=key=>setPeopleSort(current=>nextSort(current,key));
  const dates=datesBetween(filters.from,filters.to);
  const dateLabel=filters.from!==filters.to?shortDate(filters.from)+' to '+shortDate(filters.to):shortDate(filters.from);
  const open=siteList.length===1?siteList[0].siteKey:siteList.some(s=>s.siteKey===siteKey)||siteKey==='*'?siteKey:'';
@@ -90,15 +94,17 @@ export default function MisHrOtReport({report,filters,mode='ot-payroll',ReportSe
  const exportColumns=[{key:'caliberCode',label:'Caliber ID',value:p=>p.caliberCode},{key:'employeeName',label:'Name',value:p=>p.employeeName},...(open==='*'?[{key:'site',label:'Site',value:p=>p.site}]:[]),{key:'category',label:'Designation',value:p=>p.category||'—'},
   ...dates.map(d=>({key:'d'+d,label:d.slice(8,10)+' '+weekday(d),value:p=>{const c=p.days[d];return !c?'':c.pending?'?':c.code;}})),...totals.map(([key,label])=>({key,label,value:p=>p[key]}))];
  const sum=key=>Math.round(people.reduce((n,p)=>n+(p[key]||0),0)*100)/100;
+ const listed=sortRows(people,peopleSort,(p,key)=>p[key],false);
+ const sortHead=(key,label,className)=><SortableHeader key={key} scope="col" className={className} label={label} sortKey={key} sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/>;
  const step3=<ReportSection quickSort key={'mho-people-'+query+'-'+mode+'-'+open+'-'+pick.date+'-'+pick.shift} title={'Step 3 · '+siteName+' · '+scope+' · people with OT'} category="mis-hr-ot-people"
   description={many(people.length,'person')+' · The day code is the whole day (P1+2 = Shift A and Shift B); it is red or orange on a day with OT. Press a name for that person’s duties.'}
-  rows={people} columns={exportColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
+  rows={listed} columns={exportColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
   {people.length?<div className="ar-grid-wrap" role="group" aria-label="People with OT">
    <table className="ar-grid">
-    <thead><tr><th scope="col" className="ar-sticky ar-id">Caliber ID</th><th scope="col" className="ar-sticky ar-name">Name</th>{open==='*'&&<th scope="col">Site</th>}
+    <thead><tr>{sortHead('caliberCode','Caliber ID','ar-sticky ar-id')}{sortHead('employeeName','Name','ar-sticky ar-name')}{open==='*'&&sortHead('site','Site')}
      {dates.map(d=><th key={d} scope="col" className={'ar-day'+(weekday(d)==='Sun'?' ar-sunday':'')}>{d.slice(8,10)}<small>{weekday(d).slice(0,2)}</small></th>)}
-     {totals.map(([key,label])=><th key={key} scope="col" className="ar-total-head">{label}</th>)}</tr></thead>
-    <tbody>{people.map(p=><tr key={p.id} className={personKey===p.id?'report-row-picked':undefined}>
+     {totals.map(([key,label])=>sortHead(key,label,'ar-total-head'))}</tr></thead>
+    <tbody>{listed.map(p=><tr key={p.id} className={personKey===p.id?'report-row-picked':undefined}>
      <td className="ar-sticky ar-id">{p.caliberCode}</td>
      <th scope="row" className="ar-sticky ar-name"><button type="button" className="mp-cat-open" aria-pressed={personKey===p.id} aria-label={'Duties of '+p.employeeName} onClick={()=>setPersonKey(personKey===p.id?'':p.id)}>{p.employeeName}</button>{p.category&&<small>{p.category}</small>}</th>
      {open==='*'&&<td className="ar-text">{p.site}</td>}

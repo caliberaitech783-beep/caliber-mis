@@ -64,7 +64,8 @@ Set by the owner on 30 November 2026, from the sorting audit (`docs/Sorting-Audi
 - A report's total line stays at the bottom: the line the report names (`isTotalRow`), else a line marked total or whose first column reads Total, Grand total, All sites or All dates (`reportTotalLine` in `src/main.jsx`). A subtotal line inside a group stays in its group.
 - Smart Print, PDF and Excel take the rows in the order on the screen.
 - Fleet reconciliation's two tables sort from their headings; the "Sort by" and "Order" drop-downs were removed.
-- `test/smart-sorting.test.mjs` checks this.
+- The tables drawn by hand that did not sort now do (30 Nov 2026, audit part 2: A Form Master, Who approves, Attendance Sheet Mismatch, Automation Centre, backups, Diagnostics, Download History, Drill log books, Equipment vs Pulse, HR copy / import / sync, Caliber ID Re-check lists, the OT and Month-wise registers, MIS Telegram, Organisation chart pop-up, Pending in Pulse, Sync all masters, scan card backup, deleted / held batches, Pulse breakdowns and others). Each uses `SortableHeader` with `sortRows` and `nextSort`, its sort state after the component's other hooks. Columns with buttons, switches or inputs stay plain; a Sr. No. keeps counting 1, 2, 3 in the sorted order; a total line stays last; in a people × dates register only the ID, name, site and total columns sort. A list an administrator edits in place (Who approves) takes its order when a heading is clicked, so a line being typed in does not move. The printed saved log book report follows the order of the saved list on screen.
+- A new table drawn by hand gets the same: `SortableHeader` on every column that holds a value. `test/smart-sorting.test.mjs` and `test/sorting-tables-group-a|b|c.test.mjs` check this.
 
 # Sidebar auto-hides while a scan card is open
 

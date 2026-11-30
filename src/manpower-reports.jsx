@@ -251,7 +251,7 @@ function otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,s
 // that case with its saved cards. Plain render function: its state lives in ManpowerReports.
 const noOsPick={siteKey:'',shift:'',flag:'',equipment:'',driver:'',duty:''};
 const otShiftLabel=code=>code===EVERY?'All shifts':shiftName(code);
-function otShiftOverview({report,filters,query,ReportSection,sites,osPick,setOsPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}){
+function otShiftOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites,osPick,setOsPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}){
  const inBook=r=>!logBook||(r.logBooks||[]).includes(logBook);
  const cases=report.ot.filter(inBook),lines=(report.otDuties||[]).filter(inBook);
  const driverOf=r=>r.employeeKey+'|'+r.siteKey,people=list=>new Set(list.map(driverOf)).size;
@@ -317,6 +317,8 @@ function otShiftOverview({report,filters,query,ReportSection,sites,osPick,setOsP
  const siteTally=(site,name)=>{const all=worked(site);return {id:site,siteKey:site,site:name,duties:all.length,drivers:people(flagged(all,'')),red:people(flagged(all,'red')),orange:people(flagged(all,'orange')),yellow:people(flagged(all,'yellow')),lightyellow:people(flagged(all,'lightyellow')),review:people(flagged(all,'review')),ot:flagged(all,'').length,redPct:percent(flagged(all,'red').length,all.length),orangePct:percent(flagged(all,'orange').length,all.length)};};
  const redShare=s=>{const all=worked(s.siteKey);return all.length?flagged(all,'red').length/all.length:-1;};
  const siteRows=[...sites.map(s=>({s,share:redShare(s)})).sort((a,b)=>b.share-a.share||a.s.site.localeCompare(b.s.site)).map(({s})=>siteTally(s.siteKey,s.site)),...(sites.length>1?[siteTally(EVERY,'All sites')]:[])];
+ // Step 1's headings sort its mines (sorting audit, 30 Nov 2026); the All sites line stays last.
+ const os1=stepSorter(stepSorts,setStepSorts,'os-sites'),sortedSiteRows=os1.rows(siteRows,row=>row.siteKey===EVERY);
  // Step 2: one line per shift of the open site, then All shifts.
  const shiftTally=code=>{const all=inSite.filter(r=>code===EVERY||r.shift===code);return {id:code,code,shift:otShiftLabel(code),duties:all.length,drivers:people(flagged(all,'')),red:people(flagged(all,'red')),orange:people(flagged(all,'orange')),yellow:people(flagged(all,'yellow')),lightyellow:people(flagged(all,'lightyellow')),review:people(flagged(all,'review')),ot:flagged(all,'').length,redPct:percent(flagged(all,'red').length,all.length),orangePct:percent(flagged(all,'orange').length,all.length)};};
  const shiftRows=[...shifts.map(shiftTally),shiftTally(EVERY)];
@@ -354,9 +356,9 @@ function otShiftOverview({report,filters,query,ReportSection,sites,osPick,setOsP
   <p className="mp-notice">Pick a mine, then a shift: every driver with a red, orange, brown, dark yellow or light yellow duty in that shift over the selected dates, all his colours on one line. The yellows are duties at two different sites and are not OT for HR: they are not in Drivers with OT, OT duties or the OT percentages. Press a driver for his OT dates, a date for the case and its saved cards.</p>
   <div className="mp-book-pick" role="group" aria-label="Log book">{[['','All log books'],...logBooks].map(([code,name])=><button key={code||'all'} type="button" aria-pressed={logBook===code} title={name} onClick={()=>setLogBook(code)}>{code||name}</button>)}</div>
   {siteKey&&<p className="mp-trail" aria-label="Where you are">{(shift||sites.length>1)&&<StepBackButton onBack={()=>setOsPick(duty?atDriver:driver?atShift:shift?atSite:noOsPick)}/>}{sites.length>1&&<><button type="button" onClick={()=>setOsPick(noOsPick)}>All sites</button><span>›</span></>}<button type="button" onClick={()=>setOsPick(atSite)}>{siteLabel}</button>{shift&&<><span>›</span><button type="button" onClick={()=>setOsPick(atShift)}>{shiftLabel}{colour?' · '+colour+' only':''}</button></>}{driver&&<><span>›</span><button type="button" onClick={()=>setOsPick(atDriver)}>{driver.employeeName}</button></>}{duty&&<><span>›</span><strong>{shortDate(duty.date)} · {shiftName(duty.shift)}</strong></>}</p>}
-  <ReportSection key={'os-sites-'+query+'-'+logBook} title={'Step 1 · All sites · shift-wise OT drivers · '+dateLabel+' · '+books} category="manpower-ot-shift-sites" description="One line per mine. Drivers are counted once each; a driver with two colours is in both colour columns. Press a number to open that mine shift by shift." rows={siteRows} columns={siteColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
+  <ReportSection key={'os-sites-'+query+'-'+logBook} title={'Step 1 · All sites · shift-wise OT drivers · '+dateLabel+' · '+books} category="manpower-ot-shift-sites" description="One line per mine. Drivers are counted once each; a driver with two colours is in both colour columns. Press a number to open that mine shift by shift." rows={sortedSiteRows} columns={siteColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
    <div className="mp-category mp-att" role="group" aria-label="OT drivers by site">
-    {sites.length?<table><thead>{heads('Site')}</thead><tbody>{siteRows.map(siteLine)}</tbody></table>:<p>No site is available for these selections.</p>}
+    {sites.length?<table><thead><tr>{os1.head('site','Site')}{os1.head('drivers','Drivers with OT','Red, orange or brown')}{otFlags.map(([id,label,meaning])=>os1.head(id,label,'Drivers',{title:meaning}))}{os1.head('ot','OT duties','Red, orange, brown')}{os1.head('duties','Total duties','One driver, one shift')}{os1.head('redPct','Red OT %')}{os1.head('orangePct','Orange OT %')}</tr></thead><tbody>{sortedSiteRows.map(siteLine)}</tbody></table>:<p>No site is available for these selections.</p>}
    </div>
   </ReportSection>
   {siteKey?<>
@@ -873,7 +875,7 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
     {attendanceOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,pick,setPick,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox})}
    </>:reportId==='ot'?<>
     <div className="mp-book-pick mp-ot-mode" role="group" aria-label="OT sub-tab">{[['','Date by shift'],['shift','Shift-wise OT drivers']].map(([mode,label])=><button key={mode||'dates'} type="button" aria-pressed={otMode===mode} onClick={()=>{setOtMode(mode);setDriverOpen('');}}>{label}</button>)}</div>
-    {shiftWise?otShiftOverview({report,filters,query,ReportSection,sites:otSites,osPick,setOsPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}):otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,otPick,setOtPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox})}
+    {shiftWise?otShiftOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,osPick,setOsPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}):otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,otPick,setOtPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox})}
    </>:reportId==='manpower-reconciliation'?<>
     {reconciliationOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,rcPick,setRcPick})}
    </>:reportId==='employee'?<>

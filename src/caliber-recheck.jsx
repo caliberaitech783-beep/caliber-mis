@@ -16,6 +16,7 @@ import {downloadBlob} from './download-history.mjs';
 import {shiftChoiceLabel} from '../shared/report-filter-options.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
 import {REFRESH_HINT} from '../shared/caliber-id-check.mjs';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import {EVERY,dmy,when,todayInIndia,recheckDates,emptyRecheck,addRecheckAnswer,recheckSiteRows,cardsOfSite,recheckSlotRows,cardsOfSlot,lookAlikeText,reasonCounts,recheckListSheets,recheckRecordSheets,recheckConfirmedSheets,keepRecheckAnswer,keptRecheckAnswer} from './caliber-recheck-model.mjs';
 import './caliber-recheck.css';
 
@@ -23,6 +24,14 @@ const count=value=>Number(value||0).toLocaleString('en-IN');
 // Save shift (owner, 24 Nov 2026): a card that names no shift, or two, takes the shift chosen from the paper card.
 const SHIFT_OPTIONS=[['S1','Shift I'],['S2','Shift II'],['S3','Shift III'],['D','Day (12 Hrs)'],['N','Night (12 Hrs)']];
 const isTotal=row=>Boolean(row.total);
+// Corrections done and Cards confirmed right sort by a heading (owner, 30 Nov 2026, sorting audit); Take back stays plain.
+// Dates by the ISO date, "Corrected on" / "Confirmed on" by the moment, a person by ID then name.
+const stamp=value=>typeof value==='number'?value:Date.parse(value)||'';
+const both=(...parts)=>parts.filter(Boolean).join(' ');
+const RECORD_HEADINGS=[['site','Site'],['date','Date'],['bookNo','Book NO'],['reason','Why'],['was','Was under'],['now','Now under'],['pickedBy','Chosen by'],['appliedBy','Corrected by'],['appliedAt','Corrected on']];
+const recordValue=(row,key)=>key==='was'?both(row.from,row.fromName):key==='now'?both(row.to,row.toName):key==='appliedAt'?stamp(row.appliedAt):row[key];
+const CONFIRMED_HEADINGS=[['site','Site'],['date','Date'],['bookNo','Book NO'],['driver','Driver kept on the card'],['named','FORM A box names'],['by','Confirmed by'],['at','Confirmed on']];
+const confirmedValue=(row,key)=>key==='driver'?both(row.driver,row.driverName):key==='named'?both(row.formA,row.namedId,row.namedName):key==='at'?stamp(row.at):row[key];
 
 function OriginalCardPreview({card,token,onClose}){
  const [src,setSrc]=useState(''),[error,setError]=useState(''),[zoom,setZoom]=useState(1),[rotation,setRotation]=useState(0);
@@ -88,6 +97,9 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
   finally{if(fresh&&run.current===mine)setProgress(null);}
  };
  useEffect(()=>{void recheck(undefined,true,false,embedded);return()=>{run.current++};},[]);
+ // The heading each of the two lists at the foot is sorted by (kept after the other state).
+ const [recordSort,setRecordSort]=useState({key:'',direction:'asc'}),[confirmedSort,setConfirmedSort]=useState({key:'',direction:'asc'});
+ const changeRecordSort=key=>setRecordSort(current=>nextSort(current,key)),changeConfirmedSort=key=>setConfirmedSort(current=>nextSort(current,key));
 
  const loadConfirmed=async()=>{try{setConfirmedList((await api('/api/caliber-recheck/confirmed')).confirmed);}catch(e){setError(e.message);}};
  // A card that leaves the list: said above Step 3, where its line was. Undo is offered for a confirmation.
@@ -281,16 +293,16 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
    <p>Every card that was corrected: who it was under, who it is under now, who corrected it and when. Undo puts the earlier person back on the card, and the card is listed again.</p>
    {record&&!record.length&&<p>No card has been corrected yet.</p>}
    {record&&record.length>0&&<><button type="button" onClick={()=>downloadBlob(buildXlsxSheetsWorkbook('Caliber ID re-check: corrections done',recheckRecordSheets(record)),`Caliber-ID-corrections-${todayInIndia()}.xlsx`,{title:'Caliber ID re-check: corrections done'})}>Download the record (Excel)</button>
-    <div className="cr-record-table"><table><thead><tr>{['Site','Date','Book NO','Why','Was under','Now under','Chosen by','Corrected by','Corrected on','Take back'].map(label=><th key={label}>{label}</th>)}</tr></thead>
-     <tbody>{record.map(row=><tr key={row.id}><td>{row.site}</td><td>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.reason}</td><td>{row.from} {row.fromName}</td><td>{row.to} {row.toName}</td><td>{row.pickedBy}</td><td>{row.appliedBy}</td><td>{when(row.appliedAt)}</td><td><button type="button" onClick={()=>uncorrect(row.id,row.date,row.logbookId)}>Undo</button></td></tr>)}</tbody></table></div></>}
+    <div className="cr-record-table"><table><thead><tr>{RECORD_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={recordSort} onSort={changeRecordSort} filterIcon={false}/>)}<th>Take back</th></tr></thead>
+     <tbody>{sortRows(record,recordSort,recordValue,false).map(row=><tr key={row.id}><td>{row.site}</td><td>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.reason}</td><td>{row.from} {row.fromName}</td><td>{row.to} {row.toName}</td><td>{row.pickedBy}</td><td>{row.appliedBy}</td><td>{when(row.appliedAt)}</td><td><button type="button" onClick={()=>uncorrect(row.id,row.date,row.logbookId)}>Undo</button></td></tr>)}</tbody></table></div></>}
   </details>
   <details className="cr-record" onToggle={event=>{if(event.currentTarget.open&&!confirmedList)void loadConfirmed();}}>
    <summary>Cards confirmed right{confirmedList?` (${count(confirmedList.length)})`:held.confirmed?` (${count(held.confirmed)})`:''}</summary>
    <p>Every card a person confirmed from the paper card: the driver it is saved under stays on it. Undo puts the card back on the list.</p>
    {confirmedList&&!confirmedList.length&&<p>No card has been confirmed yet.</p>}
    {confirmedList&&confirmedList.length>0&&<><button type="button" onClick={()=>downloadBlob(buildXlsxSheetsWorkbook('Caliber ID re-check: cards confirmed right',recheckConfirmedSheets(confirmedList)),`Caliber-ID-confirmed-right-${todayInIndia()}.xlsx`,{title:'Caliber ID re-check: cards confirmed right'})}>Download the list (Excel)</button>
-    <div className="cr-record-table"><table><thead><tr>{['Site','Date','Book NO','Driver kept on the card','FORM A box names','Confirmed by','Confirmed on','Take back'].map(label=><th key={label}>{label}</th>)}</tr></thead>
-     <tbody>{confirmedList.map(row=><tr key={row.id}><td>{row.site}</td><td>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.driver} {row.driverName}</td><td>{row.formA?row.formA+': ':''}{row.namedId} {row.namedName}</td><td>{row.by}</td><td>{when(row.at)}</td><td><button type="button" onClick={()=>unconfirm(row.logbookId,row.date)}>Undo</button></td></tr>)}</tbody></table></div></>}
+    <div className="cr-record-table"><table><thead><tr>{CONFIRMED_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={confirmedSort} onSort={changeConfirmedSort} filterIcon={false}/>)}<th>Take back</th></tr></thead>
+     <tbody>{sortRows(confirmedList,confirmedSort,confirmedValue,false).map(row=><tr key={row.id}><td>{row.site}</td><td>{dmy(row.date)}</td><td>{row.bookNo}</td><td>{row.driver} {row.driverName}</td><td>{row.formA?row.formA+': ':''}{row.namedId} {row.namedName}</td><td>{row.by}</td><td>{when(row.at)}</td><td><button type="button" onClick={()=>unconfirm(row.logbookId,row.date)}>Undo</button></td></tr>)}</tbody></table></div></>}
   </details></>}
  </section>;
 }

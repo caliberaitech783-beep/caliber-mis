@@ -8,6 +8,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,NO_WORK_REASON_MIN,isFrozenLevel,displayDate,istTime,levelLabel,scopeOptions} from '../shared/attendance-approval.mjs';
 import AttendanceUnlock from './attendance-unlock.jsx';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './caliber-recheck.css';
 
 const count=value=>Number(value||0).toLocaleString('en-IN');
@@ -223,6 +224,10 @@ function Approvers({headers,onSaved}){
  const [state,setState]=useState(null),[rows,setRows]=useState([]),[error,setError]=useState(''),[saved,setSaved]=useState(''),[busy,setBusy]=useState(false);
  const scopes=scopeOptions();
  useEffect(()=>{fetch('/api/attendance-approval/approvers',{headers}).then(r=>r.json().then(a=>({ok:r.ok,a}))).then(({ok,a})=>{if(ok){setState(a);setRows(a.approvers);}else setError(a.error||'The approvers could not be read.');}).catch(()=>setError('The approvers could not be read.'));},[]);
+ // Level, Sites, Login and Name sort on one click (owner, 30 Nov 2026, sorting audit); each line keeps its own place in
+ // `rows` (index), so a change or Remove on a sorted line edits that line. The order is taken when a heading is clicked
+ // (approverOrder), so a line an administrator is typing in does not jump away; a new line goes at the bottom.
+ const [approverSort,setApproverSort]=useState({key:'',direction:'asc'}),[approverOrder,setApproverOrder]=useState(null);
  if(!state)return error?<p className="cr-error">{error}</p>:null;
  const save=async()=>{
   setBusy(true);setError('');setSaved('');
@@ -230,23 +235,29 @@ function Approvers({headers,onSaved}){
    const response=await fetch('/api/attendance-approval/approvers',{method:'PUT',headers,body:JSON.stringify({approvers:rows})});
    const answer=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(answer.error||'Not saved.');
-   setRows(answer.approvers);setSaved('Approvers saved. Days waiting at their level are sent to them on Telegram.');onSaved();
+   setRows(answer.approvers);setApproverOrder(orderBy(answer.approvers,approverSort));setSaved('Approvers saved. Days waiting at their level are sent to them on Telegram.');onSaved();
   }catch(e){setError(e.message);}
   finally{setBusy(false);}
  };
  const set=(i,key,value)=>setRows(list=>list.map((r,k)=>k===i?{...r,[key]:key==='level'?Number(value):value}:r));
  const name=login=>state.logins.find(l=>l.login===login)?.name||'';
+ const approverValue=(r,key)=>key==='scope'?scopes.find(s=>s.value===r.scope)?.label||r.scope:key==='name'?name(r.login):r[key];
+ const orderBy=(list,sort)=>sort.key?sortRows(list.map((r,index)=>({...r,index})),sort,approverValue,false).map(r=>r.index):null;
+ const changeApproverSort=key=>{const next=nextSort(approverSort,key);setApproverSort(next);setApproverOrder(orderBy(rows,next));};
+ const removeLine=i=>{setRows(list=>list.filter((_,k)=>k!==i));setApproverOrder(order=>order&&order.filter(k=>k!==i).map(k=>k>i?k-1:k));};
+ const placed=approverOrder?[...approverOrder.filter(i=>i<rows.length),...rows.map((_,i)=>i).filter(i=>!approverOrder.includes(i))]:rows.map((_,i)=>i);
+ const listed=placed.map(index=>({...rows[index],index}));
  return <details className="cr-embedded" open={state.admin&&!rows.length}>
   <summary>Who approves ({rows.length} {rows.length===1?'line':'lines'}){state.admin?'':' · read only'}</summary>
   <p className="cr-note">Site HR and Office HR are usually set per site, RHR per region (WCL or NCL), Directors for All sites. Any one login of a level can approve. A login gets the Telegram messages only after it has connected Telegram (Telegram Integration page).</p>
   <datalist id="aa-logins">{state.logins.map(l=><option key={l.login} value={l.login}>{l.name}</option>)}</datalist>
-  <table className="cr-record-table"><thead><tr><th>Level</th><th>Sites</th><th>Login</th><th>Name</th>{state.admin&&<th/>}</tr></thead><tbody>
-   {rows.map((r,i)=><tr key={i}>
+  <table className="cr-record-table"><thead><tr>{[['level','Level'],['scope','Sites'],['login','Login'],['name','Name']].map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={approverSort} onSort={changeApproverSort} filterIcon={false}/>)}{state.admin&&<th/>}</tr></thead><tbody>
+   {listed.map(({index:i,...r})=><tr key={i}>
     <td>{state.admin?<select value={r.level} onChange={e=>set(i,'level',e.target.value)}>{APPROVAL_LEVELS.map(l=><option key={l.level} value={l.level}>{l.level} · {l.label}</option>)}</select>:`${r.level} · ${levelLabel(r.level)}`}</td>
     <td>{state.admin?<select value={r.scope} onChange={e=>set(i,'scope',e.target.value)}>{scopes.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select>:(scopes.find(s=>s.value===r.scope)?.label||r.scope)}</td>
     <td>{state.admin?<input list="aa-logins" value={r.login} onChange={e=>set(i,'login',e.target.value.trim().toLowerCase())}/>:r.login}</td>
     <td>{name(r.login)}</td>
-    {state.admin&&<td><button type="button" onClick={()=>setRows(list=>list.filter((_,k)=>k!==i))}>Remove</button></td>}
+    {state.admin&&<td><button type="button" onClick={()=>removeLine(i)}>Remove</button></td>}
    </tr>)}
   </tbody></table>
   {state.admin&&<div className="cr-actions">

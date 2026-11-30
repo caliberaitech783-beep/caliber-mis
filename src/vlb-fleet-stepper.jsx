@@ -9,6 +9,12 @@ import {matchesSmartSearch} from '../shared/smart-search.mjs';
 import {splitEquipmentOperatorHmr} from '../shared/surface-miner-hmr.mjs';
 import {employeeAtLocation} from '../shared/log-book-access.mjs';
 import TableSmartPrint from './table-smart-print.jsx';
+import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
+
+// The Pulse breakdowns of the shift sort from their headings: Start and End by time (an ongoing one ends last),
+// Hours in shift as a number; the list opens in the order Pulse gave it.
+const breakdownColumns=[['reference','Pulse reference'],['description','Breakdown description'],['start','Start · IST'],['end','End · IST'],['status','Status'],['hours','Hours in shift']];
+export const breakdownValue=(event={},key)=>key==='start'?(event.start?Date.parse(event.start):null):key==='end'?(event.end?Date.parse(event.end):Number.POSITIVE_INFINITY):key==='hours'?(event.hours===null||event.hours===undefined||event.hours===''?null:Number(event.hours)):event[key];
 
 // Pure helpers shared with the batch page and the UI tests.
 export const fleetHours=(opening,closing)=>{
@@ -153,6 +159,8 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
  const reportMachines=visibleMachines.map(({item})=>item);
  const machineReportTitle=['ELB Manual machines',batch?.name,batch?.site,batch?.report_date,batch?.shift].filter(Boolean).join(' · ');
  const [editingJobs,setEditingJobs]=useState(false);
+ const [breakdownSort,setBreakdownSort]=useState({key:'',direction:'asc'});
+ const changeBreakdownSort=key=>setBreakdownSort(current=>nextSort(current,key));
  if(!row)return embedded?<section className="logbook-section vlb-fleet-stepper"><p>The fleet list for this batch is empty.</p></section>:<div className="logbook-dialog-backdrop"><div role="dialog" aria-modal="true" aria-label="Machine entry" className="logbook-dialog vlb-fleet-stepper"><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={dismiss}  aria-label="Close window">× Close</button></div><p>The fleet list for this batch is empty.</p><div className="vlb-batch-actions"><button type="button" onClick={dismiss}>Close dialog</button></div></div></div>;
  const trips=Number(row.trips)||0;
  const workingStatus=true;
@@ -211,7 +219,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
   <section id="elb-breakdown-panel" role="tabpanel" aria-labelledby="elb-breakdown-tab" hidden={activeTab!=='breakdowns'} className="logbook-section">
    <div className="logbook-section-title"><h3>Breakdown details · Pulse</h3><span>{pulse?'Total BD in shift: '+Number(pulse.breakdownHours).toFixed(3)+' h':''}</span></div>
    {pulse&&!(pulse.breakdowns||[]).length&&<p>No breakdown found for this equipment in the selected site, date and shift.</p>}
-   {pulse&&(pulse.breakdowns||[]).length>0&&<><TableSmartPrint row title={['Pulse breakdowns',row.door,batch.site,batch.report_date,batch.shift].filter(Boolean).join(' · ')}/><div className="logbook-table-wrap"><table className="logbook-table"><thead><tr><th>Pulse reference</th><th>Breakdown description</th><th>Start · IST</th><th>End · IST</th><th>Status</th><th>Hours in shift</th></tr></thead><tbody>{pulse.breakdowns.map((event,i)=><tr key={(event.reference||'event')+':'+i}><td>{event.reference||'—'}</td><td>{event.description}</td><td>{new Date(event.start).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{event.end?new Date(event.end).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Ongoing'}</td><td>{event.status}</td><td>{Number(event.hours).toFixed(3)}</td></tr>)}</tbody></table></div></>}
+   {pulse&&(pulse.breakdowns||[]).length>0&&<><TableSmartPrint row title={['Pulse breakdowns',row.door,batch.site,batch.report_date,batch.shift].filter(Boolean).join(' · ')}/><div className="logbook-table-wrap"><table className="logbook-table"><thead><tr>{breakdownColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={breakdownSort} onSort={changeBreakdownSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRowsBlanksLast(pulse.breakdowns,breakdownSort,breakdownValue).map((event,i)=><tr key={(event.reference||'event')+':'+i}><td>{event.reference||'—'}</td><td>{event.description}</td><td>{new Date(event.start).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{event.end?new Date(event.end).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Ongoing'}</td><td>{event.status}</td><td>{Number(event.hours).toFixed(3)}</td></tr>)}</tbody></table></div></>}
    {pulse&&<p><small>Only time within this shift is counted. Overlapping events are counted once in the total. Source: pulse.cmll.in · Updated {new Date(pulse.fetchedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</small> <button type="button" disabled={busy||pulseLoading} onClick={()=>setPulseTick(n=>n+1)}>Refresh Pulse</button></p>}
   </section>
   <section id="elb-previous-panel" role="tabpanel" aria-labelledby="elb-previous-tab" hidden={activeTab!=='previous'} className="logbook-section">

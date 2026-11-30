@@ -2,7 +2,7 @@ import {shiftChoiceLabel} from '../shared/report-filter-options.mjs';
 import React,{useMemo,useState} from 'react';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport} from './date-shift-grid.jsx';
 import {StepBackButton} from './step-back.jsx';
-import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
+import {SortableHeader,sortRowsBlanksLast,sortRows,nextSort} from './sortable-table.jsx';
 import {buildAttendanceRegister,batchPeople,batchCategories,registerCategories,personCategories} from './attendance-register-model.mjs';
 import './attendance-register.css';
 
@@ -57,6 +57,10 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
  // Batch-wise Step 4: the heading clicked to sort its people (none until one is clicked); kept after the other state.
  const [peopleSort,setPeopleSort]=useState({key:'',direction:'asc'});
  const changePeopleSort=key=>setPeopleSort(current=>({key,direction:current.key===key&&current.direction==='asc'?'desc':'asc'}));
+ // Month-wise Step 3: the Caliber ID, Name and total headings sort the register (sorting audit, 30 Nov 2026); the day
+ // columns stay plain and "Present that day" stays at the foot. Kept after the other state.
+ const [registerSort,setRegisterSort]=useState({key:'',direction:'asc'});
+ const changeRegisterSort=key=>setRegisterSort(current=>nextSort(current,key));
  const today=todayIst();
  const model=useMemo(()=>buildAttendanceRegister({duties:report.otDuties||[],presence:report.attendanceEquipment||[],shifts:report.attendanceShifts||[],sites,from:filters.from,to:filters.to,today,lockedDays:report.lockedDays}),[report,sites,filters.from,filters.to,today]);
  const month=mode==='attendance-month';
@@ -181,6 +185,8 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
   const days=model.days;
   const totals=[['duties','Duties'],...model.shiftCodes.map(code=>[code,shiftName(code).replace('Shift ','S')]),['double','Double'],['present','Days present'],['absent','A'],['pending','?'],['away','TR'],['attendance','Att. %'],['hmrHours','HMR hours'],['trips','Trips'],['km','KM']];
   const valueOf=(p,key)=>model.shiftCodes.includes(key)?p.shiftCounts[key]:key==='hmrHours'?p.hours:p[key];
+  const listedPeople=sortRows(people,registerSort,valueOf,false);
+  const registerHead=(key,label,className)=><SortableHeader key={key} scope="col" className={className} label={label} sortKey={key} sort={registerSort} onSort={changeRegisterSort} filterIcon={false}/>;
   const exportColumns=[{key:'caliberCode',label:'Caliber ID',value:p=>p.caliberCode},{key:'employeeName',label:'Name',value:p=>p.employeeName},{key:'category',label:'Category',value:p=>p.category||'—'},
    ...days.map((d,i)=>({key:'d'+d,label:d.slice(8,10)+' '+weekday(d),value:p=>p.cells[i].code})),...totals.map(([key,label])=>({key,label,value:p=>shown(valueOf(p,key))}))];
   const presentOn=i=>people.filter(p=>p.cells[i].kind==='present').length;
@@ -196,13 +202,13 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
   if(!equipment)return <>{step2}<p className="mp-notice">Press a category above, or All categories, for its month-wise register.</p></>;
   const step3=<ReportSection quickSort key={'ar-month-'+query+'-'+open+'-'+equipment} title={'Step 3 · '+site.site+' · '+equipmentLabel+' · month-wise register · '+dateLabel} category="attendance-month"
    description={many(people.length,'person')+' · Press a name for that person’s duties. Hover a day for the shift, door, hours and trips. Sundays are shaded.'}
-   rows={people} columns={exportColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
+   rows={listedPeople} columns={exportColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
    {people.length?<div className="ar-grid-wrap" role="group" aria-label="Month-wise register">
     <table className="ar-grid">
-     <thead><tr><th scope="col" className="ar-sticky ar-id">Caliber ID</th><th scope="col" className="ar-sticky ar-name">Name</th>
+     <thead><tr>{registerHead('caliberCode','Caliber ID','ar-sticky ar-id')}{registerHead('employeeName','Name','ar-sticky ar-name')}
       {days.map(d=><th key={d} scope="col" className={'ar-day'+(weekday(d)==='Sun'?' ar-sunday':'')+(d>today?' ar-later':'')}>{d.slice(8,10)}<small>{weekday(d).slice(0,2)}</small></th>)}
-      {totals.map(([key,label])=><th key={key} scope="col" className="ar-total-head">{label}</th>)}</tr></thead>
-     <tbody>{people.map(p=><tr key={p.id} className={personKey===p.employeeKey?'report-row-picked':undefined}>
+      {totals.map(([key,label])=>registerHead(key,label,'ar-total-head'))}</tr></thead>
+     <tbody>{listedPeople.map(p=><tr key={p.id} className={personKey===p.employeeKey?'report-row-picked':undefined}>
       <td className="ar-sticky ar-id">{p.caliberCode}</td>
       <th scope="row" className="ar-sticky ar-name"><button type="button" className="mp-cat-open" aria-pressed={personKey===p.employeeKey} aria-label={'Duties of '+p.employeeName} onClick={()=>setPersonKey(personKey===p.employeeKey?'':p.employeeKey)}>{p.employeeName}</button>{p.category&&<small>{p.category}</small>}</th>
       {p.cells.map((c,i)=><td key={days[i]} className={'ar-code ar-'+c.kind+(c.flag?' ar-flag-'+c.flag:'')+(weekday(days[i])==='Sun'?' ar-sunday':'')} title={tip(c)||undefined}>{c.code}</td>)}

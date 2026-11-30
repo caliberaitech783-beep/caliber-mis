@@ -6,10 +6,18 @@ import {createPortal} from 'react-dom';
 import {Download,FileSpreadsheet,FileText,FolderOpen,Trash2,X} from 'lucide-react';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {DOWNLOAD_HISTORY_EVENT,KEEP_FILES,clearDownloads,downloadBlob,listDownloads,readCsvRows,readXlsxSheets,removeDownload,setDownloadHistoryOwner} from './download-history.mjs';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './download-history.css';
 
 const sizeText=bytes=>bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' KB';
 const whereText=row=>row.where==='folder'?'Folder you chose':'Downloads folder';
+// Heading sorting (owner, 30 Nov 2026, sorting audit): the list opens newest first; Downloaded on sorts by
+// the time saved, Size by the bytes, Saved in by the words shown.
+const downloadValue=(row,key)=>{
+  if(key==='savedAt'){const time=Date.parse(row.savedAt||'');return Number.isNaN(time)?null:time;}
+  if(key==='where')return whereText(row);
+  return row[key];
+};
 const canView=row=>row.kind==='Excel'||row.kind==='CSV';
 
 function FileViewer({row,onClose}){
@@ -50,6 +58,8 @@ export default function DownloadHistoryButton({session}){
     return ()=>{live=false;window.removeEventListener(DOWNLOAD_HISTORY_EVENT,load);window.removeEventListener('keydown',escape);};
   },[open,viewing]);
   const shown=useMemo(()=>{const q=query.trim().toLowerCase();return q?rows.filter(r=>(r.name+' '+r.title+' '+r.kind).toLowerCase().includes(q)):rows;},[rows,query]);
+  const [fileSort,setFileSort]=useState({key:'',direction:'asc'});
+  const changeFileSort=key=>setFileSort(current=>nextSort(current,key));
   const openFile=row=>{
     setNote('');
     if(canView(row)){setViewing(row);return;}
@@ -72,8 +82,8 @@ export default function DownloadHistoryButton({session}){
       <p className="dlh-note">Every Excel, PDF and CSV file you downloaded or saved in this browser on this PC, newest first. Open shows it again without downloading it; the newest {KEEP_FILES} files are kept.</p>
       <div className="dlh-tools"><input type="search" data-smart-search value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search file or report name" aria-label="Search Download History"/><span>{shown.length} of {rows.length} files</span>{rows.length>0&&<button type="button" className="secondary" onClick={clear}><Trash2/> Clear all</button>}</div>
       {note&&<p className="dlh-error" role="status">{note}</p>}
-      {shown.length?<div className="dlh-table-wrap"><table className="dlh-list"><thead><tr><th>Sr. No.</th><th>File</th><th>Type</th><th>Downloaded on</th><th>Saved in</th><th>Size</th><th>Actions</th></tr></thead>
-       <tbody>{shown.map((row,i)=><tr key={row.id}><td>{i+1}</td><td><b>{row.name}</b>{row.title&&<small>{row.title}</small>}</td>
+      {shown.length?<div className="dlh-table-wrap"><table className="dlh-list"><thead><tr><th>Sr. No.</th><SortableHeader label="File" sortKey="name" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Type" sortKey="kind" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Downloaded on" sortKey="savedAt" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Saved in" sortKey="where" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><SortableHeader label="Size" sortKey="size" sort={fileSort} onSort={changeFileSort} filterIcon={false}/><th>Actions</th></tr></thead>
+       <tbody>{sortRows(shown,fileSort,downloadValue,false).map((row,i)=><tr key={row.id}><td>{i+1}</td><td><b>{row.name}</b>{row.title&&<small>{row.title}</small>}</td>
         <td><span className={'dlh-kind dlh-kind-'+row.kind.toLowerCase()}>{row.kind==='PDF'?<FileText/>:<FileSpreadsheet/>}{row.kind}</span></td>
         <td>{formatDisplayDateTime(row.savedAt)}</td><td>{whereText(row)}</td><td>{sizeText(row.size)}</td>
         <td className="dlh-actions"><button type="button" className="primary" onClick={()=>openFile(row)}><FolderOpen/> Open</button>

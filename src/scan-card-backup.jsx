@@ -2,6 +2,10 @@ import React,{useCallback,useEffect,useState} from 'react';
 import {copyBackup} from './scan-backup-files.mjs';
 import './scan-card-backup.css';
 import TableSmartPrint from './table-smart-print.jsx';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+// Backup history sorts from its headings: dates by the first scan date, size in bytes, Verified by the day it finished.
+const historyColumns=[['window','Scan dates'],['verified','Cards verified'],['bytes','Image size'],['status','Status'],['destination','SSD folder']];
+export const backupJobValue=(job={},key)=>key==='window'?(job.window_start?Date.parse(job.window_start):null):key==='verified'?Number(job.verified||0):key==='bytes'?Number(job.bytes||0):key==='status'?(job.status==='complete'?'Verified '+(job.completed_at||''):'Incomplete'):key==='destination'?job.destination:'';
 const headers=session=>({Authorization:`Bearer ${session.token}`});
 const date=value=>value?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'}).format(new Date(value)):'—';
 const size=bytes=>(Number(bytes||0)/1024**3).toFixed(2)+' GiB';
@@ -14,6 +18,8 @@ export default function ScanCardBackup({session}){
  const load=useCallback(async()=>{try{setState(await request(session,'/api/scan-backups'));setError('')}catch(e){setError(e.message)}},[session.token]);
  useEffect(()=>{load()},[load]);
  useEffect(()=>{if(!busy)return;const warn=e=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[busy]);
+ const [historySort,setHistorySort]=useState({key:'',direction:'asc'});
+ const changeHistorySort=key=>setHistorySort(current=>nextSort(current,key));
  async function start(){
   setError('');setResult(null);
   if(typeof window.showDirectoryPicker!=='function'){setError('Open this page in desktop Chrome or Edge to choose an SSD folder and verify files.');return;}
@@ -35,6 +41,6 @@ export default function ScanCardBackup({session}){
   </div>}
   {busy&&progress&&<p role="status">Verified {progress.count.toLocaleString()} cards · {size(progress.bytes)}. Keep this page open.</p>}
   {result&&<p role="status">Backup verified: {result.count.toLocaleString()} cards · {size(result.bytes)} · {result.folder}</p>}
-  <h2>Backup history</h2>{state?.jobs?.length>0&&<TableSmartPrint row title="Scanned Card Backup · Backup history"/>}<div className="scan-backup-history"><table><thead><tr><th>Scan dates</th><th>Cards verified</th><th>Image size</th><th>Status</th><th>SSD folder</th></tr></thead><tbody>{state?.jobs?.map(job=><tr key={job.id}><td>{date(job.window_start)} – {date(new Date(new Date(job.window_end).getTime()-1))}</td><td>{job.verified} / {job.cards}</td><td>{size(job.bytes)}</td><td>{job.status==='complete'?'Verified · '+date(job.completed_at):'Incomplete · retry available'}</td><td>{job.destination||'Choose folder when backing up'}</td></tr>)}</tbody></table></div>
+  <h2>Backup history</h2>{state?.jobs?.length>0&&<TableSmartPrint row title="Scanned Card Backup · Backup history"/>}<div className="scan-backup-history"><table><thead><tr>{historyColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={historySort} onSort={changeHistorySort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(state?.jobs||[],historySort,backupJobValue,false).map(job=><tr key={job.id}><td>{date(job.window_start)} – {date(new Date(new Date(job.window_end).getTime()-1))}</td><td>{job.verified} / {job.cards}</td><td>{size(job.bytes)}</td><td>{job.status==='complete'?'Verified · '+date(job.completed_at):'Incomplete · retry available'}</td><td>{job.destination||'Choose folder when backing up'}</td></tr>)}</tbody></table></div>
  </section>;
 }

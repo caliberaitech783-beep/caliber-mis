@@ -43,7 +43,8 @@ test("report, backup and WhatsApp rule tables include Sr. No. before data column
   assert.match(main, /<td className="table-serial-cell">\{tone \? <span className=\{`table-serial-badge serial-\$\{tone\}`\}>\{serial\}<\/span> : serial \?\? "—"\}<\/td>/);
   assert.match(main, /const extraColumns = Number\(serialColumn\) \+ Number\(Boolean\(rowAction\)\);/);
   assert.match(main, /colSpan=\{displayedColumns\.length \+ extraColumns\} className="empty-state"/);
-  assert.match(read("../src/backup-administration.jsx"), /<thead><tr><th>Sr\. No\.<\/th><th>Date & time<\/th>/);
+  // Sr. No. stays a plain heading; Date & time after it sorts on a click (sorting audit, 30 Nov 2026).
+  assert.match(read("../src/backup-administration.jsx"), /<thead><tr><th>Sr\. No\.<\/th><SortableHeader label="Date & time" sortKey="when"/);
   assert.match(read("../src/backup-administration.jsx"), /history\.map\(\(row,index\)=><tr key=\{row\.id\}><td>\{index\+1\}<\/td>/);
   assert.match(read("../src/whatsapp-report-settings.jsx"), /<th scope="col">Sr\. No\.<\/th><th scope="col">Role<\/th>/);
 });
