@@ -315,6 +315,8 @@ Set by the owner on 28 November 2026: every employee of Employee Master (Corpora
 
 # Final Attendance Roster, for salary
 
+**Moved to HR (owner, 30 Nov 2026: "i need final attendence roaster and salary processing should move from MIS to HR"; he chose the menu move and "nobody" in Pulse-II):** Final Attendance Roster and Salary Processing are no longer in Pulse-II's Masters sidebar, for any login. They open from HR Pulse › Payroll Management, which links to `?page=final-attendance-roster` / `?page=salary-processing`; the pages, routes, tables and access checks here are unchanged, and the sign-in keeps the page (`rememberReturnPage` / `returnAddress` in `src/mis-shared-signin.jsx`, `test/mis-return-page.test.mjs`). (VTC, OD and Leave Master left Masters the same day, PR 655.) Where the sections below say "Masters › …", read HR Pulse › Payroll Management.
+
 Set by the owner on 28 November 2026, from the payroll steps 1 to 3 and his "Final Attendance Roster" note: "we have 2 categories to go for roaster finalisation, 1 no is trip card attendance and 2nd is non trip card which is through biometric". It is Phase 1 of payroll; salary calculation, its approval and the bank files are the sections below.
 
 - Masters › Final Attendance Roster, after Attendance approval, for the people of Caliber ID Re-check (HR and the card makers), each for the sites of their login. One line per employee, one mark per day, for a site and a month from November 2026.
