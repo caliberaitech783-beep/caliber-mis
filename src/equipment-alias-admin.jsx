@@ -3,7 +3,7 @@ import EquipmentAliasOtpPanel,{aliasApi} from './equipment-alias-otp-panel.jsx';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import TableSmartPrint from './table-smart-print.jsx';
 import {sameSite,siteChoices} from '../shared/report-filter-options.mjs';
-import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
+import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 import SmartSearchReport from './smart-search-report.jsx';
 
 // Equipment master overlay: the ALIAS column, the revoke dialog (same two OTP routes as
@@ -44,12 +44,18 @@ export function EquipmentAliasRevokeDialog({session,alias,otpEnabled,approver,ap
 // All-site letter rules: learnt from approved aliases whose written number equals the Pulse
 // door number, applied by every site's scan engine. A real door or a saved alias at the site
 // always wins, and two machines answering one written label go to review.
+// Its headings sort it (Learnt from by the first mapping it lists); it opens in the order served.
+const letterRuleColumns=[['written','Written letter'],['target','Pulse letter'],['source','Learnt from'],['note','Note']];
+const letterRuleNote=rule=>(rule.kind==='vehicle'?'Tipper header':'Equipment')+(rule.conflicts?.length?' · also '+rule.writtenCode+' → '+rule.conflicts.join(', ')+': both are checked, a double match goes to review':'');
+export const letterRuleValue=(rule={},key)=>key==='written'?rule.writtenCode:key==='target'?rule.targetPrefix:key==='source'?(rule.sources||[]).map(s=>s.writtenText).join(' '):key==='note'?letterRuleNote(rule):'';
 export function EquipmentLetterRules({rules=[]}){
+ const [ruleSort,setRuleSort]=useState({key:'',direction:'asc'});
+ const changeRuleSort=key=>setRuleSort(current=>nextSort(current,key));
  return <div className="equipment-letter-rules"><h3>All-site letter rules</h3>
   <p className="scan-alias-note">An approved mapping such as written L21 → DEMO21 also teaches that written L## means DEMO## at every site. A machine that already carries the written label at a site always wins, and a label that matches two machines is held for review.</p>
   {rules.length>0&&<TableSmartPrint row title="Equipment aliases · All-site letter rules"/>}
-  <table className="equipment-alias-table"><thead><tr><th>Written letter</th><th>Pulse letter</th><th>Learnt from</th><th>Note</th></tr></thead>
-   <tbody>{rules.length?rules.map(rule=><tr key={rule.id}><td>{rule.writtenCode}##</td><td>{rule.targetPrefix}##</td><td>{rule.sources.map(s=><span key={s.aliasId} className="equipment-letter-rule-source">{s.writtenText} → {s.door||'equipment '+s.equipmentId}{s.site?' ('+s.site+')':''}</span>)}</td><td>{rule.kind==='vehicle'?'Tipper header':'Equipment'}{rule.conflicts?.length?' · also '+rule.writtenCode+' → '+rule.conflicts.join(', ')+': both are checked, a double match goes to review':''}</td></tr>):<tr><td colSpan="4" className="empty-state">No all-site letter rules yet. They appear when an approved mapping keeps the number and changes only the letter.</td></tr>}</tbody></table>
+  <table className="equipment-alias-table"><thead><tr>{letterRuleColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={ruleSort} onSort={changeRuleSort} filterIcon={false}/>)}</tr></thead>
+   <tbody>{rules.length?sortRowsBlanksLast(rules,ruleSort,letterRuleValue).map(rule=><tr key={rule.id}><td>{rule.writtenCode}##</td><td>{rule.targetPrefix}##</td><td>{rule.sources.map(s=><span key={s.aliasId} className="equipment-letter-rule-source">{s.writtenText} → {s.door||'equipment '+s.equipmentId}{s.site?' ('+s.site+')':''}</span>)}</td><td>{letterRuleNote(rule)}</td></tr>):<tr><td colSpan="4" className="empty-state">No all-site letter rules yet. They appear when an approved mapping keeps the number and changes only the letter.</td></tr>}</tbody></table>
  </div>;
 }
 

@@ -5,6 +5,12 @@ import React,{useEffect,useState} from 'react';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
 import {SITE_MOVE_HEADINGS,siteMoveCells,siteMoveSheets} from './employee-site-move-sheet.mjs';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+
+// Every heading sorts the register (owner, 30 Nov 2026, sorting audit), one key per heading of SITE_MOVE_HEADINGS: the
+// From date by its ISO date, Approved on by the moment. The Excel takes the lines in the order on the screen.
+const MOVE_KEYS=['employeeId','name','designation','from','to','fromDate','requestedBy','approvedBy','approvedAt','door','cardNo'];
+const moveValue=(move,key)=>key==='approvedBy'?(move.approvedBy||[]).join(', '):key==='approvedAt'?Date.parse(move.approvedAt)||'':key==='door'?move.card?.door||'':key==='cardNo'?move.card?.cardNo||'':move[key];
 
 export default function EmployeeSiteMoves({session}){
  const [moves,setMoves]=useState(null),[error,setError]=useState('');
@@ -16,14 +22,17 @@ export default function EmployeeSiteMoves({session}){
    if(live)setMoves(body.moves||[]);
   }catch(e){if(live)setError(e.message);}
  })();return()=>{live=false};},[session.token]);
- const download=()=>downloadBlob(buildXlsxSheetsWorkbook('Site moves approved by OTP',siteMoveSheets(moves)),`Employee-site-moves-${new Date().toISOString().slice(0,10)}.xlsx`,{title:'Site moves approved by OTP'});
+ const [sort,setSort]=useState({key:'',direction:'asc'});
+ const changeSort=key=>setSort(current=>nextSort(current,key));
+ const listed=moves?sortRows(moves,sort,moveValue,false):[];
+ const download=()=>downloadBlob(buildXlsxSheetsWorkbook('Site moves approved by OTP',siteMoveSheets(listed)),`Employee-site-moves-${new Date().toISOString().slice(0,10)}.xlsx`,{title:'Site moves approved by OTP'});
  return <details className="employee-site-moves">
   <summary>Site moves approved by OTP{moves?` (${moves.length.toLocaleString('en-IN')})`:''}</summary>
   <p>A worker's site changes only by Fetch from Pulse-II with OTP on a card, or from HR's master Excel. Each OTP move is one line here. The site does not change back by itself.</p>
   {error&&<p className="employee-error" role="alert">{error}</p>}
   {moves&&!moves.length&&<p>No worker has been moved yet.</p>}
   {moves&&moves.length>0&&<><button type="button" onClick={download}>Download the register (Excel)</button>
-   <div className="employee-site-moves-table"><table><thead><tr>{SITE_MOVE_HEADINGS.map(label=><th key={label}>{label}</th>)}</tr></thead>
-    <tbody>{moves.map(move=><tr key={move.id}>{siteMoveCells(move).map((cell,i)=><td key={i}>{cell}</td>)}</tr>)}</tbody></table></div></>}
+   <div className="employee-site-moves-table"><table><thead><tr>{SITE_MOVE_HEADINGS.map((label,i)=><SortableHeader key={label} label={label} sortKey={MOVE_KEYS[i]} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead>
+    <tbody>{listed.map(move=><tr key={move.id}>{siteMoveCells(move).map((cell,i)=><td key={i}>{cell}</td>)}</tr>)}</tbody></table></div></>}
  </details>;
 }

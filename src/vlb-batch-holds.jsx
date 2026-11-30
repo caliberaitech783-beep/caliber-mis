@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {displaySiteName} from '../shared/region-scope.mjs';
 import TableSmartPrint from './table-smart-print.jsx';
+import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 
 export const holdRoleLabels={vlb_door:'VLB vehicle',vlb_loader:'VLB loading machine',elb_door:'ELB machine'};
 export const holdRoles=(roles=[])=>roles.map(role=>holdRoleLabels[role]||role).join(', ');
@@ -21,6 +22,9 @@ const callApi=async(session,url,body)=>{
  return data;
 };
 const useClock=active=>{const [now,setNow]=useState(()=>Date.now());useEffect(()=>{if(!active)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[active]);return now};
+// The held machines sort from their headings (cards and trips as counts); the Transfer column does not sort.
+const holdColumns=[['asset','Asset'],['site','Current site'],['cards','Cards'],['trips','Trips'],['roles','Named as']];
+export const holdValue=(hold={},key)=>key==='asset'?hold.label||hold.assetId:key==='site'?displaySiteName(hold.assetSite)||'':key==='cards'?Number(hold.cardCount??hold.cards?.length??0):key==='trips'?Number(hold.trips??0):key==='roles'?holdRoles(hold.roles):'';
 
 // One row per held asset: the current master site, the cards and trips waiting on it, and the
 // express transfer OTP controls. The hold itself clears when the server re-reads the master.
@@ -28,6 +32,8 @@ export default function VlbBatchHolds({session,batch,onChanged}){
  const holds=batch?.holds||[];
  const [rows,setRows]=useState({});
  const now=useClock(Object.values(rows).some(row=>row.otp&&!row.completed));
+ const [holdSort,setHoldSort]=useState({key:'',direction:'asc'});
+ const changeHoldSort=key=>setHoldSort(current=>nextSort(current,key));
  if(!holds.length)return null;
  const patch=(assetId,value)=>setRows(current=>({...current,[assetId]:{...current[assetId],...value}}));
  const request=async hold=>{
@@ -44,8 +50,8 @@ export default function VlbBatchHolds({session,batch,onChanged}){
  return <section className="logbook-section vlb-batch-holds" aria-label="Awaiting transfer"><h2>Awaiting transfer</h2>
   <p>These assets are booked at another site in the Equipment master. Lock VLB and Close &amp; lock ELB stay blocked until each transfer completes. Express transfer sends a release OTP to the source site PM.</p>
   <TableSmartPrint row title={'Awaiting transfer'+(batch.name?' · '+batch.name:'')}/>
-  <div className="logbook-table-wrap"><table className="logbook-table"><thead><tr><th>Asset</th><th>Current site</th><th>Cards</th><th>Trips</th><th>Named as</th><th data-smart-print-skip="">Transfer</th></tr></thead><tbody>
-   {holds.map(hold=>{const row=rows[hold.assetId]||{};const expired=row.otp&&otpCountdown(row.otp.expiresAt,now)==='expired';
+  <div className="logbook-table-wrap"><table className="logbook-table"><thead><tr>{holdColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={holdSort} onSort={changeHoldSort} filterIcon={false}/>)}<th data-smart-print-skip="">Transfer</th></tr></thead><tbody>
+   {sortRowsBlanksLast(holds,holdSort,holdValue).map(hold=>{const row=rows[hold.assetId]||{};const expired=row.otp&&otpCountdown(row.otp.expiresAt,now)==='expired';
     return <tr key={hold.assetId}><td>{hold.label||hold.assetId}</td><td>{displaySiteName(hold.assetSite)||'No site'}</td><td>{hold.cardCount??hold.cards?.length??0}</td><td>{hold.trips??0}</td><td>{holdRoles(hold.roles)||'—'}</td>
      <td>{row.completed?<span role="status">Transfer {row.transfer?.transferNo||''} completed. The hold clears on the next batch refresh.</span>:<>
       {!row.otp&&<button type="button" disabled={row.busy} onClick={()=>request(hold)}>{row.busy?'Sending…':'Express transfer (OTP)'}</button>}

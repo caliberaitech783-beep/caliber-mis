@@ -11,7 +11,7 @@ import {directoryLeadership} from './cdir-overview.mjs';
 import CdirEmployeeEdit from './cdir-employee-edit.jsx';
 import EmployeeTransferTrail from './employee-transfer-trail.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
-import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
+import {SortableHeader,sortRowsBlanksLast,sortRows,nextSort} from './sortable-table.jsx';
 
 const ALL='ALL';
 const SITE_LEADERSHIP=/\b(project manager|production manager|maintenance manager|manager mechanical|hr manager|site manager|store manager|manager|incharge|supervisor|head)\b/i;
@@ -98,7 +98,13 @@ function SummaryHero({meta,rows,leadershipCount,scopeLabel,mode='corporate'}){
   </section>;
 }
 
+// The leaderboard's headings sort it (owner, 30 Nov 2026, sorting audit); Rank is each manager's place by filled positions
+// and moves with the manager.
+const LEADERBOARD_HEADINGS=[['rank','Rank'],['name','Project Manager'],['site','Site'],['filled','Filled team'],['vacant','Vacant'],['total','Sanctioned']];
+const leaderboardValue=(entry,key)=>key==='name'?clean(entry.person.name):key==='site'?clean(entry.person.siteLabel):entry[key];
 function ProjectManagerLeaderboard({rows,printScope=''}){
+  const [sort,setSort]=useState({key:'',direction:'asc'});
+  const changeSort=key=>setSort(current=>nextSort(current,key));
   const managers=[],seen=new Set();
   rows.filter(person=>activePerson(person)&&/\bproject manager\b/i.test(person.designation||'')).forEach(person=>{
     const key=`${person.name||person.empId}|${person.siteId}`;if(seen.has(key))return;seen.add(key);
@@ -106,8 +112,9 @@ function ProjectManagerLeaderboard({rows,printScope=''}){
     managers.push({person,filled:team.filter(member=>statusOf(member)==='ACTIVE').length,vacant:team.filter(member=>statusOf(member)==='VACANT').length,total:team.length});
   });
   managers.sort((a,b)=>b.filled-a.filled||a.vacant-b.vacant||clean(a.person.name).localeCompare(clean(b.person.name)));
+  managers.forEach((entry,index)=>{entry.rank=index+1;});
   return <section className="cdir-section"><div className="cdir-section-head"><div><h2>Project Manager Site Coverage</h2><p>Directory coverage ranked by filled team positions. This is a staffing view, not a performance score.</p></div></div>
-    {managers.length?<><TableSmartPrint row title={'Project Manager Site Coverage'+printScope}/><div className="cdir-table-scroll"><table className="cdir-table"><thead><tr><th>Rank</th><th>Project Manager</th><th>Site</th><th>Filled team</th><th>Vacant</th><th>Sanctioned</th></tr></thead><tbody>{managers.map((entry,index)=><tr key={`${entry.person.siteId}-${entry.person.name}`}><td><b>{index+1}</b></td><td><b>{entry.person.name}</b></td><td>{entry.person.siteLabel}</td><td>{entry.filled}</td><td>{entry.vacant}</td><td>{entry.total}</td></tr>)}</tbody></table></div></>:<div className="cdir-empty">No Project Manager is assigned in this directory scope.</div>}
+    {managers.length?<><TableSmartPrint row title={'Project Manager Site Coverage'+printScope}/><div className="cdir-table-scroll"><table className="cdir-table"><thead><tr>{LEADERBOARD_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(managers,sort,leaderboardValue,false).map(entry=><tr key={`${entry.person.siteId}-${entry.person.name}`}><td><b>{entry.rank}</b></td><td><b>{entry.person.name}</b></td><td>{entry.person.siteLabel}</td><td>{entry.filled}</td><td>{entry.vacant}</td><td>{entry.total}</td></tr>)}</tbody></table></div></>:<div className="cdir-empty">No Project Manager is assigned in this directory scope.</div>}
   </section>;
 }
 

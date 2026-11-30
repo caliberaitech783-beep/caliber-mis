@@ -5,8 +5,13 @@ import React,{useEffect,useRef,useState} from 'react';
 import {HR_MASTER_SHEET} from '../shared/hr-employee-master.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 
 const count=value=>Number(value||0).toLocaleString('en-IN');
+// The lines to correct and the result by site sort by a heading (owner, 30 Nov 2026, sorting audit); All sites stays last.
+const cellOf=(row,key)=>row[key];
+const PROBLEM_HEADINGS=[['line','Line in the sheet'],['employeeId','Employee ID'],['name','Name'],['site','Site'],['problem','What to correct']];
+const SITE_HEADINGS=[['site','Site'],['listed',"On HR's list"],['added','New to Pulse-II'],['siteChanged','Site changed to this site'],['left','HR marks LEFT'],['notListed',"Listed here today, not on HR's list"]];
 const when=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 const columns=labels=>labels.map(label=>({label}));
 const cells=value=>value instanceof Date?value.toISOString().slice(0,10):value;
@@ -42,6 +47,8 @@ export default function HrMasterImport({session,onApplied,locked=false}){
   return data;
  };
  useEffect(()=>{let live=true;api('').then(data=>{if(live){setOwner(data.owner||null);setReconciliation(data.reconciliation||null);}}).catch(()=>{});return()=>{live=false;};},[session.token]);
+ const [problemSort,setProblemSort]=useState({key:'',direction:'asc'}),[siteSort,setSiteSort]=useState({key:'',direction:'asc'});
+ const changeProblemSort=key=>setProblemSort(current=>nextSort(current,key)),changeSiteSort=key=>setSiteSort(current=>nextSort(current,key));
  // leaveOut: the lines that cannot be placed were shown and the administrator applies the rest; the people named on them stay as they are.
  const look=async(applySites)=>{
   setBusy('Reading the changes…');setError('');setProblems(null);setSure(false);
@@ -83,13 +90,13 @@ export default function HrMasterImport({session,onApplied,locked=false}){
   {error&&<p className="employee-error" role="alert">{error}</p>}
   {notice&&<p role="status" className="hr-master-done">{notice}</p>}
   {problems&&<div className="hr-master-problems"><p>{count(problems.problemCount)} of {count(problems.lines)} lines cannot be placed{problems.problemCount>problems.problems.length?` (the first ${count(problems.problems.length)} are shown)`:''}.</p>
-   <table><thead><tr><th>Line in the sheet</th><th>Employee ID</th><th>Name</th><th>Site</th><th>What to correct</th></tr></thead>
-   <tbody>{problems.problems.map((row,index)=><tr key={row.line+'-'+index}><td>{row.line}</td><td>{row.employeeId}</td><td>{row.name}</td><td>{row.site}</td><td>{row.problem}</td></tr>)}</tbody></table>
+   <table><thead><tr>{PROBLEM_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={problemSort} onSort={changeProblemSort} filterIcon={false}/>)}</tr></thead>
+   <tbody>{sortRows(problems.problems,problemSort,cellOf,false).map((row,index)=><tr key={row.line+'-'+index}><td>{row.line}</td><td>{row.employeeId}</td><td>{row.name}</td><td>{row.site}</td><td>{row.problem}</td></tr>)}</tbody></table>
    <div className="employee-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>{leaveOut.current=true;void look(false);}}>Apply the rest without these lines</button><small>The people named on these lines stay exactly as they are in Pulse-II until HR corrects the file.</small></div></div>}
   {s&&<div className="hr-master-preview">
    <p><strong>{sheet.current?.fileName}</strong> · {count(s.lines)} people on HR's list. Nothing is changed yet.</p>
-   <table><thead><tr><th>Site</th><th>On HR's list</th><th>New to Pulse-II</th><th>Site changed to this site</th><th>HR marks LEFT</th><th>Listed here today, not on HR's list</th></tr></thead>
-   <tbody>{s.sites.map(row=><tr key={row.site}><td>{row.site}</td><td>{count(row.listed)}</td><td>{count(row.added)}</td><td>{count(row.siteChanged)}</td><td>{count(row.left)}</td><td>{count(row.notListed)}</td></tr>)}
+   <table><thead><tr>{SITE_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={siteSort} onSort={changeSiteSort} filterIcon={false}/>)}</tr></thead>
+   <tbody>{sortRows(s.sites,siteSort,cellOf,false).map(row=><tr key={row.site}><td>{row.site}</td><td>{count(row.listed)}</td><td>{count(row.added)}</td><td>{count(row.siteChanged)}</td><td>{count(row.left)}</td><td>{count(row.notListed)}</td></tr>)}
    <tr className="hr-master-total"><td>All sites</td><td>{count(s.lines)}</td><td>{count(s.added)}</td><td>{count(s.siteChanged)}</td><td>{count(s.left)}</td><td>{count(s.notListedAtSites)}</td></tr></tbody></table>
    <ul>
     <li><strong>{count(s.updated)}</strong> employees take HR's details ({count(s.unchanged)} already the same), <strong>{count(s.added)}</strong> are added.</li>

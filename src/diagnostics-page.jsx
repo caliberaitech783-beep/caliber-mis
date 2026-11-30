@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleOff, Database, Gauge, HardDrive, Mail, MessageCircle, RefreshCw, Send, Server, Stethoscope, XCircle, Cable } from "lucide-react";
 import TableSmartPrint from "./table-smart-print.jsx";
+import { SortableHeader, sortRows, nextSort } from "./sortable-table.jsx";
 import "./diagnostics-page.css";
 
 const CHECK_ICONS = { app: Server, database: Database, backups: HardDrive, oracle: Cable, telegram: Send, whatsapp: MessageCircle, performance: Gauge, email: Mail };
@@ -12,6 +13,12 @@ const OVERALL = {
   warn: "Caliber Pulse is working, but some items need attention.",
   fail: "Some services Caliber Pulse depends on are not working.",
 };
+// Heading sorting (owner, 30 Nov 2026, sorting audit): times as milliseconds, counts as numbers,
+// a freeze by its time; a freeze with nothing recorded stays at the bottom of "What was running".
+const freezeRunning = (freeze) => [...freeze.jobs, ...freeze.requests].join("; ");
+const timeValue = (value) => { const time = Date.parse(value || ""); return Number.isNaN(time) ? null : time; };
+const freezeValue = (freeze, key) => key === "at" ? timeValue(freeze.at) : key === "running" ? freezeRunning(freeze) : freeze[key];
+const routeValue = (row, key) => row[key];
 
 // Admin > Database > Diagnostics: one health check of the app server, database,
 // backups, Oracle, Telegram, WhatsApp and email, run on demand.
@@ -79,14 +86,16 @@ export default function DiagnosticsPage({ token }) {
 // Freezes and slow pages measured since the server last started.
 function PerformanceDetails({ performance }) {
   const { recentFreezes, slowestRoutes, busiestRoutes } = performance;
+  const [freezeSort, setFreezeSort] = useState({ key: "", direction: "asc" });
+  const changeFreezeSort = (key) => setFreezeSort((current) => nextSort(current, key));
   return <section className="diagnostics-performance">
     <h2><Gauge aria-hidden="true" /> Speed details</h2>
     <p>Measured since {istTime(performance.measuredSince)} (numbers reset when the server restarts). A freeze means the server could not answer anyone for that long.</p>
     <h3>Recent server freezes</h3>
     {recentFreezes.length ? <><TableSmartPrint row title="Diagnostics · Recent server freezes" /><div className="diagnostics-table"><table>
-      <thead><tr><th>When</th><th>Frozen for at least</th><th>What was running</th></tr></thead>
-      <tbody>{recentFreezes.map((freeze) => <tr key={freeze.at + freeze.blockedMs}>
-        <td>{istTime(freeze.at)}</td><td>{freeze.blockedMs} ms</td><td>{[...freeze.jobs, ...freeze.requests].join("; ") || "Nothing recorded"}</td>
+      <thead><tr><SortableHeader label="When" sortKey="at" sort={freezeSort} onSort={changeFreezeSort} filterIcon={false} /><SortableHeader label="Frozen for at least" sortKey="blockedMs" sort={freezeSort} onSort={changeFreezeSort} filterIcon={false} /><SortableHeader label="What was running" sortKey="running" sort={freezeSort} onSort={changeFreezeSort} filterIcon={false} /></tr></thead>
+      <tbody>{sortRows(recentFreezes, freezeSort, freezeValue, false).map((freeze) => <tr key={freeze.at + freeze.blockedMs}>
+        <td>{istTime(freeze.at)}</td><td>{freeze.blockedMs} ms</td><td>{freezeRunning(freeze) || "Nothing recorded"}</td>
       </tr>)}</tbody>
     </table></div></> : <p>No freezes recorded.</p>}
     <h3>Slowest pages and actions</h3>
@@ -97,10 +106,13 @@ function PerformanceDetails({ performance }) {
 }
 
 function RouteTable({ rows, title }) {
+  const [routeSort, setRouteSort] = useState({ key: "", direction: "asc" });
+  const changeRouteSort = (key) => setRouteSort((current) => nextSort(current, key));
   if (!rows.length) return <p>No requests recorded yet.</p>;
   return <><TableSmartPrint row title={title} /><div className="diagnostics-table"><table>
-    <thead><tr><th>Request</th><th>Count</th><th>Average</th><th>95% within</th><th>Slowest</th><th>Over 1 s</th><th>Total time</th></tr></thead>
-    <tbody>{rows.map((row) => <tr key={row.route}>
+    <thead><tr><SortableHeader label="Request" sortKey="route" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Count" sortKey="count" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Average" sortKey="averageMs" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="95% within" sortKey="p95Ms" sort={routeSort} onSort={changeRouteSort} filterIcon={false} />
+      <SortableHeader label="Slowest" sortKey="maxMs" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Over 1 s" sortKey="slow" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /><SortableHeader label="Total time" sortKey="totalSeconds" sort={routeSort} onSort={changeRouteSort} filterIcon={false} /></tr></thead>
+    <tbody>{sortRows(rows, routeSort, routeValue, false).map((row) => <tr key={row.route}>
       <td>{row.route}</td><td>{row.count}</td><td>{row.averageMs} ms</td><td>{row.p95Ms} ms</td><td>{row.maxMs} ms</td><td>{row.slow}</td><td>{row.totalSeconds} s</td>
     </tr>)}</tbody>
   </table></div></>;

@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import TableSmartPrint from './table-smart-print.jsx';
 import AutomationChannelDialog from './automation-channel-dialog.jsx';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './automation-centre.css';
 
 const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people'];
@@ -16,6 +17,12 @@ const ChannelLine=({row,onOpen})=>{
   <button type="button" className="automation-link" data-print-hide="" onClick={onOpen}>Channel options</button></>;
 };
 const Channel=({state})=>state===null?<span className="automation-channel is-none">Not used</span>:<span className={'automation-channel '+(state==='on'?'is-on':'is-off')}>{state==='on'?'ON':'OFF'}</span>;
+// Heading sorting on the three lists (owner, 30 Nov 2026, sorting audit): a channel by the word it shows,
+// a date by its time, "#" by the automation's own code (A01, A02 …), which stays with its line.
+const channelText=state=>state===null?'Not used':state==='on'?'ON':'OFF';
+const CHANNEL_KEYS=['telegram','whatsapp','popup','email'];
+const timeValue=value=>{const time=Date.parse(value||'');return Number.isNaN(time)?null:time;};
+const automationValue=(row,key)=>CHANNEL_KEYS.includes(key)?channelText(row.channels?.[key]):key==='countedFrom'||key==='lastSentAt'?timeValue(row[key]):row[key];
 
 export default function AutomationCentre({session,onOpenPage}){
  // A25 people (16 Nov 2026): Pulse-II logins or mobile numbers who get the speed report besides the owner.
@@ -55,6 +62,10 @@ export default function AutomationCentre({session,onOpenPage}){
  const savePeople=async event=>{event.preventDefault();setBusy(true);setError('');setNotice('');
   try{acceptPeople(await request('/health-report/people','PUT',{people:peopleText}));setNotice('A25 Speed report people saved.')}catch(e){setError(e.message)}finally{setBusy(false)}};
  const categories=useMemo(()=>['All',...new Set((data?.rows||[]).map(row=>row.category))],[data]);
+ const [overviewSort,setOverviewSort]=useState({key:'',direction:'asc'}),[rulesSort,setRulesSort]=useState({key:'',direction:'asc'}),[sentSort,setSentSort]=useState({key:'',direction:'asc'});
+ const changeOverviewSort=key=>setOverviewSort(current=>nextSort(current,key));
+ const changeRulesSort=key=>setRulesSort(current=>nextSort(current,key));
+ const changeSentSort=key=>setSentSort(current=>nextSort(current,key));
  const rows=(data?.rows||[]).filter(row=>category==='All'||row.category===category);
  const totals=data?.totals;
  const printScope=category==='All'?'':' · '+category;
@@ -75,8 +86,10 @@ export default function AutomationCentre({session,onOpenPage}){
    </dl>
    {!['Equipment mismatch settings','Speed report people'].includes(tab)&&<label className="automation-filter">Category<select value={category} onChange={event=>setCategory(event.target.value)}>{categories.map(name=><option key={name}>{name}</option>)}</select></label>}
    {tab==='Overview'&&<>{rows.length>0&&<TableSmartPrint row title={'Automation Centre · Overview'+printScope}/>}<div className="automation-table"><table>
-    <thead><tr><th>#</th><th>Automation</th><th>Category</th><th>Switch</th><th>Telegram</th><th>WhatsApp</th><th>Pop-up</th><th>Email</th><th>Sent to date</th><th>People</th></tr></thead>
-    <tbody>{rows.map(row=><tr key={row.code}>
+    <thead><tr><SortableHeader label="#" labelText="automation code" sortKey="code" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Automation" sortKey="name" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Category" sortKey="category" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><th>Switch</th>
+     <SortableHeader label="Telegram" sortKey="telegram" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="WhatsApp" sortKey="whatsapp" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Pop-up" sortKey="popup" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Email" sortKey="email" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/>
+     <SortableHeader label="Sent to date" sortKey="sent" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="People" sortKey="people" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/></tr></thead>
+    <tbody>{sortRows(rows,overviewSort,automationValue,false).map(row=><tr key={row.code}>
      <td>{row.number}</td>
      <td><span className="automation-code">{row.code}</span> <b>{row.name}</b><small>{row.rule}</small>{row.editable&&<button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Equipment mismatch settings')}>Change settings</button>}{row.key==='scan-batch-report'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendSample(row)}>Send sample to Telegram</button>}{row.key==='health-report'&&<><button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendHealthSample(row)}>Send sample to Telegram</button><button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Speed report people')}>Change people</button></>}
       <ChannelLine row={row} onOpen={()=>setChannelRow(row)}/></td>
@@ -88,12 +101,14 @@ export default function AutomationCentre({session,onOpenPage}){
    </table></div>
    <p className="automation-note">Switch: press ON or OFF to start or stop an automation. OFF stops every Telegram, WhatsApp and email message of that automation; the in-app pop-ups of breakdowns and tickets stay. ON lets it send by its own settings, so a line can be ON and still send nothing: the reason is written under the switch.</p></>}
    {tab==='Rules'&&<>{rows.length>0&&<TableSmartPrint row title={'Automation Centre · Rules'+printScope}/>}<div className="automation-table"><table>
-    <thead><tr><th>#</th><th>Automation</th><th>Rule</th><th>When it runs</th><th>Message format</th><th>People</th><th>Switched on / off in</th></tr></thead>
-    <tbody>{rows.map(row=><tr key={row.code}><td>{row.number}</td><td><span className="automation-code">{row.code}</span> <b>{row.name}</b></td><td>{row.rule}</td><td>{row.trigger}</td><td>{row.format}</td><td>{row.people}</td><td>{row.controlledIn}</td></tr>)}</tbody>
+    <thead><tr><SortableHeader label="#" labelText="automation code" sortKey="code" sort={rulesSort} onSort={changeRulesSort} filterIcon={false}/><SortableHeader label="Automation" sortKey="name" sort={rulesSort} onSort={changeRulesSort} filterIcon={false}/><SortableHeader label="Rule" sortKey="rule" sort={rulesSort} onSort={changeRulesSort} filterIcon={false}/>
+     <SortableHeader label="When it runs" sortKey="trigger" sort={rulesSort} onSort={changeRulesSort} filterIcon={false}/><SortableHeader label="Message format" sortKey="format" sort={rulesSort} onSort={changeRulesSort} filterIcon={false}/><SortableHeader label="People" sortKey="people" sort={rulesSort} onSort={changeRulesSort} filterIcon={false}/><SortableHeader label="Switched on / off in" sortKey="controlledIn" sort={rulesSort} onSort={changeRulesSort} filterIcon={false}/></tr></thead>
+    <tbody>{sortRows(rows,rulesSort,automationValue,false).map(row=><tr key={row.code}><td>{row.number}</td><td><span className="automation-code">{row.code}</span> <b>{row.name}</b></td><td>{row.rule}</td><td>{row.trigger}</td><td>{row.format}</td><td>{row.people}</td><td>{row.controlledIn}</td></tr>)}</tbody>
    </table></div></>}
    {tab==='Messages sent'&&<>{rows.length>0&&<TableSmartPrint row title={'Automation Centre · Messages sent'+printScope}/>}<div className="automation-table"><table>
-    <thead><tr><th>#</th><th>Automation</th><th>Telegram</th><th>WhatsApp</th><th>Email</th><th>Total to date</th><th>Counted from</th><th>Last sent</th></tr></thead>
-    <tbody>{rows.map(row=><tr key={row.code}><td>{row.number}</td><td><span className="automation-code">{row.code}</span> <b>{row.name}</b>{row.countNote&&<small>{row.countNote}</small>}</td>
+    <thead><tr><SortableHeader label="#" labelText="automation code" sortKey="code" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Automation" sortKey="name" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Telegram" sortKey="sentTelegram" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="WhatsApp" sortKey="sentWhatsApp" sort={sentSort} onSort={changeSentSort} filterIcon={false}/>
+     <SortableHeader label="Email" sortKey="sentEmail" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Total to date" sortKey="sent" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Counted from" sortKey="countedFrom" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Last sent" sortKey="lastSentAt" sort={sentSort} onSort={changeSentSort} filterIcon={false}/></tr></thead>
+    <tbody>{sortRows(rows,sentSort,automationValue,false).map(row=><tr key={row.code}><td>{row.number}</td><td><span className="automation-code">{row.code}</span> <b>{row.name}</b>{row.countNote&&<small>{row.countNote}</small>}</td>
      <td className="automation-number">{number(row.sentTelegram)}</td><td className="automation-number">{number(row.sentWhatsApp)}</td><td className="automation-number">{number(row.sentEmail)}</td>
      <td className="automation-number"><b>{number(row.sent)}</b></td><td>{day(row.countedFrom)}</td><td>{stamp(row.lastSentAt)}</td></tr>)}
      <tr className="automation-total-row"><td></td><td><b>Total</b></td><td className="automation-number">{number(totals.sentTelegram)}</td><td className="automation-number">{number(totals.sentWhatsApp)}</td><td className="automation-number">{number(totals.sentEmail)}</td><td className="automation-number"><b>{number(totals.sentToDate)}</b></td><td></td><td></td></tr></tbody>

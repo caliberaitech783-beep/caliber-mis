@@ -9,7 +9,7 @@ import {buildAttendanceRegister,batchPeople,batchCategories,registerCategories,p
 import {operationReports} from '../src/operations-report-model.mjs';
 import {defaultDurationSort} from '../src/duration-sort.mjs';
 import {shiftChoiceLabel} from '../shared/report-filter-options.mjs';
-import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
+import {SortableHeader,sortRowsBlanksLast,sortRows,nextSort} from './helpers/sortable-table-stub.mjs';
 
 const JAYANT='jayant oc',DUDHI='dudhichua oc';
 const duty=(who,date,shift,extra={})=>({id:[who,date,shift,extra.siteKey||JAYANT].join('|'),date,shift,site:extra.siteKey===DUDHI?'Dudhichua OC':'Jayant OC',siteKey:JAYANT,employeeKey:'CMLL'+who,employeeId:'CMLL'+who,caliberCode:'CMLL'+who,employeeName:'Driver '+who,category:'Tipper Driver',equipment:'Tipper',doors:'T-'+who,logBook:'VLB',flag:'normal',flagLabel:'Normal duty',hours:7,trips:10,km:50,books:'B-'+who+'-'+date+shift,...extra});
@@ -113,7 +113,7 @@ async function screen(state,extra=[]){
  const parts=new Function('React',grid+';return {DateShiftGrid,dateShiftGrid,dateShiftExport};')(React);
  const ReportSection=({title,rows,columns,children})=>(seenTables.push({title,columns}),React.createElement('section',{'data-title':title},React.createElement('h2',null,title),children||React.createElement('table',null,React.createElement('tbody',null,rows.map((r,i)=>React.createElement('tr',{key:i},columns.map(c=>React.createElement('td',{key:c.key},c.render?c.render(r):String(c.value(r))))))))));
  let slot=0;const useState=initial=>{const value=state[slot++]??(typeof initial==='function'?initial():initial);return [value,()=>{}];};
- const env={React,useMemo:fn=>fn(),useState,...parts,StepBackButton:()=>null,SortableHeader,sortRowsBlanksLast,shiftChoiceLabel,buildAttendanceRegister,batchPeople,batchCategories,registerCategories,personCategories};
+ const env={React,useMemo:fn=>fn(),useState,...parts,StepBackButton:()=>null,SortableHeader,sortRowsBlanksLast,sortRows,nextSort,shiftChoiceLabel,buildAttendanceRegister,batchPeople,batchCategories,registerCategories,personCategories};
  const Register=new Function(...Object.keys(env),register+';return AttendanceRegister;')(...Object.values(env));
  const report={otDuties:[...duties,...extra],attendanceEquipment:presence,attendanceShifts:shifts};
  return mode=>{slot=0;return renderToStaticMarkup(React.createElement(Register,{report,filters:{from:days[0],to:'2026-11-13'},mode,ReportSection,sites,query:'q'}));};

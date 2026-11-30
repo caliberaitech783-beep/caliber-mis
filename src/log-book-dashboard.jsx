@@ -4,7 +4,7 @@ import {openSmartPrint} from './smart-print.mjs';
 import {downloadBlob} from './download-history.mjs';
 import TableSmartPrint from './table-smart-print.jsx';
 import SmartSearchReport from './smart-search-report.jsx';
-import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
+import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 import './log-book-dashboard.css';
 import {scanImageExtensionForType} from '../public/scan-image-type.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
@@ -65,6 +65,14 @@ function RecordDetails({selection,filters,session,fetcher,close,ReportSection}){
 // OT & Multiple Duties, the Loading Equipment-wise Report (Chart), Attendance Month-wise, then Attendance Shift-wise.
 const A3_PAGE={widthMm:420,heightMm:297};
 const displayDay=value=>value.slice(8,10)+'-'+value.slice(5,7)+'-'+value.slice(2,4);
+// The sites pop-up opens with the fewest saved entries first; its headings sort it (VLB and ELB as counts).
+const siteColumns=[['site','Site'],['vehicle','VLB'],['equipment','ELB']];
+export const siteEntryValue=(row={},key)=>key==='site'?row.site:Number(row[key]||0);
+function SitesDialog({rows,applied,setSelection,choose}){
+ const [siteSort,setSiteSort]=useState({key:'',direction:'asc'});
+ const changeSiteSort=key=>setSiteSort(current=>nextSort(current,key));
+ return <Dialog title="Sites with saved entries" close={()=>setSelection(null)} actions={<TableSmartPrint title={'Sites with saved entries · '+displayDay(applied.from)+' to '+displayDay(applied.to)}/>}><p className="lb-muted">Sites with zero entries are included for comparison.</p><div className="lb-table-wrap"><table><thead><tr>{siteColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={siteSort} onSort={changeSiteSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRowsBlanksLast(rows,siteSort,siteEntryValue).map(r=><tr key={r.site}><td>{r.site}</td>{['vehicle','equipment'].map(k=><td key={k}><button disabled={!r[k]} onClick={()=>choose(k,{location:r.site})}>{number(r[k])}</button></td>)}</tr>)}</tbody></table></div></Dialog>;
+}
 // The panels of the dashboard by serial number, in the order they stood on the page (owner, 14 Nov 2026). The cards stay
 // on top; below them only the Sr No chosen in the strip is on screen, so opening the dashboard starts the reading of
 // Sr 1 alone and not six readings at once. A panel reads from the server the first time it is opened; after that it is
@@ -154,7 +162,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
   </nav>
   {data&&shown(1)&&<div role="tabpanel" id="lb-sr-1-recent" aria-labelledby="lb-sr-tab-1"><RecentActivityPanel recent={live.recent} error={live.error} Dialog={Dialog} customHours={live.customHours} onCustomHours={live.setCustomHours}/></div>}
   {selection?.kind&&<RecordDetails selection={selection} filters={applied} session={session} fetcher={fetcher} ReportSection={ReportSection} close={()=>setSelection(null)}/>}
-  {selection?.sites&&<Dialog title="Sites with saved entries" close={()=>setSelection(null)} actions={<TableSmartPrint title={'Sites with saved entries · '+displayDay(applied.from)+' to '+displayDay(applied.to)}/>}><p className="lb-muted">Sites with zero entries are included for comparison.</p><div className="lb-table-wrap"><table><thead><tr><th>Site</th><th>VLB</th><th>ELB</th></tr></thead><tbody>{sitesLowToHigh(data?.bySite,['vehicle','equipment'].filter(k=>data?.kinds?.includes(k))).map(r=><tr key={r.site}><td>{r.site}</td>{['vehicle','equipment'].map(k=><td key={k}><button disabled={!r[k]} onClick={()=>choose(k,{location:r.site})}>{number(r[k])}</button></td>)}</tr>)}</tbody></table></div></Dialog>}
+  {selection?.sites&&<SitesDialog rows={sitesLowToHigh(data?.bySite,['vehicle','equipment'].filter(k=>data?.kinds?.includes(k)))} applied={applied} setSelection={setSelection} choose={choose}/>}
   {selection?.drafts&&<Dialog title="My recovery drafts" close={()=>setSelection(null)}><p>{number(data.totals.recoveryDrafts)} active server recovery copies match these filters. Copies saved only on another laptop are not counted here.</p><p>These copies are separate from saved logbook totals. Completed recovery copies are removed after their batch is saved and locked.</p>{goto?<button className="lb-apply" onClick={()=>goto('Drafts')}>Open Draft recovery</button>:<p className="lb-muted">Open MIS → Draft recovery in the live app to resume work.</p>}</Dialog>}
  </section>
   {/* Below the cards and the Sr No strip: the rest of Sr 1 under the last 24 hours (the Caliber ID re-check, then

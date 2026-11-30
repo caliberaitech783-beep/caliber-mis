@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import TableSmartPrint from './table-smart-print.jsx';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import {createPortal} from 'react-dom';
 import {startVisiblePoll} from './visible-poll.mjs';
 import {MISMATCH_KINDS} from '../shared/equipment-pulse-mismatch.mjs';
@@ -15,12 +16,19 @@ async function call(token,route='',method='GET',body){
 }
 const machineName=machine=>machine.door||machine.registration||machine.chassis||'Unnamed machine';
 const side=(site,group)=>site?site+(group?' · '+group:''):'Not there';
+// Both difference tables sort from their headings; Sr. No. keeps counting 1, 2, 3 in the order shown.
+const countColumns=[['equipment','Equipment'],['site','Site'],['pulseII','Pulse-II'],['pulse','Pulse'],['difference','Difference']];
+export const countValue=(row={},key)=>row[key];
+const machineColumns=[['machine','Machine'],['model','Make / model'],['kind','What differs'],['pulseIISide','In Pulse-II'],['pulseSide','In Pulse']];
+export const machineValue=(machine={},key)=>key==='machine'?machineName(machine):key==='model'?[machine.make,machine.model].filter(Boolean).join(' '):key==='kind'?MISMATCH_KINDS[machine.kind]||machine.label:key==='pulseIISide'?side(machine.pulseIISite,machine.pulseIIGroup):key==='pulseSide'?side(machine.pulseSite,machine.pulseGroup):'';
 
 // Shown under the Equipment Deployment table: does this list agree with the Pulse equipment list?
 export function EquipmentPulseMatch({session}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const load=useCallback(()=>call(session.token).then(result=>{setData(result);setError('')}).catch(e=>setError(e.message)),[session.token]);
  useEffect(()=>{setData(null);void load()},[load]);
+ const [countSort,setCountSort]=useState({key:'',direction:'asc'}),[machineSort,setMachineSort]=useState({key:'',direction:'asc'});
+ const changeCountSort=key=>setCountSort(current=>nextSort(current,key)),changeMachineSort=key=>setMachineSort(current=>nextSort(current,key));
  const check=async()=>{setBusy(true);setError('');setNotice('');try{const result=await call(session.token,'/check','POST');await load();setNotice(result.matches?'Checked now: both lists match.':'Checked now: '+result.machines+' machine'+(result.machines===1?'':'s')+' differ.')}catch(e){setError(e.message)}finally{setBusy(false)}};
  if(!data&&!error)return <section className="equipment-match" aria-busy="true"><p role="status">Loading the Pulse equipment list check…</p></section>;
  const run=data?.run,result=run?.result;
@@ -36,12 +44,12 @@ export function EquipmentPulseMatch({session}){
   {result&&<p className="equipment-match-totals">Pulse-II: <b>{result.pulseIITotal}</b> machines · Pulse: <b>{result.pulseTotal}</b> machines. Vehicles from Pulse's LMV Master are not part of this check.</p>}
   {result&&!run.matches&&<>
    {result.counts.length>0&&<div className="equipment-match-table"><h3>Where the counts differ</h3><TableSmartPrint row title="Equipment list check · Where the counts differ"/><table>
-    <thead><tr><th>Equipment</th><th>Site</th><th>Pulse-II</th><th>Pulse</th><th>Difference</th></tr></thead>
-    <tbody>{result.counts.map(row=><tr key={row.equipment+'|'+row.siteKey}><td>{row.equipment}</td><td>{row.site}</td><td>{row.pulseII}</td><td>{row.pulse}</td><td>{row.difference>0?'+'+row.difference:row.difference}</td></tr>)}</tbody>
+    <thead><tr>{countColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={countSort} onSort={changeCountSort} filterIcon={false}/>)}</tr></thead>
+    <tbody>{sortRows(result.counts,countSort,countValue,false).map(row=><tr key={row.equipment+'|'+row.siteKey}><td>{row.equipment}</td><td>{row.site}</td><td>{row.pulseII}</td><td>{row.pulse}</td><td>{row.difference>0?'+'+row.difference:row.difference}</td></tr>)}</tbody>
    </table></div>}
    {result.machines.length>0&&<div className="equipment-match-table"><h3>Machines that differ</h3><TableSmartPrint row title="Equipment list check · Machines that differ"/><table>
-    <thead><tr><th>Sr. No.</th><th>Machine</th><th>Make / model</th><th>What differs</th><th>In Pulse-II</th><th>In Pulse</th></tr></thead>
-    <tbody>{result.machines.map((machine,index)=><tr key={index}><td>{index+1}</td><td>{machineName(machine)}</td><td>{[machine.make,machine.model].filter(Boolean).join(' ')}</td>
+    <thead><tr><th>Sr. No.</th>{machineColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={machineSort} onSort={changeMachineSort} filterIcon={false}/>)}</tr></thead>
+    <tbody>{sortRows(result.machines,machineSort,machineValue,false).map((machine,index)=><tr key={index}><td>{index+1}</td><td>{machineName(machine)}</td><td>{[machine.make,machine.model].filter(Boolean).join(' ')}</td>
      <td>{MISMATCH_KINDS[machine.kind]||machine.label}</td><td>{side(machine.pulseIISite,machine.pulseIIGroup)}</td><td>{side(machine.pulseSite,machine.pulseGroup)}</td></tr>)}</tbody>
    </table></div>}
   </>}

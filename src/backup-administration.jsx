@@ -3,6 +3,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {beginDownload} from './download-notice.mjs';
 import {responseTotalBytes,trackedBody,transferLabel,transferPercent} from './transfer-progress.mjs';
 import TableSmartPrint from './table-smart-print.jsx';
+import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import {AlertTriangle,CalendarClock,CheckCircle2,CloudCog,Copy,Database,Download,FileArchive,FolderOpen,HardDrive,History,KeyRound,Laptop,RefreshCw,RotateCcw,Save,ShieldCheck,Trash2,Upload} from 'lucide-react';
 
 const backupTabs=['Backup','Export Backup','Import Backup','Backup Schedule'];
@@ -26,6 +27,16 @@ const backupDetail=(row)=>{
   if(row.errorMessage)return `Backup failed: ${row.errorMessage}`;
   if(row.status==='Running')return 'The recovery file is being created.';
   return 'No recovery file is available.';
+};
+// Heading sorting (owner, 30 Nov 2026, sorting audit): a date by its time, a size by its bytes;
+// a run with no file (running or failed) and a PC that never copied stay at the bottom.
+const timeValue=(value)=>{const time=Date.parse(value||'');return Number.isNaN(time)?null:time;};
+const pcKeyValue=(key,column)=>column==='createdAt'||column==='lastUsedAt'?timeValue(key[column]):key[column];
+const backupHistoryValue=(row,column)=>{
+  if(column==='when')return timeValue(row.completedAt||row.startedAt);
+  if(column==='size')return row.status==='Running'||row.status==='Failed'?null:Number(row.sizeBytes||0);
+  if(column==='createdBy')return row.createdBy||'System';
+  return row[column];
 };
 const displayDateTime=(value)=>value?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date(value)).replace(',','').replaceAll('/','-').replace(/\b(am|pm)\b/i,(period)=>period.toUpperCase()):'—';
 const displayScheduleTime=(value)=>{
@@ -91,6 +102,8 @@ function PcBackupCopy({session}){
     }catch(loadError){setProblem(loadError.message||'Could not load PC backup keys.');}
   };
   useEffect(()=>{void loadKeys();},[session?.token]);
+  const [keySort,setKeySort]=useState({key:'',direction:'asc'});
+  const changeKeySort=(column)=>setKeySort((current)=>nextSort(current,column));
   const createKey=async()=>{
     setWorking('create');setProblem('');setCreated(null);setCopied(false);
     try{
@@ -138,7 +151,7 @@ function PcBackupCopy({session}){
       <li><b>Download the setup script</b><button type="button" className="secondary" disabled={Boolean(working)} onClick={downloadSetup}><Download />{working==='script'?'Preparing...':'Download PC setup script'}</button></li>
       <li><b>On that PC, right-click the script and choose "Run with PowerShell"</b><small>Choose the folder, the daily time (3:00 AM suits the 2:00 AM server backup), how many copies to keep, and paste the key. The first copy runs immediately.</small></li>
     </ol>
-    <div className="pc-backup-keys"><h4>PCs receiving copies</h4>{keys===null?<p>Loading...</p>:keys.length?<><TableSmartPrint row title="Backups · PCs receiving copies"/><table><thead><tr><th>PC</th><th>Key ends</th><th>Created</th><th>Last copy</th><th /></tr></thead><tbody>{keys.map((key)=><tr key={key.id}><td><b>{key.label}</b><small>{key.createdBy}</small></td><td><code>...{key.hint}</code></td><td>{when(key.createdAt)}</td><td>{when(key.lastUsedAt)}{key.lastUsedIp&&<small>{key.lastUsedIp}</small>}</td><td><button type="button" className="danger" disabled={Boolean(working)} onClick={()=>revokeKey(key)}><Trash2 />{working===`revoke-${key.id}`?'Revoking...':'Revoke'}</button></td></tr>)}</tbody></table></>:<p>No PC is set up yet.</p>}</div>
+    <div className="pc-backup-keys"><h4>PCs receiving copies</h4>{keys===null?<p>Loading...</p>:keys.length?<><TableSmartPrint row title="Backups · PCs receiving copies"/><table><thead><tr><SortableHeader label="PC" sortKey="label" sort={keySort} onSort={changeKeySort} filterIcon={false} /><SortableHeader label="Key ends" sortKey="hint" sort={keySort} onSort={changeKeySort} filterIcon={false} /><SortableHeader label="Created" sortKey="createdAt" sort={keySort} onSort={changeKeySort} filterIcon={false} /><SortableHeader label="Last copy" sortKey="lastUsedAt" sort={keySort} onSort={changeKeySort} filterIcon={false} /><th /></tr></thead><tbody>{sortRows(keys,keySort,pcKeyValue,false).map((key)=><tr key={key.id}><td><b>{key.label}</b><small>{key.createdBy}</small></td><td><code>...{key.hint}</code></td><td>{when(key.createdAt)}</td><td>{when(key.lastUsedAt)}{key.lastUsedIp&&<small>{key.lastUsedIp}</small>}</td><td><button type="button" className="danger" disabled={Boolean(working)} onClick={()=>revokeKey(key)}><Trash2 />{working===`revoke-${key.id}`?'Revoking...':'Revoke'}</button></td></tr>)}</tbody></table></>:<p>No PC is set up yet.</p>}</div>
   </section>;
 }
 
@@ -158,9 +171,13 @@ function ScheduleTime({value,onChange}){
   </div>;
 }
 
-function BackupHistory({history,onDownload,onDelete,busy}){
+// `history` is the list in the order chosen on a heading; Sr. No. counts 1..n in that order.
+function BackupHistory({history:runs,onDownload,onDelete,busy}){
+  const [historySort,setHistorySort]=useState({key:'',direction:'asc'});
+  const changeHistorySort=(column)=>setHistorySort((current)=>nextSort(current,column));
+  const history=sortRows(runs,historySort,backupHistoryValue,false);
   return <>{history.length>0&&<TableSmartPrint row title="Backup history"/>}<div className="backup-history-wrap">
-    <table className="backup-history-table"><thead><tr><th>Sr. No.</th><th>Date & time</th><th>Backup file</th><th>Type</th><th>Status</th><th>Size</th><th>Created by</th><th data-smart-print-skip="">Recovery file</th><th data-smart-print-skip="">Delete</th></tr></thead>
+    <table className="backup-history-table"><thead><tr><th>Sr. No.</th><SortableHeader label="Date & time" sortKey="when" sort={historySort} onSort={changeHistorySort} filterIcon={false} /><SortableHeader label="Backup file" sortKey="fileName" sort={historySort} onSort={changeHistorySort} filterIcon={false} /><SortableHeader label="Type" sortKey="triggerType" sort={historySort} onSort={changeHistorySort} filterIcon={false} /><SortableHeader label="Status" sortKey="status" sort={historySort} onSort={changeHistorySort} filterIcon={false} /><SortableHeader label="Size" sortKey="size" sort={historySort} onSort={changeHistorySort} filterIcon={false} /><SortableHeader label="Created by" sortKey="createdBy" sort={historySort} onSort={changeHistorySort} filterIcon={false} /><th data-smart-print-skip="">Recovery file</th><th data-smart-print-skip="">Delete</th></tr></thead>
       <tbody>{history.length?history.map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{displayDateTime(row.completedAt||row.startedAt)}</td><td><b>{row.fileName}</b><small className={row.errorMessage?'backup-run-error':''}>{backupDetail(row)}</small></td><td>{row.triggerType}</td><td><span className={`backup-state ${String(row.status).toLowerCase()}`}>{row.status}</span></td><td><b className={`backup-size ${String(row.status).toLowerCase()}`}>{backupSize(row)}</b></td><td>{row.createdBy||'System'}</td><td>{row.downloadable?<button type="button" className="backup-icon-action" title="Download backup" aria-label={`Download ${row.fileName}`} disabled={busy} onClick={()=>onDownload(row)}><Download /></button>:<span className="backup-unavailable">—</span>}</td><td><button type="button" className="backup-icon-action danger" title="Delete backup history" aria-label={`Delete ${row.fileName}`} disabled={busy} onClick={()=>onDelete(row)}><Trash2 /></button></td></tr>):<tr><td colSpan="8" className="backup-empty">No backup runs have been recorded yet.</td></tr>}</tbody>
     </table>
   </div></>;
