@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -103,6 +103,29 @@ test('a salary master line is checked; an Excel with one bad line saves nothing'
  assert.match(checkAdjustment({otherDeduction:500}).error,/remark/);
  assert.match(checkAdjustment({otherIncome:-5,remark:'x y z'}).error,/whole rupees/);
  assert.deepEqual(checkAdjustment({}),{otherIncome:0,otherDeduction:0,salaryAdvance:0,loanAdvance:0,remark:''});
+});
+
+test('salary master by dropdown: scheme, category and PT state picked on the line; the rest of the line is kept',()=>{
+ // A person with no master yet: the picks and the site's PT state make a whole line.
+ const fresh={number:'19880',employeeId:'CMPL19880',name:'AAR MOHAMMAD',designation:'TIPPER DRIVER',master:null};
+ assert.deepEqual(checkMasterLine(quickMasterLine(fresh,{scheme:'HPC',skill:'C'},'Maharashtra')),
+  {number:'19880',scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',aadhaarLast4:''});
+ assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'HPC'},'Maharashtra')).error,/A, B, C or D/,'a scheme alone is not enough');
+ assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B'},'Maharashtra')).error,/fixed monthly salary/);
+ assert.equal(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B',fixedSalary:'28000'},'Maharashtra')).fixedSalary,28000);
+ // A person already on the master: changing the category keeps mess, PF, PAN, UAN and bank as saved.
+ const saved={...fresh,master:{scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Madhya Pradesh',messUnit:'day',messAmount:150,pfApplicable:false,pan:'ABCDE1234F',uan:'100091234567',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:'3381'}};
+ const line=checkMasterLine(quickMasterLine(saved,{skill:'D'},'Maharashtra'));
+ assert.deepEqual([line.skill,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.accountNo,line.ifsc,line.aadhaarLast4],['D','Madhya Pradesh','day',150,false,'ABCDE1234F','38200114567','SBIN0010455',''],
+  'the saved PT state stays; Aadhaar is sent blank so the saved last four digits stay');
+ // Only real changes are saved.
+ assert.deepEqual([pickChanges(saved,{skill:'A'}),pickChanges(saved,{skill:'D'}),pickChanges(fresh,{}),pickChanges(fresh,{scheme:'HPC'})],[false,true,false,true]);
+ assert.deepEqual([sitePtState('MH'),sitePtState('MP'),sitePtState('UP'),sitePtState(undefined)],['Maharashtra','Madhya Pradesh','None','None']);
+ const page=source('src/salary-processing.jsx');
+ assert.match(page,/aria-label=\{`Scheme of \$\{r\.name\}`\}/,'every line has a scheme dropdown');
+ assert.match(page,/aria-label=\{`Skill category of \$\{r\.name\}`\}/,'every line has a skill category dropdown');
+ assert.match(page,/Fill every/,'a whole designation can be filled at once');
+ assert.match(page,/send\(lines,'edit'/,'the dropdown lines are saved by the same salary master save');
 });
 
 test('PF return lines and the salary TDS register',()=>{
