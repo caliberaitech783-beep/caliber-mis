@@ -219,7 +219,7 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
    {sheet.saved&&<span className="fr-state fr-locked">Saved as {sheet.saved.calcNo} · {sheet.saved.savedBy} · {stamp(sheet.saved.savedAt)} · {sheet.saved.stage}</span>}
   </div>
   {sheet.problems.length>0&&<ReportSection key="sp-problems" reportKey="Salary master missing" title={`People with payable days and no usable salary master (${sheet.problems.length})`} category="salary-problems" recordDateFilter={false}
-   description="These people are not on the sheet. Add them in Salary master, then open the sheet again." rows={sheet.problems} columns={problemColumns} rowKey={r=>r.number} emptyMessage=""/>}
+   description="Complete the missing details for the employees listed below, then open the sheet again." rows={sheet.problems} columns={problemColumns} rowKey={r=>r.number} emptyMessage=""/>}
   {sheet.noBank>0&&<p className="cr-refused">{sheet.noBank} {sheet.noBank===1?'person has':'people have'} no bank account no. or IFSC in the salary master. The salary can be worked out, but the bank file cannot pay them: at the Director's approval such a salary is put on hold by the system until the account is entered.</p>}
   {/* Owner, 30 Nov 2026: Maharashtra PT has a slab for women (nil up to ₹25,000 a month), read from the gender in Employee Master. */}
   {sheet.noGender?.length>0&&<p className="cr-refused">{sheet.noGender.length} {sheet.noGender.length===1?'person':'people'} with Maharashtra Professional Tax {sheet.noGender.length===1?'has':'have'} no gender in Employee Master, so {sheet.noGender.length===1?'is':'are'} taxed on the general slab, not the slab for women: {sheet.noGender.slice(0,20).map(p=>`${p.employeeId} ${p.name}`).join(', ')}{sheet.noGender.length>20?` and ${sheet.noGender.length-20} more`:''}. HR fills in the gender in HR Pulse.</p>}
@@ -242,50 +242,19 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
 // The salary master of the location's people: the list, the Excel import and one line's edit.
 // Designation Salary Rule (owner, 30 Nov 2026): one scheme and category per designation, for every site. The salary
 // master builds each person's line from it (or from the person's own HR Pulse joining record) by itself.
-function DesignationRules({ask,site,onChanged}){
- const [data,setData]=useState(null),[edits,setEdits]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[open,setOpen]=useState(false);
- useEffect(()=>{let live=true;ask('/api/salary/rules?site='+encodeURIComponent(site.site)).then(a=>{if(live){setData(a);setOpen(a.designations.some(d=>!d.rule));}}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
- if(!data)return error?<p className="cr-error" role="alert">{error}</p>:null;
- const value=(d,key)=>edits[d.key]?.[key]!==undefined?edits[d.key][key]:d.rule?.[key]??'';
- const set=(d,key)=>event=>{const v=event.target.value;setEdits(all=>({...all,[d.key]:{...all[d.key],[key]:v}}));};
- const changed=data.designations.filter(d=>edits[d.key]&&['scheme','skill','fixedSalary'].some(k=>String(value(d,k))!==String(d.rule?.[k]??'')));
- const without=data.designations.filter(d=>!d.rule),people=without.reduce((n,d)=>n+d.people,0);
- const save=async()=>{
-  setBusy(true);setError('');
-  try{const r=await ask('/api/salary/rules',{method:'POST',body:JSON.stringify({rules:changed.map(d=>({designation:d.designation,scheme:value(d,'scheme'),skill:value(d,'skill'),fixedSalary:value(d,'fixedSalary')}))})});
-   onChanged(`Designation Salary Rule saved: ${r.saved} set, ${r.removed} removed. The salary master of every site follows it.`);}
-  catch(e){setError(e.message+(e.problems?.length?' '+e.problems.map(p=>p.problem).join(' '):''));}finally{setBusy(false);}
- };
- return <details className="am-form" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
-  <summary>Designation Salary Rule · {data.designations.length-without.length} of {data.designations.length} designations set{without.length?` · ${people} people of ${site.site} wait for a rule`:''}</summary>
-  <p className="am-note">Each person's salary master line is built by itself from the rule of their designation, unless their HR Pulse joining record has their own salary or HR entered the line. Bank, PAN and UAN come from HR Pulse. {data.canEdit?'The rule applies to every site.':'An MIS administrator sets the rule; it applies to every site.'}</p>
-  {error&&<p className="cr-error" role="alert">{error}</p>}
-  <div className="cr-record-table sp-rules"><table><thead><tr><th>Designation</th><th>People here</th><th>Scheme</th><th>Skill</th><th>Fixed salary (Non-HPC)</th></tr></thead><tbody>
-   {data.designations.map(d=><tr key={d.key}><td>{d.designation}</td><td>{d.people}</td>
-    <td>{data.canEdit?<select aria-label={`Scheme of ${d.designation}`} value={value(d,'scheme')} onChange={set(d,'scheme')}><option value="">No rule</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:SCHEME_LABEL[d.rule?.scheme]||'No rule'}</td>
-    <td>{data.canEdit?<select aria-label={`Skill category of ${d.designation}`} value={value(d,'skill')} onChange={set(d,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:d.rule?.skill||''}</td>
-    <td>{value(d,'scheme')==='FIX'?(data.canEdit?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${d.designation}`} value={value(d,'fixedSalary')||''} onChange={set(d,'fixedSalary')} style={{width:'8rem'}}/>:inr(d.rule?.fixedSalary)):''}</td></tr>)}
-  </tbody></table></div>
-  {data.canEdit&&<div className="am-actions"><button type="button" disabled={busy||!changed.length} onClick={()=>void save()}>{busy?'Saving…':`Save ${changed.length} designation rule${changed.length===1?'':'s'}`}</button>{changed.length>0&&<button type="button" disabled={busy} onClick={()=>setEdits({})}>Undo</button>}</div>}
- </details>;
-}
-
 function Master({ask,site,ReportSection,onChanged}){
  const [data,setData]=useState(null),[picked,setPicked]=useState(''),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[problems,setProblems]=useState([]),file=useRef(null);
  useEffect(()=>{let live=true;ask('/api/salary/master?site='+encodeURIComponent(site.site)).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
  const people=data?.people||[];
  const m=key=>r=>r.master?.[key]??'';
  // Dropdowns on every line (owner, 30 Nov 2026): picks[number] holds what Office HR chose; nothing is saved until "Save".
- const [picks,setPicks]=useState({}),[bulk,setBulk]=useState({designation:'',scheme:'HPC',skill:''});
+ const [picks,setPicks]=useState({});
  const ptDefault=sitePtState(REGION_DATA.find(r=>r.sites.includes(site.site))?.state);
  const current=(r,key)=>picks[r.number]?.[key]!==undefined?picks[r.number][key]:r.master?.[key]??(key==='ptState'?ptDefault:'');
  const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value}}));};
  const edit=site.role.prepare;
  const stop=event=>event.stopPropagation();
  const changed=people.filter(p=>picks[p.number]&&pickChanges(p,picks[p.number]));
- const designations=useMemo(()=>[...new Set(people.map(p=>p.designation||'').filter(Boolean))].sort(),[people]);
- const applyBulk=()=>{if(!bulk.designation||!bulk.scheme||!bulk.skill)return;
-  setPicks(all=>{const next={...all};for(const p of people)if(p.designation===bulk.designation)next[p.number]={...next[p.number],scheme:bulk.scheme,skill:bulk.skill};return next;});};
  const saveChanged=async()=>{
   const lines=changed.map(p=>quickMasterLine(p,picks[p.number],ptDefault));
   const wrong=lines.map((line,i)=>({line:i+1,employeeId:line.employeeId,problem:checkMasterLine(line).error})).filter(p=>p.problem);
@@ -293,16 +262,16 @@ function Master({ask,site,ReportSection,onChanged}){
   await send(lines,'edit',saved=>{setPicks({});return `Salary master saved for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).`;});
  };
  const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
-  {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:edit?r=><select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:undefined},
-  {key:'skill',label:'Skill',value:r=>current(r,'skill'),render:edit?r=><select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:undefined},
-  {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&current(r,'scheme')==='FIX'?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
+  {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:r=>edit&&!r.master?.scheme?<select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:SCHEME_LABEL[current(r,'scheme')]||''},
+  {key:'skill',label:'Skill',value:r=>current(r,'skill'),render:r=>edit&&!r.master?.skill?<select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:current(r,'skill')},
+  {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&!r.master?.fixedSalary&&current(r,'scheme')==='FIX'?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
   {key:'monthlyOtherIncome',label:'Other income / month',value:r=>current(r,'monthlyOtherIncome')||'',render:r=>edit?<input type="number" min={0} step={1} aria-label={`Monthly other income of ${r.name}`} value={current(r,'monthlyOtherIncome')||''} onClick={stop} onChange={choose(r,'monthlyOtherIncome')} style={{width:'7rem'}}/>:current(r,'monthlyOtherIncome')?inr(current(r,'monthlyOtherIncome')):''},
   {key:'ptState',label:'PT state',value:r=>current(r,'ptState'),render:edit?r=><select aria-label={`PT state of ${r.name}`} value={current(r,'ptState')} onClick={stop} onChange={choose(r,'ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select>:undefined},
   {key:'mess',label:'Mess',value:r=>!r.master?'':r.master.messUnit==='none'?'None':`₹${r.master.messAmount} per ${r.master.messUnit}`},
   {key:'pf',label:'PF',value:r=>!r.master?'':r.master.pfApplicable?'Yes':'No'},{key:'pan',label:'PAN',value:m('pan')},{key:'uan',label:'UAN',value:m('uan')},{key:'bankName',label:'Bank',value:m('bankName')},
   {key:'accountNo',label:'Account no.',value:m('accountNo')},{key:'ifsc',label:'IFSC',value:m('ifsc')},
   {key:'origin',label:'From',value:r=>r.master?ORIGIN_LABEL[r.master.origin]||'':''},
-  {key:'state',label:'Status',value:r=>r.problem||r.bankProblem||'Complete',render:r=><span className={'fr-state '+(r.problem?'fr-open':r.bankProblem?'fr-open':'fr-locked')}>{r.problem?'Not on the master':r.bankProblem?'No bank details':'Complete'}</span>}];
+  {key:'state',label:'Status',value:r=>r.problem||r.bankProblem||'Complete',render:r=><span className={'fr-state '+(r.problem?'fr-open':r.bankProblem?'fr-open':'fr-locked')}>{r.problem?r.problem:r.bankProblem?'No bank details':'Complete'}</span>}];
  const open=row=>{setPicked(row.number);setError('');setProblems([]);const x=row.master||{};
   setForm({employeeId:row.employeeId,scheme:x.scheme||'HPC',skill:x.skill||'',fixedSalary:x.fixedSalary||'',monthlyOtherIncome:x.monthlyOtherIncome||'',ptState:x.ptState||'None',messUnit:x.messUnit||'none',messAmount:x.messAmount||'',pfApplicable:x.pfApplicable===false?'No':'Yes',pan:x.pan||'',uan:x.uan||'',bankName:x.bankName||'',accountNo:x.accountNo||'',ifsc:x.ifsc||'',aadhaar:''});};
  const send=async(lines,source,message)=>{
@@ -324,26 +293,17 @@ function Master({ask,site,ReportSection,onChanged}){
  const set=key=>event=>setForm({...form,[key]:event.target.value});
  const chosen=people.find(p=>p.number===picked);
  return <>
-  {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> people of {site.site}</span><span><strong>{data.missing}</strong> not on the salary master</span><span><strong>{data.noBank}</strong> without bank details</span>
+  {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> people of {site.site}</span><span><strong>{data.missing}</strong> missing salary details</span><span><strong>{data.noBank}</strong> without bank details</span>
    {data.origins&&<span>Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR</span>}</div>}
   {data?.hrWarning&&<p className="cr-error" role="status">{data.hrWarning}</p>}
-  {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so bank details are not filled from Employee Master.</p>}
-  <DesignationRules ask={ask} site={site} onChanged={onChanged}/>
+  {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so salary and bank details cannot be filled from Employee Master.</p>}
   {site.role.prepare&&<details className="am-form">
    <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
    <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
   </details>}
-  {edit&&data&&<div className="am-form">
-   <h2>Choose scheme and category on the lines</h2>
-   <p className="am-note">Pick Scheme, Skill and PT state on any line below (Fixed salary appears for Non-HPC), or fill a whole designation at once here. Mess, PF, PAN, UAN and bank details of a line stay as they are. Nothing is saved until you press Save.</p>
-   <div className="am-grid">
-    <label>Designation<select value={bulk.designation} onChange={e=>setBulk({...bulk,designation:e.target.value})}><option value="">Choose…</option>{designations.map(d=><option key={d} value={d}>{d} ({people.filter(p=>p.designation===d).length})</option>)}</select></label>
-    <label>Scheme<select value={bulk.scheme} onChange={e=>setBulk({...bulk,scheme:e.target.value})}>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select></label>
-    <label>Skill category<select value={bulk.skill} onChange={e=>setBulk({...bulk,skill:e.target.value})}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select></label>
-   </div>
+  {edit&&changed.length>0&&<div className="am-form">
    <div className="am-actions">
-    <button type="button" disabled={!bulk.designation||!bulk.skill} onClick={applyBulk}>Fill every {bulk.designation||'…'}</button>
     <button type="button" disabled={busy||!changed.length} onClick={()=>void saveChanged()}>{busy?'Saving…':`Save ${changed.length} changed line${changed.length===1?'':'s'}`}</button>
     {changed.length>0&&<button type="button" disabled={busy} onClick={()=>setPicks({})}>Undo the choices</button>}
    </div>

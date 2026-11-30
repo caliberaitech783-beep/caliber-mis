@@ -132,7 +132,6 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
  const page=source('src/salary-processing.jsx');
  assert.match(page,/aria-label=\{`Scheme of \$\{r\.name\}`\}/,'every line has a scheme dropdown');
  assert.match(page,/aria-label=\{`Skill category of \$\{r\.name\}`\}/,'every line has a skill category dropdown');
- assert.match(page,/Fill every/,'a whole designation can be filled at once');
  assert.match(page,/send\(lines,'edit'/,'the dropdown lines are saved by the same salary master save');
 });
 
@@ -286,6 +285,10 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  assert.deepEqual(builtMaster({rule,hr:hrBank,ptState:'Maharashtra'}),{scheme:'HPC',skill:'B',fixedSalary:0,origin:'rule',monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:''});
  assert.equal(builtMaster({rule,hr:{...hrBank,scheme:'FIX',skill:'D',fixedSalary:45000}}).origin,'hr','the person\'s own joining record comes before the rule');
  assert.equal(builtMaster({hr:hrBank}),null,'no rule and no own salary: nothing is built');
+ const incomplete=builtMaster({rule,hr:{scheme:'FIX',skill:'D'}});
+ assert.deepEqual([incomplete.scheme,incomplete.skill,masterProblem(incomplete)],['FIX','D','Missing: Fixed Salary (Non-HPC)']);
+ assert.equal(masterProblem(builtMaster({hr:{skill:'C'}})),'Missing: Scheme');
+ assert.equal(builtMaster({rule,hr:{skill:'D'}}).skill,'D');
  const manual={scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',origin:'manual'};
  assert.deepEqual(builtMaster({rule:{scheme:'HPC',skill:'D'},hr:hrBank,existing:manual}),{...manual,bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},'HR\'s own line keeps its choices; only its blank bank is filled');
 
@@ -325,10 +328,25 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  assert.ok(log>=5,'every built line is kept in the master log');
 });
 
-test('the salary master page shows the Designation Salary Rule and where each line came from; Excel is optional',()=>{
+test('an incomplete HR salary is shown in the master and blocks just that employee in calculation',async t=>{
+ const {db,salary,office}=await fixture({hrDetails:async()=>({people:[
+  {number:'8812',scheme:'FIX',skill:'C'},
+  {number:'2602',scheme:'HPC',skill:'B'},
+ ]})});
+ t.after(()=>db.close());
+ const master=await salary.masterList({site:'Majri OC',user:office});
+ const employee=master.people.find(p=>p.number==='8812');
+ assert.deepEqual([employee.master.scheme,employee.master.skill,employee.problem],['FIX','C','Missing: Fixed Salary (Non-HPC)']);
+ const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
+ assert.equal(sheet.problems.find(p=>p.number==='8812').problem,employee.problem);
+ assert.ok(sheet.lines.some(p=>p.number==='2602'));
+});
+
+test('the salary master prompts only for missing employee details; Excel is optional',()=>{
  const page=source('src/salary-processing.jsx');
- assert.match(page,/<DesignationRules ask=\{ask\} site=\{site\} onChanged=\{onChanged\}\/>/);
- assert.match(page,/ask\('\/api\/salary\/rules',\{method:'POST'/);
+ assert.doesNotMatch(page,/DesignationRules|Fill every/);
+ assert.match(page,/!r.master\?\.scheme/);
+ assert.match(page,/!r.master\?\.skill/);
  assert.match(page,/key:'origin',label:'From'/);
  assert.match(page,/<summary>Import the salary master from Excel \(optional/);
  assert.match(source('server/services/hr-employee-sync.mjs'),/salaryDetails:\(\)=>read\('salary-details'\)/);

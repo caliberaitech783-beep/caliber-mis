@@ -158,10 +158,11 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  // people: [{number,name,designation}] of one site. Writes what changed; a line HR entered keeps its choices.
  async function autoBuild(people,site){
   const [rules,hr,masters]=await Promise.all([readRules(),hrPeople(),readMasters(pool,people.map(p=>String(p.number)))]);
-  const writes=[];
+  const writes=[],partial=new Map();
   for(const person of people){
    const number=String(person.number),existing=masters.get(number)||null;
    const built=builtMaster({rule:rules.get(designationKey(person.designation))||null,hr:hr.people.get(number)||null,existing,ptState:ptOf(site)});
+   if(built&&masterProblem(built)){partial.set(number,built);continue;}
    if(built&&!sameMaster({origin:'manual',...built},existing))writes.push({number,name:person.name,line:{origin:'manual',...built},existing});
   }
   if(writes.length)await transaction(async client=>{
@@ -185,7 +186,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
      [number,existing?JSON.stringify(before):null,JSON.stringify(line),'auto','system','Built from masters',at_]);
    }
   });
-  return {built:writes.length,hrWarning:hr.warning,hrConnected:Boolean(hrDetails)};
+  return {built:writes.length,partial,hrWarning:hr.warning,hrConnected:Boolean(hrDetails)};
  }
 
  // ---- Designation Salary Rule: one scheme and category per designation, for every site ----
@@ -234,7 +235,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const people=await sitePeople(at.siteKey),build=await autoBuild([...people.values()],at.site),masters=await readMasters(pool,[...people.keys()]);
-  const lines=[...people.values()].map(person=>{const master=masters.get(person.number)||null;return {...person,master,problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
+  const lines=[...people.values()].map(person=>{const master=build.partial.get(String(person.number))||masters.get(person.number)||null;return {...person,master,problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
   return {site:at.site,people:lines,missing:lines.filter(l=>l.problem).length,noBank:lines.filter(l=>!l.problem&&l.bankProblem).length,
    built:build.built,hrWarning:build.hrWarning,hrConnected:build.hrConnected,origins:Object.fromEntries(['rule','hr','manual'].map(o=>[o,lines.filter(l=>l.master?.origin===o).length]))};
  }
@@ -318,7 +319,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
-  await autoBuild(people,at.site);
+  const {partial}=await autoBuild(people,at.site);
   const [masters,entries,prior,index,arrearRun]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[];let idle=0;
   // A prepared arrear is paid with this month's salary.
@@ -330,7 +331,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return (preferredPeople(everyone.filter(p=>p.listed))[0]?.gender||everyone.find(p=>p.gender)?.gender||'').trim();
   };
   for(const person of people){
-   const master=masters.get(person.number)||null,problem=masterProblem(master),works=Number(person.payableDays)>0||Number(person.otDays)>0||adjustOf.has(person.number);
+   const master=partial.get(String(person.number))||masters.get(person.number)||null,problem=masterProblem(master),works=Number(person.payableDays)>0||Number(person.otDays)>0||adjustOf.has(person.number);
    if(problem){if(works)problems.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,payableDays:person.payableDays,problem});else idle++;continue;}
    if(!works){idle++;continue;}
    const gender=genderOf(person.number);

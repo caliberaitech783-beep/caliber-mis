@@ -293,10 +293,15 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
   if(!existing.uan&&h.uan)fill.uan=h.uan;
   return fill;
  }
- const own=SCHEMES.includes(h.scheme)&&SKILLS.includes(h.skill)&&(h.scheme!=='FIX'||Number(h.fixedSalary)>0);
- const pay=own?{scheme:h.scheme,skill:h.skill,fixedSalary:h.scheme==='FIX'?Number(h.fixedSalary):0,origin:'hr'}
-  :rule?{scheme:rule.scheme,skill:rule.skill,fixedSalary:rule.scheme==='FIX'?Number(rule.fixedSalary)||0:0,origin:'rule'}:null;
- if(!pay)return null;
+ const hrScheme=SCHEMES.includes(h.scheme)?h.scheme:'';
+ const hrSkill=SKILLS.includes(h.skill)?h.skill:'';
+ const scheme=hrScheme||rule?.scheme||'';
+ const matchingRule=rule?.scheme===scheme?rule:null;
+ const skill=hrSkill||matchingRule?.skill||'';
+ const hrFixed=Number(h.fixedSalary);
+ const fixedSalary=scheme==='FIX'?(hrScheme!=='HPC'&&hrFixed>0&&hrFixed<=10000000?hrFixed:Number(matchingRule?.fixedSalary)||0):0;
+ if(!scheme&&!skill)return null;
+ const pay={scheme,skill,fixedSalary,origin:hrScheme||hrSkill?'hr':'rule'};
  const old=existing||{};
  return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState||ptState,messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0,
   pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...(bank||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
@@ -304,10 +309,11 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
 }
 // What stops a person's salary from being worked out, or '' when the master line is complete enough to pay.
 export function masterProblem(master){
- if(!master)return 'No salary master line: add the person to the salary master.';
- if(!SCHEMES.includes(master.scheme)||!SKILLS.includes(master.skill))return 'The salary master line has no scheme or skill category.';
- if(master.scheme==='FIX'&&!(master.fixedSalary>0))return 'The salary master line has no fixed monthly salary.';
- return '';
+ const missing=[];
+ if(!SCHEMES.includes(master?.scheme))missing.push('Scheme');
+ if(!SKILLS.includes(master?.skill))missing.push('Skill');
+ if(master?.scheme==='FIX'&&!(master.fixedSalary>0))missing.push('Fixed Salary (Non-HPC)');
+ return missing.length?'Missing: '+missing.join(', '):'';
 }
 // Bank details are not needed to calculate, but the bank file cannot pay without them.
 export const bankProblem=master=>!master?.accountNo||!master?.ifsc?'Bank account no. or IFSC is missing in the salary master.':'';
