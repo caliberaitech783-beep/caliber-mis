@@ -259,7 +259,11 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const routes={},add=method=>(path,...steps)=>{routes[method+' '+path]=steps;};
  const requireSession=()=>{},seen=[];
  registerSalary({get:add('GET'),post:add('POST')},{requireSession,isAdministrator:session=>session.login==='mis.admin',
-  salary:{calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
+  salary:{masterClassification:async(site,numbers)=>{seen.push({site,numbers});return [{number:'42',scheme:'FIX',skill:'B'}];},
+   calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
+ const classification='GET /api/integrations/hr/salary-classification';
+ const classificationSteps=routes[classification];
+ delete routes[classification];
  assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
@@ -268,6 +272,12 @@ test('Salary Processing: every login may open the page, the routes check the rol
  await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11'}});
  assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',user:{login:'office.hr',name:'Office HR',administrator:false}});
  assert.deepEqual(await call('POST /api/salary/master',{body:{site:'Majri OC',lines:[]}}),{status:400,body:{error:'2 lines have a problem. Nothing was saved.',problems:[{line:3,employeeId:'CMPL1',problem:'x'}]}});
+ assert.equal(classificationSteps.length,2);
+ routes[classification]=classificationSteps;
+ const query={site:'Majri OB',numbers:'42'};
+ assert.equal((await call(classification,{query,logBookScope:{sites:['sasti ob']}})).status,403);
+ assert.deepEqual(await call(classification,{query,logBookScope:{sites:['majri ob']}}),{body:{people:[{number:'42',scheme:'FIX',skill:'B'}]}});
+ assert.deepEqual(seen.at(-1),{site:'majri ob',numbers:['42']});
  const server=source('server.mjs'),main=source('src/main.jsx');
  assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});'));
  assert.ok(server.includes('registerSalary(app,{salary,requireSession});'));

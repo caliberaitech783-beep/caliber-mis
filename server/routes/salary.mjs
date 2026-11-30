@@ -30,6 +30,7 @@ import {STAGE,OFFICE_MAY_SAVE,salaryRole} from '../../shared/salary-approval.mjs
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {validMonth,monthLabel,salaryLines} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
+import {hrSiteKey,requireHrAttendance} from './hr-attendance-access.mjs';
 import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
  designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween} from '../../shared/salary-calc.mjs';
 
@@ -229,6 +230,14 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
 
  // ---- Salary master ----
+ async function masterClassification(siteKey,numbers){
+  const people=await sitePeople(siteKey);
+  const assigned=numbers.filter(number=>people.has(number));
+  if(!assigned.length)return [];
+  const {rows}=await pool.query('SELECT employee_number AS number,scheme,skill FROM mis_salary_master WHERE employee_number=ANY($1::text[])',[assigned]);
+  return rows;
+ }
+
  async function masterList({site,user}){
   const at=place(site);
   await allow(user,at.site);
@@ -456,13 +465,21 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {site:at.site,month,calcNo:old.calc_no,deleted:true};
   });
  }
- return {ensure,overview,masterList,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
  const wrap=fn=>async(req,res,next)=>{try{res.set('Cache-Control','no-store');await fn(req,res);}catch(error){if(error.status)return res.status(error.status).json({error:error.message,...(error.problems?{problems:error.problems}:{})});next(error);}};
  const user=req=>({login:lower(req.session?.login||req.session?.name),name:String(req.session?.name||req.session?.login||'').trim(),administrator:isAdministrator(req.session)});
  const audit=(req,action,reference,details)=>{req.audit={eventType:'Payroll',module:'Salary processing',action,targetType:'Salary',targetReference:reference,details};};
+ app.get('/api/integrations/hr/salary-classification',requireHrAttendance(),wrap(async(req,res)=>{
+  const site=hrSiteKey(String(req.query.site||''));
+  const numbers=String(req.query.numbers||'').split(',');
+  if(!site||numbers.length>50||numbers.some(number=>!/^[1-9]\d{0,8}$/.test(number)))throw fail(400,'A site and up to 50 employee numbers are required.');
+  const {sites}=req.logBookScope;
+  if(sites&&!sites.includes(site))throw fail(403,'Salary classification is outside your assigned site access.');
+  res.json({people:await salary.masterClassification(site,[...new Set(numbers)])});
+ }));
  app.get('/api/salary',requireSession,wrap(async(req,res)=>{res.json(await salary.overview({month:String(req.query.month||''),user:user(req)}));}));
  app.get('/api/salary/master',requireSession,wrap(async(req,res)=>{res.json(await salary.masterList({site:req.query.site,user:user(req)}));}));
  app.post('/api/salary/master',requireSession,wrap(async(req,res)=>{
