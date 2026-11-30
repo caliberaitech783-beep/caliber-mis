@@ -3,7 +3,9 @@
 //   GET  /api/attendance-approval/day?site=&date= one day: its batches, cards and trail;
 //   POST /api/attendance-approval/act             {site,date,action:'approve'|'back'|'resume',reason} from the screen;
 //   GET  /api/attendance-approval/approvers       the approver list (administrators change it);
-//   PUT  /api/attendance-approval/approvers       {approvers:[{level,scope,login}]} replaces the list.
+//   PUT  /api/attendance-approval/approvers       {approvers:[{level,scope,login}]} replaces the list;
+//   POST /api/attendance-approval/no-work         {site,date,reason}: Site HR marks a date with no batch "No work at site"
+//                                                 (owner, 30 Nov 2026); the date is frozen and goes to Office HR.
 // Telegram: one summary per approver, site and level, each day with its own Approve / Send back (att:<id>:a|b). Send back asks
 // for the reason as the next message in that chat. A timer (one server at a time) moves days whose batches are all
 // closed to Level 1 and sends the messages that are due.
@@ -14,7 +16,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,FROZEN_HELP,isFrozenLevel,ALL_SITES,ATTENDANCE_LOCKED_SQLSTATE,approvalUntil,levelInfo,levelLabel,siteKey,siteLabel,siteRegion,normalScope,scopeCovers,
  approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
- UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage} from '../../shared/attendance-approval.mjs';
+ UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage,knownSites,withNoWorkDays,noBatchDates,markNoWorkDay,noWorkSignature,indiaDate} from '../../shared/attendance-approval.mjs';
 import {VTC_TRAINING_REASON,OD_REASON} from '../../shared/vtc-training.mjs';
 
 const LOCK_GUARD=`
@@ -86,6 +88,11 @@ export const ATTENDANCE_APPROVAL_SCHEMA=`
   requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
  CREATE INDEX IF NOT EXISTS mis_attendance_unlock_otps_day ON mis_attendance_unlock_otps(site_key,book_date,requested_at DESC);
+ -- A date with no batch that Site HR marked "No work at site" (owner, 30 Nov 2026). One live mark per site and date;
+ -- a Director's OTP that reopens the date takes the mark away (removed_at), and the line is kept.
+ CREATE TABLE IF NOT EXISTS mis_attendance_no_work(id TEXT PRIMARY KEY,site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT NOT NULL,reason TEXT NOT NULL,
+  marked_by TEXT NOT NULL,marked_name TEXT,marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),removed_at TIMESTAMPTZ,removed_by TEXT,removed_reason TEXT);
+ CREATE UNIQUE INDEX IF NOT EXISTS mis_attendance_no_work_live ON mis_attendance_no_work(site_key,book_date) WHERE removed_at IS NULL;
  ${LOCK_GUARD}`;
 
 const REASON_WAIT_MINUTES=30;
@@ -133,15 +140,40 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    [day.siteKey,day.date,day.site,state.level,state.status,state.signature||'',Boolean(state.corrected),JSON.stringify(state.sentBack||null),JSON.stringify(state.trail||[]),JSON.stringify(day.creators||[]),state.lockedAt||null,at]);
  }
  async function savedDays(db){return new Map((await db.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE book_date BETWEEN $1::date AND $2::date',[APPROVAL_FROM,until()])).rows.map(r=>[r.site_key+'|'+r.date,r]));}
+ // The live "No work at site" marks of the window, of one site and date when asked.
+ async function readNoWork(db,{site=null,date=null}={}){
+  const params=[APPROVAL_FROM,until()];let extra='';
+  if(site){params.push(siteKey(site));extra+=` AND site_key=$${params.length}`;}
+  if(date){params.push(date);extra+=` AND book_date=$${params.length}::date`;}
+  const {rows}=await db.query(`SELECT id,site_key,book_date::text AS date,site,reason,marked_by,marked_name,marked_at FROM mis_attendance_no_work
+   WHERE removed_at IS NULL AND book_date BETWEEN $1::date AND $2::date${extra}`,params);
+  return rows.map(r=>({id:r.id,site:r.site,siteKey:r.site_key,date:r.date,reason:r.reason,markedBy:r.marked_by,markedName:r.marked_name,markedAt:r.marked_at}));
+ }
+ // Every day of the window: the batch days, and the dates Site HR marked "No work at site".
+ async function allDays(db,{site=null,date=null}={}){
+  return withNoWorkDays(groupDays(await readBatches(db,{site,date})),await readNoWork(db,{site,date}));
+ }
 
  // The raw site spellings of a day (batches, cards, Present entries) go into mis_attendance_locked_sites: the triggers
  // then refuse every change of that day. Called from Site HR's approval on (the freeze) and for the Directors' lock.
+ // A "No work at site" date has no batch to name its spelling, so every spelling the site has ever had is frozen, and
+ // its own name: no batch, card or Present entry can then be made for that date under any of them.
  async function freezeDay(db,day,date){
   const key=day.siteKey,raws=new Set(day.rawSites);
   for(const table of ['mis_log_books','mis_shift_attendance']){
    const {rows}=await db.query(`SELECT DISTINCT lower(btrim(site)) AS site FROM ${table} WHERE book_date=$1::date`,[date]).catch(()=>({rows:[]}));
    for(const r of rows)if(siteKey(r.site)===key)raws.add(r.site);
   }
+  if(day.noWork){
+   for(const one of knownSites())if(siteKey(one.site)===key)raws.add(one.site.trim().toLowerCase());
+   raws.add(String(day.site||'').trim().toLowerCase());
+   // The plain column, so the site index answers it (an expression would read every card: RLS on mis_log_books).
+   for(const table of ['mis_vlb_batches','mis_log_books','mis_shift_attendance']){
+    const {rows}=await db.query(`SELECT DISTINCT site FROM ${table}`).catch(()=>({rows:[]}));
+    for(const r of rows){const raw=String(r.site??'').trim().toLowerCase();if(raw&&siteKey(raw)===key)raws.add(raw);}
+   }
+  }
+  raws.delete('');
   for(const raw of raws)await db.query('INSERT INTO mis_attendance_locked_sites(site,book_date) VALUES($1,$2::date) ON CONFLICT DO NOTHING',[raw,date]);
  }
 
@@ -149,7 +181,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  // A day already past Site HR when the freeze came in (29 Nov 2026), or frozen with no lock line, gets its lock line here.
  async function reconcile(){
   await ensure();
-  const at=iso(),days=groupDays(await readBatches(pool)),saved=await savedDays(pool);
+  const at=iso(),days=await allDays(pool),saved=await savedDays(pool);
   let changed=0;const states=new Map();
   for(const day of days){
    const row=saved.get(day.siteKey+'|'+day.date);
@@ -197,7 +229,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   if(!saved.length||!list.length)return {sent:0};
   const already=new Set((await pool.query('SELECT site_key,book_date::text AS date,level,signature,login FROM mis_attendance_messages WHERE book_date BETWEEN $1::date AND $2::date',[APPROVAL_FROM,until()])).rows
    .map(r=>[r.site_key,r.date,r.level,r.signature,r.login].join('|')));
-  const batchesByDay=new Map(groupDays(await readBatches(pool)).map(d=>[d.siteKey+'|'+d.date,d]));
+  const batchesByDay=new Map((await allDays(pool)).map(d=>[d.siteKey+'|'+d.date,d]));
   // login → chat, read once for every login that is due somewhere.
   const due=new Map();
   for(const row of saved.sort((a,b)=>a.date.localeCompare(b.date))){
@@ -222,7 +254,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   let sent=0;
   for(const group of due.values()){
    const mine=chats.get(group.login);if(!mine?.length)continue;
-   const days=[];for(const {row,day} of group.days)days.push({date:day.date,batches:day.batches,summary:await summaryOf(day),trail:row.trail||[],corrected:row.corrected,row});
+   const days=[];for(const {row,day} of group.days)days.push({date:day.date,batches:day.batches,summary:await summaryOf(day),trail:row.trail||[],corrected:row.corrected,noWork:day.noWork||null,row});
    const messages=approvalSummaryMessages({site:group.site,region:siteRegion(group.site),level:group.level,days});
    for(const chat of mine){
     for(const message of messages){
@@ -293,7 +325,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    const row=(await client.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date FOR UPDATE',[key,date])).rows[0];
    if(!row)throw fail(409,'This day is not waiting for approval: not every batch of it is closed.');
    before=asState(row);
-   day=groupDays(await readBatches(client,{site:row.site,date}))[0];
+   day=(await allDays(client,{site:row.site,date}))[0];
    if(!day||!day.ready)throw fail(409,'A batch of this day is open again. It comes back to Site HR once every batch is closed.');
    if(day.signature!==before.signature)throw fail(409,'The batches of this day changed. It starts again at Site HR; refresh.');
    const list=await approvers(client);
@@ -327,6 +359,42 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    catch(error){if(!error.status)throw error;failed.push({date,error:error.message});}
   }
   return {site:done[0]?.site||siteLabel(site),done,failed};
+ }
+
+ // "No work at site" (owner, 30 Nov 2026): Site HR of the site marks a date of the window that has ended and has no batch.
+ // The mark is Site HR's approval: the date is frozen at once and waits at Office HR.
+ async function markNoWork({site,date,reason,login,name,source='MIS'}){
+  if(!validDate(date))throw fail(400,'Choose a date.');
+  if(date<APPROVAL_FROM||date>until())throw fail(400,`Only days from ${displayDate(APPROVAL_FROM)} to ${displayDate(until())} go through attendance approval.`);
+  if(date>=indiaDate(now()))throw fail(400,'A date is marked "No work at site" only after it has ended.');
+  const key=siteKey(site),label=knownSites().find(one=>siteKey(one.site)===key)?.site;
+  if(!label)throw fail(400,'Choose a site.');
+  await ensure();
+  const who=lower(login),at=iso();
+  if(!canApprove(await approvers(),who,label,1))throw fail(403,`Only Site HR of ${label} marks a date as no work at the site.`);
+  const salary=await salaryLocked?.({site:label,date});
+  if(salary)throw fail(423,salary);
+  const client=await pool.connect();let state=null;
+  try{
+   await client.query('BEGIN');
+   const batches=await readBatches(client,{site:label,date});
+   if(batches.length)throw fail(409,`${label} has ${batches.length} batch${batches.length===1?'':'es'} on ${displayDate(date)} (${batches.map(b=>b.shift).filter(Boolean).join(', ')}). That day goes through approval once its batches are closed.`);
+   if((await readNoWork(client,{site:label,date})).length)throw fail(409,`${label} · ${displayDate(date)} is already marked no work at the site.`);
+   const row=(await client.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date FOR UPDATE',[key,date])).rows[0];
+   const id=randomBytes(8).toString('hex');
+   state=markNoWorkDay(asState(row),{login:who,name:clean(name,80)||who,at,source,reason,signature:noWorkSignature(id)});
+   const why=state.trail.at(-2).reason;
+   await client.query('INSERT INTO mis_attendance_no_work(id,site_key,book_date,site,reason,marked_by,marked_name,marked_at) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8)',[id,key,date,label,why,who,clean(name,80)||null,at]);
+   await saveDay(client,{siteKey:key,date,site:label,creators:[]},state,at);
+   await freezeDay(client,{siteKey:key,site:label,rawSites:[],noWork:true},date);
+   await client.query('COMMIT');
+  }catch(error){
+   await client.query('ROLLBACK').catch(()=>{});
+   if(error?.code==='23505')throw fail(409,`${siteLabel(site)} · ${displayDate(date)} is already marked no work at the site.`);
+   throw error;
+  }finally{client.release();}
+  notifySoon();
+  return {site:label,date,level:state.level,status:state.status};
  }
 
  // "Send sample to my Telegram" (owner, 27 Nov 2026): the approval message as an approver gets it, and the RHR
@@ -445,13 +513,17 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  // The days for the screen: the sites the login approves (any level) or, for an administrator, every site.
  async function overview({login,admin}){
   await ensure();
-  const who=lower(login),list=await approvers(),saved=await savedDays(pool),days=groupDays(await readBatches(pool));
+  const who=lower(login),list=await approvers(),saved=await savedDays(pool),days=await allDays(pool);
   const visible=day=>admin||APPROVAL_LEVELS.some(l=>canApprove(list,who,day.site,l.level));
-  return {from:APPROVAL_FROM,until:until(),levels:APPROVAL_LEVELS,
+  // The dates with no batch and no mark, up to yesterday (India), of the sites the login sees; Site HR may mark them.
+  const lastDay=[until(),indiaDate(now()-86400000)].sort()[0];
+  const noBatch=noBatchDates({days,sites:knownSites().map(one=>one.site).filter(one=>visible({site:one})),from:APPROVAL_FROM,to:lastDay})
+   .map(one=>({...one,mayMark:canApprove(list,who,one.site,1)}));
+  return {from:APPROVAL_FROM,until:until(),levels:APPROVAL_LEVELS,noBatch,
    days:days.filter(visible).map(day=>{
     const state=asState(saved.get(day.siteKey+'|'+day.date));
     const level=state?.level||1,status=state?.status||(day.ready?'waiting':'not_ready');
-    return {site:day.site,siteKey:day.siteKey,region:siteRegion(day.site),date:day.date,batches:day.batches.length,open:day.open,shifts:day.batches.map(b=>b.shift),
+    return {site:day.site,siteKey:day.siteKey,region:siteRegion(day.site),date:day.date,batches:day.batches.length,open:day.open,shifts:day.batches.map(b=>b.shift),noWork:day.noWork||null,
      level,status,corrected:Boolean(state?.corrected),sentBack:state?.sentBack||null,trail:state?.trail||[],lockedAt:state?.lockedAt||null,
      mine:status==='waiting'&&level<LOCKED_LEVEL&&canApprove(list,who,day.site,level)||['sent_back','unlocked'].includes(status)&&canApprove(list,who,day.site,1),
      approvers:Object.fromEntries(APPROVAL_LEVELS.map(l=>[l.level,approversFor(list,day.site,l.level)]))};
@@ -460,9 +532,9 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  async function dayDetail({site,date}){
   if(!validDate(date))throw fail(400,'Choose a date.');
   await ensure();
-  const day=groupDays(await readBatches(pool,{site,date}))[0];
+  const day=(await allDays(pool,{site,date}))[0];
   if(!day)throw fail(404,'No batch of this site on this date.');
-  return {site:day.site,date,batches:day.batches.map(b=>({id:b.id,shift:b.shift,closed:Boolean(b.closedAt),createdBy:b.createdBy})),summary:await daySummary(pool,day)};
+  return {site:day.site,date,batches:day.batches.map(b=>({id:b.id,shift:b.shift,closed:Boolean(b.closedAt),createdBy:b.createdBy})),noWork:day.noWork||null,summary:await daySummary(pool,day)};
  }
  async function saveApprovers({list,login}){
   if(!Array.isArray(list)||list.length>500)throw fail(400,'Send the approver list.');
@@ -569,15 +641,18 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    const raws=(await client.query('SELECT site FROM mis_attendance_locked_sites WHERE book_date=$1::date',[row.date])).rows.map(r=>r.site).filter(raw=>siteKey(raw)===row.site_key);
    if(raws.length)await client.query('DELETE FROM mis_attendance_locked_sites WHERE book_date=$1::date AND site=ANY($2::text[])',[row.date,raws]);
    await client.query("UPDATE mis_attendance_unlock_otps SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at,who,check.attempts]);
+   // A "No work at site" date reopened: the mark goes, so its batches may be created (or Site HR marks it again).
+   const noWork=(await client.query("UPDATE mis_attendance_no_work SET removed_at=$3,removed_by=$4,removed_reason=$5 WHERE site_key=$1 AND book_date=$2::date AND removed_at IS NULL RETURNING id",
+    [row.site_key,row.date,at,'Director OTP for '+row.requested_by,row.reason])).rows.length>0;
    await client.query('COMMIT');
-   result={row,day};
+   result={row,day,noWork};
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
-  const {row,day}=result,list=await approvers();
-  await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:row.date,by:row.requested_name||row.requested_by,reason:row.reason,directors:(row.sent_to||[]).join(', ')}));
+  const {row,day,noWork}=result,list=await approvers();
+  await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:row.date,by:row.requested_name||row.requested_by,reason:row.reason,directors:(row.sent_to||[]).join(', '),noWork}));
   return {site:day.site,date:row.date,unlocked:true,status:'unlocked'};
  }
- return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,idle,act,actMany,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
+ return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,idle,act,actMany,markNoWork,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
   start({everyMs=120000,firstMs=45000}={}){if(timer)return;setTimeout(()=>void tick(),firstMs).unref?.();timer=setInterval(()=>void tick(),everyMs);timer.unref?.();},
   stop(){clearInterval(timer);timer=null;}};
 }
@@ -608,6 +683,13 @@ export function registerAttendanceApproval(app,{approval,requireSession,isAdmini
   req.audit={eventType:'Approval',module:'Attendance approval',action:action==='approve'?(result.level>=LOCKED_LEVEL?'Approve and lock attendance day':'Approve attendance day'):action==='back'?'Send attendance day back':'Take attendance day back',
    targetType:'Site day',targetReference:`${result.site} ${date}`,details:{level:result.level,status:result.status,reason:clean(reason,500)||undefined}};
   res.json(result);
+ }));
+ // "No work at site" for a date with no batch (owner, 30 Nov 2026): Site HR of the site only (checked inside).
+ app.post('/api/attendance-approval/no-work',requireSession,wrap(async(req,res)=>{
+  const {site,date,reason}=req.body||{};
+  const result=await approval.markNoWork({site,date,reason,...who(req),source:'MIS'});
+  req.audit={eventType:'Approval',module:'Attendance approval',action:'Mark no work at site',targetType:'Site day',targetReference:`${result.site} ${date}`,details:{level:result.level,reason:clean(reason,500)}};
+  res.status(201).json(result);
  }));
  // Reopen with a Director's OTP: any login that may reopen batches of the site (siteAllowed), an approver of the site or an administrator.
  const mayAsk=async(req,site)=>admin(req)||Boolean(await siteAllowed?.(req.session,site))||(await approval.approvers()).some(a=>lower(a.login)===who(req).login&&scopeCovers(a.scope,site));

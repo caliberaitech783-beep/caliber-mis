@@ -150,6 +150,47 @@ export function resumeDay(saved,{login,name,at,source}){
  return {...saved,status:'waiting',level:1,sentBack:null,corrected:true,trail:[...(saved.trail||[]),{level:1,action:'taken_back',by:login,name:name||login,at,source}]};
 }
 
+// A date with no batch at a site (owner, 30 Nov 2026: "Lock a day that has no batch"). Without a batch a date never reaches
+// Site HR, so it can never be locked and the month's Roster 1 can never be final (Lalpeth OC has no batch at all). Site HR
+// marks such a date "No work at site" with a reason; the mark is Site HR's approval, so the date is frozen at once (no batch
+// can be created for it) and climbs Office HR, RHR and Directors like any day. Drivers and operators are then A that day
+// in the Final Attendance Roster unless they have OD, VTC or a public holiday. It is never automatic: sites enter their
+// shifts up to a week late, so an empty date is not a no-work date. A Director's OTP reopens it like any frozen day, which
+// takes the mark away.
+export const NO_WORK_REASON_MIN=10;
+export const noWorkSignature=id=>`no-work:${id}`;
+// records: live marks [{id,site,siteKey,date,reason,markedBy,markedName,markedAt}]. A date that has a batch keeps its
+// batch day: a mark never hides a batch (a batch can only appear on a marked date under a spelling the freeze missed).
+export function withNoWorkDays(days,records=[]){
+ const have=new Set((days||[]).map(day=>day.siteKey+'|'+day.date));
+ const marked=(records||[]).filter(r=>!have.has(r.siteKey+'|'+r.date)).map(r=>({site:siteLabel(r.site),siteKey:r.siteKey,date:r.date,batches:[],rawSites:[],
+  ready:true,open:0,signature:noWorkSignature(r.id),creators:[],noWork:{id:r.id,reason:r.reason,by:r.markedBy,name:r.markedName||r.markedBy,at:r.markedAt}}));
+ return [...(days||[]),...marked].sort((a,b)=>a.site.localeCompare(b.site)||a.date.localeCompare(b.date));
+}
+// The dates of the window, up to the day before today (India), on which a site has neither a batch nor a live mark.
+// sites: the site names the login may see.
+export function noBatchDates({days=[],sites=[],from,to}){
+ const have=new Set((days||[]).map(day=>day.siteKey+'|'+day.date));
+ const out=[];
+ if(!from||!to||to<from)return out;
+ for(const site of sites){
+  const key=siteKey(site);
+  for(let date=from;date<=to;date=addDay(date))if(!have.has(key+'|'+date))out.push({site:siteLabel(site),siteKey:key,region:siteRegion(site),date});
+ }
+ return out;
+}
+const addDay=date=>new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+export const indiaDate=ms=>new Date(Number(ms)+330*60000).toISOString().slice(0,10);
+// Site HR marks the date: the mark and Site HR's approval in one step, so the day waits at Office HR, frozen.
+export function markNoWorkDay(saved,{login,name,at,source,reason,signature}){
+ if(saved&&isFrozenLevel(saved.level))throw Object.assign(new Error('This date is already frozen by attendance approval. '+FROZEN_HELP),{status:409});
+ const why=String(reason||'').replace(/\s+/g,' ').trim().slice(0,500);
+ if(why.length<NO_WORK_REASON_MIN)throw Object.assign(new Error(`Write why there was no work at the site that day (at least ${NO_WORK_REASON_MIN} letters).`),{status:400});
+ const by=String(login||'').trim().toLowerCase(),who=name||by;
+ return {level:FROZEN_LEVEL,status:'waiting',signature,corrected:false,sentBack:null,lockedAt:null,
+  trail:[...(saved?.trail||[]),{level:1,action:'no_work_marked',by,name:who,at,source,reason:why},{level:1,action:'approved',by,name:who,at,source}]};
+}
+
 const fmtDate=value=>{const [y,m,d]=String(value||'').split('-');return d?`${d}-${m}-${y}`:String(value||'');};
 export const displayDate=fmtDate;
 const html=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -193,8 +234,8 @@ function approvedBy(trail=[]){
  return [...last.values()].sort((a,b)=>a.level-b.level).map(t=>`${levelLabel(t.level)}: ${t.name||t.by}`).join(' · ');
 }
 // One line of the table (monospace): date, Present, People, the batches' shifts; * = corrected after a send back.
-export function summaryDayLine({date,batches=[],summary={},corrected=false}){
- const shifts=batches.map(b=>shortShift(b.shift)).filter(Boolean).join(' ')||String(batches.length);
+export function summaryDayLine({date,batches=[],summary={},corrected=false,noWork=null}){
+ const shifts=noWork?'No work':batches.map(b=>shortShift(b.shift)).filter(Boolean).join(' ')||String(batches.length);
  const present=summary.present!=null?count(summary.present):'-',people=summary.present!=null?count(summary.people):'-';
  return `${shortDate(date).padEnd(6)}${present.padStart(9)}${people.padStart(8)}  ${shifts}${corrected?' *':''}`;
 }
@@ -226,6 +267,7 @@ export function approvalSummaryMessages({site,region,level,days=[]}){
    ...(same?[`✓ ${html(same)}`]:chunk.filter(i=>by[i]).map(i=>`✓ ${html(shortDate(sorted[i].date))}: ${html(by[i])}`)),
    `<pre>${html(table.join('\n'))}</pre>`,
    ...(chunk.some(i=>sorted[i].corrected)?['* corrected after it was sent back or a batch was reopened']:[]),
+   ...chunk.filter(i=>sorted[i].noWork).map(i=>`No work ${html(shortDate(sorted[i].date))}: no batch; Site HR (${html(sorted[i].noWork.name||sorted[i].noWork.by)}) marked no work at the site: “${html(sorted[i].noWork.reason)}”`),
    (isFrozenLevel(info.level)?'Tap ✅ to approve a date. These days are frozen since Site HR approved them: to correct one, ask a Director for the reopen OTP on Masters › Attendance approval.'
     :'Tap ✅ to approve a date or ↩ to send it back.')+(chunk.length>1?' "Approve all" asks once more before it approves.':''),
    'Details: Masters › Attendance approval',
@@ -286,6 +328,7 @@ export function unlockOtpMessage({site,region,date,requestedBy,reason,otp,minute
   `Reason: ${reason}`,'',
   `OTP ${otp}, valid ${minutes} minutes. Only a Director can reopen this day: share it only if it should be reopened. It then goes through Site HR, Office HR, RHR and Directors again.`].join('\n');
 }
-export function unlockedMessage({site,date,by,reason,directors}){
- return `🔓 <b>${html(site)} · ${html(fmtDate(date))} reopened</b> with the OTP of a Director (${html(directors)}) for ${html(by)}\n<b>Reason:</b> ${html(reason)}\nReopen the batch, correct it and close it again. The day then starts again at Site HR.`;
+export function unlockedMessage({site,date,by,reason,directors,noWork=false}){
+ return `🔓 <b>${html(site)} · ${html(fmtDate(date))} reopened</b> with the OTP of a Director (${html(directors)}) for ${html(by)}\n<b>Reason:</b> ${html(reason)}\n`
+  +(noWork?'The "No work at site" mark is taken away: the batch makers may now create its batches, or Site HR marks it again.':'Reopen the batch, correct it and close it again. The day then starts again at Site HR.');
 }
