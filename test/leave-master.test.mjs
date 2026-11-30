@@ -16,6 +16,8 @@ import {buildRoster,payableDays,salaryLines} from '../shared/final-roster.mjs';
 import {createLeaveMaster,registerLeaveMaster} from '../server/routes/leave-master.mjs';
 import {createFinalRoster} from '../server/routes/final-roster.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
+// These tests use the whole of November 2026; the testing close on 20 Nov is checked in final-roster-close.test.mjs.
+process.env.FINAL_ROSTER_CLOSE_ON='off';
 
 const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const OB={perYear:50,maxAtOnce:12};

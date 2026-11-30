@@ -88,6 +88,7 @@ export default function FinalRoster({session,ReportSection}){
    rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>openSite(r.site)} emptyMessage={busy?'Reading…':'No site is assigned to your login.'}/>
   {site&&!roster&&<p className="cr-progress" role="status">{reading?`Reading the roster of ${site}…`:''}</p>}
   {roster&&<>
+   {roster.closesOn&&<p className="am-note" role="note">Testing: this month's roster closes on {shortDate(roster.closesOn)}. It holds the days up to that date only, and can be marked final and locked for salary from the next day.</p>}
    {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="cr-error" role="alert">The machine punches could not be read from HR Pulse just now, so other staff may show absent. {roster.biometric.machineError} Press Refresh.</p>}
    <div className="cr-summary" aria-label="Summary">
     <span><strong>{count(summary.drivers)}</strong> drivers / operators</span><span><strong>{count(summary.staff)}</strong> other staff</span>

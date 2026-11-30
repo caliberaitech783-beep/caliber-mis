@@ -12,6 +12,8 @@ import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,punchHours,p
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
+// These tests use the whole of November 2026; the testing close on 20 Nov is checked in final-roster-close.test.mjs.
+process.env.FINAL_ROSTER_CLOSE_ON='off';
 
 const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const vlb=(date,shift,trips,code='CMPL8812')=>({caliberCode:code,employeeName:'Ramesh Yadav',date,shift,site:'Majri OC',siteKey:'majri ob',logBooks:['VLB'],logBook:'VLB',trips,hours:8});
