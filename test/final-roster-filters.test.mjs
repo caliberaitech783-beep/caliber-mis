@@ -9,6 +9,6 @@ test('Final Attendance Roster person by date has smart search and column filters
  const main=await read('../src/main.jsx');
  assert.match(roster,/reportKey="Final Attendance Roster people"[\s\S]*?stepSearch stepColumnFilters/);
  assert.match(main,/const stepSearchShown = showSearch && stepLook && stepSearch;/);
- assert.match(main,/quickSort=\{quickSort \|\| stepLook\} columnFiltersEnabled=\{stepColumnFilters\}/);
- assert.match(main,/if\(columnFiltersEnabled\)quickSort=false;/);
+ assert.match(main,/columns=\{stepColumnFilters \? columns\.map\(column=>\(\{\.\.\.column,stepColumnFilter:true\}\)\) : columns\}/);
+ assert.match(main,/if\(columns\.some\(column=>column\.stepColumnFilter\)\)quickSort=false;/);
 });

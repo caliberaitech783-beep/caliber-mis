@@ -4368,10 +4368,10 @@ function figureColumnKeys(columns, rows, valueOf) {
     return found;
   }).map((column) => column.key));
 }
-function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], onVisibleColumnsChange, rows = [], query = "", emptyMessage, rowKey, rowClassName, isTotalRow, isSubtotalRow, toolbarTarget = null, toolbarPortal = false, title = "", layoutKey = "", onExportViewChange = null, onResetSearch = null, smartPrintAction = false, recordDateFilter = null, dataReady = true, rowAction, rowEditor, serialColumn = true, stepLook = false, figuresRight = false, quickSort = false, columnFiltersEnabled = false }) {
+function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], onVisibleColumnsChange, rows = [], query = "", emptyMessage, rowKey, rowClassName, isTotalRow, isSubtotalRow, toolbarTarget = null, toolbarPortal = false, title = "", layoutKey = "", onExportViewChange = null, onResetSearch = null, smartPrintAction = false, recordDateFilter = null, dataReady = true, rowAction, rowEditor, serialColumn = true, stepLook = false, figuresRight = false, quickSort = false }) {
   const {shifts}=useRequestShiftData();
   columns=requestShiftColumns(columns,rows,shifts);
-  if(columnFiltersEnabled)quickSort=false;
+  if(columns.some(column=>column.stepColumnFilter))quickSort=false;
   const [appliedColumns, applyColumns] = useColumnPreferences(layoutKey || "report-table", columns, visibleColumnKeys);
   const notifyColumnsChange = onVisibleColumnsChange;
   // A report step (Step 1, Step 2...) is a fixed table, as in the OT report: every column, no saved layout to hide one.
@@ -7490,9 +7490,9 @@ function ReportSection({ title, description, category = "general", icon: ReportI
             rowKey={rowKey}
             rowClassName={rowClassName}
             isTotalRow={isTotalRow} isSubtotalRow={isSubtotalRow}
-            rowAction={rowAction} rowEditor={rowEditor} onRowClick={onRowClick} figuresRight stepLook={stepLook} quickSort={quickSort || stepLook} columnFiltersEnabled={stepColumnFilters}
+            rowAction={rowAction} rowEditor={rowEditor} onRowClick={onRowClick} figuresRight stepLook={stepLook} quickSort={quickSort || stepLook}
             emptyMessage={emptyMessage}
-            columns={columns}
+            columns={stepColumnFilters ? columns.map(column=>({...column,stepColumnFilter:true})) : columns}
             visibleColumnKeys={visibleColumnKeys}
             onVisibleColumnsChange={setVisibleColumnKeys}
             toolbarTarget={tableToolbarTarget}
