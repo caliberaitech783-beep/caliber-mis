@@ -20,6 +20,7 @@ import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs'
 import {normalizeManualDetails} from '../../shared/manual-log-book-details.mjs';
 import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {withoutEstimatedTimes} from '../../shared/trip-time-estimate.mjs';
+import {assertTripsFinished} from '../rules/vlb-unfinished-trip.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
 import {registerManpowerReports} from './manpower-report-api.mjs';
@@ -170,7 +171,7 @@ const woNames=WORK_ORDER_MASTERS;
 const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r.number||r.code||r.name);
 // assets: the Equipment master with aliases attached when the caller has already read it (a scan card
 // save reads it once, from the shared master copy, before its transaction starts).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null}={}){
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId=null}={}){
  requireOperationalDate(input.bookDate||systemBookDate());
  // knownAssets already carry their transfer history and aliases (readSaveEquipment in the scan routes).
  const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
@@ -239,6 +240,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
   const read=cardOnShiftClock(data);
   if(read!==data){data.trips=read.trips;data.trips.forEach((row,index)=>{row.durationMinutes=row.loadingTime&&row.unloadingTime?timeGapMinutes(row.loadingTime,row.unloadingTime):null;row.gapMinutes=interTripGap(data.trips,index);});}
   assertTripTimesInOrder(data);
+  await assertTripsFinished(client,data,{recordId});
  }
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
  if(kind!=='lmv'||data.masterShiftStart){
@@ -650,7 +652,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      mark('prepare');
      const actor=req.session.login||req.session.name,prefetched=await prefetchBreakdownRows(readBreakdownRows,actor);mark('breakdown_feed');
      client=await pool.connect();mark('connection');await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock_shared(709224102)');mark('transaction_lock');
-     const data=await resolveLogBookData(client,kind,req.body,{enforceEmployeeSite:true,manualEntry:true});
+     const data=await resolveLogBookData(client,kind,req.body,{enforceEmployeeSite:true,manualEntry:true,recordId:updating?req.params.id:null});
      mark('validation');
      // The site, date and shift scope is locked before the record row, the same order the
      // batch routes use, so a batch action and a card edit never wait on each other.

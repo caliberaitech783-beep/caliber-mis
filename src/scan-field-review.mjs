@@ -2,7 +2,7 @@ import {validateTripEquipment} from '../shared/trip-equipment-validation.mjs';
 import {meterRuleIssues,shiftMeterIssues,kmrMeterReplaced,hmrMeterReplaced,tripEquipmentRequired,ignoreScanLoadingWithoutEquipment} from '../shared/trip-card-rules.mjs';
 import {responseReviewNeeded,recoveredTripNumberIssues} from '../shared/scan-response-recovery.mjs';
 import {manualBreakdownHours} from '../shared/breakdown-hours-source.mjs';
-import {validTripTime} from '../shared/vlb-trip-handover.mjs';
+import {validTripTime,unfinishedTripIssues} from '../shared/vlb-trip-handover.mjs';
 import {CARD_SHIFTS,machineDiscrepancies} from '../shared/trip-card-rules.mjs';
 import {tripTimeConflicts} from '../shared/shift-clock.mjs';
 import {caliberCheckMessage,caliberNumber} from '../shared/caliber-id-check.mjs';
@@ -15,6 +15,7 @@ import {bookCategoryIssue} from '../shared/equipment-kind.mjs';
 export function tripOrderIssues(draft={}){
  const issues={};
  for(const {key,message} of tripTimeConflicts(draft))issues[key]||=message;
+ for(const [key,message] of Object.entries(unfinishedTripIssues(draft)))issues[key]||=message;
  return issues;
 }
 // The line on a card whose driver or operator the scan did not fill (owner, 22 Nov 2026: the Caliber ID decides
