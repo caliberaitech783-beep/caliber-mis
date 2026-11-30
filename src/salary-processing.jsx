@@ -97,6 +97,40 @@ export default function SalaryProcessing({session,ReportSection}){
 
 // One employee's salary head by head, as the ERP salary screen the owner showed on 30 Nov 2026: Calculate (this employee
 // now), Prepare for all (save the whole location's calculation) and Delete salary for given month. Heads: salaryHeads.
+// Arrears, as the ERP salary screen: Arrear date, Arrear from / to month, Prepare Arrear, Delete Arrear for Given Month.
+// The arrear (revised salary less what each earlier month paid, same days) is paid with this month's salary.
+const monthBefore=month=>{const [y,m]=month.split('-').map(Number);return m===1?`${y-1}-12`:`${y}-${String(m-1).padStart(2,'0')}`;};
+function Arrears({ask,site,month,number,onChanged}){
+ const [data,setData]=useState(null),[from,setFrom]=useState('2026-11'),[to,setTo]=useState(()=>monthBefore(month)),[date,setDate]=useState(today()),[reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{let live=true;ask(`/api/salary/arrears?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
+ const arrear=data?.arrear||null,mine=arrear&&number?arrear.lines.find(l=>String(l.number)===String(number)):null;
+ const send=async(body,message)=>{setBusy(true);setError('');try{const r=await ask('/api/salary/arrears',{method:'POST',body:JSON.stringify({site:site.site,month,...body})});onChanged(message(r));}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const firstMonth=month<='2026-11';
+ return <div className="am-form">
+  <h2>Arrear · paid with {monthLabel(month)}</h2>
+  {arrear?<p className="am-note">{arrear.arNo}: {monthLabel(arrear.from)}{arrear.from===arrear.to?'':' to '+monthLabel(arrear.to)}, arrear date {shortDate(arrear.arrearDate)}, {arrear.totals.employees} employees, {inr(arrear.totals.amount)} (EPF {inr(arrear.totals.epf)}) · {arrear.savedBy} · {stamp(arrear.savedAt)}</p>
+   :<p className="am-note">{firstMonth?'November 2026 is the first salary month, so it has no earlier month to revise.':'No arrear is prepared for this month. After a salary is revised in the salary master, prepare the arrear of the months already saved.'}</p>}
+  {site.role.prepare&&!firstMonth&&<div className="am-grid">
+   <label>Arrear date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
+   <label>Arrear from month<input type="month" min="2026-11" max={monthBefore(month)} value={from} onChange={e=>setFrom(e.target.value)}/></label>
+   <label>Arrear to month<input type="month" min="2026-11" max={monthBefore(month)} value={to} onChange={e=>setTo(e.target.value)}/></label>
+  </div>}
+  {site.role.prepare&&!firstMonth&&<div className="am-actions">
+   <button type="button" className="cr-run" disabled={busy||!from||!to||from>to} onClick={()=>void send({from,to,arrearDate:date},r=>`${r.arNo} prepared: ${r.totals.employees} employees, ${inr(r.totals.amount)} paid with ${monthLabel(month)}.${r.replaced?` It replaces ${r.replaced}.`:''}`)}>{busy?'Working…':arrear?'Prepare arrear again':'Prepare arrear'}</button>
+   <button type="button" disabled={busy||!arrear} onClick={()=>setConfirm(true)}>Delete arrear for given month</button>
+  </div>}
+  {confirm&&<div role="dialog" aria-label="Delete arrear for given month"><p>Delete {arrear?.arNo}? The arrear is no longer paid with {monthLabel(month)}; it is kept for audit.</p>
+   <label>Why<input value={reason} maxLength={300} onChange={e=>setReason(e.target.value)} placeholder="At least 10 letters"/></label>
+   <div className="am-actions"><button type="button" disabled={busy||reason.trim().length<10} onClick={()=>void send({action:'delete',reason},r=>`${r.arNo} deleted.`)}>Delete arrear</button><button type="button" onClick={()=>setConfirm(false)}>Cancel</button></div></div>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  {mine&&<div className="cr-record-table sp-rules"><table aria-label="Arrear by month">
+   <thead><tr><th>Month</th><th style={{textAlign:'right'}}>Paid days</th><th style={{textAlign:'right'}}>Salary then</th><th style={{textAlign:'right'}}>Revised salary</th><th style={{textAlign:'right'}}>Paid</th><th style={{textAlign:'right'}}>Revised</th><th style={{textAlign:'right'}}>Rev. diff (arrear)</th><th style={{textAlign:'right'}}>EPF arrear</th></tr></thead>
+   <tbody>{mine.months.map(m=><tr key={m.month}><td>{monthLabel(m.month)}</td><td style={{textAlign:'right'}}>{m.payableDays}</td><td style={{textAlign:'right'}}>{inr(m.paidSalary)}</td><td style={{textAlign:'right'}}>{inr(m.revisedSalary)}</td><td style={{textAlign:'right'}}>{inr(m.earnedThen)}</td><td style={{textAlign:'right'}}>{inr(m.earnedNow)}</td><td style={{textAlign:'right'}}>{inr(m.amount)}</td><td style={{textAlign:'right'}}>{inr(m.epf)}</td></tr>)}
+    <tr className="tt-total"><td>Arrear amount</td><td/><td/><td/><td/><td/><td style={{textAlign:'right'}}>{inr(mine.amount)}</td><td style={{textAlign:'right'}}>{inr(mine.epf)}</td></tr></tbody>
+  </table></div>}
+ </div>;
+}
+
 function EmployeeSalary({ask,site,month,onChanged}){
  const [sheet,setSheet]=useState(null),[pick,setPick]=useState(''),[query,setQuery]=useState(''),[payDate,setPayDate]=useState(today()),[reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const calculate=async()=>{setBusy(true);setError('');try{setSheet(await ask(`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}`));}catch(e){setError(e.message);}finally{setBusy(false);}};
@@ -142,6 +176,7 @@ function EmployeeSalary({ask,site,month,onChanged}){
    </div>}
    {error&&<p className="cr-error" role="alert">{error}</p>}
   </div>
+  <Arrears ask={ask} site={site} month={month} number={line?.number||''} onChanged={onChanged}/>
   {line&&!line.ok&&<p className="cr-refused">{line.employeeId} {line.name}: {line.problem}</p>}
   {line?.ok&&<div className="cr-record-table sp-rules"><table aria-label={`Salary of ${line.name}`}>
    <thead><tr><th>SN</th><th>Salary head</th><th style={{textAlign:'right'}}>Value for current month</th><th style={{textAlign:'right'}}>Net value</th><th>How</th></tr></thead>
@@ -159,14 +194,14 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
  if(!sheet)return <p className="cr-progress" role="status">Working out the salary of {site.site}…</p>;
  const lines=view==='BOTH'?sheet.lines:sheet.lines.filter(l=>l.scheme===view);
  const sum=key=>lines.reduce((total,l)=>total+(Number(l[key])||0),0);
- const totals=Object.fromEntries(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay','fixedSalary'].map(k=>[k,sum(k)]));
+ const totals=Object.fromEntries(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','arrear','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay','fixedSalary'].map(k=>[k,sum(k)]));
  const days={key:'payableDays',label:'Payable days',value:r=>r.total?'':r.payableDays},monthDays={key:'monthDays',label:'Month days',value:r=>r.total?'':r.monthDays};
  const tail=[{...money('deductions','Total deductions')},money('net','Net'),{key:'otDays',label:'OT days',value:r=>r.total?'':r.otDays},{key:'phWorkedDays',label:'PH days',value:r=>r.total?'':r.phWorkedDays},money('exGratia','Ex-gratia'),money('toPay','Total pay'),...BANK];
- const columns=view==='HPC'?[...IDENTITY,monthDays,days,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
-  :view==='FIX'?[...IDENTITY,monthDays,days,money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':'₹'+Number(r.perDay).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})},money('earning','Salary earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+ const columns=view==='HPC'?[...IDENTITY,monthDays,days,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+  :view==='FIX'?[...IDENTITY,monthDays,days,money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':'₹'+Number(r.perDay).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})},money('earning','Salary earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
   :[...IDENTITY,{key:'schemeLabel',label:'Salary type',value:r=>r.schemeLabel||''},{key:'rate',label:'Wage rate',value:r=>r.total?'':r.rate,render:r=>r.total?'':<span>{inr(r.rate)}<span className="cr-sub">{r.skill} category{r.scheme==='FIX'?` · per day ${inr(r.perDay)}`:''}</span></span>},
     {key:'basicDays',label:'A – Basic days',value:r=>r.total?'':r.basicDays,render:r=>r.total?'':<span>{r.basicDays}{r.unitDays!==null&&r.unitDays!==undefined?<span className="cr-sub">unit days {r.unitDays}</span>:r.payableDays>PAY.basicDays?<span className="cr-sub">of {r.payableDays} paid</span>:null}</span>},
-    money('basic','A – Basic'),money('otherAllowance','B – Other allowance'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,money('deductions','Total deduction'),money('net','Net earning'),money('exGratia','Ex-gratia'),money('toPay','To pay'),...BANK];
+    money('basic','A – Basic'),money('otherAllowance','B – Other allowance'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,money('deductions','Total deduction'),money('net','Net earning'),money('exGratia','Ex-gratia'),money('toPay','To pay'),...BANK];
  const problemColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'designation',label:'Designation',value:r=>r.designation},{key:'payableDays',label:'Payable days',value:r=>r.payableDays},{key:'problem',label:'Why the salary cannot be worked out',value:r=>r.problem}];
  const movedOn=sheet.saved&&!OFFICE_MAY_SAVE.includes(sheet.saved.status)?`${sheet.saved.calcNo} is ${String(sheet.saved.stage||'').toLowerCase()}. It has to be sent back to Office HR before the calculation is saved again.`:'';
  const blocked=movedOn||(!sheet.locked?'The Final Attendance Roster of this location and month is not locked for salary yet. Until then this sheet is a preview.':sheet.problems.length?'Complete the salary master of the people listed above first.':!sheet.lines.length?'Nobody has payable days.':'');

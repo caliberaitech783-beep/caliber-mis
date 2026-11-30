@@ -137,9 +137,12 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
  const basic=money(rate*basicDays),otherAllowance=earning-basic;
  // Other income of the master (owner, 30 Nov 2026): a fixed monthly amount per employee, paid pro rata on the paid days; not PF wages.
  const monthlyOtherIncome=money(master.monthlyOtherIncome),earnedOtherIncome=money(monthlyOtherIncome*paid/monthDays);
- const otherIncome=money(adjust.otherIncome),gross=earning+earnedOtherIncome+otherIncome;
+ // Arrear of a salary revision paid with this month (arrearsFor): it is earned and taxed in this month; its EPF is the
+ // EPF the revised months should have had.
+ const arrear=money(adjust.arrear),arrearEpf=money(adjust.arrearEpf);
+ const otherIncome=money(adjust.otherIncome),gross=earning+earnedOtherIncome+otherIncome+arrear;
  const pfWage=master.pfApplicable===false?0:basic,pfFixed=pfWage>PAY.pfCeiling;
- const epf=pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate),esic=0;
+ const epf=(pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate))+(master.pfApplicable===false?0:arrearEpf),esic=0;
  const pt=professionalTax(master.ptState,gross,month,gender);
  const mess=!paid?0:master.messUnit==='day'?money(master.messAmount*paid):master.messUnit==='month'?money(master.messAmount):0;
  const otDays=Number(roster.otDays)||0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*exactDay);
@@ -152,11 +155,40 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
  const tds=Math.max(0,Math.round((yearTax-deducted)/(fy.after+1)));
  const salaryAdvance=money(adjust.salaryAdvance),loanAdvance=money(adjust.loanAdvance),otherDeduction=money(adjust.otherDeduction);
  const deductions=epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction,net=gross-deductions;
- return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,gross,
+ return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
   pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phWorkedDays,exGratia,toPay:net+exGratia,
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }
+// ---- Arrears (the ERP salary screen's Prepare Arrear, owner 30 Nov 2026) ----
+// A salary revised after some months were paid: for each paid month, the salary the revised master gives on the same
+// paid, OT and PH days, less what that month's saved line paid. Only the earning heads are revised (earning, earned
+// other income, ex-gratia) and the EPF on the revised basic; entered other income and deductions of those months stay
+// as they were. paid: a line of a saved salary calculation; master: the salary master now. → {month, paid…, revised…, diff}
+export function arrearMonth({master,paid,month}){
+ const now=salaryLine({master,roster:{payableDays:paid.payableDays,otDays:paid.otDays,phWorkedDays:paid.phWorkedDays},month});
+ const earnedThen=money(paid.earning)+money(paid.earnedOtherIncome)+money(paid.exGratia),earnedNow=now.earning+now.earnedOtherIncome+now.exGratia;
+ const epfThen=money(paid.epf)-money(paid.arrearEpf),epfDiff=master.pfApplicable===false?0:now.epf-epfThen;
+ return {month,payableDays:Number(paid.payableDays)||0,paidScheme:paid.scheme,paidSalary:paid.scheme==='HPC'?money(paid.rate):money(paid.fixedSalary),
+  revisedScheme:now.scheme,revisedSalary:now.scheme==='HPC'?now.rate:now.fixedSalary,earnedThen,earnedNow,amount:earnedNow-earnedThen,epfThen,epfNow:now.epf,epf:epfDiff};
+}
+// months: [{month, lines}] of the saved calculations from…to; masters: Map(number → master now).
+// → one arrear line per employee whose salary changed: {number, employeeId, name, designation, months:[arrearMonth], amount, epf}.
+export function arrearsFor(months,masters){
+ const people=new Map();
+ for(const {month,lines} of months)for(const paid of lines||[]){
+  const master=masters.get(String(paid.number));
+  if(!master||masterProblem(master))continue;
+  const one=arrearMonth({master,paid,month});
+  if(!one.amount&&!one.epf)continue;
+  const person=people.get(String(paid.number))||people.set(String(paid.number),{number:String(paid.number),employeeId:paid.employeeId,name:paid.name,designation:paid.designation,months:[],amount:0,epf:0}).get(String(paid.number));
+  person.months.push(one);person.amount+=one.amount;person.epf+=one.epf;
+ }
+ return [...people.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+export const monthsBetween=(from,to)=>{const out=[];let [y,m]=String(from).split('-').map(Number);const [ty,tm]=String(to).split('-').map(Number);
+ while(y<ty||(y===ty&&m<=tm)){out.push(`${y}-${String(m).padStart(2,'0')}`);if(++m>12){m=1;y++;}if(out.length>24)break;}return out;};
+
 // One employee's salary head by head, in the order of the ERP salary screen the owner showed on 30 Nov 2026
 // (TOTAL DAYS … GROSS EARNING, then the deductions and the pay). line: a salary sheet line (salaryLine plus the roster's
 // day counts). kind 'days' or 'money'. Heads that do not apply to the person are left out.
@@ -184,8 +216,9 @@ export function salaryHeads(line={}){
  add('PERFORMANCE INCENTIVE',line.otherAllowance,'money','Earned − earned basic');
  add('EARNED OTHER INCOME',line.earnedOtherIncome,'money',n(line.monthlyOtherIncome)?`${n(line.monthlyOtherIncome)} a month × paid days ÷ month days`:'');
  if(n(line.otherIncome))add('OTHER INCOME (THIS MONTH)',line.otherIncome);
+ if(n(line.arrear))add('ARREAR AMOUNT',line.arrear,'money',line.arrearMonths?`Salary revision: ${line.arrearMonths}`:'Salary revision of earlier months');
  add('GROSS EARNING',line.gross);
- add('EPF',line.epf,'money',line.pfFixed?'Fixed above the ceiling':'12% of earned basic');
+ add('EPF',line.epf,'money',(line.pfFixed?'Fixed above the ceiling':'12% of earned basic')+(n(line.arrearEpf)?` + ${n(line.arrearEpf)} on the arrear`:''));
  if(n(line.esic))add('ESIC',line.esic);
  add('PROFESSIONAL TAX',line.pt);
  if(n(line.mess))add('MESS',line.mess);
@@ -199,7 +232,7 @@ export function salaryHeads(line={}){
  add('TO PAY',line.toPay);
  return heads.map((h,i)=>({sn:i+1,...h}));
 }
-export const SUM_FIELDS=Object.freeze(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay']);
+export const SUM_FIELDS=Object.freeze(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','arrear','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay']);
 export function salaryTotals(lines){
  const totals=Object.fromEntries(SUM_FIELDS.map(field=>[field,0]));
  for(const line of lines)for(const field of SUM_FIELDS)totals[field]+=Number(line[field])||0;

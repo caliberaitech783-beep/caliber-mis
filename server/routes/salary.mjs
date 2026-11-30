@@ -6,6 +6,9 @@
 //  GET  /api/salary/rules?site=                the Designation Salary Rule, with the designations of the site and their head-count
 //  POST /api/salary/rules                      {rules:[{designation,scheme,skill,fixedSalary}]}: an MIS administrator; scheme '' removes
 //  (The salary master and the sheet build missing lines themselves from HR Pulse and the rule: autoBuild below.)
+//  GET  /api/salary/arrears?site=&month=     the arrear prepared to be paid with the month
+//  POST /api/salary/arrears                    {site,month,from,to,arrearDate} prepares it; {action:'delete',site,month,reason} deletes it
+//  POST /api/salary/delete                     {site,month,reason}: Delete salary for given month (while with Office HR)
 //  GET  /api/salary/adjustments?site=&month=   other income / deductions entered for the month
 //  POST /api/salary/adjustments                {site,month,number,otherIncome,otherDeduction,salaryAdvance,loanAdvance,remark}
 //  GET  /api/salary/calculate?site=&month=     the salary sheet worked out now (a preview until the roster is locked)
@@ -28,7 +31,7 @@ import {monthRange} from '../../shared/attendance-masters.mjs';
 import {validMonth,monthLabel,salaryLines} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
- designationKey,checkRule,builtMaster,sameMaster,sitePtState} from '../../shared/salary-calc.mjs';
+ designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween} from '../../shared/salary-calc.mjs';
 
 export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
@@ -49,6 +52,9 @@ export const SALARY_SCHEMA=`
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS monthly_other_income NUMERIC(12,2) NOT NULL DEFAULT 0;
  CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
   skill TEXT NOT NULL CHECK(skill IN ('A','B','C','D')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ CREATE TABLE IF NOT EXISTS mis_salary_arrears(id BIGSERIAL PRIMARY KEY,ar_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,from_month TEXT NOT NULL,to_month TEXT NOT NULL,
+  arrear_date DATE NOT NULL,lines JSONB NOT NULL,totals JSONB NOT NULL,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
+ CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_arrears_live ON mis_salary_arrears(site_key,month) WHERE replaced_at IS NULL;
  CREATE TABLE IF NOT EXISTS mis_salary_rule_log(id BIGSERIAL PRIMARY KEY,designation_key TEXT NOT NULL,before JSONB,after JSONB,by_login TEXT NOT NULL,by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL DEFAULT NOW());`;
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
@@ -108,6 +114,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
  const readMasters=async(db,numbers)=>new Map((numbers.length?(await db.query('SELECT * FROM mis_salary_master WHERE employee_number=ANY($1::text[])',[numbers])).rows:[]).map(row=>[row.employee_number,masterOut(row)]));
  const liveRun=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT ${RUN_COLUMNS},lines FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
+ const liveArrear=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT id,ar_no,site,month,from_month,to_month,arrear_date::text AS arrear_date,lines,totals,saved_name,saved_by,saved_at FROM mis_salary_arrears WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
+ const arrearOut=row=>row&&{arNo:row.ar_no,site:row.site,month:row.month,from:row.from_month,to:row.to_month,arrearDate:row.arrear_date,lines:row.lines,totals:row.totals,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at};
  const liveAdjustments=async(db,siteKey,month)=>(await db.query('SELECT * FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(adjustOut);
 
  async function overview({month,user}){
@@ -311,8 +319,11 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
   await autoBuild(people,at.site);
-  const [masters,entries,prior,index]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool)]);
+  const [masters,entries,prior,index,arrearRun]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[];let idle=0;
+  // A prepared arrear is paid with this month's salary.
+  const arrearOf=new Map((arrearRun?.lines||[]).map(a=>[String(a.number),a]));
+  for(const [number,a] of arrearOf){const entered=adjustOf.get(number)||{};adjustOf.set(number,{...entered,arrear:a.amount,arrearEpf:a.epf,arrearMonths:a.months.map(m=>monthLabel(m.month)).join(', ')});}
   // The person's gender in Employee Master, for Maharashtra's Professional Tax slab for women (owner, 30 Nov 2026).
   const genderOf=number=>{
    const everyone=index?.byNumber?.get(String(number))||index?.byNumber?.get(Number(number))||[];
@@ -327,7 +338,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
     // The roster's day counts, for the employee's salary head by head (salaryHeads).
     present:Number(person.present)||0,holidays:Number(person.holidays)||0,od:Number(person.od)||0,paidLeave:Number(person.paidLeave)||0,absent:Number(person.absent)||0,
-    ...figures,remark:adjust.remark||'',pan:master.pan,uan:master.uan,bankName:master.bankName,accountNo:master.accountNo,ifsc:master.ifsc,aadhaar:master.aadhaarLast4?'XXXX XXXX '+master.aadhaarLast4:'',
+    ...figures,arrearMonths:adjust.arrearMonths||'',remark:adjust.remark||'',pan:master.pan,uan:master.uan,bankName:master.bankName,accountNo:master.accountNo,ifsc:master.ifsc,aadhaar:master.aadhaarLast4?'XXXX XXXX '+master.aadhaarLast4:'',
     bankProblem:bankProblem(master)});
   }
   lines.sort((a,b)=>(a.scheme===b.scheme?0:a.scheme==='HPC'?-1:1)||a.name.localeCompare(b.name));
@@ -377,6 +388,57 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    pf:{lines:pfLines,summary:pfSummary(pfLines),noUan:pfLines.filter(l=>!l.uan).length,ecr:ecrText(pfLines.filter(l=>l.uan))},
    tds:{lines:tdsLines,paid:tdsLines.reduce((t,l)=>t+l.paid,0),tds:tdsLines.reduce((t,l)=>t+l.tds,0),deducted:tdsLines.filter(l=>l.tds>0).length,noPan:tdsLines.filter(l=>l.tds>0&&!l.pan).length}};
  }
+ // ---- Arrears: "Prepare Arrear" / "Delete Arrear for Given Month" (owner's ERP salary screen, 30 Nov 2026) ----
+ // A salary revised after months were paid: Office HR prepares the arrear of those months (from…to, before the month it
+ // is paid with); it is the revised salary less what each saved calculation paid, on the same days (arrearsFor), and is
+ // paid with the month's salary (calculate adds it), so it goes through RHR, the Director and the bank file as the month.
+ async function arrears({site,month,user}){
+  const at=place(site,month);
+  await allow(user,at.site);
+  await ensure();
+  return {site:at.site,month,arrear:arrearOut(await liveArrear(pool,at.siteKey,month))};
+ }
+ async function prepareArrear({site,month,from,to,arrearDate,user}){
+  const at=place(site,month);
+  await allow(user,at.site,'prepare');
+  if(!validMonth(from)||!validMonth(to)||from>to)throw fail(400,'Choose the arrear from and to months (from November 2026).');
+  if(to>=month)throw fail(400,`The arrear months must be before ${monthLabel(month)}, the month it is paid with.`);
+  if(!validDate(arrearDate))throw fail(400,'Choose the arrear date.');
+  await ensure();
+  const span=monthsBetween(from,to);
+  const {rows}=await pool.query(`SELECT month,lines FROM mis_salary_runs WHERE site_key=$1 AND replaced_at IS NULL AND month=ANY($2::text[]) ORDER BY month`,[at.siteKey,span]);
+  if(!rows.length)throw fail(409,`No salary of ${at.site} is saved for ${monthLabel(from)}${from===to?'':' to '+monthLabel(to)}, so there is nothing to revise.`);
+  const numbers=[...new Set(rows.flatMap(r=>(r.lines||[]).map(l=>String(l.number))))];
+  const lines=arrearsFor(rows,await readMasters(pool,numbers));
+  const totals={employees:lines.length,amount:lines.reduce((s,l)=>s+l.amount,0),epf:lines.reduce((s,l)=>s+l.epf,0),months:rows.map(r=>r.month)};
+  const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();
+  return transaction(async client=>{
+   refuseAfterSave(await liveRun(client,at.siteKey,month,true));
+   const old=await liveArrear(client,at.siteKey,month,true);
+   if(old)await client.query('UPDATE mis_salary_arrears SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,at_,who]);
+   const row=(await client.query(`INSERT INTO mis_salary_arrears(site_key,site,month,from_month,to_month,arrear_date,lines,totals,saved_by,saved_name,saved_at) VALUES($1,$2,$3,$4,$5,$6::date,$7::jsonb,$8::jsonb,$9,$10,$11) RETURNING id`,
+    [at.siteKey,at.site,month,from,to,arrearDate,JSON.stringify(lines),JSON.stringify(totals),who,label,at_])).rows[0];
+   const arNo='AR-'+String(row.id).padStart(4,'0');
+   await client.query('UPDATE mis_salary_arrears SET ar_no=$2 WHERE id=$1',[row.id,arNo]);
+   return {site:at.site,month,arNo,from,to,totals,replaced:old?.ar_no||''};
+  });
+ }
+ async function deleteArrear({site,month,reason,user}){
+  const at=place(site,month);
+  await allow(user,at.site,'prepare');
+  const why=clean(reason,300);
+  if(why.length<10)throw fail(400,'Write why the arrear is deleted (at least 10 letters).');
+  await ensure();
+  const who=lower(user.login),label=clean(user.name,80)||who;
+  return transaction(async client=>{
+   refuseAfterSave(await liveRun(client,at.siteKey,month,true));
+   const old=await liveArrear(client,at.siteKey,month,true);
+   if(!old)throw fail(404,`No arrear is prepared for ${at.site} in ${monthLabel(month)}.`);
+   await client.query('UPDATE mis_salary_arrears SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,iso(),`deleted by ${who} (${label}): ${why}`.slice(0,400)]);
+   return {site:at.site,month,arNo:old.ar_no,deleted:true};
+  });
+ }
+
  // "Delete Salary for Given Month" (owner's ERP screen, 30 Nov 2026): Office HR takes the saved calculation back while it is
  // still with Office HR (saved, or returned). It is kept, marked replaced with who deleted it and why; nothing is paid from it.
  async function remove({site,month,reason,user}){
@@ -394,7 +456,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {site:at.site,month,calcNo:old.calc_no,deleted:true};
   });
  }
- return {ensure,overview,masterList,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,remove,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterList,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -421,6 +483,14 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   res.json(result);
  }));
  app.get('/api/salary/calculate',requireSession,wrap(async(req,res)=>{res.json(await salary.calculate({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
+ app.get('/api/salary/arrears',requireSession,wrap(async(req,res)=>{res.json(await salary.arrears({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
+ app.post('/api/salary/arrears',requireSession,wrap(async(req,res)=>{
+  const body=req.body||{};
+  if(body.action==='delete'){const result=await salary.deleteArrear({site:body.site,month:String(body.month||''),reason:body.reason,user:user(req)});audit(req,'Delete the arrear of a month',`${result.arNo} ${result.site} ${result.month}`,{reason:String(body.reason||'').slice(0,300)});return res.json(result);}
+  const result=await salary.prepareArrear({site:body.site,month:String(body.month||''),from:String(body.from||''),to:String(body.to||''),arrearDate:body.arrearDate,user:user(req)});
+  audit(req,'Prepare the arrear',`${result.arNo} ${result.site} ${result.month}`,{from:result.from,to:result.to,employees:result.totals.employees,amount:result.totals.amount,replaced:result.replaced});
+  res.status(201).json(result);
+ }));
  app.post('/api/salary/delete',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.remove({site:body.site,month:String(body.month||''),reason:body.reason,user:user(req)});
   audit(req,'Delete the salary of a month',`${result.calcNo} ${result.site} ${result.month}`,{reason:String(body.reason||'').slice(0,300)});

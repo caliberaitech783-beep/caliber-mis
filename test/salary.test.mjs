@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,salaryHeads,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -260,7 +260,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const requireSession=()=>{},seen=[];
  registerSalary({get:add('GET'),post:add('POST')},{requireSession,isAdministrator:session=>session.login==='mis.admin',
   salary:{calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'Office.HR',name:'Office HR'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
  await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11'}});
@@ -364,4 +364,39 @@ test('the ERP salary screen: other income a month paid pro rata, the heads in it
  assert.match(page,/\['employee','Employee salary'\]/);
  assert.match(page,/Prepare for all<\/button>/);
  assert.match(page,/Delete salary for given month<\/button>/);
+});
+
+test('arrears: a revised salary pays the difference of the months already saved, with the month\'s salary',async t=>{
+ assert.deepEqual(monthsBetween('2026-11','2027-02'),['2026-11','2026-12','2027-01','2027-02']);
+ const {db,salary,state,office,rhr}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
+ state.locked=true;
+ const november=await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office});
+ // Anita Wankhede (2602) is revised from ₹28,000 to ₹31,000; Ramesh Yadav (8812, HPC C) to category D.
+ await salary.masterSave({site:'Majri OC',lines:[{...MASTER[1],fixedSalary:31000},{...MASTER[0],skill:'D'}],user:office});
+ await refused(salary.prepareArrear({site:'Majri OC',month:'2026-12',from:'2026-11',to:'2026-12',arrearDate:'2027-01-02',user:office}),400,/before December 2026/);
+ await refused(salary.prepareArrear({site:'Majri OC',month:'2026-12',from:'2026-11',to:'2026-11',arrearDate:'2027-01-02',user:rhr}),403);
+ const prepared=await salary.prepareArrear({site:'Majri OC',month:'2026-12',from:'2026-11',to:'2026-11',arrearDate:'2027-01-02',user:office});
+ const list=(await salary.arrears({site:'Majri OC',month:'2026-12',user:office})).arrear;
+ const anita=list.lines.find(l=>l.number==='2602'),ramesh=list.lines.find(l=>l.number==='8812');
+ assert.deepEqual([prepared.arNo,anita.amount,anita.months[0].paidSalary,anita.months[0].revisedSalary],['AR-0001',3000,28000,31000],'(31,000 − 28,000) × 30 ÷ 30 days');
+ assert.equal(ramesh.amount,(1443-1409)*(28+2+1),'HPC C → D on 28 paid days, 2 OT days and 1 PH worked');
+ assert.equal(list.lines.length,2,'nobody else changed');
+ // Paid with December's salary.
+ const december=await salary.calculate({site:'Majri OC',month:'2026-12',user:office});
+ const line=december.lines.find(l=>l.number==='2602');
+ assert.deepEqual([line.arrear,line.arrearMonths,line.gross],[3000,'November 2026',line.earning+line.earnedOtherIncome+3000]);
+ assert.ok(salaryHeads(line).some(h=>h.head==='ARREAR AMOUNT'&&h.value===3000));
+ // Deleting it takes it out of December; once December has moved on to RHR nothing changes.
+ await refused(salary.deleteArrear({site:'Majri OC',month:'2026-12',reason:'short',user:office}),400);
+ assert.equal((await salary.deleteArrear({site:'Majri OC',month:'2026-12',reason:'Revision entered twice',user:office})).arNo,'AR-0001');
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-12',user:office})).lines.find(l=>l.number==='2602').arrear,0);
+ assert.equal((await salary.prepareArrear({site:'Majri OC',month:'2026-12',from:'2026-11',to:'2026-11',arrearDate:'2027-01-02',user:office})).arNo,'AR-0002');
+ await salary.save({site:'Majri OC',month:'2026-12',payDate:'2027-01-02',user:office});
+ await db.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE month='2026-12' AND replaced_at IS NULL");
+ await refused(salary.deleteArrear({site:'Majri OC',month:'2026-12',reason:'Revision entered twice',user:office}),409,/moved on to approval/);
+ assert.ok(november.calcNo);
+ const page=source('src/salary-processing.jsx');
+ assert.match(page,/Prepare arrear/);assert.match(page,/Delete arrear for given month/);
 });
