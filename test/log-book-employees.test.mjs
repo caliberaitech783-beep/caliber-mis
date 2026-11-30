@@ -2,9 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {logBookEmployees} from '../shared/log-book-employees.mjs';
 import {matchesSmartSearch} from '../shared/smart-search.mjs';
+import {employeeAtLocation} from '../shared/log-book-access.mjs';
 
 const driver={id:'1',caliberId:'CMPL19252',caliberCode:'CMLL87001',name:'Vikas Lakada',designation:'VOLVO DRIVER',site:'Jayant OB'};
 const operator={id:'2',employeeId:'CMPL4321',name:'Drill Operator',designation:'PC- OPRATOR',site:'Jayant OB'};
+
+test('DCH OB remains an MIS driver without an HR row and retains site and departure checks',()=>{
+ const dummy={id:'12893',caliberId:'CMPL12893',caliberCode:'CMLL12893',name:'DCH OB',designation:'DATA ENTRY OPERATOR',department:'OFFICE STAFF',site:'DUDHICHUA OB',status:'Active',hrListed:false};
+ const rows=logBookEmployees([dummy],'Dudhichua OC','2026-11-03');
+ assert.equal(rows.length,1);
+ for(const query of ['DCH OB','CMPL12893','CMLL12893'])assert.ok(matchesSmartSearch(query,rows[0].lookupLabel));
+ assert.match(rows[0].lookupLabel,/Temporary Driver/);
+ assert.equal(employeeAtLocation(dummy,'Dudhichua OC','2026-11-03'),true,'save validation accepts the same identity');
+ assert.equal(logBookEmployees([dummy],'Dudhichua East OC','2026-11-03').length,0);
+ for(const change of [{hrLeft:true},{status:'Resigned'},{caliberId:'CMPL12894',caliberCode:'CMLL12894'}])assert.equal(logBookEmployees([{...dummy,...change}],'Dudhichua OC','2026-11-03').length,0);
+ assert.equal(dummy.designation,'DATA ENTRY OPERATOR','master designation is unchanged');
+});
 
 test('all log books offer drivers and operators at the selected site, with both IDs searchable',()=>{
  const rows=logBookEmployees([driver,operator,{...driver,id:'3',site:'Sasti OC'},
