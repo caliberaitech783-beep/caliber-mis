@@ -156,6 +156,24 @@ export function salaryTotals(lines){
  for(const line of lines)for(const field of SUM_FIELDS)totals[field]+=Number(line[field])||0;
  return {...totals,employees:lines.length,hpc:lines.filter(l=>l.scheme==='HPC').length,fixed:lines.filter(l=>l.scheme==='FIX').length};
 }
+// Salary master by dropdown (owner, 30 Nov 2026: "For salary scheme it should have option to drop down to select it"):
+// Office HR picks scheme, skill category, PT state and the fixed salary on each line of the salary master and saves the
+// changed lines together. pick: what was chosen on the line; person: the line of masterList (its master, if any, keeps
+// its mess, PF, PAN, UAN and bank details unchanged); ptState: the site's default for a person with no master yet.
+// The result goes through checkMasterLine like an Excel line.
+export function quickMasterLine(person,pick={},ptState='None'){
+ const old=person?.master||{},value=(key,fallback='')=>pick[key]!==undefined?pick[key]:old[key]??fallback;
+ return {employeeId:person?.employeeId||'',scheme:value('scheme'),skill:value('skill'),fixedSalary:value('fixedSalary'),ptState:value('ptState',ptState),
+  messUnit:old.messUnit||'none',messAmount:old.messAmount||'',pfApplicable:old.pfApplicable===false?'No':'Yes',
+  pan:old.pan||'',uan:old.uan||'',bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||'',aadhaar:''};
+}
+// Whether a pick changes the person's master line (a person with no master and nothing picked is not a change).
+export function pickChanges(person,pick={}){
+ const old=person?.master||{};
+ return Object.entries(pick).some(([key,value])=>String(value??'')!==String(old[key]??''));
+}
+// PT state a site's people start on: the region's state (Maharashtra for WCL); any other state starts on None for HR to set.
+export function sitePtState(regionState){return regionState==='MH'?'Maharashtra':regionState==='MP'?'Madhya Pradesh':'None';}
 // What stops a person's salary from being worked out, or '' when the master line is complete enough to pay.
 export function masterProblem(master){
  if(!master)return 'No salary master line: add the person to the salary master.';

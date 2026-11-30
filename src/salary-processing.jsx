@@ -6,7 +6,8 @@
 // and then to the hold salary ledger and Finance's two bank files (steps 11, 12, 13: src/salary-bank.jsx).
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,readMasterSheet,REMARK_MIN} from '../shared/salary-calc.mjs';
+import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,readMasterSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
+import {REGION_DATA} from '../shared/region-scope.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
 import SalaryApproval from './salary-approval.jsx';
@@ -152,9 +153,29 @@ function Master({ask,site,ReportSection,onChanged}){
  useEffect(()=>{let live=true;ask('/api/salary/master?site='+encodeURIComponent(site.site)).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
  const people=data?.people||[];
  const m=key=>r=>r.master?.[key]??'';
+ // Dropdowns on every line (owner, 30 Nov 2026): picks[number] holds what Office HR chose; nothing is saved until "Save".
+ const [picks,setPicks]=useState({}),[bulk,setBulk]=useState({designation:'',scheme:'HPC',skill:''});
+ const ptDefault=sitePtState(REGION_DATA.find(r=>r.sites.includes(site.site))?.state);
+ const current=(r,key)=>picks[r.number]?.[key]!==undefined?picks[r.number][key]:r.master?.[key]??(key==='ptState'?ptDefault:'');
+ const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value}}));};
+ const edit=site.role.prepare;
+ const stop=event=>event.stopPropagation();
+ const changed=people.filter(p=>picks[p.number]&&pickChanges(p,picks[p.number]));
+ const designations=useMemo(()=>[...new Set(people.map(p=>p.designation||'').filter(Boolean))].sort(),[people]);
+ const applyBulk=()=>{if(!bulk.designation||!bulk.scheme||!bulk.skill)return;
+  setPicks(all=>{const next={...all};for(const p of people)if(p.designation===bulk.designation)next[p.number]={...next[p.number],scheme:bulk.scheme,skill:bulk.skill};return next;});};
+ const saveChanged=async()=>{
+  const lines=changed.map(p=>quickMasterLine(p,picks[p.number],ptDefault));
+  const wrong=lines.map((line,i)=>({line:i+1,employeeId:line.employeeId,problem:checkMasterLine(line).error})).filter(p=>p.problem);
+  if(wrong.length){setError(`${wrong.length} line${wrong.length===1?' is':'s are'} not complete. Nothing was saved.`);setProblems(wrong);return;}
+  await send(lines,'edit',saved=>{setPicks({});return `Salary master saved for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).`;});
+ };
  const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
-  {key:'scheme',label:'Scheme',value:r=>r.master?SCHEME_LABEL[r.master.scheme]:''},{key:'skill',label:'Skill',value:m('skill')},{key:'fixedSalary',label:'Fixed salary',value:r=>r.master?.fixedSalary||'',render:r=>r.master?.fixedSalary?inr(r.master.fixedSalary):''},
-  {key:'ptState',label:'PT state',value:m('ptState')},{key:'mess',label:'Mess',value:r=>!r.master?'':r.master.messUnit==='none'?'None':`₹${r.master.messAmount} per ${r.master.messUnit}`},
+  {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:edit?r=><select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:undefined},
+  {key:'skill',label:'Skill',value:r=>current(r,'skill'),render:edit?r=><select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:undefined},
+  {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&current(r,'scheme')==='FIX'?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
+  {key:'ptState',label:'PT state',value:r=>current(r,'ptState'),render:edit?r=><select aria-label={`PT state of ${r.name}`} value={current(r,'ptState')} onClick={stop} onChange={choose(r,'ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select>:undefined},
+  {key:'mess',label:'Mess',value:r=>!r.master?'':r.master.messUnit==='none'?'None':`₹${r.master.messAmount} per ${r.master.messUnit}`},
   {key:'pf',label:'PF',value:r=>!r.master?'':r.master.pfApplicable?'Yes':'No'},{key:'pan',label:'PAN',value:m('pan')},{key:'uan',label:'UAN',value:m('uan')},{key:'bankName',label:'Bank',value:m('bankName')},
   {key:'accountNo',label:'Account no.',value:m('accountNo')},{key:'ifsc',label:'IFSC',value:m('ifsc')},
   {key:'state',label:'Status',value:r=>r.problem||r.bankProblem||'Complete',render:r=><span className={'fr-state '+(r.problem?'fr-open':r.bankProblem?'fr-open':'fr-locked')}>{r.problem?'Not on the master':r.bankProblem?'No bank details':'Complete'}</span>}];
@@ -184,6 +205,20 @@ function Master({ask,site,ReportSection,onChanged}){
    <h2>Import the salary master from Excel</h2>
    <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
+  </div>}
+  {edit&&data&&<div className="am-form">
+   <h2>Choose scheme and category on the lines</h2>
+   <p className="am-note">Pick Scheme, Skill and PT state on any line below (Fixed salary appears for Non-HPC), or fill a whole designation at once here. Mess, PF, PAN, UAN and bank details of a line stay as they are. Nothing is saved until you press Save.</p>
+   <div className="am-grid">
+    <label>Designation<select value={bulk.designation} onChange={e=>setBulk({...bulk,designation:e.target.value})}><option value="">Choose…</option>{designations.map(d=><option key={d} value={d}>{d} ({people.filter(p=>p.designation===d).length})</option>)}</select></label>
+    <label>Scheme<select value={bulk.scheme} onChange={e=>setBulk({...bulk,scheme:e.target.value})}>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select></label>
+    <label>Skill category<select value={bulk.skill} onChange={e=>setBulk({...bulk,skill:e.target.value})}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select></label>
+   </div>
+   <div className="am-actions">
+    <button type="button" disabled={!bulk.designation||!bulk.skill} onClick={applyBulk}>Fill every {bulk.designation||'…'}</button>
+    <button type="button" disabled={busy||!changed.length} onClick={()=>void saveChanged()}>{busy?'Saving…':`Save ${changed.length} changed line${changed.length===1?'':'s'}`}</button>
+    {changed.length>0&&<button type="button" disabled={busy} onClick={()=>setPicks({})}>Undo the choices</button>}
+   </div>
   </div>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {problems.length>0&&<ul className="cr-refused">{problems.slice(0,50).map((p,i)=><li key={i}>Line {p.line} · {p.employeeId}: {p.problem}</li>)}{problems.length>50&&<li>… and {problems.length-50} more.</li>}</ul>}
