@@ -381,7 +381,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const approved=await salaryApproved({site:at.site,month});
   if(approved)throw fail(423,approved);
   const directors=approversFor(await approvers(),at.site,4);
-  if(!directors.length)throw fail(409,`No Director is set for ${at.site} on Masters › Attendance approval, so the OTP cannot be sent.`);
+  if(!directors.length)throw fail(409,`No Director is set for ${at.site} on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.`);
   const live=(await pool.query("SELECT * FROM mis_final_roster_unlock_otps WHERE site_key=$1 AND month=$2 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[at.siteKey,month])).rows[0];
   if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),requestedName=clean(name,80)||lower(login);

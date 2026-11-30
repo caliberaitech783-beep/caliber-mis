@@ -57,7 +57,7 @@ export default function ApproverTelegramNotice({ session }) {
   const install = device === "android" ? TELEGRAM_INSTALL_LINKS.android : device === "iphone" ? TELEGRAM_INSTALL_LINKS.iphone : TELEGRAM_INSTALL_LINKS.web;
   return createPortal(<div className="telegram-gate-overlay approver-telegram-notice">
     <section className="telegram-gate" role="dialog" aria-modal="true" aria-labelledby="approver-telegram-title">
-      <header><span><Send /></span><div><small>Attendance approval</small><h2 id="approver-telegram-title">Connect your Telegram for approvals</h2></div></header>
+      <header><span><Send /></span><div><small>Attendance Approval (Trip Cards)</small><h2 id="approver-telegram-title">Connect your Telegram for approvals</h2></div></header>
       <div className="telegram-gate-body">
         <p>You approve attendance in Pulse-II:</p>
         <ul className="approver-telegram-roles">{rolesText(roles).map((line) => <li key={line}><b>{line}</b></li>)}</ul>
@@ -70,7 +70,7 @@ export default function ApproverTelegramNotice({ session }) {
         </ol>
         {message && <p className="telegram-gate-message" role="status">{message}{link && <> <a href={link} target="_blank" rel="noreferrer">Open Telegram</a></>}</p>}
       </div>
-      <footer><span>Until then, approve from Masters › Attendance approval.</span><button type="button" onClick={close}>Later</button></footer>
+      <footer><span>Until then, approve from Masters › Attendance Approval (Trip Cards).</span><button type="button" onClick={close}>Later</button></footer>
     </section>
   </div>, document.body);
 }

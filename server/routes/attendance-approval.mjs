@@ -447,7 +447,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   const tag=`${displayDate(message.date).slice(0,5)}: `;
   const row=(await pool.query('SELECT level,status,signature FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[message.site_key,message.date])).rows[0];
   if(!row||Number(row.level)!==Number(message.level)||row.signature!==message.signature||row.status!=='waiting'){
-   return after(parsed.id,{answer:tag+(Number(row?.level)>=LOCKED_LEVEL?'This day is already locked.':'This day has moved on. See Masters › Attendance approval.')});
+   return after(parsed.id,{answer:tag+(Number(row?.level)>=LOCKED_LEVEL?'This day is already locked.':'This day has moved on. See Masters › Attendance Approval (Trip Cards).')});
   }
   const names=await loginNames();
   // A Send back button of a message sent before the freeze (Office HR, RHR, Directors): the day is frozen now.
@@ -605,7 +605,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   if(open)throw fail(409,`${displayDate(open)} is not frozen: Site HR has not approved it yet. Reopen its batch as usual.`);
   for(const day of selected){const salary=await salaryLocked?.({site:label,date:day});if(salary)throw fail(423,salary);}
   const directors=approversFor(await approvers(),label,4);
-  if(!directors.length)throw fail(409,'No Director is set for '+label+' on Masters › Attendance approval, so the OTP cannot be sent.');
+  if(!directors.length)throw fail(409,'No Director is set for '+label+' on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.');
   const live=(await pool.query("SELECT * FROM mis_attendance_unlock_otps WHERE site_key=$1 AND status='sent' AND (book_date=ANY($2::date[]) OR dates ?| $2::text[]) ORDER BY requested_at DESC LIMIT 1",[key,selected])).rows[0];
   if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),requestedName=clean(name,80)||lower(login);

@@ -6,6 +6,7 @@ import {ADMIN_SUBMENU_OPTIONS} from "../shared/admin-access.mjs";
 
 test("the daily site-wise menu is displayed in plural", () => {
   assert.equal(navigationLabel("Daily site-wise report"), "Daily site-wise reports");
+  assert.equal(navigationLabel("Attendance approval"), "Attendance Approval (Trip Cards)");
   assert.equal(navigationLabel("Daily OEM report"), "Daily OEM report");
   assert.equal(navigationLabel("Unknown page"), "Unknown page");
 });

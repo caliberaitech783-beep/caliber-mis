@@ -34,6 +34,7 @@ export const NAVIGATION_LABELS = {
   "Pulse Master Sync":"Sync all masters",
   "Users & employees":"Login Details",
   "Employee master":"Employee Master",
+  "Attendance approval":"Attendance Approval (Trip Cards)",
   "Daily site-wise report": "Daily site-wise reports",
 };
 

@@ -165,7 +165,7 @@ export const AUTOMATIONS=[
  {code:'A30',key:'salary-stage',name:'Salary sheet waiting for you (payroll stage notice)',category:'Approvals',
   rule:'A salary sheet reaches the next person: Office HR saves it (RHR is told), RHR passes it (the Directors), the Director approves it (Finance, bank file), it is sent back (Office HR or RHR, whoever it went to), a held salary is released from the ledger (Finance) or the approved sheet is opened again with an OTP (the Directors). Nobody above that person is copied and the one who did it is not told',
   trigger:'One summary per person and site, once nothing new has come for 10 minutes (30 at most); live server only',
-  people:'The person whose turn it is: RHR, Directors, Finance or Office HR of the site (Masters › Attendance approval, Salary Processing › Bank file)',
+  people:'The person whose turn it is: RHR, Directors, Finance or Office HR of the site (Masters › Attendance Approval (Trip Cards), Salary Processing › Bank file)',
   format:'The site, then one line per sheet: calc no., month, who did what, how many and how much, and the tab to open',controlledIn:'This page; live server only',
   telegram:context=>state(context.salaryNotices?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['salary-stage']},
   why:context=>[need(context.salaryNotices?.running,'this is not the live server'),misBotWhy(context)]},

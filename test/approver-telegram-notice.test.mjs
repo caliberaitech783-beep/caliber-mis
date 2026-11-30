@@ -54,5 +54,5 @@ test('the pop-up is mounted for every signed-in login and shows only to an appro
  assert.match(notice,/call\("\/api\/mis-telegram\/link", "POST"\)/,'the same connection link as Telegram Integration');
  assert.match(notice,/sessionStorage\.setItem\(laterKey\(login\), "1"\)/,'Later lasts until the next sign-in in this tab');
  assert.match(notice,/startVisiblePoll\(check, 4000\)/,'closes by itself after Start');
- assert.match(notice,/Until then, approve from Masters › Attendance approval\./);
+ assert.match(notice,/Until then, approve from Masters › Attendance Approval \(Trip Cards\)\./);
 });

@@ -26,7 +26,7 @@ export const NOTICE_KINDS=Object.freeze({
 export const returnKind=status=>status==='returned'?'returned-office':'returned-rhr';
 
 const lower=value=>String(value||'').trim().toLowerCase();
-// approvers: [{level,scope,login}] of Masters › Attendance approval; finance: [{scope,login}] of the Bank file tab.
+// approvers: [{level,scope,login}] of Masters › Attendance Approval (Trip Cards); finance: [{scope,login}] of the Bank file tab.
 // actor: the login that did it, who is not told.
 export function noticeRecipients(kind,{approvers=[],finance=[],site,actor=''}){
  const info=NOTICE_KINDS[kind];if(!info)return [];

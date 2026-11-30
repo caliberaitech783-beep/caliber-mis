@@ -157,7 +157,7 @@ export function createLeaveMaster({pool,readIndex=readAFormPeople,monthLocked=as
    change={what:'site-type',site:at.site,workType:type,from:before};
    directors=approversFor(list,at.site,4);
   }else throw fail(400,'Choose what to change: the rule or a site\'s work type.');
-  if(!directors.length)throw fail(409,'No Director is set on Masters › Attendance approval, so the OTP cannot be sent.');
+  if(!directors.length)throw fail(409,'No Director is set on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.');
   const live=(await pool.query("SELECT * FROM mis_leave_change_otps WHERE requested_by=$1 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[who])).rows[0];
   if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),requestedName=clean(name,80)||who;

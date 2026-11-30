@@ -1,4 +1,4 @@
-// Masters › Attendance approval (owner, 27 Nov 2026): trip card batches, day by day for every site, approved by
+// Masters › Attendance Approval (Trip Cards) (owner, 27 Nov 2026): trip card batches, day by day for every site, approved by
 // Level 1 Site HR → Level 2 Office HR → Level 3 RHR → Level 4 Directors, then locked. The same Approve / Send back
 // as the Telegram message of that day. From Site HR's approval on a day is frozen (owner, 29 Nov 2026): Office HR, RHR
 // and Directors only approve, and a correction needs a Director's OTP (AttendanceUnlock). Drawn in the owner's report steps: Step 1 one line per site, Step 2 its days
@@ -41,7 +41,7 @@ export default function AttendanceApproval({session,ReportSection}){
   try{
    const response=await fetch('/api/attendance-approval',{headers});
    const answer=await response.json().catch(()=>({}));
-   if(!response.ok)throw new Error(answer.error||'Attendance approval is unavailable.');
+   if(!response.ok)throw new Error(answer.error||'Attendance Approval (Trip Cards) is unavailable.');
    if(run.current===mine)setData(answer);
   }catch(e){if(run.current===mine)setError(e.message);}
   finally{if(run.current===mine)setBusy(false);}
@@ -133,7 +133,7 @@ export default function AttendanceApproval({session,ReportSection}){
 
  return <section className="caliber-recheck">
   <header className="cr-head">
-   <div><h1>Attendance approval</h1>
+   <div><h1>Attendance Approval (Trip Cards)</h1>
     <p>Trip card batches from {data?displayDate(data.from):'01-11-2026'} to {data?displayDate(data.until):'20-11-2026'}, day by day for every site: Level 1 Site HR verifies attendance, Level 2 Office HR cross-checks and validates, Level 3 RHR reviews, Level 4 Directors give final approval, and the day is locked. A day starts at Site HR when every batch of it is closed. Each approver also gets one Telegram summary per site with every day waiting for them, each day with its own Approve (and Send back at Site HR). A day Site HR sends back returns to the batch creators; when they reopen, correct and close the batch it starts again at Site HR. Once Site HR approves, the day is frozen: nobody, neither the batch creators nor any approver, can reopen its batches or change its cards. Only a Director can reopen it: the user writes why, the Directors get an OTP, and the OTP entered reopens the day, which then goes through the four levels again. A date with no batch at all never reaches Site HR by itself: once the date has ended, Site HR marks it "No work at site" with a reason in Step 2. That mark is Site HR's approval, so no batch can be made for that date any more, and it goes on to Office HR, RHR and Directors like any day.</p></div>
    <div className="cr-actions">
     <button type="button" disabled={acting} onClick={()=>void sendSample()}>Send sample to my Telegram</button>
@@ -146,7 +146,7 @@ export default function AttendanceApproval({session,ReportSection}){
    <span><strong>{count(total.days)}</strong> site days</span><span><strong>{count(total.mine)}</strong> waiting for you</span>
    <span><strong>{count(total.l1+total.l2+total.l3+total.l4)}</strong> in approval</span><span><strong>{count(total.back)}</strong> sent back</span><span><strong>{count(total.locked)}</strong> locked</span>
   </div>}
-  <ReportSection key="aa-sites" reportKey="Attendance approval sites" title="Step 1 · Attendance approval · Sites" category="attendance-approval-sites" dataReady={!busy} recordDateFilter={false}
+  <ReportSection key="aa-sites" reportKey="Attendance approval sites" title="Step 1 · Attendance Approval (Trip Cards) · Sites" category="attendance-approval-sites" dataReady={!busy} recordDateFilter={false}
    description="One line per site: its days at each level. Press a line or a figure for its days."
    rows={sites.length&&total?[...sites,total]:[]} columns={siteColumns} rowKey={r=>r.key} isTotalRow={r=>Boolean(r.total)}
    rowClassName={r=>(r.total?'tt-total':'')+(site&&r.key===site?' report-row-picked':'')}
