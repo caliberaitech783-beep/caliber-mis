@@ -38,3 +38,18 @@ test('a heading marked data-smart-print-skip is left out of the shared table exp
   const model=tableExportModel([],columns,columns.map(column=>column.key));
   assert.deepEqual(model.columns.map(column=>column.label),['Name']);
 });
+
+test('an ERP-style import marks rows already in the master as problems and keys on the chosen field', () => {
+  const erpFields=[['site','Location'],['workOrderNo','W.O. no.']];
+  const preview=previewImportRows([{site:'Sasti',workOrderNo:'WO-1'},{site:'Majri',workOrderNo:'WO-2'},{site:'Majri',workOrderNo:''}],[{workOrderNo:'wo-1'}],erpFields,{idKey:'workOrderNo',existingIsProblem:true});
+  assert.deepEqual(preview.map(item=>item.status),['problem','new','problem']);
+  assert.match(preview[0].reason,/W\.O\. no\. is already in the master/);
+  assert.match(preview[2].reason,/W\.O\. no\. is empty/);
+});
+
+test('an update-style import uses the IDs the server knows and ticks rows that will update', () => {
+  const preview=previewImportRows([{caliberId:'cmpl1',name:'A'},{caliberId:'CMPL2',name:'B'}],[],[['employeeCode','Code'],['caliberId','Employee ID']],{idKey:'caliberId',existingIds:['CMPL1']});
+  assert.deepEqual(preview.map(item=>item.status),['existing','new']);
+  assert.deepEqual([...defaultImportSelection(preview,{tickExisting:true})],[1,2]);
+  assert.deepEqual([...defaultImportSelection(preview)],[2]);
+});

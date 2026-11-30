@@ -13,6 +13,8 @@ import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
 import SalaryApproval from './salary-approval.jsx';
 import {BankFile,HoldLedger} from './salary-bank.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
+import MasterImportPreview from './master-import-preview.jsx';
+import {defaultImportSelection,selectedImportRecords,UPDATE_IMPORT_LABELS} from './master-import-preview.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -245,8 +247,11 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
 // The salary master of the location's people: the list, the Excel import and one line's edit.
 // Designation Salary Rule (owner, 30 Nov 2026): one scheme and category per designation, for every site. The salary
 // master builds each person's line from it (or from the person's own HR Pulse joining record) by itself.
+const IMPORT_PREVIEW_FIELDS=[['employeeId','Emp. ID'],['name','Name'],['scheme','Scheme'],['skill','Skill'],['fixedSalary','Fixed salary'],['ptState','PT state'],['bankName','Bank'],['ifsc','IFSC']];
 function Master({ask,site,ReportSection,onChanged}){
  const [data,setData]=useState(null),[picked,setPicked]=useState(''),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[problems,setProblems]=useState([]),file=useRef(null);
+ // Import preview: every Excel line as New / Will update / Problem; only the ticked lines are saved.
+ const [importing,setImporting]=useState(null),[importSelected,setImportSelected]=useState(()=>new Set());
  useEffect(()=>{let live=true;ask('/api/salary/master?site='+encodeURIComponent(site.site)).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
  const people=data?.people||[];
  const m=key=>r=>r.master?.[key]??'';
@@ -288,9 +293,12 @@ function Master({ask,site,ReportSection,onChanged}){
   try{
    const {default:readXlsxFile}=await import('read-excel-file');
    const sheet=readMasterSheet((await readXlsxFile(chosen)).map(row=>row.map(cell=>cell===null||cell===undefined?'':cell)));
-   if(sheet.problems.length){setError(`${sheet.problems.length} line${sheet.problems.length===1?' has':'s have'} a problem in the Excel. Nothing was saved.`);setProblems(sheet.problems);return;}
-   if(!sheet.lines.length){setError('The Excel has no employee line.');return;}
-   await send(sheet.lines,'import',saved=>`Salary master imported for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).`);
+   if(!sheet.count){setError('The Excel has no employee line.');return;}
+   const here=new Map(people.map(p=>[String(p.number),p]));
+   const preview=[...sheet.goodLines.map(line=>{const person=here.get(String(line.number)),record={...line,employeeId:'CMPL'+line.number,name:person?.name||''};
+     return person?{row:line.line,record,status:person.master?'existing':'new',reason:''}:{row:line.line,record,status:'problem',reason:`Not a person of ${site.site} in Employee Master`};}),
+    ...sheet.problems.map(p=>({row:p.line,record:{employeeId:p.employeeId},status:'problem',reason:p.problem}))].sort((a,b)=>a.row-b.row);
+   setImporting({name:chosen.name,preview});setImportSelected(defaultImportSelection(preview,{tickExisting:true}));
   }catch(e){setError(e.message||'This file could not be read as an Excel workbook.');}finally{setBusy(false);}
  };
  const set=key=>event=>setForm({...form,[key]:event.target.value});
@@ -305,6 +313,9 @@ function Master({ask,site,ReportSection,onChanged}){
    <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
   </details>}
+  {importing&&(()=>{const lines=selectedImportRecords(importing.preview,importSelected);return <div className="am-form"><h3>Import preview · {importing.name}</h3><p className="am-note">Lines of people who already have a salary master line update it; the others are added. Problem lines cannot be saved. Only ticked lines are saved.</p>
+   <MasterImportPreview name={`Salary master · ${site.site}`} rowLabel="Excel line" fields={IMPORT_PREVIEW_FIELDS} preview={importing.preview} selected={importSelected} onSelectedChange={setImportSelected} labels={UPDATE_IMPORT_LABELS}/>
+   <div className="am-actions"><button type="button" disabled={busy||!lines.length} onClick={()=>void send(lines,'import',saved=>{setImporting(null);return `Salary master imported for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).`;})}>{busy?'Saving…':`Save ${lines.length} ticked line${lines.length===1?'':'s'}`}</button><button type="button" disabled={busy} onClick={()=>setImporting(null)}>Cancel</button></div></div>;})()}
   {edit&&changed.length>0&&<div className="am-form">
    <div className="am-actions">
     <button type="button" disabled={busy||!changed.length} onClick={()=>void saveChanged()}>{busy?'Saving…':`Save ${changed.length} changed line${changed.length===1?'':'s'}`}</button>
