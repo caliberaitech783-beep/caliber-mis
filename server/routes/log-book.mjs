@@ -52,7 +52,7 @@ import {mirrorReadAt,readBreakdownRowsWithMirror,withPulseCopyTime} from '../ser
 import {registerElbPulseRepair} from './elb-pulse-repair.mjs';
 import {logBookSiteScope,logBookAccountLocation,siteAllowed,requireLogBookSite,employeeAtLocation} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
-import {activeWorkOrders,workOrderJobTypes,WORK_ORDER_MASTERS,meterRuleIssues,shiftMeterIssues,kmrMeterReplaced,normalizeCardShift,CARD_SHIFTS,formatBookNumber,bookShiftCode,matchingWorkOrders,machineLabel,machineSummary,machineDiscrepancies,systemBookDate,latestWorkOrder,interTripGap,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
+import {activeWorkOrders,workOrderJobTypes,WORK_ORDER_MASTERS,meterRuleIssues,shiftMeterIssues,kmrMeterReplaced,hmrMeterReplaced,normalizeCardShift,CARD_SHIFTS,formatBookNumber,bookShiftCode,matchingWorkOrders,machineLabel,machineSummary,machineDiscrepancies,systemBookDate,latestWorkOrder,interTripGap,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
 import {assignmentWindows,logBookAssignment,applyTransferPortion} from '../../shared/log-book-transfers.mjs';
 import {summarizePulseHours} from '../rules/log-book-hours.mjs';
@@ -134,6 +134,7 @@ export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false}
 const openingKmr=vehicle?number(input.openingKmr,'Opening KMR',{signed:true}):null,closingKmr=vehicle?number(input.closingKmr,'Closing KMR',{signed:true}):null;
 if(vehicle){const limits=Object.values(shiftMeterIssues(input,meterKind));if(limits.length)fail(limits.join(' '));}
 const replacementKmr=vehicle&&kmrMeterReplaced(input,meterKind)?number(input.replacementKmr,'Actual KMR distance'):null;
+const replacementHmr=vehicle&&hmrMeterReplaced(input)?number(input.replacementHmr,'Actual HMR hours'):null;
 const timeMode=input.timeMode==='without'?'without':'with';
  if(!Array.isArray(input.trips??[]))fail('Trip details must be a list.');
  if((input.trips||[]).length>300)fail('A log book can contain up to 300 trip rows.');
@@ -147,9 +148,9 @@ const timeMode=input.timeMode==='without'?'without':'with';
  }):[];
  if(noTrips&&trips.length)fail(NO_TRIP_VEHICLE_MESSAGE);
  trips.forEach((row,index)=>{row.gapMinutes=timeMode==='with'?interTripGap(trips,index):null});
- const workingHmr=openingHmr===null||closingHmr===null?null:rounded(closingHmr-openingHmr);
+ const workingHmr=replacementHmr!==null?rounded(replacementHmr):openingHmr===null||closingHmr===null?null:rounded(closingHmr-openingHmr);
  return {...normalizeManualDetails(input,kind),bookDate,location,...(input.bookShiftCode?{bookShiftCode:input.bookShiftCode}:{}),assetId,employeeId,shiftId,shiftHours,...(manualEntry?{manualShift:isManualShift(input.manualShift)?input.manualShift:'',manualShiftOverride:true}:{}),docType:kind==='lmv'?'LMV':vehicle?'VLB':'QLB',
-   meterRuleErrors:meterRuleIssues(input,meterKind),openingKmr,closingKmr,openingHmr,closingHmr,...(replacementKmr!==null?{replacementKmr}:{}),totalRunningKmr:vehicle?rounded(replacementKmr??(closingKmr-openingKmr)):null,totalWorkingHmr:workingHmr,
+   meterRuleErrors:meterRuleIssues(input,meterKind),openingKmr,closingKmr,openingHmr,closingHmr,...(replacementKmr!==null?{replacementKmr}:{}),...(replacementHmr!==null?{replacementHmr}:{}),totalRunningKmr:vehicle?rounded(replacementKmr??(closingKmr-openingKmr)):null,totalWorkingHmr:workingHmr,
    cardShift:CARD_SHIFTS[input.cardShift]?input.cardShift:'',bookDateSource:text(input.bookDateSource||'manual'),machineSummary:machineSummary(trips),scanMachineSummary:Array.isArray(input.scanMachineSummary)?input.scanMachineSummary.map(r=>({...r,equipmentName:text(r.equipmentName),tripCount:number(r.tripCount,'Machine summary trips',{integer:true})})):[],
    aFormNo:vehicle?text(input.aFormNo):'',jobCardNo:kind==='equipment'?text(input.jobCardNo):'',remark:text(input.remark,4000),timeMode,trips,shiftStatus,statusReason:kind==='equipment'?text(input.statusReason,2000):'',
    totalRecords:trips.length,openingTrips:trips.reduce((sum,row)=>sum+(row.loadingTime?row.tripCount:0),0),endingTrips:trips.reduce((sum,row)=>sum+(row.unloadingTime?row.tripCount:0),0),totalTrips:trips.reduce((sum,row)=>sum+vlbCountedTrips(row,timeMode),0),
@@ -270,7 +271,7 @@ export async function joinVlbCardSheet(client,target,sheetData,{actor='',applyHo
  if((saved.timeMode||'with')!==(sheetData.timeMode||'with'))throw Object.assign(new Error(`Sheet ${label} was read ${sheetData.timeMode==='without'?'without':'with'} trip times but ${row.book_no} was saved ${saved.timeMode==='without'?'without':'with'} them. Use the same With time / Without time choice on both sheets.`),{status:409});
  const heldNumbers=savedCardSheets(saved).map(held=>held.sheetNo),firstHeld=heldNumbers.length?Math.min(...heldNumbers):1;
  const trips=sheet.sheetNo<firstHeld?[...(sheetData.trips||[]),...(saved.trips||[])]:[...(saved.trips||[]),...(sheetData.trips||[])];
- const meters={openingHmr:sheetMeter([saved.openingHmr,sheetData.openingHmr],Math.min),closingHmr:sheetMeter([saved.closingHmr,sheetData.closingHmr],Math.max)};
+ const meters=hmrMeterReplaced(saved)?{}:{openingHmr:sheetMeter([saved.openingHmr,sheetData.openingHmr],Math.min),closingHmr:sheetMeter([saved.closingHmr,sheetData.closingHmr],Math.max)};
  if(!kmrMeterReplaced(saved))Object.assign(meters,{openingKmr:sheetMeter([saved.openingKmr,sheetData.openingKmr],Math.min),closingKmr:sheetMeter([saved.closingKmr,sheetData.closingKmr],Math.max)});
  const summary=new Map();
  for(const entry of [...(saved.scanMachineSummary||[]),...(sheetData.scanMachineSummary||[])]){const key=summaryKey(entry.equipmentName);if(!key)continue;const prior=summary.get(key);summary.set(key,{...(prior||entry),tripCount:(prior?.tripCount||0)+Number(entry.tripCount||0)});}

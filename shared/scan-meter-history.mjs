@@ -1,8 +1,8 @@
-import {meterRuleIssues,kmrMeterReplaced} from './trip-card-rules.mjs';
+import {meterRuleIssues,kmrMeterReplaced,hmrMeterReplaced} from './trip-card-rules.mjs';
 import {scanFieldIssues} from '../src/scan-field-review.mjs';
 import {formatDisplayDateTime} from './date-time-format.mjs';
 
-const keys=['openingHmr','closingHmr','openingKmr','closingKmr','replacementKmr','shiftHours'];
+const keys=['openingHmr','closingHmr','replacementHmr','openingKmr','closingKmr','replacementKmr','shiftHours'];
 const snapshot=draft=>Object.fromEntries(keys.map(key=>[key,draft?.[key]??'']));
 const same=(a,b)=>String(a??'').trim()===String(b??'').trim();
 export function recordMeterCorrection(history=[],before={},after={},kind='vehicle',actor='',at=new Date().toISOString()){
@@ -16,7 +16,7 @@ export function recordMeterCorrection(history=[],before={},after={},kind='vehicl
 const reading=value=>value===null||value===undefined||String(value).trim()===''?'blank':String(value);
 function meterText(draft,meter){
  const opening=draft['opening'+meter],closing=draft['closing'+meter];
- const delta=meter==='Kmr'&&kmrMeterReplaced(draft)&&reading(draft.replacementKmr)!=='blank'?` (actual distance ${reading(draft.replacementKmr)} km)`:reading(opening)!=='blank'&&reading(closing)!=='blank'&&Number.isFinite(Number(opening))&&Number.isFinite(Number(closing))?` (${Number((Number(closing)-Number(opening)).toFixed(3))} ${meter==='Hmr'?'hours':'km'})`:'';
+ const delta=meter==='Kmr'&&kmrMeterReplaced(draft)&&reading(draft.replacementKmr)!=='blank'?` (actual distance ${reading(draft.replacementKmr)} km)`:meter==='Hmr'&&hmrMeterReplaced(draft)&&reading(draft.replacementHmr)!=='blank'?` (actual ${reading(draft.replacementHmr)} hours)`:reading(opening)!=='blank'&&reading(closing)!=='blank'&&Number.isFinite(Number(opening))&&Number.isFinite(Number(closing))?` (${Number((Number(closing)-Number(opening)).toFixed(3))} ${meter==='Hmr'?'hours':'km'})`:'';
  return `${meter.toUpperCase()}: ${reading(opening)} → ${reading(closing)}${delta}; shift ${reading(draft.shiftHours)} hours`;
 }
 export function meterCorrectionReport(data={},history=data.meterCorrectionHistory){

@@ -64,11 +64,56 @@ export function kmrMissingDigitIssue(draft={}){
  const km=full=>Number((Number(full)-Number(draft.openingKmr)).toFixed(3));
  return `Closing KMR ${String(draft.closingKmr).trim()} has one digit fewer than opening KMR ${String(draft.openingKmr).trim()}: a digit is missing on the card or was misread. This is not a meter replacement. Enter the full closing reading, for example ${readings.slice(0,3).map(full=>full+' ('+km(full)+' km)').join(', ')}, or correct the opening KMR.`;
 }
+// HMR below the opening (Pulse errors 6-10, owner 30 Nov 2026). Jayant V239, 3 Nov Shift C: opening
+// 18535, closing read 1854.2, saved as -16680.8 hours. A vehicle cannot work negative hours, so the
+// card never saves that way. A closing that becomes a normal shift when its decimal point moves or one
+// missed digit is put back is a misread; only a reading several digits shorter, as a new meter shows,
+// is a meter replacement, and that card gives the actual hours worked (replacementHmr).
+const meterReading=value=>/^\d+(?:\.\d+)?$/.test(String(value??'').trim());
+const wholeDigits=value=>String(value).trim().split('.')[0].replace(/^0+(?=\d)/,'').length;
+const hmrLimit=draft=>[8,9,12].includes(Number(draft.shiftHours))?Number(draft.shiftHours):12;
+export function hmrMisreadReadings({openingHmr,closingHmr,shiftHours}={}){
+ if(!meterReading(openingHmr)||!meterReading(closingHmr))return [];
+ const opening=Number(openingHmr),closing=Number(closingHmr),limit=hmrLimit({shiftHours});
+ if(!(closing<opening))return [];
+ // A moved decimal point comes first: it keeps every digit the card shows.
+ const shifted=new Map(),found=new Map(),fits=value=>value>=opening&&value-opening<=limit;
+ for(const factor of [10,100,1000]){const value=Number((closing*factor).toFixed(3));if(fits(value))shifted.set(value,String(value));}
+ const close=String(closingHmr).trim(),[whole,fraction]=close.split('.');
+ if(wholeDigits(close)===wholeDigits(openingHmr)-1)for(let at=0;at<=whole.length;at++)for(let digit=0;digit<=9;digit++){
+  const full=whole.slice(0,at)+digit+whole.slice(at)+(fraction===undefined?'':'.'+fraction),value=Number(full);
+  if(full[0]!=='0'&&fits(value))found.set(value,full);
+ }
+ const sorted=map=>[...map].sort((a,b)=>a[0]-b[0]).map(([,full])=>full);
+ return [...new Set([...sorted(shifted),...sorted(found)])];
+}
+export function hmrMeterReplaced(draft={}){
+ const {openingHmr,closingHmr}=draft;
+ return meterReading(openingHmr)&&meterReading(closingHmr)&&Number(closingHmr)<Number(openingHmr)
+  &&!hmrMisreadReadings(draft).length&&wholeDigits(closingHmr)<=wholeDigits(openingHmr)-2;
+}
+export function hmrBelowOpeningIssue(draft={}){
+ const {openingHmr,closingHmr}=draft;
+ if(!meterReading(openingHmr)||!meterReading(closingHmr)||!(Number(closingHmr)<Number(openingHmr))||hmrMeterReplaced(draft))return '';
+ const open=String(openingHmr).trim(),close=String(closingHmr).trim(),readings=hmrMisreadReadings(draft);
+ const hours=full=>Number((Number(full)-Number(openingHmr)).toFixed(3));
+ if(readings.length)return `Closing HMR ${close} is below opening HMR ${open}: the decimal point or a digit was misread. This is not a meter replacement. Enter the closing reading from the card, for example ${readings.slice(0,3).map(full=>full+' ('+hours(full)+' hours)').join(', ')}, or correct the opening HMR.`;
+ return `Closing HMR ${close} is below opening HMR ${open}. Negative working hours cannot be saved. Check both readings on the original card.`;
+}
 export function shiftMeterIssues(draft={},kind='vehicle'){
  const issues={},hours=Number(draft.shiftHours);
  // Blocks saving whatever the shift hours: below the opening and not a replacement, the
  // reading would otherwise be saved with a negative distance.
  if(kind!=='equipment'){const readingIssue=kmrReadingIssue(draft,kind);if(readingIssue)issues.closingKmr=readingIssue;}
+ if(kind!=='equipment'){
+  const below=hmrBelowOpeningIssue(draft);
+  if(below)issues.closingHmr=below;
+  else if(hmrMeterReplaced(draft)){
+   const actual=draft.replacementHmr,limit=hmrLimit(draft);
+   if(!['string','number'].includes(typeof actual)||String(actual).trim()===''||!Number.isFinite(Number(actual))||Number(actual)<0)issues.replacementHmr='Enter the actual working hours for the HMR meter replacement.';
+   else if(Number(actual)>limit)issues.replacementHmr=`Actual HMR hours are ${Number(Number(actual).toFixed(3))}; maximum for an ${limit}-hour shift is ${limit}.`;
+  }
+ }
  if(kind!=='lmv'&&![8,9,12].includes(hours))return issues;
  for(const meter of (kind==='lmv'?['Kmr']:kind==='vehicle'?['Hmr','Kmr']:['Hmr'])){
   const a=draft['opening'+meter],b=draft['closing'+meter];
@@ -100,7 +145,7 @@ export function meterRuleIssues(draft={},kind='vehicle'){
    if(value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value))&&Number(value)<0)issues[key]=`${prefix==='opening'?'Opening':'Closing'} ${meter.toUpperCase()} is negative.`;
   }
   const a=draft['opening'+meter],b=draft['closing'+meter];
-  if(a!==null&&b!==null&&a!==undefined&&b!==undefined&&String(a).trim()!==''&&String(b).trim()!==''&&Number.isFinite(Number(a))&&Number.isFinite(Number(b))&&Number(b)<Number(a)&&!(meter==='Kmr'&&(kmrMeterReplaced(draft,kind)||kmrReadingIssue(draft,kind))))issues['closing'+meter]=`Closing ${meter.toUpperCase()} is below opening ${meter.toUpperCase()}.`;
+  if(a!==null&&b!==null&&a!==undefined&&b!==undefined&&String(a).trim()!==''&&String(b).trim()!==''&&Number.isFinite(Number(a))&&Number.isFinite(Number(b))&&Number(b)<Number(a)&&!(meter==='Kmr'&&(kmrMeterReplaced(draft,kind)||kmrReadingIssue(draft,kind)))&&!(meter==='Hmr'&&kind!=='equipment'&&(hmrMeterReplaced(draft)||issues.closingHmr)))issues['closing'+meter]=`Closing ${meter.toUpperCase()} is below opening ${meter.toUpperCase()}.`;
  }
  return issues;
 }

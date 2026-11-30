@@ -1,7 +1,7 @@
 const fields={
  'wrong-door':new Set(['doorText','assetId']),
  'wrong-caliber':new Set(['employeeId']),
- 'wrong-hmr':new Set(['openingHmr','closingHmr']),
+ 'wrong-hmr':new Set(['openingHmr','closingHmr','replacementHmr']),
  'wrong-kmr':new Set(['openingKmr','closingKmr','replacementKmr']),
  'mws-ted':new Set(['trips','scanMachineSummary','timeMode']),
 };
