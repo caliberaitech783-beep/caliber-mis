@@ -193,6 +193,8 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   biometricPunches:({from,to})=>read('biometric-punches?'+new URLSearchParams({from,to})),
   // HR Pulse's locked Final Attendance, authoritative for Other Staff in the Final Roster.
   finalAttendance:({from,to})=>read('final-attendance?'+new URLSearchParams({from,to})),
+  // The leave and OD approved in HR Pulse, up to 31 dates (caliber-hr server/mis-leave-od.mjs), for the Final Attendance Roster.
+  leaveOd:({from,to})=>read('leave-od?'+new URLSearchParams({from,to})),
   // Each employee's bank, PAN, UAN and joining salary details, for the salary master only (caliber-hr server/mis-salary-details.mjs).
   salaryDetails:()=>read('salary-details'),
   sendSiteMove,

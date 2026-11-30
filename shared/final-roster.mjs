@@ -181,6 +181,19 @@ export function finalStaffDay({date,today,attendance=null}){
  return mark?{mark,final:true,hrMark:source,note:`Final Attendance from HR Pulse: ${source}`} : null;
 }
 
+// What a leave day with no punch becomes. A Leave Master entry, and a leave approved in HR Pulse of a paid (or not
+// configured) leave type, goes through the site's leave rule: L while it can be paid, else LWP. A leave of a type HR
+// Pulse marks unpaid (Leave Types › Paid: No) is LWP. A comp off is a paid day earned by working, so L without using the
+// leave balance. A half-day leave from HR Pulse is not a whole paid day: the day keeps its own mark (A) and says so.
+export function leaveDecision(leave,account){
+ if(leave?.source==='hr'){
+  if(leave.halfDay)return null;
+  if(leave.compOff)return {mark:'L',why:'comp off approved in HR Pulse, not from the leave balance'};
+  if(leave.paid==='No')return {mark:'LWP',why:'a leave type HR Pulse marks unpaid'};
+ }
+ return account.decide(leave.id);
+}
+
 // ---- The roster of one site and month ----
 const countMarks=days=>{const counts={};for(const day of Object.values(days))if(day.mark)counts[day.mark]=(counts[day.mark]||0)+1;return counts;};
 export const payableDays=counts=>round2(MARKS.reduce((sum,m)=>sum+(counts[m.mark]||0)*m.paid,0));
@@ -197,6 +210,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           paid leave for the site's work type); leaveOpening: Map number → what the earlier months of the leave year
 //           left ({earnedDays,paidTaken,spellPaid}). A leave day with no punch is L while it can be paid, else LWP;
 //           a day worked, on OD, a holiday or an undecided single punch keeps its own mark.
+//           Leave approved in HR Pulse comes in the same list (source 'hr', owner, 1 Dec 2026): see leaveDecision.
 // A person on a trip card of the site in the month is a driver / operator whatever the designation says; everyone else
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),rules=STAFF_RULES}){
@@ -227,7 +241,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
-    if(leave){const decided=account.decide(leave.id);day={...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`};}
+    if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
+     :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
     account.present(day.mark);
    }
    marks[date]=day;otDays+=day.ot||0;
