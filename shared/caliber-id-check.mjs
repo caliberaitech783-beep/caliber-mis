@@ -16,10 +16,10 @@ import {isDummyEmployeeId} from './dummy-employee-ids.mjs';
 import {displaySiteSelection} from './region-scope.mjs';
 import {employeeSiteOn} from './employee-site-moves.mjs';
 import {canonicalSiteName} from './site-location.mjs';
-import {aFormLinks,aFormNumbersAt,cardAFormKeys} from './a-form-master.mjs';
+import {aFormLinks,aFormNumbersAt,aFormKeysOf,cardAFormKeys} from './a-form-master.mjs';
 
 export const EMPLOYEE_LISTS=['Employee master','ERP Employee master','C-Dir Employee master'];
-export const CALIBER_HOLD_REASONS=['unreadable','readings-differ','unknown','other-site','not-listed','left','not-driver','several','a-form-differs'];
+export const CALIBER_HOLD_REASONS=['unreadable','readings-differ','unknown','other-site','not-listed','left','not-driver','several','a-form-differs','a-form-mismatch'];
 // How many look-alike IDs a held card names; the rest are counted ("and 3 more").
 export const LOOK_ALIKE_LIMIT=8;
 
@@ -150,6 +150,31 @@ function namedByAForm(masters,index,aForm,location,date){
  return {row,number:numbers[0],name:nameOf(record),no:text(aForm).slice(0,20)};
 }
 
+// Whether the FORM A box of a trip card is the A Form no. of this person at this site (owner, 30 Nov 2026: "if there
+// is mismatch in c.id and aform then also it should popup manually"). Returns null when the box is his, is blank or
+// holds no number, or when A Form Master has no A Form no. for him at this site and the box names no other working
+// driver (there is nothing to compare). Otherwise {no, own, id?, name?}: what the box says, his own A Form numbers,
+// and the other working driver or operator of the site the box names, when it names one.
+// Measured on 25,682 scanned trip cards of 20 to 29 Nov 2026 at the seven sites: the box is his on 18,207, names
+// another working driver on 235 (0.9%) and is otherwise not his on 337 (1.3%); 1,769 are blank and 5,134 belong to a
+// person A Form Master has no A Form no. for (all of Gauri Pauni, 322 of 767 lines at Dhoptala).
+export function aFormMismatch(masters,{record,aForm='',location='',date=''}={}){
+ const keys=cardAFormKeys(aForm);
+ if(!record||!keys.length||!canonicalSiteName(location))return null;
+ const number=caliberNumber(employeeIdOf(record)),own=aFormKeysOf(aFormLinks(masters),location,number);
+ if(keys.some(key=>own.includes(key)))return null;
+ const named=namedByAForm(masters,employeeIndex(masters),aForm,location,date),other=named&&named.number!==number?named:null;
+ if(!own.length&&!other)return null;
+ return {no:text(aForm).slice(0,20),own:[...own],...(other?{id:other.number,name:other.name}:{})};
+}
+// What the Fetch box asks before it puts on a trip card a person whose A Form no. is not in the FORM A box.
+export function aFormConfirmQuestion(record,mismatch,location){
+ const who=nameOf(record)||'this person';
+ return mismatch?.id
+  ?'The FORM A box on this card says '+mismatch.no+': at '+text(location)+' that is '+mismatch.id+(mismatch.name?' ('+mismatch.name+')':'')+', not '+who+'. Check the paper card.'
+  :'The FORM A box on this card says '+mismatch.no+', but the A Form no. of '+who+' at '+text(location)+' is '+mismatch.own.join(' or ')+'. Check the paper card.';
+}
+
 // read: the Caliber ID on the card as the scan gives it now. readings: {first, second} when the card was read
 // twice (server/services/scan-first-field-recovery.mjs). aForm: what is written in the FORM A box of a trip card
 // ('' for a job card, which has none). Returns the employee row to put on the card, or the reason the card waits
@@ -165,7 +190,9 @@ function namedByAForm(masters,index,aForm,location,date){
 //    (4400 for 4401). Further apart, it is a card on which the driver wrote a colleague's Caliber ID beside his own
 //    A Form no. (owner, 30 Nov 2026: such cards were saved under the colleague, who was counted for two shifts a day).
 //    The check carries farApart:true then, and the line does not say "one digit away".
-//  - A box that names nobody, a helper, a person who left or two people of the site stops no card.
+//  - The number read is a working driver of this site who has an A Form no. here, and the box holds another number
+//    that names no working driver (nobody, a helper, a person who left, two people): the card waits too
+//    ('a-form-mismatch', owner, 30 Nov 2026). A driver A Form Master has no A Form no. for cannot be compared.
 //  - A held card says whom the box names, so the person checking has it in front of him.
 // date: the card's book date, so that a worker moved to another site by an approved move is judged by the site of
 // that date (shared/employee-site-moves.mjs).
@@ -191,9 +218,11 @@ export function judgeCaliberId(masters,{read='',readings=null,location='',aForm=
   if(employeeLeft(record))return stop('left',{read:shown,...about(chosen,date),left:employeeLeft(record),...alike()});
   if(needsDriverConfirm(record))return stop('not-driver',{read:shown,...about(chosen,date),...alike()});
   if(oneDigitAway)return held('a-form-differs',{read:shown,...about(chosen,date)});
-  // The box names another working driver or operator of the site, whose number is nothing like the one read.
-  const own=caliberNumber(employeeIdOf(record));
-  if(named&&named.row!==chosen&&named.number!==number&&named.number!==own)return held('a-form-differs',{read:shown,...about(chosen,date),farApart:true});
+  // The box is not his A Form no.: it names another working driver or operator of the site, whose number is nothing
+  // like the one read ('a-form-differs'), or it is simply not his ('a-form-mismatch').
+  const mismatch=aFormMismatch(masters,{record,aForm,location,date});
+  if(mismatch?.id)return held('a-form-differs',{read:shown,...about(chosen,date),farApart:true});
+  if(mismatch)return held('a-form-mismatch',{read:shown,...about(chosen,date),own:mismatch.own,boxNo:mismatch.no});
   return {employee:chosen,check:null};
  }
  if(!owners.length)return stop('unknown',{read:shown,...alike()});
@@ -239,6 +268,8 @@ export function caliberCheckMessage(check,kind='vehicle'){
   case 'not-driver':return read+'This is '+person(check)+'. Confirm '+(check.name||'this person')+' '+did+', or correct the number.'+box+lookAlikeLine(check);
   // The two boxes of the card name two working people of this site, one digit apart: only the card can say which.
   case 'a-form-differs':return read+'This is '+person(check)+'. But the FORM A box says '+(check.aForm?.no||'another number')+': at '+check.at+' that is '+(check.aForm?.id||'another person')+(check.aForm?.name?' ('+check.aForm.name+')':'')+(check.farApart?', a different person':', one digit away')+'. Check the card and choose the '+(kind==='vehicle'?'driver':'operator')+' from the list.';
+  // The FORM A box is not the A Form no. of the person the number belongs to (owner, 30 Nov 2026).
+  case 'a-form-mismatch':return read+'This is '+person(check)+'. The A Form no. of '+(check.name||'this person')+' at '+check.at+' is '+(check.own||[]).join(' or ')+', but the FORM A box says '+(check.boxNo||'another number')+'. Check the card and choose the '+(kind==='vehicle'?'driver':'operator')+' from the list.';
   default:return read+'More than one employee at '+check.at+' has this number. Choose the '+(kind==='vehicle'?'driver':'operator')+' from the list.';
  }
 }
