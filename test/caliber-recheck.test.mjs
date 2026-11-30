@@ -125,6 +125,62 @@ const fixture=async({scope={sites:null,label:'All sites'}}={})=>{
  return {db,call,saved,day,wait,state,audits,book,close:async()=>{server.close();await db.close();}};
 };
 
+test('November legacy corrections stay cleared across reads, preserve audit, and reopen on relevant changes',async()=>{
+ const f=await fixture();
+ try{
+  await f.book(80,'vehicle','2026-11-01',MAJRI,{employeeId:'8',caliberId:'CMPL2000',aFormNo:'77',assetId:880});
+  assert.equal((await f.call('/api/caliber-recheck/pick',{logbookId:'80',employeeId:'1'})).status,201);
+  const before=(await f.db.query("SELECT * FROM mis_caliber_corrections WHERE logbook_id=80 AND status='applied'")).rows[0];
+  // This is what an older correction has: the driver/correction marker remains,
+  // but FORM A was not a conflict under the rules in force on the correction day.
+  await f.db.query("UPDATE mis_caliber_corrections SET form_a_clearance=NULL WHERE logbook_id=80");
+  await f.db.query("UPDATE mis_caliber_confirmed_cards SET status='withdrawn' WHERE logbook_id=80");
+  for(let i=0;i<3;i++)assert.equal((await f.day('2026-11-01')).body.listed.some(row=>row.id==='80'),false);
+  const after=(await f.db.query('SELECT * FROM mis_caliber_corrections WHERE id=$1',[before.id])).rows[0];
+  assert.equal(after.form_a_clearance.source,'legacy-correction');
+  assert.equal(String(after.applied_at),String(before.applied_at));assert.equal(after.applied_by,before.applied_by);
+  assert.equal((await f.saved(80)).data.caliberId,'CMPL4400');
+  await f.db.query("UPDATE mis_log_books SET data=data||'{\"remark\":\"new remark\",\"closingKmr\":999}'::jsonb,revision=revision+1 WHERE id=80");
+  assert.equal((await f.day('2026-11-01')).body.listed.some(row=>row.id==='80'),false,'unrelated edit stays cleared');
+  await f.db.query("UPDATE mis_log_books SET data=data||'{\"aFormNo\":\"78\"}'::jsonb WHERE id=80");
+  assert.equal((await f.day('2026-11-01')).body.listed.find(row=>row.id==='80').reason,'a-form-mismatch');
+  assert.deepEqual((await f.db.query('SELECT form_a_clearance FROM mis_caliber_corrections WHERE id=$1',[before.id])).rows[0].form_a_clearance,after.form_a_clearance,'never silently replace a changed baseline');
+ }finally{await f.close();}
+});
+
+test('legacy confirmation persists, relevant master changes reopen, and employee/shift problems remain visible',async()=>{
+ const f=await fixture();
+ try{
+  await f.book(81,'vehicle','2026-11-30',MAJRI,{employeeId:'1',caliberId:'CMPL4400',aFormNo:'15',assetId:881});
+  await f.db.query("INSERT INTO mis_caliber_confirmed_cards(logbook_id,book_no,book_type,book_date,site,reason,employee_id,caliber_id,name,a_form,confirmed_by) VALUES(81,'BOOK-81','vehicle','2026-11-30',$1,'a-form-differs','1','CMPL4400','DRIVER ONE','15','original.user')",[MAJRI]);
+  for(let i=0;i<2;i++)assert.equal((await f.day('2026-11-30')).body.listed.some(row=>row.id==='81'),false);
+  const audit=(await f.db.query('SELECT * FROM mis_caliber_confirmed_cards WHERE logbook_id=81')).rows[0];
+  assert.equal(audit.confirmed_by,'original.user');assert.equal(audit.form_a_clearance.source,'legacy-confirmation');
+  await f.db.query("UPDATE master_records SET record_data=record_data||'{\"aFormNo\":\"13\"}'::jsonb WHERE id=101");
+  assert.equal((await f.day('2026-11-30')).body.listed.find(row=>row.id==='81').reason,'a-form-differs','relevant master mapping changed');
+  await f.db.query("UPDATE master_records SET record_data=record_data||'{\"aFormNo\":\"12\"}'::jsonb WHERE id=101");
+  await f.db.query("UPDATE mis_log_books SET data=data-'bookShiftCode' WHERE id=81");
+  assert.equal((await f.day('2026-11-30')).body.listed.find(row=>row.id==='81').reason,'no-shift');
+  await f.db.query("UPDATE master_records SET record_data=record_data||'{\"hrLeft\":true}'::jsonb WHERE id=1");
+  assert.equal((await f.day('2026-11-30')).body.listed.find(row=>row.id==='81').reason,'left');
+ }finally{await f.close();}
+});
+
+test('a legacy corrected card with a different employee is not adopted; explicit Undo reopens a correction clearance',async()=>{
+ const f=await fixture();
+ try{
+  await f.book(82,'vehicle','2026-11-20',MAJRI,{employeeId:'8',caliberId:'CMPL2000',aFormNo:'77',assetId:882});
+  assert.equal((await f.call('/api/caliber-recheck/pick',{logbookId:'82',employeeId:'1'})).status,201);
+  assert.equal((await f.day('2026-11-20')).body.listed.some(row=>row.id==='82'),false);
+  assert.equal((await f.call('/api/caliber-recheck/confirm/82',null,'DELETE')).status,200);
+  assert.equal((await f.day('2026-11-20')).body.listed.find(row=>row.id==='82').reason,'a-form-mismatch');
+  await f.db.query("UPDATE mis_caliber_corrections SET form_a_clearance=NULL WHERE logbook_id=82");
+  await f.db.query("UPDATE mis_log_books SET data=data||'{\"employeeId\":\"2\",\"caliberId\":\"CMPL4401\"}'::jsonb WHERE id=82");
+  assert.equal((await f.day('2026-11-20')).body.listed.find(row=>row.id==='82').reason,'a-form-mismatch');
+  assert.equal((await f.db.query('SELECT form_a_clearance FROM mis_caliber_corrections WHERE logbook_id=82')).rows[0].form_a_clearance,null);
+ }finally{await f.close();}
+});
+
 test('the report: one day judged, the cards to check listed by site with their line and look-alike IDs',async()=>{
  const f=await fixture();
  try{
