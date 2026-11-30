@@ -122,3 +122,7 @@
 .employee-id-aform-dialog .employee-id-aform-yes{border:1px solid #1f7a4d;background:#eaf7f0;color:#14532d}
 .employee-id-aform-dialog .employee-id-aform-actions .employee-id-correct{border:1px solid #b9c0cc;background:#fff;color:#1d2433}
 .employee-id-aform-actions button:disabled{opacity:.55;cursor:default}
+/* Salary Processing › Designation Salary Rule (owner, 30 Nov 2026) */
+.sp-rules table{border-collapse:collapse;width:100%;font-size:13px}
+.sp-rules th,.sp-rules td{padding:6px 8px;border-bottom:1px solid var(--line,#e5e9f1);text-align:left;white-space:nowrap}
+.sp-rules th{font-weight:600}

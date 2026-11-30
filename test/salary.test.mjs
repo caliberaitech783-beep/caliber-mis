@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -150,14 +150,14 @@ const MASTER=[{employeeId:'CMPL8812',scheme:'HPC',skill:'C',ptState:'Maharashtra
  {employeeId:'CMPL3301',scheme:'FIX',skill:'D',fixedSalary:160000,ptState:'Maharashtra',messUnit:'month',messAmount:500,pan:'PQRSX6789K'}];
 const rosterLine=(number,payableDays,more={})=>{const p=PEOPLE.find(x=>x.number===number);return {employeeId:'CMPL'+number,number,name:p.name,designation:p.designation,category:number==='8812'?'driver':'staff',payableDays,otDays:0,phWorkedDays:0,...more};};
 
-const fixture=async()=>{
+const fixture=async({hrDetails=null}={})=>{
  const db=new PGlite();
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
  const state={locked:false,people:[rosterLine('8812',28,{otDays:2,phWorkedDays:1}),rosterLine('2602',30),rosterLine('3301',30),rosterLine('9999',0)]},clock={now:Date.parse('2026-12-02T06:00:00Z')};
  const roster={monthLocked:async()=>state.locked?'locked':'',
   siteRoster:async({site,month})=>state.locked?{site,month,locked:true,lockedAt:'2026-12-01T10:00:00.000Z',salary:state.people}:{site,month,locked:false,state:{},people:state.people.map(p=>({...p,counts:{P:p.payableDays},phWorkedDays:p.phWorkedDays}))}};
- const salary=createSalary({pool,roster,now:()=>clock.now,
+ const salary=createSalary({pool,roster,now:()=>clock.now,hrDetails,
   approvers:async()=>[{level:1,scope:'Majri OC',login:'site.hr'},{level:2,scope:'Majri OC',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'director.one'}],
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['7002',[{number:'7002',name:'Sasti Person',designation:'Helper',master:'Employee master',listed:true,siteKeys:['sasti ob']}]]])})});
  const office={login:'office.hr',name:'Office HR',administrator:false};
@@ -252,16 +252,74 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const requireSession=()=>{},seen=[];
  registerSalary({get:add('GET'),post:add('POST')},{requireSession,isAdministrator:session=>session.login==='mis.admin',
   salary:{calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/master','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'Office.HR',name:'Office HR'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
  await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11'}});
  assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',user:{login:'office.hr',name:'Office HR',administrator:false}});
  assert.deepEqual(await call('POST /api/salary/master',{body:{site:'Majri OC',lines:[]}}),{status:400,body:{error:'2 lines have a problem. Nothing was saved.',problems:[{line:3,employeeId:'CMPL1',problem:'x'}]}});
  const server=source('server.mjs'),main=source('src/main.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});'));
  assert.ok(server.includes('registerSalary(app,{salary,requireSession});'));
  assert.match(main,/'Leave Master','Salary Processing','Capacity master'/);
  assert.match(main,/renderedActive==='Salary Processing' \? \(<SalaryProcessing /);
  assert.match(source('src/mis-navigation.mjs'),/'salary-processing':'Salary Processing'/);
+});
+
+test('the salary master builds itself: HR Pulse details and the Designation Salary Rule, never over what HR entered',async t=>{
+ // Pure rules first.
+ assert.equal(designationKey('Asst. Mechanic  Tipper'),designationKey('ASST MECHANIC TIPPER'));
+ assert.deepEqual(checkRule({designation:'Tipper Driver',scheme:'hpc',skill:'c'}),{designation:'Tipper Driver',key:'TIPPERDRIVER',scheme:'HPC',skill:'C',fixedSalary:0});
+ assert.match(checkRule({designation:'Supervisor',scheme:'FIX',skill:'D'}).error,/fixed monthly salary/);
+ assert.equal(checkRule({designation:'Helper',scheme:''}).remove,true);
+ const rule={scheme:'HPC',skill:'B',fixedSalary:0},hrBank={bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'',uan:''};
+ assert.deepEqual(builtMaster({rule,hr:hrBank,ptState:'Maharashtra'}),{scheme:'HPC',skill:'B',fixedSalary:0,origin:'rule',ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:''});
+ assert.equal(builtMaster({rule,hr:{...hrBank,scheme:'FIX',skill:'D',fixedSalary:45000}}).origin,'hr','the person\'s own joining record comes before the rule');
+ assert.equal(builtMaster({hr:hrBank}),null,'no rule and no own salary: nothing is built');
+ const manual={scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',origin:'manual'};
+ assert.deepEqual(builtMaster({rule:{scheme:'HPC',skill:'D'},hr:hrBank,existing:manual}),{...manual,bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},'HR\'s own line keeps its choices; only its blank bank is filled');
+
+ // On the database: Majri OC has Dumper Operator 8812, Store keeper 2602, Supervisor 3301 and Helper 9999.
+ let hrAnswer={people:[{number:'8812',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'ABCDE1234F',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''},
+  {number:'3301',bankName:'',accountNo:'',ifsc:'',pan:'',uan:'',scheme:'FIX',skill:'D',fixedSalary:52000,ptState:''}]},hrCalls=0;
+ const {db,salary,clock,office,admin}=await fixture({hrDetails:async()=>{hrCalls++;if(hrAnswer instanceof Error)throw hrAnswer;return hrAnswer;}});
+ t.after(()=>db.close());
+ await refused(salary.rulesSave({rules:[{designation:'Helper',scheme:'HPC',skill:'A'}],user:office}),403,/MIS administrator/);
+ assert.deepEqual(await salary.rulesSave({rules:[{designation:'DUMPER OPERATOR',scheme:'HPC',skill:'C'},{designation:'Helper',scheme:'HPC',skill:'A'},{designation:'Store Keeper',scheme:'HPC',skill:'B'}],user:admin}),{saved:3,removed:0});
+ const ruleList=await salary.rules({site:'Majri OC',user:office});
+ assert.deepEqual(ruleList.designations.map(d=>[d.designation,d.people,d.rule?.skill||'']),[['Dumper Operator',1,'C'],['Helper',1,'A'],['Store keeper',1,'B'],['Supervisor',1,'']]);
+ assert.equal(ruleList.canEdit,false,'Office HR reads the rule; an MIS administrator sets it');
+ // Nobody entered anything: opening the master builds every line it can.
+ const first=await salary.masterList({site:'Majri OC',user:office});
+ const line=n=>first.people.find(p=>p.number===n).master;
+ assert.deepEqual([first.built,first.missing,first.origins],[4,0,{rule:3,hr:1,manual:0}]);
+ assert.deepEqual([line('8812').scheme,line('8812').skill,line('8812').accountNo,line('8812').pan,line('8812').ptState,line('8812').origin],['HPC','C','38200114567','ABCDE1234F','Maharashtra','rule']);
+ assert.deepEqual([line('3301').scheme,line('3301').fixedSalary,line('3301').origin],['FIX',52000,'hr']);
+ assert.equal((await salary.masterList({site:'Majri OC',user:office})).built,0,'a second read writes nothing');
+ assert.equal(hrCalls,1,'HR Pulse is read at most every 10 minutes');
+ // HR changes one line by hand: from then on the rule leaves it alone.
+ await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL9999',scheme:'HPC',skill:'D',ptState:'Maharashtra'}],user:office});
+ await salary.rulesSave({rules:[{designation:'Helper',scheme:'HPC',skill:'B'},{designation:'Dumper Operator',scheme:'HPC',skill:'D'}],user:admin});
+ const after=await salary.masterList({site:'Majri OC',user:office});
+ const now=n=>after.people.find(p=>p.number===n).master;
+ assert.deepEqual([now('9999').skill,now('9999').origin,now('8812').skill,now('8812').origin],['D','manual','D','rule'],'a rule change follows on built lines, not on HR\'s own');
+ // HR Pulse not answering: the last copy is used and the page is told.
+ hrAnswer=new Error('HR did not answer');clock.now+=11*60_000;
+ const offline=await salary.masterList({site:'Majri OC',user:office});
+ assert.match(offline.hrWarning,/could not be read from HR Pulse/);
+ assert.equal(offline.people.find(p=>p.number==='8812').master.accountNo,'38200114567');
+ // The sheet uses the built lines too.
+ const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
+ assert.deepEqual([sheet.problems.length,sheet.lines.find(l=>l.number==='8812').skill],[0,'D']);
+ const log=(await db.query("SELECT count(*)::int AS n FROM mis_salary_master_log WHERE source='auto' AND by_login='system'")).rows[0].n;
+ assert.ok(log>=5,'every built line is kept in the master log');
+});
+
+test('the salary master page shows the Designation Salary Rule and where each line came from; Excel is optional',()=>{
+ const page=source('src/salary-processing.jsx');
+ assert.match(page,/<DesignationRules ask=\{ask\} site=\{site\} onChanged=\{onChanged\}\/>/);
+ assert.match(page,/ask\('\/api\/salary\/rules',\{method:'POST'/);
+ assert.match(page,/key:'origin',label:'From'/);
+ assert.match(page,/<summary>Import the salary master from Excel \(optional/);
+ assert.match(source('server/services/hr-employee-sync.mjs'),/salaryDetails:\(\)=>read\('salary-details'\)/);
 });

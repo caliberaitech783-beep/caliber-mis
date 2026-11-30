@@ -6,7 +6,7 @@
 // and then to the hold salary ledger and Finance's two bank files (steps 11, 12, 13: src/salary-bank.jsx).
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,readMasterSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
+import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,readMasterSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
@@ -148,6 +148,36 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
 }
 
 // The salary master of the location's people: the list, the Excel import and one line's edit.
+// Designation Salary Rule (owner, 30 Nov 2026): one scheme and category per designation, for every site. The salary
+// master builds each person's line from it (or from the person's own HR Pulse joining record) by itself.
+function DesignationRules({ask,site,onChanged}){
+ const [data,setData]=useState(null),[edits,setEdits]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[open,setOpen]=useState(false);
+ useEffect(()=>{let live=true;ask('/api/salary/rules?site='+encodeURIComponent(site.site)).then(a=>{if(live){setData(a);setOpen(a.designations.some(d=>!d.rule));}}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
+ if(!data)return error?<p className="cr-error" role="alert">{error}</p>:null;
+ const value=(d,key)=>edits[d.key]?.[key]!==undefined?edits[d.key][key]:d.rule?.[key]??'';
+ const set=(d,key)=>event=>{const v=event.target.value;setEdits(all=>({...all,[d.key]:{...all[d.key],[key]:v}}));};
+ const changed=data.designations.filter(d=>edits[d.key]&&['scheme','skill','fixedSalary'].some(k=>String(value(d,k))!==String(d.rule?.[k]??'')));
+ const without=data.designations.filter(d=>!d.rule),people=without.reduce((n,d)=>n+d.people,0);
+ const save=async()=>{
+  setBusy(true);setError('');
+  try{const r=await ask('/api/salary/rules',{method:'POST',body:JSON.stringify({rules:changed.map(d=>({designation:d.designation,scheme:value(d,'scheme'),skill:value(d,'skill'),fixedSalary:value(d,'fixedSalary')}))})});
+   onChanged(`Designation Salary Rule saved: ${r.saved} set, ${r.removed} removed. The salary master of every site follows it.`);}
+  catch(e){setError(e.message+(e.problems?.length?' '+e.problems.map(p=>p.problem).join(' '):''));}finally{setBusy(false);}
+ };
+ return <details className="am-form" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+  <summary>Designation Salary Rule · {data.designations.length-without.length} of {data.designations.length} designations set{without.length?` · ${people} people of ${site.site} wait for a rule`:''}</summary>
+  <p className="am-note">Each person's salary master line is built by itself from the rule of their designation, unless their HR Pulse joining record has their own salary or HR entered the line. Bank, PAN and UAN come from HR Pulse. {data.canEdit?'The rule applies to every site.':'An MIS administrator sets the rule; it applies to every site.'}</p>
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  <div className="cr-record-table sp-rules"><table><thead><tr><th>Designation</th><th>People here</th><th>Scheme</th><th>Skill</th><th>Fixed salary (Non-HPC)</th></tr></thead><tbody>
+   {data.designations.map(d=><tr key={d.key}><td>{d.designation}</td><td>{d.people}</td>
+    <td>{data.canEdit?<select aria-label={`Scheme of ${d.designation}`} value={value(d,'scheme')} onChange={set(d,'scheme')}><option value="">No rule</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:SCHEME_LABEL[d.rule?.scheme]||'No rule'}</td>
+    <td>{data.canEdit?<select aria-label={`Skill category of ${d.designation}`} value={value(d,'skill')} onChange={set(d,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:d.rule?.skill||''}</td>
+    <td>{value(d,'scheme')==='FIX'?(data.canEdit?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${d.designation}`} value={value(d,'fixedSalary')||''} onChange={set(d,'fixedSalary')} style={{width:'8rem'}}/>:inr(d.rule?.fixedSalary)):''}</td></tr>)}
+  </tbody></table></div>
+  {data.canEdit&&<div className="am-actions"><button type="button" disabled={busy||!changed.length} onClick={()=>void save()}>{busy?'Saving…':`Save ${changed.length} designation rule${changed.length===1?'':'s'}`}</button>{changed.length>0&&<button type="button" disabled={busy} onClick={()=>setEdits({})}>Undo</button>}</div>}
+ </details>;
+}
+
 function Master({ask,site,ReportSection,onChanged}){
  const [data,setData]=useState(null),[picked,setPicked]=useState(''),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[problems,setProblems]=useState([]),file=useRef(null);
  useEffect(()=>{let live=true;ask('/api/salary/master?site='+encodeURIComponent(site.site)).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
@@ -178,6 +208,7 @@ function Master({ask,site,ReportSection,onChanged}){
   {key:'mess',label:'Mess',value:r=>!r.master?'':r.master.messUnit==='none'?'None':`₹${r.master.messAmount} per ${r.master.messUnit}`},
   {key:'pf',label:'PF',value:r=>!r.master?'':r.master.pfApplicable?'Yes':'No'},{key:'pan',label:'PAN',value:m('pan')},{key:'uan',label:'UAN',value:m('uan')},{key:'bankName',label:'Bank',value:m('bankName')},
   {key:'accountNo',label:'Account no.',value:m('accountNo')},{key:'ifsc',label:'IFSC',value:m('ifsc')},
+  {key:'origin',label:'From',value:r=>r.master?ORIGIN_LABEL[r.master.origin]||'':''},
   {key:'state',label:'Status',value:r=>r.problem||r.bankProblem||'Complete',render:r=><span className={'fr-state '+(r.problem?'fr-open':r.bankProblem?'fr-open':'fr-locked')}>{r.problem?'Not on the master':r.bankProblem?'No bank details':'Complete'}</span>}];
  const open=row=>{setPicked(row.number);setError('');setProblems([]);const x=row.master||{};
   setForm({employeeId:row.employeeId,scheme:x.scheme||'HPC',skill:x.skill||'',fixedSalary:x.fixedSalary||'',ptState:x.ptState||'None',messUnit:x.messUnit||'none',messAmount:x.messAmount||'',pfApplicable:x.pfApplicable===false?'No':'Yes',pan:x.pan||'',uan:x.uan||'',bankName:x.bankName||'',accountNo:x.accountNo||'',ifsc:x.ifsc||'',aadhaar:''});};
@@ -200,12 +231,16 @@ function Master({ask,site,ReportSection,onChanged}){
  const set=key=>event=>setForm({...form,[key]:event.target.value});
  const chosen=people.find(p=>p.number===picked);
  return <>
-  {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> people of {site.site}</span><span><strong>{data.missing}</strong> not on the salary master</span><span><strong>{data.noBank}</strong> without bank details</span></div>}
-  {site.role.prepare&&<div className="am-form">
-   <h2>Import the salary master from Excel</h2>
+  {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> people of {site.site}</span><span><strong>{data.missing}</strong> not on the salary master</span><span><strong>{data.noBank}</strong> without bank details</span>
+   {data.origins&&<span>Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse joining records · <strong>{data.origins.manual}</strong> entered by HR</span>}</div>}
+  {data?.hrWarning&&<p className="cr-error" role="status">{data.hrWarning}</p>}
+  {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so bank details are not filled from Employee Master.</p>}
+  <DesignationRules ask={ask} site={site} onChanged={onChanged}/>
+  {site.role.prepare&&<details className="am-form">
+   <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
    <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
-  </div>}
+  </details>}
   {edit&&data&&<div className="am-form">
    <h2>Choose scheme and category on the lines</h2>
    <p className="am-note">Pick Scheme, Skill and PT state on any line below (Fixed salary appears for Non-HPC), or fill a whole designation at once here. Mess, PF, PAN, UAN and bank details of a line stay as they are. Nothing is saved until you press Save.</p>

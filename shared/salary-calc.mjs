@@ -174,6 +174,52 @@ export function pickChanges(person,pick={}){
 }
 // PT state a site's people start on: the region's state (Maharashtra for WCL); any other state starts on None for HR to set.
 export function sitePtState(regionState){return regionState==='MH'?'Maharashtra':regionState==='MP'?'Madhya Pradesh':'None';}
+
+// ---- The salary master builds itself (owner, 30 Nov 2026: "i need not need the excel file to generate and upload ...
+// take the details of every employee from masters and build the salary generation form") ----
+// Scheme and category come from the person's own joining record in HR Pulse when it has them, else from the Designation
+// Salary Rule; bank, PAN and UAN from HR Pulse (caliber-hr server/mis-salary-details.mjs). A line Office HR entered or
+// imported (origin 'manual') is never changed by this, except that its blank bank, PAN or UAN is filled from HR Pulse.
+export const ORIGINS=Object.freeze(['manual','rule','hr']);
+export const ORIGIN_LABEL={manual:'Entered by HR',rule:'Designation rule',hr:'HR Pulse joining record'};
+// "ASST. MECHANIC TIPPER" and "ASST MECHANIC TIPPER" are one designation.
+export const designationKey=value=>text(value).toUpperCase().replace(/[^A-Z0-9]+/g,'');
+// A Designation Salary Rule line: {designation, key, scheme, skill, fixedSalary} or {error}. Scheme '' removes the rule.
+export function checkRule(row={}){
+ const designation=text(row.designation).replace(/\s+/g,' ').slice(0,120),key=designationKey(designation);
+ if(!key)return {error:'Write the designation.'};
+ const scheme=text(row.scheme).toUpperCase();
+ if(!scheme)return {designation,key,remove:true};
+ if(!SCHEMES.includes(scheme))return {error:`${designation}: scheme must be HPC or FIX (Non-HPC, fixed salary).`};
+ const skill=text(row.skill).toUpperCase();
+ if(!SKILLS.includes(skill))return {error:`${designation}: choose the skill category A, B, C or D.`};
+ const fixedSalary=Number(String(row.fixedSalary??'').replace(/[,₹\s]/g,''))||0;
+ if(scheme==='FIX'&&!(fixedSalary>0&&fixedSalary<=10000000))return {error:`${designation}: a Non-HPC rule needs the fixed monthly salary.`};
+ return {designation,key,scheme,skill,fixedSalary:scheme==='FIX'?Math.round(fixedSalary):0};
+}
+const BUILT_FIELDS=['scheme','skill','fixedSalary','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','origin'];
+export const sameMaster=(a,b)=>Boolean(a&&b)&&BUILT_FIELDS.every(key=>String(a[key]??'')===String(b[key]??''));
+// person: {number, designation}; rule: the designation's rule or null; hr: the person's HR Pulse details or null;
+// existing: the saved master line or null; ptState: the site's default. Returns the line to keep, or null (nothing to build).
+export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={}){
+ const h=hr||{},bank=h.accountNo&&h.ifsc?{bankName:text(h.bankName),accountNo:text(h.accountNo),ifsc:text(h.ifsc)}:null;
+ if(existing&&(existing.origin||'manual')==='manual'){
+  // HR's own line: only what it leaves blank is filled.
+  const fill={...existing};
+  if(!existing.accountNo&&!existing.ifsc&&bank)Object.assign(fill,bank);
+  if(!existing.pan&&h.pan)fill.pan=h.pan;
+  if(!existing.uan&&h.uan)fill.uan=h.uan;
+  return fill;
+ }
+ const own=SCHEMES.includes(h.scheme)&&SKILLS.includes(h.skill)&&(h.scheme!=='FIX'||Number(h.fixedSalary)>0);
+ const pay=own?{scheme:h.scheme,skill:h.skill,fixedSalary:h.scheme==='FIX'?Number(h.fixedSalary):0,origin:'hr'}
+  :rule?{scheme:rule.scheme,skill:rule.skill,fixedSalary:rule.scheme==='FIX'?Number(rule.fixedSalary)||0:0,origin:'rule'}:null;
+ if(!pay)return null;
+ const old=existing||{};
+ return {...pay,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState||ptState,messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0,
+  pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...(bank||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
+  aadhaarLast4:old.aadhaarLast4||''};
+}
 // What stops a person's salary from being worked out, or '' when the master line is complete enough to pay.
 export function masterProblem(master){
  if(!master)return 'No salary master line: add the person to the salary master.';

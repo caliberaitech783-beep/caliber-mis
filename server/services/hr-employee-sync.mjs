@@ -193,6 +193,8 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   biometricPunches:({from,to})=>read('biometric-punches?'+new URLSearchParams({from,to})),
   // HR Pulse's locked Final Attendance, authoritative for Other Staff in the Final Roster.
   finalAttendance:({from,to})=>read('final-attendance?'+new URLSearchParams({from,to})),
+  // Each employee's bank, PAN, UAN and joining salary details, for the salary master only (caliber-hr server/mis-salary-details.mjs).
+  salaryDetails:()=>read('salary-details'),
   sendSiteMove,
   sendBatchEvent,
   // HR Pulse's saved trip card days of up to 62 days, without their cards (site, day, the signature it was saved with).
