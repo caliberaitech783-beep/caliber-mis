@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
+import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -332,4 +332,20 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  assert.match(main,/'VTC Master','OD Master','Final Attendance Roster',(?:'Leave Master',(?:'Salary Processing',)?)?'Capacity master'/);
  assert.match(main,/renderedActive==='Final Attendance Roster' \? \(<FinalRoster /);
  assert.match(source('src/mis-navigation.mjs'),/'final-attendance-roster':'Final Attendance Roster'/);
+});
+
+// Owner, 30 Nov 2026: "15 miss punches are still to be decided" must show who they are, down to the day to decide.
+test('the open miss punches that stop Roster 2 are listed one per day, the same count as the refusal, each opening Step 3',()=>{
+ const person=(number,name,category,days)=>({number,employeeId:'CMPL'+number,name,designation:'Supervisor',category,days});
+ const people=[
+  person('20','Zeba','staff',{'2026-11-03':{mark:'MP',inTime:'08:10',outTime:'',note:'In 08:10 · Majri OC'},'2026-11-04':{mark:'P'},'2026-11-05':{mark:'MP',inTime:'',outTime:'19:00',note:'Out 19:00'}}),
+  person('7','Amit','staff',{'2026-11-09':{mark:'MP',inTime:'09:00',outTime:''},'2026-11-10':{mark:'A',single:true,sanctioned:true}}),
+  person('8812','Ramesh','driver',{'2026-11-03':{mark:'MP'}})];
+ const open=openMissPunches(people);
+ assert.deepEqual(open.map(r=>[r.employeeId,r.date,r.inTime,r.outTime]),[['CMPL7','2026-11-09','09:00',''],['CMPL20','2026-11-03','08:10',''],['CMPL20','2026-11-05','','19:00']],
+  'other staff only, by name then date; a decided single punch is not open');
+ assert.equal(open.length,3);
+ const ui=source('src/final-roster.jsx');
+ for(const piece of ['openMissPunches(people)','Show who they are','onRowClick={r=>openPerson(r.number,r.date)}','single.includes(startDate)?startDate'])
+  assert.ok(ui.includes(piece),piece);
 });
