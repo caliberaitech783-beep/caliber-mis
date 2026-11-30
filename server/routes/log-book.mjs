@@ -19,6 +19,7 @@ export {assetBookKind} from '../../shared/equipment-kind.mjs';
 import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs';
 import {normalizeManualDetails} from '../../shared/manual-log-book-details.mjs';
 import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
+import {withoutEstimatedTimes} from '../../shared/trip-time-estimate.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
 import {registerManpowerReports} from './manpower-report-api.mjs';
@@ -147,6 +148,7 @@ const timeMode=input.timeMode==='without'?'without':'with';
  if((input.trips||[]).length>300)fail('A log book can contain up to 300 trip rows.');
  const trips=vehicle?(input.trips||[]).map((row,index)=>{
    if(!row||typeof row!=='object'||Array.isArray(row))fail('Invalid trip row.');
+   row=withoutEstimatedTimes(row);
    const equipmentName=text(row.equipmentName);if(tripEquipmentRequired(row,timeMode)&&!equipmentName)fail(`Enter the loading equipment for trip row ${index+1}.`);
    const tripCount=number(row.tripCount,`Trips in row ${index+1}`,{integer:true});if(tripCount<1)fail('Each trip row must contain at least one trip.');
    const loadingTime=timeMode==='with'?text(row.loadingTime,8):'',unloadingTime=timeMode==='with'?text(row.unloadingTime,8):'';

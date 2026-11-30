@@ -45,10 +45,13 @@ test('water tanker, diesel tanker, service van, shift van, bus and LMV cards car
  assert.throws(()=>normalizeLogBook('vehicle',{...input(),openingHmr:'',closingHmr:''}),/Opening HMR is required/);
 });
 
-test('saved log books retain estimated time and previous-shift provenance',()=>{
+// Owner, 30 Nov 2026 (Pulse errors 6-10): an estimated time nobody changed is not saved; a typed time is.
+test('saved log books drop an untouched estimated time and keep previous-shift provenance',()=>{
  const timeEstimates={loadingTime:{value:'08:00',minutes:22,anchorField:'unloadingTime',anchorValue:'08:22',dayOffset:0}},equipmentProvenance={value:'VPC28',date:'2026-12-28',shift:'III',bookNo:'PREV/1',logBookId:'1'};
  const row=normalizeLogBook('vehicle',{...input(),trips:[{equipmentName:'VPC28',loadingTime:'08:00',unloadingTime:'08:22',tripCount:1,timeEstimates,equipmentProvenance}]}).trips[0];
- assert.deepEqual(row.timeEstimates,timeEstimates);assert.deepEqual(row.equipmentProvenance,equipmentProvenance);assert.equal(row.equipmentSource,'previous-shift');assert.equal(row.durationMinutes,22);
+ assert.equal(row.timeEstimates,undefined);assert.equal(row.loadingTime,'');assert.deepEqual(row.equipmentProvenance,equipmentProvenance);assert.equal(row.equipmentSource,'previous-shift');assert.equal(row.durationMinutes,null);
+ const typed=normalizeLogBook('vehicle',{...input(),trips:[{equipmentName:'VPC28',loadingTime:'08:03',unloadingTime:'08:22',tripCount:1,timeEstimates}]}).trips[0];
+ assert.equal(typed.loadingTime,'08:03');assert.equal(typed.durationMinutes,19);assert.equal(typed.timeEstimates,undefined);
 });
 
 test('database-backed log books enforce access, persist both forms, generate numbers, deduplicate retries and reject stale edits',async t=>{

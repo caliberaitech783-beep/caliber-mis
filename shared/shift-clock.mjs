@@ -5,6 +5,7 @@
 // hours, with SLACK_BEFORE minutes before it and SLACK_AFTER minutes after it for a trip that starts early or runs
 // over. A time that fits neither way stays as written and is marked outside the shift: it is never counted as a delay.
 import {CARD_SHIFTS,normalizeCardShift} from './trip-card-rules.mjs';
+import {withoutEstimatedTimes} from './trip-time-estimate.mjs';
 
 export const SLACK_BEFORE=60;
 export const SLACK_AFTER=120;
@@ -126,6 +127,7 @@ export function tripRowReversed(trip,window){
 // messages quote the times as entered. Saving stops on any of them (manual, scan, approve, post and API saves alike).
 export function tripTimeConflicts(card){
  if(!card||card.timeMode==='without'||!Array.isArray(card.trips))return [];
+ card={...card,trips:card.trips.map(withoutEstimatedTimes)};
  const entered=card.trips,trips=(cardOnShiftClock(card)||card).trips||[],window=shiftWindowOf(card),out=[],seen=new Set();
  const at=(i,field)=>String(entered[i]?.[field]??'').trim();
  const add=(key,message)=>{if(!seen.has(key)){seen.add(key);out.push({key,message});}};
