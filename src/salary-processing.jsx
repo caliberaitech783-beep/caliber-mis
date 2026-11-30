@@ -6,7 +6,7 @@
 // and then to the hold salary ledger and Finance's two bank files (steps 11, 12, 13: src/salary-bank.jsx).
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,readMasterSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
+import {SCHEMES,SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,salaryHeads,readMasterSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
@@ -25,7 +25,7 @@ const money=(key,label)=>({key,label,value:r=>r[key]??'',render:r=>r[key]===''||
 const DEDUCTIONS=[money('epf','EPF'),money('esic','ESIC'),money('pt','Professional Tax'),money('mess','Food (mess)'),money('tds','TDS (new regime)'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),money('otherDeduction','Other deduction')];
 const IDENTITY=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId||''},{key:'aadhaar',label:'Aadhaar no.',value:r=>r.aadhaar||''},{key:'uan',label:'UAN no.',value:r=>r.uan||''},{key:'name',label:'Name',value:r=>r.name||''},{key:'designation',label:'Designation',value:r=>r.designation||''}];
 const BANK=[{key:'ifsc',label:'IFSC code',value:r=>r.ifsc||''},{key:'accountNo',label:'Account no.',value:r=>r.accountNo||''},{key:'bankName',label:'Bank name',value:r=>r.bankName||''}];
-const TABS=[['sheet','Salary sheet'],['review','Review and approval'],['ledger','Hold salary ledger'],['bank','Bank file'],['released','Released hold salaries'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
+const TABS=[['sheet','Salary sheet'],['employee','Employee salary'],['review','Review and approval'],['ledger','Hold salary ledger'],['bank','Bank file'],['released','Released hold salaries'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
 // "Finance Dept receives bank sheet only" (payroll step 4): a login that is only Finance at the location gets the two bank file tabs.
 const FINANCE_TABS=['bank','released'];
 const tabsFor=role=>role.view?TABS:TABS.filter(([key])=>FINANCE_TABS.includes(key));
@@ -80,6 +80,7 @@ export default function SalaryProcessing({session,ReportSection}){
   {opened&&<>
    <div className="am-actions" role="tablist" aria-label="Salary sections">{tabs.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={shown===key} className={shown===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
    {shown==='sheet'&&<Sheet key={'sheet'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='employee'&&<EmployeeSalary key={'employee'+site+month+stampKey} ask={ask} site={opened} month={month} onChanged={changed}/>}
    {shown==='review'&&<SalaryApproval key={'review'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='ledger'&&<HoldLedger key={'ledger'+site+month+stampKey} ask={ask} site={opened} month={month} ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='bank'&&<BankFile key={'bank'+site+month+stampKey} ask={ask} site={opened} month={month} kind="main" ReportSection={ReportSection} onChanged={changed}/>}
@@ -94,6 +95,62 @@ export default function SalaryProcessing({session,ReportSection}){
  </section>;
 }
 
+// One employee's salary head by head, as the ERP salary screen the owner showed on 30 Nov 2026: Calculate (this employee
+// now), Prepare for all (save the whole location's calculation) and Delete salary for given month. Heads: salaryHeads.
+function EmployeeSalary({ask,site,month,onChanged}){
+ const [sheet,setSheet]=useState(null),[pick,setPick]=useState(''),[query,setQuery]=useState(''),[payDate,setPayDate]=useState(today()),[reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const calculate=async()=>{setBusy(true);setError('');try{setSheet(await ask(`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}`));}catch(e){setError(e.message);}finally{setBusy(false);}};
+ useEffect(()=>{void calculate();},[]);
+ if(error&&!sheet)return <p className="cr-error" role="alert">{error}</p>;
+ if(!sheet)return <p className="cr-progress" role="status">Working out the salary of {site.site}…</p>;
+ const everyone=[...sheet.lines.map(l=>({...l,ok:true})),...sheet.problems.map(p=>({...p,ok:false}))];
+ const q=query.trim().toLowerCase(),found=q?everyone.filter(p=>`${p.employeeId} ${p.name} ${p.designation}`.toLowerCase().includes(q)).slice(0,12):[];
+ const line=everyone.find(p=>p.number===pick)||null,range=monthLabel(month);
+ const days=new Date(Date.UTC(+month.slice(0,4),+month.slice(5,7),0)).getUTCDate();
+ const prepare=async()=>{setBusy(true);setError('');
+  try{const saved=await ask('/api/salary/save',{method:'POST',body:JSON.stringify({site:site.site,month,payDate})});onChanged(`${saved.calcNo} prepared for all ${saved.totals.employees} employees of ${site.site}, ${range}: to pay ${inr(saved.totals.toPay)}.${saved.replaced?` It replaces ${saved.replaced}.`:''}`);}
+  catch(e){setError(e.message);}finally{setBusy(false);}};
+ const remove=async()=>{setBusy(true);setError('');
+  try{const gone=await ask('/api/salary/delete',{method:'POST',body:JSON.stringify({site:site.site,month,reason})});onChanged(`${gone.calcNo} deleted: the salary of ${site.site} for ${range} is no longer saved.`);}
+  catch(e){setError(e.message);}finally{setBusy(false);}};
+ const fmt=h=>h.kind==='days'?Number(h.value).toFixed(2):Number(h.value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const slipNo=sheet.saved&&line?.ok?`${sheet.saved.calcNo}/${String(sheet.lines.findIndex(l=>l.number===line.number)+1).padStart(4,'0')}`:'';
+ return <>
+  <div className="am-form">
+   <h2>Employee salary · {site.site}</h2>
+   <div className="am-grid">
+    <label>Location<input readOnly value={site.site}/></label>
+    <label>For month<input readOnly value={`01 to ${days} ${range}`}/></label>
+    <label>Total days<input readOnly value={days}/></label>
+    <label>Employee<input type="search" placeholder="Employee ID or name" value={query} onChange={e=>setQuery(e.target.value)} aria-label="Find the employee"/></label>
+    <label>Salary scheme<input readOnly value={line?.ok?line.schemeLabel:''}/></label>
+    <label>Salary no.<input readOnly value={slipNo||(sheet.saved?'':'Not prepared yet')}/></label>
+   </div>
+   {found.length>0&&<ul className="cr-refused" role="listbox" aria-label="Employees found">{found.map(p=><li key={p.number}><button type="button" onClick={()=>{setPick(p.number);setQuery(`${p.employeeId} ${p.name}`);}}>{p.employeeId} · {p.name} · {p.designation}{p.ok?'':' · not on the salary master'}</button></li>)}</ul>}
+   <div className="am-actions">
+    <button type="button" className="cr-run" disabled={busy} onClick={()=>void calculate()}>{busy?'Working…':'Calculate'}</button>
+    {site.role.prepare&&<><label>Salary date <input type="date" value={payDate} onChange={e=>setPayDate(e.target.value)}/></label>
+     <button type="button" disabled={busy||!sheet.locked||sheet.problems.length>0||!sheet.lines.length} onClick={()=>void prepare()}>Prepare for all</button>
+     <button type="button" disabled={busy||!sheet.saved} onClick={()=>setConfirm(true)}>Delete salary for given month</button></>}
+   </div>
+   {site.role.prepare&&!sheet.locked&&<p className="am-note">Prepare for all opens once the Final Attendance Roster of {range} is locked for salary.</p>}
+   {site.role.prepare&&sheet.locked&&sheet.problems.length>0&&<p className="am-note">Prepare for all waits for {sheet.problems.length} {sheet.problems.length===1?'person':'people'} with no usable salary master line.</p>}
+   {confirm&&<div className="am-form" role="dialog" aria-label="Delete salary for given month">
+    <p>Delete {sheet.saved?.calcNo}, the salary of {site.site} for {range}? It is kept for audit but nothing is paid from it, and the month can be prepared again.</p>
+    <label>Why<input value={reason} maxLength={300} onChange={e=>setReason(e.target.value)} placeholder="At least 10 letters"/></label>
+    <div className="am-actions"><button type="button" disabled={busy||reason.trim().length<10} onClick={()=>void remove()}>Delete salary</button><button type="button" onClick={()=>setConfirm(false)}>Cancel</button></div>
+   </div>}
+   {error&&<p className="cr-error" role="alert">{error}</p>}
+  </div>
+  {line&&!line.ok&&<p className="cr-refused">{line.employeeId} {line.name}: {line.problem}</p>}
+  {line?.ok&&<div className="cr-record-table sp-rules"><table aria-label={`Salary of ${line.name}`}>
+   <thead><tr><th>SN</th><th>Salary head</th><th style={{textAlign:'right'}}>Value for current month</th><th style={{textAlign:'right'}}>Net value</th><th>How</th></tr></thead>
+   <tbody>{salaryHeads(line).map(h=><tr key={h.sn} className={['GROSS EARNING','NET PAY','TO PAY'].includes(h.head)?'tt-total':''}><td>{h.sn}</td><td>{h.head}</td><td style={{textAlign:'right'}}>{fmt(h)}</td><td style={{textAlign:'right'}}>{fmt(h)}</td><td className="cr-sub">{h.note}</td></tr>)}</tbody>
+  </table></div>}
+  {!line&&<p className="am-note">Find an employee by ID or name to see the salary head by head. {sheet.lines.length} employees on the sheet{sheet.problems.length?`, ${sheet.problems.length} not on the salary master`:''}.</p>}
+ </>;
+}
+
 // The salary sheet of the opened location: HPC sheet, Non-HPC sheet, or the combined report; and the save.
 function Sheet({ask,site,month,ReportSection,onChanged}){
  const [sheet,setSheet]=useState(null),[view,setView]=useState('HPC'),[payDate,setPayDate]=useState(today()),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -102,14 +159,14 @@ function Sheet({ask,site,month,ReportSection,onChanged}){
  if(!sheet)return <p className="cr-progress" role="status">Working out the salary of {site.site}…</p>;
  const lines=view==='BOTH'?sheet.lines:sheet.lines.filter(l=>l.scheme===view);
  const sum=key=>lines.reduce((total,l)=>total+(Number(l[key])||0),0);
- const totals=Object.fromEntries(['earning','basic','otherAllowance','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay','fixedSalary'].map(k=>[k,sum(k)]));
+ const totals=Object.fromEntries(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay','fixedSalary'].map(k=>[k,sum(k)]));
  const days={key:'payableDays',label:'Payable days',value:r=>r.total?'':r.payableDays},monthDays={key:'monthDays',label:'Month days',value:r=>r.total?'':r.monthDays};
  const tail=[{...money('deductions','Total deductions')},money('net','Net'),{key:'otDays',label:'OT days',value:r=>r.total?'':r.otDays},{key:'phWorkedDays',label:'PH days',value:r=>r.total?'':r.phWorkedDays},money('exGratia','Ex-gratia'),money('toPay','Total pay'),...BANK];
- const columns=view==='HPC'?[...IDENTITY,monthDays,days,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
-  :view==='FIX'?[...IDENTITY,monthDays,days,money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':inr(r.perDay)},money('earning','Salary earning'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+ const columns=view==='HPC'?[...IDENTITY,monthDays,days,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+  :view==='FIX'?[...IDENTITY,monthDays,days,money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':inr(r.perDay)},money('earning','Salary earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
   :[...IDENTITY,{key:'schemeLabel',label:'Salary type',value:r=>r.schemeLabel||''},{key:'rate',label:'Wage rate',value:r=>r.total?'':r.rate,render:r=>r.total?'':<span>{inr(r.rate)}<span className="cr-sub">{r.skill} category{r.scheme==='FIX'?` · per day ${inr(r.perDay)}`:''}</span></span>},
     {key:'basicDays',label:'A – Basic days',value:r=>r.total?'':r.basicDays,render:r=>r.total?'':<span>{r.basicDays}{r.unitDays!==null&&r.unitDays!==undefined?<span className="cr-sub">unit days {r.unitDays}</span>:r.payableDays>PAY.basicDays?<span className="cr-sub">of {r.payableDays} paid</span>:null}</span>},
-    money('basic','A – Basic'),money('otherAllowance','B – Other allowance'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,money('deductions','Total deduction'),money('net','Net earning'),money('exGratia','Ex-gratia'),money('toPay','To pay'),...BANK];
+    money('basic','A – Basic'),money('otherAllowance','B – Other allowance'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('gross','Gross salary'),...DEDUCTIONS,money('deductions','Total deduction'),money('net','Net earning'),money('exGratia','Ex-gratia'),money('toPay','To pay'),...BANK];
  const problemColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'designation',label:'Designation',value:r=>r.designation},{key:'payableDays',label:'Payable days',value:r=>r.payableDays},{key:'problem',label:'Why the salary cannot be worked out',value:r=>r.problem}];
  const movedOn=sheet.saved&&!OFFICE_MAY_SAVE.includes(sheet.saved.status)?`${sheet.saved.calcNo} is ${String(sheet.saved.stage||'').toLowerCase()}. It has to be sent back to Office HR before the calculation is saved again.`:'';
  const blocked=movedOn||(!sheet.locked?'The Final Attendance Roster of this location and month is not locked for salary yet. Until then this sheet is a preview.':sheet.problems.length?'Complete the salary master of the people listed above first.':!sheet.lines.length?'Nobody has payable days.':'');
@@ -204,6 +261,7 @@ function Master({ask,site,ReportSection,onChanged}){
   {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:edit?r=><select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:undefined},
   {key:'skill',label:'Skill',value:r=>current(r,'skill'),render:edit?r=><select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:undefined},
   {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&current(r,'scheme')==='FIX'?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
+  {key:'monthlyOtherIncome',label:'Other income / month',value:r=>current(r,'monthlyOtherIncome')||'',render:r=>edit?<input type="number" min={0} step={1} aria-label={`Monthly other income of ${r.name}`} value={current(r,'monthlyOtherIncome')||''} onClick={stop} onChange={choose(r,'monthlyOtherIncome')} style={{width:'7rem'}}/>:current(r,'monthlyOtherIncome')?inr(current(r,'monthlyOtherIncome')):''},
   {key:'ptState',label:'PT state',value:r=>current(r,'ptState'),render:edit?r=><select aria-label={`PT state of ${r.name}`} value={current(r,'ptState')} onClick={stop} onChange={choose(r,'ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select>:undefined},
   {key:'mess',label:'Mess',value:r=>!r.master?'':r.master.messUnit==='none'?'None':`₹${r.master.messAmount} per ${r.master.messUnit}`},
   {key:'pf',label:'PF',value:r=>!r.master?'':r.master.pfApplicable?'Yes':'No'},{key:'pan',label:'PAN',value:m('pan')},{key:'uan',label:'UAN',value:m('uan')},{key:'bankName',label:'Bank',value:m('bankName')},
@@ -211,7 +269,7 @@ function Master({ask,site,ReportSection,onChanged}){
   {key:'origin',label:'From',value:r=>r.master?ORIGIN_LABEL[r.master.origin]||'':''},
   {key:'state',label:'Status',value:r=>r.problem||r.bankProblem||'Complete',render:r=><span className={'fr-state '+(r.problem?'fr-open':r.bankProblem?'fr-open':'fr-locked')}>{r.problem?'Not on the master':r.bankProblem?'No bank details':'Complete'}</span>}];
  const open=row=>{setPicked(row.number);setError('');setProblems([]);const x=row.master||{};
-  setForm({employeeId:row.employeeId,scheme:x.scheme||'HPC',skill:x.skill||'',fixedSalary:x.fixedSalary||'',ptState:x.ptState||'None',messUnit:x.messUnit||'none',messAmount:x.messAmount||'',pfApplicable:x.pfApplicable===false?'No':'Yes',pan:x.pan||'',uan:x.uan||'',bankName:x.bankName||'',accountNo:x.accountNo||'',ifsc:x.ifsc||'',aadhaar:''});};
+  setForm({employeeId:row.employeeId,scheme:x.scheme||'HPC',skill:x.skill||'',fixedSalary:x.fixedSalary||'',monthlyOtherIncome:x.monthlyOtherIncome||'',ptState:x.ptState||'None',messUnit:x.messUnit||'none',messAmount:x.messAmount||'',pfApplicable:x.pfApplicable===false?'No':'Yes',pan:x.pan||'',uan:x.uan||'',bankName:x.bankName||'',accountNo:x.accountNo||'',ifsc:x.ifsc||'',aadhaar:''});};
  const send=async(lines,source,message)=>{
   setBusy(true);setError('');setProblems([]);
   try{const saved=await ask('/api/salary/master',{method:'POST',body:JSON.stringify({site:site.site,lines,source})});onChanged(message(saved));}
@@ -238,7 +296,7 @@ function Master({ask,site,ReportSection,onChanged}){
   <DesignationRules ask={ask} site={site} onChanged={onChanged}/>
   {site.role.prepare&&<details className="am-form">
    <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
-   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
+   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
   </details>}
   {edit&&data&&<div className="am-form">
@@ -266,6 +324,7 @@ function Master({ask,site,ReportSection,onChanged}){
     <label>Scheme<select value={form.scheme} onChange={set('scheme')}>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select></label>
     <label>Skill category (HPC rate)<select required value={form.skill} onChange={set('skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s}>{s}</option>)}</select></label>
     {form.scheme==='FIX'&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
+    <label>Other income per month (₹, paid pro rata)<input type="number" min={0} step={1} value={form.monthlyOtherIncome} onChange={set('monthlyOtherIncome')}/></label>
     <label>PT state<select value={form.ptState} onChange={set('ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>
     <label>Mess deduction<select value={form.messUnit} onChange={set('messUnit')}>{MESS_UNITS.map(u=><option key={u} value={u}>{u==='none'?'None':'Per '+u}</option>)}</select></label>
     {form.messUnit!=='none'&&<label>Mess amount (₹)<input type="number" required min={1} step="0.5" value={form.messAmount} onChange={set('messAmount')}/></label>}

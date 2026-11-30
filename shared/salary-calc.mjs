@@ -69,7 +69,7 @@ const HEADINGS={
  employeeId:['emp id','employee id','emp. id','caliber id','employee code'],scheme:['scheme','salary scheme','salary type'],skill:['skill','skill category','category','hpc category'],
  fixedSalary:['fixed salary','fixed monthly salary','monthly salary','salary'],ptState:['pt state','professional tax state','pt'],messUnit:['mess unit','mess','food unit'],
  messAmount:['mess amount','mess rate','food amount'],pfApplicable:['pf','pf applicable','epf'],pan:['pan','pan no','pan no.'],uan:['uan','uan no','uan no.'],
- bankName:['bank','bank name'],accountNo:['account no','account no.','account number','bank account no','a/c no'],ifsc:['ifsc','ifsc code'],aadhaar:['aadhaar','aadhaar no','aadhaar no.','aadhar','adhar no'],
+ monthlyOtherIncome:['other income','monthly other income','other income monthly','fixed other income'],bankName:['bank','bank name'],accountNo:['account no','account no.','account number','bank account no','a/c no'],ifsc:['ifsc','ifsc code'],aadhaar:['aadhaar','aadhaar no','aadhaar no.','aadhar','adhar no'],
 };
 const heading=value=>text(value).toLowerCase().replace(/[^a-z0-9/.]+/g,' ').trim();
 const yes=value=>!/^(n|no|0|false|not applicable|na)$/i.test(text(value));
@@ -79,12 +79,14 @@ export function checkMasterLine(row={}){
  const skill=text(row.skill).toUpperCase(),fixedSalary=Number(String(row.fixedSalary??'').replace(/[,₹\s]/g,''))||0;
  const state=PT_STATES.find(s=>s.toLowerCase()===text(row.ptState).toLowerCase())||(/^mp$/i.test(text(row.ptState))?'Madhya Pradesh':/^mh$/i.test(text(row.ptState))?'Maharashtra':text(row.ptState)?'':'None');
  const messUnit=MESS_UNITS.find(u=>u===text(row.messUnit).toLowerCase())||(text(row.messUnit)?'':'none'),messAmount=Number(String(row.messAmount??'').replace(/[,₹\s]/g,''))||0;
+ const monthlyOtherIncome=Number(String(row.monthlyOtherIncome??'').replace(/[,₹\s]/g,''))||0;
  const pan=text(row.pan).toUpperCase().replace(/\s+/g,''),uan=text(row.uan).replace(/\D/g,''),ifsc=text(row.ifsc).toUpperCase().replace(/\s+/g,''),accountNo=text(row.accountNo).replace(/[\s']/g,''),aadhaar=text(row.aadhaar).replace(/\D/g,'');
  if(!number)return {error:'No usable Employee ID. Write the CMPL number.'};
  if(!SCHEMES.includes(scheme))return {error:'Scheme must be HPC or FIX (Non-HPC, fixed salary).'};
  if(!SKILLS.includes(skill))return {error:'Skill category must be A, B, C or D: it decides the HPC rate Basic is worked on.'};
  if(scheme==='FIX'&&!(fixedSalary>0))return {error:'A fixed-salary employee needs the fixed monthly salary.'};
  if(fixedSalary<0||fixedSalary>10000000)return {error:'The fixed monthly salary is not a sensible amount.'};
+ if(monthlyOtherIncome<0||monthlyOtherIncome>1000000)return {error:'The monthly other income is not a sensible amount.'};
  if(state==='')return {error:'PT state must be Madhya Pradesh, Maharashtra or None.'};
  if(messUnit==='')return {error:'Mess unit must be day, month or none.'};
  if(messUnit!=='none'&&!(messAmount>0))return {error:'Write the mess amount, or set the mess unit to none.'};
@@ -94,7 +96,7 @@ export function checkMasterLine(row={}){
  if(ifsc&&!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc))return {error:'IFSC must be 11 characters, like SBIN0010455.'};
  if(accountNo&&!/^[0-9A-Z]{6,20}$/i.test(accountNo))return {error:'Account no. must be 6 to 20 letters or digits.'};
  if(aadhaar&&aadhaar.length!==12&&aadhaar.length!==4)return {error:'Aadhaar must be 12 digits (only the last 4 are kept).'};
- return {number,scheme,skill,fixedSalary:scheme==='FIX'?fixedSalary:0,ptState:state,messUnit,messAmount:messUnit==='none'?0:messAmount,pfApplicable:yes(row.pfApplicable??'yes'),
+ return {number,scheme,skill,fixedSalary:scheme==='FIX'?fixedSalary:0,monthlyOtherIncome:Math.round(monthlyOtherIncome),ptState:state,messUnit,messAmount:messUnit==='none'?0:messAmount,pfApplicable:yes(row.pfApplicable??'yes'),
   pan,uan,bankName:text(row.bankName).slice(0,80),accountNo,ifsc,aadhaarLast4:aadhaar.slice(-4)};
 }
 // The rows of an Excel sheet (the first rows may be titles). Every line is a master line or a problem; a file with a
@@ -130,14 +132,16 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
  const unitDays=!hpc&&perDay<rate?round2(earning/rate):null;
  const basicDays=unitDays===null?Math.min(paid,PAY.basicDays):Math.min(PAY.basicDays,Math.trunc(unitDays));
  const basic=money(rate*basicDays),otherAllowance=earning-basic;
- const otherIncome=money(adjust.otherIncome),gross=earning+otherIncome;
+ // Other income of the master (owner, 30 Nov 2026): a fixed monthly amount per employee, paid pro rata on the paid days; not PF wages.
+ const monthlyOtherIncome=money(master.monthlyOtherIncome),earnedOtherIncome=money(monthlyOtherIncome*paid/monthDays);
+ const otherIncome=money(adjust.otherIncome),gross=earning+earnedOtherIncome+otherIncome;
  const pfWage=master.pfApplicable===false?0:basic,pfFixed=pfWage>PAY.pfCeiling;
  const epf=pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate),esic=0;
  const pt=professionalTax(master.ptState,gross,month,gender);
  const mess=!paid?0:master.messUnit==='day'?money(master.messAmount*paid):master.messUnit==='month'?money(master.messAmount):0;
  const otDays=Number(roster.otDays)||0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*perDay);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
- const fy=financialYear(month),expected=hpc?rate*PAY.basicDays:master.fixedSalary;
+ const fy=financialYear(month),expected=(hpc?rate*PAY.basicDays:master.fixedSalary)+monthlyOtherIncome;
  const known=Math.min(Number(prior.months)||0,fy.before),missing=fy.before-known;
  const annual=money(prior.paid)+expected*missing+gross+exGratia+expected*fy.after;
  const yearTax=newRegimeTax(Math.max(0,annual-PAY.stdDeduction));
@@ -145,12 +149,53 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
  const tds=Math.max(0,Math.round((yearTax-deducted)/(fy.after+1)));
  const salaryAdvance=money(adjust.salaryAdvance),loanAdvance=money(adjust.loanAdvance),otherDeduction=money(adjust.otherDeduction);
  const deductions=epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction,net=gross-deductions;
- return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,otherIncome,gross,
+ return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
   pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phWorkedDays,exGratia,toPay:net+exGratia,
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }
-export const SUM_FIELDS=Object.freeze(['earning','basic','otherAllowance','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay']);
+// One employee's salary head by head, in the order of the ERP salary screen the owner showed on 30 Nov 2026
+// (TOTAL DAYS … GROSS EARNING, then the deductions and the pay). line: a salary sheet line (salaryLine plus the roster's
+// day counts). kind 'days' or 'money'. Heads that do not apply to the person are left out.
+export function salaryHeads(line={}){
+ const n=value=>Number(value)||0,heads=[];
+ const add=(head,value,kind='money',note='')=>heads.push({head,value:n(value),kind,note});
+ const hpc=line.scheme==='HPC';
+ add('TOTAL DAYS',line.monthDays,'days');
+ add('PRESENT DAYS',line.present,'days');
+ if(n(line.holidays))add('HOLIDAYS (PH)',line.holidays,'days');
+ if(n(line.paidLeave))add('PAID LEAVE',line.paidLeave,'days');
+ if(n(line.od))add('ON DUTY',line.od,'days');
+ add('OVER TIME',line.otDays,'days');
+ add('ACTUAL PAID DAYS',line.payableDays,'days');
+ if(hpc)add('WAGE RATE (PER DAY)',line.rate,'money',`HPC rate of category ${line.skill||''}`);
+ else add('BASIC',line.fixedSalary,'money','Fixed monthly salary');
+ add('PAID DAYS',line.payableDays,'days');
+ add(hpc?'EARNED WAGES':'EARNEDBASICACT',line.earning,'money',hpc?'Wage rate × paid days':'Basic ÷ month days × paid days');
+ add('CTC',n(line.earning)+n(line.earnedOtherIncome),'money');
+ add('GOVBASIC',line.rate,'money',`HPC rate of category ${line.skill||''}`);
+ add('CALCULATEPAIDDAYS',line.unitDays!==null&&line.unitDays!==undefined?line.unitDays:line.payableDays,'days',line.unitDays!==null&&line.unitDays!==undefined?'Earned ÷ GOVBASIC':'');
+ add('LPC DAYS',line.basicDays,'days',`Paid days up to ${PAY.basicDays}`);
+ add('EARNED BASIC',line.basic,'money','GOVBASIC × LPC days');
+ add('PERFORMANCE INCENTIVE',line.otherAllowance,'money','Earned − earned basic');
+ add('EARNED OTHER INCOME',line.earnedOtherIncome,'money',n(line.monthlyOtherIncome)?`${n(line.monthlyOtherIncome)} a month × paid days ÷ month days`:'');
+ if(n(line.otherIncome))add('OTHER INCOME (THIS MONTH)',line.otherIncome);
+ add('GROSS EARNING',line.gross);
+ add('EPF',line.epf,'money',line.pfFixed?'Fixed above the ceiling':'12% of earned basic');
+ if(n(line.esic))add('ESIC',line.esic);
+ add('PROFESSIONAL TAX',line.pt);
+ if(n(line.mess))add('MESS',line.mess);
+ if(n(line.tds))add('TDS',line.tds);
+ if(n(line.salaryAdvance))add('SALARY ADVANCE',line.salaryAdvance);
+ if(n(line.loanAdvance))add('LOAN ADVANCE',line.loanAdvance);
+ if(n(line.otherDeduction))add('OTHER DEDUCTION',line.otherDeduction);
+ add('TOTAL DEDUCTION',line.deductions);
+ add('NET PAY',line.net);
+ if(n(line.exGratia))add('EX-GRATIA (OT + PH)',line.exGratia);
+ add('TO PAY',line.toPay);
+ return heads.map((h,i)=>({sn:i+1,...h}));
+}
+export const SUM_FIELDS=Object.freeze(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay']);
 export function salaryTotals(lines){
  const totals=Object.fromEntries(SUM_FIELDS.map(field=>[field,0]));
  for(const line of lines)for(const field of SUM_FIELDS)totals[field]+=Number(line[field])||0;
@@ -163,7 +208,7 @@ export function salaryTotals(lines){
 // The result goes through checkMasterLine like an Excel line.
 export function quickMasterLine(person,pick={},ptState='None'){
  const old=person?.master||{},value=(key,fallback='')=>pick[key]!==undefined?pick[key]:old[key]??fallback;
- return {employeeId:person?.employeeId||'',scheme:value('scheme'),skill:value('skill'),fixedSalary:value('fixedSalary'),ptState:value('ptState',ptState),
+ return {employeeId:person?.employeeId||'',scheme:value('scheme'),skill:value('skill'),fixedSalary:value('fixedSalary'),monthlyOtherIncome:value('monthlyOtherIncome'),ptState:value('ptState',ptState),
   messUnit:old.messUnit||'none',messAmount:old.messAmount||'',pfApplicable:old.pfApplicable===false?'No':'Yes',
   pan:old.pan||'',uan:old.uan||'',bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||'',aadhaar:''};
 }
@@ -197,7 +242,7 @@ export function checkRule(row={}){
  if(scheme==='FIX'&&!(fixedSalary>0&&fixedSalary<=10000000))return {error:`${designation}: a Non-HPC rule needs the fixed monthly salary.`};
  return {designation,key,scheme,skill,fixedSalary:scheme==='FIX'?Math.round(fixedSalary):0};
 }
-const BUILT_FIELDS=['scheme','skill','fixedSalary','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','origin'];
+const BUILT_FIELDS=['scheme','skill','fixedSalary','monthlyOtherIncome','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','origin'];
 export const sameMaster=(a,b)=>Boolean(a&&b)&&BUILT_FIELDS.every(key=>String(a[key]??'')===String(b[key]??''));
 // person: {number, designation}; rule: the designation's rule or null; hr: the person's HR Pulse details or null;
 // existing: the saved master line or null; ptState: the site's default. Returns the line to keep, or null (nothing to build).
@@ -216,7 +261,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
   :rule?{scheme:rule.scheme,skill:rule.skill,fixedSalary:rule.scheme==='FIX'?Number(rule.fixedSalary)||0:0,origin:'rule'}:null;
  if(!pay)return null;
  const old=existing||{};
- return {...pay,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState||ptState,messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0,
+ return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState||ptState,messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0,
   pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...(bank||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
   aadhaarLast4:old.aadhaarLast4||''};
 }

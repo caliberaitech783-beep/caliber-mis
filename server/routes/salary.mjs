@@ -46,6 +46,7 @@ export const SALARY_SCHEMA=`
  CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_runs_live ON mis_salary_runs(site_key,month) WHERE replaced_at IS NULL;
  CREATE INDEX IF NOT EXISTS mis_salary_runs_month ON mis_salary_runs(month) WHERE replaced_at IS NULL;
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual';
+ ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS monthly_other_income NUMERIC(12,2) NOT NULL DEFAULT 0;
  CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
   skill TEXT NOT NULL CHECK(skill IN ('A','B','C','D')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS mis_salary_rule_log(id BIGSERIAL PRIMARY KEY,designation_key TEXT NOT NULL,before JSONB,after JSONB,by_login TEXT NOT NULL,by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL DEFAULT NOW());`;
@@ -57,7 +58,7 @@ const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
-const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),ptState:row.pt_state,messUnit:row.mess_unit,messAmount:Number(row.mess_amount),
+const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),monthlyOtherIncome:Number(row.monthly_other_income)||0,ptState:row.pt_state,messUnit:row.mess_unit,messAmount:Number(row.mess_amount),
  pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
 const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at});
 // HR Pulse's salary details are read at most every 10 minutes; a failed read keeps the last answer.
@@ -163,13 +164,13 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
      await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7
       WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10`,[number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan]);
     }else{
-     await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,origin,updated_by,updated_name,updated_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17)
+     await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,origin,updated_by,updated_name,updated_at,monthly_other_income)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17,$18)
       ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,
        mess_unit=EXCLUDED.mess_unit,mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,bank_name=EXCLUDED.bank_name,account_no=EXCLUDED.account_no,
-       ifsc=EXCLUDED.ifsc,origin=EXCLUDED.origin,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at
+       ifsc=EXCLUDED.ifsc,origin=EXCLUDED.origin,monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at
       WHERE mis_salary_master.origin<>'manual'`,
-      [number,name||'',line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4||'',line.origin,at_]);
+      [number,name||'',line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4||'',line.origin,at_,line.monthlyOtherIncome||0]);
     }
     const {updatedBy,updatedAt,...before}=existing||{};
     await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',
@@ -251,12 +252,12 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    const before=await readMasters(client,checked.map(l=>l.number));
    added=checked.filter(line=>!before.has(line.number)).length;
    for(const line of checked){
-    await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,updated_by,updated_name,updated_at)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+    await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,updated_by,updated_name,updated_at,origin,monthly_other_income)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'manual',$19)
      ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,mess_unit=EXCLUDED.mess_unit,
       mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,bank_name=EXCLUDED.bank_name,account_no=EXCLUDED.account_no,ifsc=EXCLUDED.ifsc,
-      aadhaar_last4=CASE WHEN EXCLUDED.aadhaar_last4='' THEN mis_salary_master.aadhaar_last4 ELSE EXCLUDED.aadhaar_last4 END,origin='manual',updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at`,
-     [line.number,people.get(line.number).name,line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4,who,label,at_]);
+      aadhaar_last4=CASE WHEN EXCLUDED.aadhaar_last4='' THEN mis_salary_master.aadhaar_last4 ELSE EXCLUDED.aadhaar_last4 END,origin='manual',monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at`,
+     [line.number,people.get(line.number).name,line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4,who,label,at_,line.monthlyOtherIncome||0]);
     const {updatedBy,updatedAt,...old}=before.get(line.number)||{};
     await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',[line.number,before.has(line.number)?JSON.stringify(old):null,JSON.stringify(line),source==='import'?'import':'edit',who,label,at_]);
    }
@@ -324,6 +325,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    const gender=genderOf(person.number);
    const adjust=adjustOf.get(person.number)||{},figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender});
    lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
+    // The roster's day counts, for the employee's salary head by head (salaryHeads).
+    present:Number(person.present)||0,holidays:Number(person.holidays)||0,od:Number(person.od)||0,paidLeave:Number(person.paidLeave)||0,absent:Number(person.absent)||0,
     ...figures,remark:adjust.remark||'',pan:master.pan,uan:master.uan,bankName:master.bankName,accountNo:master.accountNo,ifsc:master.ifsc,aadhaar:master.aadhaarLast4?'XXXX XXXX '+master.aadhaarLast4:'',
     bankProblem:bankProblem(master)});
   }
@@ -374,7 +377,24 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    pf:{lines:pfLines,summary:pfSummary(pfLines),noUan:pfLines.filter(l=>!l.uan).length,ecr:ecrText(pfLines.filter(l=>l.uan))},
    tds:{lines:tdsLines,paid:tdsLines.reduce((t,l)=>t+l.paid,0),tds:tdsLines.reduce((t,l)=>t+l.tds,0),deducted:tdsLines.filter(l=>l.tds>0).length,noPan:tdsLines.filter(l=>l.tds>0&&!l.pan).length}};
  }
- return {ensure,overview,masterList,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,run,statutory,masterBank,masterBanks};
+ // "Delete Salary for Given Month" (owner's ERP screen, 30 Nov 2026): Office HR takes the saved calculation back while it is
+ // still with Office HR (saved, or returned). It is kept, marked replaced with who deleted it and why; nothing is paid from it.
+ async function remove({site,month,reason,user}){
+  const at=place(site,month);
+  await allow(user,at.site,'prepare');
+  const why=clean(reason,300);
+  if(why.length<10)throw fail(400,'Write why the salary of this month is deleted (at least 10 letters).');
+  await ensure();
+  const who=lower(user.login),label=clean(user.name,80)||who;
+  return transaction(async client=>{
+   const old=await liveRun(client,at.siteKey,month,true);
+   if(!old)throw fail(404,`No salary of ${at.site} for ${monthLabel(month)} is saved.`);
+   refuseAfterSave(old);
+   await client.query('UPDATE mis_salary_runs SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,iso(),`deleted by ${who} (${label}): ${why}`.slice(0,400)]);
+   return {site:at.site,month,calcNo:old.calc_no,deleted:true};
+  });
+ }
+ return {ensure,overview,masterList,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,remove,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -401,6 +421,11 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   res.json(result);
  }));
  app.get('/api/salary/calculate',requireSession,wrap(async(req,res)=>{res.json(await salary.calculate({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
+ app.post('/api/salary/delete',requireSession,wrap(async(req,res)=>{
+  const body=req.body||{},result=await salary.remove({site:body.site,month:String(body.month||''),reason:body.reason,user:user(req)});
+  audit(req,'Delete the salary of a month',`${result.calcNo} ${result.site} ${result.month}`,{reason:String(body.reason||'').slice(0,300)});
+  res.json(result);
+ }));
  app.post('/api/salary/save',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.save({site:body.site,month:String(body.month||''),payDate:body.payDate,user:user(req)});
   audit(req,'Save the salary calculation',`${result.calcNo} ${result.site} ${result.month}`,{employees:result.totals.employees,gross:result.totals.gross,toPay:result.totals.toPay,replaced:result.replaced});

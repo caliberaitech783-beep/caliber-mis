@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,salaryHeads,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -79,7 +79,7 @@ test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered
 
 test('a salary master line is checked; an Excel with one bad line saves nothing',()=>{
  const good={employeeId:'CMPL8812',scheme:'hpc',skill:'c',ptState:'mh',messUnit:'day',messAmount:'150',pfApplicable:'Y',pan:'abcde1234f',uan:'100091234567',bankName:'SBI',accountNo:"'38200114567",ifsc:'sbin0010455',aadhaar:'1234 5678 3381'};
- assert.deepEqual(checkMasterLine(good),{number:'8812',scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'ABCDE1234F',uan:'100091234567',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:'3381'});
+ assert.deepEqual(checkMasterLine(good),{number:'8812',scheme:'HPC',skill:'C',fixedSalary:0,monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'ABCDE1234F',uan:'100091234567',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:'3381'});
  assert.equal(checkMasterLine({...good,scheme:'Non-HPC',fixedSalary:'50,000'}).fixedSalary,50000);
  assert.equal(checkMasterLine({...good,pfApplicable:'No'}).pfApplicable,false);
  assert.match(checkMasterLine({...good,employeeId:''}).error,/Employee ID/);
@@ -109,7 +109,7 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
  // A person with no master yet: the picks and the site's PT state make a whole line.
  const fresh={number:'19880',employeeId:'CMPL19880',name:'AAR MOHAMMAD',designation:'TIPPER DRIVER',master:null};
  assert.deepEqual(checkMasterLine(quickMasterLine(fresh,{scheme:'HPC',skill:'C'},'Maharashtra')),
-  {number:'19880',scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',aadhaarLast4:''});
+  {number:'19880',scheme:'HPC',skill:'C',fixedSalary:0,monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',aadhaarLast4:''});
  assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'HPC'},'Maharashtra')).error,/A, B, C or D/,'a scheme alone is not enough');
  assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B'},'Maharashtra')).error,/fixed monthly salary/);
  assert.equal(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B',fixedSalary:'28000'},'Maharashtra')).fixedSalary,28000);
@@ -252,7 +252,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const requireSession=()=>{},seen=[];
  registerSalary({get:add('GET'),post:add('POST')},{requireSession,isAdministrator:session=>session.login==='mis.admin',
   salary:{calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'Office.HR',name:'Office HR'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
  await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11'}});
@@ -273,7 +273,7 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  assert.match(checkRule({designation:'Supervisor',scheme:'FIX',skill:'D'}).error,/fixed monthly salary/);
  assert.equal(checkRule({designation:'Helper',scheme:''}).remove,true);
  const rule={scheme:'HPC',skill:'B',fixedSalary:0},hrBank={bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'',uan:''};
- assert.deepEqual(builtMaster({rule,hr:hrBank,ptState:'Maharashtra'}),{scheme:'HPC',skill:'B',fixedSalary:0,origin:'rule',ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:''});
+ assert.deepEqual(builtMaster({rule,hr:hrBank,ptState:'Maharashtra'}),{scheme:'HPC',skill:'B',fixedSalary:0,origin:'rule',monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:''});
  assert.equal(builtMaster({rule,hr:{...hrBank,scheme:'FIX',skill:'D',fixedSalary:45000}}).origin,'hr','the person\'s own joining record comes before the rule');
  assert.equal(builtMaster({hr:hrBank}),null,'no rule and no own salary: nothing is built');
  const manual={scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',origin:'manual'};
@@ -322,4 +322,37 @@ test('the salary master page shows the Designation Salary Rule and where each li
  assert.match(page,/key:'origin',label:'From'/);
  assert.match(page,/<summary>Import the salary master from Excel \(optional/);
  assert.match(source('server/services/hr-employee-sync.mjs'),/salaryDetails:\(\)=>read\('salary-details'\)/);
+});
+
+test('the ERP salary screen: other income a month paid pro rata, the heads in its order, and Delete salary for given month',async t=>{
+ // CMPL20457, Majri, October 2026 on the owner's ERP screen: Basic 33,000, category C, 25 paid days of 31.
+ const master=checkMasterLine({employeeId:'CMPL20457',scheme:'FIX',skill:'C',fixedSalary:33000,monthlyOtherIncome:'1,321',ptState:'Maharashtra'});
+ assert.equal(master.monthlyOtherIncome,1321);
+ const line={...salaryLine({master,roster:{payableDays:25},month:'2026-10'}),present:25,holidays:0,od:0,paidLeave:0};
+ assert.deepEqual([line.unitDays,line.basicDays,line.basic,line.earnedOtherIncome],[18.9,18,25362,1065],'GOVBASIC 1,409 × 18 = 25,362; other income 1,321 × 25 ÷ 31 = 1,065, as on the ERP');
+ assert.equal(line.gross,line.earning+line.earnedOtherIncome);
+ assert.deepEqual([line.pfWage,line.epf],[25362,3000],'other income is not PF wages; earned basic above ₹25,000 takes the fixed ₹3,000');
+ const heads=salaryHeads(line),value=name=>heads.find(h=>h.head===name)?.value;
+ assert.deepEqual(heads.slice(0,4).map(h=>h.head),['TOTAL DAYS','PRESENT DAYS','OVER TIME','ACTUAL PAID DAYS']);
+ assert.deepEqual([value('TOTAL DAYS'),value('BASIC'),value('GOVBASIC'),value('CALCULATEPAIDDAYS'),value('LPC DAYS'),value('EARNED BASIC'),value('EARNED OTHER INCOME'),value('GROSS EARNING')],[31,33000,1409,18.9,18,25362,1065,line.gross]);
+ assert.equal(value('PERFORMANCE INCENTIVE'),line.earning-25362);
+ assert.equal(heads.at(-1).head,'TO PAY');
+ // Delete salary for given month: only Office HR, with a reason, only while the sheet is with Office HR.
+ const {db,salary,state,office,rhr}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
+ state.locked=true;
+ const saved=await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office});
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'Wrong roster lock',user:rhr}),403);
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'oops',user:office}),400,/at least 10 letters/);
+ assert.deepEqual(await salary.remove({site:'Majri OC',month:'2026-11',reason:'Roster to be corrected',user:office}),{site:'Majri OC',month:'2026-11',calcNo:saved.calcNo,deleted:true});
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',user:office})).saved,null,'the month is no longer saved');
+ const kept=(await db.query('SELECT replaced_by FROM mis_salary_runs WHERE calc_no=$1',[saved.calcNo])).rows[0].replaced_by;
+ assert.match(kept,/^deleted by office\.hr \(Office HR\): Roster to be corrected$/,'the deleted calculation is kept with who and why');
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'Roster to be corrected',user:office}),404);
+ assert.equal((await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-03',user:office})).replaced,'','it can be prepared again');
+ const page=source('src/salary-processing.jsx');
+ assert.match(page,/\['employee','Employee salary'\]/);
+ assert.match(page,/Prepare for all<\/button>/);
+ assert.match(page,/Delete salary for given month<\/button>/);
 });
