@@ -33,6 +33,7 @@ const lastBy=(day,level)=>[...day.trail].reverse().find(t=>t.level===level&&t.ac
 export default function AttendanceApproval({session,ReportSection}){
  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [site,setSite]=useState(''),[date,setDate]=useState(''),[detail,setDetail]=useState(null),[reason,setReason]=useState(''),[acting,setActing]=useState(false);
+ const [selectedDates,setSelectedDates]=useState([]);
  const run=useRef(0);
  const headers={Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'};
  const load=async()=>{
@@ -74,6 +75,7 @@ export default function AttendanceApproval({session,ReportSection}){
  const siteNoBatch=noBatch.filter(d=>d.siteKey===site).sort((a,b)=>a.date.localeCompare(b.date));
  const siteName=sites.find(r=>r.key===site)?.site||siteDays[0]?.site||'';
  const day=siteDays.find(d=>d.date===date);
+ const frozenDates=siteDays.filter(d=>isFrozenLevel(d.level)).map(d=>d.date),selectedFrozen=selectedDates.filter(one=>frozenDates.includes(one));
 
  const act=async(action,target=day)=>{
   if(!target)return;
@@ -123,7 +125,8 @@ export default function AttendanceApproval({session,ReportSection}){
   {key:'back',label:'Sent back',value:r=>r.back,render:figure('back')},{key:'locked',label:'Locked',value:r=>r.locked,render:figure('locked')},
   {key:'mine',label:'Waiting for you',value:r=>r.mine,render:figure('mine')},
   {key:'noBatch',label:'No batch',value:r=>r.noBatch,render:figure('noBatch')}];
- const dayColumns=[{key:'date',label:'Date',value:d=>d.date,render:d=><strong>{displayDate(d.date)}</strong>},
+ const dayColumns=[{key:'select',label:'Select',value:d=>selectedDates.includes(d.date)?1:0,render:d=>isFrozenLevel(d.level)?<input type="checkbox" checked={selectedDates.includes(d.date)} aria-label={`Select ${displayDate(d.date)} for one OTP`} onClick={event=>event.stopPropagation()} onChange={event=>setSelectedDates(current=>event.target.checked?[...new Set([...current,d.date])]:current.filter(one=>one!==d.date))}/>:null},
+  {key:'date',label:'Date',value:d=>d.date,render:d=><strong>{displayDate(d.date)}</strong>},
   {key:'batches',label:'Batches',value:d=>d.noWork?-1:d.batches,render:d=>d.noWork?<>{pill('No work at site','#5F5E5A')}<small className="cr-sub">{d.noWork.reason}</small></>:<>{count(d.batches)}<small className="cr-sub">{d.shifts.join(', ')}</small></>},
   ...APPROVAL_LEVELS.map(l=>({key:'lv'+l.level,label:`${l.level} · ${l.label}`,value:d=>d.level>l.level?1:0,render:d=><>{levelCell(d,l.level)}{lastBy(d,l.level)&&<small className="cr-sub">{lastBy(d,l.level).name} · {istTime(lastBy(d,l.level).at)}</small>}</>})),
   {key:'status',label:'Status',value:d=>d.status,render:statusText}];
@@ -147,13 +150,17 @@ export default function AttendanceApproval({session,ReportSection}){
    description="One line per site: its days at each level. Press a line or a figure for its days."
    rows={sites.length&&total?[...sites,total]:[]} columns={siteColumns} rowKey={r=>r.key} isTotalRow={r=>Boolean(r.total)}
    rowClassName={r=>(r.total?'tt-total':'')+(site&&r.key===site?' report-row-picked':'')}
-   onRowClick={r=>{if(!r.total){setSite(r.key);setDate('');}}} emptyMessage={busy?'Reading the batches…':'No day of your sites is in attendance approval. An administrator sets the approvers below.'}/>
+   onRowClick={r=>{if(!r.total){setSite(r.key);setDate('');setSelectedDates([]);}}} emptyMessage={busy?'Reading the batches…':'No day of your sites is in attendance approval. An administrator sets the approvers below.'}/>
   {/* The buttons and the no-batch dates go under Step 2, not inside it: ReportSection draws its children in place of its
       table, so "Approve all" used to hide the day list whenever a day was waiting for the login (found 30 Nov 2026). */}
   {site&&<ReportSection key={'aa-days-'+site} reportKey="Attendance approval days" title={`Step 2 · ${siteName} · Days`} category="attendance-approval-days" dataReady={!busy} recordDateFilter={false}
    description="One approval per day: all batches of that date. Press a day to see it and approve or send it back."
    rows={siteDays} columns={dayColumns} rowKey={d=>d.date} rowClassName={d=>d.date===date?'report-row-picked':''}
    onRowClick={d=>setDate(d.date)} emptyMessage="No day of this site has a batch or a no-work mark yet."/>}
+  {site&&selectedFrozen.length>0&&<div className="cr-embedded" aria-label="Selected attendance dates OTP">
+   <p className="cr-note"><strong>{selectedFrozen.length} selected frozen date{selectedFrozen.length===1?'':'s'}</strong>: {selectedFrozen.map(displayDate).join(', ')}. One Director OTP will reopen exactly these dates.</p>
+   <AttendanceUnlock key={'unlock-selected-'+site+selectedFrozen.join('-')} session={session} site={siteName} dates={selectedFrozen} onUnlocked={async()=>{setSelectedDates([]);await load();}}/>
+  </div>}
   {site&&siteDays.some(d=>d.mine&&d.status==='waiting')&&<div className="cr-actions"><button type="button" disabled={acting} onClick={()=>void approveAllMine()}>Approve all {siteDays.filter(d=>d.mine&&d.status==='waiting').length} day(s) waiting for me</button></div>}
   {site&&siteNoBatch.length>0&&<NoBatchDates key={'nb-'+site} site={siteName} dates={siteNoBatch} headers={headers} busy={acting}
    onMarked={async text=>{setError('');setNotice(text);await load();}} onError={setError}/>}

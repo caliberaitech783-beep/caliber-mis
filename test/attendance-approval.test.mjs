@@ -331,6 +331,22 @@ test('a day frozen at Office HR (not yet locked) is reopened with a Director OTP
  assert.equal((await f.db.query("SELECT count(*)::int AS n FROM mis_attendance_locked_sites WHERE book_date='2026-11-18'")).rows[0].n,0);
 });
 
+test('one Director OTP reopens exactly the selected dates of one site',async()=>{
+ const f=await fixture();
+ await f.approval.reconcile();await f.approval.notifyDue();
+ for(const chat of ['chat-sasti.hr','chat-office.hr','chat-rhr.wcl','chat-director.one'])await tap(f,chat);
+ await f.db.query(`INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,signature,trail,creators,locked_at)
+  SELECT site_key,'2026-11-19',site,level,status,signature,trail,creators,locked_at FROM mis_attendance_days WHERE site_key='sasti ob' AND book_date='2026-11-18'`);
+ await f.db.query("INSERT INTO mis_attendance_locked_sites(site,book_date) VALUES('sasti ob','2026-11-19')");
+ const dates=['2026-11-18','2026-11-19'];
+ const request=await f.approval.requestUnlock({site:'Sasti OC',dates,reason:'The selected dates contain cards with the wrong driver',login:'maker1',name:'Maker One'});
+ assert.match(f.otps.at(-1).message,/2 selected dates: 18-11-2026, 19-11-2026/);
+ const unlocked=await f.approval.verifyUnlock({id:request.id,otp:f.otps.at(-1).otp,login:'maker1'});
+ assert.deepEqual(unlocked.dates,dates);
+ const rows=(await f.db.query("SELECT book_date::text AS date,status FROM mis_attendance_days WHERE site_key='sasti ob' AND book_date=ANY($1::date[]) ORDER BY book_date",[dates])).rows;
+ assert.deepEqual(rows,[{date:'2026-11-18',status:'unlocked'},{date:'2026-11-19',status:'unlocked'}]);
+});
+
 test('the OTP request and unlock are reachable for every MIS login, and the reopen window shows the Director OTP panel',()=>{
  const session={permissions:{separateMisCredentials:true,misDesktopAccess:[]}};
  assert.equal(misRequestAllowed(session,{path:'/api/attendance-approval/lock',method:'GET'}),true);

@@ -87,6 +87,7 @@ export const ATTENDANCE_APPROVAL_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_attendance_unlock_otps(id UUID PRIMARY KEY,site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT NOT NULL,reason TEXT NOT NULL,
   requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
+ ALTER TABLE mis_attendance_unlock_otps ADD COLUMN IF NOT EXISTS dates JSONB;
  CREATE INDEX IF NOT EXISTS mis_attendance_unlock_otps_day ON mis_attendance_unlock_otps(site_key,book_date,requested_at DESC);
  -- A date with no batch that Site HR marked "No work at site" (owner, 30 Nov 2026). One live mark per site and date;
  -- a Director's OTP that reopens the date takes the mark away (removed_at), and the line is kept.
@@ -591,28 +592,29 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    levelLabel:row?levelLabel(row.level):'',directors,rhr:directors,request:publicUnlock(live)};
  }
  // A user who needs to reopen a batch of a frozen day asks; the Directors of the site (Level 4) get the OTP.
- async function requestUnlock({site,date,reason,login,name}){
-  if(!validDate(date))throw fail(400,'Choose a date.');
+ async function requestUnlock({site,date,dates,reason,login,name}){
+  const selected=[...new Set((Array.isArray(dates)&&dates.length?dates:[date]).map(String))].sort();
+  if(!selected.length||selected.length>ACT_MANY_MAX||selected.some(day=>!validDate(day)))throw fail(400,'Choose valid attendance dates for one site.');
   const why=clean(reason,500);
   if(why.length<UNLOCK_REASON_MIN)throw fail(400,'Write why this day has to be reopened (at least '+UNLOCK_REASON_MIN+' letters).');
   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
   await ensure();
   const key=siteKey(site),label=siteLabel(site);
-  const row=(await pool.query('SELECT level FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[key,date])).rows[0];
-  if(!isFrozenLevel(row?.level))throw fail(409,'This day is not frozen: Site HR has not approved it yet. Reopen the batch as usual.');
-  const salary=await salaryLocked?.({site:label,date});
-  if(salary)throw fail(423,salary);
+  const rows=(await pool.query('SELECT book_date::text AS date,level FROM mis_attendance_days WHERE site_key=$1 AND book_date=ANY($2::date[])',[key,selected])).rows,byDate=new Map(rows.map(row=>[row.date,row]));
+  const open=selected.find(day=>!isFrozenLevel(byDate.get(day)?.level));
+  if(open)throw fail(409,`${displayDate(open)} is not frozen: Site HR has not approved it yet. Reopen its batch as usual.`);
+  for(const day of selected){const salary=await salaryLocked?.({site:label,date:day});if(salary)throw fail(423,salary);}
   const directors=approversFor(await approvers(),label,4);
   if(!directors.length)throw fail(409,'No Director is set for '+label+' on Masters › Attendance approval, so the OTP cannot be sent.');
-  const live=(await pool.query("SELECT * FROM mis_attendance_unlock_otps WHERE site_key=$1 AND book_date=$2::date AND status='sent' ORDER BY requested_at DESC LIMIT 1",[key,date])).rows[0];
+  const live=(await pool.query("SELECT * FROM mis_attendance_unlock_otps WHERE site_key=$1 AND status='sent' AND (book_date=ANY($2::date[]) OR dates ?| $2::text[]) ORDER BY requested_at DESC LIMIT 1",[key,selected])).rows[0];
   if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),requestedName=clean(name,80)||lower(login);
-  const message=unlockOtpMessage({site:label,region:siteRegion(label),date,requestedBy:requestedName,reason:why,otp,minutes:OTP_TTL_MINUTES});
+  const message=unlockOtpMessage({site:label,region:siteRegion(label),dates:selected,requestedBy:requestedName,reason:why,otp,minutes:OTP_TTL_MINUTES});
   const delivery=await deliverOtp({logins:directors,message,otp,eventKey:'attendance-unlock-otp:'+id});
   if(!delivery?.sentTo?.length)throw fail(409,('No Director of '+label+' has Telegram or a mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
   if(live)await pool.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1 AND status='sent'",[live.id]);
-  const saved=(await pool.query(`INSERT INTO mis_attendance_unlock_otps(id,site_key,book_date,site,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at)
-   VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,[id,key,date,label,why,lower(login),requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),iso()])).rows[0];
+  const saved=(await pool.query(`INSERT INTO mis_attendance_unlock_otps(id,site_key,book_date,site,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,dates)
+   VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb) RETURNING *`,[id,key,selected[0],label,why,lower(login),requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),iso(),JSON.stringify(selected)])).rows[0];
   return publicUnlock(saved);
  }
  // The OTP entered by the person who asked (or by a Director). Right: the day is reopened; wrong: counted, five at most.
@@ -631,26 +633,29 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
     await client.query('COMMIT');
     throw fail(400,check.message);
    }
-   const day=(await client.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date FOR UPDATE',[row.site_key,row.date])).rows[0];
-   if(!isFrozenLevel(day?.level)){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(409,'This day is not frozen any more.');}
+   const dates=Array.isArray(row.dates)&&row.dates.length?row.dates:[row.date];
+   const days=(await client.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE site_key=$1 AND book_date=ANY($2::date[]) FOR UPDATE',[row.site_key,dates])).rows;
+   if(days.length!==dates.length||days.some(day=>!isFrozenLevel(day.level))){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(409,'One of the selected days is not frozen any more.');}
    // The month was locked for salary after the OTP was asked: the day stays locked.
-   const salary=await salaryLocked?.({site:day.site,date:row.date});
-   if(salary){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(423,salary);}
-   const state=unlockDay(asState(day),{login:row.requested_by,name:row.requested_name,at,reason:row.reason,approvedBy:row.sent_to,otpId:row.id});
-   await saveDay(client,{siteKey:row.site_key,date:row.date,site:day.site,creators:day.creators||[]},state,at);
-   const raws=(await client.query('SELECT site FROM mis_attendance_locked_sites WHERE book_date=$1::date',[row.date])).rows.map(r=>r.site).filter(raw=>siteKey(raw)===row.site_key);
-   if(raws.length)await client.query('DELETE FROM mis_attendance_locked_sites WHERE book_date=$1::date AND site=ANY($2::text[])',[row.date,raws]);
+   for(const day of days){const salary=await salaryLocked?.({site:day.site,date:day.date});if(salary){await client.query("UPDATE mis_attendance_unlock_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(423,salary);}}
+   const unlocked=[];
+   for(const day of days){
+    const state=unlockDay(asState(day),{login:row.requested_by,name:row.requested_name,at,reason:row.reason,approvedBy:row.sent_to,otpId:row.id});
+    await saveDay(client,{siteKey:row.site_key,date:day.date,site:day.site,creators:day.creators||[]},state,at);
+    const raws=(await client.query('SELECT site FROM mis_attendance_locked_sites WHERE book_date=$1::date',[day.date])).rows.map(r=>r.site).filter(raw=>siteKey(raw)===row.site_key);
+    if(raws.length)await client.query('DELETE FROM mis_attendance_locked_sites WHERE book_date=$1::date AND site=ANY($2::text[])',[day.date,raws]);
+    const noWork=(await client.query("UPDATE mis_attendance_no_work SET removed_at=$3,removed_by=$4,removed_reason=$5 WHERE site_key=$1 AND book_date=$2::date AND removed_at IS NULL RETURNING id",[row.site_key,day.date,at,'Director OTP for '+row.requested_by,row.reason])).rows.length>0;
+    unlocked.push({day,noWork});
+   }
    await client.query("UPDATE mis_attendance_unlock_otps SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at,who,check.attempts]);
    // A "No work at site" date reopened: the mark goes, so its batches may be created (or Site HR marks it again).
-   const noWork=(await client.query("UPDATE mis_attendance_no_work SET removed_at=$3,removed_by=$4,removed_reason=$5 WHERE site_key=$1 AND book_date=$2::date AND removed_at IS NULL RETURNING id",
-    [row.site_key,row.date,at,'Director OTP for '+row.requested_by,row.reason])).rows.length>0;
    await client.query('COMMIT');
-   result={row,day,noWork};
+   result={row,unlocked};
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
-  const {row,day,noWork}=result,list=await approvers();
-  await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:row.date,by:row.requested_name||row.requested_by,reason:row.reason,directors:(row.sent_to||[]).join(', '),noWork}));
-  return {site:day.site,date:row.date,unlocked:true,status:'unlocked'};
+  const {row,unlocked}=result,list=await approvers();
+  for(const {day,noWork} of unlocked)await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:day.date,by:row.requested_name||row.requested_by,reason:row.reason,directors:(row.sent_to||[]).join(', '),noWork}));
+  return {site:unlocked[0].day.site,date:unlocked[0].day.date,dates:unlocked.map(one=>one.day.date),unlocked:true,status:'unlocked'};
  }
  return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,idle,act,actMany,markNoWork,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
   start({everyMs=120000,firstMs=45000}={}){if(timer)return;setTimeout(()=>void tick(),firstMs).unref?.();timer=setInterval(()=>void tick(),everyMs);timer.unref?.();},
@@ -700,15 +705,15 @@ export function registerAttendanceApproval(app,{approval,requireSession,isAdmini
  }));
  app.get('/api/attendance-approval/lock',requireSession,wrap(async(req,res)=>{res.set('Cache-Control','no-store').json(await approval.lockStatus({site:req.query.site,date:req.query.date}));}));
  app.post('/api/attendance-approval/unlock',requireSession,wrap(async(req,res)=>{
-  const {site,date,reason}=req.body||{};
+  const {site,date,dates,reason}=req.body||{};
   if(!await mayAsk(req,site))throw fail(403,'This site is not assigned to your login.');
-  const request=await approval.requestUnlock({site,date,reason,...who(req)});
-  req.audit={eventType:'Approval',module:'Attendance approval',action:'Ask a Director for the reopen OTP',targetType:'Site day',targetReference:siteLabel(site)+' '+date,details:{reason:clean(reason,500),sentTo:request.sentTo,channels:request.channels}};
+  const request=await approval.requestUnlock({site,date,dates,reason,...who(req)});
+  req.audit={eventType:'Approval',module:'Attendance approval',action:'Ask a Director for the reopen OTP',targetType:'Site day',targetReference:siteLabel(site)+' '+(Array.isArray(dates)?dates.join(', '):date),details:{reason:clean(reason,500),sentTo:request.sentTo,channels:request.channels}};
   res.status(201).json({request});
  }));
  app.post('/api/attendance-approval/unlock/verify',requireSession,wrap(async(req,res)=>{
   const result=await approval.verifyUnlock({id:req.body?.id,otp:req.body?.otp,...who(req)});
-  req.audit={eventType:'Approval',module:'Attendance approval',action:'Reopen attendance day with Director OTP',targetType:'Site day',targetReference:result.site+' '+result.date,details:{}};
+  req.audit={eventType:'Approval',module:'Attendance approval',action:'Reopen attendance day with Director OTP',targetType:'Site day',targetReference:result.site+' '+result.dates.join(', '),details:{dates:result.dates}};
   res.json(result);
  }));
  // The levels and sites the signed-in login approves (the "connect your Telegram" pop-up asks this once per sign-in).
