@@ -6,6 +6,7 @@
 import React,{useEffect,useState} from 'react';
 import {TRAIL,RETURN_TO,HOLD_REMARK_MIN,REASON_MIN,subTotal} from '../shared/salary-approval.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
+import {PersonSearch,personMatches} from './salary-search.jsx';
 
 const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -30,6 +31,8 @@ const trailNote=step=>{
 export default function SalaryApproval({ask,site,month,ReportSection,onChanged}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(''),[turn,setTurn]=useState(0);
  const [picked,setPicked]=useState(''),[remark,setRemark]=useState(''),[back,setBack]=useState({to:'',remark:''}),[reason,setReason]=useState(''),[otp,setOtp]=useState('');
+ // Search narrows the lines shown only (owner's deck: "Search employee ID or name"); actions mean the whole sheet.
+ const [query,setQuery]=useState('');
  useEffect(()=>{let live=true;
   ask(`/api/salary/review?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[turn]);
@@ -52,7 +55,7 @@ export default function SalaryApproval({ask,site,month,ReportSection,onChanged})
  const again=message=>{setDone(message);setRemark('');setOtp('');setTurn(n=>n+1);};
  const chosen=rows.find(r=>r.number===picked),held=chosen?.hold||null;
  const releaseRequest=chosen?data.requests.find(r=>r.purpose==='release'&&r.number===chosen.number):null,reopenRequest=data.requests.find(r=>r.purpose==='reopen');
- const total=subTotal(rows);
+ const shown=rows.filter(row=>personMatches(row,query)),filtered=shown.length!==rows.length,total=subTotal(shown);
  const columns=[{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name,render:r=>r.total?r.name:<span>{r.name}<span className="cr-sub">{r.designation}{r.bankProblem?' · no bank details':''}</span></span>},
   money('gross','Gross salary'),money('deductions','Total deduction'),money('net','Net payment'),money('exGratia','Ex-gratia'),money('toPay','To pay'),
   {key:'remark',label:director?'Hold remark':'Hold remark *',value:r=>r.hold?.remark||'',render:r=>r.total?'':r.hold?<span>{r.hold.remark}<span className="cr-sub">{r.hold.auto?'System, at the approval by ':r.hold.role+' · '}{r.hold.by} · {stamp(r.hold.at)}</span></span>:'—'},
@@ -69,11 +72,12 @@ export default function SalaryApproval({ask,site,month,ReportSection,onChanged})
   {data.stale&&<p className="cr-refused">{data.stale}</p>}
   {s.noBank>0&&run.status!=='approved'&&<p className="cr-refused">{s.noBank} passing {plural(s.noBank,'salary has','salaries have')} no bank account no. or IFSC on the sheet, so the bank file cannot pay {plural(s.noBank,'it','them')}. When the Director approves, the system puts {plural(s.noBank,'it','them')} on hold ("No bank details"); {plural(s.noBank,'it waits','they wait')} in the Hold salary ledger until the salary master has the account.</p>}
   {done&&<p className="am-notice" role="status">{done}</p>}
+  {rows.length>0&&<PersonSearch query={query} setQuery={setQuery} shown={shown.length} total={rows.length}/>}
   <ReportSection key="sa-sheet" reportKey="Salary review sheet" title={`Step ${director?4:3} · ${director?'Director':'RHR'} review: employee-wise salary sheet · ${site.site} · ${monthLabel(month)}`} category="salary-review" recordDateFilter={false}
    description={director?'The sheet as RHR passed it, with RHR\'s holds and remarks. The Director may hold more salaries or release a hold with an OTP, then approves: every salary not on hold passes for payment.'
     :'The sheet as Office HR saved it. RHR holds only the exceptions, each with a remark, then saves once: every salary not on hold passes to the Director.'}
-   rows={rows.length?[...rows,{total:true,number:'total',name:`Sub total · ${rows.length} employees`,...total}]:[]} columns={columns} rowKey={r=>r.number} isTotalRow={r=>Boolean(r.total)}
-   rowClassName={r=>r.total?'tt-total':(r.hold?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={act?r=>{if(!r.total){setPicked(r.number);setRemark('');setOtp('');setError('');}}:null} emptyMessage="Nobody on the sheet."/>
+   rows={shown.length?[...shown,{total:true,number:'total',name:filtered?`Sub total · ${shown.length} shown of ${rows.length} employees`:`Sub total · ${rows.length} employees`,...total}]:[]} columns={columns} rowKey={r=>r.number} isTotalRow={r=>Boolean(r.total)}
+   rowClassName={r=>r.total?'tt-total':(r.hold?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={act?r=>{if(!r.total){setPicked(r.number);setRemark('');setOtp('');setError('');}}:null} emptyMessage={rows.length?'Nobody on the sheet matches the search.':'Nobody on the sheet.'}/>
   {chosen&&act&&<div className="am-form">
    <h2>{chosen.employeeId} {chosen.name} · to pay {inr(chosen.toPay)}</h2>
    {!held&&can.hold&&<><label>Hold remark (at least {HOLD_REMARK_MIN} letters)<input value={remark} maxLength={300} placeholder="e.g. Attendance query, Docs pending" onChange={e=>setRemark(e.target.value)}/></label>

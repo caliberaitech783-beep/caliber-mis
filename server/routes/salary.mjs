@@ -61,7 +61,8 @@ const RUN_COLUMNS='id,calc_no,site_key,site,month,pay_date::text AS pay_date,sta
 // locked, or as it stands now. approvers(): the attendance approvers ([{level,scope,login}]).
 // finance(): the Finance logins as approver-style lines (server/routes/salary-bank.mjs). A Finance login is listed its
 // locations here and nothing else: no totals, no master, no sheet ("Finance Dept receives bank sheet only").
-export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,now=()=>Date.now()}){
+// notices: the Telegram notice of each salary stage (server/routes/salary-notices.mjs); a save tells the site's RHR.
+export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now()}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SALARY_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -207,21 +208,29 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
-  const [masters,entries,prior]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month)]);
+  const [masters,entries,prior,index]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[];let idle=0;
+  // The person's gender in Employee Master, for Maharashtra's Professional Tax slab for women (owner, 30 Nov 2026).
+  const genderOf=number=>{
+   const everyone=index?.byNumber?.get(String(number))||index?.byNumber?.get(Number(number))||[];
+   return (preferredPeople(everyone.filter(p=>p.listed))[0]?.gender||everyone.find(p=>p.gender)?.gender||'').trim();
+  };
   for(const person of people){
    const master=masters.get(person.number)||null,problem=masterProblem(master),works=Number(person.payableDays)>0||Number(person.otDays)>0||adjustOf.has(person.number);
    if(problem){if(works)problems.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,payableDays:person.payableDays,problem});else idle++;continue;}
    if(!works){idle++;continue;}
-   const adjust=adjustOf.get(person.number)||{},figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number)});
-   lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],
+   const gender=genderOf(person.number);
+   const adjust=adjustOf.get(person.number)||{},figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender});
+   lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
     ...figures,remark:adjust.remark||'',pan:master.pan,uan:master.uan,bankName:master.bankName,accountNo:master.accountNo,ifsc:master.ifsc,aadhaar:master.aadhaarLast4?'XXXX XXXX '+master.aadhaarLast4:'',
     bankProblem:bankProblem(master)});
   }
   lines.sort((a,b)=>(a.scheme===b.scheme?0:a.scheme==='HPC'?-1:1)||a.name.localeCompare(b.name));
   const run=await liveRun(pool,at.siteKey,month);
   return {site:at.site,month,monthLabel:monthLabel(month),locked:Boolean(sheet.locked),rosterLockedAt:sheet.lockedAt||sheet.state?.lockedAt||null,lines,problems,idle,totals:salaryTotals(lines),
-   noBank:lines.filter(l=>l.bankProblem).length,saved:runOut(run)};
+   noBank:lines.filter(l=>l.bankProblem).length,saved:runOut(run),
+   // Maharashtra PT with no gender in Employee Master: taxed on the general slab until HR fills it in.
+   noGender:lines.filter(l=>l.ptState==='Maharashtra'&&!l.gender).map(l=>({employeeId:l.employeeId,name:l.name}))};
  }
  // Office HR saves the calculation: only from a roster locked for salary, with every working person on the salary master.
  async function save({site,month,payDate,user}){
@@ -241,6 +250,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
     [at.siteKey,at.site,month,payDate,JSON.stringify(sheet.lines),JSON.stringify(sheet.totals),sheet.rosterLockedAt,who,label,at_])).rows[0];
    const calcNo=calcNumber(row.id);
    await client.query('UPDATE mis_salary_runs SET calc_no=$2 WHERE id=$1',[row.id,calcNo]);
+   await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo,kind:'saved',actor:who,details:{by:label,employees:sheet.totals.employees,toPay:sheet.totals.toPay}});
    return {calcNo,site:at.site,month,payDate,totals:sheet.totals,replaced:old?.calc_no||''};
   });
  }
