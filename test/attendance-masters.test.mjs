@@ -157,7 +157,7 @@ test('VTC Master and OD Master: off the Masters menu (owner, 30 Nov 2026), the r
  assert.equal(allowed('GET','/api/attendance-masters',['Reports']),false);
  const main=read('../src/main.jsx');
  // Owner, 30 Nov 2026: "Remove VTC module from Pulse-ii MIS, remove OD and Leave Master also". VTC, leave and OD are kept in HR Pulse.
- assert.match(main,/'Attendance approval','Final Attendance Roster','Salary Processing','Capacity master'/);
+ assert.match(main,/'Attendance approval','Capacity master'/);
  assert.doesNotMatch(main,/'VTC Master'|'OD Master'|<AttendanceMasters /);
  assert.doesNotMatch(read('../src/mis-navigation.mjs'),/vtc-master|od-master/);
  assert.ok(read('../server.mjs').includes('registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});'),'the day writer runs even with scheduled jobs off; HR Pulse puts approved VTC in');

@@ -29,6 +29,18 @@ async function fetchThroughRestart(url,init,{onWaiting=()=>{},stopped=()=>false,
 }
 const readJson=async response=>{try{return await response.json();}catch{return {};}};
 const RESTARTING='MIS is restarting. Sign-in will continue automatically in a moment.';
+// A page opened by address (?page=final-attendance-roster, from HR Pulse › Payroll Management; owner, 30 Nov 2026: "final
+// attendence roaster and salary processing should move from MIS to HR") is kept through the Pulse sign-in, which comes back
+// to '/': this tab remembers the page before it leaves and goes back to it after. Only a page slug is kept; the page itself
+// still decides who may open it (selectMenu / canOpenAdminPage in src/main.jsx). No storage: the Dashboard, as before.
+const RETURN_PAGE='misReturnPage',pageSlug=value=>typeof value==='string'&&/^[a-z][a-z-]{0,39}$/.test(value);
+export function rememberReturnPage(search=globalThis.location?.search||'',store){
+  try{const page=new URLSearchParams(search).get('page');if(pageSlug(page))(store||globalThis.sessionStorage).setItem(RETURN_PAGE,page);}catch{/* storage off */}
+}
+export function returnAddress(store){
+  try{const tab=store||globalThis.sessionStorage,page=tab.getItem(RETURN_PAGE);tab.removeItem(RETURN_PAGE);if(pageSlug(page))return '/?page='+page;}catch{/* storage off */}
+  return '/';
+}
 
 export function useMisSharedSignIn(session,{paused=false,autoStart=true}={}){
   const [status,setStatus]=useState({mode:'checking',error:''});
@@ -64,17 +76,17 @@ export function useMisSharedSignIn(session,{paused=false,autoStart=true}={}){
           const response=await fetchThroughRestart('/api/mis-credentials/session'+(handoff==='1'?'':'?handoff='+encodeURIComponent(handoff)),{cache:'no-store',headers:session?.token?{Authorization:`Bearer ${session.token}`}:{}},{stopped:()=>stopped,onWaiting:()=>setStatus({mode,error:RESTARTING})});
           if(stopped||!response)return;
           const result=await readJson(response);if(stopped)return;
-          window.history.replaceState(null,'','/');
+          window.history.replaceState(null,'',returnAddress());
           if(!response.ok||!result.token)throw Error(result.error||'Pulse could not complete MIS sign-in. Please start again.');
           window.dispatchEvent(new CustomEvent('mis-shared-signin',{detail:result}));
         }else if(query.get('misSsoReady')==='1'){
           const response=await fetchThroughRestart('/api/mis-sso/session',{cache:'no-store',headers:session?.token?{Authorization:`Bearer ${session.token}`}:{}},{stopped:()=>stopped,onWaiting:()=>setStatus({mode,error:RESTARTING})});
           if(stopped||!response)return;
           const result=await readJson(response);if(stopped)return;
-          window.history.replaceState(null,'','/');
+          window.history.replaceState(null,'',returnAddress());
           if(!response.ok||!result.token)throw Error('Pulse sign-in could not be completed. Please retry.');
           window.dispatchEvent(new CustomEvent('mis-shared-signin',{detail:result}));
-        }else if(autoStart&&!session?.token)window.location.replace('/api/mis-credentials/start');
+        }else if(autoStart&&!session?.token){rememberReturnPage();window.location.replace('/api/mis-credentials/start');}
       }
     };
     void start().catch(error=>{if(!stopped)setStatus(current=>({...current,error:error.message||'Shared sign-in is temporarily unavailable. Please retry.'}));});
@@ -84,5 +96,5 @@ export function useMisSharedSignIn(session,{paused=false,autoStart=true}={}){
 }
 
 export function MisSharedLogin({error,message='Continue to Pulse, select MIS, and enter your existing Pulse username and password there.'}){
- return <main className="boot-status"><section className="boot-card mis-credential-login"><h1>Caliber MIS</h1><p>{error||message}</p><a href="/api/mis-credentials/start">Sign in through Pulse</a><p>Your session will open automatically in MIS after sign-in.</p><p>{SIGN_IN_LOCATION_NOTICE}</p></section></main>;
+ return <main className="boot-status"><section className="boot-card mis-credential-login"><h1>Caliber MIS</h1><p>{error||message}</p><a href="/api/mis-credentials/start" onClick={()=>rememberReturnPage()}>Sign in through Pulse</a><p>Your session will open automatically in MIS after sign-in.</p><p>{SIGN_IN_LOCATION_NOTICE}</p></section></main>;
 }
