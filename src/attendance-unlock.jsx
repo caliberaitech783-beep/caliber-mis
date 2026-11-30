@@ -3,7 +3,7 @@
 // reopened only after a Director of the site (Level 4) gives an OTP. The user writes why, "Send OTP request to Director"
 // sends the OTP to the Directors on Telegram (WhatsApp if Telegram is not connected), and the OTP entered here reopens the
 // day. The day then climbs Site HR, Office HR, RHR and Directors again once its batch is closed. Shown in the Reopen saved
-// batch window and on a frozen day in Masters › Attendance approval. Nothing is drawn for a day that is not frozen.
+// batch window and on a frozen day in Masters › Attendance Approval (Trip Cards). Nothing is drawn for a day that is not frozen.
 // Routes: GET /api/attendance-approval/lock, POST /api/attendance-approval/unlock, POST /api/attendance-approval/unlock/verify.
 import React,{useEffect,useState} from 'react';
 import {UNLOCK_REASON_MIN,displayDate} from '../shared/attendance-approval.mjs';

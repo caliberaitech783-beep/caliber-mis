@@ -255,7 +255,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    why=check.reason;
   }
   const directors=approversFor(await approvers(),at.site,4);
-  if(!directors.length)throw fail(409,`No Director is set for ${at.site} on Masters › Attendance approval, so the OTP cannot be sent.`);
+  if(!directors.length)throw fail(409,`No Director is set for ${at.site} on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.`);
   const live=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND purpose=$3 AND COALESCE(hold_id,0)=$4 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[at.siteKey,month,kind,held?.id||0])).rows[0];
   if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),heldBy=held?`${held.auto?'System, at the approval by ':''}${held.held_name||held.held_by}${held.auto?'':', '+held.held_role}`:'';

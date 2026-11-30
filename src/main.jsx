@@ -235,7 +235,7 @@ const AttendanceMasters=createLazyFeature(()=>import("./attendance-masters.jsx")
 const FinalRoster=createLazyFeature(()=>import("./final-roster.jsx"),undefined,{loadingLabel:"Loading Final Attendance Roster…"});
 const LeaveMaster=createLazyFeature(()=>import("./leave-master.jsx"),undefined,{loadingLabel:"Loading Leave Master…"});
 const SalaryProcessing=createLazyFeature(()=>import("./salary-processing.jsx"),undefined,{loadingLabel:"Loading Salary Processing…"});
-const AttendanceApproval=createLazyFeature(()=>import("./attendance-approval.jsx"),undefined,{loadingLabel:"Loading Attendance approval…"});
+const AttendanceApproval=createLazyFeature(()=>import("./attendance-approval.jsx"),undefined,{loadingLabel:"Loading Attendance Approval (Trip Cards)…"});
 const BulkCardScanning=createLazyFeature(()=>import("./bulk-card-scanning.jsx"),undefined,{loadingLabel:"Loading card scanning…"});
 const FleetReconciliation=createLazyFeature(()=>import("./fleet-reconciliation.jsx"),undefined,{loadingLabel:"Loading fleet reconciliation…"});
 const LogBookForm=createLazyFeature(()=>import("./log-book-form.jsx"),undefined,{loadingLabel:"Loading log book form…"});

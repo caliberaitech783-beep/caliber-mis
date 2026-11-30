@@ -16,7 +16,7 @@
 //  GET  /api/salary/run?calcNo=                one saved calculation
 //  GET  /api/salary/statutory?site=&month=     the PF return lines and the salary TDS register of the month
 //
-// Who: salary is not for everyone who makes cards. A login handles a site's salary when Masters › Attendance approval
+// Who: salary is not for everyone who makes cards. A login handles a site's salary when Masters › Attendance Approval (Trip Cards)
 // names it Office HR (Level 2), RHR (Level 3) or Director (Level 4) for that site, or it is an MIS administrator.
 // Office HR and administrators prepare (master, adjustments, save); RHR reviews and the Director approves the saved
 // calculation (server/routes/salary-approval.mjs). Salary is worked out only from the Final Attendance Roster: a preview while the roster is
@@ -101,7 +101,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
  async function allow(user,site,what='view'){
   const role=(await rolesOf(user))(site);
-  if(!role[what])throw fail(403,what==='prepare'?`Salary of ${site} is prepared by its Office HR (Level 2 on Masters › Attendance approval) or an MIS administrator.`:`Salary of ${site} is not given to your login.`);
+  if(!role[what])throw fail(403,what==='prepare'?`Salary of ${site} is prepared by its Office HR (Level 2 on Masters › Attendance Approval (Trip Cards)) or an MIS administrator.`:`Salary of ${site} is not given to your login.`);
   return role;
  }
  // Employee Master's people of the site, one line per CMLL number.

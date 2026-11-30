@@ -34,7 +34,7 @@ const lower=value=>String(value||'').trim().toLowerCase();
 const text=(value,max=300)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const rupees=value=>'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 
-// The salary roles of a login at a site, from Masters › Attendance approval: Office HR (Level 2) prepares, RHR (Level 3)
+// The salary roles of a login at a site, from Masters › Attendance Approval (Trip Cards): Office HR (Level 2) prepares, RHR (Level 3)
 // reviews, a Director (Level 4) approves. An MIS administrator prepares and reads, and never reviews or approves:
 // "It is only up to the director" (owner, 28 Nov 2026, on unlocking a salary roster).
 // Finance (step 4: "Finance Dept receives bank sheet only") is a login an MIS administrator names for the site on
@@ -69,8 +69,8 @@ export function reviewSheet(lines,holds){
 // Whose turn it is: RHR while the sheet is saved, the Director once RHR has passed it.
 export const turnOf=status=>status==='saved'?'RHR':status==='rhr_passed'?'Director':'';
 export const hasTurn=(status,role)=>(status==='saved'&&Boolean(role?.rhr))||(status==='rhr_passed'&&Boolean(role?.director));
-const notYourTurn=status=>status==='saved'?'This sheet is with RHR for review. Only the RHR of the location (Level 3 on Masters › Attendance approval) acts on it now.'
- :status==='rhr_passed'?'This sheet is with the Director for approval. Only a Director of the location (Level 4 on Masters › Attendance approval) acts on it now.'
+const notYourTurn=status=>status==='saved'?'This sheet is with RHR for review. Only the RHR of the location (Level 3 on Masters › Attendance Approval (Trip Cards)) acts on it now.'
+ :status==='rhr_passed'?'This sheet is with the Director for approval. Only a Director of the location (Level 4 on Masters › Attendance Approval (Trip Cards)) acts on it now.'
  :status==='returned'?'This sheet was sent back to Office HR. It comes for review again once Office HR saves the calculation.'
  :status==='approved'?'This sheet is approved for payment. Nothing changes after approval; a Director opens it again with an OTP.':'This salary calculation cannot be reviewed.';
 

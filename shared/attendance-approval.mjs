@@ -3,7 +3,7 @@
 //   Level 1 · Site HR (verify attendance) → Level 2 · Office HR (cross-check and validate)
 //   → Level 3 · RHR, Regional HR (review) → Level 4 · Directors (final approval) → Locked.
 // Each approver gets one Telegram message per site and day with Approve / Send back, or does the same from
-// Masters › Attendance approval. Site HR can send a day back with a reason: it returns to the batch creators
+// Masters › Attendance Approval (Trip Cards). Site HR can send a day back with a reason: it returns to the batch creators
 // and starts again at Level 1.
 // Frozen from the first approval (owner, 29 Nov 2026: "If b approves a, then any batch of a can not be edited, deleted by a
 // and not even by b ... if change has to happen then it is only director who can do it"): once Site HR approves a day,
@@ -25,7 +25,7 @@ export const LOCKED_LEVEL=5;
 // The level from which a day is frozen: Site HR (Level 1) has approved it. Sent back, reopened and open days are Level 1.
 export const FROZEN_LEVEL=2;
 export const isFrozenLevel=level=>Number(level)>=FROZEN_LEVEL;
-export const FROZEN_HELP='To correct it, ask a Director for the reopen OTP on Masters › Attendance approval.';
+export const FROZEN_HELP='To correct it, ask a Director for the reopen OTP on Masters › Attendance Approval (Trip Cards).';
 export const ALL_SITES='*';
 // The days that go through approval: trip card batches from 1 Nov 2026 up to 20 Nov 2026 (owner, 27 Nov 2026).
 // The Azure setting ATTENDANCE_APPROVAL_UNTIL=YYYY-MM-DD moves the last day.
@@ -216,7 +216,7 @@ export function approvalMessage({site,region,date,level,batches=[],summary={},tr
   ...(corrected?['<i>Corrected after it was sent back or a batch was reopened.</i>']:[]),
   ...(lastDone.size?['',...[...lastDone.values()].sort((a,b)=>a.level-b.level).map(t=>`${html(levelLabel(t.level))}: ${html(t.name||t.by)} · ${html(istTime(t.at))} ✓`)]:[]),
   '',
-  `Details: Masters › Attendance approval › ${html(fmtDate(date))}`,
+  `Details: Masters › Attendance Approval (Trip Cards) › ${html(fmtDate(date))}`,
  ].join('\n');
 }
 // One summary message per site, level and approver (owner, 28 Nov 2026: "make it summary", after one site's 20 days
@@ -268,9 +268,9 @@ export function approvalSummaryMessages({site,region,level,days=[]}){
    `<pre>${html(table.join('\n'))}</pre>`,
    ...(chunk.some(i=>sorted[i].corrected)?['* corrected after it was sent back or a batch was reopened']:[]),
    ...chunk.filter(i=>sorted[i].noWork).map(i=>`No work ${html(shortDate(sorted[i].date))}: no batch; Site HR (${html(sorted[i].noWork.name||sorted[i].noWork.by)}) marked no work at the site: “${html(sorted[i].noWork.reason)}”`),
-   (isFrozenLevel(info.level)?'Tap ✅ to approve a date. These days are frozen since Site HR approved them: to correct one, ask a Director for the reopen OTP on Masters › Attendance approval.'
+   (isFrozenLevel(info.level)?'Tap ✅ to approve a date. These days are frozen since Site HR approved them: to correct one, ask a Director for the reopen OTP on Masters › Attendance Approval (Trip Cards).'
     :'Tap ✅ to approve a date or ↩ to send it back.')+(chunk.length>1?' "Approve all" asks once more before it approves.':''),
-   'Details: Masters › Attendance approval',
+   'Details: Masters › Attendance Approval (Trip Cards)',
   ].join('\n')};
  });
 }

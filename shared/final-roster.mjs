@@ -263,7 +263,7 @@ export function finalRefusal(roster,state,summary){
  if(state?.lockedAt)return 'This roster is locked for salary. A Director unlocks it with an OTP.';
  if(roster!==1&&roster!==2)return 'Choose Roster 1 or Roster 2.';
  if(!summary.monthEnded)return 'The month has not ended yet. A roster is marked final after its last day.';
- if(roster===1&&summary.roster1Open)return `${summary.roster1Open} day${summary.roster1Open===1?' is':'s are'} not locked by the Directors yet (Attendance approval). Roster 1 is final only when every day of the month is locked.`;
+ if(roster===1&&summary.roster1Open)return `${summary.roster1Open} day${summary.roster1Open===1?' is':'s are'} not locked by the Directors yet on Attendance Approval (Trip Cards). Roster 1 is final only when every day of the month is locked.`;
  if(roster===2&&summary.roster2Open)return `${summary.roster2Open} miss punch${summary.roster2Open===1?' is':'es are'} still to be decided. Roster 2 is final only when none is left.`;
  return '';
 }

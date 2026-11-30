@@ -7,7 +7,7 @@
 // counted) or card (an earlier HR change is taken back). One person, site, date and shift has one live change.
 // mark times {start,end} / card-times (28 Nov 2026): the corrected duty times of a present duty, on a track of their own
 // (one live times change per duty, whatever its present / absent change); they reach HR Pulse in the feed (readHrTimes).
-// The OTP goes to the RHR of the site's region (Level 3 on Masters › Attendance approval): six digits, 10 minutes, single
+// The OTP goes to the RHR of the site's region (Level 3 on Masters › Attendance Approval (Trip Cards)): six digits, 10 minutes, single
 // use, five wrong attempts, one request a minute. A day frozen by attendance approval (from Site HR's approval on, owner
 // 29 Nov 2026) is not changed; a Director reopens it with an OTP first.
 import {randomUUID} from 'node:crypto';
@@ -117,7 +117,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   }
   if(change.mark==='card-times'&&!state.liveTimes)throw fail(409,`HR Pulse corrected no duty times of ${who} · ${when}. There is nothing to take back.`);
  }
- const lockedError=change=>fail(423,`Attendance of ${siteLabel(change.site)} on ${change.date.slice(8,10)}-${change.date.slice(5,7)}-${change.date.slice(0,4)} is frozen by attendance approval (Site HR approved it). Ask a Director to reopen the day with an OTP on Masters › Attendance approval first.`);
+ const lockedError=change=>fail(423,`Attendance of ${siteLabel(change.site)} on ${change.date.slice(8,10)}-${change.date.slice(5,7)}-${change.date.slice(0,4)} is frozen by attendance approval (Site HR approved it). Ask a Director to reopen the day with an OTP on Masters › Attendance Approval (Trip Cards) first.`);
 
  // HR Pulse asks; the RHR of the region gets the OTP. Nothing changes yet.
  async function request({input,scope=null,actor,actorName}){
@@ -129,7 +129,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   if(await dayLocked(pool,change))throw lockedError(change);
   refuse(change,person,await held(pool,change,person));
   const label=siteLabel(change.site),rhr=approversFor(await approvers(),label,3);
-  if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance approval, so the OTP cannot be sent.');
+  if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.');
   // A request still waiting for its OTP on the same track (present / absent, or times) is replaced by this one.
   const waiting=(await pool.query(`SELECT id,requested_at FROM mis_hr_attendance_changes WHERE ${DUTY} AND status='sent' AND mark=ANY($5::text[]) ORDER BY requested_at DESC LIMIT 1`,[...dutyArgs(change),marksOfTrack(change.mark)])).rows[0];
   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,'An OTP was sent to RHR less than a minute ago. Wait before asking again.');
