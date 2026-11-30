@@ -228,7 +228,7 @@ test('a person moved to another site takes the leave balance, and the leave, alo
  assert.equal((await roster.siteRoster({site:'Sasti OC',month:'2026-12'})).people.filter(p=>p.leave).length,1);
 });
 
-test('Masters › Leave Master: the people of Caliber ID Re-check, a rule changed only with a Director\'s OTP, wired into the server and the menu',async()=>{
+test('Leave Master: off the Masters menu (owner, 30 Nov 2026), the routes kept for the roster, a rule changed only with an OTP of a Director',async()=>{
  const login=(pages,extra={})=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misAccess:pages,...extra}});
  assert.equal(misPageAllowed(login(['Employee master']),'Leave Master','desktop'),true);
  assert.equal(misPageAllowed(login(['Reports']),'Leave Master','desktop'),false);
@@ -259,7 +259,6 @@ test('Masters › Leave Master: the people of Caliber ID Re-check, a rule change
  const server=source('server.mjs'),main=source('src/main.jsx');
  assert.ok(server.includes('const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});'));
  assert.ok(server.includes('leaveFor:place=>leaveMaster.forSite(place)'));
- assert.match(main,/'Final Attendance Roster','Leave Master',(?:'Salary Processing',)?'Capacity master'/);
- assert.match(main,/renderedActive==='Leave Master' \? \(<LeaveMaster /);
- assert.match(source('src/mis-navigation.mjs'),/'leave-master':'Leave Master'/);
+ assert.doesNotMatch(main,/'Leave Master'|<LeaveMaster /);
+ assert.doesNotMatch(source('src/mis-navigation.mjs'),/leave-master/);
 });
