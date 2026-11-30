@@ -95,6 +95,7 @@ export default function FinalRoster({session,ReportSection}){
   {roster&&<>
    {roster.closesOn&&<p className="am-note" role="note">Testing: this month's roster closes on {shortDate(roster.closesOn)}. It holds the days up to that date only, and can be marked final and locked for salary from the next day.</p>}
    {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="cr-error" role="alert">The machine punches could not be read from HR Pulse just now, so other staff may show absent. {roster.biometric.machineError} Press Refresh.</p>}
+   {!roster.locked&&roster.hrLeave&&!roster.hrLeave.read&&<p className="cr-error" role="alert">The leave and OD approved in HR Pulse could not be read just now, so other staff on leave or OD may show absent. {roster.hrLeave.error} Press Refresh.</p>}
    <div className="cr-summary" aria-label="Summary">
     <span><strong>{count(summary.drivers)}</strong> drivers / operators</span><span><strong>{count(summary.staff)}</strong> other staff</span>
     <span><strong>{count(summary.payableDays)}</strong> payable days</span><span><strong>{count(summary.otDays)}</strong> OT days</span><span><strong>{count(summary.phWorked)}</strong> PH worked days</span>

@@ -334,6 +334,16 @@ Set by the owner on 28 November 2026, from the payroll steps 1 to 3 and his "Fin
 - **Testing close on 20 Nov 2026** (asked on 30 Nov 2026 for Majri OC: "as we are in testing the app we need the month closer to 20th of this month and active it for lock the salary roaster"): trip cards were approved only for 1 to 20 Nov, so the November 2026 roster holds 1 to 20 Nov only, its month has ended from 21 Nov, and Mark final and Lock for salary open on those days (`rosterRange`, `ROSTER_CLOSE_DEFAULT`). The page says so. Salary still divides by the calendar month's days. The Azure setting `FINAL_ROSTER_CLOSE_ON=YYYY-MM-DD` closes that date's month on that date, `=off` gives every month whole (a setting change restarts the app, no release). `test/final-roster-close.test.mjs` checks it.
 - `shared/final-roster.mjs` holds the rule, `server/routes/final-roster.mjs` the tables, routes and OTP, `src/final-roster.jsx` the screen; `test/final-roster.test.mjs` checks it.
 
+# Final Attendance Roster reads leave and OD from HR Pulse
+
+Owner, 1 Dec 2026 ("Yes, do it"): after VTC Master, OD Master and Leave Master left the Masters menu (30 Nov 2026; kept in HR Pulse, Employee Master › Leave / OD / Gatepass / VTC), the roster reads the leave and OD approved in HR Pulse.
+
+- `hrLeaveOd` (`leaveOd` in `server/services/hr-employee-sync.mjs`, caliber-hr `GET /api/integrations/mis/leave-od`, `HR_SYNC_KEY`) is read once per live roster for the month's dates. Only the site's people, matched by employee number (CMPL / CMLL / leading zeros alike).
+- HR Pulse OD → OD for other staff, like an OD Master line. HR Pulse leave → a leave record of the day with no punch (`leaveDecision` in `shared/final-roster.mjs`): a paid or not-configured type follows the site's leave rule (L while it can be paid, else LWP); a type HR Pulse marks unpaid is LWP; a comp off is L without using the balance; a half-day leave is not a whole paid day, so the day keeps its mark (A) with a note.
+- Leave Master and OD Master records saved before still count beside them. HR Pulse's locked Final Attendance still comes first on a locked day.
+- A failed read leaves them out, says so on the screen (`hrLeave`), and Roster 2 cannot be marked final nor the month locked until it reads.
+- `test/final-roster.test.mjs` checks it.
+
 # Leave Master, for other staff
 
 Set by the owner on 28 November 2026: "for OB staff apart from driver / operater staff on a pro data basis ... it will be 50 in total as 365/50 and for 12 months will be the logic as per the attendence. and the user can take at a time 12 leave, more than 12 will be consider as leave", then "yes only for OB, It can be any category" and "create the master for it in OB/coal and build it". It replaces the assumption that leave is unpaid.

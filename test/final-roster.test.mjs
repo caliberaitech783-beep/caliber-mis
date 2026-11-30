@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
+import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -154,20 +154,21 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''};
+ const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],fail:'',asked:[]};
  const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:PUNCHES.map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
   hrFinal:async()=>({attendance:[]}),
+  hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods};},
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,otps,reads,machine,salarySheet,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,otps,reads,machine,salarySheet,hrLeave,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
 test('a site and month is read live, decided, marked final, locked for salary and kept as locked',async t=>{
- const {db,roster,clock,reads,machine,hr}=await fixture();
+ const {db,roster,clock,reads,machine,hrLeave,hr}=await fixture();
  t.after(()=>db.close());
  const live=await roster.siteRoster({site:'majri ob',month:'2026-11'});
  assert.deepEqual([live.site,live.locked,live.people.length],['Majri OC',false,4]);
@@ -216,6 +217,10 @@ test('a site and month is read live, decided, marked final, locked for salary an
  machine.connected=false;machine.error='HR Pulse did not answer.';clock.now+=61_000;
  await refused(roster.markFinal({site:'Majri OC',month:'2026-11',roster:2,final:true,...hr}),409,/machine punches could not be read/);
  machine.connected=true;machine.error='';clock.now+=61_000;
+ // Leave and OD approved in HR Pulse that could not be read would show staff absent too (owner, 1 Dec 2026).
+ hrLeave.fail='HR did not answer. Existing data retained.';
+ await refused(roster.markFinal({site:'Majri OC',month:'2026-11',roster:2,final:true,...hr}),409,/leave and OD approved in HR Pulse could not be read/);
+ hrLeave.fail='';
  await roster.markFinal({site:'Majri OC',month:'2026-11',roster:2,final:true,...hr});
  await refused(roster.salary({site:'Majri OC',month:'2026-11'}),409,/not locked for salary yet/);
  const locked=await roster.lock({site:'Majri OC',month:'2026-11',...hr});
@@ -275,7 +280,7 @@ test('a roster locked for salary is unlocked only with a Director\'s OTP, and th
  const alone=await fixture();t.after(()=>alone.db.close());
  await alone.db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) VALUES('majri ob','2026-11-30','Majri OC',5,'locked')");
  await alone.db.query("INSERT INTO mis_final_roster_months(site_key,month,site,locked_at,locked_by,snapshot) VALUES('majri ob','2026-11','Majri OC',NOW(),'hr.one','{}'::jsonb)").catch(async()=>{await alone.roster.ensure();await alone.db.query("INSERT INTO mis_final_roster_months(site_key,month,site,locked_at,locked_by,snapshot) VALUES('majri ob','2026-11','Majri OC',NOW(),'hr.one','{}'::jsonb)");});
- const noDirector=createFinalRoster({pool:alone.pool,attendanceRead:async()=>({}),readIndex:async()=>({byNumber:new Map()}),readPunches:async()=>({days:[]}),hrFinal:async()=>({attendance:[]}),approvers:async()=>[],deliverOtp:async()=>({sentTo:[]}),now:()=>clock.now});
+ const noDirector=createFinalRoster({pool:alone.pool,attendanceRead:async()=>({}),readIndex:async()=>({byNumber:new Map()}),readPunches:async()=>({days:[]}),hrFinal:async()=>({attendance:[]}),hrLeaveOd:async()=>({leaves:[],ods:[]}),approvers:async()=>[],deliverOtp:async()=>({sentTo:[]}),now:()=>clock.now});
  await refused(noDirector.requestUnlock({site:'Majri OC',month:'2026-11',reason:'A card of 12 Nov was wrong',...hr}),409,/No Director is set for Majri OC/);
 });
 
@@ -348,4 +353,49 @@ test('the open miss punches that stop Roster 2 are listed one per day, the same 
  const ui=source('src/final-roster.jsx');
  for(const piece of ['openMissPunches(people)','Show who they are','onRowClick={r=>openPerson(r.number,r.date)}','single.includes(startDate)?startDate'])
   assert.ok(ui.includes(piece),piece);
+});
+
+// Owner, 1 Dec 2026: VTC, leave and OD left Pulse-II's Masters menu on 30 Nov 2026 and are kept in HR Pulse; the roster
+// reads the leave and OD approved there (caliber-hr server/mis-leave-od.mjs).
+test('leave approved in HR Pulse: paid types by the site rule, unpaid types LWP, comp off paid outside the balance, half day not a whole day',()=>{
+ const account={decided:[],decide(id){this.decided.push(id);return {mark:'L',why:'paid by the rule'};}};
+ assert.deepEqual(leaveDecision({id:'hr:1',source:'hr',paid:'Yes'},account),{mark:'L',why:'paid by the rule'});
+ assert.equal(leaveDecision({id:'hr:2',source:'hr',paid:''},account).mark,'L','a type with Paid not set follows the rule');
+ assert.equal(leaveDecision({id:'hr:3',source:'hr',paid:'No'},account).mark,'LWP');
+ assert.equal(leaveDecision({id:'hr:4',source:'hr',paid:'',compOff:true},account).mark,'L');
+ assert.equal(leaveDecision({id:'hr:5',source:'hr',paid:'Yes',halfDay:true},account),null);
+ assert.equal(leaveDecision({id:7,reason:'Leave Master entry'},account).mark,'L','a Leave Master record still follows the rule');
+ assert.deepEqual(account.decided,['hr:1','hr:2',7],'only rule-paid leave uses the balance');
+ const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,locked:new Set(allNovember),punches:PUNCHES,leaveRule:{perYear:60,maxAtOnce:12},
+  leaveOpening:new Map([['2711',{earnedDays:100,paidTaken:0,spellPaid:{}}]]),
+  odStaff:[{number:'2711',from:'2026-11-20',to:'2026-11-20',source:'hr'}],
+  leaves:[{id:'hr:a',number:'2711',from:'2026-11-16',to:'2026-11-16',reason:'HR Pulse · CL Casual Leave',source:'hr',paid:'Yes'},
+   {id:'hr:b',number:'2711',from:'2026-11-17',to:'2026-11-17',reason:'HR Pulse · LWP Leave Without Pay',source:'hr',paid:'No'},
+   {id:'hr:c',number:'2711',from:'2026-11-18',to:'2026-11-18',reason:'HR Pulse · CO Comp Off',source:'hr',paid:'',compOff:true},
+   {id:'hr:d',number:'2711',from:'2026-11-19',to:'2026-11-19',reason:'HR Pulse · CL Casual Leave',source:'hr',paid:'Yes',halfDay:true},
+   {id:'hr:e',number:'2711',from:'2026-11-02',to:'2026-11-02',reason:'HR Pulse · CL Casual Leave',source:'hr',paid:'Yes'}]});
+ const santosh=roster.people.find(p=>p.number==='2711');
+ assert.deepEqual(['2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20','2026-11-02'].map(d=>santosh.days[d].mark),['L','LWP','L','A','OD','P'],'a day worked keeps P');
+ assert.match(santosh.days['2026-11-16'].note,/^Leave: HR Pulse · CL Casual Leave · paid leave 1/);
+ assert.match(santosh.days['2026-11-19'].note,/half-day leave approved in HR Pulse .*the day stays A/);
+ assert.equal(santosh.leave.paidTaken,1,'comp off does not use the leave balance');
+});
+
+test("the live roster reads HR Pulse leave and OD for the site's people only, by employee number",async t=>{
+ const {db,roster,hrLeave}=await fixture();
+ t.after(()=>db.close());
+ hrLeave.leaves=[{id:'l1',employeeCode:'CMLL02711',number:'2711',from:'2026-11-16',to:'2026-11-17',type:'CO Comp Off',paid:'',compOff:true,halfDay:false},
+  {id:'l2',employeeCode:'CMPL4444',number:'4444',from:'2026-11-16',to:'2026-11-16',type:'CL',paid:'Yes',compOff:false,halfDay:false}];
+ hrLeave.ods=[{id:'o1',employeeCode:'CMPL2711',number:'2711',from:'2026-11-20',to:'2026-11-20'},{id:'o2',employeeCode:'CMPL2602',number:'',from:'2026-11-21',to:'2026-11-21'}];
+ const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ assert.deepEqual(hrLeave.asked.at(-1),{from:'2026-11-01',to:'2026-11-30'});
+ const santosh=live.people.find(p=>p.number==='2711'),anita=live.people.find(p=>p.number==='2602');
+ assert.deepEqual(['2026-11-16','2026-11-17','2026-11-20','2026-11-05'].map(d=>santosh.days[d].mark),['L','L','OD','OD'],'HR Pulse leave and OD, and the OD Master records saved before');
+ assert.equal(anita.days['2026-11-21'].mark,'OD','an OD sent with the code alone is matched by the code');
+ assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2},'the leave of a person of another site is not taken');
+ hrLeave.fail='HR did not answer. Existing data retained.';
+ const unread=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ assert.deepEqual([unread.hrLeave.read,unread.people.find(p=>p.number==='2711').days['2026-11-16'].mark],[false,'A']);
+ assert.match(unread.refusals.roster2,/leave and OD approved in HR Pulse could not be read just now/);
+ assert.match(unread.refusals.lock,/leave and OD approved in HR Pulse could not be read just now/);
 });
