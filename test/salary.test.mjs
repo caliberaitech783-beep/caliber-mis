@@ -262,6 +262,8 @@ test('Salary Processing: every login may open the page, the routes check the rol
   salary:{calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
  assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
+ // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
+ for(const key of Object.keys(routes)){const [method,path]=key.split(' ');assert.equal(allowed(method,path),true,key);}
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'Office.HR',name:'Office HR'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
  await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11'}});
  assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',user:{login:'office.hr',name:'Office HR',administrator:false}});

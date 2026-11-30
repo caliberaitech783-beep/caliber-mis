@@ -325,7 +325,7 @@ function Master({ask,site,ReportSection,onChanged}){
  const chosen=people.find(p=>p.number===picked);
  return <>
   {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> people of {site.site}</span><span><strong>{data.missing}</strong> not on the salary master</span><span><strong>{data.noBank}</strong> without bank details</span>
-   {data.origins&&<span>Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse joining records · <strong>{data.origins.manual}</strong> entered by HR</span>}</div>}
+   {data.origins&&<span>Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR</span>}</div>}
   {data?.hrWarning&&<p className="cr-error" role="status">{data.hrWarning}</p>}
   {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so bank details are not filled from Employee Master.</p>}
   <DesignationRules ask={ask} site={site} onChanged={onChanged}/>
