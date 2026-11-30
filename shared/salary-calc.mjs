@@ -126,10 +126,13 @@ export function readMasterSheet(rows){
 export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
  const paid=Math.max(0,Math.min(Number(roster.payableDays)||0,monthDays));
- const perDay=hpc?rate:Math.round(master.fixedSalary/monthDays);
- const earning=money(perDay*paid);
+ // Owner, 30 Nov 2026: "roundup should not be ... keep the actual. I need the round up only for final month, not for per day".
+ // The per-day salary of a fixed salary is kept exact; only the month's amounts are rounded to the rupee
+ // (33,000 × 25 ÷ 31 = 26,612.90 → 26,613, as the ERP). Before this the per-day salary was rounded first (1,065 × 25 = 26,625).
+ const exactDay=hpc?rate:master.fixedSalary/monthDays,perDay=hpc?rate:round2(exactDay);
+ const earning=money(exactDay*paid);
  // Basic days: payable days up to 26; a fixed salary below the HPC daily rate uses whole unit days instead.
- const unitDays=!hpc&&perDay<rate?round2(earning/rate):null;
+ const unitDays=!hpc&&exactDay<rate?round2(earning/rate):null;
  const basicDays=unitDays===null?Math.min(paid,PAY.basicDays):Math.min(PAY.basicDays,Math.trunc(unitDays));
  const basic=money(rate*basicDays),otherAllowance=earning-basic;
  // Other income of the master (owner, 30 Nov 2026): a fixed monthly amount per employee, paid pro rata on the paid days; not PF wages.
@@ -139,7 +142,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
  const epf=pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate),esic=0;
  const pt=professionalTax(master.ptState,gross,month,gender);
  const mess=!paid?0:master.messUnit==='day'?money(master.messAmount*paid):master.messUnit==='month'?money(master.messAmount):0;
- const otDays=Number(roster.otDays)||0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*perDay);
+ const otDays=Number(roster.otDays)||0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*exactDay);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
  const fy=financialYear(month),expected=(hpc?rate*PAY.basicDays:master.fixedSalary)+monthlyOtherIncome;
  const known=Math.min(Number(prior.months)||0,fy.before),missing=fy.before-known;
@@ -172,9 +175,10 @@ export function salaryHeads(line={}){
  else add('BASIC',line.fixedSalary,'money','Fixed monthly salary');
  add('PAID DAYS',line.payableDays,'days');
  add(hpc?'EARNED WAGES':'EARNEDBASICACT',line.earning,'money',hpc?'Wage rate × paid days':'Basic ÷ month days × paid days');
- add('CTC',n(line.earning)+n(line.earnedOtherIncome),'money');
+ add('CTC',line.earning,'money','As the ERP: the earned salary');
  add('GOVBASIC',line.rate,'money',`HPC rate of category ${line.skill||''}`);
- add('CALCULATEPAIDDAYS',line.unitDays!==null&&line.unitDays!==undefined?line.unitDays:line.payableDays,'days',line.unitDays!==null&&line.unitDays!==undefined?'Earned ÷ GOVBASIC':'');
+ const units=line.unitDays!==null&&line.unitDays!==undefined;
+ add('CALCULATEPAIDDAYS',units?Math.trunc(n(line.unitDays)):line.payableDays,'days',units?`Earned ÷ GOVBASIC = ${line.unitDays}, whole days`:'');
  add('LPC DAYS',line.basicDays,'days',`Paid days up to ${PAY.basicDays}`);
  add('EARNED BASIC',line.basic,'money','GOVBASIC × LPC days');
  add('PERFORMANCE INCENTIVE',line.otherAllowance,'money','Earned − earned basic');
