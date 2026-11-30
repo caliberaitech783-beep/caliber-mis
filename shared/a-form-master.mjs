@@ -32,9 +32,11 @@ const HEADINGS={
 export function aFormKeys(value){
  return [...new Set(text(value).toUpperCase().split(/[/&,;]|\bAND\b/).map(part=>part.replace(/[^A-Z0-9]/g,'').replace(/^([A-Z]*)0+(?=\d)/,'$1')).filter(key=>/\d/.test(key)))];
 }
-// What the FORM A box of a card can mean: as written, and without a leading "A" ("A63" is A Form no. 63).
+// What the FORM A box of a card can mean: as written, without a leading "A" ("A63" is A Form no. 63), and with a
+// leading "S" read as the 5 it nearly always is (owner, 30 Nov 2026: a written 519 was read as "S19" on every card
+// of one driver, so the box named nobody). When the register holds both readings for two people, the box names nobody.
 export function cardAFormKeys(value){
- return [...new Set(aFormKeys(value).flatMap(key=>/^A\d+$/.test(key)?[key,key.slice(1)]:[key]))];
+ return [...new Set(aFormKeys(value).flatMap(key=>/^A\d+$/.test(key)?[key,key.slice(1)]:/^S\d+$/.test(key)?[key,'5'+key.slice(1)]:[key]))];
 }
 export const aFormEmployeeId=number=>'CMLL'+number;
 const lineKey=(siteKey,number)=>siteKey+'|'+number;

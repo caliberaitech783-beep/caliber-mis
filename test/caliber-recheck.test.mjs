@@ -62,6 +62,10 @@ test('a card is listed, with one plain line, when its driver does not stand',()=
  const colleague=listed('CMPL4400',{aFormNo:'15'});
  assert.deepEqual(pair(colleague),['a-form-differs','4400 is DRIVER ONE, VOLVO DRIVER. But the FORM A box says 15: at Majri OC that is 4401 (DRIVER TWO), one digit away.']);
  assert.equal(listed('CMPL4400',{kind:'equipment',aFormNo:'15'}),null,'a job card has no FORM A box');
+ // Owner, 30 Nov 2026: a saved card whose FORM A box names another working driver, however far apart, is listed too.
+ const far=listed('CMPL4400',{aFormNo:'900'});
+ assert.deepEqual(pair(far),['a-form-differs','4400 is DRIVER ONE, VOLVO DRIVER. But the FORM A box says 900: at Majri OC that is 18126 (REAL MAN), a different person.']);
+ assert.equal(canConfirmSaved(far),true,'the site can still say the card is right');
  assert.deepEqual(listed('CMPL1610').lookAlikes,[{id:'1618',name:'LOOK ALIKE'}]);
  assert.deepEqual(recheckCounts([listed('CMPL2000'),listed('CMPL2100'),listed('CMPL1610'),listed('CMPL1610')]),{'not-listed':1,left:1,unknown:0,'other-site':2,'a-form-differs':0,'not-driver':0,several:0,'no-driver':0,'id-mismatch':0,'no-shift':0});
  for(const reason of Object.keys(RECHECK_REASONS))assert.notEqual(recheckLine({reason,read:'1',at:MAJRI,name:'A'},'vehicle'),'',reason);

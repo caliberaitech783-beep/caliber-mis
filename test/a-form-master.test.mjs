@@ -21,6 +21,8 @@ test('an A Form no. is compared without spaces, punctuation or leading zeros; on
  // The FORM A box of a card: "A63" is A Form no. 63, and stays readable as written too.
  assert.deepEqual(cardAFormKeys('A63'),['A63','63']);assert.deepEqual(cardAFormKeys('A-63'),['A63','63']);
  assert.deepEqual(cardAFormKeys('63'),['63']);assert.deepEqual(cardAFormKeys('D68'),['D68']);
+ // "S19" on a card is most often a written 519: both are asked (owner, 30 Nov 2026).
+ assert.deepEqual(cardAFormKeys('S19'),['S19','519']);assert.deepEqual(cardAFormKeys('s-019'),['S19','519']);assert.deepEqual(cardAFormKeys('SS19'),['SS19']);
 });
 
 test("HR's A Form Excel is read with its own headings and site names; a line without an A Form no. is kept",()=>{
