@@ -13,8 +13,8 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,FROZEN_HELP,isFrozenLevel,ALL_SITES,ATTENDANCE_LOCKED_SQLSTATE,approvalUntil,levelInfo,levelLabel,siteKey,siteLabel,siteRegion,normalScope,scopeCovers,
- approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
- UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage} from '../../shared/attendance-approval.mjs';
+ approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,summaryButtons,nextKeyboard,noticeRecipients,noticeMessages,callbackData,parseCallback,displayDate,
+ UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage} from '../../shared/attendance-approval.mjs';
 import {VTC_TRAINING_REASON,OD_REASON} from '../../shared/vtc-training.mjs';
 
 const LOCK_GUARD=`
@@ -86,6 +86,11 @@ export const ATTENDANCE_APPROVAL_SCHEMA=`
   requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
  CREATE INDEX IF NOT EXISTS mis_attendance_unlock_otps_day ON mis_attendance_unlock_otps(site_key,book_date,requested_at DESC);
+ -- Notices waiting to go as one summary per person and site (locked, sent back, reopened; owner 29 Nov 2026).
+ -- Written in the same transaction as the approval, so a notice is never lost or doubled by a restart.
+ CREATE TABLE IF NOT EXISTS mis_attendance_notices(id BIGSERIAL PRIMARY KEY,login TEXT NOT NULL,site_key TEXT NOT NULL,site TEXT NOT NULL,
+  book_date DATE NOT NULL,kind TEXT NOT NULL,detail JSONB NOT NULL DEFAULT '{}'::jsonb,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),sent_at TIMESTAMPTZ);
+ CREATE INDEX IF NOT EXISTS mis_attendance_notices_waiting ON mis_attendance_notices(login,site_key) WHERE sent_at IS NULL;
  ${LOCK_GUARD}`;
 
 const REASON_WAIT_MINUTES=30;
@@ -248,9 +253,40 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   return {sent};
  }
 
- async function tell(logins,text){
-  if(!sendText)return;
-  for(const chat of await chatsOf(pool,[...new Set(logins.map(lower).filter(Boolean))])){try{await sendText(chat.chatId,text,{parse_mode:'HTML'});}catch{/* the next one is tried */}}
+ // A notice for each person the hierarchy rule names (noticeRecipients), in the caller's transaction.
+ async function queueNotices(db,{kind,list,site,siteKey:key,date,creators,actor,requester,detail,at}){
+  for(const login of noticeRecipients({kind,approvers:list,site,creators,actor,requester}))
+   await db.query('INSERT INTO mis_attendance_notices(login,site_key,site,book_date,kind,detail,created_at) VALUES($1,$2,$3,$4::date,$5,$6::jsonb,$7)',[login,key,site,date,kind,JSON.stringify(detail||{}),at]);
+ }
+ // One message per person and site with every notice waiting, once no notice has come for quietMinutes or the first has
+ // waited maxWaitMinutes (the approval summaries' wait). A person with no Telegram is skipped: the notice is spent, so
+ // connecting later does not bring a flood of old ones.
+ async function sendNotices(){
+  if(!sendText)return {sent:0};
+  await ensure();
+  const rows=(await pool.query('SELECT id,login,site_key,site,book_date::text AS date,kind,detail,created_at FROM mis_attendance_notices WHERE sent_at IS NULL ORDER BY created_at,id LIMIT 3000')).rows;
+  if(!rows.length)return {sent:0};
+  const groups=new Map();
+  for(const row of rows){const key=row.login+'|'+row.site_key;(groups.get(key)||groups.set(key,[]).get(key)).push(row);}
+  for(const [key,list] of groups){
+   const times=list.map(r=>Date.parse(r.created_at)||0),newest=Math.max(...times),oldest=Math.min(...times);
+   if(now()-newest<quietMinutes*60000&&now()-oldest<maxWaitMinutes*60000)groups.delete(key);
+  }
+  if(!groups.size)return {sent:0};
+  const chats=new Map();for(const chat of await chatsOf(pool,[...new Set([...groups.values()].map(l=>l[0].login))]))(chats.get(chat.login)||chats.set(chat.login,[]).get(chat.login)).push(chat);
+  let sent=0;
+  for(const list of groups.values()){
+   // Claimed first: a second server, or a second run, finds them spent.
+   const claimed=new Set((await pool.query('UPDATE mis_attendance_notices SET sent_at=$2 WHERE id=ANY($1::bigint[]) AND sent_at IS NULL RETURNING id',[list.map(r=>r.id),iso()])).rows.map(r=>String(r.id)));
+   const mine=list.filter(r=>claimed.has(String(r.id)));
+   const to=chats.get(list[0].login);if(!mine.length||!to?.length)continue;
+   const texts=noticeMessages({site:siteLabel(mine.at(-1).site),notices:mine.map(r=>({kind:r.kind,date:r.date,detail:r.detail||{}}))});
+   for(const chat of to)for(const text of texts){
+    if(sent>=SEND_PER_RUN)return {sent};
+    try{if(await sendText(chat.chatId,text,{parse_mode:'HTML'}))sent++;}catch(error){log('Attendance approval notice failed:',error?.message);}
+   }
+  }
+  return {sent};
  }
 
  // Telegram goes out after the approval has answered (owner, 29 Nov 2026: Approve took 8.5 s on average, up to 30 s,
@@ -261,11 +297,11 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  let notifyTimer=null,notifyBy=0,notifyRun=null,notifyAgain=false;
  function runNotify(){
   if(notifyRun){notifyAgain=true;return notifyRun;}
-  notifyRun=background(async()=>{try{do{notifyAgain=false;await notifyDue();}while(notifyAgain);}finally{notifyRun=null;}});
+  notifyRun=background(async()=>{try{do{notifyAgain=false;await notifyDue();await sendNotices();}while(notifyAgain);}finally{notifyRun=null;}});
   return notifyRun;
  }
  function notifySoon(){
-  if(!sendButtons)return;
+  if(!sendButtons&&!sendText)return;
   const at=Date.now();if(!notifyTimer)notifyBy=at+NOTIFY_LATEST_MS;
   clearTimeout(notifyTimer);
   notifyTimer=setTimeout(()=>{notifyTimer=null;void runNotify();},Math.max(0,Math.min(notifyDelayMs,notifyBy-at)));notifyTimer.unref?.();
@@ -303,14 +339,14 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    await saveDay(client,{...day,site:row.site},after,at);
    // Frozen from Site HR's approval on (owner, 29 Nov 2026); the Directors' approval adds any new spelling.
    if(isFrozenLevel(after.level))await freezeDay(client,day,date);
+   // Locked or sent back: told down the hierarchy, in one summary per person and site (owner, 29 Nov 2026).
+   const kind=after.level>=LOCKED_LEVEL?'locked':action==='back'?'sent_back':null;
+   if(kind)await queueNotices(client,{kind,list,site:row.site,siteKey:key,date,creators:day.creators,actor:who,at,
+    detail:kind==='sent_back'?{by:name||who,level:before.level,reason:after.sentBack.reason}:{by:name||who}});
    await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
-  if(after.level>=LOCKED_LEVEL){
-   background(async()=>{const list=await approvers();await tell([...APPROVAL_LEVELS.flatMap(l=>approversFor(list,day.site,l.level)),...day.creators],lockedMessage({site:day.site,date}));});
-  }else if(action==='back'){
-   background(async()=>{const list=await approvers();await tell([...day.creators,...approversFor(list,day.site,1)],sentBackMessage({site:day.site,date,level:before.level,by:name||who,reason:after.sentBack.reason}));});
-  }else notifySoon();
+  notifySoon();
   return {site:day.site,date,level:after.level,status:after.status};
  }
 
@@ -438,7 +474,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   const names=await loginNames();
   try{
    await act({site:message.site_key,date:message.date,action:'back',login:wait.login,name:names.get(lower(wait.login)),source:'Telegram',reason:text});
-   return {reply:`↩ ${siteLabel(message.site_key)} · ${displayDate(message.date)} sent back. The batch creators and Site HR are told.`};
+   return {reply:`↩ ${siteLabel(message.site_key)} · ${displayDate(message.date)} sent back. The batch creators get it on Telegram in one summary.`};
   }catch(error){if(error.status)return {reply:error.message};throw error;}
  }
 
@@ -497,7 +533,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    // One server at a time (both Pulse-II slots run this timer).
    const got=(await client.query('SELECT pg_try_advisory_lock(709224127) AS ok')).rows[0]?.ok;
    if(!got)return;
-   try{await reconcile();await notifyDue();}
+   try{await reconcile();await notifyDue();await sendNotices();}
    finally{await client.query('SELECT pg_advisory_unlock(709224127)').catch(()=>{});}
   }catch(error){log('Attendance approval run failed:',error?.message);}
   finally{client?.release();running=false;}
@@ -569,15 +605,18 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    const raws=(await client.query('SELECT site FROM mis_attendance_locked_sites WHERE book_date=$1::date',[row.date])).rows.map(r=>r.site).filter(raw=>siteKey(raw)===row.site_key);
    if(raws.length)await client.query('DELETE FROM mis_attendance_locked_sites WHERE book_date=$1::date AND site=ANY($2::text[])',[row.date,raws]);
    await client.query("UPDATE mis_attendance_unlock_otps SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at,who,check.attempts]);
+   // The person who asked, Site HR and the batch makers are told; the Directors gave the OTP and are not.
+   await queueNotices(client,{kind:'reopened',list:await approvers(client),site:day.site,siteKey:row.site_key,date:row.date,creators:day.creators||[],actor:who,requester:row.requested_by,at,
+    detail:{by:row.requested_name||row.requested_by,reason:row.reason,directors:(row.sent_to||[]).join(', ')}});
    await client.query('COMMIT');
    result={row,day};
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
-  const {row,day}=result,list=await approvers();
-  await tell([row.requested_by,...row.sent_to,...approversFor(list,day.site,1),...(day.creators||[])],unlockedMessage({site:day.site,date:row.date,by:row.requested_name||row.requested_by,reason:row.reason,directors:(row.sent_to||[]).join(', ')}));
+  const {row,day}=result;
+  notifySoon();
   return {site:day.site,date:row.date,unlocked:true,status:'unlocked'};
  }
- return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,idle,act,actMany,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
+ return {myRoles:async({login})=>approverRoles(await approvers(),login),ensure,reconcile,notifyDue,sendNotices,idle,act,actMany,sendSample,lockStatus,requestUnlock,verifyUnlock,handleTelegramCallback,handleTelegramText,overview,dayDetail,approvers,saveApprovers,loginNames,
   start({everyMs=120000,firstMs=45000}={}){if(timer)return;setTimeout(()=>void tick(),firstMs).unref?.();timer=setInterval(()=>void tick(),everyMs);timer.unref?.();},
   stop(){clearInterval(timer);timer=null;}};
 }
