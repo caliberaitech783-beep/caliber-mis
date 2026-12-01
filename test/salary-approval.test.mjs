@@ -304,7 +304,7 @@ test('salary approval: the routes, their access, the roster unlock and the scree
  assert.deepEqual([held.status,held.audit.module,held.audit.action,held.audit.details.remark],[201,'Salary approval','Hold a salary','Attendance query']);
  assert.deepEqual(await call('POST /api/salary/review/pass',{}),{status:409,body:{error:'RHR has already passed this sheet.'},audit:undefined});
  const server=source('server.mjs'),roster=source('server/routes/final-roster.mjs'),page=source('src/salary-processing.jsx');
- assert.ok(server.includes('const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices});'));
+ assert.ok(server.includes('const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});'));
  assert.ok(server.includes('registerSalaryApproval(app,{approval:salaryApproval,requireSession});'));
  assert.ok(server.includes('salaryApproved:place=>salaryApproval.approvedFor(place)'),'the roster asks before a Director\'s OTP unlocks it');
  assert.equal(roster.split('await salaryApproved({site:').length,3,'asked when the unlock OTP is requested and again when it is entered');

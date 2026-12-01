@@ -28,6 +28,7 @@ import {STAGE,NO_BANK_REMARK,salaryRole,reviewSheet,noBankLines,hasTurn,turnOf,h
 import {ledgerSheet,ledgerReleaseRefusal,ledgerOtpText,maskAccount,maskIfsc,payAmount} from '../../shared/salary-bank.mjs';
 import {returnKind} from '../../shared/salary-notices.mjs';
 import {runScheme,RUN_SCHEME_LABEL} from '../../shared/salary-calc.mjs';
+import {recoveryLines} from '../../shared/salary-hr-loans.mjs';
 
 export const SALARY_APPROVAL_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_holds(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',
@@ -68,9 +69,13 @@ const trailOut=row=>({at:row.at,action:row.action,calcNo:row.calc_no,role:row.ro
 // bank: the Finance bank file (server/routes/salary-bank.mjs). The approval writes the lines it pays, a release from the
 // hold salary ledger writes its own, and a sheet whose bank file was exported is not opened again.
 // notices: the Telegram notice of each salary stage (server/routes/salary-notices.mjs), written in the stage's transaction.
-export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],deliverOtp=null,bank=null,notices=null,now=()=>Date.now()}){
+// hrLoans: HR Pulse's loans (server/routes/salary-hr-loans.mjs; owner, 1 Dec 2026). The Director's approval queues what the
+// passing salaries deducted for them, a release from the hold salary ledger queues that salary's, and opening the approved
+// sheet again queues taking it all back; each is written in the stage's transaction and sent to HR Pulse after it.
+export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],deliverOtp=null,bank=null,notices=null,hrLoans=null,now=()=>Date.now()}){
  let schema=null;
- const ensure=()=>schema??=Promise.resolve(salary?.ensure?.()).then(()=>pool.query(SALARY_APPROVAL_SCHEMA)).then(()=>bank?.ensure?.()).catch(error=>{schema=null;throw error;});
+ const ensure=()=>schema??=Promise.resolve(salary?.ensure?.()).then(()=>pool.query(SALARY_APPROVAL_SCHEMA)).then(()=>bank?.ensure?.()).then(()=>hrLoans?.ensure?.()).catch(error=>{schema=null;throw error;});
+ const loanSync=(client,run,action,lines=[])=>hrLoans?.queue(client,{run:run.id,calcNo:run.calc_no,site:run.site,month:run.month,action,lines});
  const iso=()=>new Date(now()).toISOString();
  const transaction=async fn=>{const client=await pool.connect();try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}};
  // A sheet is the calculation of one site, month and salary scheme (HPC, FIX, or ALL for one saved before the split).
@@ -192,7 +197,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  async function approve({site,month,scheme,calcNo,user}){
   const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),at_=iso();
   await ensure();
-  return transaction(async client=>{
+  const approved=await transaction(async client=>{
    const run=await current(client,at,calcNo),refusal=approveRefusal({status:run.status,role});
    if(refusal)throw stop(refusal,role.director);
    const outOfDate=await stale(at,run);
@@ -214,8 +219,12 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    const details={...figures(summary),autoHeld:noBank.length,...paid};
    await note(client,run,{action:'approved',role:'Director',by,at:at_,details});
    if(paid.bankEmployees>0)await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'approved',actor:by.login,details:{by:by.name,scheme:schemeName(at),bankEmployees:paid.bankEmployees,bankTotal:paid.bankTotal}});
+   // HR Pulse's loans: what the salaries not on hold deducted is now recovered there.
+   await loanSync(client,run,'record',recoveryLines(run.lines,{skip:new Set(holds.map(h=>String(h.number)))}));
    return {site:at.site,month,calcNo:run.calc_no,status:'approved',stage:STAGE.approved,...details};
   });
+  hrLoans?.kick?.();
+  return approved;
  }
  async function sendBack({site,month,scheme,calcNo,to,remark,user}){
   const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),at_=iso();
@@ -312,6 +321,8 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     await note(client,run,{action:'ledger-released',role:'Director\'s OTP',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
      details:{...details,heldBy:held.held_name||held.held_by,heldRole:held.held_role,toPay:pay.amount,paidTo:`a/c ${maskAccount(pay.accountNo)} · IFSC ${maskIfsc(pay.ifsc)}`}});
     await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'released',actor:by.login,details:{scheme:schemeName(at),name:held.employee_name,amount:pay.amount}});
+    // The released salary's HR Pulse loans are recovered now.
+    await loanSync(client,run,'record',recoveryLines([line]));
     result={purpose:'ledger',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:pay.amount,directors:row.sent_to||[]};
    }else if(row.purpose==='release'){
     const held=(await client.query('SELECT * FROM mis_salary_holds WHERE id=$1 AND ended_at IS NULL FOR UPDATE',[row.hold_id])).rows[0];
@@ -327,12 +338,15 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     if(exported)await lapse(checkReopen({status:'approved',role:{view:true},reason:row.reason,exported}).error);
     if(bank)await bank.onReopened(client,run,{at:at_});
     await client.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE id=$1",[run.id]);
+    // What the approval told HR Pulse is taken back until the sheet is approved again.
+    await loanSync(client,run,'withdraw');
     await note(client,run,{action:'reopened',role:'Director',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,remark:row.reason,details});
     await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'reopened',actor:by.login,details:{scheme:schemeName(at),by:row.requested_name||row.requested_by,reason:row.reason}});
     result={purpose:'reopen',site:row.site,month:row.month,calcNo:run.calc_no,status:'rhr_passed',stage:STAGE.rhr_passed,reason:row.reason,directors:row.sent_to||[]};
    }
    await client.query("UPDATE mis_salary_otps SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at_,by.login,check.attempts]);
    await client.query('COMMIT');
+   if(result.purpose==='ledger'||result.purpose==='reopen')hrLoans?.kick?.();
    return result;
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}

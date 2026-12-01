@@ -69,6 +69,7 @@ import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
 import {createSalaryNotices} from './server/routes/salary-notices.mjs';
+import {createSalaryHrLoans} from './server/routes/salary-hr-loans.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -8178,7 +8179,10 @@ const salaryNoticeTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drai
 const salaryNotices=createSalaryNotices({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),live:isLiveSlot(),
  send:(login,message,eventKey)=>salaryNoticeTelegram.send(login,message,eventKey,{html:true})});
 salaryNotices.start();
-const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});
+// HR Pulse's loans and salary advances in Salary Processing (owner, 1 Dec 2026): the month's dues come from HR Pulse, and what the
+// Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). Started once HR's connection exists below.
+const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:()=>hrEmployeeSync.configured(),loanDues:month=>hrEmployeeSync.loanDues(month),sendLoanRecoveries:body=>hrEmployeeSync.sendLoanRecoveries(body)}});
+const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans});
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
@@ -8186,7 +8190,7 @@ const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.
 registerSalaryBank(app,{bank:salaryBank,requireSession});
 // Salary approval, payroll steps 4, 9 and 10 (owner, 28 Nov 2026): RHR reviews and holds, the Director approves, a hold is released
 // and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.
-const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices});
+const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
@@ -8275,6 +8279,7 @@ const erpMasters=registerErpMasters(app,{pool,config:savedOracleConfig,requireSe
 // Employee Master is copied from HR Pulse every minute (owner, 23 Nov 2026; server/services/hr-employee-minute-copy.mjs).
 // When it stops, holds a change or cannot copy, the release approvers (the owner's logins and Mr Mohit Chadda) are told on Telegram.
 const hrEmployeeSync=createHrEmployeeSync({pool});
+salaryHrLoans.start();
 const hrEmployeeCopyTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 const hrEmployeeCopy=createHrEmployeeMinuteCopy({pool,hr:hrEmployeeSync,live:isLiveSlot(),
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await hrEmployeeCopyTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
