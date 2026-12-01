@@ -9,14 +9,14 @@ import {normalizeLogBook} from '../server/routes/log-book.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
 const users=[
- {login:'mohitchadda',employee:'Mohit Chadda'},{login:'hemant',name:'Hemant Raju'},{login:'amit.s',employee:'Amit Sharma'},
+ {login:'mohitchadda',employee:'Mohit Chadda'},{login:'hemanth',name:'Hemant Raju'},{login:'amit.s',employee:'Amit Sharma'},
  {login:'chandan',employee:'Chandan Tiwari'},{login:'ranjit1',employee:'Ranjit Das'},{login:'ranjit2',employee:'Ranjit Das'},
 ];
 
 test('approvers follow the site region: both-region people, the region list, never the other region',()=>{
  assert.equal(siteRegionCode('Jayant OC'),'NCL');assert.equal(siteRegionCode('Dudhichua East OC'),'NCL');assert.equal(siteRegionCode('Sasti OC'),'WCL');
  const jayant=namedApprovers(users,'Jayant OC');
- assert.deepEqual(jayant.approvers.map(row=>row.login).sort(),['hemant','mohitchadda']);
+ assert.deepEqual(jayant.approvers.map(row=>row.login).sort(),['hemanth','mohitchadda']);
  assert.ok(jayant.unmapped.includes('Ranjit Das'),'a name with two logins approves nothing');
  assert.ok(jayant.unmapped.includes('Manish Chadda'));
  const sasti=namedApprovers(users,'Sasti OC');
@@ -43,7 +43,7 @@ test('one OTP from the site PM approves the named meter; the save reads the veri
  const {db,call,sent}=await harness(t);
  const list=await call('/api/log-books/meter-fault/approvers?site=Sasti%20OC');assert.equal(list.status,200,JSON.stringify(list.data));
  assert.ok(list.data.approvers.some(row=>row.login==='pm.sasti'&&row.group==='PM of Sasti OC'));
- assert.equal((await call('/api/log-books/meter-fault',{...card,meters:['Hmr'],reason:'Meter dead',approver:'hemant'})).status,403,'an NCL approver cannot approve a WCL site');
+ assert.equal((await call('/api/log-books/meter-fault',{...card,meters:['Hmr'],reason:'Meter dead',approver:'hemanth'})).status,403,'an NCL approver cannot approve a WCL site');
  assert.equal((await call('/api/log-books/meter-fault',{...card,bookDate:'2026-11-30',meters:['Hmr'],reason:'Meter dead',approver:'pm.sasti'})).status,400,'November cards keep the earlier rules');
  const asked=await call('/api/log-books/meter-fault',{...card,meters:['Hmr'],reason:'HMR meter dead since Shift A',approver:'pm.sasti'});
  assert.equal(asked.status,200,JSON.stringify(asked.data));assert.deepEqual(sent[0].logins,['pm.sasti']);
@@ -77,4 +77,17 @@ test('site MIS logins reach the meter fault routes only with a VLB screen',()=>{
   assert.equal(misRequestAllowed(s,req('POST','/api/log-books/meter-fault')),true);
   assert.equal(misRequestAllowed(s,req('POST','/api/log-books/meter-fault/123e4567-e89b-12d3-a456-426614174000/verify')),true);
  }
+});
+
+// Owner, 1 Dec 2026: Hemanth, Gulnawaz and Ranjit by their logins; Vivek and Rohit added for WCL.
+test('approvers named by login: Hemanth, Gulnawaz, Ranjit for NCL; Vivek and Rohit for WCL',()=>{
+ const live=[{login:'hemanth',employee:'HEMANTH RAJU'},{login:'gulnawaz',employee:'GULNAWAZ MOHAMMAD'},{login:'ranjitkumardas',employee:'RANJIT KR DAS'},{login:'arunsoni',employee:'Arun Soni'},
+  {login:'vivek',employee:'VIVEK PRABHAKAR KHADILKAR'},{login:'rohit',employee:'ROHIT SINGH PARIHAR'},{login:'amitsharma',employee:'AMIT SHARMA'},{login:'chandantiwari',employee:'Chandan Tiwari'}];
+ const ncl=namedApprovers(live,'Jayant OC');
+ assert.deepEqual(ncl.approvers.map(row=>row.login).sort(),['arunsoni','gulnawaz','hemanth','ranjitkumardas']);
+ assert.deepEqual(ncl.unmapped,['Manish Chadda','Mohit Chadda','Rahul Chadda','Ashish Thakur'],'only the names not in this fixture');
+ const wcl=namedApprovers(live,'Sasti OC');
+ assert.deepEqual(wcl.approvers.map(row=>row.login).sort(),['amitsharma','chandantiwari','rohit','vivek']);
+ assert.equal(wcl.approvers.find(row=>row.login==='rohit').name,'Rohit Singh Parihar');
+ assert.ok(namedApprovers([],'Sasti OC').unmapped.includes('Vivek'),'a login missing from Users & employees approves nothing');
 });

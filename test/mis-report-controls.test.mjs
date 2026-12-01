@@ -251,7 +251,7 @@ test('manpower reports export complete selected data, separate shift hours, and 
   const drivers=()=>section(view(),'manpower-ot-drivers'),each=()=>section(view(),'manpower-ot');
   assert.equal(drivers().title,'Step 4 · Sasti OC · 10-11-26 · Shift A · Tipper · drivers');assert.equal(drivers().rows.length,55);
   assert.deepEqual([drivers().rows[0].flag,drivers().rows[44].flag,drivers().rows[45].flag],['red','red','normal'],'OT duties first');
-  assert.deepEqual(drivers().columns.map(c=>c.key),['employeeId','caliberCode','employeeName','category','doors','makeModel','logBook','others','flagLabel','payStatus','hours','trips','otMonthRed','otMonthOrange','otYearRed','otYearOrange','books'],'one date, shift, site and category: none of them is a column');
+  assert.deepEqual(drivers().columns.map(c=>c.key),['employeeId','caliberCode','employeeName','category','doors','makeModel','logBook','others','flagLabel','payStatus','resolve','hours','trips','otMonthRed','otMonthOrange','otYearRed','otYearOrange','books'],'one date, shift, site and category: none of them is a column');
   assert.deepEqual([drivers().recordDateFilter,each().recordDateFilter],[false,false],'the page dates are the only date control');
   assert.equal(drivers().rowClassName(drivers().rows[0]),'mp-duty-red');assert.match(drivers().columns.find(c=>c.key==='flagLabel').render(drivers().rows[0]).props.className,/mp-flag-red/);
   assert.equal(each().rows.length,45,'the cases behind the listed OT duties');

@@ -13,13 +13,15 @@ export const FAULT_METERS=Object.freeze({Hmr:'HMR',Kmr:'KMR'});
 // How long a verified approval can be used to save its card.
 export const METER_FAULT_APPROVAL_HOURS=24;
 
-// Who may approve (owner, 1 Dec 2026). Names are matched to their Pulse-II logins in Users & employees; a name that
-// matches no login, or more than one, approves nothing until it is put right there. The PM of the card's site
-// (the same PM list as vehicle transfers) may approve too.
+// Who may approve (owner, 1 Dec 2026). A person is named by name, matched to one Pulse-II login in Users & employees,
+// or, where the owner gave it, by the login itself (owner, 1 Dec 2026: Hemanth, Gulnawaz and Ranjit are spelled
+// differently there; Vivek and Rohit added for WCL). A name that matches no login or several, or a login that is not in
+// Users & employees, approves nothing until it is put right. The PM of the card's site (the vehicle-transfer PM list)
+// may approve too; owner, 1 Dec 2026: that list may include people of the other region.
 export const METER_FAULT_APPROVERS=Object.freeze([
  {scope:'ALL',names:['Manish Chadda','Mohit Chadda','Rahul Chadda','Ashish Thakur']},
- {scope:'NCL',names:['Hemant Raju','Gulnawaz','Arun Soni','Ranjit Das']},
- {scope:'WCL',names:['Amit Sharma','Chandan Tiwari']},
+ {scope:'NCL',names:[{name:'Hemant Raju',login:'hemanth'},{name:'Gulnawaz',login:'gulnawaz'},'Arun Soni',{name:'Ranjit Das',login:'ranjitkumardas'}]},
+ {scope:'WCL',names:['Amit Sharma','Chandan Tiwari',{name:'Vivek',login:'vivek'},{name:'Rohit Singh Parihar',login:'rohit'}]},
 ]);
 
 const nameKey=value=>String(value??'').toLowerCase().replace(/[^a-z]/g,'');
@@ -31,18 +33,21 @@ export function siteRegionCode(site){
 // users: Users & employees record_data rows. Returns [{name, login, group}] of the named approvers for this site, plus
 // `unmapped`: the names that match no login or several.
 export function namedApprovers(users,site){
- const region=siteRegionCode(site),byName=new Map();
+ const region=siteRegionCode(site),byName=new Map(),logins=new Set();
  for(const user of users||[]){
   const login=String(user?.login||'').trim().toLowerCase();if(!login)continue;
+  logins.add(login);
   for(const field of ['employee','name','fullName','displayName']){const key=nameKey(user[field]);if(!key)continue;if(!byName.has(key))byName.set(key,new Set());byName.get(key).add(login);}
  }
  const approvers=[],unmapped=[];
  for(const group of METER_FAULT_APPROVERS){
   if(group.scope!=='ALL'&&group.scope!==region)continue;
-  for(const name of group.names){
-   const logins=[...(byName.get(nameKey(name))||[])];
-   if(logins.length===1)approvers.push({name,login:logins[0],group:group.scope==='ALL'?'Both NCL and WCL':group.scope+' only'});
-   else unmapped.push(name);
+  const label=group.scope==='ALL'?'Both NCL and WCL':group.scope+' only';
+  for(const entry of group.names){
+   const name=typeof entry==='string'?entry:entry.name,fixed=typeof entry==='string'?'':String(entry.login).toLowerCase();
+   const found=fixed?(logins.has(fixed)?[fixed]:[]):[...(byName.get(nameKey(name))||[])];
+   if(found.length===1&&!approvers.some(row=>row.login===found[0]))approvers.push({name,login:found[0],group:label});
+   else if(found.length!==1)unmapped.push(name);
   }
  }
  return {approvers,unmapped};

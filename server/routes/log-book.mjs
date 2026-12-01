@@ -25,6 +25,7 @@ import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
 import {assertNoCrossCardOverlap} from '../rules/cross-card-overlap.mjs';
 import {registerMeterFault,attachMeterFaultApproval} from './vlb-meter-fault.mjs';
 import {registerCardCorrection} from './vlb-card-correction.mjs';
+import {registerOtReview} from './ot-review.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
@@ -386,6 +387,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerMeterFault(app,{pool,protect,pmLogins:approvalOtp.pmLogins,deliver:approvalOtp.deliver});
  // One-card correction in a closed batch by MIS (owner, 1 Dec 2026, R7).
  registerCardCorrection(app,{pool,protect});
+ // Check and resolve for OT REVIEW rows (owner, 1 Dec 2026, R6); its routes sit under /api/reports, which Reports access opens.
+ registerOtReview(app,{pool,protect});
  const batchEditAccess=(req,res,next)=>req.query?.siteBatchEdit==='1'?next():requireAdministrator(req,res,next);
  const manpowerReports=registerManpowerReports(app,{pool,protect,ensureBooks:ensure,withHandovers:withVlbTripHandovers,lane});
  registerBiometricAttendance(app,{pool,protect,ensureBooks:ensure});
