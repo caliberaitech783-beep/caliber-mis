@@ -75,7 +75,7 @@ export default function FinalRoster({session,ReportSection}){
   <header className="cr-head">
    <div><h1>Final Attendance Roster</h1>
     <p>The attendance salary is paid on: one line per employee, one mark per day. Roster 1 is drivers and operators, from the trip cards of the days the Directors locked. Roster 2 is other staff, from the biometric punches.
-     Pay is for present days only: P, PH-W and OD are a day, HD is half a day; A, PH, VTC and an undecided single punch (MP) are not paid. Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. There is no weekly off.</p></div>
+     Pay is for present days only: P, PH-W and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
    <div className="am-head-tools">
     <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close holidays':'Public holidays'}</button>
