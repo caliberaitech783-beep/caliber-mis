@@ -97,14 +97,13 @@ export async function withVlbTripHandovers(client,records,permittedSites=null){
 
 // Unfinished trips (Pulse errors 6-10, owner 30 Nov 2026: "for the unfinished trip we will not change anything in back
 // but I don't want this thing to continue further"). Jayant V118, 1 Nov Shift C, record 7224: the last trip loaded at
-// 04:03 and was never unloaded on any card. Cards saved before UNFINISHED_TRIP_RULE_FROM keep what they hold; a card
-// saved from then on follows two rules, on every save (manual, scan, approve, post, API):
+// 04:03 and was never unloaded on any card. A card with a book date from 1 December 2026 (shared/duty-date-rules.mjs)
+// follows two rules, on every save (manual, scan, approve, post, API); November cards keep what they hold:
 // 1. On one card a trip with a loading time and no unloading time can only be the last trip: a later trip that loads
 //    means the earlier one ended, and its unloading time must be entered from the card.
 // 2. When the vehicle's card of the previous shift ends with such an open trip, this card must begin with that trip's
 //    unloading (a row with the unloading time only) before its first new loading. The linker above then joins the two
 //    rows and counts the trip once.
-export const UNFINISHED_TRIP_RULE_FROM='2026-11-30T18:30:00.000Z';
 const filled=value=>String(value??'').trim()!=='';
 const loadingOnlyRow=row=>Boolean(row)&&filled(row.loadingTime)&&!filled(row.unloadingTime)&&!isUnloadingOnlyTrip(row);
 const timedRows=card=>(card?.trips||[]).filter(row=>row&&(filled(row.loadingTime)||filled(row.unloadingTime)));

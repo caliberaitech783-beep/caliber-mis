@@ -16,7 +16,7 @@ function cardOperators(data={}){
 export function shareCardOperator(left,right,{sameDummy=false}={}){
  const first=cardOperators(left),second=cardOperators(right);
  if(!first.length||!second.length)return true;
- const real=operator=>sameDummy||!isDummyEmployeeId(operator.code);
+ const real=operator=>sameDummy||!isDummyEmployeeId(operator.code,{date:left?.bookDate||right?.bookDate});
  return first.some(a=>real(a)&&second.some(b=>real(b)&&
   ((a.id&&a.id===b.id)||(a.code&&a.code===b.code))
  ));

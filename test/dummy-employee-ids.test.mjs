@@ -1,14 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DUMMY_EMPLOYEE_IDS,isDummyEmployeeId,cardHasDummyEmployee} from '../shared/dummy-employee-ids.mjs';
+import {DUMMY_EMPLOYEE_IDS,isDummyEmployeeId,dummyEmployeeId,isMisOnlyDriver,cardHasDummyEmployee} from '../shared/dummy-employee-ids.mjs';
 import {shareCardOperator} from '../shared/log-book-shared-shift.mjs';
 import {assertCombinedShiftMeters} from '../server/rules/log-book-shift-hmr.mjs';
 import {buildManpowerReport} from '../server/rules/manpower-report.mjs';
 
 test('the seven dummy IDs of temporary drivers are recognised in every spelling',()=>{
  assert.deepEqual(DUMMY_EMPLOYEE_IDS.map(row=>row.id),['CMLL18152','CMLL12893','CMLL8856','CMLL12238','CMLL17805','CMLL15602','CMLL12227']);
+ // Owner, 1 Dec 2026 (R4): the bare number of a dummy ID ("8856", "12238") is the dummy ID too, for duties dated
+ // 1 December 2026, Shift A onward (cutoff). An earlier duty, or no date, keeps the earlier reading.
+ const december={date:'2026-12-01'},november={date:'2026-11-30'};
  for(const value of ['CMLL18152','cmll 12238','CMPL8856',' CMLL-12227 '])assert.equal(isDummyEmployeeId(value),true,value);
- for(const value of ['CMLL3228','CMLL188152','12238','',null])assert.equal(isDummyEmployeeId(value),false,String(value));
+ for(const value of ['8856',' 12238 ','88-56'])assert.equal(isDummyEmployeeId(value,december),true,value);
+ for(const value of ['8856',' 12238 ','88-56']){assert.equal(isDummyEmployeeId(value),false,value+' without a date');assert.equal(isDummyEmployeeId(value,november),false,value+' in November');}
+ for(const value of ['CMLL3228','CMLL188152','3228','88560','CMXX8856','',null])assert.equal(isDummyEmployeeId(value,december),false,String(value));
+ for(const value of ['8856','CMPL8856','cmll 8856'])assert.equal(dummyEmployeeId(value,december),'CMLL8856',value);
+ assert.equal(['8856'].some(isDummyEmployeeId),false,'an array index passed by Array.some is not a date');
+ assert.equal(cardHasDummyEmployee({employeeCode:'8856',bookDate:'2026-12-01'}),true,'the number written on a December card');
+ assert.equal(cardHasDummyEmployee({employeeCode:'8856',bookDate:'2026-11-30'}),false,'a November card keeps the earlier reading');
+ assert.equal(isMisOnlyDriver({caliberId:'CMPL12893'}),true);assert.equal(isMisOnlyDriver({caliberId:'CMLL12893'}),true);assert.equal(isMisOnlyDriver({caliberId:'CMLL8856'}),false);
  assert.equal(cardHasDummyEmployee({caliberId:'CMLL15602'}),true);
  assert.equal(cardHasDummyEmployee({caliberId:'CMPL3228'}),false);
 });

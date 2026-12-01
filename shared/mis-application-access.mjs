@@ -185,6 +185,11 @@ export function misRequestAllowed(session,req){
  // Fetch box as the lookup above, so the same menus. 23 Nov 2026: PR 486 left these two off this list, so a site
  // MIS login pressing the button got "This MIS menu is not assigned to your login".
  if(route==='/api/log-books/employee-site-move'||/^\/api\/log-books\/employee-site-move\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
+ // Meter fault approval (owner, 1 Dec 2026, R2): asked and verified from the VLB entry and scan review screens.
+ // One-card correction in a closed batch (owner, 1 Dec 2026, R7): MIS only, checked again on the server.
+ if(route==='/api/log-books/card-corrections')return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
+ if(route==='/api/log-books/meter-fault/approvers')return read&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
+ if(route==='/api/log-books/meter-fault'||/^\/api\/log-books\/meter-fault\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
  if(route.startsWith('/api/log-books/vehicle'))return allowed('Vehicle Log Book');
  if(/^\/api\/log-books\/lmv(?:\/|$)/.test(route))return allowed('Vehicle Log Book');
  // VTC Training (shared/vtc-training.mjs) is saved beside Present — 0 trips, by the same people.
