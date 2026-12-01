@@ -2,6 +2,7 @@
 // saved Vehicle Log Book card from its source paper; the batch stays closed and every change is kept with its reason
 // and source (server/routes/vlb-card-correction.mjs). A time not on the paper is left blank, never guessed.
 import React,{useState} from 'react';
+import {loadSourceScanPages,openSourceScanPages} from './source-scan-pages.mjs';
 
 const METERS=[['openingKmr','Opening KMR'],['closingKmr','Closing KMR'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR']];
 const newKey=()=>globalThis.crypto?.randomUUID?.()||String(Date.now())+Math.random().toString(16).slice(2);
@@ -12,7 +13,7 @@ export default function CardCorrectionDialog({api,session,record,onClose,onSaved
  const [reason,setReason]=useState(''),[evidence,setEvidence]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[requestKey]=useState(newKey);
  const original=key=>{const trip=key.match(/^trips\.(\d+)\.(\w+)$/);return trip?String(data.trips?.[Number(trip[1])]?.[trip[2]]||'').slice(0,5):String(data[key]??'');};
  const changes=Object.entries(values).filter(([key,value])=>String(value)!==original(key)).map(([field,value])=>({field,value}));
- const photo=async()=>{setError('');try{const response=await fetch(`/api/log-books/vehicle/${record.id}/source-image`,{headers:{Authorization:`Bearer ${session.token}`}});if(!response.ok)throw new Error('The source photo could not be opened.');window.open(URL.createObjectURL(await response.blob()),'_blank','noopener');}catch(e){setError(e.message);}};
+ const photo=async()=>{setError('');try{openSourceScanPages(await loadSourceScanPages({kind:'vehicle',id:record.id,token:session.token}).catch(()=>{throw new Error('The source photo could not be opened.')}),'Original scan · '+(record.book_no||record.bookNo||''));}catch(e){setError(e.message);}};
  const submit=async()=>{setBusy(true);setError('');try{const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason,evidence,requestKey})});onSaved?.(saved);onClose();}catch(e){setError(e.message);}finally{setBusy(false);}};
  const set=key=>e=>setValues(current=>({...current,[key]:e.target.value}));
  return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={'Correct '+record.book_no}>

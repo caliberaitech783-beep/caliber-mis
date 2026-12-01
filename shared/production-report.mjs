@@ -5,6 +5,8 @@ import {bookShiftCode,selectedMasterShift,CARD_SHIFTS,normalizeCardShift} from '
 import {equipmentDoorNumber} from './equipment-door.mjs';
 import {assetBookKind} from './equipment-kind.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
+import {cardShiftHourLimit} from './site-shift-hours.mjs';
+import {newRulesApplyOn} from './duty-date-rules.mjs';
 
 const text=v=>String(v??'').trim();
 const unique=values=>[...new Set(values.filter(Boolean))];
@@ -104,7 +106,9 @@ export function buildProductionReport({filters,records=[],assets=[],shifts=[],ba
   if(d.operatorSplit?.secondOperatorId)cell.drivers.add(driver({employeeId:d.operatorSplit.secondOperatorId,employeeName:d.operatorSplit.secondOperatorName,caliberId:d.operatorSplit.secondOperatorCaliberId}));
   const hours=cardWorkingHmr(d);
   if(hours!==null)cell.hours=round((cell.hours??0)+hours);
-  const limit=CARD_SHIFTS[normalizeCardShift(s)]?.hours;
+  // From 1 December 2026, Shift A (duty date): the limit the card save uses (Jayant Shift B nine hours, Shift Master).
+  // Earlier duties keep the earlier calculation.
+  const limit=newRulesApplyOn(d.bookDate)?cardShiftHourLimit(d,s):CARD_SHIFTS[normalizeCardShift(s)]?.hours;
   if(limit&&cell.hours>limit)issue('hmr',`Combined working HMR for ${row.door} in ${s} is ${cell.hours} hours. The limit is ${limit} hours.`,r.book_no);
   if(!d.employeeId)warnings.push({message:'Driver / operator ID is missing.',reference:r.book_no});
   if(r.book_type==='equipment'){

@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import ActionsTable from './actions-table.jsx';
 import {tripSerialNumber} from '../shared/log-book-labels.mjs';
+import {loadSourceScanPages,revokeSourceScanPages} from './source-scan-pages.mjs';
 
 const shown=value=>value==null||value===''?'—':value;
 
@@ -9,15 +10,15 @@ function TripCard({card,indices,token}){
  const [scan,setScan]=useState(null),[error,setError]=useState('');
  useEffect(()=>{
   if(!data.scanCardId)return;
+  // Every original page of the trip card, page 1 first (owner's brief, 1 Dec 2026, error 2).
   const controller=new AbortController();
-  let url;
+  let pages=[];
   (async()=>{try{
-   const response=await fetch('/api/log-books/vehicle/'+card.id+'/source-image',{signal:controller.signal,headers:{Authorization:'Bearer '+token}});
-   if(!response.ok)throw Error('The original trip card scan is unavailable.');
-   const blob=await response.blob();
-   if(!controller.signal.aborted){url=URL.createObjectURL(blob);setScan(url);}
-  }catch(e){if(!controller.signal.aborted)setError(e.message);}})();
-  return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
+   const loaded=await loadSourceScanPages({kind:'vehicle',id:card.id,token,signal:controller.signal});
+   if(controller.signal.aborted){revokeSourceScanPages(loaded);return;}
+   pages=loaded;setScan(loaded);
+  }catch(e){if(!controller.signal.aborted)setError(e.message==='The original scan is unavailable.'?'The original trip card scan is unavailable.':e.message);}})();
+  return()=>{controller.abort();revokeSourceScanPages(pages);};
  },[card.id,data.scanCardId,token]);
  const timed=data.timeMode!=='without';
  return <div><p>{[data.aFormNo&&'Trip card '+data.aFormNo,data.door,data.employeeName].filter(Boolean).join(' · ')}</p>
@@ -26,7 +27,7 @@ function TripCard({card,indices,token}){
    const trip=data.trips?.[index];if(!trip)return null;
    return <tr key={index}><td>{tripSerialNumber(trip,index)}</td><td>{shown(trip.equipmentName)}</td>{timed&&<><td>{shown(trip.loadingTime)}</td><td>{shown(trip.unloadingTime)}</td></>}<td>{shown(trip.tripCount)}</td></tr>;
   })}</tbody></ActionsTable></div>
-  {!data.scanCardId?<p>No original scan was saved for this trip card.</p>:error?<p role="alert">{error}</p>:scan?<><a href={scan} target="_blank" rel="noreferrer">Open full-size trip card scan</a><img className="saved-logbook-image" src={scan} alt={'Original trip card for '+card.book_no}/></>:<p role="status">Loading trip card scan…</p>}
+  {!data.scanCardId?<p>No original scan was saved for this trip card.</p>:error?<p role="alert">{error}</p>:scan?<>{scan.map(page=><figure key={page.page} className="saved-logbook-scan-page">{scan.length>1&&<figcaption><strong>{page.label}</strong></figcaption>}{page.url?<><a href={page.url} target="_blank" rel="noreferrer">{scan.length>1?'Open full-size page':'Open full-size trip card scan'}</a><img className="saved-logbook-image" src={page.url} alt={'Original trip card for '+card.book_no+(scan.length>1?' · '+page.label:'')}/></>:<p role="alert">{page.error}</p>}</figure>)}</>:<p role="status">Loading trip card scan…</p>}
  </div>;
 }
 

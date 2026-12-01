@@ -5,6 +5,7 @@
 // card, scan review for a waiting scan). Duties before 1 December 2026, Shift A, open read-only.
 import React,{useEffect,useState} from 'react';
 import CardCorrectionDialog from './card-correction-dialog.jsx';
+import {loadSourceScanPages,openSourceScanPages} from './source-scan-pages.mjs';
 
 const dayNumber=date=>Date.parse(String(date)+'T00:00:00Z')/86400000;
 const shiftWord={S1:'Shift A',S2:'Shift B',S3:'Shift C',D:'Day',N:'Night'};
@@ -21,7 +22,7 @@ export default function OtReviewDialog({session,row,lines,onClose,onResolved}){
  const [check,setCheck]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reason,setReason]=useState(''),[evidence,setEvidence]=useState(''),[correcting,setCorrecting]=useState(null),[run,setRun]=useState(0);
  const api=async(url,config={})=>{const response=await fetch(url,{...config,headers:{Authorization:`Bearer ${session.token}`,'Content-Type':'application/json',...config.headers}});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.error||'The request failed.');return body;};
  useEffect(()=>{let stale=false;setError('');setCheck(null);api('/api/reports/ot-review/check',{method:'POST',body:JSON.stringify({dutyKey:row.id,books})}).then(value=>{if(!stale)setCheck(value)}).catch(e=>{if(!stale)setError(e.message)});return ()=>{stale=true};},[row.id,run]);
- const photo=async card=>{setError('');try{const response=await fetch(`/api/log-books/${card.kind}/${card.id}/source-image`,{headers:{Authorization:`Bearer ${session.token}`}});if(!response.ok)throw new Error('The source photo of '+card.bookNo+' could not be opened.');window.open(URL.createObjectURL(await response.blob()),'_blank','noopener');}catch(e){setError(e.message);}};
+ const photo=async card=>{setError('');try{openSourceScanPages(await loadSourceScanPages({kind:card.kind,id:card.id,token:session.token}).catch(()=>{throw new Error('The source photo of '+card.bookNo+' could not be opened.')}),'Original scan · '+card.bookNo);}catch(e){setError(e.message);}};
  const resolve=async()=>{setBusy(true);setError('');try{const revisions=Object.fromEntries((check.cards||[]).map(card=>[card.id,card.revision]));const saved=await api('/api/reports/ot-review/resolve',{method:'POST',body:JSON.stringify({dutyKey:row.id,books,revisions,reason,evidence,requestKey:newKey()})});onResolved?.(saved);onClose();}catch(e){setError(e.message);}finally{setBusy(false);}};
  const canResolve=check&&check.resolvable&&!check.problems.length&&(check.cards||[]).length>=2;
  return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Check and resolve">

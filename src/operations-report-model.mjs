@@ -4,6 +4,8 @@ import {operationalDate} from '../shared/operational-start.mjs';
 import {shiftDisplayName} from '../shared/shift-master.mjs';
 import {displaySiteName} from '../shared/region-scope.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
+import {elbCardsNeedDuplicateReview} from '../shared/log-book-shared-shift.mjs';
+import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 // Every date reads the site by its OC name (owner, 22 Nov 2026: old log books still said "dhoptala ob 2nd" after the site was
 // renamed Dhoptala OC (2nd)). Only the reading changes: the saved log book keeps what was written. A value without a letter
 // ("-") stays as it is.
@@ -17,6 +19,14 @@ export const requirements={tonnage:'Actual load weights or approved capacity and
 const num=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
 const delta=(a,b)=>num(a)===null||num(b)===null?null:Number(b)-Number(a);
 const round=v=>num(v)===null?null:Math.round(Number(v)*1000)/1000;
+// Missing / Duplicate Logbooks (owner's brief "MIS - five errors and prevention rules", 1 Dec 2026, error 4): from
+// 1 December 2026, Shift A (duty date), ELBs of one machine, site, date and shift are judged by the ELB batch's own
+// duplicate rule: valid hour-meter segments of one job are separate work, repeated or overlapping segments still need
+// review. VLB pairs and earlier duties keep the earlier rule (any two logbooks of one asset and shift).
+export function duplicateLogbooks(group){
+ if(!group.every(r=>r.kind==='equipment')||!newRulesApplyOn(group[0]?.bookDate))return group;
+ return group.filter((r,i)=>group.some((other,j)=>i!==j&&elbCardsNeedDuplicateReview(r,other)));
+}
 export function normalise(records){return records.filter(r=>operationalDate(r.data?.bookDate)).map(r=>({...r.data,location:siteDisplayName(r.data.location),door:r.data.door||r.data.rigNo,employeeName:r.data.employeeName||r.data.operatorName,shiftName:shiftDisplayName(r.data.shiftName),id:r.id,book:r.book_no,kind:r.book_type,km:num(r.data.replacementKmr)??delta(r.data.openingKmr,r.data.closingKmr),hours:r.book_type==='dlb'?num(r.data.machineRunning):num(r.data.replacementHmr)??delta(r.data.openingHmr,r.data.closingHmr),tripsTotal:num(r.data.completedTrips)??num(r.data.totalTrips)??(r.data.trips||[]).reduce((s,t)=>s+(num(t.completedTrips)??num(t.tripCount)??0),0)}));}
 // LMV cards are read only for the LMV Logbook Register (owner, 24 Nov 2026: saved LMV cards showed in no report). Every
 // other report keeps the VLB and ELB cards it always counted.
@@ -52,7 +62,7 @@ function buildOperationReportData(id,rows,{assets=[],shifts=[],cards=[],filters=
   const out=[],previous=new Map();for(const r of [...rows].sort((a,b)=>`${a.bookDate} ${a.masterShiftStart||''} ${a.id}`.localeCompare(`${b.bookDate} ${b.masterShiftStart||''} ${b.id}`))){const issues=[];if(r.hours===null)issues.push('Missing HMR');if(r.hours<0)issues.push('Closing HMR below opening');if(r.hours>Number(r.shiftHours))issues.push('HMR exceeds shift hours');if(r.kind==='vehicle'&&r.km===null)issues.push('Missing KMR');if(r.km<0)issues.push('Closing KMR below opening');if(r.km>250)issues.push('KMR exceeds 250 km');const p=previous.get(r.assetId);if(p&&num(p.closingHmr)!==num(r.openingHmr))issues.push('HMR discontinuity');if(p&&r.kind==='vehicle'&&num(p.closingKmr)!==num(r.openingKmr))issues.push('KMR discontinuity');if(issues.length)out.push([...base(r),issues.join('; ')]);previous.set(r.assetId,r);}return {columns:[...common,'Exception'],rows:out,note:'Continuity is checked within the selected range. KMR is limited to 250 km per shift.'};
  }
  if(id==='missing'){
-  const out=[],groups=new Map();for(const r of rows){const key=JSON.stringify([r.bookDate,r.location,r.assetId,r.shiftId]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}for(const g of groups.values())if(g.length>1)out.push([g[0].bookDate,g[0].location,g[0].door,g[0].shiftName,...people(g),'Duplicate',g.map(r=>r.book).join(', ')]);
+  const out=[],groups=new Map();for(const r of rows){const key=JSON.stringify([r.bookDate,r.location,r.assetId,r.shiftId]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}for(const g of groups.values())if(g.length>1){const flagged=duplicateLogbooks(g);if(flagged.length)out.push([g[0].bookDate,g[0].location,g[0].door,g[0].shiftName,...people(flagged),'Duplicate',flagged.map(r=>r.book).join(', ')]);}
   // Every saved date, site, asset and shift is looked up in one set: searching all log books for each of them froze
   // the screen for minutes over 18 days (about 100,000 asset shifts against 67,000 log books).
   // Sites by their one identity, so a log book and a master written in two spellings of one site still meet.
