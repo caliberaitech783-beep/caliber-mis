@@ -19,6 +19,15 @@ import {employeeNumber} from './hr-employee-master.mjs';
 
 export const SCHEMES=Object.freeze(['HPC','FIX']);
 export const SCHEME_LABEL={HPC:'HPC Rate',FIX:'Non-HPC (Fixed salary)'};
+// Salary is processed scheme by scheme (owner, 1 Dec 2026: "if i need to create the salary for HPC than user should select
+// the hpc ... and the salary should process only for those users"): one saved calculation per site, month and scheme, each
+// with its own RHR review, Director approval and bank file. 'ALL' is a calculation saved before the split, both schemes in
+// one; it is still reviewed, approved, paid or deleted as it is, but no new one is saved.
+export const RUN_SCHEMES=Object.freeze(['HPC','FIX','ALL']);
+export const RUN_SCHEME_LABEL={HPC:'HPC',FIX:'Non-HPC (Fixed)',ALL:'HPC + Non-HPC (saved before the split by scheme)'};
+export const runScheme=value=>{const s=String(value??'').trim().toUpperCase();return RUN_SCHEMES.includes(s)?s:'';};
+// The scheme a salary master line puts the person in: 'NONE' while the scheme is not chosen.
+export const personScheme=master=>SCHEMES.includes(master?.scheme)?master.scheme:'NONE';
 export const SKILLS=Object.freeze(['A','B','C','D']);
 export const PT_STATES=Object.freeze(['Madhya Pradesh','Maharashtra','None']);
 export const MESS_UNITS=Object.freeze(['day','month','none']);

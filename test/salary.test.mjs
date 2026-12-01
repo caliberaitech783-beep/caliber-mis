@@ -215,32 +215,47 @@ test('salary master, other income, the sheet from the roster, and the saved calc
  assert.deepEqual([ramesh.gross,ramesh.epf,ramesh.pt,ramesh.mess,ramesh.loanAdvance,ramesh.net,ramesh.exGratia,ramesh.toPay],[expected.gross,3000,200,4200,5000,expected.net,4227,expected.toPay]);
  assert.deepEqual([ramesh.aadhaar,ramesh.accountNo,ramesh.remark,ramesh.schemeLabel],['XXXX XXXX 3381','38200114567','Arrears; loan instalment','HPC Rate'],'Aadhaar is kept and shown as its last four only');
  assert.equal(preview.totals.toPay,preview.lines.reduce((sum,l)=>sum+l.toPay,0));
- await refused(salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office}),409,/not locked for salary yet/);
- // Locked roster: a person with payable days and no master line stops the save.
+ // Owner, 1 Dec 2026: salary is saved scheme by scheme.
+ await refused(salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office}),400,/Choose the salary scheme: HPC or Non-HPC/);
+ await refused(salary.save({site:'Majri OC',month:'2026-11',scheme:'ALL',payDate:'2026-12-02',user:office}),400,/saved scheme by scheme/);
+ await refused(salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office}),409,/not locked for salary yet/);
+ // Locked roster: a person with payable days and no master line is named, but no longer stops the other scheme.
  state.locked=true;state.people=[...state.people.slice(0,3),rosterLine('9999',12)];
  const held=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
- assert.deepEqual([held.locked,held.problems.map(p=>[p.employeeId,p.payableDays])],[true,[['CMPL9999',12]]]);
- await refused(salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office}),409,/1 employee has payable days but no usable salary master line/);
+ assert.deepEqual([held.locked,held.scheme,held.problems.map(p=>[p.employeeId,p.payableDays])],[true,'ALL',[['CMPL9999',12]]],'without a scheme the sheet is everybody, as before');
+ const hpcSheet=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office}),fixSheet=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'FIX',user:office});
+ assert.deepEqual([hpcSheet.lines.map(l=>l.employeeId),hpcSheet.problems,hpcSheet.noScheme.map(p=>[p.employeeId,p.payableDays]),hpcSheet.schemeLabel],[['CMPL8812'],[],[['CMPL9999',12]],'HPC']);
+ assert.deepEqual([fixSheet.lines.map(l=>l.employeeId),fixSheet.problems,fixSheet.noScheme.length,fixSheet.totals.employees],[['CMPL2602','CMPL3301'],[],1,2],'only the scheme\'s people, and its own totals');
+ await refused(salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'soon',user:office}),400,/date/);
+ const saved=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ assert.deepEqual([saved.calcNo,saved.scheme,saved.totals.employees,saved.totals.hpc,saved.totals.fixed,saved.replaced],['SC-0001','HPC',1,1,0,''],'HPC is saved while a person has no scheme yet');
+ // A person whose scheme is HPC with an incomplete line stops the HPC save only.
  await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],user:office});
- await refused(salary.save({site:'Majri OC',month:'2026-11',payDate:'soon',user:office}),400,/date/);
- const saved=await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office});
- assert.deepEqual([saved.calcNo,saved.totals.employees,saved.totals.hpc,saved.totals.fixed,saved.replaced],['SC-0001',4,2,2,'']);
- const again=await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-03',user:office});
- assert.deepEqual([again.calcNo,again.replaced],['SC-0002','SC-0001'],'saving again replaces the earlier calculation, which is kept');
- const overview=await salary.overview({month:'2026-11',user:office});
- assert.deepEqual([overview.sites[0].rosterLocked,overview.sites[0].run.calcNo,overview.sites[0].run.schemes,overview.runs.length,overview.financialYear],[true,'SC-0002','HPC 2 · Non-HPC 2',1,'2026-27']);
+ const again=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-03',user:office});
+ assert.deepEqual([again.calcNo,again.replaced,again.totals.employees],['SC-0002','SC-0001',2],'saving again replaces the earlier calculation of the scheme, which is kept');
+ const fixed=await salary.save({site:'Majri OC',month:'2026-11',scheme:'FIX',payDate:'2026-12-03',user:office});
+ assert.deepEqual([fixed.calcNo,fixed.replaced,fixed.totals.employees,fixed.totals.fixed],['SC-0003','',2,2],'Non-HPC has its own calculation; HPC stays');
+ const overview=await salary.overview({month:'2026-11',user:office}),majri=overview.sites[0];
+ assert.deepEqual([majri.rosterLocked,majri.runs.HPC.calcNo,majri.runs.HPC.schemes,majri.runs.FIX.calcNo,majri.runs.FIX.schemeLabel,majri.runs.ALL,overview.runs.length,overview.financialYear],
+  [true,'SC-0002','HPC 2','SC-0003','Non-HPC (Fixed)',undefined,2,'2026-27']);
  const run=await salary.run({calcNo:'sc-0002',user:office});
- assert.deepEqual([run.lines.length,run.payDate,run.savedBy,run.totals.toPay],[4,'2026-12-03','Office HR',again.totals.toPay]);
+ assert.deepEqual([run.lines.length,run.scheme,run.payDate,run.savedBy,run.totals.toPay],[2,'HPC','2026-12-03','Office HR',again.totals.toPay]);
  await refused(salary.run({calcNo:'SC-0002',user:{login:'maker1',administrator:false}}),403);
  await refused(salary.run({calcNo:'SC-9999',user:office}),404);
- // The statutory reports read the saved calculation.
+ // Nobody is paid twice: a person moved to HPC after the Non-HPC calculation is saved stays in it.
+ await salary.masterSave({site:'Majri OC',lines:[{...MASTER[1],scheme:'HPC',fixedSalary:0}],user:office});
+ const moved=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office});
+ assert.deepEqual([moved.lines.map(l=>l.number).sort(),moved.elsewhere.map(p=>[p.employeeId,p.calcNo,p.schemeLabel])],[['8812','9999'],[['CMPL2602','SC-0003','Non-HPC (Fixed)']]],'left out of the HPC sheet');
+ await salary.masterSave({site:'Majri OC',lines:[MASTER[1]],user:office});
+ // The statutory reports read both schemes' saved calculations: one PF return for the location.
  const reports=await salary.statutory({site:'Majri OC',month:'2026-11',user:office});
- assert.deepEqual([reports.source,reports.pf.lines.length,reports.pf.noUan,reports.pf.ecr.split('\r\n').length,reports.tds.lines.length,reports.tds.deducted,reports.tds.noPan],['SC-0002',4,2,2,4,1,0]);
+ assert.deepEqual([reports.source,reports.pf.lines.length,reports.pf.noUan,reports.pf.ecr.split('\r\n').length,reports.tds.lines.length,reports.tds.deducted,reports.tds.noPan],['SC-0002 and SC-0003',4,2,2,4,1,0]);
  assert.equal(reports.pf.summary.employee,reports.pf.lines.reduce((sum,l)=>sum+l.employee,0));
- assert.equal(reports.tds.tds,run.totals.tds);
+ const fixedRun=await salary.run({calcNo:'SC-0003',user:office});
+ assert.equal(reports.tds.tds,run.totals.tds+fixedRun.totals.tds);
  // The next month takes what November actually paid, instead of assuming it.
  state.people=[rosterLine('3301',31)];
- const december=(await salary.calculate({site:'Majri OC',month:'2026-12',user:office})).lines[0],nov=run.lines.find(l=>l.number==='3301');
+ const december=(await salary.calculate({site:'Majri OC',month:'2026-12',user:office})).lines[0],nov=fixedRun.lines.find(l=>l.number==='3301');
  const assumed=salaryLine({month:'2026-12',master:checkMasterLine({...MASTER[2]}),roster:{payableDays:31}});
  assert.equal(december.tax.annualIncome,nov.gross+nov.exGratia+7*160000+december.gross+3*160000,'seven months assumed, November as saved');
  assert.equal(december.tax.deductedBefore,nov.tds+Math.round(newRegimeTax(160000*12-75000)/12*7));
@@ -268,8 +283,8 @@ test('Salary Processing: every login may open the page, the routes check the rol
  // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
  for(const key of Object.keys(routes)){const [method,path]=key.split(' ');assert.equal(allowed(method,path),true,key);}
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'Office.HR',name:'Office HR'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
- await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11'}});
- assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',user:{login:'office.hr',name:'Office HR',administrator:false}});
+ await call('GET /api/salary/calculate',{query:{site:'Majri OC',month:'2026-11',scheme:'HPC'}});
+ assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',scheme:'HPC',user:{login:'office.hr',name:'Office HR',administrator:false}});
  assert.deepEqual(await call('POST /api/salary/master',{body:{site:'Majri OC',lines:[]}}),{status:400,body:{error:'2 lines have a problem. Nothing was saved.',problems:[{line:3,employeeId:'CMPL1',problem:'x'}]}});
  assert.equal(classificationSteps.length,2);
  routes[classification]=classificationSteps;
@@ -381,15 +396,18 @@ test('the ERP salary screen: other income a month paid pro rata, the heads in it
  t.after(()=>db.close());
  await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
  state.locked=true;
- const saved=await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office});
- await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'Wrong roster lock',user:rhr}),403);
- await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'oops',user:office}),400,/at least 10 letters/);
- assert.deepEqual(await salary.remove({site:'Majri OC',month:'2026-11',reason:'Roster to be corrected',user:office}),{site:'Majri OC',month:'2026-11',calcNo:saved.calcNo,deleted:true});
- assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',user:office})).saved,null,'the month is no longer saved');
+ const saved=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ const fixed=await salary.save({site:'Majri OC',month:'2026-11',scheme:'FIX',payDate:'2026-12-02',user:office});
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',scheme:'HPC',reason:'Wrong roster lock',user:rhr}),403);
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',scheme:'HPC',reason:'oops',user:office}),400,/at least 10 letters/);
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'Roster to be corrected',user:office}),400,/salary scheme/);
+ assert.deepEqual(await salary.remove({site:'Majri OC',month:'2026-11',scheme:'HPC',reason:'Roster to be corrected',user:office}),{site:'Majri OC',month:'2026-11',scheme:'HPC',schemeLabel:'HPC',calcNo:saved.calcNo,deleted:true});
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office})).saved,null,'the month is no longer saved for HPC');
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'FIX',user:office})).saved.calcNo,fixed.calcNo,'the Non-HPC calculation stays');
  const kept=(await db.query('SELECT replaced_by FROM mis_salary_runs WHERE calc_no=$1',[saved.calcNo])).rows[0].replaced_by;
  assert.match(kept,/^deleted by office\.hr \(Office HR\): Roster to be corrected$/,'the deleted calculation is kept with who and why');
- await refused(salary.remove({site:'Majri OC',month:'2026-11',reason:'Roster to be corrected',user:office}),404);
- assert.equal((await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-03',user:office})).replaced,'','it can be prepared again');
+ await refused(salary.remove({site:'Majri OC',month:'2026-11',scheme:'HPC',reason:'Roster to be corrected',user:office}),404,/No HPC salary/);
+ assert.equal((await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-03',user:office})).replaced,'','it can be prepared again');
  const page=source('src/salary-processing.jsx');
  assert.match(page,/\['employee','Employee salary'\]/);
  assert.match(page,/Prepare for all<\/button>/);
@@ -402,7 +420,8 @@ test('arrears: a revised salary pays the difference of the months already saved,
  t.after(()=>db.close());
  await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
  state.locked=true;
- const november=await salary.save({site:'Majri OC',month:'2026-11',payDate:'2026-12-02',user:office});
+ const november=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ await salary.save({site:'Majri OC',month:'2026-11',scheme:'FIX',payDate:'2026-12-02',user:office});
  // Anita Wankhede (2602) is revised from ₹28,000 to ₹31,000; Ramesh Yadav (8812, HPC C) to category D.
  await salary.masterSave({site:'Majri OC',lines:[{...MASTER[1],fixedSalary:31000},{...MASTER[0],skill:'D'}],user:office});
  await refused(salary.prepareArrear({site:'Majri OC',month:'2026-12',from:'2026-11',to:'2026-12',arrearDate:'2027-01-02',user:office}),400,/before December 2026/);
@@ -423,10 +442,40 @@ test('arrears: a revised salary pays the difference of the months already saved,
  assert.equal((await salary.deleteArrear({site:'Majri OC',month:'2026-12',reason:'Revision entered twice',user:office})).arNo,'AR-0001');
  assert.equal((await salary.calculate({site:'Majri OC',month:'2026-12',user:office})).lines.find(l=>l.number==='2602').arrear,0);
  assert.equal((await salary.prepareArrear({site:'Majri OC',month:'2026-12',from:'2026-11',to:'2026-11',arrearDate:'2027-01-02',user:office})).arNo,'AR-0002');
- await salary.save({site:'Majri OC',month:'2026-12',payDate:'2027-01-02',user:office});
+ await salary.save({site:'Majri OC',month:'2026-12',scheme:'FIX',payDate:'2027-01-02',user:office});
  await db.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE month='2026-12' AND replaced_at IS NULL");
  await refused(salary.deleteArrear({site:'Majri OC',month:'2026-12',reason:'Revision entered twice',user:office}),409,/moved on to approval/);
  assert.ok(november.calcNo);
  const page=source('src/salary-processing.jsx');
  assert.match(page,/Prepare arrear/);assert.match(page,/Delete arrear for given month/);
+});
+
+test('salary by scheme (owner, 1 Dec 2026): one calculation per scheme; a month saved before the split stays as it is',async t=>{
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
+ state.locked=true;state.people=[...state.people.slice(0,3),rosterLine('9999',12)];
+ const list=await salary.masterList({site:'Majri OC',user:office});
+ assert.deepEqual([list.schemes,list.people.find(p=>p.number==='2602').scheme],[{HPC:2,FIX:2,NONE:0},'FIX'],'the master says each person\'s scheme and counts them');
+ // A calculation saved before the split (both schemes in one) is scheme ALL: it holds the month until it is deleted.
+ await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
+ await db.query(`INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,lines,totals,saved_by) VALUES('SC-0900','majri ob','Majri OC','2026-11','2026-12-02','[{"number":"8812"}]'::jsonb,'{"employees":1,"hpc":1,"fixed":0}'::jsonb,'office.hr')`);
+ const hpc=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office});
+ assert.deepEqual([hpc.combined.calcNo,hpc.combined.scheme,hpc.saved],['SC-0900','ALL',null]);
+ await refused(salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office}),409,/SC-0900 holds the salary of both schemes[^]*Delete it first/);
+ assert.deepEqual((await salary.overview({month:'2026-11',user:office})).sites[0].runs.ALL.schemes,'HPC 1 · Non-HPC 0');
+ // Other income is closed by the calculation the person is paid in.
+ await db.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE calc_no='SC-0900'");
+ await refused(salary.adjustmentSave({site:'Majri OC',month:'2026-11',number:'2602',body:{otherIncome:100,remark:'Arrears'},user:office}),409,/SC-0900/);
+ await db.query("UPDATE mis_salary_runs SET status='saved' WHERE calc_no='SC-0900'");
+ await salary.remove({site:'Majri OC',month:'2026-11',scheme:'ALL',reason:'Split by scheme now',user:office});
+ const hpcRun=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ // Once HPC has moved on, a Non-HPC person's other income can still change; an HPC person's cannot.
+ await db.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE calc_no=$1",[hpcRun.calcNo]);
+ await salary.adjustmentSave({site:'Majri OC',month:'2026-11',number:'2602',body:{otherIncome:100,remark:'Arrears'},user:office});
+ await refused(salary.adjustmentSave({site:'Majri OC',month:'2026-11',number:'8812',body:{otherIncome:100,remark:'Arrears'},user:office}),409,new RegExp(hpcRun.calcNo));
+ const fix=await salary.save({site:'Majri OC',month:'2026-11',scheme:'FIX',payDate:'2026-12-02',user:office});
+ const fixLines=(await salary.run({calcNo:fix.calcNo,user:office})).lines;
+ assert.deepEqual([fix.totals.employees,fixLines.find(l=>l.number==='2602').otherIncome],[2,100],'the Non-HPC sheet takes the entry made after HPC moved on');
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM mis_salary_runs WHERE month='2026-11' AND replaced_at IS NULL")).rows[0].n,2,'HPC and Non-HPC, one each');
 });

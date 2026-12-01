@@ -47,7 +47,7 @@ test('the summary: the site on top, one line per sheet, and the tab to open',()=
 
 const PEOPLE=[{number:'8812',name:'Ramesh Yadav',designation:'Dumper Operator',gender:'Male'},{number:'2602',name:'Anita Wankhede',designation:'Store keeper',gender:'Female'},
  {number:'3301',name:'Prakash Rao',designation:'Supervisor',gender:'M'},{number:'4410',name:'Sunita Meshram',designation:'Clerk',gender:''}];
-const MASTER=[{employeeId:'CMPL8812',scheme:'HPC',skill:'C',ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},
+const MASTER=[{employeeId:'CMPL8812',scheme:'FIX',skill:'C',fixedSalary:42270,ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},
  {employeeId:'CMPL2602',scheme:'FIX',skill:'B',fixedSalary:24000,ptState:'Maharashtra',bankName:'Axis Bank',accountNo:'921010045518812',ifsc:'UTIB0001720'},
  {employeeId:'CMPL3301',scheme:'FIX',skill:'D',fixedSalary:60000,ptState:'Maharashtra',bankName:'ICICI Bank',accountNo:'012301508877',ifsc:'ICIC0000123'},
  {employeeId:'CMPL4410',scheme:'FIX',skill:'A',fixedSalary:24000,ptState:'Maharashtra',bankName:'Bank of India',accountNo:'960110110004455',ifsc:'BKID0009601'}];
@@ -67,7 +67,7 @@ const fixture=async({live=true}={})=>{
  const approval=createSalaryApproval({pool,salary,roster,approvers,bank,notices,now:()=>clock.now,deliverOtp:async({logins,message,otp})=>{otps.push({logins,message,otp});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  const user=(login,name,administrator=false)=>({login,name,administrator});
  const who={office:user('office.hr','Office HR'),rhr:user('rhr.wcl','RHR West'),d1:user('director.one','Director One'),admin:user('mis.admin','Admin',true)};
- const at={site:'Majri OC',month:'2026-11'};
+ const at={site:'Majri OC',month:'2026-11',scheme:'FIX'};
  await salary.masterSave({site:'Majri OC',lines:MASTER,user:who.office});
  await bank.financeSave({list:[{scope:'WCL',login:'finance.wcl'}],user:who.admin});
  const tick=minutes=>{clock.now+=minutes*60000;};
@@ -84,7 +84,7 @@ test('each stage tells the next person once, as one summary after a 10-minute qu
  const [toRhr,...more]=await f.flush();
  assert.equal(more.length,0);
  assert.equal(toRhr.login,'rhr.wcl');assert.match(toRhr.eventKey,/^salary-stage:rhr\.wcl:\d+$/);
- assert.match(toRhr.text,new RegExp(`${calcNo} · November 2026</b>: saved by Office HR · 4 employees`));
+ assert.match(toRhr.text,new RegExp(`${calcNo} · Non-HPC \\(Fixed\\) · November 2026</b>: saved by Office HR · 4 employees`));
  assert.deepEqual(await f.flush(),[],'sent once');
  // RHR holds Anita and passes: both Directors, RHR not again.
  await f.approval.hold({...f.at,calcNo,number:'2602',remark:'Attendance query',user:f.who.rhr});

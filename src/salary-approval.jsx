@@ -7,6 +7,7 @@ import React,{useEffect,useState} from 'react';
 import {TRAIL,RETURN_TO,HOLD_REMARK_MIN,REASON_MIN,subTotal} from '../shared/salary-approval.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {PersonSearch,personMatches} from './salary-search.jsx';
+import {RUN_SCHEME_LABEL} from '../shared/salary-calc.mjs';
 
 const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -28,28 +29,29 @@ const trailNote=step=>{
  return step.remark||'';
 };
 
-export default function SalaryApproval({ask,site,month,ReportSection,onChanged}){
+export default function SalaryApproval({ask,site,month,scheme,ReportSection,onChanged}){
+ const label=RUN_SCHEME_LABEL[scheme]||'';
  const [data,setData]=useState(null),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(''),[turn,setTurn]=useState(0);
  const [picked,setPicked]=useState(''),[remark,setRemark]=useState(''),[back,setBack]=useState({to:'',remark:''}),[reason,setReason]=useState(''),[otp,setOtp]=useState('');
  // Search narrows the lines shown only (owner's deck: "Search employee ID or name"); actions mean the whole sheet.
  const [query,setQuery]=useState('');
  useEffect(()=>{let live=true;
-  ask(`/api/salary/review?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
+  ask(`/api/salary/review?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[turn]);
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
  if(!data)return <p className="cr-progress" role="status">Reading the sheet of {site.site}…</p>;
  const trailColumns=[{key:'at',label:'When',value:r=>stamp(r.at)},{key:'calcNo',label:'Calc no.',value:r=>r.calcNo},{key:'action',label:'Step',value:r=>TRAIL[r.action]||r.action},
   {key:'by',label:'By',value:r=>r.by,render:r=><span>{r.by}{r.role&&<span className="cr-sub">{r.role}</span>}</span>},{key:'employee',label:'Employee',value:r=>r.employeeId?`${r.employeeId} ${r.name}`:''},{key:'note',label:'Remark',value:trailNote}];
- const trail=<ReportSection key="sa-trail" reportKey="Salary approval trail" title={`Approval trail · ${site.site} · ${monthLabel(month)}`} category="salary-trail" recordDateFilter={false}
+ const trail=<ReportSection key="sa-trail" reportKey="Salary approval trail" title={`Approval trail · ${label} · ${site.site} · ${monthLabel(month)}`} category="salary-trail" recordDateFilter={false}
   description="Every step of this month's salary at this location, with the time and the user: saved, held, released, passed, sent back, approved." rows={data.trail} columns={trailColumns} rowKey={r=>r.at+r.action+r.calcNo+(r.employeeId||'')} emptyMessage="Nothing yet."/>;
  if(!data.run)return <>
-  <p className="am-note">Office HR has not saved the salary calculation of {site.site} for {monthLabel(month)} yet. Once it is saved (Salary sheet), it comes here for RHR's review and then the Director's approval.</p>
+  <p className="am-note">Office HR has not saved the {label} salary calculation of {site.site} for {monthLabel(month)} yet. Once it is saved (Salary sheet), it comes here for RHR's review and then the Director's approval.</p>
   {data.trail.length>0&&trail}
  </>;
  const {run,summary,can,rows}=data,s=summary,director=run.status==='rhr_passed'||run.status==='approved';
  const send=async(what,url,body,after)=>{
   setBusy(what);setError('');setDone('');
-  try{const answer=await ask(url,{method:'POST',body:JSON.stringify({site:site.site,month,calcNo:run.calcNo,...body})});await after(answer);}
+  try{const answer=await ask(url,{method:'POST',body:JSON.stringify({site:site.site,month,scheme,calcNo:run.calcNo,...body})});await after(answer);}
   catch(e){setError(e.message);}finally{setBusy('');}
  };
  const again=message=>{setDone(message);setRemark('');setOtp('');setTurn(n=>n+1);};
@@ -73,7 +75,7 @@ export default function SalaryApproval({ask,site,month,ReportSection,onChanged})
   {s.noBank>0&&run.status!=='approved'&&<p className="cr-refused">{s.noBank} passing {plural(s.noBank,'salary has','salaries have')} no bank account no. or IFSC on the sheet, so the bank file cannot pay {plural(s.noBank,'it','them')}. When the Director approves, the system puts {plural(s.noBank,'it','them')} on hold ("No bank details"); {plural(s.noBank,'it waits','they wait')} in the Hold salary ledger until the salary master has the account.</p>}
   {done&&<p className="am-notice" role="status">{done}</p>}
   {rows.length>0&&<PersonSearch query={query} setQuery={setQuery} shown={shown.length} total={rows.length}/>}
-  <ReportSection key="sa-sheet" reportKey="Salary review sheet" title={`Step ${director?4:3} · ${director?'Director':'RHR'} review: employee-wise salary sheet · ${site.site} · ${monthLabel(month)}`} category="salary-review" recordDateFilter={false}
+  <ReportSection key="sa-sheet" reportKey="Salary review sheet" title={`Step ${director?4:3} · ${director?'Director':'RHR'} review: employee-wise salary sheet · ${label} · ${site.site} · ${monthLabel(month)}`} category="salary-review" recordDateFilter={false}
    description={director?'The sheet as RHR passed it, with RHR\'s holds and remarks. The Director may hold more salaries or release a hold with an OTP, then approves: every salary not on hold passes for payment.'
     :'The sheet as Office HR saved it. RHR holds only the exceptions, each with a remark, then saves once: every salary not on hold passes to the Director.'}
    rows={shown.length?[...shown,{total:true,number:'total',name:filtered?`Sub total · ${shown.length} shown of ${rows.length} employees`:`Sub total · ${rows.length} employees`,...total}]:[]} columns={columns} rowKey={r=>r.number} isTotalRow={r=>Boolean(r.total)}

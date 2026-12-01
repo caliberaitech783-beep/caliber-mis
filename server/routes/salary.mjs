@@ -32,7 +32,7 @@ import {validMonth,monthLabel,salaryLines} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {hrSiteKey,requireHrAttendance} from './hr-attendance-access.mjs';
 import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
- designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween} from '../../shared/salary-calc.mjs';
+ designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween,SCHEMES,RUN_SCHEME_LABEL,runScheme,personScheme} from '../../shared/salary-calc.mjs';
 
 export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
@@ -47,7 +47,9 @@ export const SALARY_SCHEMA=`
  CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_adjustments_live ON mis_salary_adjustments(site_key,month,employee_number) WHERE replaced_at IS NULL;
  CREATE TABLE IF NOT EXISTS mis_salary_runs(id BIGSERIAL PRIMARY KEY,calc_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,pay_date DATE NOT NULL,status TEXT NOT NULL DEFAULT 'saved',
   lines JSONB NOT NULL,totals JSONB NOT NULL,roster_locked_at TIMESTAMPTZ,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
- CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_runs_live ON mis_salary_runs(site_key,month) WHERE replaced_at IS NULL;
+ ALTER TABLE mis_salary_runs ADD COLUMN IF NOT EXISTS scheme TEXT NOT NULL DEFAULT 'ALL';
+ DROP INDEX IF EXISTS mis_salary_runs_live;
+ CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_runs_live_scheme ON mis_salary_runs(site_key,month,scheme) WHERE replaced_at IS NULL;
  CREATE INDEX IF NOT EXISTS mis_salary_runs_month ON mis_salary_runs(month) WHERE replaced_at IS NULL;
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual';
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS monthly_other_income NUMERIC(12,2) NOT NULL DEFAULT 0;
@@ -72,9 +74,10 @@ const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:
 const HR_DETAILS_KEEP_MS=10*60_000;
 const adjustOut=row=>({number:row.employee_number,name:row.employee_name,otherIncome:Number(row.other_income),otherDeduction:Number(row.other_deduction),salaryAdvance:Number(row.salary_advance),loanAdvance:Number(row.loan_advance),
  remark:row.remark,by:row.entered_name||row.entered_by,at:row.entered_at});
-const runOut=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),payDate:row.pay_date,status:row.status,stage:STAGE[row.status]||row.status,totals:row.totals,
- schemes:`HPC ${row.totals?.hpc||0} · Non-HPC ${row.totals?.fixed||0}`,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at,rosterLockedAt:row.roster_locked_at};
-const RUN_COLUMNS='id,calc_no,site_key,site,month,pay_date::text AS pay_date,status,totals,roster_locked_at,saved_by,saved_name,saved_at';
+const runSchemeOf=row=>runScheme(row?.scheme)||'ALL';
+const runOut=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),scheme:runSchemeOf(row),schemeLabel:RUN_SCHEME_LABEL[runSchemeOf(row)],payDate:row.pay_date,status:row.status,stage:STAGE[row.status]||row.status,totals:row.totals,
+ schemes:runSchemeOf(row)==='ALL'?`HPC ${row.totals?.hpc||0} · Non-HPC ${row.totals?.fixed||0}`:`${RUN_SCHEME_LABEL[runSchemeOf(row)]} ${row.totals?.employees||0}`,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at,rosterLockedAt:row.roster_locked_at};
+const RUN_COLUMNS='id,calc_no,site_key,site,month,scheme,pay_date::text AS pay_date,status,totals,roster_locked_at,saved_by,saved_name,saved_at';
 
 // roster: the Final Attendance Roster (server/routes/final-roster.mjs): siteRoster({site,month}) gives the roster as
 // locked, or as it stands now. approvers(): the attendance approvers ([{level,scope,login}]).
@@ -93,6 +96,12 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   if(!name)throw fail(400,'Choose a location.');
   if(month!==undefined&&!validMonth(month))throw fail(400,'Choose a month from November 2026.');
   return {site:name,siteKey:canonicalSiteName(name),month};
+ };
+ // The salary scheme a calculation is for: HPC or FIX for a new one; 'ALL' also for one saved before the split.
+ const schemeOf=(value,{saving=false}={})=>{
+  const scheme=runScheme(value);
+  if(saving?!SCHEMES.includes(scheme):!scheme)throw fail(400,saving?'Choose the salary scheme: HPC or Non-HPC (Fixed). Salary is saved scheme by scheme.':'Choose the salary scheme.');
+  return scheme;
  };
  // The roles of a login at a site: Office HR prepares; RHR and Directors read; an MIS administrator does both.
  async function rolesOf({login,administrator},financeList=[]){
@@ -114,7 +123,10 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   return people;
  }
  const readMasters=async(db,numbers)=>new Map((numbers.length?(await db.query('SELECT * FROM mis_salary_master WHERE employee_number=ANY($1::text[])',[numbers])).rows:[]).map(row=>[row.employee_number,masterOut(row)]));
- const liveRun=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT ${RUN_COLUMNS},lines FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
+ const liveRun=async(db,siteKey,month,scheme,forUpdate=false)=>(await db.query(`SELECT ${RUN_COLUMNS},lines FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND scheme=$3 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month,scheme])).rows[0]||null;
+ // Every live calculation of the site and month: one per scheme, or the one saved before the split.
+ const liveRuns=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT ${RUN_COLUMNS},lines FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY scheme${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows;
+ const onRun=(run,number)=>(run?.lines||[]).some(line=>String(line.number)===String(number));
  const liveArrear=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT id,ar_no,site,month,from_month,to_month,arrear_date::text AS arrear_date,lines,totals,saved_name,saved_by,saved_at FROM mis_salary_arrears WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
  const arrearOut=row=>row&&{arNo:row.ar_no,site:row.site,month:row.month,from:row.from_month,to:row.to_month,arrearDate:row.arrear_date,lines:row.lines,totals:row.totals,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at};
  const liveAdjustments=async(db,siteKey,month)=>(await db.query('SELECT * FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(adjustOut);
@@ -125,11 +137,13 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const role=await rolesOf(user,await Promise.resolve(finance()).catch(()=>[])),mine=SITES.filter(site=>role(site).view||role(site).finance);
   const {rows}=await pool.query(`SELECT ${RUN_COLUMNS} FROM mis_salary_runs WHERE replaced_at IS NULL AND site_key=ANY($1::text[]) ORDER BY saved_at DESC LIMIT 200`,[mine.map(canonicalSiteName)]);
   // A login that is only Finance at a site sees where the sheet is, never its figures.
-  const bankOnly=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),status:row.status,stage:STAGE[row.status]||row.status,totals:{}};
+  const bankOnly=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),scheme:runSchemeOf(row),schemeLabel:RUN_SCHEME_LABEL[runSchemeOf(row)],status:row.status,stage:STAGE[row.status]||row.status,totals:{}};
   const sites=[];
   for(const site of mine){
-   const siteKey=canonicalSiteName(site),run=rows.find(r=>r.site_key===siteKey&&r.month===month),mineAs=role(site);
-   sites.push({site,siteKey,role:mineAs,rosterLocked:Boolean(await roster.monthLocked({site,month})),run:mineAs.view?runOut(run):bankOnly(run)});
+   const siteKey=canonicalSiteName(site),mineAs=role(site),out=mineAs.view?runOut:bankOnly;
+   // One calculation per scheme ({HPC, FIX}), or ALL for a month saved before the split.
+   const runs=Object.fromEntries(rows.filter(r=>r.site_key===siteKey&&r.month===month).map(r=>[runSchemeOf(r),out(r)]));
+   sites.push({site,siteKey,role:mineAs,rosterLocked:Boolean(await roster.monthLocked({site,month})),runs});
   }
   return {month,monthLabel:monthLabel(month),financialYear:financialYear(month).label,sites,runs:rows.filter(row=>role(row.site).view).map(runOut)};
  }
@@ -244,8 +258,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const people=await sitePeople(at.siteKey),build=await autoBuild([...people.values()],at.site),masters=await readMasters(pool,[...people.keys()]);
-  const lines=[...people.values()].map(person=>{const master=build.partial.get(String(person.number))||masters.get(person.number)||null;return {...person,master,problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
-  return {site:at.site,people:lines,missing:lines.filter(l=>l.problem).length,noBank:lines.filter(l=>!l.problem&&l.bankProblem).length,
+  const lines=[...people.values()].map(person=>{const master=build.partial.get(String(person.number))||masters.get(person.number)||null;return {...person,master,scheme:personScheme(master),problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
+  return {site:at.site,people:lines,schemes:Object.fromEntries([...SCHEMES,'NONE'].map(s=>[s,lines.filter(l=>l.scheme===s).length])),missing:lines.filter(l=>l.problem).length,noBank:lines.filter(l=>!l.problem&&l.bankProblem).length,
    built:build.built,hrWarning:build.hrWarning,hrConnected:build.hrConnected,origins:Object.fromEntries(['rule','hr','manual'].map(o=>[o,lines.filter(l=>l.master?.origin===o).length]))};
  }
  // lines: salary master lines as entered or read from the Excel. Every person must be of this site; all saved or none.
@@ -302,7 +316,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   if(!person)throw fail(409,`Choose an employee of ${at.site}.`);
   const who=lower(user.login),label=clean(user.name,80)||who;
   return transaction(async client=>{
-   refuseAfterSave(await liveRun(client,at.siteKey,month,true));
+   // The calculation the person is paid in: of their scheme, one they are already on, or the one saved before the split.
+   const scheme=personScheme((await readMasters(client,[no])).get(no));
+   for(const run of await liveRuns(client,at.siteKey,month,true))if(run.scheme==='ALL'||run.scheme===scheme||onRun(run,no))refuseAfterSave(run);
    await client.query('UPDATE mis_salary_adjustments SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND month=$2 AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,month,no,iso(),who]);
    const nothing=!entry.otherIncome&&!entry.otherDeduction&&!entry.salaryAdvance&&!entry.loanAdvance;
    if(!nothing)await client.query(`INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,employee_name,other_income,other_deduction,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at)
@@ -322,15 +338,19 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   }
   return new Map([...paid].map(([number,one])=>[number,{months:one.months.size,paid:one.paid,tds:one.tds}]));
  }
- // The salary sheet of a site and month as it works out now, from the roster (as locked, or as it stands).
- async function calculate({site,month,user}){
-  const at=place(site,month);
+ // The salary sheet of a site, month and scheme as it works out now, from the roster (as locked, or as it stands).
+ // scheme HPC or FIX: only the people of that scheme; a person already paid in the other scheme's live calculation of the
+ // month is left out (`elsewhere`), so nobody is paid twice; people with payable days and no scheme are named (`noScheme`).
+ // scheme ALL (or none): everybody, as before the split.
+ async function calculate({site,month,scheme:asked,user}){
+  const at=place(site,month),scheme=runScheme(asked)||'ALL';
   await allow(user,at.site);
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
   const {partial}=await autoBuild(people,at.site);
-  const [masters,entries,prior,index,arrearRun]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month)]);
-  const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[];let idle=0;
+  const [masters,entries,prior,index,arrearRun,runs]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month),liveRuns(pool,at.siteKey,month)]);
+  const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[],noScheme=[],elsewhere=[];let idle=0;
+  const others=scheme==='ALL'?[]:runs.filter(r=>r.scheme!==scheme&&r.scheme!=='ALL');
   // A prepared arrear is paid with this month's salary.
   const arrearOf=new Map((arrearRun?.lines||[]).map(a=>[String(a.number),a]));
   for(const [number,a] of arrearOf){const entered=adjustOf.get(number)||{};adjustOf.set(number,{...entered,arrear:a.amount,arrearEpf:a.epf,arrearMonths:a.months.map(m=>monthLabel(m.month)).join(', ')});}
@@ -341,7 +361,13 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   };
   for(const person of people){
    const master=partial.get(String(person.number))||masters.get(person.number)||null,problem=masterProblem(master),works=Number(person.payableDays)>0||Number(person.otDays)>0||adjustOf.has(person.number);
-   if(problem){if(works)problems.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,payableDays:person.payableDays,problem});else idle++;continue;}
+   const own=personScheme(master),who={employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,payableDays:person.payableDays};
+   if(scheme!=='ALL'){
+    const paidIn=others.find(r=>onRun(r,person.number));
+    if(paidIn){if(own===scheme)elsewhere.push({...who,calcNo:paidIn.calc_no,scheme:paidIn.scheme,schemeLabel:RUN_SCHEME_LABEL[paidIn.scheme]});continue;}
+    if(own!==scheme){if(own==='NONE'&&works)noScheme.push({...who,problem});continue;}
+   }
+   if(problem){if(works)problems.push({...who,scheme:own,problem});else idle++;continue;}
    if(!works){idle++;continue;}
    const gender=genderOf(person.number);
    const adjust=adjustOf.get(person.number)||{},figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender});
@@ -352,32 +378,39 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
     bankProblem:bankProblem(master)});
   }
   lines.sort((a,b)=>(a.scheme===b.scheme?0:a.scheme==='HPC'?-1:1)||a.name.localeCompare(b.name));
-  const run=await liveRun(pool,at.siteKey,month);
-  return {site:at.site,month,monthLabel:monthLabel(month),locked:Boolean(sheet.locked),rosterLockedAt:sheet.lockedAt||sheet.state?.lockedAt||null,lines,problems,idle,totals:salaryTotals(lines),
-   noBank:lines.filter(l=>l.bankProblem).length,saved:runOut(run),
+  const run=runs.find(r=>r.scheme===scheme)||null,combined=scheme==='ALL'?null:runs.find(r=>r.scheme==='ALL')||null;
+  return {site:at.site,month,monthLabel:monthLabel(month),scheme,schemeLabel:RUN_SCHEME_LABEL[scheme],locked:Boolean(sheet.locked),rosterLockedAt:sheet.lockedAt||sheet.state?.lockedAt||null,lines,problems,noScheme,elsewhere,idle,totals:salaryTotals(lines),
+   noBank:lines.filter(l=>l.bankProblem).length,saved:runOut(run),combined:runOut(combined),
    // Maharashtra PT with no gender in Employee Master: taxed on the general slab until HR fills it in.
    noGender:lines.filter(l=>l.ptState==='Maharashtra'&&!l.gender).map(l=>({employeeId:l.employeeId,name:l.name}))};
  }
- // Office HR saves the calculation: only from a roster locked for salary, with every working person on the salary master.
- async function save({site,month,payDate,user}){
-  const at=place(site,month);
+ // Office HR saves the calculation of one scheme: only from a roster locked for salary, with every working person of the
+ // scheme on the salary master. The other scheme's people never hold it up.
+ async function save({site,month,scheme:asked,payDate,user}){
+  const at=place(site,month),scheme=schemeOf(asked,{saving:true}),name=RUN_SCHEME_LABEL[scheme];
   await allow(user,at.site,'prepare');
   if(!validDate(payDate))throw fail(400,'Choose the date of the salary calculation.');
-  const sheet=await calculate({site:at.site,month,user});
+  const sheet=await calculate({site:at.site,month,scheme,user});
   if(!sheet.locked)throw fail(409,`The Final Attendance Roster of ${at.site} for ${monthLabel(month)} is not locked for salary yet. Salary is saved only from a locked roster.`);
-  if(sheet.problems.length)throw fail(409,`${sheet.problems.length} employee${sheet.problems.length===1?' has':'s have'} payable days but no usable salary master line. Complete the salary master first.`);
-  if(!sheet.lines.length)throw fail(409,'Nobody has payable days in this roster.');
+  if(sheet.combined)throw fail(409,`${sheet.combined.calcNo} holds the salary of both schemes for ${monthLabel(month)} (saved before the split by scheme). ${OFFICE_MAY_SAVE.includes(sheet.combined.status)?'Delete it first, then save HPC and Non-HPC separately.':'It is with '+(sheet.combined.stage||sheet.combined.status)+'; the month is paid from it.'}`);
+  if(sheet.problems.length)throw fail(409,`${sheet.problems.length} ${name} employee${sheet.problems.length===1?' has':'s have'} payable days but no usable salary master line. Complete the salary master first.`);
+  if(!sheet.lines.length)throw fail(409,`No ${name} employee has payable days in this roster.`);
   const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();
   return transaction(async client=>{
-   const old=await liveRun(client,at.siteKey,month,true);
+   // One save of a site and month at a time, so a person moved between schemes is never saved in both.
+   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+at.siteKey+':'+month]);
+   const runs=await liveRuns(client,at.siteKey,month,true),old=runs.find(r=>r.scheme===scheme)||null;
    refuseAfterSave(old);
+   if(runs.some(r=>r.scheme==='ALL'))throw fail(409,`A calculation of both schemes is saved for ${monthLabel(month)}. Open the sheet again.`);
+   const twice=sheet.lines.filter(line=>runs.some(r=>r.scheme!==scheme&&onRun(r,line.number)));
+   if(twice.length)throw fail(409,`${twice.length} of these employees ${twice.length===1?'is':'are'} already in the other scheme's calculation of ${monthLabel(month)} (${twice.slice(0,5).map(l=>l.employeeId).join(', ')}). Open the sheet again.`);
    if(old)await client.query('UPDATE mis_salary_runs SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,at_,who]);
-   const row=(await client.query(`INSERT INTO mis_salary_runs(site_key,site,month,pay_date,lines,totals,roster_locked_at,saved_by,saved_name,saved_at) VALUES($1,$2,$3,$4::date,$5::jsonb,$6::jsonb,$7,$8,$9,$10) RETURNING id`,
-    [at.siteKey,at.site,month,payDate,JSON.stringify(sheet.lines),JSON.stringify(sheet.totals),sheet.rosterLockedAt,who,label,at_])).rows[0];
+   const row=(await client.query(`INSERT INTO mis_salary_runs(site_key,site,month,scheme,pay_date,lines,totals,roster_locked_at,saved_by,saved_name,saved_at) VALUES($1,$2,$3,$4,$5::date,$6::jsonb,$7::jsonb,$8,$9,$10,$11) RETURNING id`,
+    [at.siteKey,at.site,month,scheme,payDate,JSON.stringify(sheet.lines),JSON.stringify(sheet.totals),sheet.rosterLockedAt,who,label,at_])).rows[0];
    const calcNo=calcNumber(row.id);
    await client.query('UPDATE mis_salary_runs SET calc_no=$2 WHERE id=$1',[row.id,calcNo]);
-   await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo,kind:'saved',actor:who,details:{by:label,employees:sheet.totals.employees,toPay:sheet.totals.toPay}});
-   return {calcNo,site:at.site,month,payDate,totals:sheet.totals,replaced:old?.calc_no||''};
+   await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo,kind:'saved',actor:who,details:{by:label,scheme:name,employees:sheet.totals.employees,toPay:sheet.totals.toPay}});
+   return {calcNo,site:at.site,month,scheme,schemeLabel:name,payDate,totals:sheet.totals,replaced:old?.calc_no||''};
   });
  }
  async function run({calcNo,user}){
@@ -387,14 +420,20 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,row.site);
   return {...runOut(row),lines:row.lines};
  }
- // The PF return lines and the salary TDS register: from the saved calculation when there is one, else as it works out now.
+ // The PF return lines and the salary TDS register of the whole location (one return for both schemes): each scheme from
+ // its saved calculation when there is one, else as it works out now.
  async function statutory({site,month,user}){
   const at=place(site,month);
   await allow(user,at.site);
   await ensure();
-  const saved=await liveRun(pool,at.siteKey,month),lines=saved?saved.lines:(await calculate({site:at.site,month,user})).lines;
+  const runs=await liveRuns(pool,at.siteKey,month),combined=runs.find(r=>r.scheme==='ALL');
+  const parts=combined?[{scheme:'ALL',run:combined}]:await Promise.all(SCHEMES.map(async scheme=>{const run=runs.find(r=>r.scheme===scheme);return {scheme,run,lines:run?null:(await calculate({site:at.site,month,scheme,user})).lines};}));
+  const lines=parts.flatMap(p=>p.run?p.run.lines:p.lines);
+  const saved=parts.every(p=>p.run)?{calc_no:parts.map(p=>p.run.calc_no).join(' and ')}:null;
   const pfLines=lines.filter(l=>l.pfWage>0).map(l=>({employeeId:l.employeeId,...pfLine(l,l)})),tdsLines=lines.map(l=>({employeeId:l.employeeId,...tdsLine(l,l)}));
-  return {site:at.site,month,monthLabel:monthLabel(month),financialYear:financialYear(month).label,source:saved?saved.calc_no:'preview',
+  // source: 'preview' while no scheme is saved; else the calculations it is read from, and which scheme is still a preview.
+  const source=saved?saved.calc_no:parts.some(p=>p.run)?parts.map(p=>p.run?`${RUN_SCHEME_LABEL[p.scheme]} from ${p.run.calc_no}`:`${RUN_SCHEME_LABEL[p.scheme]} as a preview`).join('; '):'preview';
+  return {site:at.site,month,monthLabel:monthLabel(month),financialYear:financialYear(month).label,source,partly:!saved&&parts.some(p=>p.run),
    pf:{lines:pfLines,summary:pfSummary(pfLines),noUan:pfLines.filter(l=>!l.uan).length,ecr:ecrText(pfLines.filter(l=>l.uan))},
    tds:{lines:tdsLines,paid:tdsLines.reduce((t,l)=>t+l.paid,0),tds:tdsLines.reduce((t,l)=>t+l.tds,0),deducted:tdsLines.filter(l=>l.tds>0).length,noPan:tdsLines.filter(l=>l.tds>0&&!l.pan).length}};
  }
@@ -423,7 +462,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const totals={employees:lines.length,amount:lines.reduce((s,l)=>s+l.amount,0),epf:lines.reduce((s,l)=>s+l.epf,0),months:rows.map(r=>r.month)};
   const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();
   return transaction(async client=>{
-   refuseAfterSave(await liveRun(client,at.siteKey,month,true));
+   for(const run of await liveRuns(client,at.siteKey,month,true))refuseAfterSave(run);
    const old=await liveArrear(client,at.siteKey,month,true);
    if(old)await client.query('UPDATE mis_salary_arrears SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,at_,who]);
    const row=(await client.query(`INSERT INTO mis_salary_arrears(site_key,site,month,from_month,to_month,arrear_date,lines,totals,saved_by,saved_name,saved_at) VALUES($1,$2,$3,$4,$5,$6::date,$7::jsonb,$8::jsonb,$9,$10,$11) RETURNING id`,
@@ -441,7 +480,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await ensure();
   const who=lower(user.login),label=clean(user.name,80)||who;
   return transaction(async client=>{
-   refuseAfterSave(await liveRun(client,at.siteKey,month,true));
+   for(const run of await liveRuns(client,at.siteKey,month,true))refuseAfterSave(run);
    const old=await liveArrear(client,at.siteKey,month,true);
    if(!old)throw fail(404,`No arrear is prepared for ${at.site} in ${monthLabel(month)}.`);
    await client.query('UPDATE mis_salary_arrears SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,iso(),`deleted by ${who} (${label}): ${why}`.slice(0,400)]);
@@ -451,19 +490,20 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
 
  // "Delete Salary for Given Month" (owner's ERP screen, 30 Nov 2026): Office HR takes the saved calculation back while it is
  // still with Office HR (saved, or returned). It is kept, marked replaced with who deleted it and why; nothing is paid from it.
- async function remove({site,month,reason,user}){
-  const at=place(site,month);
+ // One scheme's calculation at a time (or the one saved before the split, scheme ALL); the other scheme's stays.
+ async function remove({site,month,scheme:asked,reason,user}){
+  const at=place(site,month),scheme=schemeOf(asked),name=RUN_SCHEME_LABEL[scheme];
   await allow(user,at.site,'prepare');
   const why=clean(reason,300);
   if(why.length<10)throw fail(400,'Write why the salary of this month is deleted (at least 10 letters).');
   await ensure();
   const who=lower(user.login),label=clean(user.name,80)||who;
   return transaction(async client=>{
-   const old=await liveRun(client,at.siteKey,month,true);
-   if(!old)throw fail(404,`No salary of ${at.site} for ${monthLabel(month)} is saved.`);
+   const old=await liveRun(client,at.siteKey,month,scheme,true);
+   if(!old)throw fail(404,`No ${name} salary of ${at.site} for ${monthLabel(month)} is saved.`);
    refuseAfterSave(old);
    await client.query('UPDATE mis_salary_runs SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,iso(),`deleted by ${who} (${label}): ${why}`.slice(0,400)]);
-   return {site:at.site,month,calcNo:old.calc_no,deleted:true};
+   return {site:at.site,month,scheme,schemeLabel:name,calcNo:old.calc_no,deleted:true};
   });
  }
  return {ensure,overview,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
@@ -500,7 +540,7 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   audit(req,'Enter other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,salaryAdvance:result.salaryAdvance,loanAdvance:result.loanAdvance,remark:result.remark});
   res.json(result);
  }));
- app.get('/api/salary/calculate',requireSession,wrap(async(req,res)=>{res.json(await salary.calculate({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
+ app.get('/api/salary/calculate',requireSession,wrap(async(req,res)=>{res.json(await salary.calculate({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme,user:user(req)}));}));
  app.get('/api/salary/arrears',requireSession,wrap(async(req,res)=>{res.json(await salary.arrears({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
  app.post('/api/salary/arrears',requireSession,wrap(async(req,res)=>{
   const body=req.body||{};
@@ -510,13 +550,13 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   res.status(201).json(result);
  }));
  app.post('/api/salary/delete',requireSession,wrap(async(req,res)=>{
-  const body=req.body||{},result=await salary.remove({site:body.site,month:String(body.month||''),reason:body.reason,user:user(req)});
-  audit(req,'Delete the salary of a month',`${result.calcNo} ${result.site} ${result.month}`,{reason:String(body.reason||'').slice(0,300)});
+  const body=req.body||{},result=await salary.remove({site:body.site,month:String(body.month||''),scheme:body.scheme,reason:body.reason,user:user(req)});
+  audit(req,'Delete the salary of a month',`${result.calcNo} ${result.site} ${result.month}`,{scheme:result.schemeLabel,reason:String(body.reason||'').slice(0,300)});
   res.json(result);
  }));
  app.post('/api/salary/save',requireSession,wrap(async(req,res)=>{
-  const body=req.body||{},result=await salary.save({site:body.site,month:String(body.month||''),payDate:body.payDate,user:user(req)});
-  audit(req,'Save the salary calculation',`${result.calcNo} ${result.site} ${result.month}`,{employees:result.totals.employees,gross:result.totals.gross,toPay:result.totals.toPay,replaced:result.replaced});
+  const body=req.body||{},result=await salary.save({site:body.site,month:String(body.month||''),scheme:body.scheme,payDate:body.payDate,user:user(req)});
+  audit(req,'Save the salary calculation',`${result.calcNo} ${result.site} ${result.month}`,{scheme:result.schemeLabel,employees:result.totals.employees,gross:result.totals.gross,toPay:result.totals.toPay,replaced:result.replaced});
   res.status(201).json(result);
  }));
  app.get('/api/salary/run',requireSession,wrap(async(req,res)=>{res.json(await salary.run({calcNo:req.query.calcNo,user:user(req)}));}));

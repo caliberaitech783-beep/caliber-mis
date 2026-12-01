@@ -27,6 +27,7 @@ import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_M
 import {STAGE,NO_BANK_REMARK,salaryRole,reviewSheet,noBankLines,hasTurn,turnOf,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../../shared/salary-approval.mjs';
 import {ledgerSheet,ledgerReleaseRefusal,ledgerOtpText,maskAccount,maskIfsc,payAmount} from '../../shared/salary-bank.mjs';
 import {returnKind} from '../../shared/salary-notices.mjs';
+import {runScheme,RUN_SCHEME_LABEL} from '../../shared/salary-calc.mjs';
 
 export const SALARY_APPROVAL_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_holds(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',
@@ -34,15 +35,19 @@ export const SALARY_APPROVAL_SCHEMA=`
   fixed_at TIMESTAMPTZ,ended_at TIMESTAMPTZ,ended_how TEXT CHECK(ended_how IN ('removed','released')),ended_by TEXT,ended_name TEXT,otp_id UUID);
  ALTER TABLE mis_salary_holds ADD COLUMN IF NOT EXISTS auto BOOLEAN NOT NULL DEFAULT FALSE;
  ALTER TABLE mis_salary_holds ADD COLUMN IF NOT EXISTS ledger BOOLEAN NOT NULL DEFAULT FALSE;
- CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_holds_live ON mis_salary_holds(site_key,month,employee_number) WHERE ended_at IS NULL;
+ ALTER TABLE mis_salary_holds ADD COLUMN IF NOT EXISTS scheme TEXT NOT NULL DEFAULT 'ALL';
+ DROP INDEX IF EXISTS mis_salary_holds_live;
+ CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_holds_live_scheme ON mis_salary_holds(site_key,month,scheme,employee_number) WHERE ended_at IS NULL;
  CREATE TABLE IF NOT EXISTS mis_salary_trail(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,calc_no TEXT NOT NULL,action TEXT NOT NULL,role TEXT NOT NULL DEFAULT '',
   by_login TEXT NOT NULL,by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL,employee_number TEXT,employee_name TEXT,remark TEXT NOT NULL DEFAULT '',details JSONB NOT NULL DEFAULT '{}'::jsonb);
  CREATE INDEX IF NOT EXISTS mis_salary_trail_month ON mis_salary_trail(site_key,month,at);
+ ALTER TABLE mis_salary_trail ADD COLUMN IF NOT EXISTS scheme TEXT NOT NULL DEFAULT 'ALL';
  CREATE TABLE IF NOT EXISTS mis_salary_otps(id UUID PRIMARY KEY,purpose TEXT NOT NULL CHECK(purpose IN ('release','reopen')),site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,calc_no TEXT NOT NULL,
   hold_id BIGINT,employee_number TEXT,employee_name TEXT,reason TEXT NOT NULL DEFAULT '',requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
  ALTER TABLE mis_salary_otps ADD COLUMN IF NOT EXISTS ledger BOOLEAN NOT NULL DEFAULT FALSE;
  ALTER TABLE mis_salary_otps ADD COLUMN IF NOT EXISTS bank JSONB;
+ ALTER TABLE mis_salary_otps ADD COLUMN IF NOT EXISTS scheme TEXT NOT NULL DEFAULT 'ALL';
  CREATE INDEX IF NOT EXISTS mis_salary_otps_month ON mis_salary_otps(site_key,month,requested_at DESC);`;
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
@@ -50,7 +55,7 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
-const RUN='id,calc_no,site_key,site,month,pay_date::text AS pay_date,status,totals,lines,roster_locked_at,saved_by,saved_name,saved_at';
+const RUN='id,calc_no,site_key,site,month,scheme,pay_date::text AS pay_date,status,totals,lines,roster_locked_at,saved_by,saved_name,saved_at';
 const holdOut=row=>row&&{id:Number(row.id),number:row.employee_number,name:row.employee_name,remark:row.remark,role:row.held_role,by:row.held_name||row.held_by,byLogin:row.held_by,at:row.held_at,fixed:Boolean(row.fixed_at),calcNo:row.calc_no,auto:Boolean(row.auto)};
 // A release asked from the hold salary ledger is kept as a release with `ledger` set; the screen knows it as 'ledger'.
 const otpOut=row=>row&&{id:row.id,purpose:row.ledger?'ledger':row.purpose,number:row.employee_number||'',name:row.employee_name||'',reason:row.reason,sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,requestedAt:row.requested_at,requestedBy:row.requested_name||row.requested_by,
@@ -68,32 +73,35 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  const ensure=()=>schema??=Promise.resolve(salary?.ensure?.()).then(()=>pool.query(SALARY_APPROVAL_SCHEMA)).then(()=>bank?.ensure?.()).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
  const transaction=async fn=>{const client=await pool.connect();try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}};
- const place=(site,month)=>{
-  const name=knownSite(site);
+ // A sheet is the calculation of one site, month and salary scheme (HPC, FIX, or ALL for one saved before the split).
+ const place=(site,month,scheme)=>{
+  const name=knownSite(site),which=runScheme(scheme);
   if(!name)throw fail(400,'Choose a location.');
   if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
-  return {site:name,siteKey:canonicalSiteName(name),month};
+  if(!which)throw fail(400,'Choose the salary scheme.');
+  return {site:name,siteKey:canonicalSiteName(name),month,scheme:which};
  };
+ const schemeName=at=>RUN_SCHEME_LABEL[at.scheme]||'';
  const roleAt=async(user,site)=>salaryRole(await approvers(),user.login,site,user.administrator);
  const viewer=async(user,site)=>{const role=await roleAt(user,site);if(!role.view)throw fail(403,`Salary of ${site} is not given to your login.`);return role;};
  const stop=(message,turn=true)=>fail(!turn?403:/^(Write|Choose) /.test(message)?400:409,message);
- const liveRun=async(db,at,forUpdate=false)=>(await db.query(`SELECT ${RUN} FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[at.siteKey,at.month])).rows[0]||null;
+ const liveRun=async(db,at,forUpdate=false)=>(await db.query(`SELECT ${RUN} FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND scheme=$3 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[at.siteKey,at.month,at.scheme])).rows[0]||null;
  // The sheet the reviewer has open must still be the saved one: Office HR may have saved again meanwhile.
  const current=async(db,at,calcNo,forUpdate=true)=>{
   const run=await liveRun(db,at,forUpdate),open=clean(calcNo,20).toUpperCase();
-  if(!run)throw fail(404,`No salary calculation is saved for ${at.site}, ${monthLabel(at.month)}.`);
+  if(!run)throw fail(404,`No ${schemeName(at)} salary calculation is saved for ${at.site}, ${monthLabel(at.month)}.`);
   if(!open)throw fail(400,'Open the salary sheet again.');
   if(open!==run.calc_no)throw fail(409,`This sheet was saved again as ${run.calc_no}. Open it again.`);
   return run;
  };
- const liveHolds=async(db,at)=>(await db.query('SELECT * FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND ended_at IS NULL ORDER BY held_at,id',[at.siteKey,at.month])).rows;
- const liveHold=async(db,at,number)=>(await db.query('SELECT * FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND employee_number=$3 AND ended_at IS NULL',[at.siteKey,at.month,number])).rows[0]||null;
+ const liveHolds=async(db,at)=>(await db.query('SELECT * FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND scheme=$3 AND ended_at IS NULL ORDER BY held_at,id',[at.siteKey,at.month,at.scheme])).rows;
+ const liveHold=async(db,at,number)=>(await db.query('SELECT * FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND scheme=$3 AND employee_number=$4 AND ended_at IS NULL',[at.siteKey,at.month,at.scheme,number])).rows[0]||null;
  const actor=user=>({login:lower(user.login),name:clean(user.name,80)||lower(user.login)});
- const note=(db,run,{action,role='',by,at,person=null,remark='',details={}})=>db.query(`INSERT INTO mis_salary_trail(site_key,site,month,calc_no,action,role,by_login,by_name,at,employee_number,employee_name,remark,details)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)`,[run.site_key,run.site,run.month,run.calc_no,action,role,by.login,by.name,at,person?.number||null,person?.name||null,remark,JSON.stringify(details)]);
+ const note=(db,run,{action,role='',by,at,person=null,remark='',details={}})=>db.query(`INSERT INTO mis_salary_trail(site_key,site,month,scheme,calc_no,action,role,by_login,by_name,at,employee_number,employee_name,remark,details)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)`,[run.site_key,run.site,run.month,run.scheme||'ALL',run.calc_no,action,role,by.login,by.name,at,person?.number||null,person?.name||null,remark,JSON.stringify(details)]);
  // A hold can be taken off by the one who placed it only until the sheet moves on; then it is saved.
- const fixHolds=(db,run,at)=>db.query('UPDATE mis_salary_holds SET fixed_at=$3 WHERE site_key=$1 AND month=$2 AND ended_at IS NULL AND fixed_at IS NULL',[run.site_key,run.month,at]);
- const cancelOtps=(db,run)=>db.query("UPDATE mis_salary_otps SET status='cancelled' WHERE site_key=$1 AND month=$2 AND status='sent'",[run.site_key,run.month]);
+ const fixHolds=(db,run,at)=>db.query('UPDATE mis_salary_holds SET fixed_at=$4 WHERE site_key=$1 AND month=$2 AND scheme=$3 AND ended_at IS NULL AND fixed_at IS NULL',[run.site_key,run.month,run.scheme,at]);
+ const cancelOtps=(db,run)=>db.query("UPDATE mis_salary_otps SET status='cancelled' WHERE site_key=$1 AND month=$2 AND scheme=$3 AND status='sent'",[run.site_key,run.month,run.scheme]);
  // When the roster of the sheet was locked, as it stands now: null when it is not locked.
  async function rosterLock(at){
   if(!(await roster.monthLocked({site:at.site,month:at.month})))return null;
@@ -109,23 +117,23 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  const figures=summary=>({employees:summary.employees,passing:summary.passing,passAmount:summary.passAmount,onHold:summary.onHold,holdAmount:summary.holdAmount});
 
  async function trailOf(at){
-  const [steps,saves]=await Promise.all([pool.query('SELECT * FROM mis_salary_trail WHERE site_key=$1 AND month=$2 ORDER BY at,id',[at.siteKey,at.month]),
-   pool.query('SELECT calc_no,saved_by,saved_name,saved_at,totals FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND calc_no IS NOT NULL ORDER BY saved_at,id',[at.siteKey,at.month])]);
+  const [steps,saves]=await Promise.all([pool.query('SELECT * FROM mis_salary_trail WHERE site_key=$1 AND month=$2 AND scheme=$3 ORDER BY at,id',[at.siteKey,at.month,at.scheme]),
+   pool.query('SELECT calc_no,saved_by,saved_name,saved_at,totals FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND scheme=$3 AND calc_no IS NOT NULL ORDER BY saved_at,id',[at.siteKey,at.month,at.scheme])]);
   const saved=saves.rows.map(row=>({at:row.saved_at,action:'saved',calcNo:row.calc_no,role:'',by:row.saved_name||row.saved_by,employeeId:'',name:'',remark:'',details:{employees:row.totals?.employees,toPay:row.totals?.toPay}}));
   return [...saved,...steps.rows.map(trailOut)].sort((a,b)=>new Date(a.at)-new Date(b.at));
  }
- async function review({site,month,user}){
-  const at=place(site,month),role=await viewer(user,at.site);
+ async function review({site,month,scheme,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site);
   await ensure();
   const run=await liveRun(pool,at),trail=await trailOf(at);
-  if(!run)return {site:at.site,month,monthLabel:monthLabel(month),role,run:null,trail};
+  if(!run)return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,run:null,trail};
   const holds=(await liveHolds(pool,at)).map(holdOut),sheet=reviewSheet(run.lines,holds),turn=hasTurn(run.status,role);
   const outOfDate=run.status==='approved'?'':await stale(at,run);
   const requests=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND calc_no=$3 AND status='sent' AND expires_at>$4 ORDER BY requested_at DESC",[at.siteKey,month,run.calc_no,iso()])).rows.map(otpOut);
   const last=[...trail].reverse().find(step=>['sent-back','rhr-passed','approved','reopened','saved'].includes(step.action)&&step.calcNo===run.calc_no);
   const approval=[...trail].reverse().find(step=>step.action==='approved'&&step.calcNo===run.calc_no);
   const exported=run.status==='approved'&&bank?await bank.exportedFor(pool,at):'';
-  return {site:at.site,month,monthLabel:monthLabel(month),role,trail,exported,
+  return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,trail,exported,
    run:{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status,turn:turnOf(run.status),payDate:run.pay_date,savedBy:run.saved_name||run.saved_by,savedAt:run.saved_at,
     approvedBy:run.status==='approved'?approval?.by||'':'',approvedAt:run.status==='approved'?approval?.at||null:null},
    rows:sheet.rows.map(row=>({...row,hold:row.hold&&{...row.hold,mine:!row.hold.fixed&&row.hold.byLogin===lower(user.login),byLogin:undefined}})),summary:sheet.summary,
@@ -134,22 +142,22 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    directors:approversFor(await approvers(),at.site,4),requests};
  }
 
- async function hold({site,month,calcNo,number,remark,user}){
-  const at=place(site,month),role=await viewer(user,at.site),no=employeeNumber(number),by=actor(user),at_=iso();
+ async function hold({site,month,scheme,calcNo,number,remark,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site),no=employeeNumber(number),by=actor(user),at_=iso();
   await ensure();
   return transaction(async client=>{
    const run=await current(client,at,calcNo),line=(run.lines||[]).find(l=>String(l.number)===String(no)),held=no?await liveHold(client,at,no):null;
    const refusal=holdRefusal({status:run.status,role,remark,onSheet:Boolean(line),held:Boolean(held)});
    if(refusal)throw stop(refusal,hasTurn(run.status,role));
    const why=clean(remark,300),level=turnOf(run.status);
-   await client.query(`INSERT INTO mis_salary_holds(site_key,site,month,employee_number,employee_name,remark,held_role,held_by,held_name,held_at,calc_no,to_pay) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-    [at.siteKey,at.site,month,String(line.number),line.name,why,level,by.login,by.name,at_,run.calc_no,Math.round(Number(line.toPay)||0)]);
+   await client.query(`INSERT INTO mis_salary_holds(site_key,site,month,scheme,employee_number,employee_name,remark,held_role,held_by,held_name,held_at,calc_no,to_pay) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [at.siteKey,at.site,month,at.scheme,String(line.number),line.name,why,level,by.login,by.name,at_,run.calc_no,Math.round(Number(line.toPay)||0)]);
    await note(client,run,{action:'held',role:level,by,at:at_,person:line,remark:why,details:{toPay:line.toPay}});
    return {site:at.site,month,calcNo:run.calc_no,employeeId:line.employeeId,name:line.name,remark:why,role:level,toPay:line.toPay};
   });
  }
- async function unhold({site,month,calcNo,number,user}){
-  const at=place(site,month),role=await viewer(user,at.site),no=employeeNumber(number),by=actor(user),at_=iso();
+ async function unhold({site,month,scheme,calcNo,number,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site),no=employeeNumber(number),by=actor(user),at_=iso();
   await ensure();
   return transaction(async client=>{
    const run=await current(client,at,calcNo),held=no?await liveHold(client,at,no):null;
@@ -161,8 +169,8 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   });
  }
  // RHR's Save and the Director's Approve: every salary not on hold passes on. The roster must still be the one the sheet was made from.
- const move=(refusalOf,status,action,level)=>async function({site,month,calcNo,user}){
-  const at=place(site,month),role=await viewer(user,at.site),by=actor(user),at_=iso();
+ const move=(refusalOf,status,action,level)=>async function({site,month,scheme,calcNo,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),at_=iso();
   await ensure();
   return transaction(async client=>{
    const run=await current(client,at,calcNo),refusal=refusalOf({status:run.status,role});
@@ -173,7 +181,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    await client.query('UPDATE mis_salary_runs SET status=$2 WHERE id=$1',[run.id,status]);
    await fixHolds(client,run,at_);
    await note(client,run,{action,role:turnOf(run.status),by,at:at_,details:figures(summary)});
-   if(status==='rhr_passed')await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'passed',actor:by.login,details:{by:by.name,...figures(summary)}});
+   if(status==='rhr_passed')await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'passed',actor:by.login,details:{by:by.name,scheme:schemeName(at),...figures(summary)}});
    return {site:at.site,month,calcNo:run.calc_no,status,stage:STAGE[status],...figures(summary)};
   });
  };
@@ -181,8 +189,8 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  // The Director approves: every salary not on hold passes for payment. Owner, 29 Nov 2026: a passing salary with no
  // bank account no. or IFSC is put on hold by the system ("Hold them automatically", NO_BANK_REMARK) and waits in the
  // hold salary ledger; every other salary not on hold gets its line for the Finance bank file (bank.onApproved).
- async function approve({site,month,calcNo,user}){
-  const at=place(site,month),role=await viewer(user,at.site),by=actor(user),at_=iso();
+ async function approve({site,month,scheme,calcNo,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),at_=iso();
   await ensure();
   return transaction(async client=>{
    const run=await current(client,at,calcNo),refusal=approveRefusal({status:run.status,role});
@@ -192,12 +200,12 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    const noBank=noBankLines(run.lines,(await liveHolds(client,at)).map(holdOut)).map(line=>({number:String(line.number),name:String(line.name||''),toPay:Math.round(Number(line.toPay)||0)}));
    if(noBank.length){
     // One statement each for the holds and their trail lines: a site's first month can have hundreds of them.
-    await client.query(`INSERT INTO mis_salary_holds(site_key,site,month,employee_number,employee_name,remark,held_role,held_by,held_name,held_at,calc_no,to_pay,fixed_at,auto)
-     SELECT $1::text,$2::text,$3::text,t.number,t.name,$4::text,'Director',$5::text,$6::text,$7::timestamptz,$8::text,t."toPay",$7::timestamptz,TRUE FROM jsonb_to_recordset($9::jsonb) AS t(number text,name text,"toPay" integer)`,
-     [at.siteKey,at.site,month,NO_BANK_REMARK,by.login,by.name,at_,run.calc_no,JSON.stringify(noBank)]);
-    await client.query(`INSERT INTO mis_salary_trail(site_key,site,month,calc_no,action,role,by_login,by_name,at,employee_number,employee_name,remark,details)
-     SELECT $1::text,$2::text,$3::text,$4::text,'auto-held','System',$5::text,$6::text,$7::timestamptz,t.number,t.name,$8::text,jsonb_build_object('toPay',t."toPay") FROM jsonb_to_recordset($9::jsonb) AS t(number text,name text,"toPay" integer)`,
-     [at.siteKey,at.site,month,run.calc_no,by.login,by.name,at_,NO_BANK_REMARK,JSON.stringify(noBank)]);
+    await client.query(`INSERT INTO mis_salary_holds(site_key,site,month,scheme,employee_number,employee_name,remark,held_role,held_by,held_name,held_at,calc_no,to_pay,fixed_at,auto)
+     SELECT $1::text,$2::text,$3::text,$10::text,t.number,t.name,$4::text,'Director',$5::text,$6::text,$7::timestamptz,$8::text,t."toPay",$7::timestamptz,TRUE FROM jsonb_to_recordset($9::jsonb) AS t(number text,name text,"toPay" integer)`,
+     [at.siteKey,at.site,month,NO_BANK_REMARK,by.login,by.name,at_,run.calc_no,JSON.stringify(noBank),at.scheme]);
+    await client.query(`INSERT INTO mis_salary_trail(site_key,site,month,scheme,calc_no,action,role,by_login,by_name,at,employee_number,employee_name,remark,details)
+     SELECT $1::text,$2::text,$3::text,$10::text,$4::text,'auto-held','System',$5::text,$6::text,$7::timestamptz,t.number,t.name,$8::text,jsonb_build_object('toPay',t."toPay") FROM jsonb_to_recordset($9::jsonb) AS t(number text,name text,"toPay" integer)`,
+     [at.siteKey,at.site,month,run.calc_no,by.login,by.name,at_,NO_BANK_REMARK,JSON.stringify(noBank),at.scheme]);
    }
    const holds=(await liveHolds(client,at)).map(holdOut),{summary}=reviewSheet(run.lines,holds);
    await client.query('UPDATE mis_salary_runs SET status=$2 WHERE id=$1',[run.id,'approved']);
@@ -205,12 +213,12 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    const paid=bank?await bank.onApproved(client,run,holds,{at:at_,by}):{bankEmployees:0,bankTotal:0,nothingToPay:0};
    const details={...figures(summary),autoHeld:noBank.length,...paid};
    await note(client,run,{action:'approved',role:'Director',by,at:at_,details});
-   if(paid.bankEmployees>0)await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'approved',actor:by.login,details:{by:by.name,bankEmployees:paid.bankEmployees,bankTotal:paid.bankTotal}});
+   if(paid.bankEmployees>0)await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'approved',actor:by.login,details:{by:by.name,scheme:schemeName(at),bankEmployees:paid.bankEmployees,bankTotal:paid.bankTotal}});
    return {site:at.site,month,calcNo:run.calc_no,status:'approved',stage:STAGE.approved,...details};
   });
  }
- async function sendBack({site,month,calcNo,to,remark,user}){
-  const at=place(site,month),role=await viewer(user,at.site),by=actor(user),at_=iso();
+ async function sendBack({site,month,scheme,calcNo,to,remark,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),at_=iso();
   await ensure();
   return transaction(async client=>{
    const run=await current(client,at,calcNo),check=checkReturn({status:run.status,role,to,remark});
@@ -219,7 +227,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    await fixHolds(client,run,at_);
    await cancelOtps(client,run);
    await note(client,run,{action:'sent-back',role:turnOf(run.status),by,at:at_,remark:check.remark,details:{to:check.toLabel}});
-   await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:returnKind(check.status),actor:by.login,details:{by:by.name,role:turnOf(run.status),remark:check.remark}});
+   await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:returnKind(check.status),actor:by.login,details:{by:by.name,scheme:schemeName(at),role:turnOf(run.status),remark:check.remark}});
    return {site:at.site,month,calcNo:run.calc_no,status:check.status,stage:STAGE[check.status],to:check.toLabel,remark:check.remark};
   });
  }
@@ -227,8 +235,8 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  // ---- Director's OTP: to release a hold, or to open the approved sheet again ----
  // purpose: 'release' (a hold, while the sheet is with the Director), 'ledger' (a held salary of an approved sheet,
  // from the hold salary ledger of step 12) or 'reopen' (the approved sheet).
- async function requestOtp({site,month,calcNo,purpose,number,reason,user}){
-  const at=place(site,month),role=await viewer(user,at.site),by=actor(user),asked=String(purpose||''),ledger=asked==='ledger',kind=ledger?'release':asked;
+ async function requestOtp({site,month,scheme,calcNo,purpose,number,reason,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),asked=String(purpose||''),ledger=asked==='ledger',kind=ledger?'release':asked;
   if(!['release','reopen'].includes(kind))throw fail(400,'Choose what the OTP is for.');
   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
   await ensure();
@@ -256,7 +264,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   }
   const directors=approversFor(await approvers(),at.site,4);
   if(!directors.length)throw fail(409,`No Director is set for ${at.site} on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.`);
-  const live=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND purpose=$3 AND COALESCE(hold_id,0)=$4 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[at.siteKey,month,kind,held?.id||0])).rows[0];
+  const live=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND scheme=$5 AND purpose=$3 AND COALESCE(hold_id,0)=$4 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[at.siteKey,month,kind,held?.id||0,at.scheme])).rows[0];
   if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),heldBy=held?`${held.auto?'System, at the approval by ':''}${held.held_name||held.held_by}${held.auto?'':', '+held.held_role}`:'';
   const message=kind==='reopen'?reopenOtpText({site:at.site,month,calcNo:run.calc_no,requestedBy:by.name,reason:why,otp,minutes:OTP_TTL_MINUTES})
@@ -265,9 +273,9 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   const delivery=await deliverOtp({logins:directors,message,otp,eventKey:`salary-${ledger?'ledger-release':kind}-otp:${id}`});
   if(!delivery?.sentTo?.length)throw fail(409,(`The Directors of ${at.site} have no Telegram or mobile registered. `+(delivery?.failures||[]).join(' ')).trim());
   if(live)await pool.query("UPDATE mis_salary_otps SET status='cancelled' WHERE id=$1 AND status='sent'",[live.id]);
-  const saved=(await pool.query(`INSERT INTO mis_salary_otps(id,purpose,site_key,site,month,calc_no,hold_id,employee_number,employee_name,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,ledger,bank)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb) RETURNING *`,[id,kind,at.siteKey,at.site,month,run.calc_no,held?.id||null,held?.employee_number||null,held?.employee_name||null,kind==='release'?held.remark:why,
-   by.login,by.name,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),iso(),ledger,paidTo?JSON.stringify({accountNo:paidTo.accountNo,ifsc:paidTo.ifsc,bankName:paidTo.bankName||''}):null])).rows[0];
+  const saved=(await pool.query(`INSERT INTO mis_salary_otps(id,purpose,site_key,site,month,calc_no,hold_id,employee_number,employee_name,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,ledger,bank,scheme)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20) RETURNING *`,[id,kind,at.siteKey,at.site,month,run.calc_no,held?.id||null,held?.employee_number||null,held?.employee_name||null,kind==='release'?held.remark:why,
+   by.login,by.name,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),iso(),ledger,paidTo?JSON.stringify({accountNo:paidTo.accountNo,ifsc:paidTo.ifsc,bankName:paidTo.bankName||''}):null,at.scheme])).rows[0];
   await note(pool,run,{action:kind==='reopen'?'reopen-asked':ledger?'ledger-release-asked':'release-asked',role:role.director?'Director':role.rhr?'RHR':role.officeHr?'Office HR':'MIS administrator',by,at:saved.requested_at,
    person:held?{number:held.employee_number,name:held.employee_name}:null,remark:kind==='release'?held.remark:why,details:{sentTo:delivery.sentTo,...(paidTo?{paidTo:`a/c ${maskAccount(paidTo.accountNo)} · IFSC ${maskIfsc(paidTo.ifsc)}`}:{})}});
   return otpOut(saved);
@@ -287,7 +295,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     await client.query('COMMIT');
     throw fail(400,check.message);
    }
-   const at={site:row.site,siteKey:row.site_key,month:row.month},run=await liveRun(client,at,true);
+   const at={site:row.site,siteKey:row.site_key,month:row.month,scheme:row.scheme||'ALL'},run=await liveRun(client,at,true);
    const lapse=async message=>{await client.query("UPDATE mis_salary_otps SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw fail(409,message);};
    if(!run||run.calc_no!==row.calc_no)await lapse(`The sheet ${row.calc_no} was saved again. Ask for a new OTP on the sheet as it is now.`);
    const details={approvedBy:row.sent_to||[],askedBy:row.requested_name||row.requested_by,enteredBy:by.name,otpId:row.id};
@@ -303,7 +311,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     const pay=await bank.onLedgerReleased(client,run,held,line,row.bank,{at:at_,by:{login:row.requested_by,name:row.requested_name||row.requested_by}});
     await note(client,run,{action:'ledger-released',role:'Director\'s OTP',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
      details:{...details,heldBy:held.held_name||held.held_by,heldRole:held.held_role,toPay:pay.amount,paidTo:`a/c ${maskAccount(pay.accountNo)} · IFSC ${maskIfsc(pay.ifsc)}`}});
-    await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'released',actor:by.login,details:{name:held.employee_name,amount:pay.amount}});
+    await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'released',actor:by.login,details:{scheme:schemeName(at),name:held.employee_name,amount:pay.amount}});
     result={purpose:'ledger',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:pay.amount,directors:row.sent_to||[]};
    }else if(row.purpose==='release'){
     const held=(await client.query('SELECT * FROM mis_salary_holds WHERE id=$1 AND ended_at IS NULL FOR UPDATE',[row.hold_id])).rows[0];
@@ -320,7 +328,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     if(bank)await bank.onReopened(client,run,{at:at_});
     await client.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE id=$1",[run.id]);
     await note(client,run,{action:'reopened',role:'Director',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,remark:row.reason,details});
-    await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'reopened',actor:by.login,details:{by:row.requested_name||row.requested_by,reason:row.reason}});
+    await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'reopened',actor:by.login,details:{scheme:schemeName(at),by:row.requested_name||row.requested_by,reason:row.reason}});
     result={purpose:'reopen',site:row.site,month:row.month,calcNo:run.calc_no,status:'rhr_passed',stage:STAGE.rhr_passed,reason:row.reason,directors:row.sent_to||[]};
    }
    await client.query("UPDATE mis_salary_otps SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at_,by.login,check.attempts]);
@@ -334,15 +342,18 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   const name=knownSite(site);
   if(!name||!validMonth(month))return '';
   await ensure();
-  const run=await liveRun(pool,{siteKey:canonicalSiteName(name),month});
-  return run?.status==='approved'?`The salary of ${name} for ${monthLabel(month)} is approved for payment (${run.calc_no}). Nothing changes after approval: a Director opens the salary sheet again first (Masters › Salary Processing › Review and approval).`:'';
+  // Any scheme's approved calculation of the month stands in the way.
+  const approved=(await pool.query("SELECT calc_no,scheme FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL AND status='approved' ORDER BY scheme",[canonicalSiteName(name),month])).rows;
+  if(!approved.length)return '';
+  const which=approved.map(r=>`${RUN_SCHEME_LABEL[r.scheme]||r.scheme} ${r.calc_no}`).join(', ');
+  return `The salary of ${name} for ${monthLabel(month)} is approved for payment (${which}). Nothing changes after approval: a Director opens the salary sheet again first (Masters › Salary Processing › Review and approval).`;
  }
 
  // ---- Step 12: the hold salary ledger. "After Director approval, every held salary moves to RHR's ledger." ----
  // The salaries still on hold with his deck's columns, whether the salary master has the bank account a release
  // needs, the OTPs asked, and the salaries already released with the bank file each went into.
- async function ledger({site,month,user}){
-  const at=place(site,month),role=await viewer(user,at.site);
+ async function ledger({site,month,scheme,user}){
+  const at=place(site,month,scheme),role=await viewer(user,at.site);
   await ensure();
   const run=await liveRun(pool,at),base={site:at.site,month,monthLabel:monthLabel(month),role};
   if(!run||run.status!=='approved')return {...base,run:run?{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status}:null,rows:[],summary:null,released:[],requests:[],directors:[],can:{release:false}};
@@ -362,9 +373,9 @@ export function registerSalaryApproval(app,{approval,requireSession,isAdministra
  const wrap=fn=>async(req,res,next)=>{try{res.set('Cache-Control','no-store');await fn(req,res);}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}};
  const user=req=>({login:lower(req.session?.login||req.session?.name),name:String(req.session?.name||req.session?.login||'').trim(),administrator:isAdministrator(req.session)});
  const audit=(req,action,reference,details)=>{req.audit={eventType:'Payroll',module:'Salary approval',action,targetType:'Salary',targetReference:reference,details};};
- const sheet=req=>{const body=req.body||{};return {site:body.site,month:String(body.month||''),calcNo:body.calcNo,user:user(req)};};
- app.get('/api/salary/review',requireSession,wrap(async(req,res)=>{res.json(await approval.review({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
- app.get('/api/salary/ledger',requireSession,wrap(async(req,res)=>{res.json(await approval.ledger({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
+ const sheet=req=>{const body=req.body||{};return {site:body.site,month:String(body.month||''),scheme:body.scheme,calcNo:body.calcNo,user:user(req)};};
+ app.get('/api/salary/review',requireSession,wrap(async(req,res)=>{res.json(await approval.review({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme,user:user(req)}));}));
+ app.get('/api/salary/ledger',requireSession,wrap(async(req,res)=>{res.json(await approval.ledger({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme,user:user(req)}));}));
  app.post('/api/salary/review/hold',requireSession,wrap(async(req,res)=>{
   const result=await approval.hold({...sheet(req),number:req.body?.number,remark:req.body?.remark});
   audit(req,'Hold a salary',`${result.calcNo} ${result.site} ${result.month} ${result.employeeId}`,{employee:result.name,remark:result.remark,heldAs:result.role,toPay:result.toPay});

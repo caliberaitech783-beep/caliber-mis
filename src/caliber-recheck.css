@@ -126,3 +126,9 @@
 .sp-rules table{border-collapse:collapse;width:100%;font-size:13px}
 .sp-rules th,.sp-rules td{padding:6px 8px;border-bottom:1px solid var(--line,#e5e9f1);text-align:left;white-space:nowrap}
 .sp-rules th{font-weight:600}
+/* Salary Processing › salary scheme (owner, 1 Dec 2026): HPC, Non-HPC (Fixed), Scheme not set */
+.sp-schemes{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:10px 0}
+.sp-schemes-label{align-self:center;font-weight:700;margin-right:4px}
+.caliber-recheck .sp-scheme{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:180px;padding:8px 12px;border:1px solid #b9c0cc;border-radius:8px;background:#fff;color:#1d2433;text-align:left;cursor:pointer}
+.caliber-recheck .sp-scheme .cr-sub{font-weight:400}
+.caliber-recheck .sp-scheme-on{border:2px solid #92400e;background:#fff7ed;color:#7c2d12}
