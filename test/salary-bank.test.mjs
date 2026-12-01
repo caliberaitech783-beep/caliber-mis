@@ -104,7 +104,7 @@ test('the Finance logins and the Excel file',async()=>{
 });
 
 const PEOPLE=[{number:'8812',name:'Ramesh Yadav',designation:'Dumper Operator'},{number:'2602',name:'Anita Wankhede',designation:'Store keeper'},{number:'3301',name:'Prakash Rao',designation:'Supervisor'},{number:'4410',name:'Sunita Meshram',designation:'Clerk'}];
-const MASTER=[{employeeId:'CMPL8812',scheme:'HPC',skill:'C',ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},
+const MASTER=[{employeeId:'CMPL8812',scheme:'FIX',skill:'C',fixedSalary:42270,ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},
  {employeeId:'CMPL2602',scheme:'FIX',skill:'B',fixedSalary:28000,ptState:'Maharashtra',bankName:'Axis Bank',accountNo:'921010045518812',ifsc:'UTIB0001720'},
  {employeeId:'CMPL3301',scheme:'FIX',skill:'D',fixedSalary:60000,ptState:'Maharashtra',bankName:'ICICI Bank',accountNo:'012301508877',ifsc:'ICIC0000123'},
  {employeeId:'CMPL4410',scheme:'FIX',skill:'A',fixedSalary:24000,ptState:'Maharashtra'}];
@@ -123,7 +123,7 @@ const fixture=async()=>{
  const approval=createSalaryApproval({pool,salary,roster,approvers,bank,now:()=>clock.now,deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  const user=(login,name,administrator=false)=>({login,name,administrator});
  const who={office:user('office.hr','Office HR'),rhr:user('rhr.wcl','RHR West'),d1:user('director.one','Director One'),d2:user('director.two','Director Two'),admin:user('mis.admin','Admin',true),maker:user('maker1','Maker'),finance:user('finance.wcl','Finance West')};
- const at={site:'Majri OC',month:'2026-11'};
+ const at={site:'Majri OC',month:'2026-11',scheme:'FIX'};
  const tick=(minutes=2)=>{clock.now+=minutes*60000;};
  await salary.masterSave({site:'Majri OC',lines:MASTER,user:who.office});
  await bank.financeSave({list:[{scope:'WCL',login:'finance.wcl'}],user:who.admin});
@@ -160,7 +160,7 @@ test('step 11: at the approval a salary with no bank details is held by the syst
  assert.deepEqual(sheet.trail.map(step=>step.action),['saved','held','rhr-passed','auto-held','approved']);
  // Finance sees the bank file only: no review, no master, no sheet, and no totals in the location list.
  const list=await salary.overview({month:'2026-11',user:who.finance}),majri=list.sites.find(s=>s.site==='Majri OC');
- assert.deepEqual([list.sites.map(s=>s.site),majri.role.finance,majri.role.view,majri.run.calcNo,majri.run.stage,majri.run.totals,list.runs],[['Sasti OC','Majri OC','Dhoptala OC (2nd)','Gauri Pauni OC (2nd)','Lalpeth OC'],true,false,calcNo,'Approved for payment',{},[]],
+ assert.deepEqual([list.sites.map(s=>s.site),majri.role.finance,majri.role.view,majri.runs.FIX.calcNo,majri.runs.FIX.stage,majri.runs.FIX.totals,list.runs],[['Sasti OC','Majri OC','Dhoptala OC (2nd)','Gauri Pauni OC (2nd)','Lalpeth OC'],true,false,calcNo,'Approved for payment',{},[]],
   'the locations of its region, where each sheet is, and no figures');
  for(const ask of [approval.review({...at,user:who.finance}),approval.ledger({...at,user:who.finance}),salary.masterList({site:'Majri OC',user:who.finance}),salary.calculate({...at,user:who.finance}),salary.run({calcNo,user:who.finance})])await refused(ask,403,/not given to your login/);
  await refused(bank.bankFile({...at,kind:'main',user:who.maker}),403,/bank file of Majri OC is not given to your login/);
@@ -350,8 +350,8 @@ test('bank file and ledger: the routes, their access and the screen are wired',a
  assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary/bank','GET /api/salary/finance','POST /api/salary/bank/download','POST /api/salary/bank/export','PUT /api/salary/finance']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};const request={session:{login:'Finance.WCL',name:'Finance West'},query:{},body:{},...req};await routes[key].at(-1)(request,res,error=>{out.error=error;});return {...out,audit:request.audit};};
- const exported=await call('POST /api/salary/bank/export',{body:{site:'Majri OC',month:'2026-11',kind:'main',calcNo:'SC-0001'}});
- assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',kind:'main',calcNo:'SC-0001',user:{login:'finance.wcl',name:'Finance West',administrator:false}});
+ const exported=await call('POST /api/salary/bank/export',{body:{site:'Majri OC',month:'2026-11',scheme:'HPC',kind:'main',calcNo:'SC-0001'}});
+ assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',scheme:'HPC',kind:'main',calcNo:'SC-0001',user:{login:'finance.wcl',name:'Finance West',administrator:false}});
  assert.deepEqual([exported.status,exported.body.file.fileNo,exported.audit.module,exported.audit.action,exported.audit.details.total],[201,'BF-0001','Salary bank file','Export a salary bank file',100]);
  const named=await call('PUT /api/salary/finance',{session:{login:'mis.admin',name:'Admin'},body:{list:[{scope:'*',login:'cfo'}]}});
  assert.deepEqual([seen[1].user.administrator,named.body.saved,named.audit.action],[true,1,'Name the Finance logins for salary bank files']);

@@ -12,6 +12,7 @@ import {monthLabel} from '../shared/final-roster.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
 import {PersonSearch,personMatches} from './salary-search.jsx';
+import {RUN_SCHEME_LABEL} from '../shared/salary-calc.mjs';
 
 const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -22,10 +23,11 @@ const heldBy=hold=>hold.auto?'System':hold.role==='Director'?'Dir.':hold.role;
 const saveFile=file=>downloadBlob(buildXlsxSheetsWorkbook(`${BANK_KINDS[file.kind].label} ${file.fileNo}`,bankFileSheets(file,{stamp})),bankFileName(file),{title:`${BANK_KINDS[file.kind].label} ${file.fileNo} · ${file.site}`});
 
 // Steps 11 and 13: the bank file of one kind as it waits, the match check, the export, and the files exported before.
-export function BankFile({ask,site,month,kind,ReportSection,onChanged}){
+export function BankFile({ask,site,month,scheme,kind,ReportSection,onChanged}){
+ const label=RUN_SCHEME_LABEL[scheme]||'';
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState('');
  useEffect(()=>{let live=true;
-  ask(`/api/salary/bank?site=${encodeURIComponent(site.site)}&month=${month}&kind=${kind}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
+  ask(`/api/salary/bank?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}&kind=${kind}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[]);
  const info=BANK_KINDS[kind];
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
@@ -56,7 +58,7 @@ export function BankFile({ask,site,month,kind,ReportSection,onChanged}){
   {data.refusal&&!rows.length&&!exported.length&&<p className="am-note">{data.refusal}</p>}
   {run&&check&&rows.length>0&&<p className={check.ok?'am-notice':'cr-refused'} role="status">Match check · {check.line}</p>}
   {kind==='main'&&run?.status==='approved'&&(data.onHold>0||data.nothingToPay>0)&&<p className="am-note">{data.onHold>0?`${data.onHold} ${plural(data.onHold,'salary was','salaries were')} on hold at the approval and ${plural(data.onHold,'is','are')} not in this file: ${plural(data.onHold,'it waits','they wait')} in the Hold salary ledger. `:''}{data.nothingToPay>0?`${data.nothingToPay} ${plural(data.nothingToPay,'salary has','salaries have')} nothing to pay (₹0 or less) and ${plural(data.nothingToPay,'is','are')} in no bank file.`:''}</p>}
-  <ReportSection key={'sb-'+kind} reportKey={'Salary bank file '+kind} title={`Step ${info.step} · ${info.title} · ${site.site} · ${monthLabel(month)}`} category={'salary-bank-'+kind} recordDateFilter={false}
+  <ReportSection key={'sb-'+kind} reportKey={'Salary bank file '+kind} title={`Step ${info.step} · ${info.title} · ${label} · ${site.site} · ${monthLabel(month)}`} category={'salary-bank-'+kind} recordDateFilter={false}
    description={kind==='main'?'Bank details only: ID, account, name, amount and IFSC. No salary breakup; held salaries are left out. The amount is To pay (net payment + ex-gratia). The whole account number is in the exported Excel file.'
     :'Only salaries released from the hold salary ledger with a Director\'s OTP appear here. No salary breakup. The whole account number is in the exported Excel file.'}
    rows={rows.length?[...rows,{total:true,number:'total',name:'Total',amount:check.total}]:[]} columns={columns} rowKey={r=>r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)}
@@ -64,28 +66,29 @@ export function BankFile({ask,site,month,kind,ReportSection,onChanged}){
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {rows.length>0&&<div className="am-form">
    <h2>Export for bank upload</h2>
-   {finance?<div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||!data.can.export} onClick={()=>void act('export','/api/salary/bank/export',{site:site.site,month,kind,calcNo:run.calcNo},
+   {finance?<div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||!data.can.export} onClick={()=>void act('export','/api/salary/bank/export',{site:site.site,month,scheme,kind,calcNo:run.calcNo},
      file=>`${file.fileNo} exported for ${site.site}, ${monthLabel(month)}: ${file.employees} ${plural(file.employees,'employee','employees')}, ${inr(file.total)}. The Excel file is in Downloads.`)}>{busy==='export'?'Exporting…':'Export to Excel'}</button></div>
     :<p className="am-note">Only a Finance login of this location exports the bank file{who?`: ${who}`:'. No Finance login is named for this location yet; an MIS administrator names it below'}.</p>}
    <p className="am-note">{data.can.export||!finance?'The file gets its number and is kept in the approval trail. Each salary is in one bank file only; a file can be downloaded again and that is recorded too.':data.refusal}</p>
   </div>}
-  {files.length>0&&<ReportSection key={'sb-files-'+kind} reportKey={'Salary bank files '+kind} title={`${info.label}: files exported · ${site.site} · ${monthLabel(month)}`} category={'salary-bank-files-'+kind} recordDateFilter={false}
+  {files.length>0&&<ReportSection key={'sb-files-'+kind} reportKey={'Salary bank files '+kind} title={`${info.label}: files exported · ${label} · ${site.site} · ${monthLabel(month)}`} category={'salary-bank-files-'+kind} recordDateFilter={false}
    description="Every file Finance exported for this location and month." rows={files} columns={fileColumns} rowKey={r=>r.fileNo} emptyMessage=""/>}
   {kind==='main'&&data.role.administrator&&<FinanceLogins ask={ask}/>}
  </>;
 }
 
 // Step 12: the hold salary ledger of the approved sheet, on the RHR screen.
-export function HoldLedger({ask,site,month,ReportSection,onChanged}){
+export function HoldLedger({ask,site,month,scheme,ReportSection,onChanged}){
+ const label=RUN_SCHEME_LABEL[scheme]||'';
  const [data,setData]=useState(null),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(''),[turn,setTurn]=useState(0),[picked,setPicked]=useState(''),[otp,setOtp]=useState('');
  // "Search employee ID or name" (owner's deck, step 12): narrows the lines shown only.
  const [query,setQuery]=useState('');
  useEffect(()=>{let live=true;
-  ask(`/api/salary/ledger?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
+  ask(`/api/salary/ledger?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[turn]);
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
  if(!data)return <p className="cr-progress" role="status">Reading the hold salary ledger of {site.site}…</p>;
- if(!data.run||data.run.status!=='approved')return <p className="am-note">{data.run?`${data.run.calcNo} is ${String(data.run.stage||'').toLowerCase()}. `:`Office HR has not saved the salary calculation of ${site.site} for ${monthLabel(month)} yet. `}After the Director's approval every held salary moves to this ledger. Until then a hold is placed and released on Review and approval.</p>;
+ if(!data.run||data.run.status!=='approved')return <p className="am-note">{data.run?`${data.run.calcNo} is ${String(data.run.stage||'').toLowerCase()}. `:`Office HR has not saved the ${label} salary calculation of ${site.site} for ${monthLabel(month)} yet. `}After the Director's approval every held salary moves to this ledger. Until then a hold is placed and released on Review and approval.</p>;
  const {run,rows,summary:s,released,can}=data,shown=rows.filter(row=>personMatches(row,query)),filtered=shown.length!==rows.length,total=subTotal(shown);
  const chosen=rows.find(r=>r.number===picked),request=chosen?data.requests.find(r=>r.number===chosen.number):null;
  const send=async(what,url,body,after)=>{
@@ -93,7 +96,7 @@ export function HoldLedger({ask,site,month,ReportSection,onChanged}){
   try{await after(await ask(url,{method:'POST',body:JSON.stringify(body)}));}
   catch(e){setError(e.message);}finally{setBusy('');}
  };
- const askOtp=message=>send('ask','/api/salary/review/otp',{site:site.site,month,calcNo:run.calcNo,purpose:'ledger',number:chosen.number},()=>{setDone(message);setOtp('');setTurn(n=>n+1);});
+ const askOtp=message=>send('ask','/api/salary/review/otp',{site:site.site,month,scheme,calcNo:run.calcNo,purpose:'ledger',number:chosen.number},()=>{setDone(message);setOtp('');setTurn(n=>n+1);});
  const columns=[{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name,render:r=>r.total?r.name:<span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   money('gross','Gross salary'),money('deductions','Total deduction'),money('net','Net payment'),money('exGratia','Ex-gratia'),money('toPay','To pay'),
   {key:'remark',label:'Hold remark',value:r=>r.total?'':`${r.hold.remark} (${heldBy(r.hold)})`,render:r=>r.total?'':<span>{r.hold.remark} ({heldBy(r.hold)})<span className="cr-sub">{r.hold.auto?'at the approval by ':''}{r.hold.by} · {stamp(r.hold.at)}</span></span>},
@@ -108,7 +111,7 @@ export function HoldLedger({ask,site,month,ReportSection,onChanged}){
   </div>
   {done&&<p className="am-notice" role="status">{done}</p>}
   {rows.length>0&&<PersonSearch query={query} setQuery={setQuery} shown={shown.length} total={rows.length}/>}
-  <ReportSection key="sb-ledger" reportKey="Hold salary ledger" title={`Step 6 · RHR: hold salary ledger · ${site.site} · ${monthLabel(month)}`} category="salary-hold-ledger" recordDateFilter={false}
+  <ReportSection key="sb-ledger" reportKey="Hold salary ledger" title={`Step 6 · RHR: hold salary ledger · ${label} · ${site.site} · ${monthLabel(month)}`} category="salary-hold-ledger" recordDateFilter={false}
    description="Held salaries land here after the Director's approval. RHR presses Release: the Director gets an OTP on Telegram with the hold remark. RHR enters the Director's OTP and the salary goes to Finance in the next bank file."
    rows={shown.length?[...shown,{total:true,number:'total',name:filtered?`Sub total · ${shown.length} shown of ${rows.length} on hold`:`Sub total · ${rows.length} on hold`,...total}]:[]} columns={columns} rowKey={r=>r.number} isTotalRow={r=>Boolean(r.total)}
    rowClassName={r=>r.total?'tt-total':'fr-has-open '+(r.number===picked?'report-row-picked':'')} onRowClick={can.release?r=>{if(!r.total){setPicked(r.number);setOtp('');setError('');setDone('');}}:null} emptyMessage={rows.length?'No held salary matches the search.':'No salary is on hold.'}/>

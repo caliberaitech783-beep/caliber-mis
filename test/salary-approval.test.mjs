@@ -82,7 +82,7 @@ test('pass, approve, send back and open again',()=>{
 });
 
 const PEOPLE=[{number:'8812',name:'Ramesh Yadav',designation:'Dumper Operator'},{number:'2602',name:'Anita Wankhede',designation:'Store keeper'},{number:'3301',name:'Prakash Rao',designation:'Supervisor'}];
-const MASTER=[{employeeId:'CMPL8812',scheme:'HPC',skill:'C',ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},
+const MASTER=[{employeeId:'CMPL8812',scheme:'FIX',skill:'C',fixedSalary:42270,ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},
  {employeeId:'CMPL2602',scheme:'FIX',skill:'B',fixedSalary:28000,ptState:'Maharashtra',bankName:'Axis Bank',accountNo:'921010045518812',ifsc:'UTIB0001720'},
  {employeeId:'CMPL3301',scheme:'FIX',skill:'D',fixedSalary:60000,ptState:'Maharashtra',bankName:'ICICI Bank',accountNo:'012301508877',ifsc:'ICIC0000123'}];
 const fixture=async()=>{
@@ -98,7 +98,7 @@ const fixture=async()=>{
  const approval=createSalaryApproval({pool,salary,roster,approvers,now:()=>clock.now,deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  const user=(login,name,administrator=false)=>({login,name,administrator});
  const who={office:user('office.hr','Office HR'),rhr:user('rhr.wcl','RHR West'),d1:user('director.one','Director One'),d2:user('director.two','Director Two'),admin:user('mis.admin','Admin',true),maker:user('maker1','Maker')};
- const at={site:'Majri OC',month:'2026-11'};
+ const at={site:'Majri OC',month:'2026-11',scheme:'FIX'};
  await salary.masterSave({site:'Majri OC',lines:MASTER,user:who.office});
  const save=async()=>(await salary.save({...at,payDate:'2026-12-02',user:who.office})).calcNo;
  const tick=(minutes=2)=>{clock.now+=minutes*60000;};
@@ -151,7 +151,7 @@ test('step 9: RHR reviews the saved sheet, holds the exceptions with a remark an
  assert.deepEqual(trail.map(step=>[step.action,step.calcNo,step.by,step.role,step.employeeId]),[['saved',first,'Office HR','',''],['held',first,'RHR West','RHR','CMPL2602'],['held',first,'RHR West','RHR','CMPL8812'],['hold-removed',first,'RHR West','RHR','CMPL8812'],
   ['saved',second,'Office HR','',''],['rhr-passed',second,'RHR West','RHR','']],'one trail, each step with the time and the user');
  assert.ok(trail.every(step=>step.at));
- assert.equal((await salary.overview({month:'2026-11',user:who.office})).sites[0].run.stage,'With the Director for approval');
+ assert.equal((await salary.overview({month:'2026-11',user:who.office})).sites[0].runs.FIX.stage,'With the Director for approval');
 });
 
 test('step 10: the Director holds more, releases a hold only with an OTP, and approves; nothing changes after approval',async t=>{
@@ -204,7 +204,7 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  await refused(approval.sendBack({...at,calcNo,to:'office',remark:'Change the advance please',user:who.d1}),403,/opens it again with an OTP/);
  await refused(approval.requestOtp({...at,calcNo,purpose:'release',number:'3301',user:who.d1}),409,/hold salary ledger/);
  await refused(salary.save({...at,payDate:'2026-12-03',user:who.office}),409,/Approved for payment/);
- assert.match(await approval.approvedFor(at),/approved for payment \(SC-0001\)[^]*a Director opens the salary sheet again first/);
+ assert.match(await approval.approvedFor(at),/approved for payment \(Non-HPC \(Fixed\) SC-0001\)[^]*a Director opens the salary sheet again first/);
  assert.equal(await approval.approvedFor({site:'Sasti OC',month:'2026-11'}),'');
  // A change after approval: the sheet is opened again with a Director's OTP, and approved again.
  await refused(approval.requestOtp({...at,calcNo,purpose:'reopen',reason:'oops',user:who.office}),400,/at least 10 letters/);
@@ -299,8 +299,8 @@ test('salary approval: the routes, their access, the roster unlock and the scree
  assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary/ledger','GET /api/salary/review',...posts.map(path=>'POST '+path)].sort());
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};const request={session:{login:'RHR.WCL',name:'RHR West'},query:{},body:{},...req};await routes[key].at(-1)(request,res,error=>{out.error=error;});return {...out,audit:request.audit};};
- const held=await call('POST /api/salary/review/hold',{body:{site:'Majri OC',month:'2026-11',calcNo:'SC-0001',number:'2602',remark:'Attendance query'}});
- assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',calcNo:'SC-0001',user:{login:'rhr.wcl',name:'RHR West',administrator:false},number:'2602',remark:'Attendance query'});
+ const held=await call('POST /api/salary/review/hold',{body:{site:'Majri OC',month:'2026-11',scheme:'HPC',calcNo:'SC-0001',number:'2602',remark:'Attendance query'}});
+ assert.deepEqual(seen[0],{site:'Majri OC',month:'2026-11',scheme:'HPC',calcNo:'SC-0001',user:{login:'rhr.wcl',name:'RHR West',administrator:false},number:'2602',remark:'Attendance query'});
  assert.deepEqual([held.status,held.audit.module,held.audit.action,held.audit.details.remark],[201,'Salary approval','Hold a salary','Attendance query']);
  assert.deepEqual(await call('POST /api/salary/review/pass',{}),{status:409,body:{error:'RHR has already passed this sheet.'},audit:undefined});
  const server=source('server.mjs'),roster=source('server/routes/final-roster.mjs'),page=source('src/salary-processing.jsx');
