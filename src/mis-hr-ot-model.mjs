@@ -18,7 +18,7 @@ const SHIFTS=['S1','S2','S3'];
 const nextDate=(date,days=1)=>new Date(Date.parse(date+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
 const round=n=>Math.round(n*100)/100;
 const clockMinutes=t=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));return m?Number(m[1])*60+Number(m[2]):null;};
-const dummy=d=>[d.employeeId,d.caliberCode].some(isDummyEmployeeId);
+const dummy=d=>[d.employeeId,d.caliberCode].some(value=>isDummyEmployeeId(value,{date:d.date}));
 // The day's code as the Attendance register writes it: P1, P1+2, P1+2+3 (shift numbers).
 const dayCode=shifts=>'P'+shifts.map(s=>s.replace(/^S/,'')).join('+');
 export const isDriver=d=>/driver/i.test(String(d||''));
