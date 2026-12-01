@@ -9,6 +9,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {SortableHeader,sortRows,nextSort} from './helpers/sortable-table-stub.mjs';
+import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {SITE_MOVE_HEADINGS,siteMoveCells,siteMoveSheets} from '../src/employee-site-move-sheet.mjs';
 
 const source=file=>readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
@@ -92,7 +93,7 @@ test('Site moves approved by OTP: From date sorts by the date, low to high and b
  const moves=[move(1,'Asha','2026-11-20'),move(2,'Bina','2026-11-03'),move(3,'Chand',''),move(4,'Dev','2026-11-11')];
  const draw=async sort=>{
   const h=hooks({0:moves,1:'',2:sort});
-  const {EmployeeSiteMoves}=await compile('employee-site-moves.jsx',{React,useState:h.useState,useEffect:()=>{},buildXlsxSheetsWorkbook:()=>null,downloadBlob:()=>{},SITE_MOVE_HEADINGS,siteMoveCells,siteMoveSheets,SortableHeader,sortRows,nextSort},['EmployeeSiteMoves']);
+  const {EmployeeSiteMoves}=await compile('employee-site-moves.jsx',{React,useState:h.useState,useEffect:()=>{},buildXlsxSheetsWorkbook:()=>null,downloadBlob:()=>{},SITE_MOVE_HEADINGS,siteMoveCells,siteMoveSheets,SortableHeader,sortRows,nextSort,ActionsTable},['EmployeeSiteMoves']);
   return renderToStaticMarkup(React.createElement(EmployeeSiteMoves,{session:{token:'t'}}));
  };
  const names=html=>[...html.matchAll(/<tr><td>CMLL\d+<\/td><td>([^<]+)<\/td>/g)].map(m=>m[1]);
@@ -109,7 +110,7 @@ test('Preview from HR: transfers sort by date and by transfer number as a number
  const preview={master:'Employee transfer',summary:{transfers:3,move:3,atSite:0,waiting:0,done:0},items:[transfer('TR-10','2026-11-21'),transfer('TR-2','2026-11-02'),transfer('TR-7','')]};
  const draw=async sort=>{
   const seeded=hooks({0:sort});
-  const {HrSyncPreview:Screen}=await compile('hr-sync-preview.jsx',{React,useState:seeded.useState,SortableHeader,sortRows,nextSort},['HrSyncPreview']);
+  const {HrSyncPreview:Screen}=await compile('hr-sync-preview.jsx',{React,useState:seeded.useState,SortableHeader,sortRows,nextSort,ActionsTable},['HrSyncPreview']);
   return renderToStaticMarkup(React.createElement(Screen,{preview,label:'Employee Transfer',working:false,onApply(){},onClose(){}}));
  };
  const codes=html=>[...html.matchAll(/<tr><td>(TR-\d+)<\/td>/g)].map(m=>m[1]);
@@ -122,7 +123,7 @@ test('Preview from HR: transfers sort by date and by transfer number as a number
   {number:'3',reason:'two-lines',employeeId:'CMLL3',name:'C',detail:'On two lines',since:''}]};
  const panel=async sort=>{
   const seeded=hooks({0:sort});
-  const {HrEmployeeCopyPanel}=await compile('hr-employee-copy-panel.jsx',{React,useState:seeded.useState,SortableHeader,sortRows,nextSort},['HrEmployeeCopyPanel']);
+  const {HrEmployeeCopyPanel}=await compile('hr-employee-copy-panel.jsx',{React,useState:seeded.useState,SortableHeader,sortRows,nextSort,ActionsTable},['HrEmployeeCopyPanel']);
   return renderToStaticMarkup(React.createElement(HrEmployeeCopyPanel,{copy,working:'',onAccept(){},onMatch(){}}));
  };
  const held=html=>[...html.matchAll(/<tr><td>(CMLL\d)<\/td>/g)].map(m=>m[1]);
@@ -139,7 +140,7 @@ test('Project Manager Site Coverage: sorted by Site, each manager keeps his Rank
  const rows=[...team('j','Jayant OC','Ravi',3,1),...team('s','Sasti OC','Anil',1,2),...team('m','Majri OC','Kiran',5,0)];
  const draw=async sort=>{
   const h=hooks({0:sort});
-  const {ProjectManagerLeaderboard}=await compile('caliber-directory-page.jsx',{React,useState:h.useState,SortableHeader,sortRows,nextSort,clean,statusOf,activePerson,TableSmartPrint:()=>null},['ProjectManagerLeaderboard'],{from:'const LEADERBOARD_HEADINGS=',to:'function MatrixView('});
+  const {ProjectManagerLeaderboard}=await compile('caliber-directory-page.jsx',{React,useState:h.useState,SortableHeader,sortRows,nextSort,clean,statusOf,activePerson,TableSmartPrint:()=>null,ActionsTable},['ProjectManagerLeaderboard'],{from:'const LEADERBOARD_HEADINGS=',to:'function MatrixView('});
   return renderToStaticMarkup(React.createElement(ProjectManagerLeaderboard,{rows}));
  };
  const lines=html=>[...html.matchAll(/<tr><td><b>(\d+)<\/b><\/td><td><b>([^<]+)<\/b><\/td><td>([^<]+)<\/td>/g)].map(m=>[m[1],m[2],m[3]]);

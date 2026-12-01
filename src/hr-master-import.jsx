@@ -6,6 +6,8 @@ import {HR_MASTER_SHEET} from '../shared/hr-employee-master.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+import ActionsTable from './actions-table.jsx';
+import TableSmartPrint from './table-smart-print.jsx';
 
 const count=value=>Number(value||0).toLocaleString('en-IN');
 // The lines to correct and the result by site sort by a heading (owner, 30 Nov 2026, sorting audit); All sites stays last.
@@ -90,11 +92,12 @@ export default function HrMasterImport({session,onApplied,locked=false}){
   {error&&<p className="employee-error" role="alert">{error}</p>}
   {notice&&<p role="status" className="hr-master-done">{notice}</p>}
   {problems&&<div className="hr-master-problems"><p>{count(problems.problemCount)} of {count(problems.lines)} lines cannot be placed{problems.problemCount>problems.problems.length?` (the first ${count(problems.problems.length)} are shown)`:''}.</p>
-   <table><thead><tr>{PROBLEM_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={problemSort} onSort={changeProblemSort} filterIcon={false}/>)}</tr></thead>
-   <tbody>{sortRows(problems.problems,problemSort,cellOf,false).map((row,index)=><tr key={row.line+'-'+index}><td>{row.line}</td><td>{row.employeeId}</td><td>{row.name}</td><td>{row.site}</td><td>{row.problem}</td></tr>)}</tbody></table>
+   <ActionsTable exportTitle="Employee Master · HR master lines that cannot be placed" printTitle="Employee Master · HR master lines that cannot be placed" preserveColumnOrder recordDateFilter={false}><thead><tr>{PROBLEM_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={problemSort} onSort={changeProblemSort} filterIcon={false}/>)}</tr></thead>
+   <tbody>{sortRows(problems.problems,problemSort,cellOf,false).map((row,index)=><tr key={row.line+'-'+index}><td>{row.line}</td><td>{row.employeeId}</td><td>{row.name}</td><td>{row.site}</td><td>{row.problem}</td></tr>)}</tbody></ActionsTable>
    <div className="employee-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>{leaveOut.current=true;void look(false);}}>Apply the rest without these lines</button><small>The people named on these lines stay exactly as they are in Pulse-II until HR corrects the file.</small></div></div>}
   {s&&<div className="hr-master-preview">
    <p><strong>{sheet.current?.fileName}</strong> · {count(s.lines)} people on HR's list. Nothing is changed yet.</p>
+   <TableSmartPrint row title="Employee Master · HR master import preview by site"/>
    <table><thead><tr>{SITE_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={siteSort} onSort={changeSiteSort} filterIcon={false}/>)}</tr></thead>
    <tbody>{sortRows(s.sites,siteSort,cellOf,false).map(row=><tr key={row.site}><td>{row.site}</td><td>{count(row.listed)}</td><td>{count(row.added)}</td><td>{count(row.siteChanged)}</td><td>{count(row.left)}</td><td>{count(row.notListed)}</td></tr>)}
    <tr className="hr-master-total"><td>All sites</td><td>{count(s.lines)}</td><td>{count(s.added)}</td><td>{count(s.siteChanged)}</td><td>{count(s.left)}</td><td>{count(s.notListedAtSites)}</td></tr></tbody></table>

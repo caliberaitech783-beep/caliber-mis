@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import EquipmentAliasOtpPanel,{aliasApi} from './equipment-alias-otp-panel.jsx';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {sameSite,siteChoices} from '../shared/report-filter-options.mjs';
 import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 import SmartSearchReport from './smart-search-report.jsx';
@@ -53,9 +54,8 @@ export function EquipmentLetterRules({rules=[]}){
  const changeRuleSort=key=>setRuleSort(current=>nextSort(current,key));
  return <div className="equipment-letter-rules"><h3>All-site letter rules</h3>
   <p className="scan-alias-note">An approved mapping such as written L21 → DEMO21 also teaches that written L## means DEMO## at every site. A machine that already carries the written label at a site always wins, and a label that matches two machines is held for review.</p>
-  {rules.length>0&&<TableSmartPrint row title="Equipment aliases · All-site letter rules"/>}
-  <table className="equipment-alias-table"><thead><tr>{letterRuleColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={ruleSort} onSort={changeRuleSort} filterIcon={false}/>)}</tr></thead>
-   <tbody>{rules.length?sortRowsBlanksLast(rules,ruleSort,letterRuleValue).map(rule=><tr key={rule.id}><td>{rule.writtenCode}##</td><td>{rule.targetPrefix}##</td><td>{rule.sources.map(s=><span key={s.aliasId} className="equipment-letter-rule-source">{s.writtenText} → {s.door||'equipment '+s.equipmentId}{s.site?' ('+s.site+')':''}</span>)}</td><td>{letterRuleNote(rule)}</td></tr>):<tr><td colSpan="4" className="empty-state">No all-site letter rules yet. They appear when an approved mapping keeps the number and changes only the letter.</td></tr>}</tbody></table>
+  <ActionsTable className="equipment-alias-table" exportTitle="Equipment aliases · All-site letter rules" printTitle="Equipment aliases · All-site letter rules" preserveColumnOrder recordDateFilter={false}><thead><tr>{letterRuleColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={ruleSort} onSort={changeRuleSort} filterIcon={false}/>)}</tr></thead>
+   <tbody>{rules.length?sortRowsBlanksLast(rules,ruleSort,letterRuleValue).map(rule=><tr key={rule.id}><td>{rule.writtenCode}##</td><td>{rule.targetPrefix}##</td><td>{rule.sources.map(s=><span key={s.aliasId} className="equipment-letter-rule-source">{s.writtenText} → {s.door||'equipment '+s.equipmentId}{s.site?' ('+s.site+')':''}</span>)}</td><td>{letterRuleNote(rule)}</td></tr>):<tr><td colSpan="4" className="empty-state">No all-site letter rules yet. They appear when an approved mapping keeps the number and changes only the letter.</td></tr>}</tbody></ActionsTable>
  </div>;
 }
 

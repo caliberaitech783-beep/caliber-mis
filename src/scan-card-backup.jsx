@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {copyBackup} from './scan-backup-files.mjs';
 import './scan-card-backup.css';
-import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 // Backup history sorts from its headings: dates by the first scan date, size in bytes, Verified by the day it finished.
 const historyColumns=[['window','Scan dates'],['verified','Cards verified'],['bytes','Image size'],['status','Status'],['destination','SSD folder']];
@@ -41,6 +41,6 @@ export default function ScanCardBackup({session}){
   </div>}
   {busy&&progress&&<p role="status">Verified {progress.count.toLocaleString()} cards · {size(progress.bytes)}. Keep this page open.</p>}
   {result&&<p role="status">Backup verified: {result.count.toLocaleString()} cards · {size(result.bytes)} · {result.folder}</p>}
-  <h2>Backup history</h2>{state?.jobs?.length>0&&<TableSmartPrint row title="Scanned Card Backup · Backup history"/>}<div className="scan-backup-history"><table><thead><tr>{historyColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={historySort} onSort={changeHistorySort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(state?.jobs||[],historySort,backupJobValue,false).map(job=><tr key={job.id}><td>{date(job.window_start)} – {date(new Date(new Date(job.window_end).getTime()-1))}</td><td>{job.verified} / {job.cards}</td><td>{size(job.bytes)}</td><td>{job.status==='complete'?'Verified · '+date(job.completed_at):'Incomplete · retry available'}</td><td>{job.destination||'Choose folder when backing up'}</td></tr>)}</tbody></table></div>
+  <h2>Backup history</h2><div className="scan-backup-history"><ActionsTable exportTitle="Scanned Card Backup · Backup history" printTitle="Scanned Card Backup · Backup history" preserveColumnOrder><thead><tr>{historyColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={historySort} onSort={changeHistorySort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(state?.jobs||[],historySort,backupJobValue,false).map(job=><tr key={job.id}><td>{date(job.window_start)} – {date(new Date(new Date(job.window_end).getTime()-1))}</td><td>{job.verified} / {job.cards}</td><td>{size(job.bytes)}</td><td>{job.status==='complete'?'Verified · '+date(job.completed_at):'Incomplete · retry available'}</td><td>{job.destination||'Choose folder when backing up'}</td></tr>)}</tbody></ActionsTable></div>
  </section>;
 }

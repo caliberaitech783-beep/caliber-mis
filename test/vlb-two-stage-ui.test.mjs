@@ -1,5 +1,6 @@
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
+import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {isJayantSite} from '../shared/site-shift-hours.mjs';
 import {manualEntryShiftIssue} from '../shared/duty-shift.mjs';
 import test from 'node:test';
@@ -22,7 +23,7 @@ const fleetReport=tree=>nodes(tree,n=>n.type===SmartSearchReport&&String(n.props
 const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??''));
 
 async function compile(file,scope,names){
- scope={StepBackButton:()=>null,TableSmartPrint,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
+ scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,...scope};
  scope={isJayantSite,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');

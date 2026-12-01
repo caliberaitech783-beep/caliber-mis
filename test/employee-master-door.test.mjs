@@ -257,3 +257,14 @@ test('the Employee Master page shows the lock and greys out the buttons that add
  assert.ok(panel.includes("fetch('/api/employee-master/door'+path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${session.token}`"),'the page never calls the server without its Bearer token');
  assert.match(source('src/employee-master.css'),/\.employee-door\{[^}]*color:#4a3200/,'the panel names its own text colour for the night theme');
 });
+
+test('import preview: the Employee ID check only reads, works with the door closed, and finds IDs in any case',async()=>{
+ const f=await fixture();
+ try{
+  const answer=await f.call('/api/employee-master/import-check',{ids:['cmpl9101',' CMPL9999 ','CMPL9102','']});
+  assert.equal(answer.status,200);
+  assert.deepEqual(answer.body.existing.sort(),['CMPL9101','CMPL9102']);
+  assert.equal((await f.call('/api/employee-master/import-check',{ids:'CMPL9101'})).status,400);
+  assert.equal(await f.count(),2,'nothing was written');
+ }finally{await f.close();}
+});

@@ -3,7 +3,7 @@ import './log-book-readability.css';
 import {compactLogBookLabel} from '../shared/log-book-labels.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {StepBackButton} from './step-back.jsx';
-import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
 import {DateShiftGrid,dateShiftGrid} from './date-shift-grid.jsx';
 import AttendanceRegister from './attendance-register.jsx';
@@ -108,9 +108,9 @@ function driverHistory({driver,detail,reader,year,close,historyBox,ReportSection
  return <>
   <div ref={historyBox} className="mp-category mp-driver-history"><h2>{driver.employeeName} · history {year}</h2>
    <p className="mp-category-hint">{[driver.employeeId,detail,driver.site,period].filter(Boolean).join(' · ')} · Duties are saved VLB and ELB cards, one per shift. Each red, orange or brown case counts as one OT. <button type="button" onClick={close}>Close history</button></p>
-   {reader.data?<><TableSmartPrint row title={driver.employeeName+' · history '+year+' · month by month'}/><table><thead><tr><th>Month</th><th>Duties</th><th>Red</th><th>Orange</th><th>Brown</th><th>OT times</th><th>OT % of duties</th></tr></thead>
-    <tbody>{months.map(m=><tr key={m.month}><td>{monthName(m.month)}</td><td>{m.duties}</td><td>{m.red}</td><td>{m.orange}</td><td>{m.review}</td><td>{m.total}</td><td>{share(m)}</td></tr>)}
-    <tr className="mp-total"><td>Year {year}</td><td>{sum('duties')}</td><td>{sum('red')}</td><td>{sum('orange')}</td><td>{sum('review')}</td><td>{sum('total')}</td><td>{share({otDuties:sum('otDuties'),duties:sum('duties')})}</td></tr></tbody></table></>
+   {reader.data?<><ActionsTable exportTitle={driver.employeeName+' · history '+year+' · month by month'} printTitle={driver.employeeName+' · history '+year+' · month by month'} recordDateFilter={false} preserveColumnOrder><thead><tr><th>Month</th><th>Duties</th><th>Red</th><th>Orange</th><th>Brown</th><th>OT times</th><th>OT % of duties</th></tr></thead>
+    <tbody>{months.map(m=><tr key={m.month}><td>{monthName(m.month)}</td><td>{m.duties}</td><td>{m.red}</td><td>{m.orange}</td><td>{m.review}</td><td>{m.total}</td><td>{share(m)}</td></tr>)}</tbody>
+    <tfoot><tr className="mp-total"><td>Year {year}</td><td>{sum('duties')}</td><td>{sum('red')}</td><td>{sum('orange')}</td><td>{sum('review')}</td><td>{sum('total')}</td><td>{share({otDuties:sum('otDuties'),duties:sum('duties')})}</td></tr></tfoot></ActionsTable></>
     :<p role={reader.counted?'alert':'status'}>{reader.counted?reader.error||'The history could not be read. Press Refresh reports and try again.':'Reading this driver’s history…'}</p>}
   </div>
   {reader.data&&<ReportSection key={sectionKey} title={driver.employeeName+' · flagged duties in '+year} category="manpower-ot-driver-history" description={driver.site+' · '+period+' · Newest first'} rows={events} columns={driverHistoryColumns} rowKey={r=>r.id} rowClassName={r=>'mp-ot-'+r.severity} recordDateFilter={false} emptyMessage="No red, orange or brown duty for this driver in this year."/>}

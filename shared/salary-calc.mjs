@@ -114,7 +114,8 @@ export function readMasterSheet(rows){
   if(seen.has(checked.number)){problems.push({line,employeeId:'CMPL'+checked.number,problem:`CMPL${checked.number} is also on line ${seen.get(checked.number)}. Keep it on one line.`});return;}
   seen.set(checked.number,line);lines.push({...checked,line});
  });
- return {lines:problems.length?[]:lines,problems,count:lines.length+problems.length};
+ // goodLines: the lines that are right even when others are not, for the import preview where the user ticks what to save.
+ return {lines:problems.length?[]:lines,goodLines:lines,problems,count:lines.length+problems.length};
 }
 
 // ---- One employee's salary for a month ----

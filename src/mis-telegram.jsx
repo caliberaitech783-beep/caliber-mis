@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {isMisAdministrator} from '../shared/mis-admin-access.mjs';
-import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './mis-admin.css';
 // Heading sorting (owner, 30 Nov 2026, sorting audit): a time sorts by when it was, an alert by the words shown.
@@ -41,7 +41,7 @@ export default function MisTelegram({session}){
   </section>}
   {admin&&people&&<section><h2>Who has connected Telegram</h2>
    <p>{people.length?people.length+(people.length===1?' person has':' people have')+' connected Telegram to their MIS login.':'Nobody has connected Telegram yet.'} <button type="button" disabled={busy} onClick={()=>void loadPeople()}>Refresh</button></p>
-   {people.length>0&&<table className="mis-telegram-people"><thead><tr><SortableHeader label="Name" sortKey="name" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Login" sortKey="login" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Connected on" sortKey="linkedAt" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/></tr></thead><tbody>{sortRows(people,peopleSort,personValue,false).map(person=><tr key={person.login}><td>{person.name||'—'}</td><td>{person.login}</td><td>{person.linkedAt?new Date(person.linkedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):''}</td></tr>)}</tbody></table>}
+   {people.length>0&&<ActionsTable className="mis-telegram-people" exportTitle="Telegram Integration · Who has connected Telegram" printTitle="Telegram Integration · Who has connected Telegram" preserveColumnOrder><thead><tr><SortableHeader label="Name" sortKey="name" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Login" sortKey="login" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Connected on" sortKey="linkedAt" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/></tr></thead><tbody>{sortRows(people,peopleSort,personValue,false).map(person=><tr key={person.login}><td>{person.name||'—'}</td><td>{person.login}</td><td>{person.linkedAt?new Date(person.linkedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):''}</td></tr>)}</tbody></ActionsTable>}
   </section>}
   {admin&&<VlbBatchAlertSettings session={session}/>}
  </section>;
@@ -72,9 +72,9 @@ export function VlbBatchAlertSettings({session}){
    <div className="mis-admin-actions"><button type="submit" disabled={busy}>Save alert settings</button><button type="button" disabled={busy} onClick={()=>void runNow()}>Check now</button></div>
   </form>
   <h3>Open alerts ({open.length})</h3>
-  {open.length?<><TableSmartPrint row title="VLB batch alerts · Open alerts"/><div className="logbook-table-wrap"><table className="logbook-table"><thead><tr><SortableHeader label="Site" sortKey="site" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Date" sortKey="date" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Shift" sortKey="shift" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Alert" sortKey="type" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/>
+  {open.length?<><div className="logbook-table-wrap"><ActionsTable className="logbook-table" exportTitle="VLB batch alerts · Open alerts" printTitle="VLB batch alerts · Open alerts" preserveColumnOrder><thead><tr><SortableHeader label="Site" sortKey="site" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Date" sortKey="date" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Shift" sortKey="shift" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Alert" sortKey="type" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/>
    <SortableHeader label="Sent" sortKey="sent_count" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Last sent" sortKey="last_sent_at" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Recipients" sortKey="recipients" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/><SortableHeader label="Note" sortKey="last_error" sort={alertSort} onSort={changeAlertSort} filterIcon={false}/></tr></thead><tbody>
    {sortRows(open,alertSort,alertValue,false).map(row=><tr key={row.alert_key}><td>{row.site}</td><td>{row.date}</td><td>{row.shift}</td><td>{alertText(row)}</td><td>{row.sent_count}</td><td>{row.last_sent_at?new Date(row.last_sent_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</td><td>{(row.recipients||[]).join(', ')||'—'}</td><td>{row.last_error||''}</td></tr>)}
-  </tbody></table></div></>:<p>No shift is late right now.</p>}
+  </tbody></ActionsTable></div></>:<p>No shift is late right now.</p>}
  </section>;
 }

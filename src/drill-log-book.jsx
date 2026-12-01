@@ -8,6 +8,7 @@ import {bookShiftCode} from '../shared/trip-card-rules.mjs';
 import {DRILL_SHIFT_PERIODS,blankDrillBreakdown,drillJobMetrics,fixedDrillJobs,isDrillMachine} from '../shared/drill-log-book.mjs';
 import {BATCH_SHIFT_LABELS,batchDrillPeriods,drillPeriodLabel} from '../shared/drill-batch-shift.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
+import ActionsTable from './actions-table.jsx';
 import './drill-log-book.css';
 
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -72,6 +73,6 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
    <div className="dlb-table-wrap"><table><thead><tr><th>Breakdown detail</th><th>Start time</th><th>End time</th><th>Action taken</th><th>Mechanic</th><th>TM execution</th><th>Remark</th><th></th></tr></thead><tbody>{form.breakdowns.map((row,index)=><tr key={index}>{[['detail','text'],['startTime','time'],['endTime','time'],['actionTaken','text'],['mechanic','text'],['tmExecution','text'],['remark','text']].map(([key,type])=><td key={key}><input aria-label={`${key} ${index+1}`} type={type} value={row[key]} onChange={e=>changeRow('breakdowns',index,key,e.target.value)}/></td>)}<td><button type="button" aria-label={`Remove breakdown row ${index+1}`} onClick={()=>removeRow('breakdowns',index)}><Trash2/></button></td></tr>)}</tbody></table></div>
    <div className="dlb-actions"><button className="primary" disabled={saving||!drillPeriods.length} type="submit"><Save/> {saving?'Saving…':'Save DLB'}</button></div>
   </form>
-  {!inlineEdit&&<section className="dlb-saved"><h2>Saved Drill Log Books</h2>{records.length?<div className="dlb-table-wrap"><table><thead><tr>{savedColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={savedSort} onSort={changeSavedSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(records,savedSort,savedDlbValue,false).map(row=><tr key={row.id}><td>{row.book_no}</td><td>{row.data.bookDate}</td><td>{row.data.location}</td><td>{row.data.rigNo}</td><td>{row.data.operatorName}</td><td>{row.data.shiftName}</td><td>{show(row.data.compressorRunning)}</td><td>{show(row.data.machineRunning)}</td></tr>)}</tbody></table></div>:<p>No DLB has been saved yet.</p>}</section>}
+  {!inlineEdit&&<section className="dlb-saved"><h2>Saved Drill Log Books</h2>{records.length?<div className="dlb-table-wrap"><ActionsTable exportTitle="Saved Drill Log Books" printTitle="Saved Drill Log Books" preserveColumnOrder><thead><tr>{savedColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={savedSort} onSort={changeSavedSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(records,savedSort,savedDlbValue,false).map(row=><tr key={row.id}><td>{row.book_no}</td><td>{row.data.bookDate}</td><td>{row.data.location}</td><td>{row.data.rigNo}</td><td>{row.data.operatorName}</td><td>{row.data.shiftName}</td><td>{show(row.data.compressorRunning)}</td><td>{show(row.data.machineRunning)}</td></tr>)}</tbody></ActionsTable></div>:<p>No DLB has been saved yet.</p>}</section>}
  </section>
 }

@@ -226,7 +226,8 @@ export function selectTableRows(rows, columns, filters, sort) {
 export function tableExportModel(rows, columns, visibleKeys, filters = {}, sort = { key: "", direction: "asc" }) {
   const printableKeys = ensureJobReferenceVisibleKeys(visibleKeys, columns);
   return {
-    columns: printableKeys.map((key) => columns.find((column) => column.key === key)).filter(Boolean),
+    // A heading marked data-smart-print-skip (row buttons, tick boxes) shows on screen but is never printed or exported.
+    columns: printableKeys.map((key) => columns.find((column) => column.key === key)).filter((column) => column && column.header?.props?.["data-smart-print-skip"] === undefined),
     rows: selectTableRows(rows, columns, filters, sort),
   };
 }

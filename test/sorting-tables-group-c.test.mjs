@@ -8,6 +8,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {SortableHeader,sortRows,nextSort} from './helpers/sortable-table-stub.mjs';
+import {ActionsTable} from './helpers/smart-print-stub.mjs';
 import {ORGANISATION_PAGES,ROLE_LABELS,organisationDetail} from '../src/organisation-chart.mjs';
 
 const read=file=>readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
@@ -18,7 +19,7 @@ const Icon=()=>null;
 async function compile(file,names,bindings={}){
  const source=read(file).replace(/^import .*;\r?\n/gm,'').replace('export default function','function').replace(/^export function/gm,'function');
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
- const scope={React,useState:React.useState,useEffect:React.useEffect,useMemo:React.useMemo,useCallback:React.useCallback,SortableHeader,sortRows,nextSort,TableSmartPrint:()=>null,...bindings};
+ const scope={React,useState:React.useState,useEffect:React.useEffect,useMemo:React.useMemo,useCallback:React.useCallback,SortableHeader,sortRows,nextSort,TableSmartPrint:()=>null,ActionsTable,...bindings};
  return new Function(...Object.keys(scope),code+';return {'+names.join(',')+'};')(...Object.values(scope));
 }
 // A useState whose heading sort opens as given, so the order on the screen can be read without a click.
@@ -61,7 +62,8 @@ test('switches, buttons, actions and Sr. No. keep plain headings; the total line
  const automation=read('automation-centre.jsx');
  assert.match(automation,/sortKey="category" sort=\{overviewSort\} onSort=\{changeOverviewSort\} filterIcon=\{false\}\/><th>Switch<\/th>/,'the ON / OFF switch column does not sort');
  assert.equal((automation.match(/<td>\{row\.number\}<\/td>/g)||[]).length,3,'"#" still shows the automation\'s own number on its line');
- assert.match(automation,/sortRows\(rows,sentSort,automationValue,false\)\.map\([\s\S]*?\)\}\r?\n\s*<tr className="automation-total-row">/,'Total is drawn after the sorted lines');
+ // Since 1 Dec 2026 the table is an Actions table: the Total line sits in its own <tfoot>, so sorting and filtering leave it last.
+ assert.match(automation,/sortRows\(rows,sentSort,automationValue,false\)\.map\([\s\S]*?\)\}<\/tbody>\r?\n\s*<tfoot><tr className="automation-total-row">/,'Total is drawn after the sorted lines');
  const backup=read('backup-administration.jsx');
  assert.match(backup,/<thead><tr><th>Sr\. No\.<\/th><SortableHeader label="Date & time"/);
  assert.match(backup,/history\.map\(\(row,index\)=><tr key=\{row\.id\}><td>\{index\+1\}<\/td>/,'Sr. No. counts 1..n in the order shown');

@@ -11,6 +11,7 @@ import {directoryLeadership} from './cdir-overview.mjs';
 import CdirEmployeeEdit from './cdir-employee-edit.jsx';
 import EmployeeTransferTrail from './employee-transfer-trail.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRowsBlanksLast,sortRows,nextSort} from './sortable-table.jsx';
 
 const ALL='ALL';
@@ -68,7 +69,7 @@ function DirectoryTable({rows,printTitle,onSelect,onOrganisation,organisationMan
   if(ReportSection)return <div className="cdir-report"><ReportSection title={printTitle} category="caliber-directory" description={rows.length+(rows.length===1?' person':' people')} showSearch={false} recordDateFilter={false} smartPrintAction rows={rows} rowKey={(person,index)=>rowKey(person,index)} emptyMessage={empty}
     columns={[...directoryColumns.map(([key,label])=>({key,label,blanksLast:true,value:person=>key==='name'?(activePerson(person)?person.name:'Vacant position'):key==='status'?statusOf(person):person[key]||'—',sortValue:person=>directoryValue(person,key),render:directoryCell(key,onSelect)})),
      ...(onOrganisation?[{key:'organisation',label:'Organisation',value:()=>'',render:person=>organisationManagers?.has(cdirPersonId(person))?<button className="cdir-org-link" type="button" onClick={()=>onOrganisation(person)}><Network/>View team</button>:<span className="cdir-no-team">—</span>}]:[])]}/></div>;
-  return <><TableSmartPrint row title={printTitle}/><div className="cdir-table-scroll"><table className="cdir-table">
+  return <div className="cdir-table-scroll"><ActionsTable className="cdir-table" exportTitle={printTitle} printTitle={printTitle} preserveColumnOrder recordDateFilter={false} showRowNumbers={false}>
     <thead><tr><th>Sr no</th>{directoryColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={changeSort} filterIcon={false}/>)}{onOrganisation&&<th data-smart-print-skip="">Organisation</th>}</tr></thead>
     <tbody>{sortRowsBlanksLast(rows,sort,directoryValue).map((person,index)=><tr key={rowKey(person,index)}>
       <td>{index+1}</td><td>{activePerson(person)?<button className="cdir-person-link" type="button" onClick={()=>onSelect(person)}>{person.name}</button>:<span className="cdir-vacant-name">Vacant position</span>}</td>
@@ -76,7 +77,7 @@ function DirectoryTable({rows,printTitle,onSelect,onOrganisation,organisationMan
       <td>{person.contact?(person.contact.includes('*')?person.contact:<a href={`tel:${person.contact}`}>{person.contact}</a>):'—'}</td><td><span className={`cdir-status ${statusOf(person).toLowerCase()}`}>{statusOf(person)}</span></td>
       {onOrganisation&&<td>{organisationManagers?.has(cdirPersonId(person))?<button className="cdir-org-link" type="button" onClick={()=>onOrganisation(person)}><Network/>View team</button>:<span className="cdir-no-team">—</span>}</td>}
     </tr>)}</tbody>
-  </table></div></>;
+  </ActionsTable></div>;
 }
 
 function ProfileDrawer({person,onClose,onEdit,token}){
@@ -114,7 +115,7 @@ function ProjectManagerLeaderboard({rows,printScope=''}){
   managers.sort((a,b)=>b.filled-a.filled||a.vacant-b.vacant||clean(a.person.name).localeCompare(clean(b.person.name)));
   managers.forEach((entry,index)=>{entry.rank=index+1;});
   return <section className="cdir-section"><div className="cdir-section-head"><div><h2>Project Manager Site Coverage</h2><p>Directory coverage ranked by filled team positions. This is a staffing view, not a performance score.</p></div></div>
-    {managers.length?<><TableSmartPrint row title={'Project Manager Site Coverage'+printScope}/><div className="cdir-table-scroll"><table className="cdir-table"><thead><tr>{LEADERBOARD_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(managers,sort,leaderboardValue,false).map(entry=><tr key={`${entry.person.siteId}-${entry.person.name}`}><td><b>{entry.rank}</b></td><td><b>{entry.person.name}</b></td><td>{entry.person.siteLabel}</td><td>{entry.filled}</td><td>{entry.vacant}</td><td>{entry.total}</td></tr>)}</tbody></table></div></>:<div className="cdir-empty">No Project Manager is assigned in this directory scope.</div>}
+    {managers.length?<div className="cdir-table-scroll"><ActionsTable className="cdir-table" exportTitle={'Project Manager Site Coverage'+printScope} printTitle={'Project Manager Site Coverage'+printScope} preserveColumnOrder recordDateFilter={false} showRowNumbers={false}><thead><tr>{LEADERBOARD_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={changeSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(managers,sort,leaderboardValue,false).map(entry=><tr key={`${entry.person.siteId}-${entry.person.name}`}><td><b>{entry.rank}</b></td><td><b>{entry.person.name}</b></td><td>{entry.person.siteLabel}</td><td>{entry.filled}</td><td>{entry.vacant}</td><td>{entry.total}</td></tr>)}</tbody></ActionsTable></div>:<div className="cdir-empty">No Project Manager is assigned in this directory scope.</div>}
   </section>;
 }
 

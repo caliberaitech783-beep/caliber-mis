@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { RefreshCw, AlertTriangle, X } from "lucide-react";
 import { ORGANISATION_PAGES, ROLE_LABELS, organisationDetail } from "./organisation-chart.mjs";
 import TableSmartPrint from "./table-smart-print.jsx";
+import ActionsTable from "./actions-table.jsx";
 import { SortableHeader, sortRows, nextSort } from "./sortable-table.jsx";
 import "./organisation-chart.css";
 
@@ -42,8 +43,8 @@ const detailValue = (row, key) => row[key];
 function DetailTable({ detail, pickable, onPickSite }) {
   const [detailSort, setDetailSort] = useState({ key: "", direction: "asc" });
   const changeDetailSort = (key) => setDetailSort((current) => nextSort(current, key));
-  return <table className="org-detail-table"><thead><tr>{detail.columns.map(([key, label]) => <SortableHeader key={key} scope="col" label={label} sortKey={key} sort={detailSort} onSort={changeDetailSort} filterIcon={false} />)}</tr></thead>
-    <tbody>{sortRows(detail.rows, detailSort, detailValue, false).map((row, index) => <tr key={index} className={pickable ? "clickable" : ""} onClick={pickable ? () => onPickSite(row.site) : undefined}>{detail.columns.map(([key]) => <td key={key}>{String(row[key] ?? "")}</td>)}</tr>)}</tbody></table>;
+  return <ActionsTable className="org-detail-table" exportTitle={detail.title} printTitle={detail.title} preserveColumnOrder recordDateFilter={false}><thead><tr>{detail.columns.map(([key, label]) => <SortableHeader key={key} scope="col" label={label} sortKey={key} sort={detailSort} onSort={changeDetailSort} filterIcon={false} />)}</tr></thead>
+    <tbody>{sortRows(detail.rows, detailSort, detailValue, false).map((row, index) => <tr key={index} className={pickable ? "clickable" : ""} onClick={pickable ? () => onPickSite(row.site) : undefined}>{detail.columns.map(([key]) => <td key={key}>{String(row[key] ?? "")}</td>)}</tr>)}</tbody></ActionsTable>;
 }
 
 /** A number on the page opens the records behind it. */
@@ -59,7 +60,7 @@ function DetailDialog({ detail, onClose, onPickSite }) {
     <section className="org-dialog" role="dialog" aria-modal="true" aria-labelledby="org-detail-title" onPointerDown={(event) => event.stopPropagation()}>
       <header className="mis-popup-close-header"><div><h2 id="org-detail-title">{detail.title}</h2><small>{countLabel(detail.rows.length, "record", "records")}{pickable ? " · click a site to open it" : ""}</small></div><button type="button" className="org-dialog-close mis-popup-close" onClick={onClose} aria-label="Close">× Close</button></header>
       <div className="org-dialog-body">
-        {detail.rows.length ? <><TableSmartPrint row title={detail.title} /><DetailTable key={detail.kind + "|" + detail.title} detail={detail} pickable={pickable} onPickSite={onPickSite} /></>
+        {detail.rows.length ? <DetailTable key={detail.kind + "|" + detail.title} detail={detail} pickable={pickable} onPickSite={onPickSite} />
           : <p className="org-empty">Nothing to show.</p>}
       </div>
     </section>

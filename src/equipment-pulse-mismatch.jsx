@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import {createPortal} from 'react-dom';
 import {startVisiblePoll} from './visible-poll.mjs';
@@ -43,15 +44,15 @@ export function EquipmentPulseMatch({session}){
   {data?.lastAttempt?.status==='failed'&&<p role="alert">The latest check ({stamp(data.lastAttempt.startedAt)}) could not read Pulse: {data.lastAttempt.error} The result below is from the check before it.</p>}
   {result&&<p className="equipment-match-totals">Pulse-II: <b>{result.pulseIITotal}</b> machines · Pulse: <b>{result.pulseTotal}</b> machines. Vehicles from Pulse's LMV Master are not part of this check.</p>}
   {result&&!run.matches&&<>
-   {result.counts.length>0&&<div className="equipment-match-table"><h3>Where the counts differ</h3><TableSmartPrint row title="Equipment list check · Where the counts differ"/><table>
+   {result.counts.length>0&&<div className="equipment-match-table"><h3>Where the counts differ</h3><ActionsTable exportTitle="Equipment list check · Where the counts differ" printTitle="Equipment list check · Where the counts differ" preserveColumnOrder recordDateFilter={false}>
     <thead><tr>{countColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={countSort} onSort={changeCountSort} filterIcon={false}/>)}</tr></thead>
     <tbody>{sortRows(result.counts,countSort,countValue,false).map(row=><tr key={row.equipment+'|'+row.siteKey}><td>{row.equipment}</td><td>{row.site}</td><td>{row.pulseII}</td><td>{row.pulse}</td><td>{row.difference>0?'+'+row.difference:row.difference}</td></tr>)}</tbody>
-   </table></div>}
-   {result.machines.length>0&&<div className="equipment-match-table"><h3>Machines that differ</h3><TableSmartPrint row title="Equipment list check · Machines that differ"/><table>
+   </ActionsTable></div>}
+   {result.machines.length>0&&<div className="equipment-match-table"><h3>Machines that differ</h3><ActionsTable exportTitle="Equipment list check · Machines that differ" printTitle="Equipment list check · Machines that differ" preserveColumnOrder recordDateFilter={false} showRowNumbers={false}>
     <thead><tr><th>Sr. No.</th>{machineColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={machineSort} onSort={changeMachineSort} filterIcon={false}/>)}</tr></thead>
     <tbody>{sortRows(result.machines,machineSort,machineValue,false).map((machine,index)=><tr key={index}><td>{index+1}</td><td>{machineName(machine)}</td><td>{[machine.make,machine.model].filter(Boolean).join(' ')}</td>
      <td>{MISMATCH_KINDS[machine.kind]||machine.label}</td><td>{side(machine.pulseIISite,machine.pulseIIGroup)}</td><td>{side(machine.pulseSite,machine.pulseGroup)}</td></tr>)}</tbody>
-   </table></div>}
+   </ActionsTable></div>}
   </>}
  </section>;
 }

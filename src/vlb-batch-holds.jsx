@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {displaySiteName} from '../shared/region-scope.mjs';
-import TableSmartPrint from './table-smart-print.jsx';
+import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 
 export const holdRoleLabels={vlb_door:'VLB vehicle',vlb_loader:'VLB loading machine',elb_door:'ELB machine'};
@@ -49,8 +49,7 @@ export default function VlbBatchHolds({session,batch,onChanged}){
  };
  return <section className="logbook-section vlb-batch-holds" aria-label="Awaiting transfer"><h2>Awaiting transfer</h2>
   <p>These assets are booked at another site in the Equipment master. Lock VLB and Close &amp; lock ELB stay blocked until each transfer completes. Express transfer sends a release OTP to the source site PM.</p>
-  <TableSmartPrint row title={'Awaiting transfer'+(batch.name?' · '+batch.name:'')}/>
-  <div className="logbook-table-wrap"><table className="logbook-table"><thead><tr>{holdColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={holdSort} onSort={changeHoldSort} filterIcon={false}/>)}<th data-smart-print-skip="">Transfer</th></tr></thead><tbody>
+  <div className="logbook-table-wrap"><ActionsTable className="logbook-table" exportTitle={'Awaiting transfer'+(batch.name?' · '+batch.name:'')} printTitle={'Awaiting transfer'+(batch.name?' · '+batch.name:'')} preserveColumnOrder recordDateFilter={false}><thead><tr>{holdColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={holdSort} onSort={changeHoldSort} filterIcon={false}/>)}<th data-smart-print-skip="">Transfer</th></tr></thead><tbody>
    {sortRowsBlanksLast(holds,holdSort,holdValue).map(hold=>{const row=rows[hold.assetId]||{};const expired=row.otp&&otpCountdown(row.otp.expiresAt,now)==='expired';
     return <tr key={hold.assetId}><td>{hold.label||hold.assetId}</td><td>{displaySiteName(hold.assetSite)||'No site'}</td><td>{hold.cardCount??hold.cards?.length??0}</td><td>{hold.trips??0}</td><td>{holdRoles(hold.roles)||'—'}</td>
      <td>{row.completed?<span role="status">Transfer {row.transfer?.transferNo||''} completed. The hold clears on the next batch refresh.</span>:<>
@@ -61,7 +60,7 @@ export default function VlbBatchHolds({session,batch,onChanged}){
        {expired&&<button type="button" disabled={row.busy} onClick={()=>request(hold)}>Resend OTP</button>}</div>}
       {row.error&&<p className="logbook-message error" role="alert">{row.error}</p>}
      </>}</td></tr>})}
-  </tbody></table></div>
+  </tbody></ActionsTable></div>
  </section>;
 }
 
