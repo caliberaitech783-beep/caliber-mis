@@ -186,12 +186,15 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const mine=line=>numbers.has(employeeNumber(line?.number||line?.employeeCode));
   const leaves=(answer?.leaves||[]).filter(mine).map(l=>({id:'hr:'+text(l.id),number:employeeNumber(l.number||l.employeeCode),from:text(l.from),to:text(l.to),
    reason:'HR Pulse'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:text(l.paid),compOff:Boolean(l.compOff),asWorking:l.asWorking===true,halfDay:Boolean(l.halfDay)}));
+  // A leave waiting for approval in HR Pulse (owner, 1 Dec 2026): shown L (leave without pay), never paid.
+  const pendingLeaves=(answer?.pendingLeaves||[]).filter(mine).map(l=>({id:'hr:'+text(l.id),number:employeeNumber(l.number||l.employeeCode),from:text(l.from),to:text(l.to),
+   reason:'HR Pulse · waiting for approval'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:'No',pending:true,compOff:false,asWorking:false,halfDay:Boolean(l.halfDay)}));
   const ods=(answer?.ods||[]).filter(mine).map(o=>({number:employeeNumber(o.number||o.employeeCode),from:text(o.from),to:text(o.to),source:'hr'}));
   const vtc=(Array.isArray(answer?.vtc)?answer.vtc:[]).filter(mine).map(v=>({number:employeeNumber(v.number||v.employeeCode),from:text(v.from),to:text(v.to),centre:clean(v.centre,120)}));
   const gatePasses=(Array.isArray(answer?.gatePasses)?answer.gatePasses:[]).filter(mine).filter(g=>validDate(text(g.date))&&Number(g.minutes)>0)
    .map(g=>({number:employeeNumber(g.number||g.employeeCode),date:text(g.date),minutes:Math.round(Number(g.minutes)),out:clean(g.out,5),back:clean(g.back,5),type:clean(g.type,40),...(typeof g.cut==='boolean'?{cut:g.cut}:{})}));
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
-  return {leaves,ods,vtc,gatePasses,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length}};
+  return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length}};
  }
  // The live roster of a site and month, from what Pulse-II holds now.
  async function liveRoster({site,siteKey,month,range}){

@@ -467,3 +467,15 @@ test('the live roster takes VTC and gate passes from HR Pulse for the site\'s pe
  assert.equal(live.people.find(p=>p.number==='2711').gatePassCut,0.25);
  assert.deepEqual([live.hrLeave.vtc,live.hrLeave.gatePasses],[1,1],'another site\'s person and a broken date are left out');
 });
+
+// Owner, 1 Dec 2026: "if PL means paid, if L not paid"; every approved leave is paid, leave waiting for approval is not.
+test('leave codes: paid leave shows PL, leave without pay shows L; pending HR leave is not paid; HR final PL / LWP are read',async()=>{
+ const {showMark}=await import('../shared/final-roster.mjs');
+ assert.deepEqual(['L','LWP','P','A',''].map(showMark),['PL','L','P','A','']);
+ const account={decided:[],decide(id){this.decided.push(id);return {mark:'L',why:'paid by the rule'};}};
+ assert.deepEqual(leaveDecision({id:'hr:p',source:'hr',paid:'No',pending:true},account),{mark:'LWP',why:'leave waiting for approval in HR Pulse: not paid'});
+ assert.deepEqual(account.decided,[],'a pending leave never uses the balance');
+ assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'LWP'}}).mark,'LWP');
+ assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'PL'}}).mark,'L');
+ assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'L'}}).mark,'L');
+});

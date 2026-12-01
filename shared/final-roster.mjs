@@ -42,22 +42,27 @@ export const STAFF_OT_MAX_DAYS=31;
 export const DRIVER='driver',STAFF='staff';
 export const CATEGORY_LABEL={[DRIVER]:'Driver / Operator',[STAFF]:'Other staff'};
 
-// Every mark of the roster, in the order the columns are drawn. paid: the share of a day that is paid.
+// Every mark of the roster, in the order the columns are drawn. paid: the share of a day that is paid. show: the code
+// shown on the screen and in the exports when it is not the mark itself (owner, 1 Dec 2026: "if PL means paid, if L not
+// paid"): paid leave shows PL, leave without pay shows L. The marks themselves (L, LWP) are unchanged in saved rosters
+// and salary lines.
 export const MARKS=Object.freeze([
  {mark:'P',label:'Present',paid:1},
  {mark:'PH-W',label:'Public Holiday worked',paid:1},
  {mark:'OD',label:'On Duty (OD, approved in HR Pulse)',paid:1},
- {mark:'L',label:'Paid leave (approved in HR Pulse)',paid:1},
+ {mark:'L',show:'PL',label:'PL: paid leave (approved in HR Pulse)',paid:1},
  {mark:'HD',label:'Half day',paid:0.5},
  {mark:'PH',label:'Public Holiday, not worked',paid:0},
  {mark:'VTC',label:'VTC Training (rosters saved before 1 Dec 2026, not paid)',paid:0},
- {mark:'LWP',label:'Leave without pay',paid:0},
+ {mark:'LWP',show:'L',label:'L: leave not paid (waiting for approval, an unpaid type, or beyond the Leave Master rule)',paid:0},
  {mark:'A',label:'Absent',paid:0},
  {mark:'MP',label:'Miss punch (HR to decide)',paid:0,open:true},
  {mark:'?',label:'Day not locked by the Directors yet',paid:0,open:true},
 ]);
 const MARK=new Map(MARKS.map(m=>[m.mark,m]));
 export const markInfo=mark=>MARK.get(mark)||null;
+/** The code shown for a mark: PL for paid leave (L), L for leave without pay (LWP), else the mark. */
+export const showMark=mark=>MARK.get(mark)?.show||mark||'';
 export const paidShare=mark=>MARK.get(mark)?.paid||0;
 export const isOpenMark=mark=>Boolean(MARK.get(mark)?.open);
 
@@ -190,7 +195,7 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,
 // are accepted here; calendar marks retain their existing MIS rules until HR has locked them under a supported mark.
 export function finalStaffDay({date,today,attendance=null}){
  if(today&&date>today)return {mark:''};
- const source=text(attendance?.status).toUpperCase(),mark=['P','HD','A','OD','PH','L'].includes(source)?source:source==='CO'?'L':source==='VTC'?'OD':'';
+ const source=text(attendance?.status).toUpperCase(),mark=['P','HD','A','OD','PH','L','LWP'].includes(source)?source:source==='CO'||source==='PL'?'L':source==='VTC'?'OD':'';
  return mark?{mark,final:true,hrMark:source,note:`Final Attendance from HR Pulse: ${source}`} : null;
 }
 
@@ -201,9 +206,13 @@ export function finalStaffDay({date,today,attendance=null}){
 export function leaveDecision(leave,account){
  if(leave?.source==='hr'){
   if(leave.halfDay)return null;
+  // Waiting for approval in HR Pulse (owner, 1 Dec 2026: leave not approved is L, not paid): never paid, never from the balance.
+  if(leave.pending)return {mark:'LWP',why:'leave waiting for approval in HR Pulse: not paid'};
   if(leave.compOff)return {mark:'L',why:'comp off approved in HR Pulse, not from the leave balance'};
   // Paid as working (owner, 1 Dec 2026, Majri OB's approved leave of Nov-26: "make the leave as working", "this are paid
   // leave"): HR Pulse imported it as approved paid leave; every day is paid, without using the leave balance.
+  // Every approved leave of a paid type is paid (owner, 1 Dec 2026: "jo bhi leave approve hota hai, wo days as PL"):
+  // HR Pulse sends it asWorking, so it is paid without using the leave balance.
   if(leave.asWorking)return {mark:'L',why:'approved leave paid as working in HR Pulse, not from the leave balance'};
   if(leave.paid==='No')return {mark:'LWP',why:'a leave type HR Pulse marks unpaid'};
  }
