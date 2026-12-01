@@ -37,8 +37,8 @@ export const CATEGORY_LABEL={[DRIVER]:'Driver / Operator',[STAFF]:'Other staff'}
 export const MARKS=Object.freeze([
  {mark:'P',label:'Present',paid:1},
  {mark:'PH-W',label:'Public Holiday worked',paid:1},
- {mark:'OD',label:'On Duty (OD Master)',paid:1},
- {mark:'L',label:'Paid leave (Leave Master)',paid:1},
+ {mark:'OD',label:'On Duty (OD, approved in HR Pulse)',paid:1},
+ {mark:'L',label:'Paid leave (approved in HR Pulse)',paid:1},
  {mark:'HD',label:'Half day',paid:0.5},
  {mark:'PH',label:'Public Holiday, not worked',paid:0},
  {mark:'VTC',label:'VTC Training (not paid)',paid:0},
@@ -123,11 +123,11 @@ export function driverDay({state,duties=[],presence=[],holiday=null}){
  const extra=duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(duties.length-1>ot?' (a shift with 0 trips or 0 hours gives no OT)':''):'';
  if(holiday){
   if(worked)return {mark:'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
-  if(od)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD Master)`};
+  if(od)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)`};
   return {mark:'PH',ot:0,note:holiday.name+': not worked'};
  }
  if(worked)return {mark:'P',ot,shifts,note:from+extra};
- if(od)return {mark:'OD',ot:0,note:'On Duty (OD Master)'};
+ if(od)return {mark:'OD',ot:0,note:'On Duty (OD)'};
  if(vtc)return {mark:'VTC',ot:0,note:'VTC Training: not counted for pay'};
  return {mark:'A',ot:0,note:'No trip card'};
 }
@@ -167,7 +167,7 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,sanction=n
  const out={punchMark:raw,single,...(punch?{inTime:text(punch.inTime),outTime:text(punch.outTime)}:{}),...(decided?{sanctioned:true,sanction}:{})};
  if(worked&&holiday)return {...out,mark:'PH-W',note:`${holiday.name}: worked · ${note}${by}`};
  if(worked)return {...out,mark:base,note:note+by};
- if(od)return {...out,mark:'OD',note:'On Duty (OD Master)'+(punch?' · '+note:'')};
+ if(od)return {...out,mark:'OD',note:'On Duty (OD)'+(punch?' · '+note:'')};
  if(base==='MP')return {...out,mark:'MP',note:note+' · only one punch: HR decides Present, Half day or Absent'};
  if(holiday)return {...out,mark:'PH',note:holiday.name+': not worked'+by};
  return {...out,mark:'A',note:note+by};
