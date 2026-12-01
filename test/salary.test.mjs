@@ -297,7 +297,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  assert.deepEqual(await call(classification,{query,logBookScope:{sites:['majri ob']}}),{body:{people:[{number:'42',scheme:'FIX',skill:'B'}]}});
  assert.deepEqual(seen.at(-1),{site:'majri ob',numbers:['42']});
  const server=source('server.mjs'),main=source('src/main.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans});'));
  assert.ok(server.includes('registerSalary(app,{salary,requireSession});'));
  assert.doesNotMatch(main.match(/\{name:'Masters',pages:[^\n]*/)[0],/'Final Attendance Roster'|'Salary Processing'/,'moved to HR Pulse › Payroll Management (owner, 30 Nov 2026)');
  assert.match(main,/renderedActive==='Salary Processing' \? \(<SalaryProcessing /);

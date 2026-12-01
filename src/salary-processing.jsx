@@ -450,16 +450,19 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
 // Other income and deductions of the month: optional; skipped when there is nothing.
 // everyone: the location's salary master list, read once by the page; the entries and the employee list follow the scheme.
 function Adjustments({ask,site,month,scheme,people:everyone,ReportSection,onChanged}){
- const [all,setEntries]=useState(null),[form,setForm]=useState({number:'',otherIncome:'',otherDeduction:'',salaryAdvance:'',loanAdvance:'',remark:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [all,setEntries]=useState(null),[hrLoans,setHrLoans]=useState(null),[form,setForm]=useState({number:'',otherIncome:'',otherDeduction:'',salaryAdvance:'',loanAdvance:'',remark:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{let live=true;
-  ask(`/api/salary/adjustments?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live)setEntries(a.entries);}).catch(e=>{if(live)setError(e.message);});
+  ask(`/api/salary/adjustments?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live){setEntries(a.entries);setHrLoans(a.hrLoans||null);}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[]);
  const people=ofScheme(everyone||[],scheme),mine=new Set(people.map(p=>String(p.number)));
  const entries=all&&everyone?(scheme==='ALL'?all:all.filter(e=>mine.has(String(e.number)))):null;
  const columns=[{key:'number',label:'Emp. ID',value:r=>'CMPL'+r.number},{key:'name',label:'Name',value:r=>r.name},money('otherIncome','Other income'),money('otherDeduction','Other deduction'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),
   {key:'remark',label:'Remark',value:r=>r.remark},{key:'by',label:'Entered by',value:r=>r.by},{key:'at',label:'Entered on',value:r=>stamp(r.at)}];
  const set=key=>event=>setForm({...form,[key]:event.target.value});
- const pick=number=>{const old=(entries||[]).find(e=>e.number===number);setForm(old?{number,otherIncome:old.otherIncome||'',otherDeduction:old.otherDeduction||'',salaryAdvance:old.salaryAdvance||'',loanAdvance:old.loanAdvance||'',remark:old.remark}:{number,otherIncome:'',otherDeduction:'',salaryAdvance:'',loanAdvance:'',remark:''});};
+ // A person with a loan in HR Pulse › Loan and Advances: the two boxes show HR Pulse's amounts and are not typed here (owner, 1 Dec 2026).
+ const fromHr=form.number?hrLoans?.people?.[String(form.number)]:null;
+ const hrCount=Object.keys(hrLoans?.people||{}).filter(n=>scheme==='ALL'||mine.has(n)).length;
+ const pick=number=>{const old=(entries||[]).find(e=>e.number===number),hr=hrLoans?.people?.[String(number)];setForm(old?{number,otherIncome:old.otherIncome||'',otherDeduction:old.otherDeduction||'',salaryAdvance:hr?'':old.salaryAdvance||'',loanAdvance:hr?'':old.loanAdvance||'',remark:old.remark}:{number,otherIncome:'',otherDeduction:'',salaryAdvance:'',loanAdvance:'',remark:''});};
  const submit=async event=>{
   event.preventDefault();setBusy(true);setError('');
   try{const saved=await ask('/api/salary/adjustments',{method:'POST',body:JSON.stringify({site:site.site,month,...form})});onChanged(saved.cleared?`Entry of ${saved.name} cleared.`:`Entry of ${saved.name} saved for ${monthLabel(month)}.`);}
@@ -469,16 +472,19 @@ function Adjustments({ask,site,month,scheme,people:everyone,ReportSection,onChan
   <ReportSection key="sp-adjust" reportKey="Other income and deductions" title={`Step 2 · Other income and deductions · ${schemeName(scheme)} · ${site.site} · ${monthLabel(month)}`} category="salary-adjustments" dataReady={Boolean(entries)} recordDateFilter={false}
    description="Optional: arrears, canteen dues, a salary advance or a loan instalment. With nothing to enter, go straight to the salary sheet. Press a line to change it."
    rows={entries||[]} columns={columns} rowKey={r=>r.number} rowClassName={r=>r.number===form.number?'report-row-picked':''} onRowClick={site.role.prepare?r=>pick(r.number):null} emptyMessage={entries?'Nothing entered for this month.':'Reading…'}/>
+  {hrLoans?.problem&&<p className="cr-error" role="alert">{hrLoans.problem} The salary sheet cannot be saved until HR Pulse answers.</p>}
+  {hrCount>0&&<p className="am-note">{hrCount} employee{hrCount===1?' has':'s have'} a loan or salary advance in HR Pulse › Loan and Advances: the month's due is deducted from there in the salary sheet.</p>}
   {site.role.prepare&&<form className="am-form" onSubmit={submit}>
    <h2>New entry · {schemeName(scheme)} · {site.site} · {monthLabel(month)}</h2>
    <div className="am-grid">
     <label>Employee<select required value={form.number} onChange={e=>pick(e.target.value)}><option value="">Choose…</option>{people.map(p=><option key={p.number} value={p.number}>{p.name} · {p.employeeId}</option>)}</select></label>
     <label>Other income (₹)<input type="number" min={0} step={1} value={form.otherIncome} onChange={set('otherIncome')}/></label>
     <label>Other deduction (₹)<input type="number" min={0} step={1} value={form.otherDeduction} onChange={set('otherDeduction')}/></label>
-    <label>Salary advance recovery (₹)<input type="number" min={0} step={1} value={form.salaryAdvance} onChange={set('salaryAdvance')}/></label>
-    <label>Loan instalment (₹)<input type="number" min={0} step={1} value={form.loanAdvance} onChange={set('loanAdvance')}/></label>
+    <label>Salary advance recovery (₹){fromHr?<input readOnly value={fromHr.salaryAdvance} title="From HR Pulse › Loan and Advances"/>:<input type="number" min={0} step={1} value={form.salaryAdvance} onChange={set('salaryAdvance')}/>}</label>
+    <label>Loan instalment (₹){fromHr?<input readOnly value={fromHr.loanAdvance} title="From HR Pulse › Loan and Advances"/>:<input type="number" min={0} step={1} value={form.loanAdvance} onChange={set('loanAdvance')}/>}</label>
     <label>Remark<input value={form.remark} minLength={REMARK_MIN} maxLength={300} placeholder="e.g. arrears, canteen dues" onChange={set('remark')}/></label>
    </div>
+   {fromHr&&<p className="am-note">This employee has a loan in HR Pulse › Loan and Advances: this month's salary advance and loan instalment come from there and are deducted in full. Change the loan in HR Pulse (Change EMI, Foreclose).</p>}
    <p className="am-note">Saving all four amounts as 0 clears the person's entry. Entries cannot change once RHR has passed the saved calculation, unless the sheet is sent back to Office HR.</p>
    {error&&<p className="cr-error" role="alert">{error}</p>}
    <button type="submit" disabled={busy}>{busy?'Saving…':'Save entry'}</button>

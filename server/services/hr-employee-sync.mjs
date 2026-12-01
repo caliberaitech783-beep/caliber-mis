@@ -121,6 +121,17 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   if(!response.ok||!body)throw fail(502,`HR Pulse refused the changed days (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
+ // What an approved salary deducted for HR Pulse's loans, or its taking back when the sheet is opened again
+ // (caliber-hr server/mis-loan-dues.mjs; server/routes/salary-hr-loans.mjs queues it). Sending a record twice is harmless.
+ async function sendLoanRecoveries(recoveries){
+  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
+  let response;
+  try{response=await request(new URL('/api/integrations/mis/loan-recoveries',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(recoveries),redirect:'error',signal:AbortSignal.timeout(30_000)});}
+  catch{throw fail(502,'HR Pulse did not answer.');}
+  const body=await response.json().catch(()=>null);
+  if(!response.ok||!body)throw fail(502,`HR Pulse refused the loan recoveries (${response.status}${body?.error?': '+body.error:''}).`);
+  return body;
+ }
  // A batch closed or reopened here, told to HR Pulse for its approval on Telegram (caliber-hr server/trip-batch-bot.mjs).
  async function sendBatchEvent(event){
   if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
@@ -197,6 +208,9 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   leaveOd:({from,to})=>read('leave-od?'+new URLSearchParams({from,to})),
   // Each employee's bank, PAN, UAN and joining salary details, for the salary master only (caliber-hr server/mis-salary-details.mjs).
   salaryDetails:()=>read('salary-details'),
+  // The month's loan and salary advance dues by employee number (caliber-hr server/mis-loan-dues.mjs), for Salary Processing.
+  loanDues:month=>read('loan-dues?'+new URLSearchParams({month})),
+  sendLoanRecoveries,
   sendSiteMove,
   sendBatchEvent,
   // HR Pulse's saved trip card days of up to 62 days, without their cards (site, day, the signature it was saved with).
