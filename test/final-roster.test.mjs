@@ -383,6 +383,7 @@ test('leave approved in HR Pulse: paid types by the site rule, unpaid types LWP,
  assert.equal(leaveDecision({id:'hr:3',source:'hr',paid:'No'},account).mark,'LWP');
  assert.equal(leaveDecision({id:'hr:4',source:'hr',paid:'',compOff:true},account).mark,'L');
  assert.equal(leaveDecision({id:'hr:5',source:'hr',paid:'Yes',halfDay:true},account),null);
+ assert.deepEqual(leaveDecision({id:'hr:6',source:'hr',paid:'Yes',asWorking:true},account),{mark:'L',why:'approved leave paid as working in HR Pulse, not from the leave balance'},'paid as working never uses the balance');
  assert.equal(leaveDecision({id:7,reason:'Leave Master entry'},account).mark,'L','a Leave Master record still follows the rule');
  assert.deepEqual(account.decided,['hr:1','hr:2',7],'only rule-paid leave uses the balance');
  const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,locked:new Set(allNovember),punches:PUNCHES,leaveRule:{perYear:60,maxAtOnce:12},
