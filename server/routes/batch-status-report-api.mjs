@@ -8,7 +8,7 @@ import {buildWorkingNow,buildRecentLocks,LAST_ACTION_HOURS} from '../../shared/b
 import {RECENT_WINDOWS} from '../../shared/recent-activity.mjs';
 import {bookShiftCode} from '../../shared/trip-card-rules.mjs';
 
-const BATCH_COLUMNS=`b.id,b.name,b.site,b.book_date::text AS date,b.shift,b.stage,b.created_at,b.vlb_locked_at,b.lmv_locked_at,b.closed_at,COALESCE(b.creator_login,b.created_by,'') AS created_by`;
+const BATCH_COLUMNS=`b.id,b.name,b.site,b.book_date::text AS date,b.shift,b.stage,b.created_at,b.vlb_locked_at,b.lmv_locked_at,to_jsonb(b)->>'dlb_locked_at' AS dlb_locked_at,b.closed_at,COALESCE(b.creator_login,b.created_by,'') AS created_by`;
 const shiftMaster=async client=>(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master' ORDER BY id")).rows.map(r=>({...r.record_data,id:String(r.id)}));
 // LMV log books are kept by site, date and shift, not by batch. Only what the report needs is read.
 async function lmvBooks(client,from,to){
@@ -120,7 +120,9 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
     COALESCE(NULLIF(concat_ws(' · ',NULLIF(detail->'after'->>'book_no',''),NULLIF(detail->'after'->'data'->>'door','')),''),NULLIF(detail->>'bookNo',''),NULLIF(detail->>'door',''),'') AS item
     FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY occurred_at,id LIMIT 5000`,[id])).rows;
    const books=(await lmvBooks(client,batch.date,batch.date)).filter(b=>canonicalSiteName(b.site)===canonicalSiteName(batch.site)&&b.shift===batch.shift);
-   const detail=buildBatchDetail({batch,shifts:await shiftMaster(client),events,lmvBooks:books,now:now()});
+   // DLB log books of this batch (owner's brief, 1 Dec 2026, error 5): their saves are DLB work.
+   const dlb=(await client.query("SELECT to_regclass('mis_dlb_batch_entries') IS NOT NULL AS ready")).rows[0]?.ready?(await client.query('SELECT l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=$1 ORDER BY l.id LIMIT 2000',[id])).rows:[];
+   const detail=buildBatchDetail({batch,shifts:await shiftMaster(client),events,lmvBooks:books,dlbBooks:dlb,now:now()});
    await client.query('COMMIT');
    res.set('Cache-Control','private, no-store').json({...detail,asOf:new Date(now()).toISOString()});
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});if(error.status)return res.status(error.status).json({error:error.message});next(error);}

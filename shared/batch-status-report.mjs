@@ -5,6 +5,7 @@ import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteName} from './region-scope.mjs';
 import {operationalDate,OPERATIONAL_START} from './operational-start.mjs';
 import {selectedMasterShift,bookShiftCode} from './trip-card-rules.mjs';
+import {newRulesApplyOn} from './duty-date-rules.mjs';
 
 export const IDLE_LIMIT_MINUTES=10,TARGET_HOURS=24,MAX_DAYS=31;
 // Rating of a site by the share of its due shifts that are locked: Good from 50%, Poor below 25%, Average in between.
@@ -63,12 +64,22 @@ export function workingMinutes(times,limit=IDLE_LIMIT_MINUTES){
 export const batchStageKey=batch=>!batch?'none':batch.closed_at?'locked':['lmv_open','dlb_open','elb_open'].includes(batch.stage)?batch.stage:'vlb_open';
 const lastEvent=(events,action)=>events.filter(e=>e.action===action).map(e=>ms(e.at)).sort((a,b)=>b-a)[0]??null;
 // Final lock times. An unlock clears the column, so a batch that moved on without it falls back to its history log.
+// From 1 December 2026, Shift A (the batch's duty date; owner's brief "MIS - five errors and prevention rules", error 5)
+// DLB is its own stage: LMV lock → DLB lock, then DLB lock → batch close for ELB. A batch whose LMV was locked and that
+// moved past DLB without a recorded DLB lock time has its DLB and ELB times unverified, never the DLB wait under ELB.
+// A batch with no LMV lock (no two-stage workflow) has no DLB stage. Earlier duties keep the earlier calculation.
+export const dlbStageApplies=batch=>newRulesApplyOn(batch?.date);
 function milestones(batch,events){
  const stage=batchStageKey(batch),created=ms(batch.created_at),closed=ms(batch.closed_at);
  const vlbLocked=stage==='vlb_open'?null:ms(batch.vlb_locked_at)??lastEvent(events,'vlb_locked');
  const lmvLocked=['vlb_open','lmv_open'].includes(stage)?null:ms(batch.lmv_locked_at)??lastEvent(events,'lmv_locked');
- return {created,vlbLocked,lmvLocked,closed};
+ if(!dlbStageApplies(batch))return {created,vlbLocked,lmvLocked,closed,dlb:false};
+ const dlbLocked=['vlb_open','lmv_open','dlb_open'].includes(stage)?null:ms(batch.dlb_locked_at)??lastEvent(events,'dlb_locked');
+ const dlbUnverified=['elb_open','locked'].includes(stage)&&lmvLocked!==null&&dlbLocked===null;
+ return {created,vlbLocked,lmvLocked,dlbLocked,closed,dlb:true,dlbUnverified};
 }
+// DLB and ELB stage clocks: DLB from the LMV lock to the DLB lock, ELB from the DLB lock to batch close.
+const stageClocks=m=>!m.dlb?{dlbFrom:null,dlbTo:null,elbFrom:m.lmvLocked}:m.dlbUnverified?{dlbFrom:null,dlbTo:null,elbFrom:null}:{dlbFrom:m.lmvLocked,dlbTo:m.dlbLocked,elbFrom:m.lmvLocked===null?null:m.dlbLocked};
 const REWORK_ACTIONS=['vlb_unlocked','reopened'];
 const scopeKey=(site,date,shift)=>canonicalSiteName(site)+'|'+date+'|'+shift;
 
@@ -93,11 +104,11 @@ export function buildBatchStatusReport({from,to,now=Date.now(),siteStarts=[],shi
     if(!batch&&(shiftEnd===null||shiftEnd>now))continue; // not yet due
     if(date===today)entry.todayCounted++;
     const batchEvents=batch?eventsByBatch.get(batch.id)||[]:[],books=lmvByScope.get(scopeKey(entry.key,date,code))||[];
-    const stage=batchStageKey(batch),m=batch?milestones(batch,batchEvents):{created:null,vlbLocked:null,lmvLocked:null,closed:null};
+    const stage=batchStageKey(batch),m=batch?milestones(batch,batchEvents):{created:null,vlbLocked:null,lmvLocked:null,closed:null,dlb:false},c=stageClocks(m);
     rows.push({id:entry.key+'|'+date+'|'+code,siteKey:entry.key,site:entry.site,date,shift:code,shiftLabel:SHIFT_LABELS[code]||code,shiftEnd:shiftEnd===null?null:new Date(shiftEnd).toISOString(),
      batchId:batch?.id||'',batchName:batch?.name||'',stage,stageLabel:STAGE_LABELS[stage],
      pendingHours:stage==='locked'||shiftEnd===null?null:Math.round(Math.max(0,now-shiftEnd)/3600000),
-     waitHours:batch?hoursBetween(shiftEnd,m.created):null,vlbHours:hoursBetween(m.created,m.vlbLocked),lmvHours:hoursBetween(m.vlbLocked,m.lmvLocked),elbHours:hoursBetween(m.lmvLocked,m.closed),
+     waitHours:batch?hoursBetween(shiftEnd,m.created):null,vlbHours:hoursBetween(m.created,m.vlbLocked),lmvHours:hoursBetween(m.vlbLocked,m.lmvLocked),dlbHours:m.dlb?hoursBetween(c.dlbFrom,c.dlbTo):null,elbHours:hoursBetween(c.elbFrom,m.closed),dlbUnverified:Boolean(m.dlbUnverified),
      lockHours:stage==='locked'?hoursBetween(shiftEnd,m.closed):null,
      workHours:batch?round1(workingMinutes([...batchEvents.map(e=>ms(e.at)),...books.map(b=>ms(b.at))])/60):null,
      cards:batch?Number(batch.cards)||0:null,lmvBooks:batch?books.length:null,machinesSaved:batch&&stage!=='vlb_open'&&stage!=='lmv_open'?Number(batch.machines_saved)||0:null,machinesTotal:batch&&stage!=='vlb_open'&&stage!=='lmv_open'?Number(batch.machines_total)||0:null,
@@ -109,7 +120,7 @@ export function buildBatchStatusReport({from,to,now=Date.now(),siteStarts=[],shi
  return {from,to,today:today>=from&&today<=to?today:'',asOf:new Date(now).toISOString(),targetHours:TARGET_HOURS,idleLimitMinutes:IDLE_LIMIT_MINUTES,sites:siteRows,total:allSitesRow(siteRows),shifts:rows};
 }
 
-const STAGE_HOUR_KEYS=[['VLB','vlbHours'],['LMV','lmvHours'],['ELB','elbHours']];
+const STAGE_HOUR_KEYS=[['VLB','vlbHours'],['LMV','lmvHours'],['DLB','dlbHours'],['ELB','elbHours']];
 function siteSummary(entry,rows){
  const count=stage=>rows.filter(r=>r.stage===stage).length,locked=rows.filter(r=>r.stage==='locked'),timed=locked.filter(r=>r.lockHours!==null);
  const pending=rows.filter(r=>r.stage!=='locked').sort((a,b)=>(a.shiftEnd||a.date).localeCompare(b.shiftEnd||b.date));
@@ -154,31 +165,34 @@ export function shiftsInsight(rows){
 const ACTIONS={created:['Batch','Batch created'],restored_to_batch_list:['Batch','Batch restored to the list'],batch_restored:['Batch','Deleted batch restored'],
  card_added:['VLB','Trip card saved',true],card_added_duplicate:['VLB','Duplicate trip card recorded'],card_updated:['VLB','Trip card changed'],card_deleted:['VLB','Trip card deleted'],vlb_locked:['VLB','VLB locked'],
  lmv_saved:['LMV','LMV log book saved',true],lmv_locked:['LMV','LMV locked'],
+ dlb_saved:['DLB','DLB log book saved',true],dlb_locked:['DLB','DLB locked'],
  machine_saved:['ELB','Machine entry saved',true],machine_updated:['ELB','Machine entry changed'],elb_card_linked:['ELB','ELB card linked'],saved_and_locked:['ELB','Batch locked'],
  vlb_unlocked:['Rework','VLB unlocked'],reopen_requested:['Rework','Reopening requested'],reopen_approved:['Rework','Reopening approved'],reopen_rejected:['Rework','Reopening rejected'],reopen_request_withdrawn:['Rework','Reopening request withdrawn'],
  reopened:['Rework','Batch reopened'],approval_otp_sent:['Rework','Approval code sent'],approval_invalidated:['Rework','Approval cancelled'],saved_lock_policy_enabled:['Batch','Locked by the system']};
 
-// Stage of a recorded batch action: VLB, LMV, ELB, Batch, Rework or Other.
-export const actionStage=action=>ACTIONS[action]?.[0]||'Other';
+// Stage of a recorded batch action: VLB, LMV, DLB, ELB, Batch, Rework or Other. DLB actions of a batch dated before
+// 1 December 2026 keep the earlier grouping (Other), as the report showed them.
+export const actionStage=(action,batch)=>batch&&!dlbStageApplies(batch)&&['dlb_saved','dlb_locked'].includes(action)?'Other':ACTIONS[action]?.[0]||'Other';
 
 // Steps 3 and 4 for one batch: its milestones, the time taken in each stage and every recorded action.
-export function buildBatchDetail({batch,shifts=[],events=[],lmvBooks=[],now=Date.now()}){
+export function buildBatchDetail({batch,shifts=[],events=[],lmvBooks=[],dlbBooks=[],now=Date.now()}){
  const code=bookShiftCode(batch.shift)||batch.shift,shiftEnd=shiftEndTime(shifts,batch.site,code,batch.date),m=milestones(batch,events),stage=batchStageKey(batch);
  const actor=action=>events.filter(e=>e.action===action).sort((a,b)=>ms(b.at)-ms(a.at))[0]?.actor||'';
- const points=[['Shift ended',shiftEnd,''],['Batch created',m.created,batch.created_by||actor('created')],['VLB locked',m.vlbLocked,actor('vlb_locked')],['LMV locked',m.lmvLocked,actor('lmv_locked')],['Batch locked',m.closed,actor('saved_and_locked')]];
+ const c=stageClocks(m),dlbPoint=m.dlb&&m.lmvLocked!==null?[['DLB locked',m.dlbLocked,actor('dlb_locked'),m.dlbUnverified]]:[];
+ const points=[['Shift ended',shiftEnd,''],['Batch created',m.created,batch.created_by||actor('created')],['VLB locked',m.vlbLocked,actor('vlb_locked')],['LMV locked',m.lmvLocked,actor('lmv_locked')],...dlbPoint,['Batch locked',m.closed,actor('saved_and_locked')]];
  let previous=null;
- const timeline=points.map(([label,at,by],index)=>{const row={id:'m'+index,label,at:at===null?null:new Date(at).toISOString(),by:at===null?'':by,sincePrevious:index&&at!==null?hoursBetween(previous,at):null,sinceShiftEnd:index&&at!==null?hoursBetween(shiftEnd,at):null};if(at!==null)previous=at;return row;});
- const listed=[...events.map(e=>({at:ms(e.at),action:e.action,by:e.actor||'',item:e.item||''})),...lmvBooks.map(b=>({at:ms(b.at),action:'lmv_saved',by:b.by||'',item:b.book_no||''}))].filter(e=>e.at!==null).sort((a,b)=>a.at-b.at);
+ const timeline=points.map(([label,at,by,unverified],index)=>{const row={id:'m'+index,label,at:at===null?null:new Date(at).toISOString(),by:at===null?'':by,sincePrevious:index&&at!==null?hoursBetween(previous,at):null,sinceShiftEnd:index&&at!==null?hoursBetween(shiftEnd,at):null,...(unverified?{unverified:true,remark:'DLB lock time not recorded: DLB and ELB times unverified'}:{})};if(at!==null)previous=at;return row;});
+ const listed=[...events.map(e=>({at:ms(e.at),action:e.action,by:e.actor||'',item:e.item||''})),...lmvBooks.map(b=>({at:ms(b.at),action:'lmv_saved',by:b.by||'',item:b.book_no||''})),...(m.dlb?dlbBooks:[]).map(b=>({at:ms(b.at),action:'dlb_saved',by:b.by||'',item:b.book_no||''}))].filter(e=>e.at!==null).sort((a,b)=>a.at-b.at);
  const actions=listed.map((e,index)=>{
-  const [group,label,item]=ACTIONS[e.action]||['Other',String(e.action||'').replaceAll('_',' ')],gap=index?Math.round((e.at-listed[index-1].at)/60000):null,waiting=gap!==null&&gap>IDLE_LIMIT_MINUTES;
+  const [,label,item]=ACTIONS[e.action]||['Other',String(e.action||'').replaceAll('_',' ')],group=actionStage(e.action,batch),gap=index?Math.round((e.at-listed[index-1].at)/60000):null,waiting=gap!==null&&gap>IDLE_LIMIT_MINUTES;
   return {id:'a'+index,sr:index+1,at:new Date(e.at).toISOString(),stage:group,action:label,item:e.item,by:e.by,gapMinutes:gap,workMinutes:gap===null?null:waiting?0:gap,waiting,counted:Boolean(item),remark:waiting?'Waiting: gap above the idle limit':''};
  });
  const stageRow=(name,from,to,list)=>{const clockHours=hoursBetween(from,to),work=list.reduce((n,a)=>n+(a.workMinutes||0),0),items=list.filter(a=>a.counted).length;
   return {id:'s-'+name,stage:name,clockHours,workMinutes:work,waitHours:clockHours===null?null:round1(Math.max(0,clockHours-work/60)),items,minutesPerItem:items?round1(work/items):null};};
- const stages=[stageRow('VLB',m.created,m.vlbLocked,actions.filter(a=>a.stage==='VLB')),stageRow('LMV',m.vlbLocked,m.lmvLocked,actions.filter(a=>a.stage==='LMV')),stageRow('ELB',m.lmvLocked,m.closed,actions.filter(a=>a.stage==='ELB')),stageRow('Whole batch',m.created,m.closed,actions)];
+ const stages=[stageRow('VLB',m.created,m.vlbLocked,actions.filter(a=>a.stage==='VLB')),stageRow('LMV',m.vlbLocked,m.lmvLocked,actions.filter(a=>a.stage==='LMV')),...(m.dlb?[stageRow('DLB',c.dlbFrom,c.dlbTo,actions.filter(a=>a.stage==='DLB'))]:[]),stageRow('ELB',c.elbFrom,m.closed,actions.filter(a=>a.stage==='ELB')),stageRow('Whole batch',m.created,m.closed,actions)];
  const count=name=>events.filter(e=>e.action===name).length;
  const rework=[['VLB unlocked after locking',count('vlb_unlocked')],['Batch reopened after locking',count('reopened')],['Trip cards changed after saving',count('card_updated')],['Trip cards deleted',count('card_deleted')],['Machine entries changed after saving',count('machine_updated')]].map(([label,value],index)=>({id:'r'+index,label,count:value}));
- const whole=stages[3],slowest=stages.slice(0,3).filter(s=>s.waitHours!==null).sort((a,b)=>b.waitHours-a.waitHours)[0],lockedAfter=hoursBetween(shiftEnd,m.closed);
+ const whole=stages.at(-1),slowest=stages.slice(0,-1).filter(s=>s.waitHours!==null).sort((a,b)=>b.waitHours-a.waitHours)[0],lockedAfter=hoursBetween(shiftEnd,m.closed);
  const insight=stage==='locked'
   ?`${lockedAfter===null?'Locked.':`Locked ${lockedAfter} hours after the shift ended.`} On the batch: ${whole.clockHours??'—'} hours by the clock, ${whole.workMinutes} minutes of actual work.${slowest&&slowest.waitHours>0?` Longest wait: ${slowest.stage} stage, ${slowest.waitHours} hours.`:''}`
   :`${STAGE_LABELS[stage]}. ${shiftEnd===null?'':`Pending for ${Math.round(Math.max(0,now-shiftEnd)/3600000)} hours since the shift ended. `}${whole.workMinutes} minutes of actual work so far.`;
