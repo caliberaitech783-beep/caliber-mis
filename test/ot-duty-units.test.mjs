@@ -19,25 +19,25 @@ function day(date,{red,orange,review,base}){
  const rows=flags.map((flag,i)=>line(date,i,flag,i===flags.length-1?base:base+i));
  return [...rows,line(date,900,'normal',base+900),line(date,901,'normal','8856'),line(date,902,'normal','CMLL8856')];
 }
-const lines=[...day('2026-11-01',{red:53,orange:26,review:18,base:10000}),...day('2026-11-02',{red:87,orange:10,review:5,base:20000})];
-const dates=['2026-11-01','2026-11-02'];
+const lines=[...day('2026-12-01',{red:53,orange:26,review:18,base:10000}),...day('2026-12-02',{red:87,orange:10,review:5,base:20000})];
+const dates=['2026-12-01','2026-12-02'];
 const sheets=otDaySheets({lines,dates,mode:'dhruv-2',siteLabel:'Jayant OC'});
 const detailRows=sheet=>sheet.rows.filter(r=>/^\d+$/.test(r[0]));
 const at=(sheet,label)=>sheet.columns.findIndex(c=>c.label===label);
 
 test('E3: the units of a date: duty rows, people (dummy IDs are not people) and REVIEW rows apart',()=>{
- const coloured=lines.filter(r=>r.date==='2026-11-01'&&r.flag!=='normal');
+ const coloured=lines.filter(r=>r.date==='2026-12-01'&&r.flag!=='normal');
  assert.deepEqual(otDutyUnits(coloured),{rows:97,people:96,normal:0,red:53,orange:26,yellow:0,lightyellow:0,review:18,otPattern:79});
  assert.equal(otUnitsLine(otDutyUnits(coloured)),'97 duty rows · 96 people · 53 red · 26 orange · 18 REVIEW (brown, not confirmed OT)');
  // Every duty of 1 Nov: three normal rows more, one real person more; the two 8856 rows are nobody.
- const all=otDutyUnits(lines.filter(r=>r.date==='2026-11-01'));
+ const all=otDutyUnits(lines.filter(r=>r.date==='2026-12-01'));
  assert.deepEqual([all.rows,all.people,all.normal],[100,97,3]);
- const second=otDutyUnits(lines.filter(r=>r.date==='2026-11-02'&&r.flag!=='normal'));
+ const second=otDutyUnits(lines.filter(r=>r.date==='2026-12-02'&&r.flag!=='normal'));
  assert.deepEqual([second.rows,second.people,second.red,second.orange,second.review],[102,101,87,10,5]);
 });
 
 test('E3: Dhruv-2 reconciles: sheet heading, shift blocks, detail rows and the Summary sheet agree',()=>{
- assert.deepEqual(sheets.map(s=>s.name),['01-11-2026','02-11-2026','Summary']);
+ assert.deepEqual(sheets.map(s=>s.name),['01-12-2026','02-12-2026','Summary']);
  for(const [sheet,u] of [[sheets[0],{rows:97,people:96,red:53,orange:26,review:18}],[sheets[1],{rows:102,people:101,red:87,orange:10,review:5}]]){
   assert.match(sheet.headerRows[1][0],new RegExp(`${u.rows} duty rows · ${u.people} people · ${u.red} red · ${u.orange} orange · ${u.review} brown REVIEW$`));
   assert.match(sheet.headerRows[2][0],/REVIEW \(brown\) rows are duty rows outside confirmed OT, not payable until resolved; a colour is not a payroll approval/);
@@ -63,7 +63,7 @@ test('E3: Dhruv-2 reconciles: sheet heading, shift blocks, detail rows and the S
 test('E3: each detail row carries its shift as Day / Night, its saved card, the pay meaning and the review reason',()=>{
  const sheet=sheets[0],rows=detailRows(sheet),shift=at(sheet,'Shift'),book=at(sheet,'Saved card (book no.)'),reason=at(sheet,'Review reason'),others=at(sheet,'Other shift worked');
  assert.deepEqual([...new Set(rows.map(r=>r[shift]))].sort(),['Day','Night','Shift A','Shift B','Shift C']);
- assert.ok(rows.every(r=>/^VLB-11-01-\d+$/.test(r[book])),'the book no. of the source card');
+ assert.ok(rows.every(r=>/^VLB-12-01-\d+$/.test(r[book])),'the book no. of the source card');
  const review=rows.filter(r=>r[at(sheet,'Payroll status')].startsWith('REVIEW'));
  assert.ok(review.every(r=>r[reason]==='Multiple duties; schedule or shift pattern needs confirmation'));
  assert.ok(rows.filter(r=>!r[at(sheet,'Payroll status')].startsWith('REVIEW')).every(r=>r[reason]==='—'));

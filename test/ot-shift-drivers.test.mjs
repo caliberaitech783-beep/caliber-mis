@@ -174,21 +174,24 @@ test('the step tables open in the order given, not sorted by HMR hours',async()=
 
 // Owner, 1 Dec 2026 (E3): Date by shift keeps duty rows, people and REVIEW rows apart; Day and Night are words, not D and N;
 // a shared dummy ID is not a person; Step 4 says what each colour means for pay.
+// Owner, 1 Dec 2026 (cutoff): these duties are dated 1 November, so people are counted as the report always counted them
+// (each employee key, the shared dummy ID included); the new rule (a dummy ID is not a person) starts 1 December 2026,
+// Shift A (test/ot-duty-units.test.mjs).
 test('Date by shift: duty rows, people and REVIEW rows are separate figures, and Day / Night are named',async()=>{
  const units=[duty('CMPL101','2026-11-01','S1','red'),duty('101','2026-11-01','S2','red'),duty('8856','2026-11-01','D','normal'),duty('CMLL8856','2026-11-01','N','normal'),
   {...duty('CMPL102','2026-11-01','D','review'),others:'Also worked S1, N'}];
  const data={...payload,otDuties:units,ot:[]};
  const open=async otPick=>component([filters,{query,payload:data},'',false,0,{},false,false,'',blank,'',undefined,{siteKey:'jayant ob',filter:'',scope:false,date:'',shift:'',equipment:'',flag:'',...otPick}]);
  const dates=section((await open({}))(),'manpower-ot-dates');
- assert.deepEqual(dates.rows.map(r=>[r.date,r.duties,r.people,r.ot,r.review]),[['01-11-26',5,2,3,1],['02-11-26',0,0,0,0],['All dates',5,2,3,1]],'CMPL101 and 101 are one person; 8856 and CMLL8856 are nobody');
+ assert.deepEqual(dates.rows.map(r=>[r.date,r.duties,r.people,r.ot,r.review]),[['01-11-26',5,5,3,1],['02-11-26',0,0,0,0],['All dates',5,5,3,1]],'a November date keeps the earlier people count');
  const labels=dates.columns.map(c=>c.label);
  for(const label of ['Duty rows (whole date)','People (distinct Employee IDs)','OT duties (red, orange, brown)','of them REVIEW (brown, not confirmed OT)','Day duties','Night duties'])assert.ok(labels.includes(label),label);
  assert.ok(!labels.some(label=>/^(D|N) /.test(label)),'no bare D or N in a heading');
  const step=await open({scope:true,equipment:'*'});
- assert.deepEqual(section(step(),'manpower-ot-categories').rows.map(r=>[r.equipment,r.people,r.duties]),[['Volvo Tippers',2,5],['All categories',2,5]]);
+ assert.deepEqual(section(step(),'manpower-ot-categories').rows.map(r=>[r.equipment,r.people,r.duties]),[['Volvo Tippers',5,5],['All categories',5,5]]);
  const drivers=section(step(),'manpower-ot-drivers'),value=(key,r)=>drivers.columns.find(c=>c.key===key).value(r);
  const review=drivers.rows.find(r=>r.flag==='review');
  assert.deepEqual([value('shift',review),value('others',review),value('payStatus',review),value('books',review)],['Day','Also worked Shift A, Night','REVIEW · outside confirmed OT · not payable until resolved','CARD-CMPL102-2026-11-01-D']);
  assert.equal(value('payStatus',drivers.rows.find(r=>r.flag==='red')),'OT pattern on the cards · not a payroll approval');
- assert.match(drivers.description,/^5 duty rows · 2 people · 2 red · 1 REVIEW \(brown, not confirmed OT\)/);
+ assert.match(drivers.description,/^5 duty rows · 5 people · 2 red · 1 REVIEW \(brown, not confirmed OT\)/);
 });

@@ -7,7 +7,7 @@ import {tripEntries,summarise,overlapPairs,summariseOverlaps,driverKeyOf,OUTSIDE
 import {driverIdentityKey,isPersonKey,distinctPeople,personIdOf} from '../shared/driver-identity.mjs';
 import {normalise} from '../src/operations-report-model.mjs';
 
-const B={shiftName:'Shift B',cardShift:'II',masterShiftStart:'13:00:00',bookDate:'2026-11-01'};
+const B={shiftName:'Shift B',cardShift:'II',masterShiftStart:'13:00:00',bookDate:'2026-12-01'};
 const trip=(equipmentName,loadingTime,unloadingTime)=>({equipmentName,loadingTime,unloadingTime,tripCount:1});
 const card=(id,{caliberId,driver,door,assetId,trips})=>({id,book_no:'VLB_'+id,book_type:'vehicle',data:{location:'Jayant OC',assetId,door,employeeId:id,employeeName:driver,caliberId,shiftId:1,timeMode:'with',shiftHours:8,trips,...B}});
 const rowsOf=cards=>tripEntries(normalise(cards));
@@ -26,13 +26,13 @@ test('R4: TEMP A and TEMP B under one shared dummy ID on two vehicles stay two p
 });
 
 test('R4: the three spellings of a dummy ID are one ID, but the name (or the card when unnamed) keeps people apart',()=>{
- assert.equal(driverKeyOf('8856','TEMP A'),driverKeyOf('CMLL8856','temp  a'));
- assert.equal(driverKeyOf('CMPL8856','TEMP A'),driverKeyOf('CMLL8856','TEMP A'));
- assert.notEqual(driverKeyOf('8856','TEMP A'),driverKeyOf('8856','TEMP B'));
- assert.notEqual(driverKeyOf('8856','','301'),driverKeyOf('8856','','302'),'two unnamed temporary drivers are never merged');
- assert.notEqual(driverKeyOf('','','301'),driverKeyOf('','','302'),'no ID and no name: the card stands alone');
- for(const id of ['8856','CMLL8856','CMPL8856',''])assert.equal(isPersonKey(driverKeyOf(id,'TEMP A','1')),false,id);
- assert.equal(isPersonKey(driverKeyOf('10001','MEHTA')),true);
+ assert.equal(driverKeyOf('8856','TEMP A','','2026-12-01'),driverKeyOf('CMLL8856','temp  a','','2026-12-01'));
+ assert.equal(driverKeyOf('CMPL8856','TEMP A','','2026-12-01'),driverKeyOf('CMLL8856','TEMP A','','2026-12-01'));
+ assert.notEqual(driverKeyOf('8856','TEMP A','','2026-12-01'),driverKeyOf('8856','TEMP B','','2026-12-01'));
+ assert.notEqual(driverKeyOf('8856','','301','2026-12-01'),driverKeyOf('8856','','302','2026-12-01'),'two unnamed temporary drivers are never merged');
+ assert.notEqual(driverKeyOf('','','301','2026-12-01'),driverKeyOf('','','302','2026-12-01'),'no ID and no name: the card stands alone');
+ for(const id of ['8856','CMLL8856','CMPL8856',''])assert.equal(isPersonKey(driverKeyOf(id,'TEMP A','1','2026-12-01')),false,id);
+ assert.equal(isPersonKey(driverKeyOf('10001','MEHTA','','2026-12-01')),true);
  // Two unnamed cards under the dummy ID at one site are two drivers.
  const rows=rowsOf([card(203,{caliberId:'8856',driver:'',door:'V1',assetId:901,trips:[trip('EX1','14:00','14:20')]}),card(204,{caliberId:'8856',driver:'',door:'V2',assetId:902,trips:[trip('EX1','15:00','15:20')]})]);
  assert.equal(summarise(rows,'load-unload','site').total.driverCount,2);
@@ -111,7 +111,7 @@ test('R5: the screen finds pairs among all trips, filters them as pairs, and nam
 test('R5: a pair across 12 at night is counted once, under the trip that starts first',()=>{
  const C={shiftName:'Shift C',cardShift:'III',masterShiftStart:'21:00:00'};
  const night=(id,trips,extra)=>({id,book_no:'VLB_'+id,book_type:'vehicle',data:{location:'Jayant OC',assetId:950,door:'V50',employeeId:id,employeeName:'DRIVER '+id,caliberId:'CMPL3000'+id,shiftId:3,timeMode:'with',shiftHours:8,trips,...C,...extra}});
- const rows=rowsOf([night(401,[trip('L1','23:50','00:10')],{bookDate:'2026-11-01'}),night(402,[trip('L2','00:00','00:20')],{bookDate:'2026-11-01'})]);
+ const rows=rowsOf([night(401,[trip('L1','23:50','00:10')],{bookDate:'2026-12-01'}),night(402,[trip('L2','00:00','00:20')],{bookDate:'2026-12-01'})]);
  const pairs=overlapPairs(rows,{matches:e=>e.machine==='L1'||e.machine==='L2'});
  assert.equal(pairs.length,1);
  const slots=summariseOverlaps(pairs,'shift');

@@ -8,6 +8,7 @@ import {equipmentGroupName} from './equipment-group.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
 import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,loadsBeforePreviousUnloading,readOnShiftClock,shiftPosition,SLACK_BEFORE} from './shift-clock.mjs';
 import {driverIdentityKey,isPersonKey} from './driver-identity.mjs';
+import {newRulesApplyOn} from './duty-date-rules.mjs';
 import {estimatedTime,withoutEstimatedTimes} from './trip-time-estimate.mjs';
 
 // Owner's limit (11 Nov 2026): a time above 15 minutes is a delay. It was 10 at first; real cards showed a usual trip takes 10 to 20 minutes.
@@ -60,8 +61,9 @@ const severalTrips=value=>{const n=Number(value);return Number.isFinite(n)&&n>1?
 // Owner, 1 Dec 2026 (R4): the bare number of a dummy ID ("8856") is the dummy ID too, and a dummy ID never joins two people
 // by itself: it is keyed with the written name, and a card with no name stays a driver of its own (`recordId`). The rule
 // lives in shared/driver-identity.mjs, so every report counts drivers the same way.
-export function driverKeyOf(caliberId,driver,recordId=''){
- return driverIdentityKey(caliberId,driver,recordId);
+// Owner, 1 Dec 2026 (cutoff): a card dated before 1 December 2026, Shift A, keeps the earlier key (date).
+export function driverKeyOf(caliberId,driver,recordId='',date=''){
+ return driverIdentityKey(caliberId,driver,recordId,date);
 }
 
 // Cards carry the site as it was typed or read ("Majri OB", "majri ob", "Dudhicua East OB"). All spellings of one site
@@ -91,7 +93,7 @@ export function tripEntries(records,{assets=[]}={}){
   // A time that is still the 22-minute estimate was never on the card (owner, 30 Nov 2026, Pulse errors 6-10): it is
   // treated as not written, so the trip and the gap that depend on it are not judged and never meet an overlap.
   const timed=r.timeMode!=='without',estimated=(r.trips||[]).map(t=>['loadingTime','unloadingTime'].filter(key=>estimatedTime(t,key))),trips=(r.trips||[]).map(withoutEstimatedTimes);
-  const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r),driverKey=driverKeyOf(caliberId,driver,r.id);
+  const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r),driverKey=driverKeyOf(caliberId,driver,r.id,r.bookDate);
   // A gap is judged on its own two times: the unloading above and this loading. Until 29 Nov 2026 a wrong unloading time
   // on this row (outside the shift) also left the gap before it not judged.
   const outsideAt=value=>Boolean(shiftWindow&&value&&readOnShiftClock(value,shiftWindow).outside);
@@ -181,6 +183,9 @@ export function overlapPairs(entries,{matches=null}={}){
   const [first,second]=order(e,other)<=0?[e,other]:[other,e];
   const firstInFilter=inFilter(first),secondInFilter=inFilter(second);
   if(!firstInFilter&&!secondInFilter)continue;
+  // Owner, 1 Dec 2026 (cutoff): a pair of two trips dated before 1 December 2026 keeps the earlier list rule: it is
+  // listed only when both trips are in the filter, as November lists always were.
+  if(!newRulesApplyOn(first.date)&&!newRulesApplyOn(second.date)&&!(firstInFilter&&secondInFilter))continue;
   pairs.set(id,{id,first,second,firstInFilter,secondInFilter,minutes:o.minutes,by:o.by,match:o.by.length>1?'both':o.by[0],site:first.site,date:first.date,shift:first.shift});
  }
  return [...pairs.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.shift).localeCompare(String(b.shift),undefined,{numeric:true})||b.minutes-a.minutes||a.id.localeCompare(b.id));
@@ -211,9 +216,9 @@ const OTHER={'load-unload':'unload-load','unload-load':'load-unload'};
 const keyFor=(group,bySite)=>bySite&&group!=='site'?e=>JSON.stringify([e.site,keyOf[group](e)]):keyOf[group];
 export const groupKey=(group,entry,bySite=false)=>keyFor(group,bySite)(entry);
 function counts(entries,mode){
- const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,combined:0,combinedTrips:0,overlapping:0,overlapPairs:0,[EXCEPTION_KEY]:0};const late=new Set(),pairs=new Set();
+ const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,combined:0,combinedTrips:0,overlapping:0,overlapPairs:0,[EXCEPTION_KEY]:0};const late=new Set(),pairs=new Set(),inView=new Set(entries.map(e=>e.id));
  for(const e of entries){const m=e[mode];if(!m.counted)continue;if(!m.band){c.notJudged++;if(m.combined){c.combined++;c.combinedTrips+=m.combined;}continue;}
-  if(mode==='load-unload'&&e.overlaps?.length){c.overlapping++;for(const o of e.overlaps)pairs.add(overlapPairId(e.id,o.id));}c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
+  if(mode==='load-unload'&&e.overlaps?.length){c.overlapping++;for(const o of e.overlaps)if(newRulesApplyOn(e.date)||newRulesApplyOn(o.date)||inView.has(o.id))pairs.add(overlapPairId(e.id,o.id));}c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
  // `overlapPairs` (R5): the pairs those rows are in, the same pairs the Overlaps view lists for this filter.
  c.percent=c.timed?Math.round(c.over/c.timed*1000)/10:null;c.driversLate=late.size;c.overlapPairs=pairs.size;
  // Delays of the same rows in the other timing, so one line shows everything against a driver.

@@ -9,13 +9,25 @@
 // "same driver" overlap. A dummy ID or a missing ID is never counted among distinct people (personIdOf).
 import {personKey} from './employee-identity.mjs';
 import {dummyEmployeeId} from './dummy-employee-ids.mjs';
+import {newRulesApplyOn} from './duty-date-rules.mjs';
 
 const text=v=>String(v??'').trim();
 const nameKey=v=>text(v).toUpperCase().replace(/\s+/g,' ');
 const PERSON='["id",';
+// personIdOf counts people for duties under the new rules only (shared/duty-date-rules.mjs).
+const NEW_RULES_DATE='2026-12-01';
 
-export function driverIdentityKey(id,name,recordId=''){
- const raw=text(id),written=nameKey(name),shared=dummyEmployeeId(raw);
+// Owner, 1 Dec 2026 (cutoff): a duty dated before 1 December 2026, Shift A, keeps the earlier key exactly (a person by the
+// Employee ID number unless CMLL / CMPL names a dummy ID; anything else by the ID and the written name), so November
+// driver counts and overlaps stay as they were.
+export function earlierDriverKey(id,name){
+ const raw=text(id),person=personKey(raw);
+ if(person&&!dummyEmployeeId(raw))return JSON.stringify(['id',person]);
+ return JSON.stringify([raw.toUpperCase(),text(name).toUpperCase().replace(/\s+/g,' ')]);
+}
+export function driverIdentityKey(id,name,recordId='',date=''){
+ if(!newRulesApplyOn(date))return earlierDriverKey(id,name);
+ const raw=text(id),written=nameKey(name),shared=dummyEmployeeId(raw,{date});
  if(shared)return JSON.stringify(['dummy',shared,written||'card:'+text(recordId)]);
  const person=personKey(raw);
  if(person)return JSON.stringify(['id',person]);
@@ -29,7 +41,7 @@ export const isPersonKey=key=>String(key??'').startsWith(PERSON);
 export function personIdOf(...values){
  for(const value of values){
   const raw=text(value);if(!raw)continue;
-  if(dummyEmployeeId(raw))return '';
+  if(dummyEmployeeId(raw,{date:NEW_RULES_DATE}))return '';
   return personKey(raw)||raw.toUpperCase().replace(/[\s/-]/g,'');
  }
  return '';

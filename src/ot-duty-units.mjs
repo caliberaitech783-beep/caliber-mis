@@ -5,11 +5,19 @@
 //   REVIEW    : brown rows, a shift pattern that needs checking. They are outside confirmed OT and not payable until resolved;
 //               which of the duties is the ordinary one is not guessed while the roster is unknown.
 // A colour is the pattern found on the cards, not a payroll approval.
-import {distinctPeople} from '../shared/driver-identity.mjs';
+import {distinctPeople,earlierDriverKey} from '../shared/driver-identity.mjs';
+import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 
 const FLAGS=['red','orange','yellow','lightyellow','review'];
+// Owner, 1 Dec 2026 (cutoff): a duty dated before 1 December 2026, Shift A, is counted as the report always counted people
+// (each distinct employee key, a dummy ID included); a later duty by the new rule (distinctPeople: a dummy ID is not a
+// person). The two kinds are kept apart, so a November count is exactly what it was.
+export function otPeople(lines=[]){
+ const earlier=new Set(),later=lines.filter(r=>{if(newRulesApplyOn(r.date))return true;earlier.add(r.employeeKey?String(r.employeeKey):earlierDriverKey(r.employeeId||r.caliberCode,r.employeeName));return false;});
+ return earlier.size+distinctPeople(later);
+}
 export function otDutyUnits(lines=[]){
- const units={rows:lines.length,people:distinctPeople(lines),normal:0};
+ const units={rows:lines.length,people:otPeople(lines),normal:0};
  for(const flag of FLAGS)units[flag]=0;
  for(const r of lines){if(FLAGS.includes(r.flag))units[r.flag]++;else units.normal++;}
  // Red and orange: an OT pattern on the cards. REVIEW stays apart from them.

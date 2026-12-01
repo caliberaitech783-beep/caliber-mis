@@ -304,7 +304,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  // OD (On Duty, the OD Master) follows the same rule: a day with a duty counts once, as that duty.
  const workedDays=new Set(attendanceSources.filter(r=>r.card||!isAwayEntry(r)).map(r=>r.employeeKey+'|'+r.date));
  for(let i=attendanceSources.length-1;i>=0;i--){const r=attendanceSources[i];if(!r.card&&isAwayEntry(r)&&workedDays.has(r.employeeKey+'|'+r.date))attendanceSources.splice(i,1);}
- const attendanceDuties=group(attendanceSources.filter(r=>!hr||![r.employeeId,r.caliberCode].some(isDummyEmployeeId)),r=>JSON.stringify([r.employeeKey,r.date,r.shift])).filter(sources=>sources.some(r=>rowMatches(r,f)));
+ const attendanceDuties=group(attendanceSources.filter(r=>!hr||![r.employeeId,r.caliberCode].some(value=>isDummyEmployeeId(value,{date:r.date}))),r=>JSON.stringify([r.employeeKey,r.date,r.shift])).filter(sources=>sources.some(r=>rowMatches(r,f)));
  const shiftAttendance=!full?[]:attendanceDuties
   .map(sources=>{
    const r=sources[0],cards=sources.filter(s=>s.card),zero=sources.filter(s=>!s.card&&!isAwayEntry(s)),training=!cards.length&&!zero.length,away=awayPresence(sources.filter(s=>!s.card&&isAwayEntry(s)));
@@ -416,7 +416,8 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
 // `marks` receives, for every duty in a flagged pattern, its strongest colour, the written reasons and the other shifts worked.
 // A card row or duty worked under one of the shared dummy IDs of temporary drivers.
 function dummyDuty(d){
- return [d.employeeId,d.caliberCode,d.savedEmployeeId,...(d.cards||[]).map(c=>c.savedEmployeeId)].some(isDummyEmployeeId);
+ // Owner, 1 Dec 2026 (cutoff): a bare dummy number counts only for duties dated 1 December 2026, Shift A onward.
+ return [d.employeeId,d.caliberCode,d.savedEmployeeId,...(d.cards||[]).map(c=>c.savedEmployeeId)].some(value=>isDummyEmployeeId(value,{date:d.date}));
 }
 // Order of the shifts of a case: date, then the scheduled start, then the shift's name (S1 < S2 < S3, Day < Night).
 const laterShift=(a,b)=>a.date.localeCompare(b.date)||(a.schedule&&b.schedule?a.schedule.start-b.schedule.start:0)||a.shift.localeCompare(b.shift);
