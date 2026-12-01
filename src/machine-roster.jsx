@@ -47,7 +47,7 @@ export default function MachineRoster({session,ReportSection}){
 
  return <section className="caliber-recheck">
   <header className="cr-head">
-   <div><h1>Machine Roster</h1>
+   <div><h1>Machine Roster (Trip Card)</h1>
     <p>Every vehicle and equipment the Equipment Master puts at each site, by book: a VLB takes a Vehicle, an ELB an Equipment, an LMV an LMV. These are the machines every batch of the site has to answer for (a card, Pulse-1 breakdown or an idle reason). A machine is moved or changed in Pulse; this page only reads.</p></div>
    <button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Reading…':'Refresh'}</button>
   </header>
