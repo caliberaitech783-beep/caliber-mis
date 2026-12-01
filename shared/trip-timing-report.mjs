@@ -7,8 +7,7 @@ import {canonicalSiteName} from './site-location.mjs';
 import {equipmentGroupName} from './equipment-group.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
 import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,loadsBeforePreviousUnloading,readOnShiftClock,shiftPosition,SLACK_BEFORE} from './shift-clock.mjs';
-import {personKey} from './employee-identity.mjs';
-import {isDummyEmployeeId} from './dummy-employee-ids.mjs';
+import {driverIdentityKey,isPersonKey} from './driver-identity.mjs';
 import {estimatedTime,withoutEstimatedTimes} from './trip-time-estimate.mjs';
 
 // Owner's limit (11 Nov 2026): a time above 15 minutes is a delay. It was 10 at first; real cards showed a usual trip takes 10 to 20 minutes.
@@ -58,10 +57,11 @@ const severalTrips=value=>{const n=Number(value);return Number.isFinite(n)&&n>1?
 // (CMPL / CMLL / bare number are one person, personKey), whatever the name says. A shared dummy ID (many temporary
 // drivers), an ID that is not such a number and a card with no ID keep the ID and the name, so two people are never
 // joined only because their names match.
-export function driverKeyOf(caliberId,driver){
- const id=text(caliberId),person=personKey(id);
- if(person&&!isDummyEmployeeId(id))return JSON.stringify(['id',person]);
- return JSON.stringify([id.toUpperCase(),text(driver).toUpperCase().replace(/\s+/g,' ')]);
+// Owner, 1 Dec 2026 (R4): the bare number of a dummy ID ("8856") is the dummy ID too, and a dummy ID never joins two people
+// by itself: it is keyed with the written name, and a card with no name stays a driver of its own (`recordId`). The rule
+// lives in shared/driver-identity.mjs, so every report counts drivers the same way.
+export function driverKeyOf(caliberId,driver,recordId=''){
+ return driverIdentityKey(caliberId,driver,recordId);
 }
 
 // Cards carry the site as it was typed or read ("Majri OB", "majri ob", "Dudhicua East OB"). All spellings of one site
@@ -91,7 +91,7 @@ export function tripEntries(records,{assets=[]}={}){
   // A time that is still the 22-minute estimate was never on the card (owner, 30 Nov 2026, Pulse errors 6-10): it is
   // treated as not written, so the trip and the gap that depend on it are not judged and never meet an overlap.
   const timed=r.timeMode!=='without',estimated=(r.trips||[]).map(t=>['loadingTime','unloadingTime'].filter(key=>estimatedTime(t,key))),trips=(r.trips||[]).map(withoutEstimatedTimes);
-  const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r),driverKey=driverKeyOf(caliberId,driver);
+  const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r),driverKey=driverKeyOf(caliberId,driver,r.id);
   // A gap is judged on its own two times: the unloading above and this loading. Until 29 Nov 2026 a wrong unloading time
   // on this row (outside the shift) also left the gap before it not judged.
   const outsideAt=value=>Boolean(shiftWindow&&value&&readOnShiftClock(value,shiftWindow).outside);
@@ -131,7 +131,9 @@ function absoluteSpan(date,window,loading,unloading){
 // not judged for a misread or wrongly written time, a time outside the shift or several trips on one line would mark
 // correct trips around it. Trips of one card are left to the order checks above. A pair matched by both the driver and
 // the vehicle is one pair.
-const overlapKeys={driver:e=>e.driverKey.startsWith('["id"')?e.driverKey:'',vehicle:e=>e.vehicleKey};
+// Owner, 1 Dec 2026 (R4): only an Employee ID number is a person (isPersonKey); a shared, missing or unresolved ID makes no
+// same-driver overlap, and its trips are still compared by vehicle.
+const overlapKeys={driver:e=>isPersonKey(e.driverKey)?e.driverKey:'',vehicle:e=>e.vehicleKey};
 function markOverlaps(entries){
  const candidates=entries.filter(e=>e.span&&e['load-unload'].band),pairs=new Map();
  for(const [by,keyOf] of Object.entries(overlapKeys)){
@@ -160,28 +162,42 @@ function markOverlaps(entries){
  for(const pair of pairs.values())for(const [one,other] of [[pair.a,pair.b],[pair.b,pair.a]]){if(!marks.has(one.id))marks.set(one.id,[]);marks.get(one.id).push(about(other,pair));}
  return entries.map(e=>marks.has(e.id)?{...e,overlaps:marks.get(e.id)}:e);
 }
+// Every entry id an overlap pair joins, as overlapPairs names the pair: the two trip ids in sorted order.
+export const overlapPairId=(a,b)=>[a,b].sort().join('|');
 // The pairs behind the Overlaps view, from entries tripEntries marked; a pair whose other trip is not among `entries`
-// (filtered out) is left out. `first` is the trip that starts first; the pair is listed under its site, date and shift.
-// `match`: driver, vehicle or both.
-export function overlapPairs(entries){
- const byId=new Map(entries.map(e=>[e.id,e])),pairs=new Map();
+// is left out. `first` is the trip that starts first; the pair is listed under its site, date and shift, so a pair across
+// 12 at night is listed (and counted) once. `match`: driver, vehicle or both.
+// Owner, 1 Dec 2026 (R5): a filter such as the loading machine used to drop the trips before the pairs were made, so a
+// summary could say 1 overlapping row while the list showed no pair. Now `entries` are all the trips (the full context the
+// marks were made with) and `matches` is the filter: a pair stays when either trip matches it, both trips are kept, and the
+// trip that does not match carries `firstInFilter` / `secondInFilter` false, shown as "outside the filter". A pair whose
+// two trips both match is still one pair; a filter neither trip matches leaves no pair.
+export function overlapPairs(entries,{matches=null}={}){
+ const byId=new Map(entries.map(e=>[e.id,e])),pairs=new Map(),inFilter=e=>!matches||Boolean(matches(e));
  for(const e of entries)for(const o of e.overlaps||[]){
   const other=byId.get(o.id);if(!other)continue;
-  const id=[e.id,o.id].sort().join('|');if(pairs.has(id))continue;
+  const id=overlapPairId(e.id,o.id);if(pairs.has(id))continue;
   const order=(x,y)=>x.span[0]-y.span[0]||String(x.recordId).localeCompare(String(y.recordId),undefined,{numeric:true})||x.id.localeCompare(y.id,undefined,{numeric:true});
   const [first,second]=order(e,other)<=0?[e,other]:[other,e];
-  pairs.set(id,{id,first,second,minutes:o.minutes,by:o.by,match:o.by.length>1?'both':o.by[0],site:first.site,date:first.date,shift:first.shift});
+  const firstInFilter=inFilter(first),secondInFilter=inFilter(second);
+  if(!firstInFilter&&!secondInFilter)continue;
+  pairs.set(id,{id,first,second,firstInFilter,secondInFilter,minutes:o.minutes,by:o.by,match:o.by.length>1?'both':o.by[0],site:first.site,date:first.date,shift:first.shift});
  }
  return [...pairs.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.shift).localeCompare(String(b.shift),undefined,{numeric:true})||b.minutes-a.minutes||a.id.localeCompare(b.id));
 }
+// The words shown beside a trip of a pair that the filter on screen does not match.
+export const OUTSIDE_FILTER='outside the filter (context)';
 export const OVERLAP_MATCHES={driver:'Same driver',vehicle:'Same vehicle',both:'Same driver and vehicle'};
 export const overlapSlotKey=p=>JSON.stringify([p.date,p.shift]);
-// One line per site, or per date and shift, with the pairs in it. `rows` counts each trip row once (record and trip index).
+// One line per site, or per date and shift, with the pairs in it. `rows` counts each trip row once (record and trip index)
+// among the trips that match the filter; `context` counts the other trips of those pairs, outside the filter (R5).
 export function summariseOverlaps(pairs,group){
  const keyOf=group==='site'?p=>p.site:overlapSlotKey,groups=new Map();
  for(const p of pairs){const key=keyOf(p);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p);}
- const line=(key,list,extra)=>{const rows=new Set();for(const p of list){rows.add(p.first.id);rows.add(p.second.id);}
-  return {id:group+':'+key,key,site:list[0]?.site||'',date:list[0]?.date||'',shift:list[0]?.shift||'',pairs:list.length,rows:rows.size,driver:list.filter(p=>p.match==='driver').length,vehicle:list.filter(p=>p.match==='vehicle').length,both:list.filter(p=>p.match==='both').length,
+ const line=(key,list,extra)=>{const rows=new Set(),context=new Set();
+  for(const p of list)for(const [trip,inside] of [[p.first,p.firstInFilter!==false],[p.second,p.secondInFilter!==false]])(inside?rows:context).add(trip.id);
+  for(const id of rows)context.delete(id);
+  return {id:group+':'+key,key,site:list[0]?.site||'',date:list[0]?.date||'',shift:list[0]?.shift||'',pairs:list.length,rows:rows.size,context:context.size,driver:list.filter(p=>p.match==='driver').length,vehicle:list.filter(p=>p.match==='vehicle').length,both:list.filter(p=>p.match==='both').length,
    longest:list.length?Math.max(...list.map(p=>p.minutes)):null,...extra};};
  const rows=[...groups.entries()].map(([key,list])=>line(key,list));
  if(group==='site')rows.sort((a,b)=>a.site.localeCompare(b.site));else rows.sort((a,b)=>String(b.date).localeCompare(String(a.date))||a.shift.localeCompare(b.shift,undefined,{numeric:true}));
@@ -195,10 +211,11 @@ const OTHER={'load-unload':'unload-load','unload-load':'load-unload'};
 const keyFor=(group,bySite)=>bySite&&group!=='site'?e=>JSON.stringify([e.site,keyOf[group](e)]):keyOf[group];
 export const groupKey=(group,entry,bySite=false)=>keyFor(group,bySite)(entry);
 function counts(entries,mode){
- const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,combined:0,combinedTrips:0,overlapping:0,[EXCEPTION_KEY]:0};const late=new Set();
+ const c={timed:0,ok:0,b1:0,b2:0,b3:0,over:0,percent:null,longest:null,notJudged:0,combined:0,combinedTrips:0,overlapping:0,overlapPairs:0,[EXCEPTION_KEY]:0};const late=new Set(),pairs=new Set();
  for(const e of entries){const m=e[mode];if(!m.counted)continue;if(!m.band){c.notJudged++;if(m.combined){c.combined++;c.combinedTrips+=m.combined;}continue;}
-  if(mode==='load-unload'&&e.overlaps?.length)c.overlapping++;c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
- c.percent=c.timed?Math.round(c.over/c.timed*1000)/10:null;c.driversLate=late.size;
+  if(mode==='load-unload'&&e.overlaps?.length){c.overlapping++;for(const o of e.overlaps)pairs.add(overlapPairId(e.id,o.id));}c.timed++;c[m.band]++;if(m.rawBand!==m.band)c[EXCEPTION_KEY]++;if(c.longest===null||m.minutes>c.longest)c.longest=m.minutes;if(m.band!=='ok'){c.over++;late.add(e.driverKey);}}
+ // `overlapPairs` (R5): the pairs those rows are in, the same pairs the Overlaps view lists for this filter.
+ c.percent=c.timed?Math.round(c.over/c.timed*1000)/10:null;c.driversLate=late.size;c.overlapPairs=pairs.size;
  // Delays of the same rows in the other timing, so one line shows everything against a driver.
  c.otherOver=entries.filter(e=>{const o=e[OTHER[mode]];return o.counted&&o.band&&o.band!=='ok';}).length;return c;
 }

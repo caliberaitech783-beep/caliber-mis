@@ -16,6 +16,8 @@ import {scanBatchReport,scanBatchReportTables} from '../shared/scan-batch-report
 import * as loadClock from '../src/report-load-clock.mjs';
 import {manpowerCategoryCells} from '../server/rules/manpower-report.mjs';
 import * as filterOptions from '../shared/report-filter-options.mjs';
+// OT & Multiple Duties counts duty rows, people and REVIEW rows apart (owner, 1 Dec 2026, E3).
+import * as otUnits from '../src/ot-duty-units.mjs';
 
 const ReportSection=()=>null;
 const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);visit(node.props.rowsView)};visit(tree);return found};
@@ -36,7 +38,7 @@ async function component(file,name,scope={},initial=[]){
   const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
   const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),file,{jsx:{runtime:'classic'}});
   const slots=[...initial];let cursor=0;
-  const environment={...loadClock,...filterOptions,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
+  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
   const render=new Function(...Object.keys(environment),code+';return '+name)(...Object.values(environment));
   const draw=props=>{cursor=0;return render({...props,ReportSection})};
   draw.slots=slots;
@@ -233,7 +235,7 @@ test('manpower reports export complete selected data, separate shift hours, and 
   // Step 2: pressing any number of a site opens it date by shift.
   press(view,'137 Red · Sasti OC');assert.deepEqual(categories(view()),['manpower-ot-sites','manpower-ot-dates']);
   const grid=()=>box(view(),'Duties by date and shift');
-  assert.deepEqual(nodes(grid(),'th').filter(n=>n.props.scope==='col').map(n=>[].concat(n.props.children)[0]),['Date','Shift A','Shift B','Shift C','Day duties','OT duties','Red OT %','Orange OT %']);
+  assert.deepEqual(nodes(grid(),'th').filter(n=>n.props.scope==='col').map(n=>[].concat(n.props.children)[0]),['Date','Shift A','Shift B','Shift C','Duty rows','People','OT duties','of them REVIEW','Red OT %','Orange OT %'],'E3 (owner, 1 Dec 2026): duty rows, people and REVIEW rows apart');
   assert.deepEqual(nodes(grid(),'th').filter(n=>n.props.scope==='row').map(n=>[].concat(n.props.children)[0]),['10-11-26'],'one selected date: one row and no All dates row');
   assert.deepEqual(nodes(grid(),'button').filter(n=>/mp-cat-count/.test(n.props.className)).map(n=>n.props['aria-label']),['101 duties · 10-11-26 · Shift A','91 Red · 10-11-26 · Shift A','137 duties · 10-11-26 · Shift B','137 Red · 10-11-26 · Shift B','46 duties · 10-11-26 · Shift C','46 Red · 10-11-26 · Shift C','284 duties · 10-11-26'],'a driver on two shifts is counted in both');
   assert.deepEqual(section(view(),'manpower-ot-dates').rows.map(r=>[r.date,r.S1_duties,r.S1_red,r.S2_red,r.S3_duties,r.duties,r.ot,r.redPct]),[['10-11-26',101,91,137,46,284,274,'96.5%']]);
@@ -249,7 +251,7 @@ test('manpower reports export complete selected data, separate shift hours, and 
   const drivers=()=>section(view(),'manpower-ot-drivers'),each=()=>section(view(),'manpower-ot');
   assert.equal(drivers().title,'Step 4 · Sasti OC · 10-11-26 · Shift A · Tipper · drivers');assert.equal(drivers().rows.length,55);
   assert.deepEqual([drivers().rows[0].flag,drivers().rows[44].flag,drivers().rows[45].flag],['red','red','normal'],'OT duties first');
-  assert.deepEqual(drivers().columns.map(c=>c.key),['employeeId','caliberCode','employeeName','category','doors','makeModel','logBook','others','flagLabel','hours','trips','otMonthRed','otMonthOrange','otYearRed','otYearOrange','books'],'one date, shift, site and category: none of them is a column');
+  assert.deepEqual(drivers().columns.map(c=>c.key),['employeeId','caliberCode','employeeName','category','doors','makeModel','logBook','others','flagLabel','payStatus','hours','trips','otMonthRed','otMonthOrange','otYearRed','otYearOrange','books'],'one date, shift, site and category: none of them is a column');
   assert.deepEqual([drivers().recordDateFilter,each().recordDateFilter],[false,false],'the page dates are the only date control');
   assert.equal(drivers().rowClassName(drivers().rows[0]),'mp-duty-red');assert.match(drivers().columns.find(c=>c.key==='flagLabel').render(drivers().rows[0]).props.className,/mp-flag-red/);
   assert.equal(each().rows.length,45,'the cases behind the listed OT duties');
