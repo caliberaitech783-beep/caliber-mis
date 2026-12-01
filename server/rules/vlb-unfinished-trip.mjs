@@ -2,28 +2,62 @@
 // 1 December brief (R8) they apply by the card's book date from 1 December 2026 (shared/duty-date-rules.mjs), not by
 // when it was saved: a November card, uploaded or edited in December, is not held to them, and an open trip on a November
 // card never holds up a December card (its unknown unloading stays a November question).
-import {previousScanShift} from '../../shared/scan-trip-estimates.mjs';
-import {unfinishedTripIssues,openLastTrip,startsWithUnloading} from '../../shared/vlb-trip-handover.mjs';
-import {newRulesApply,NEW_RULES_FROM_BOOK_DATE} from '../../shared/duty-date-rules.mjs';
+// Owner, 1 Dec 2026 (R3): when the vehicle's previous card ends with an open trip, this card must close that trip
+// before any new loading, and the closing is checked against the open trip itself:
+// - the first row is that trip's unloading (unloading time only), for the same number of trips;
+// - the unloading comes after the loading on a real date-and-time line (a 04:45 unloading cannot finish a trip loaded
+//   at 04:50 the same morning; a genuine handover across midnight is fine);
+// - a card without trip times, or a card starting with a fresh complete trip, cannot close it silently.
+// The closing row keeps a stable link to the trip it finishes (handoverFrom), so the journey is counted once.
+import {unfinishedTripIssues,openLastTrip} from '../../shared/vlb-trip-handover.mjs';
+import {isUnloadingOnlyTrip as isUnloadingOnly} from '../../shared/trip-card-rules.mjs';
+import {newRulesApply} from '../../shared/duty-date-rules.mjs';
+import {lockVehicleForSave} from '../../shared/vehicle-save-lock.mjs';
+import {shiftWindowOf,shiftPosition,SLACK_BEFORE} from '../../shared/shift-clock.mjs';
+import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
+import {METER_NEIGHBOUR_SQL,meterNeighbours} from './vlb-meter-continuity.mjs';
 
 const fail=message=>{throw Object.assign(new Error(message),{status:400});};
-const shiftLabel=shift=>'Shift '+({I:'A',II:'B',III:'C'}[shift]||shift);
+const shiftLabel=data=>({S1:'Shift A',S2:'Shift B',S3:'Shift C',D:'Day',N:'Night'})[vlbRecordShift(data)]||'shift not recorded';
 const ddmmyy=date=>/^\d{4}-\d{2}-\d{2}$/.test(String(date))?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):String(date||'');
-export const PREVIOUS_SHIFT_CARD_SQL=`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL
- AND book_date>=$$2026-11-01$$ AND asset_id=$1 AND book_date=$2 AND data->>'cardShift'=$3 AND book_date>=$4::date
- AND ($5::bigint IS NULL OR id<>$5) ORDER BY id`;
+const clock=value=>String(value??'').trim().slice(0,5);
+const filled=value=>String(value??'').trim()!=='';
+
+// Minutes since 1970 of a trip time on a card, placed on the card's own shift line, so a time after midnight on a
+// Shift C card lands on the next day. A card with no shift window is read as written on its book date.
+export function absoluteMinutes(card,time){
+ const m=clock(time).match(/^(\d{2}):(\d{2})$/);const day=Date.parse(String(card?.bookDate||'')+'T00:00:00Z');
+ if(!m||!Number.isFinite(day))return null;
+ const days=day/86400000,window=shiftWindowOf(card),position=window?shiftPosition(time,window):null;
+ if(position!==null)return days*1440+window.start-SLACK_BEFORE+position;
+ return days*1440+Number(m[1])*60+Number(m[2]);
+}
+
+// Why `card` does not close `open` (the previous card's open last trip), or '' when it does.
+export function closingIssue(previous,open,card){
+ const name=`${previous.book_no} (${ddmmyy(previous.data.bookDate)}, ${shiftLabel(previous.data)})`;
+ const loaded=clock(open.row.loadingTime),count=Number(open.row.tripCount)||1;
+ const opening=`${name} ends with trip ${open.index+1} loaded at ${loaded} and never unloaded.`;
+ if(card.timeMode==='without')return `${opening} A card without trip times cannot close that trip. Enter this card with its trip times, starting with that unloading; if the trip was unloaded in the earlier shift, MIS corrects ${previous.book_no} first.`;
+ const first=(card.trips||[]).find(row=>row&&(filled(row.loadingTime)||filled(row.unloadingTime)));
+ if(!first||!isUnloadingOnly(first))return `${opening} This card must begin with that trip's unloading: a first row with the unloading time only, before any new loading. If that trip was unloaded in the earlier shift, MIS corrects ${previous.book_no} first.`;
+ if((Number(first.tripCount)||1)!==count)return `${opening} The first row unloads ${Number(first.tripCount)||1} trip(s) but ${count} trip(s) were loaded. Check the trip count on both cards.`;
+ const start=absoluteMinutes(previous.data,open.row.loadingTime),end=absoluteMinutes(card,first.unloadingTime);
+ if(start!==null&&end!==null&&end<=start)return `${opening} This card's first unloading, ${clock(first.unloadingTime)} on ${ddmmyy(card.bookDate)}, comes before that loading. Check both times against the cards.`;
+ return '';
+}
 
 export async function assertTripsFinished(client,data,{recordId=null}={}){
- if(!data||data.timeMode==='without')return;
- if(!newRulesApply(data))return;
- const own=Object.values(unfinishedTripIssues(data));
- if(own.length)fail(own.join(' '));
- const previous=previousScanShift(data);
- if(!previous||!data.assetId||startsWithUnloading(data))return;
- const rows=(await client.query(PREVIOUS_SHIFT_CARD_SQL,[data.assetId,previous.bookDate,previous.cardShift,NEW_RULES_FROM_BOOK_DATE,recordId])).rows;
- for(const card of rows){
-  const open=openLastTrip(card.data);
-  if(!open)continue;
-  fail(`${card.book_no} (${ddmmyy(previous.bookDate)}, ${shiftLabel(previous.cardShift)}) ends with trip ${open.index+1} loaded at ${String(open.row.loadingTime).trim()} and never unloaded. This card must begin with that trip's unloading: a first row with the unloading time only, before any new loading. If that trip was unloaded in the earlier shift, correct ${card.book_no} first.`);
- }
+ if(!data||!newRulesApply(data))return;
+ if(data.timeMode!=='without'){const own=Object.values(unfinishedTripIssues(data));if(own.length)fail(own.join(' '));}
+ if(!data.assetId)return;
+ await lockVehicleForSave(client,data.assetId);
+ const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows.filter(card=>newRulesApply(card.data));
+ const {previous}=meterNeighbours(data,cards);
+ const open=previous&&openLastTrip(previous.data);
+ if(!open)return;
+ const issue=closingIssue(previous,open,data);
+ if(issue)fail(issue);
+ const index=(data.trips||[]).findIndex(row=>row&&(filled(row.loadingTime)||filled(row.unloadingTime)));
+ data.trips[index]={...data.trips[index],handoverFrom:{logBookId:String(previous.id),bookNo:previous.book_no,row:open.index+1,loadingTime:clock(open.row.loadingTime),bookDate:previous.data.bookDate}};
 }

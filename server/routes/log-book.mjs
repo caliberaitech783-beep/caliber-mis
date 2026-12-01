@@ -241,9 +241,10 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
   const read=cardOnShiftClock(data);
   if(read!==data){data.trips=read.trips;data.trips.forEach((row,index)=>{row.durationMinutes=row.loadingTime&&row.unloadingTime?timeGapMinutes(row.loadingTime,row.unloadingTime):null;row.gapMinutes=interTripGap(data.trips,index);});}
   assertTripTimesInOrder(data);
-  await assertTripsFinished(client,data,{recordId});
  }
- if(kind==='vehicle')await assertMeterContinuity(client,data,{recordId});
+ // Owner, 1 Dec 2026 (R2, R3): meters and the previous card's open trip are judged for every Vehicle Log Book card,
+ // with or without trip times, under one lock on the vehicle.
+ if(kind==='vehicle'){await assertMeterContinuity(client,data,{recordId});await assertTripsFinished(client,data,{recordId});}
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
  if(kind!=='lmv'||data.masterShiftStart){
   const windows=assignmentWindows(historicalRecord||{...asset,id:data.assetId},historicalRecord?.transferHistory||[]);
