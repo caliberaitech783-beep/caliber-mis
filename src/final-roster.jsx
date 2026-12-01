@@ -63,9 +63,9 @@ export default function FinalRoster({session,ReportSection}){
   {key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
   ...MARKS.filter(m=>m.mark!=='?').map(m=>({key:'m'+m.mark,label:m.mark,value:r=>r.counts[m.mark]||0})),
-  {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
+  {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'gate',label:'Gate pass cut (days)',value:r=>r.gatePassCut||0},{key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
  const totalLine=people.length?{total:true,employeeId:'',name:'All '+people.length,category:'',counts:Object.fromEntries(MARKS.map(m=>[m.mark,people.reduce((sum,p)=>sum+(p.counts[m.mark]||0),0)])),
-  openIssues:people.reduce((sum,p)=>sum+p.openIssues,0),payableDays:roster.summary.payableDays,otDays:roster.summary.otDays,phWorkedDays:roster.summary.phWorked}:null;
+  openIssues:people.reduce((sum,p)=>sum+p.openIssues,0),gatePassCut:roster.summary.gatePassCut||0,payableDays:roster.summary.payableDays,otDays:roster.summary.otDays,phWorkedDays:roster.summary.phWorked}:null;
  const summary=roster?.summary,openPunches=useMemo(()=>openMissPunches(people),[people]);
  const openColumns=[{key:'sr',label:'Sr. No.',value:r=>r.sr},{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name},
   {key:'designation',label:'Designation',value:r=>r.designation},{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},
