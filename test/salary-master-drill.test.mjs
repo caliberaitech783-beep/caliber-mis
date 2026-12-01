@@ -28,7 +28,7 @@ test('the tiles add up: people = complete + missing + without bank',()=>{
 
 test('groups by designation (most people first, blanks last), skill, scheme and source',()=>{
  assert.deepEqual(masterGroups(PEOPLE,'designation').map(r=>[r.value,r.people,r.missing]),[['TIPPER DRIVER',3,1],['TYRE HELPER',1,1],['No designation',1,0]]);
- assert.deepEqual(masterGroups(PEOPLE,'skill').map(r=>[r.value,r.people]),[['Skill A',1],['Skill C',2],['No skill',2]]);
+ assert.deepEqual(masterGroups(PEOPLE,'skill').map(r=>[r.value,r.people]),[['Skill A',1],['Skill C',2],['Non-HPC (no skill)',1],['No skill',1]]);
  assert.deepEqual(masterGroups(PEOPLE,'scheme').map(r=>r.value),['HPC Rate','Non-HPC (Fixed salary)','No scheme']);
  assert.deepEqual(masterGroups(PEOPLE,'origin').map(r=>r.value).at(-1),'Not built');
  const total=masterGroupTotal(masterGroups(PEOPLE,'designation'));
@@ -38,7 +38,7 @@ test('groups by designation (most people first, blanks last), skill, scheme and 
 test('the drill narrows the people: a group, a figure, or both',()=>{
  assert.deepEqual(filterMaster(PEOPLE,{by:'designation',group:'TIPPER DRIVER',state:''}).map(p=>p.name),['A','B','E']);
  assert.deepEqual(filterMaster(PEOPLE,{by:'designation',group:'TIPPER DRIVER',state:'missing'}).map(p=>p.name),['B']);
- assert.deepEqual(filterMaster(PEOPLE,{by:'skill',group:'No skill',state:''}).map(p=>p.name),['B','C']);
+ assert.deepEqual(filterMaster(PEOPLE,{by:'skill',group:'No skill',state:''}).map(p=>p.name),['B']);
  assert.deepEqual(filterMaster(PEOPLE,{state:'noBank'}).map(p=>p.name),['A']);
  assert.equal(filterMaster(PEOPLE,{}).length,5);
 });

@@ -23,7 +23,8 @@ export function inMasterState(person,state){
 // The group a person falls in for one grouping; a person with nothing there gets a "No …" group, never a blank.
 export function masterGroupValue(person,by){
  const master=person?.master||null;
- if(by==='skill')return master?.skill?'Skill '+master.skill:'No skill';
+ // Non-HPC has no Skill category (PR 664): its own line, not "No skill", which means a missing detail.
+ if(by==='skill')return master?.skill?'Skill '+master.skill:master?.scheme==='FIX'?'Non-HPC (no skill)':'No skill';
  if(by==='scheme')return SCHEME_LABEL[master?.scheme]||'No scheme';
  if(by==='origin')return master?ORIGIN_LABEL[master.origin||'manual']||'Entered by HR':'Not built';
  return String(person?.designation||'').replace(/\s+/g,' ').trim()||'No designation';
@@ -46,7 +47,7 @@ export function masterGroups(people=[],by='designation'){
   if(!groups.has(value))groups.set(value,{value,...emptyCounts()});
   add(groups.get(value),person);
  }
- const rows=[...groups.values()],none=row=>/^(No |Not built)/.test(row.value)?1:0;
+ const rows=[...groups.values()],none=row=>/^(No |Not built)/.test(row.value)?2:row.value.startsWith('Non-HPC (no skill)')?1:0;
  if(by==='skill'||by==='scheme')return rows.sort((a,b)=>none(a)-none(b)||a.value.localeCompare(b.value));
  return rows.sort((a,b)=>none(a)-none(b)||b.people-a.people||a.value.localeCompare(b.value));
 }
