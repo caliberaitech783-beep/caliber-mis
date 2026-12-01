@@ -36,7 +36,7 @@ import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,sal
 
 export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
-  skill TEXT NOT NULL CHECK(skill IN ('A','B','C','D')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,pt_state TEXT NOT NULL DEFAULT 'None',mess_unit TEXT NOT NULL DEFAULT 'none',
+  skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,pt_state TEXT NOT NULL DEFAULT 'None',mess_unit TEXT NOT NULL DEFAULT 'none',
   mess_amount NUMERIC(10,2) NOT NULL DEFAULT 0,pf_applicable BOOLEAN NOT NULL DEFAULT TRUE,pan TEXT NOT NULL DEFAULT '',uan TEXT NOT NULL DEFAULT '',bank_name TEXT NOT NULL DEFAULT '',
   account_no TEXT NOT NULL DEFAULT '',ifsc TEXT NOT NULL DEFAULT '',aadhaar_last4 TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS mis_salary_master_log(id BIGSERIAL PRIMARY KEY,employee_number TEXT NOT NULL,before JSONB,after JSONB NOT NULL,source TEXT NOT NULL,by_login TEXT NOT NULL,by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -52,7 +52,13 @@ export const SALARY_SCHEMA=`
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual';
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS monthly_other_income NUMERIC(12,2) NOT NULL DEFAULT 0;
  CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
-  skill TEXT NOT NULL CHECK(skill IN ('A','B','C','D')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ ALTER TABLE mis_salary_master DROP CONSTRAINT IF EXISTS mis_salary_master_skill_check;
+ UPDATE mis_salary_master SET skill='' WHERE scheme='FIX' AND skill<>'';
+ ALTER TABLE mis_salary_master ADD CONSTRAINT mis_salary_master_skill_check CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill=''));
+ ALTER TABLE mis_salary_designation_rules DROP CONSTRAINT IF EXISTS mis_salary_designation_rules_skill_check;
+ UPDATE mis_salary_designation_rules SET skill='' WHERE scheme='FIX' AND skill<>'';
+ ALTER TABLE mis_salary_designation_rules ADD CONSTRAINT mis_salary_designation_rules_skill_check CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill=''));
  CREATE TABLE IF NOT EXISTS mis_salary_arrears(id BIGSERIAL PRIMARY KEY,ar_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,from_month TEXT NOT NULL,to_month TEXT NOT NULL,
   arrear_date DATE NOT NULL,lines JSONB NOT NULL,totals JSONB NOT NULL,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_arrears_live ON mis_salary_arrears(site_key,month) WHERE replaced_at IS NULL;

@@ -260,7 +260,7 @@ function Master({ask,site,ReportSection,onChanged}){
  const [picks,setPicks]=useState({});
  const ptDefault=sitePtState(REGION_DATA.find(r=>r.sites.includes(site.site))?.state);
  const current=(r,key)=>picks[r.number]?.[key]!==undefined?picks[r.number][key]:r.master?.[key]??(key==='ptState'?ptDefault:'');
- const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value}}));};
+ const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})}}));};
  const edit=site.role.prepare;
  const stop=event=>event.stopPropagation();
  const changed=people.filter(p=>picks[p.number]&&pickChanges(p,picks[p.number]));
@@ -272,7 +272,7 @@ function Master({ask,site,ReportSection,onChanged}){
  };
  const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:r=>edit&&!r.master?.scheme?<select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:SCHEME_LABEL[current(r,'scheme')]||''},
-  {key:'skill',label:'Skill',value:r=>current(r,'skill'),render:r=>edit&&!r.master?.skill?<select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:current(r,'skill')},
+  {key:'skill',label:'Skill',value:r=>current(r,'scheme')==='FIX'?'':current(r,'skill'),render:r=>current(r,'scheme')==='FIX'?'—':edit&&!r.master?.skill?<select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:current(r,'skill')},
   {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&!r.master?.fixedSalary&&current(r,'scheme')==='FIX'?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
   {key:'monthlyOtherIncome',label:'Other income / month',value:r=>current(r,'monthlyOtherIncome')||'',render:r=>edit?<input type="number" min={0} step={1} aria-label={`Monthly other income of ${r.name}`} value={current(r,'monthlyOtherIncome')||''} onClick={stop} onChange={choose(r,'monthlyOtherIncome')} style={{width:'7rem'}}/>:current(r,'monthlyOtherIncome')?inr(current(r,'monthlyOtherIncome')):''},
   {key:'ptState',label:'PT state',value:r=>current(r,'ptState'),render:edit?r=><select aria-label={`PT state of ${r.name}`} value={current(r,'ptState')} onClick={stop} onChange={choose(r,'ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select>:undefined},
@@ -302,7 +302,7 @@ function Master({ask,site,ReportSection,onChanged}){
    setImporting({name:chosen.name,preview});setImportSelected(defaultImportSelection(preview,{tickExisting:true}));
   }catch(e){setError(e.message||'This file could not be read as an Excel workbook.');}finally{setBusy(false);}
  };
- const set=key=>event=>setForm({...form,[key]:event.target.value});
+ const set=key=>event=>{const value=event.target.value;setForm({...form,[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})});};
  const chosen=people.find(p=>p.number===picked);
  // Drill-down (owner, 1 Dec 2026): tiles → a group → one figure → the people → one person's line. shared/salary-master-drill.mjs.
  const [drill,setDrill]=useState({by:'designation',group:null,state:''}),listTop=useRef(null);
@@ -330,7 +330,7 @@ function Master({ask,site,ReportSection,onChanged}){
   {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so salary and bank details cannot be filled from Employee Master.</p>}
   {site.role.prepare&&<details className="am-form">
    <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
-   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
+   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. Employee ID and Scheme are needed; Skill is needed only for HPC, and Fixed Salary only for Non-HPC. A file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
   </details>}
   {importing&&(()=>{const lines=selectedImportRecords(importing.preview,importSelected);return <div className="am-form"><h3>Import preview · {importing.name}</h3><p className="am-note">Lines of people who already have a salary master line update it; the others are added. Problem lines cannot be saved. Only ticked lines are saved.</p>
@@ -363,7 +363,7 @@ function Master({ask,site,ReportSection,onChanged}){
    <h2>Salary master · {chosen.employeeId} {chosen.name}</h2>
    <div className="am-grid">
     <label>Scheme<select value={form.scheme} onChange={set('scheme')}>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select></label>
-    <label>Skill category (HPC rate)<select required value={form.skill} onChange={set('skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s}>{s}</option>)}</select></label>
+    {form.scheme==='HPC'&&<label>Skill category (HPC rate)<select required value={form.skill} onChange={set('skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s}>{s}</option>)}</select></label>}
     {form.scheme==='FIX'&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
     <label>Other income per month (₹, paid pro rata)<input type="number" min={0} step={1} value={form.monthlyOtherIncome} onChange={set('monthlyOtherIncome')}/></label>
     <label>PT state<select value={form.ptState} onChange={set('ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>

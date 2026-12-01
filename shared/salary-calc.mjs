@@ -83,7 +83,7 @@ export function checkMasterLine(row={}){
  const pan=text(row.pan).toUpperCase().replace(/\s+/g,''),uan=text(row.uan).replace(/\D/g,''),ifsc=text(row.ifsc).toUpperCase().replace(/\s+/g,''),accountNo=text(row.accountNo).replace(/[\s']/g,''),aadhaar=text(row.aadhaar).replace(/\D/g,'');
  if(!number)return {error:'No usable Employee ID. Write the CMPL number.'};
  if(!SCHEMES.includes(scheme))return {error:'Scheme must be HPC or FIX (Non-HPC, fixed salary).'};
- if(!SKILLS.includes(skill))return {error:'Skill category must be A, B, C or D: it decides the HPC rate Basic is worked on.'};
+ if(scheme==='HPC'&&!SKILLS.includes(skill))return {error:'Skill category must be A, B, C or D: it decides the HPC rate Basic is worked on.'};
  if(scheme==='FIX'&&!(fixedSalary>0))return {error:'A fixed-salary employee needs the fixed monthly salary.'};
  if(fixedSalary<0||fixedSalary>10000000)return {error:'The fixed monthly salary is not a sensible amount.'};
  if(monthlyOtherIncome<0||monthlyOtherIncome>1000000)return {error:'The monthly other income is not a sensible amount.'};
@@ -96,7 +96,7 @@ export function checkMasterLine(row={}){
  if(ifsc&&!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc))return {error:'IFSC must be 11 characters, like SBIN0010455.'};
  if(accountNo&&!/^[0-9A-Z]{6,20}$/i.test(accountNo))return {error:'Account no. must be 6 to 20 letters or digits.'};
  if(aadhaar&&aadhaar.length!==12&&aadhaar.length!==4)return {error:'Aadhaar must be 12 digits (only the last 4 are kept).'};
- return {number,scheme,skill,fixedSalary:scheme==='FIX'?fixedSalary:0,monthlyOtherIncome:Math.round(monthlyOtherIncome),ptState:state,messUnit,messAmount:messUnit==='none'?0:messAmount,pfApplicable:yes(row.pfApplicable??'yes'),
+ return {number,scheme,skill:scheme==='HPC'?skill:'',fixedSalary:scheme==='FIX'?fixedSalary:0,monthlyOtherIncome:Math.round(monthlyOtherIncome),ptState:state,messUnit,messAmount:messUnit==='none'?0:messAmount,pfApplicable:yes(row.pfApplicable??'yes'),
   pan,uan,bankName:text(row.bankName).slice(0,80),accountNo,ifsc,aadhaarLast4:aadhaar.slice(-4)};
 }
 // The rows of an Excel sheet (the first rows may be titles). Every line is a master line or a problem; a file with a
@@ -133,9 +133,10 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
  const exactDay=hpc?rate:master.fixedSalary/monthDays,perDay=hpc?rate:round2(exactDay);
  const earning=money(exactDay*paid);
  // Basic days: payable days up to 26; a fixed salary below the HPC daily rate uses whole unit days instead.
- const unitDays=!hpc&&exactDay<rate?round2(earning/rate):null;
+ const unitDays=!hpc&&rate>0&&exactDay<rate?round2(earning/rate):null;
  const basicDays=unitDays===null?Math.min(paid,PAY.basicDays):Math.min(PAY.basicDays,Math.trunc(unitDays));
- const basic=money(rate*basicDays),otherAllowance=earning-basic;
+ // Non-HPC has no Skill category. Its earned fixed salary is therefore its Basic instead of inventing an HPC rate.
+ const basic=!hpc&&!rate?earning:money(rate*basicDays),otherAllowance=earning-basic;
  // Other income of the master (owner, 30 Nov 2026): a fixed monthly amount per employee, paid pro rata on the paid days; not PF wages.
  const monthlyOtherIncome=money(master.monthlyOtherIncome),earnedOtherIncome=money(monthlyOtherIncome*paid/monthDays);
  // Arrear of a salary revision paid with this month (arrearsFor): it is earned and taxed in this month; its EPF is the
@@ -246,7 +247,8 @@ export function salaryTotals(lines){
 // The result goes through checkMasterLine like an Excel line.
 export function quickMasterLine(person,pick={},ptState='None'){
  const old=person?.master||{},value=(key,fallback='')=>pick[key]!==undefined?pick[key]:old[key]??fallback;
- return {employeeId:person?.employeeId||'',scheme:value('scheme'),skill:value('skill'),fixedSalary:value('fixedSalary'),monthlyOtherIncome:value('monthlyOtherIncome'),ptState:value('ptState',ptState),
+ const scheme=value('scheme');
+ return {employeeId:person?.employeeId||'',scheme,skill:scheme==='FIX'?'':value('skill'),fixedSalary:value('fixedSalary'),monthlyOtherIncome:value('monthlyOtherIncome'),ptState:value('ptState',ptState),
   messUnit:old.messUnit||'none',messAmount:old.messAmount||'',pfApplicable:old.pfApplicable===false?'No':'Yes',
   pan:old.pan||'',uan:old.uan||'',bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||'',aadhaar:''};
 }
@@ -275,10 +277,10 @@ export function checkRule(row={}){
  if(!scheme)return {designation,key,remove:true};
  if(!SCHEMES.includes(scheme))return {error:`${designation}: scheme must be HPC or FIX (Non-HPC, fixed salary).`};
  const skill=text(row.skill).toUpperCase();
- if(!SKILLS.includes(skill))return {error:`${designation}: choose the skill category A, B, C or D.`};
+ if(scheme==='HPC'&&!SKILLS.includes(skill))return {error:`${designation}: choose the skill category A, B, C or D.`};
  const fixedSalary=Number(String(row.fixedSalary??'').replace(/[,₹\s]/g,''))||0;
  if(scheme==='FIX'&&!(fixedSalary>0&&fixedSalary<=10000000))return {error:`${designation}: a Non-HPC rule needs the fixed monthly salary.`};
- return {designation,key,scheme,skill,fixedSalary:scheme==='FIX'?Math.round(fixedSalary):0};
+ return {designation,key,scheme,skill:scheme==='HPC'?skill:'',fixedSalary:scheme==='FIX'?Math.round(fixedSalary):0};
 }
 const BUILT_FIELDS=['scheme','skill','fixedSalary','monthlyOtherIncome','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','origin'];
 export const sameMaster=(a,b)=>Boolean(a&&b)&&BUILT_FIELDS.every(key=>String(a[key]??'')===String(b[key]??''));
@@ -298,7 +300,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
  const hrSkill=SKILLS.includes(h.skill)?h.skill:'';
  const scheme=hrScheme||rule?.scheme||'';
  const matchingRule=rule?.scheme===scheme?rule:null;
- const skill=hrSkill||matchingRule?.skill||'';
+ const skill=scheme==='HPC'?(hrSkill||matchingRule?.skill||''):'';
  const hrFixed=Number(h.fixedSalary);
  const fixedSalary=scheme==='FIX'?(hrScheme!=='HPC'&&hrFixed>0&&hrFixed<=10000000?hrFixed:Number(matchingRule?.fixedSalary)||0):0;
  if(!scheme&&!skill)return null;
@@ -312,7 +314,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
 export function masterProblem(master){
  const missing=[];
  if(!SCHEMES.includes(master?.scheme))missing.push('Scheme');
- if(!SKILLS.includes(master?.skill))missing.push('Skill');
+ if(master?.scheme==='HPC'&&!SKILLS.includes(master?.skill))missing.push('Skill');
  if(master?.scheme==='FIX'&&!(master.fixedSalary>0))missing.push('Fixed Salary (Non-HPC)');
  return missing.length?'Missing: '+missing.join(', '):'';
 }
