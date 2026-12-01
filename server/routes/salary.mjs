@@ -32,7 +32,7 @@ import {validMonth,monthLabel,salaryLines} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {hrSiteKey,requireHrAttendance} from './hr-attendance-access.mjs';
 import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
- designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween,SCHEMES,RUN_SCHEME_LABEL,runScheme,personScheme} from '../../shared/salary-calc.mjs';
+ designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween,SCHEMES,RUN_SCHEME_LABEL,runScheme,personScheme,schemeReadiness} from '../../shared/salary-calc.mjs';
 
 export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
@@ -390,6 +390,23 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    // Maharashtra PT with no gender in Employee Master: taxed on the general slab until HR fills it in.
    noGender:lines.filter(l=>l.ptState==='Maharashtra'&&!l.gender).map(l=>({employeeId:l.employeeId,name:l.name}))};
  }
+ // Each scheme's readiness for the month, from one reading of the sheet (owner, 1 Dec 2026): HPC and Non-HPC are each ready,
+ // blocked (and why) or saved; the people with no scheme are never processed and are counted apart.
+ async function readiness({site,month,user}){
+  const at=place(site,month);
+  await allow(user,at.site);
+  await ensure();
+  const [sheet,runs]=await Promise.all([calculate({site:at.site,month,scheme:'ALL',user}),liveRuns(pool,at.siteKey,month)]);
+  const combined=runs.find(r=>r.scheme==='ALL')||null,schemes={};
+  for(const scheme of SCHEMES){
+   const lines=sheet.lines.filter(l=>l.scheme===scheme),missing=sheet.problems.filter(p=>p.scheme===scheme).length,run=runs.find(r=>r.scheme===scheme)||null;
+   const toPay=lines.reduce((total,l)=>total+(Number(l.toPay)||0),0);
+   schemes[scheme]={...schemeReadiness({locked:sheet.locked,combined:runOut(combined),run:runOut(run),employees:lines.length,toPay,missing}),employees:lines.length,toPay,missing,noBank:lines.filter(l=>l.bankProblem).length};
+  }
+  const noScheme=sheet.problems.filter(p=>p.scheme==='NONE');
+  return {site:at.site,month,monthLabel:monthLabel(month),locked:Boolean(sheet.locked),schemes,combined:runOut(combined),
+   noScheme:{withDays:noScheme.length,people:noScheme.slice(0,50).map(p=>({employeeId:p.employeeId,name:p.name,designation:p.designation,payableDays:p.payableDays}))}};
+ }
  // Office HR saves the calculation of one scheme: only from a roster locked for salary, with every working person of the
  // scheme on the salary master. The other scheme's people never hold it up.
  async function save({site,month,scheme:asked,payDate,user}){
@@ -512,7 +529,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {site:at.site,month,scheme,schemeLabel:name,calcNo:old.calc_no,deleted:true};
   });
  }
- return {ensure,overview,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -546,6 +563,7 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   audit(req,'Enter other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,salaryAdvance:result.salaryAdvance,loanAdvance:result.loanAdvance,remark:result.remark});
   res.json(result);
  }));
+ app.get('/api/salary/readiness',requireSession,wrap(async(req,res)=>{res.json(await salary.readiness({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
  app.get('/api/salary/calculate',requireSession,wrap(async(req,res)=>{res.json(await salary.calculate({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme,user:user(req)}));}));
  app.get('/api/salary/arrears',requireSession,wrap(async(req,res)=>{res.json(await salary.arrears({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
  app.post('/api/salary/arrears',requireSession,wrap(async(req,res)=>{
