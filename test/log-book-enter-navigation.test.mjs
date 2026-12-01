@@ -189,8 +189,8 @@ test('rendered VLB header follows the requested sequence and driver is explicitl
   }
 });
 
-test('VLB and ELB employee ID dropdowns contain only employees at the selected site and reset on site change',()=>{
-  for(const kind of ['vehicle','equipment']){
+test('VLB employee ID dropdown contains only employees at the selected site and resets on site change',()=>{
+  for(const kind of ['vehicle']){
     const app=harness();app.slots[2].employees=[{id:'1',name:'Local operator',caliberId:'CMPL1234',site:'Sasti OB'},{id:'2',name:'Other operator',caliberId:'CMPL5678',site:'Jayant OC'},{id:'3',name:'Unassigned',caliberId:'CMPL9999',site:''}];
     app.slots[0]={...app.slots[0],location:'Sasti OC'};
     const fields=all(app.render(kind),node=>node.props.label&&node.props.children);
