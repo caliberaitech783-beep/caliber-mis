@@ -24,7 +24,7 @@ import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {approversFor} from '../../shared/attendance-approval.mjs';
 import {validMonth,monthLabel} from '../../shared/final-roster.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {STAGE,NO_BANK_REMARK,salaryRole,reviewSheet,noBankLines,hasTurn,turnOf,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../../shared/salary-approval.mjs';
+import {STAGE,NO_BANK_REMARK,salaryDirectors,salaryRole,reviewSheet,noBankLines,hasTurn,turnOf,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../../shared/salary-approval.mjs';
 import {ledgerSheet,ledgerReleaseRefusal,ledgerOtpText,maskAccount,maskIfsc,payAmount} from '../../shared/salary-bank.mjs';
 import {returnKind} from '../../shared/salary-notices.mjs';
 import {runScheme,RUN_SCHEME_LABEL} from '../../shared/salary-calc.mjs';
@@ -139,7 +139,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    rows:sheet.rows.map(row=>({...row,hold:row.hold&&{...row.hold,mine:!row.hold.fixed&&row.hold.byLogin===lower(user.login),byLogin:undefined}})),summary:sheet.summary,
    sentBack:last?.action==='sent-back'?{by:last.by,role:last.role,at:last.at,remark:last.remark,to:last.details?.to||''}:null,stale:outOfDate,
    can:{hold:turn,pass:!passRefusal({status:run.status,role}),approve:!approveRefusal({status:run.status,role}),returnTo:returnTargets(run.status,role),release:run.status==='rhr_passed'&&role.director,reopen:run.status==='approved'&&role.view&&!exported},
-   directors:approversFor(await approvers(),at.site,4),requests};
+   directors:salaryDirectors(await approvers(),at.site),requests};
  }
 
  async function hold({site,month,scheme,calcNo,number,remark,user}){
@@ -235,10 +235,12 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  // ---- Director's OTP: to release a hold, or to open the approved sheet again ----
  // purpose: 'release' (a hold, while the sheet is with the Director), 'ledger' (a held salary of an approved sheet,
  // from the hold salary ledger of step 12) or 'reopen' (the approved sheet).
- async function requestOtp({site,month,scheme,calcNo,purpose,number,reason,user}){
+ async function requestOtp({site,month,scheme,calcNo,purpose,number,reason,user,deliver=null}){
   const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),asked=String(purpose||''),ledger=asked==='ledger',kind=ledger?'release':asked;
   if(!['release','reopen'].includes(kind))throw fail(400,'Choose what the OTP is for.');
-  if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+  // deliver: another way to send it for this one request (HR Pulse's CALIBER HR bot); else this server's.
+  const send=deliver||deliverOtp;
+  if(!send)throw fail(503,'OTP delivery is not set up on this server.');
   await ensure();
   const run=await current(pool,at,calcNo,false);
   let held=null,line=null,why='',paidTo=null;
@@ -262,15 +264,16 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    if(check.error)throw stop(check.error);
    why=check.reason;
   }
-  const directors=approversFor(await approvers(),at.site,4);
-  if(!directors.length)throw fail(409,`No Director is set for ${at.site} on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.`);
+  // Level 4 of the location and the named Directors (shared/salary-approval.mjs), so there is always someone to ask.
+  const directors=salaryDirectors(await approvers(),at.site);
   const live=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND scheme=$5 AND purpose=$3 AND COALESCE(hold_id,0)=$4 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[at.siteKey,month,kind,held?.id||0,at.scheme])).rows[0];
   if(live&&resendTooSoon(live.requested_at,{now:now()}))throw fail(429,'An OTP was sent to the Directors less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),heldBy=held?`${held.auto?'System, at the approval by ':''}${held.held_name||held.held_by}${held.auto?'':', '+held.held_role}`:'';
   const message=kind==='reopen'?reopenOtpText({site:at.site,month,calcNo:run.calc_no,requestedBy:by.name,reason:why,otp,minutes:OTP_TTL_MINUTES})
    :ledger?ledgerOtpText({site:at.site,month,calcNo:run.calc_no,employeeId:line.employeeId,name:line.name,toPay:payAmount(line),remark:held.remark,heldBy,accountNo:paidTo.accountNo,ifsc:paidTo.ifsc,bankName:paidTo.bankName,requestedBy:by.name,otp,minutes:OTP_TTL_MINUTES})
    :releaseOtpText({site:at.site,month,calcNo:run.calc_no,employeeId:line.employeeId,name:line.name,toPay:line.toPay,remark:held.remark,heldBy,requestedBy:by.name,otp,minutes:OTP_TTL_MINUTES});
-  const delivery=await deliverOtp({logins:directors,message,otp,eventKey:`salary-${ledger?'ledger-release':kind}-otp:${id}`});
+  const delivery=await send({logins:directors,message,otp,eventKey:`salary-${ledger?'ledger-release':kind}-otp:${id}`,request:{id,kind,ledger,site:at.site,month,monthLabel:monthLabel(month),calcNo:run.calc_no,holdId:held?Number(held.id):null,
+   employeeId:line?.employeeId||'',name:line?.name||'',toPay:line?Math.round(Number(line.toPay)||0):0,remark:held?.remark||'',heldBy,requestedBy:by.name}});
   if(!delivery?.sentTo?.length)throw fail(409,(`The Directors of ${at.site} have no Telegram or mobile registered. `+(delivery?.failures||[]).join(' ')).trim());
   if(live)await pool.query("UPDATE mis_salary_otps SET status='cancelled' WHERE id=$1 AND status='sent'",[live.id]);
   const saved=(await pool.query(`INSERT INTO mis_salary_otps(id,purpose,site_key,site,month,calc_no,hold_id,employee_number,employee_name,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,ledger,bank,scheme)
@@ -364,9 +367,69 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   return {...base,run:{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status],approvedBy:approval?.by_name||approval?.by_login||'',approvedAt:approval?.at||null},
    rows:sheet.rows.map(row=>{const master=banks.get(row.number);const ready=Boolean(master?.accountNo&&master?.ifsc);
     return {...row,hold:{...row.hold,byLogin:undefined},bankReady:ready,paidTo:ready?`${master.bankName?master.bankName+' ':''}a/c ${maskAccount(master.accountNo)} · IFSC ${maskIfsc(master.ifsc)}`:''};}),
-   summary:sheet.summary,released,requests,directors:approversFor(await approvers(),at.site,4),can:{release:Boolean(bank)&&(role.rhr||role.director)}};
+   summary:sheet.summary,released,requests,directors:salaryDirectors(await approvers(),at.site),can:{release:Boolean(bank)&&(role.rhr||role.director)}};
  }
- return {ensure,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger};
+ // ---- HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026) ----
+ // A Director taps ✅ Release under a held salary on the CALIBER HR bot. The tap comes from the Director's own linked
+ // Telegram (HR Pulse checks that), so it releases the hold as the OTP would: only while the sheet is with the Directors.
+ async function releaseByHold({holdId,user,via='CALIBER HR bot'}){
+  const id=Number(holdId);
+  if(!Number.isSafeInteger(id)||id<1)throw fail(400,'Unknown held salary.');
+  await ensure();
+  const by=actor(user),at_=iso();
+  return transaction(async client=>{
+   const held=(await client.query('SELECT * FROM mis_salary_holds WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(!held)throw fail(404,'This held salary was not found.');
+   if(held.ended_at)throw fail(409,held.ended_how==='released'?`Already released by ${held.ended_name||held.ended_by}.`:'This hold was taken off.');
+   const at={site:held.site,siteKey:held.site_key,month:held.month,scheme:held.scheme||'ALL'},role=await roleAt(user,held.site);
+   if(!role.director)throw fail(403,'Only a Director releases a held salary.');
+   const run=await liveRun(client,at,true);
+   if(!run)throw fail(409,'The salary sheet of this hold is not saved any more.');
+   if(run.status==='approved')throw fail(409,'This sheet is already approved. Release it from the hold salary ledger (Pulse-II › Salary Processing).');
+   if(run.status!=='rhr_passed')throw fail(409,'The sheet is not with the Directors now. A hold is released once RHR has passed the sheet.');
+   await client.query("UPDATE mis_salary_holds SET ended_at=$2,ended_how='released',ended_by=$3,ended_name=$4 WHERE id=$1",[held.id,at_,by.login,by.name]);
+   await client.query("UPDATE mis_salary_otps SET status='cancelled' WHERE hold_id=$1 AND status='sent'",[held.id]);
+   await note(client,run,{action:'released',role:'Director',by,at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
+    details:{via,heldBy:held.held_name||held.held_by,heldRole:held.held_role,toPay:Number(held.to_pay)||0}});
+   return {site:held.site,month:held.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:Number(held.to_pay)||0,by:by.name};
+  });
+ }
+ // The live sheets of a month, every location and scheme: what the Salary Hold page offers to open.
+ async function sheets({month}){
+  if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
+  await ensure();
+  const {rows}=await pool.query(`SELECT r.site,r.site_key,r.scheme,r.calc_no,r.status,r.totals,r.saved_at,(SELECT count(*)::int FROM mis_salary_holds h WHERE h.site_key=r.site_key AND h.month=r.month AND h.scheme=r.scheme AND h.ended_at IS NULL) AS on_hold
+   FROM mis_salary_runs r WHERE r.month=$1 AND r.replaced_at IS NULL AND r.calc_no IS NOT NULL ORDER BY r.site,r.scheme`,[month]);
+  return {month,monthLabel:monthLabel(month),sheets:rows.map(row=>({site:row.site,scheme:row.scheme,schemeLabel:RUN_SCHEME_LABEL[row.scheme]||'',calcNo:row.calc_no,status:row.status,stage:STAGE[row.status]||row.status,
+   employees:Number(row.totals?.employees)||0,toPay:Number(row.totals?.toPay)||0,onHold:Number(row.on_hold)||0,savedAt:row.saved_at}))};
+ }
+ // What happened since HR Pulse last asked, for its CALIBER HR bot: the steps of the trail after trailAfter and the
+ // sheets saved after runAfter (ids). With no cursor it answers only the newest ids, so nothing old is told.
+ const FEED_ACTIONS=['held','released','ledger-released','rhr-passed','approved','sent-back','reopened'];
+ async function events({trailAfter,runAfter}){
+  await ensure();
+  const last=(await pool.query('SELECT (SELECT COALESCE(max(id),0) FROM mis_salary_trail)::text AS trail,(SELECT COALESCE(max(id),0) FROM mis_salary_runs)::text AS run')).rows[0];
+  const cursor=value=>/^\d{1,18}$/.test(String(value??''))?String(value):'';
+  const t=cursor(trailAfter),r=cursor(runAfter);
+  if(!t||!r)return {trailAfter:String(last.trail),runAfter:String(last.run),steps:[],saves:[]};
+  const steps=(await pool.query('SELECT * FROM mis_salary_trail WHERE id>$1::bigint AND action=ANY($2::text[]) ORDER BY id LIMIT 200',[t,FEED_ACTIONS])).rows;
+  const saves=(await pool.query('SELECT id,site,month,scheme,calc_no,saved_name,saved_by,totals FROM mis_salary_runs WHERE id>$1::bigint AND calc_no IS NOT NULL ORDER BY id LIMIT 100',[r])).rows;
+  const placeKey=row=>`${row.site_key}|${row.month}|${row.scheme||'ALL'}`,passed=new Map();
+  for(const step of steps.filter(s=>s.action==='rhr-passed')){
+   if(passed.has(placeKey(step)))continue;
+   const holds=(await pool.query('SELECT id,employee_number,employee_name,remark,held_role,held_name,held_by,to_pay FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND scheme=$3 AND ended_at IS NULL ORDER BY held_at,id',[step.site_key,step.month,step.scheme||'ALL'])).rows;
+   passed.set(placeKey(step),holds.map(h=>({holdId:Number(h.id),employeeId:'CMPL'+h.employee_number,name:h.employee_name,remark:h.remark,role:h.held_role,by:h.held_name||h.held_by,toPay:Number(h.to_pay)||0})));
+  }
+  // A full page moves the cursor only to its last line, so the rest comes on the next ask.
+  const trailNext=steps.length===200?String(steps[199].id):String(last.trail),runNext=saves.length===100?String(saves[99].id):String(last.run);
+  return {trailAfter:trailNext,runAfter:runNext,
+   steps:steps.map(step=>({id:String(step.id),action:step.action,site:step.site,month:step.month,monthLabel:monthLabel(step.month),scheme:RUN_SCHEME_LABEL[step.scheme]||'',calcNo:step.calc_no,role:step.role,
+    by:step.by_name||step.by_login,byLogin:step.by_login,employeeId:step.employee_number?'CMPL'+step.employee_number:'',name:step.employee_name||'',remark:step.remark||'',details:step.details||{},
+    ...(step.action==='rhr-passed'?{holds:passed.get(placeKey(step))||[]}:{})})),
+   saves:saves.map(run=>({id:String(run.id),site:run.site,month:run.month,monthLabel:monthLabel(run.month),scheme:RUN_SCHEME_LABEL[run.scheme]||'',calcNo:run.calc_no,by:run.saved_name||run.saved_by,
+    employees:Number(run.totals?.employees)||0,toPay:Number(run.totals?.toPay)||0}))};
+ }
+ return {ensure,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
 }
 
 export function registerSalaryApproval(app,{approval,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

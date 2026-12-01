@@ -39,9 +39,16 @@ const rupees=value=>'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 // "It is only up to the director" (owner, 28 Nov 2026, on unlocking a salary roster).
 // Finance (step 4: "Finance Dept receives bank sheet only") is a login an MIS administrator names for the site on
 // Salary Processing › Bank file. It gives no view of the salary: only the bank files (shared/salary-bank.mjs).
+// Owner, 1 Dec 2026 (HR Pulse › Payroll Management › Salary Hold): these Pulse logins are the RHR and the Directors of
+// the salary sheet at every location, on top of Levels 3 and 4 of Masters › Attendance Approval (Trip Cards).
+export const NAMED_RHR=Object.freeze(['vinodpinjarkar','viratsing','rohitkarade']);
+export const NAMED_DIRECTORS=Object.freeze(['mohitchadda','manishchadda','rahulchadda']);
+export const SALARY_HOLD_LOGINS=Object.freeze([...NAMED_RHR,...NAMED_DIRECTORS]);
+// The Directors of a location: Level 4 there, and the named Directors.
+export const salaryDirectors=(list,site)=>[...new Set([...approversFor(list,site,4),...NAMED_DIRECTORS])];
 export function salaryRole(list,login,site,administrator=false,financeList=[]){
  const who=lower(login),has=level=>Boolean(who)&&approversFor(list,site,level).includes(who);
- const officeHr=has(2),rhr=has(3),director=has(4),admin=Boolean(administrator);
+ const officeHr=has(2),rhr=has(3)||NAMED_RHR.includes(who),director=has(4)||NAMED_DIRECTORS.includes(who),admin=Boolean(administrator);
  const finance=Boolean(who)&&approversFor(financeList,site,FINANCE_LEVEL).includes(who);
  return {officeHr,rhr,director,administrator:admin,finance,view:admin||officeHr||rhr||director,prepare:admin||officeHr};
 }

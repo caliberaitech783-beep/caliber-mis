@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {TRAIL,NO_BANK_REMARK,FINANCE_LEVEL,salaryRole,noBankLines,checkReopen} from '../shared/salary-approval.mjs';
+import {TRAIL,NO_BANK_REMARK,NAMED_DIRECTORS,FINANCE_LEVEL,salaryRole,noBankLines,checkReopen} from '../shared/salary-approval.mjs';
 import {BANK_KINDS,fileNumber,maskAccount,maskIfsc,payAmount,approvedPayments,matchCheck,screenRow,exportRefusal,ledgerSheet,ledgerReleaseRefusal,ledgerOtpText,checkFinanceList,bankFileSheets,bankFileName} from '../shared/salary-bank.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {createSalary} from '../server/routes/salary.mjs';
@@ -207,7 +207,7 @@ test('steps 12 and 13: a held salary is released from the ledger only with a Dir
  const {calcNo}=await approved();
  const ledger=await approval.ledger({...at,user:who.rhr});
  assert.deepEqual(ledger.rows.map(row=>[row.employeeId,row.hold.remark,row.hold.role,row.hold.auto,row.bankReady,row.paidTo]),[['CMPL2602','Attendance query','RHR',false,true,'Axis Bank a/c XXXXXX8812 · IFSC XXXX0001720'],['CMPL4410',NO_BANK_REMARK,'Director',true,false,'']]);
- assert.deepEqual([ledger.summary.onHold,ledger.summary.heldByRhr,ledger.summary.heldByDirector,ledger.summary.holdAmount,ledger.can.release,ledger.directors,Object.hasOwn(ledger.rows[0],'epf')],[2,1,1,ledger.rows[0].toPay+ledger.rows[1].toPay,true,['director.one','director.two'],false]);
+ assert.deepEqual([ledger.summary.onHold,ledger.summary.heldByRhr,ledger.summary.heldByDirector,ledger.summary.holdAmount,ledger.can.release,ledger.directors,Object.hasOwn(ledger.rows[0],'epf')],[2,1,1,ledger.rows[0].toPay+ledger.rows[1].toPay,true,['director.one','director.two',...NAMED_DIRECTORS],false]);
  assert.equal((await approval.ledger({...at,user:who.admin})).can.release,false,'an MIS administrator reads the ledger and releases nothing');
  // After approval a hold is released from the ledger, not on the review.
  await refused(approval.requestOtp({...at,calcNo,purpose:'release',number:'2602',user:who.d1}),409,/hold salary ledger/);
@@ -220,7 +220,7 @@ test('steps 12 and 13: a held salary is released from the ledger only with a Dir
  // "RHR clicks Release. The Director gets an OTP Telegram with the hold remark. RHR enters the Director's OTP."
  tick();
  const request=await approval.requestOtp({...at,calcNo,purpose:'ledger',number:'CMPL4410',user:who.rhr});
- assert.deepEqual([request.purpose,request.number,request.sentTo,request.paidTo],['ledger','4410',['director.one','director.two'],'Bank of India a/c XXXXXX4455 · IFSC XXXX0009601']);
+ assert.deepEqual([request.purpose,request.number,request.sentTo,request.paidTo],['ledger','4410',['director.one','director.two',...NAMED_DIRECTORS],'Bank of India a/c XXXXXX4455 · IFSC XXXX0009601']);
  assert.match(otps[0].message,/RELEASE A HELD SALARY FOR PAYMENT\nRHR West asks to release the held salary of Sunita Meshram \(CMPL4410\)[^]*Hold remark: No bank details \(held by System, at the approval by Director One\)\nPaid to: Bank of India a\/c XXXXXX4455 · IFSC BKID0009601/);
  assert.match(otps[0].eventKey,/^salary-ledger-release-otp:/);
  await refused(approval.requestOtp({...at,calcNo,purpose:'ledger',number:'4410',user:who.rhr}),429,/less than a minute ago/);
@@ -233,7 +233,7 @@ test('steps 12 and 13: a held salary is released from the ledger only with a Dir
  await salary.masterSave({site:'Majri OC',lines:[{...SUNITA,accountNo:'111122223333'}],user:who.office});
  tick();
  const released=await approval.verifyOtp({id:request.id,otp:otps[0].otp,user:who.rhr});
- assert.deepEqual([released.purpose,released.employeeId,released.remark,released.toPay,released.directors],['ledger','CMPL4410',NO_BANK_REMARK,ledger.rows[1].toPay,['director.one','director.two']]);
+ assert.deepEqual([released.purpose,released.employeeId,released.remark,released.toPay,released.directors],['ledger','CMPL4410',NO_BANK_REMARK,ledger.rows[1].toPay,['director.one','director.two',...NAMED_DIRECTORS]]);
  assert.deepEqual((await db.query("SELECT ended_how,ledger,otp_id::text AS otp_id FROM mis_salary_holds WHERE employee_number='4410'")).rows[0],{ended_how:'released',ledger:true,otp_id:request.id});
  const now=await approval.ledger({...at,user:who.rhr});
  assert.deepEqual([now.rows.map(r=>r.number),now.summary.onHold,now.summary.released,now.summary.held,now.released.map(r=>[r.employeeId,r.amount,r.fileNo])],[['2602'],1,1,2,[['CMPL4410',ledger.rows[1].toPay,'']]]);
@@ -262,7 +262,7 @@ test('steps 12 and 13: a held salary is released from the ledger only with a Dir
  const steps=(await approval.review({...at,user:who.d1})).trail.map(step=>step.action);
  assert.deepEqual(steps,['saved','held','rhr-passed','auto-held','approved','ledger-release-asked','ledger-released','bank-exported','bank-exported','ledger-release-asked','ledger-released','bank-exported']);
  const step=(await approval.review({...at,user:who.d1})).trail.find(s=>s.action==='ledger-released');
- assert.deepEqual([step.by,step.role,step.employeeId,step.details.enteredBy,step.details.approvedBy,step.details.paidTo,step.details.toPay],['RHR West','Director\'s OTP','CMPL4410','RHR West',['director.one','director.two'],'a/c XXXXXX4455 · IFSC XXXX0009601',ledger.rows[1].toPay],'asked and entered by RHR, on the Directors\' OTP');
+ assert.deepEqual([step.by,step.role,step.employeeId,step.details.enteredBy,step.details.approvedBy,step.details.paidTo,step.details.toPay],['RHR West','Director\'s OTP','CMPL4410','RHR West',['director.one','director.two',...NAMED_DIRECTORS],'a/c XXXXXX4455 · IFSC XXXX0009601',ledger.rows[1].toPay],'asked and entered by RHR, on the Directors\' OTP');
 });
 
 test('an approved sheet opened again before any export takes its bank lines back; a changed line blocks the export',async t=>{

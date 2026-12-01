@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {STAGE,TRAIL,salaryRole,reviewSheet,subTotal,hasTurn,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../shared/salary-approval.mjs';
+import {STAGE,TRAIL,NAMED_DIRECTORS,salaryRole,reviewSheet,subTotal,hasTurn,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../shared/salary-approval.mjs';
 import {createSalary} from '../server/routes/salary.mjs';
 import {createSalaryApproval,registerSalaryApproval} from '../server/routes/salary-approval.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -163,7 +163,7 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  await refused(approval.requestOtp({...at,calcNo,purpose:'release',number:'2602',user:who.rhr}),409,/released by the Director, once RHR has passed/);
  await approval.pass({...at,calcNo,user:who.rhr});
  const sheet=await approval.review({...at,user:who.d1});
- assert.deepEqual([sheet.run.turn,sheet.can.hold,sheet.can.approve,sheet.can.release,sheet.can.returnTo,sheet.directors],['Director',true,true,true,['rhr','office'],['director.one','director.two']]);
+ assert.deepEqual([sheet.run.turn,sheet.can.hold,sheet.can.approve,sheet.can.release,sheet.can.returnTo,sheet.directors],['Director',true,true,true,['rhr','office'],['director.one','director.two',...NAMED_DIRECTORS]]);
  const anita=sheet.rows.find(r=>r.number==='2602');
  assert.deepEqual([anita.hold.remark,anita.hold.role,anita.hold.by,anita.hold.fixed,anita.hold.mine],['Attendance query','RHR','RHR West',true,false],'RHR\'s hold and remark are shown to the Director');
  // The Director holds more; another Director cannot take that hold off without the OTP.
@@ -175,7 +175,7 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  await refused(approval.requestOtp({...at,calcNo,purpose:'release',number:'8812',user:who.d1}),409,/not on hold/);
  await refused(approval.requestOtp({...at,calcNo,purpose:'pay',number:'2602',user:who.d1}),400,/what the OTP is for/);
  const request=await approval.requestOtp({...at,calcNo,purpose:'release',number:'2602',user:who.d1});
- assert.deepEqual([request.purpose,request.number,request.sentTo,request.channels,otps.length],['release','2602',['director.one','director.two'],['telegram'],1]);
+ assert.deepEqual([request.purpose,request.number,request.sentTo,request.channels,otps.length],['release','2602',['director.one','director.two',...NAMED_DIRECTORS],['telegram'],1]);
  assert.match(otps[0].message,/Director One asks to release the salary of Anita Wankhede \(CMPL2602\)[^]*Hold remark: Attendance query \(held by RHR West, RHR\)/);
  assert.match(otps[0].eventKey,/^salary-release-otp:/);
  await refused(approval.requestOtp({...at,calcNo,purpose:'release',number:'2602',user:who.d1}),429,/less than a minute ago/);
@@ -186,7 +186,7 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  assert.equal((await approval.review({...at,user:who.d1})).summary.onHold,2,'a wrong OTP releases nothing');
  tick();
  const released=await approval.verifyOtp({id:request.id,otp:otps[0].otp,user:who.d2});
- assert.deepEqual([released.purpose,released.employeeId,released.remark,released.directors],['release','CMPL2602','Attendance query',['director.one','director.two']]);
+ assert.deepEqual([released.purpose,released.employeeId,released.remark,released.directors],['release','CMPL2602','Attendance query',['director.one','director.two',...NAMED_DIRECTORS]]);
  await refused(approval.verifyOtp({id:request.id,otp:otps[0].otp,user:who.d1}),400,/already used/);
  const row=(await db.query("SELECT ended_how,ended_by,otp_id::text AS otp_id FROM mis_salary_holds WHERE employee_number='2602'")).rows[0];
  assert.deepEqual(row,{ended_how:'released',ended_by:'director.one',otp_id:request.id});
@@ -230,7 +230,7 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  const actions=(await approval.review({...at,user:who.d1})).trail.map(step=>step.action);
  assert.deepEqual(actions,['saved','held','rhr-passed','held','release-asked','released','approved','reopen-asked','reopened','sent-back','saved','rhr-passed','approved']);
  const release=(await approval.review({...at,user:who.d1})).trail.find(step=>step.action==='released');
- assert.deepEqual([release.by,release.employeeId,release.details.approvedBy,release.details.enteredBy,release.details.heldBy],['Director One','CMPL2602',['director.one','director.two'],'Director Two','RHR West']);
+ assert.deepEqual([release.by,release.employeeId,release.details.approvedBy,release.details.enteredBy,release.details.heldBy],['Director One','CMPL2602',['director.one','director.two',...NAMED_DIRECTORS],'Director Two','RHR West']);
 });
 
 test('step 4: any level sends the sheet back with a remark; Office HR saves again and it is reviewed again',async t=>{
