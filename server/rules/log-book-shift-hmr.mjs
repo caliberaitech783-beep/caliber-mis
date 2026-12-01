@@ -1,6 +1,6 @@
-import {isJayantSecondShift} from '../../shared/site-shift-hours.mjs';
+import {cardShiftHourLimit} from '../../shared/site-shift-hours.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
-import {CARD_SHIFTS,normalizeCardShift,VLB_SHIFT_KMR_LIMIT} from '../../shared/trip-card-rules.mjs';
+import {VLB_SHIFT_KMR_LIMIT} from '../../shared/trip-card-rules.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {cardWorkingHmr} from '../../shared/log-book-shared-shift.mjs';
 import {cardHasDummyEmployee} from '../../shared/dummy-employee-ids.mjs';
@@ -17,11 +17,7 @@ function sameMeterReadings(left={},right={}){
   &&['openingHmr','closingHmr','openingKmr','closingKmr'].every(same);
 }
 
-function shiftHmrLimit(data,shift){
- if(isJayantSecondShift({...data,bookShiftCode:shift}))return 9;
- if(data.manualShiftOverride)return Number(data.shiftHours);
- return CARD_SHIFTS[normalizeCardShift(shift)]?.hours;
-}
+const shiftHmrLimit=cardShiftHourLimit;
 
 async function assertVlbDriverShiftHmr(client,data,recordId){
  const shift=vlbRecordShift(data);
