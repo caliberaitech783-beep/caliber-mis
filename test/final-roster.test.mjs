@@ -1,6 +1,6 @@
 // Final Attendance Roster, for salary (owner, 28 Nov 2026): Roster 1 from the trip cards of the days the Directors
 // locked, Roster 2 from the biometric punches, the Public Holiday calendar and the OD Master common to both.
-//   - present days only: payable days = P + PH-W + OD + half of HD; there is no weekly off; VTC is not counted;
+//   - present days only: payable days = P + PH-W + OD + half of HD; there is no weekly off; a VTC training day is OD (1 Dec 2026);
 //   - a single punch is MP until HR decides it, and every decision is kept user-wise for audit;
 //   - OT is in days, and no OT for a VLB shift with 0 trips or an ELB shift with no hours;
 //   - a roster locked for salary is unlocked only with a Director's OTP.
@@ -49,12 +49,12 @@ test('Roster 1: a driver or operator day comes from the trip card of a day the D
  assert.equal(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).mark,'?','nothing counts before the Directors lock the day');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)]}).mark,'P');
  assert.equal(driverDay({state:'locked',presence:[{flag:'zero'}]}).mark,'P','Present — 0 trips is present');
- assert.equal(driverDay({state:'locked',presence:[{flag:'training'}]}).mark,'VTC');
+ assert.equal(driverDay({state:'locked',presence:[{flag:'training'}]}).mark,'OD','owner, 1 Dec 2026: a VTC day is OD');
  assert.equal(driverDay({state:'locked',presence:[{flag:'od'}]}).mark,'OD');
  assert.equal(driverDay({state:'locked'}).mark,'A');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)],holiday}).mark,'PH-W');
  assert.equal(driverDay({state:'locked',holiday}).mark,'PH');
- assert.equal(driverDay({state:'locked',presence:[{flag:'training'}],holiday}).mark,'PH','VTC on a holiday is the holiday, not paid either way');
+ assert.equal(driverDay({state:'locked',presence:[{flag:'training'}],holiday}).mark,'OD','VTC on a holiday is OD, like any OD on a holiday');
  assert.equal(driverDay({state:'locked',presence:[{flag:'od'}],holiday}).mark,'OD');
 });
 
@@ -73,7 +73,7 @@ test('Roster 1: an OD approved in HR Pulse makes a driver\'s locked day with no 
  assert.equal(ramesh.category,'driver');
  assert.deepEqual(['2026-11-02','2026-11-06','2026-11-07','2026-11-08','2026-11-10'].map(d=>ramesh.days[d].mark),['P','OD','OD','OD','A'],
   'a trip card day stays P, the OD days without a card are OD, after the OD it is A again');
- assert.equal(ramesh.counts.OD,4,'with the OD of 5 Nov from the trip card');
+ assert.equal(ramesh.counts.OD,5,'with the OD of 5 Nov and the VTC day of 4 Nov from the trip card');
 });
 
 test('Roster 2: the biometric punch is final; a single punch is MP until HR decides it',()=>{
@@ -136,8 +136,8 @@ test('the roster of a site and month: one line per employee, one mark per day, p
  const [ramesh,visitor,anita,santosh]=roster.people;
  assert.deepEqual([ramesh.category,visitor.category,anita.category,santosh.category],['driver','driver','staff','staff'],'drivers and operators first; a person on a trip card here is one');
  assert.deepEqual([visitor.number,visitor.listed,visitor.name,visitor.payableDays],['7002',false,'Visiting Driver',1],'a driver of another site is listed for the days driven here');
- assert.deepEqual(['2026-11-02','2026-11-03','2026-11-04','2026-11-05','2026-11-06','2026-11-09'].map(d=>ramesh.days[d].mark),['P','P','VTC','OD','A','PH-W']);
- assert.deepEqual([ramesh.counts.P,ramesh.counts['PH-W'],ramesh.counts.OD,ramesh.counts.VTC,ramesh.payableDays,ramesh.otDays,ramesh.phWorkedDays],[2,1,1,1,4,1,1],'VTC is not paid; the 0-hour ELB shift gives no OT');
+ assert.deepEqual(['2026-11-02','2026-11-03','2026-11-04','2026-11-05','2026-11-06','2026-11-09'].map(d=>ramesh.days[d].mark),['P','P','OD','OD','A','PH-W']);
+ assert.deepEqual([ramesh.counts.P,ramesh.counts['PH-W'],ramesh.counts.OD,ramesh.counts.VTC||0,ramesh.payableDays,ramesh.otDays,ramesh.phWorkedDays],[2,1,2,0,5,1,1],'VTC is OD and paid; the 0-hour ELB shift gives no OT');
  assert.deepEqual(['2026-11-02','2026-11-03','2026-11-04','2026-11-05','2026-11-09'].map(d=>anita.days[d].mark),['P','HD','MP','A','PH-W']);
  assert.deepEqual([anita.payableDays,anita.otDays,anita.openIssues],[2.5,2,1],'staff OT days are the ones HR entered');
  assert.deepEqual([santosh.days['2026-11-02'].mark,santosh.days['2026-11-05'].mark,santosh.days['2026-11-06'].mark,santosh.days['2026-11-09'].mark],['P','OD','OD','PH']);
@@ -148,7 +148,7 @@ test('the roster of a site and month: one line per employee, one mark per day, p
  assert.equal(finalRefusal(1,{},roster.summary),'');
  assert.match(lockRefusal({roster1:{by:'a'}},roster.summary),/Roster 2 .* not marked final/);
  const line=salaryLines(roster).find(l=>l.number==='8812');
- assert.deepEqual([line.employeeId,line.payableDays,line.otDays,line.phWorkedDays],['CMPL8812',4,1,1]);
+ assert.deepEqual([line.employeeId,line.payableDays,line.otDays,line.phWorkedDays],['CMPL8812',5,1,1],'the VTC day of 4 Nov is OD and paid');
  // Before the Directors lock a day nothing of it counts for a driver, and Roster 1 cannot be final.
  const early=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,duties:DUTIES,presence:PRESENCE,locked:new Set(allNovember.slice(0,20)),punches:PUNCHES});
  assert.equal(early.people[0].days['2026-11-21'].mark,'?');
@@ -420,16 +420,18 @@ test("the live roster reads HR Pulse leave and OD for the site's people only, by
 });
 
 // Owner, 1 Dec 2026 ("Yes, build it"): VTC training and gate passes approved in HR Pulse reach the roster and salary.
-test('VTC training approved in HR Pulse is VTC (not paid) for drivers and staff; a day worked stays P and an OD stays OD',()=>{
- assert.equal(driverDay({state:'locked',hrVtc:true}).mark,'VTC');
+// Owner, 1 Dec 2026, later the same day ("put the VTC user to OD"): a VTC training day is OD, paid.
+test('VTC training approved in HR Pulse is OD (paid) for drivers and staff; a day worked stays P',()=>{
+ assert.deepEqual([driverDay({state:'locked',hrVtc:true}).mark,driverDay({state:'locked',hrVtc:true}).note],['OD','On Duty (OD): VTC training']);
  assert.equal(driverDay({state:'locked',hrVtc:true,duties:[vlb('d','S1',5)]}).mark,'P');
  assert.equal(driverDay({state:'locked',hrVtc:true,hrOd:true}).mark,'OD');
  assert.match(driverDay({state:'pending',hrVtc:true}).note,/VTC training approved in HR Pulse/);
- assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true}).mark,'VTC');
+ assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true}).mark,'OD');
+ assert.equal(staffDay({date:'2026-11-09',today:'2026-12-02',vtc:true,holiday:{name:'Guru Nanak Jayanti'}}).mark,'OD');
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true,punch:{inTime:'08:00',outTime:'17:00'}}).mark,'P');
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true,od:true}).mark,'OD');
- assert.equal(finalStaffDay({date:'2026-11-10',today:'2026-12-02',attendance:{status:'VTC'}}).mark,'VTC','a VTC day HR Pulse locked stays VTC');
- assert.equal(paidShare('VTC'),0);
+ assert.equal(finalStaffDay({date:'2026-11-10',today:'2026-12-02',attendance:{status:'VTC'}}).mark,'OD','a VTC day HR Pulse locked is OD');
+ assert.equal(paidShare('VTC'),0,'VTC of a roster saved before stays not paid');
 });
 
 test('a gate pass above the free minutes cuts the full time out from a worked day, at a day per 8 hours',()=>{
@@ -441,8 +443,8 @@ test('a gate pass above the free minutes cuts the full time out from a worked da
   gatePasses:[{number:'2711',date:'2026-11-02',minutes:120,out:'10:00',back:'12:00',type:'Personal'},{number:'2711',date:'2026-11-02',minutes:180,out:'13:00',back:'16:00',type:'Official duty',cut:false},
    {number:'2711',date:'2026-11-03',minutes:45,out:'15:00',back:'15:45',type:'Personal'},{number:'2711',date:'2026-11-04',minutes:300,out:'09:00',back:'14:00',type:'Medical'}]});
  const ramesh=after.people.find(p=>p.number==='8812'),santosh=after.people.find(p=>p.number==='2711'),old=before.people.find(p=>p.number==='2711');
- assert.equal(ramesh.days['2026-11-10'].mark,'VTC');
- assert.equal(ramesh.payableDays,before.people.find(p=>p.number==='8812').payableDays,'an A day turned VTC is still not paid');
+ assert.equal(ramesh.days['2026-11-10'].mark,'OD');
+ assert.equal(ramesh.payableDays,before.people.find(p=>p.number==='8812').payableDays+1,'an A day turned VTC is OD and paid');
  assert.deepEqual(santosh.days['2026-11-02'].gatePass,{minutes:120,cut:0.25});
  assert.match(santosh.days['2026-11-02'].note,/Gate pass 10:00–12:00, 13:00–16:00 Official duty, not cut \(120 min Personal\): 0\.25 day cut/);
  assert.deepEqual(santosh.days['2026-11-04'].gatePass,{minutes:0,cut:0},'owner, 1 Dec 2026: only a Personal pass is cut; Medical is not');
@@ -460,7 +462,7 @@ test('the live roster takes VTC and gate passes from HR Pulse for the site\'s pe
  hrLeave.gatePasses=[{id:'g1',number:'2711',date:'2026-11-02',minutes:120,out:'10:00',back:'12:00',type:'Personal'},{id:'g2',number:'2711',date:'bad',minutes:120}];
  hrLeave.gatePassRule={freeMinutes:60,hoursPerDay:8};
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
- assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-10'].mark,'VTC');
+ assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-10'].mark,'OD');
  assert.equal(live.people.find(p=>p.number==='2711').gatePassCut,0.25);
  assert.deepEqual([live.hrLeave.vtc,live.hrLeave.gatePasses],[1,1],'another site\'s person and a broken date are left out');
 });

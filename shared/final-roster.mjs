@@ -8,7 +8,9 @@
 //   - "present days only": payable days = P + PH-W + OD + half of HD. Nothing else is paid, except the paid leave of
 //     other staff he added the same day (Leave Master, shared/leave-master.mjs): a paid leave day (L) is a payable day.
 //   - "Weekly off is not applicable in our organization": there is no weekly-off mark; every day is a working day.
-//   - "vtc not to be counted": a VTC day shows as VTC and is not paid.
+//   - "vtc not to be counted": a VTC day showed as VTC and was not paid. Replaced on 1 Dec 2026 (owner: "put the VTC user
+//     to OD", Roster: VTC days as OD, paid): a VTC training day is OD, paid like any day on duty. VTC stays in MARKS only
+//     for rosters saved before.
 //   - a single punch "can edited from absent to present, but maintain a user wise report who has sanctioned": it is MP
 //     (not paid) until HR decides it, and every decision is kept with who, when and why.
 //   - "not ot hrs, it is ot days", and "no OT shall be provided if the trip card trips are 0 for the VLB. For ELB, if
@@ -16,8 +18,8 @@
 //   - a locked roster is unlocked only by a Director, with an OTP.
 // The hours of a full day for staff are a sample HR may change (STAFF_RULES).
 // From HR Pulse after its final approval (owner, 1 Dec 2026, caliber-hr server/mis-leave-od.mjs), besides leave and OD:
-//   - VTC: an OD request of duty type VTC training. The day is VTC (not paid), for drivers and other staff alike; a day
-//     worked stays P and an OD of the day is OD.
+//   - VTC: an OD request of duty type VTC training. The day is OD (paid), for drivers and other staff alike; a day
+//     worked stays P.
 //   - Gate pass: only a Personal pass is cut (owner, 1 Dec 2026: "only cut personal gate passes"); Official duty and
 //     Medical passes are written on the day, never cut. HR Pulse's Attendance Policy rule: up to gatePassRule.freeMinutes
 //     of Personal pass in a day is free; above it the FULL time out is cut at a day ÷ hoursPerDay per hour, from the payable share of a worked day (P, HD, PH-W). The cut is
@@ -48,7 +50,7 @@ export const MARKS=Object.freeze([
  {mark:'L',label:'Paid leave (approved in HR Pulse)',paid:1},
  {mark:'HD',label:'Half day',paid:0.5},
  {mark:'PH',label:'Public Holiday, not worked',paid:0},
- {mark:'VTC',label:'VTC Training (not paid)',paid:0},
+ {mark:'VTC',label:'VTC Training (rosters saved before 1 Dec 2026, not paid)',paid:0},
  {mark:'LWP',label:'Leave without pay',paid:0},
  {mark:'A',label:'Absent',paid:0},
  {mark:'MP',label:'Miss punch (HR to decide)',paid:0,open:true},
@@ -133,12 +135,12 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  const extra=duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(duties.length-1>ot?' (a shift with 0 trips or 0 hours gives no OT)':''):'';
  if(holiday){
   if(worked)return {mark:'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
-  if(od)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)`};
+  if(od||vtc)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)${od?'':': VTC training'}`};
   return {mark:'PH',ot:0,note:holiday.name+': not worked'};
  }
  if(worked)return {mark:'P',ot,shifts,note:from+extra};
  if(od)return {mark:'OD',ot:0,note:'On Duty (OD)'};
- if(vtc)return {mark:'VTC',ot:0,note:'VTC Training: not counted for pay'};
+ if(vtc)return {mark:'OD',ot:0,vtc:true,note:'On Duty (OD): VTC training'};
  return {mark:'A',ot:0,note:'No trip card'};
 }
 
@@ -178,7 +180,7 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,
  if(worked&&holiday)return {...out,mark:'PH-W',note:`${holiday.name}: worked · ${note}${by}`};
  if(worked)return {...out,mark:base,note:note+by};
  if(od)return {...out,mark:'OD',note:'On Duty (OD)'+(punch?' · '+note:'')};
- if(vtc)return {...out,mark:'VTC',note:'VTC Training approved in HR Pulse: not counted for pay'+(punch?' · '+note:'')};
+ if(vtc)return {...out,mark:'OD',vtc:true,note:'On Duty (OD): VTC training approved in HR Pulse'+(punch?' · '+note:'')};
  if(base==='MP')return {...out,mark:'MP',note:note+' · only one punch: HR decides Present, Half day or Absent'};
  if(holiday)return {...out,mark:'PH',note:holiday.name+': not worked'+by};
  return {...out,mark:'A',note:note+by};
@@ -188,7 +190,7 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,
 // are accepted here; calendar marks retain their existing MIS rules until HR has locked them under a supported mark.
 export function finalStaffDay({date,today,attendance=null}){
  if(today&&date>today)return {mark:''};
- const source=text(attendance?.status).toUpperCase(),mark=['P','HD','A','OD','PH','L','VTC'].includes(source)?source:source==='CO'?'L':'';
+ const source=text(attendance?.status).toUpperCase(),mark=['P','HD','A','OD','PH','L'].includes(source)?source:source==='CO'?'L':source==='VTC'?'OD':'';
  return mark?{mark,final:true,hrMark:source,note:`Final Attendance from HR Pulse: ${source}`} : null;
 }
 
