@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -282,7 +282,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const classification='GET /api/integrations/hr/salary-classification';
  const classificationSteps=routes[classification];
  delete routes[classification];
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
  for(const key of Object.keys(routes)){const [method,path]=key.split(' ');assert.equal(allowed(method,path),true,key);}
@@ -483,4 +483,30 @@ test('salary by scheme (owner, 1 Dec 2026): one calculation per scheme; a month 
  const fixLines=(await salary.run({calcNo:fix.calcNo,user:office})).lines;
  assert.deepEqual([fix.totals.employees,fixLines.find(l=>l.number==='2602').otherIncome],[2,100],'the Non-HPC sheet takes the entry made after HPC moved on');
  assert.equal((await db.query("SELECT count(*)::int AS n FROM mis_salary_runs WHERE month='2026-11' AND replaced_at IS NULL")).rows[0].n,2,'HPC and Non-HPC, one each');
+});
+
+test('readiness by scheme (owner, 1 Dec 2026): a scheme that is all right processes; Scheme not set is never processed',async t=>{
+ assert.deepEqual(schemeReadiness({locked:false,employees:5}).state,'blocked');
+ assert.match(schemeReadiness({locked:false,employees:5}).reason,/not locked/);
+ assert.match(schemeReadiness({locked:true,employees:5,missing:2}).reason,/2 people with payable days and missing salary details/);
+ assert.deepEqual([schemeReadiness({locked:true,employees:0}).state,schemeReadiness({locked:true,employees:3,toPay:1500}).state],['empty','ready']);
+ assert.equal(schemeReadiness({locked:true,employees:3,run:{calcNo:'SC-0001',stage:'With RHR for review'}}).reason,'Saved as SC-0001 · With RHR for review');
+ assert.match(schemeReadiness({locked:true,employees:3,combined:{calcNo:'SC-0900'}}).reason,/SC-0900 holds both schemes/);
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ // 8812 HPC and 2602, 3301 Non-HPC on the master; 9999 has payable days and no scheme.
+ await salary.masterSave({site:'Majri OC',lines:[MASTER[0],MASTER[1]],source:'import',user:office});
+ state.people=[...state.people.slice(0,3),rosterLine('9999',12)];
+ let r=await salary.readiness({site:'Majri OC',month:'2026-11',user:office});
+ assert.deepEqual([r.schemes.HPC.state,r.schemes.FIX.state,r.noScheme.withDays],['blocked','blocked',2],'roster not locked; 3301 and 9999 have no salary master line');
+ state.locked=true;
+ r=await salary.readiness({site:'Majri OC',month:'2026-11',user:office});
+ assert.deepEqual([r.schemes.HPC.state,r.schemes.HPC.employees,r.schemes.FIX.state,r.noScheme.people.map(p=>p.employeeId).sort()],['ready',1,'ready',['CMPL3301','CMPL9999']],'HPC ready; Non-HPC ready for 2602; the people with no scheme are counted apart and not processed');
+ const hpc=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ r=await salary.readiness({site:'Majri OC',month:'2026-11',user:office});
+ assert.deepEqual([r.schemes.HPC.state,r.schemes.HPC.run.calcNo,r.schemes.FIX.state],['saved',hpc.calcNo,'ready']);
+ await refused(salary.save({site:'Majri OC',month:'2026-11',scheme:'NONE',payDate:'2026-12-02',user:office}),400,/HPC or Non-HPC/);
+ const page=source('src/salary-processing.jsx');
+ assert.match(page,/\/api\/salary\/readiness\?site=/);
+ assert.match(page,/Salary is not processed for these/);
 });

@@ -74,6 +74,15 @@ export default function SalaryProcessing({session,ReportSection}){
   ask('/api/salary/master?site='+encodeURIComponent(opened.site)).then(a=>{if(live)setPeople(a);}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};
  },[site,stampKey,Boolean(opened?.role.view)]);
+ // Each scheme's readiness for the month (owner, 1 Dec 2026): ready to process, blocked and why, or saved.
+ const [ready,setReady]=useState(null);
+ useEffect(()=>{
+  setReady(null);
+  if(!opened?.role.view)return;
+  let live=true;
+  ask(`/api/salary/readiness?site=${encodeURIComponent(opened.site)}&month=${month}`).then(a=>{if(live)setReady(a);}).catch(()=>{});
+  return()=>{live=false};
+ },[site,month,stampKey,Boolean(opened?.role.view)]);
  const choices=opened?SCHEME_CHOICES.filter(([key])=>key==='ALL'?Boolean(opened.runs?.ALL):key==='NONE'?opened.role.view:true):[];
  const chosen=choices.some(([key])=>key===scheme)?scheme:'HPC';
  const tabs=opened?tabsFor(opened.role,chosen):[],shown=tabs.some(([key])=>key===tab)?tab:tabs[0]?.[0]||'';
@@ -109,11 +118,19 @@ export default function SalaryProcessing({session,ReportSection}){
   {opened&&<>
    <div className="sp-schemes" role="radiogroup" aria-label="Salary scheme">
     <span className="sp-schemes-label">Salary scheme</span>
-    {choices.map(([key,label,how])=>{const count=people?.schemes?.[key],run=opened.runs?.[key];
-     return <button type="button" key={key} role="radio" aria-checked={chosen===key} className={'sp-scheme'+(chosen===key?' sp-scheme-on':'')} onClick={()=>{setScheme(key);setNotice('');}}>
-      <strong>{label}{count!==undefined&&key!=='ALL'?` · ${count}`:''}</strong><span className="cr-sub">{run?`${run.calcNo} · ${run.stage}`:how}</span>
+    {choices.map(([key,label,how])=>{const count=people?.schemes?.[key],run=opened.runs?.[key],status=ready?.schemes?.[key];
+     // Scheme not set is never processed: marked red while anybody is in it.
+     const tone=key==='NONE'?(count>0?'sp-excluded':'sp-ok'):status?'sp-'+status.state:'';
+     const line=key==='NONE'?(count>0?`Not processed${ready?.noScheme?.withDays?` · ${ready.noScheme.withDays} with payable days`:''}`:'Everybody has a scheme')
+      :status?status.reason:run?`${run.calcNo} · ${run.stage}`:how;
+     return <button type="button" key={key} role="radio" aria-checked={chosen===key} className={'sp-scheme '+tone+(chosen===key?' sp-scheme-on':'')}
+      onClick={()=>{setScheme(key);setNotice('');if(status?.state==='ready')setTab('sheet');}}>
+      <strong>{status?.state==='ready'?'✓ ':key==='NONE'&&count>0||status?.state==='blocked'?'⚠ ':''}{label}{count!==undefined&&key!=='ALL'?` · ${count}`:''}</strong><span className="sp-scheme-state">{line}</span>
      </button>;})}
    </div>
+   {chosen==='NONE'&&people?.schemes?.NONE>0&&<p className="sp-excluded-note" role="status"><strong>Salary is not processed for these {people.schemes.NONE.toLocaleString('en-IN')} {people.schemes.NONE===1?'person':'people'}</strong>{ready?.noScheme?.withDays?` (${ready.noScheme.withDays} of them have payable days in ${monthLabel(month)})`:''}. They are in neither the HPC nor the Non-HPC calculation until they get a scheme: choose HPC or Non-HPC (Fixed) on each line below and save.</p>}
+   {(chosen==='HPC'||chosen==='FIX')&&ready?.schemes?.[chosen]&&<p className={ready.schemes[chosen].state==='ready'?'am-notice':'am-note'} role="status">
+    <strong>{RUN_SCHEME_LABEL[chosen]}:</strong> {ready.schemes[chosen].reason}.{ready.schemes[chosen].state==='ready'?' Open Salary sheet and save the calculation to process it.':''}{ready.schemes[chosen].noBank?` ${ready.schemes[chosen].noBank} without bank details: they are held by the system at the Director's approval until the account is entered.`:''}</p>}
    {chosen!=='NONE'&&chosen!=='ALL'&&opened.role.view&&people?.schemes?.NONE>0&&<p className="cr-refused">{people.schemes.NONE} {people.schemes.NONE===1?'person of':'people of'} {opened.site} {people.schemes.NONE===1?'has':'have'} no salary scheme yet and {people.schemes.NONE===1?'is':'are'} in neither calculation. Give them a scheme under "Scheme not set".</p>}
    {chosen==='ALL'&&<p className="am-note">{opened.runs.ALL.calcNo} was saved before salary was split by scheme: it holds both schemes for {monthLabel(month)} and is reviewed, approved and paid as it is. To save HPC and Non-HPC separately instead, delete it while it is with Office HR (Employee salary).</p>}
    <div className="am-actions" role="tablist" aria-label="Salary sections">{tabs.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={shown===key} className={shown===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>

@@ -132,3 +132,12 @@
 .caliber-recheck .sp-scheme{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:180px;padding:8px 12px;border:1px solid #b9c0cc;border-radius:8px;background:#fff;color:#1d2433;text-align:left;cursor:pointer}
 .caliber-recheck .sp-scheme .cr-sub{font-weight:400}
 .caliber-recheck .sp-scheme-on{border:2px solid #92400e;background:#fff7ed;color:#7c2d12}
+/* Salary scheme readiness (owner, 1 Dec 2026): ready, blocked, saved; Scheme not set is never processed */
+.caliber-recheck .sp-scheme-state{font-size:12px;font-weight:600}
+.caliber-recheck .sp-ready{border-color:#1f7a4d;background:#eaf7f0}.caliber-recheck .sp-ready .sp-scheme-state{color:#14532d}
+.caliber-recheck .sp-blocked{border-color:#b45309;background:#fffbeb}.caliber-recheck .sp-blocked .sp-scheme-state{color:#92400e}
+.caliber-recheck .sp-saved{border-color:#1d4ed8;background:#eff6ff}.caliber-recheck .sp-saved .sp-scheme-state{color:#1e3a8a}
+.caliber-recheck .sp-empty .sp-scheme-state{color:#6b7280}
+.caliber-recheck .sp-excluded{border-color:#b91c1c;background:#fef2f2;color:#7f1d1d}.caliber-recheck .sp-excluded .sp-scheme-state{color:#b91c1c}
+.caliber-recheck .sp-scheme-on{box-shadow:0 0 0 3px rgba(146,64,14,.35)}
+.sp-excluded-note{border:1px solid #b91c1c;background:#fef2f2;color:#7f1d1d;border-radius:8px;padding:10px 12px}

@@ -28,6 +28,19 @@ export const RUN_SCHEME_LABEL={HPC:'HPC',FIX:'Non-HPC (Fixed)',ALL:'HPC + Non-HP
 export const runScheme=value=>{const s=String(value??'').trim().toUpperCase();return RUN_SCHEMES.includes(s)?s:'';};
 // The scheme a salary master line puts the person in: 'NONE' while the scheme is not chosen.
 export const personScheme=master=>SCHEMES.includes(master?.scheme)?master.scheme:'NONE';
+// Whether one scheme's salary can be processed now (owner, 1 Dec 2026: "if my HPC is all ok, it should process for salary,
+// and same way for non-hpc also ... it should highlight and should not work for (scheme not set)").
+// state: 'ready' (save it now), 'blocked' (reason says why), 'saved' (a calculation stands: run) or 'empty' (nobody to pay).
+// Bank details missing do not block: such a salary is held by the system at the approval.
+export function schemeReadiness({locked,combined=null,run=null,employees=0,toPay=0,missing=0}){
+ const n=(count,one,many)=>`${count.toLocaleString('en-IN')} ${count===1?one:many}`;
+ if(run)return {state:'saved',reason:`Saved as ${run.calcNo} · ${run.stage}`,run};
+ if(combined)return {state:'blocked',reason:`${combined.calcNo} holds both schemes (saved before the split)`};
+ if(!locked)return {state:'blocked',reason:'Final Attendance Roster not locked for salary'};
+ if(missing)return {state:'blocked',reason:`${n(missing,'person','people')} with payable days and missing salary details`};
+ if(!employees)return {state:'empty',reason:'Nobody with payable days'};
+ return {state:'ready',reason:`Ready to process: ${n(employees,'employee','employees')} · to pay ₹${Math.round(toPay).toLocaleString('en-IN')}`};
+}
 export const SKILLS=Object.freeze(['A','B','C','D']);
 export const PT_STATES=Object.freeze(['Madhya Pradesh','Maharashtra','None']);
 export const MESS_UNITS=Object.freeze(['day','month','none']);
