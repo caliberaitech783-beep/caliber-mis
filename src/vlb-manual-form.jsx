@@ -2,6 +2,7 @@ import {transferPeriodLabel} from '../shared/log-book-transfers.mjs';
 import {shiftMeterIssues,hmrMeterReplaced} from '../shared/trip-card-rules.mjs';
 import {idleShiftHours} from '../shared/breakdown-hours-source.mjs';
 import BreakdownHoursField from './breakdown-hours-field.jsx';
+import MeterFaultApproval from './meter-fault-approval.jsx';
 import {logBookEmployees} from '../shared/log-book-employees.mjs';
 import {blankTrip,nextTripEntry} from '../shared/trip-entry.mjs';
 import SmartSelect from './smart-select.jsx';
@@ -200,7 +201,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch}){
 {vehicle&&<><Field label="Opening reading (KMR)"><input type="number" min="0" step="0.001" required value={form.openingKmr} onChange={e=>update('openingKmr',e.target.value)}/></Field>
 <Field label="Closing reading (KMR)" issue={meterIssues.closingKmr}><input type="number" min="0" step="0.001" required value={form.closingKmr} onChange={e=>update('closingKmr',e.target.value)}/></Field>
 </>}<Field label="Opening reading (HMR)"><input type="number" min="0" step="0.001" required value={form.openingHmr} onChange={e=>update('openingHmr',e.target.value)}/></Field>
-<Field label="Closing reading (HMR)" issue={meterIssues.closingHmr}><input type="number" min="0" step="0.001" required value={form.closingHmr} onChange={e=>update('closingHmr',e.target.value)}/></Field>{hmrMeterReplaced(form)&&<Field label="Actual working hours" hint="HMR meter replaced during the shift" issue={meterIssues.replacementHmr}><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}
+<Field label="Closing reading (HMR)" issue={meterIssues.closingHmr}><input type="number" min="0" step="0.001" required value={form.closingHmr} onChange={e=>update('closingHmr',e.target.value)}/></Field>{hmrMeterReplaced(form)&&<Field label="Actual working hours" hint="HMR meter replaced during the shift" issue={meterIssues.replacementHmr}><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}{vehicle&&<div className="logbook-field wide"><MeterFaultApproval api={api} card={{...form,door:asset?.door||''}} approvalId={form.meterFaultApprovalId||''} onApproved={id=>update('meterFaultApprovalId',id)}/></div>}
 <Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR" issue={meterIssues.closingKmr}><output>{fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR" issue={meterIssues.closingHmr}><output>{fixed(hmr)}</output></Field>
      </div></section>
 
