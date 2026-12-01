@@ -57,6 +57,24 @@ test('Roster 1: a driver or operator day comes from the trip card of a day the D
  assert.equal(driverDay({state:'locked',presence:[{flag:'od'}],holiday}).mark,'OD');
 });
 
+// Owner, 1 Dec 2026: "i need the od master working for Driver/ Operator category also ... it should fetch the details in
+// final attendence roaster". An OD approved in HR Pulse counts for a driver or operator as for other staff.
+test('Roster 1: an OD approved in HR Pulse makes a driver\'s locked day with no trip card OD; a day worked stays P',()=>{
+ assert.equal(driverDay({state:'locked',hrOd:true}).mark,'OD');
+ assert.equal(driverDay({state:'locked',hrOd:true}).note,'On Duty (OD)');
+ assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)],hrOd:true}).mark,'P','a trip card of the day comes first');
+ assert.equal(driverDay({state:'locked',hrOd:true,holiday:{name:'Diwali'}}).mark,'OD');
+ assert.equal(driverDay({state:'pending',hrOd:true}).mark,'?','still nothing counts before the Directors lock the day');
+ assert.match(driverDay({state:'pending',hrOd:true}).note,/On Duty \(OD\) approved in HR Pulse/);
+ const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,duties:DUTIES,presence:PRESENCE,locked:new Set(allNovember),punches:PUNCHES,
+  odStaff:[{number:'8812',from:'2026-11-02',to:'2026-11-02',source:'hr'},{number:'8812',from:'2026-11-06',to:'2026-11-08',source:'hr'}]});
+ const ramesh=roster.people.find(p=>p.number==='8812');
+ assert.equal(ramesh.category,'driver');
+ assert.deepEqual(['2026-11-02','2026-11-06','2026-11-07','2026-11-08','2026-11-10'].map(d=>ramesh.days[d].mark),['P','OD','OD','OD','A'],
+  'a trip card day stays P, the OD days without a card are OD, after the OD it is A again');
+ assert.equal(ramesh.counts.OD,4,'with the OD of 5 Nov from the trip card');
+});
+
 test('Roster 2: the biometric punch is final; a single punch is MP until HR decides it',()=>{
  const day=(punch,more={})=>staffDay({date:'2026-11-10',today:'2026-11-28',punch,...more});
  assert.equal(punchHours({inTime:'09:00',outTime:'18:00'}),9);

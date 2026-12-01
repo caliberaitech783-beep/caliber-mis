@@ -112,11 +112,13 @@ export const otDaysOf=duties=>Math.max(0,(duties||[]).filter(dutyShowsWork).leng
 // state: 'locked' (the Directors locked the site's day), 'pending' (not yet) or 'future'.
 // duties: the person's duty lines of the date at the site; presence: his presence lines there (Present — 0 trips,
 // VTC Training, OD, a second operator, a Present marked by HR Pulse with an OTP).
-export function driverDay({state,duties=[],presence=[],holiday=null}){
+// hrOd: the day is in an OD approved in HR Pulse (owner, 1 Dec 2026: "i need the od master working for Driver/ Operator
+// category also ... it should fetch the details in final attendence roaster"). A day worked on a trip card stays P.
+export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false}){
  if(state==='future')return {mark:'',ot:0};
- if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'};
+ if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR Pulse.':'')};
  const work=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),worked=duties.length>0||work.length>0;
- const od=presence.some(p=>p.flag===OD_FLAG),vtc=presence.some(p=>p.flag===TRAINING_FLAG);
+ const od=hrOd||presence.some(p=>p.flag===OD_FLAG),vtc=presence.some(p=>p.flag===TRAINING_FLAG);
  const ot=worked?otDaysOf(duties):0;
  const shifts=[...new Set(duties.map(d=>text(d.shift)).filter(Boolean))].sort();
  const from=duties.length?duties.map(d=>`${text(d.logBook)||'Card'} ${text(d.shift)}`.trim()).join(', '):work.length?'Present — 0 trips':'';
@@ -203,7 +205,8 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // duties:   duty lines of the attendance read at the site (otDuties); presence: its presence lines (attendanceEquipment)
 // locked:   Set of the dates of the month the Directors locked at the site
 // punches:  biometric days of the month: [{caliberCode,date,inTime,outTime,site,presentByHr,corrected}]
-// holidays: the Public Holiday calendar; odStaff: OD Master records of staff: [{number,from,to}]
+// holidays: the Public Holiday calendar; odStaff: OD Master records of staff, and the OD approved in HR Pulse of
+//           anyone, drivers and operators too: [{number,from,to}]
 // sanctions: the live single-punch decisions: [{number,date,decision,by,name,at,reason}]
 // staffOt:  OT days HR entered for staff: [{number,days,by,name,reason}]
 // leaves:   Leave Master entries of other staff: [{id,number,from,to,reason}]; leaveRule: {perYear,maxAtOnce} or null (no
@@ -237,7 +240,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   for(const date of days){
    const holiday=holidayOn(holidays,site,date);
    let day=category===DRIVER
-    ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday})
+    ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date)})
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
