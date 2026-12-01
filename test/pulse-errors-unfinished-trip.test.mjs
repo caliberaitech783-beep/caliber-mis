@@ -2,7 +2,7 @@
 // back but I don't want this thing to continue further".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {unfinishedTripIssues,openLastTrip,startsWithUnloading,UNFINISHED_TRIP_RULE_FROM} from '../shared/vlb-trip-handover.mjs';
+import {unfinishedTripIssues,openLastTrip,startsWithUnloading} from '../shared/vlb-trip-handover.mjs';
 import {assertTripsFinished,PREVIOUS_SHIFT_CARD_SQL} from '../server/rules/vlb-unfinished-trip.mjs';
 import {scanFieldIssues} from '../src/scan-field-review.mjs';
 
@@ -37,14 +37,16 @@ test('the next card must begin with the open trip\'s unloading before any new lo
  const db=client(openPrevious);
  await assert.rejects(assertTripsFinished(db,card([row('05:10','05:26')])),/VLB_J\/01ST-DEC26\/S3\/009 \(01-12-26, Shift C\) ends with trip 2 loaded at 04:30 and never unloaded/);
  assert.equal(db.calls[0].sql,PREVIOUS_SHIFT_CARD_SQL);
- assert.deepEqual(db.calls[0].args,[118,'2026-12-01','III',UNFINISHED_TRIP_RULE_FROM,null]);
+ assert.deepEqual(db.calls[0].args,[118,'2026-12-01','III','2026-12-01',null]);
  await assert.doesNotReject(assertTripsFinished(client(openPrevious),card([row('','05:04',''),row('05:10','05:26')])));
  await assert.doesNotReject(assertTripsFinished(client([{...openPrevious[0],data:card([row('03:40','04:00')])}]),card([row('05:10','05:26')])));
 });
 
-test('cards saved before the rule are left as they are when edited',async()=>{
- const old=client(openPrevious,'2026-11-20T10:00:00Z');
- await assert.doesNotReject(assertTripsFinished(old,card([row('05:10',''),row('06:00','06:20')]),{recordId:'77'}));
- const fresh=client(openPrevious,'2026-12-02T10:00:00Z');
- await assert.rejects(assertTripsFinished(fresh,card([row('05:10',''),row('06:00','06:20')]),{recordId:'78'}),/Trip 1 loaded at 05:10 has no unloading time/);
+// Owner, 1 Dec 2026 (R8): the rules follow the card's book date, never when it is saved or edited.
+test('a November card, uploaded or edited in December, is not held to the rules; a December card is',async()=>{
+ const november=client(openPrevious);
+ await assert.doesNotReject(assertTripsFinished(november,card([row('05:10',''),row('06:00','06:20')],{bookDate:'2026-11-30',cardShift:'III'})));
+ await assert.doesNotReject(assertTripsFinished(november,card([row('05:10',''),row('06:00','06:20')],{bookDate:'2026-11-30'}),{recordId:'77'}));
+ assert.equal(november.calls.length,0);
+ await assert.rejects(assertTripsFinished(client([]),card([row('05:10',''),row('06:00','06:20')]),{recordId:'78'}),/Trip 1 loaded at 05:10 has no unloading time/);
 });
