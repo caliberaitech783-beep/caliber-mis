@@ -15,6 +15,7 @@ import {BankFile,HoldLedger} from './salary-bank.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
 import MasterImportPreview from './master-import-preview.jsx';
 import {defaultImportSelection,selectedImportRecords,UPDATE_IMPORT_LABELS} from './master-import-preview.mjs';
+import {MASTER_GROUPS,MASTER_STATES,masterTiles,masterGroups,masterGroupTotal,filterMaster} from '../shared/salary-master-drill.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -303,9 +304,28 @@ function Master({ask,site,ReportSection,onChanged}){
  };
  const set=key=>event=>{const value=event.target.value;setForm({...form,[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})});};
  const chosen=people.find(p=>p.number===picked);
+ // Drill-down (owner, 1 Dec 2026): tiles → a group → one figure → the people → one person's line. shared/salary-master-drill.mjs.
+ const [drill,setDrill]=useState({by:'designation',group:null,state:''}),listTop=useRef(null);
+ const byLabel=(MASTER_GROUPS.find(([key])=>key===drill.by)||MASTER_GROUPS[0])[1];
+ const inGroup=filterMaster(people,{by:drill.by,group:drill.group}),tiles=masterTiles(inGroup),groups=masterGroups(people,drill.by);
+ const shownPeople=filterMaster(people,drill);
+ const narrow=(next,jump=true)=>{setDrill(old=>({...old,...next}));if(jump)requestAnimationFrame(()=>listTop.current?.scrollIntoView({behavior:'smooth',block:'start'}));};
+ const figure=(row,state)=>{const count=state?row[state]:row.people;
+  return count?<button type="button" className="sp-figure" title={`Show ${count} ${count===1?'person':'people'}`} onClick={event=>{event.stopPropagation();narrow({group:row.total?null:row.value,state});}}>{count.toLocaleString('en-IN')}</button>:<span className="sp-zero">0</span>;};
+ const groupColumns=[{key:'value',label:byLabel,value:r=>r.value},
+  {key:'people',label:'People',value:r=>r.people,render:r=>figure(r,'')},{key:'complete',label:'Complete',value:r=>r.complete,render:r=>figure(r,'complete')},
+  {key:'missing',label:'Missing salary details',value:r=>r.missing,render:r=>figure(r,'missing')},{key:'noBank',label:'Without bank details',value:r=>r.noBank,render:r=>figure(r,'noBank')},
+  {key:'noScheme',label:'Missing scheme',value:r=>r.noScheme,render:r=>figure(r,'noScheme')},{key:'noSkill',label:'Missing skill',value:r=>r.noSkill,render:r=>figure(r,'noSkill')},
+  {key:'noFixed',label:'Missing fixed salary',value:r=>r.noFixed,render:r=>figure(r,'noFixed')}];
+ const TILES=[['','People','sp-tile-all'],['missing','Missing salary details','sp-tile-missing'],['noBank','Without bank details','sp-tile-bank'],['complete','Complete','sp-tile-done']];
+ const tileCount={'':tiles.people,missing:tiles.missing,noBank:tiles.noBank,complete:tiles.complete};
  return <>
-  {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> people of {site.site}</span><span><strong>{data.missing}</strong> missing salary details</span><span><strong>{data.noBank}</strong> without bank details</span>
-   {data.origins&&<span>Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR</span>}</div>}
+  {data&&<div className="sp-tiles" role="group" aria-label="Salary master summary">
+   {TILES.map(([state,label,tone])=><button type="button" key={label} className={'sp-tile '+tone+(drill.state===state?' is-on':'')} aria-pressed={drill.state===state} onClick={()=>narrow({state:drill.state===state&&state?'':state})}>
+    <strong>{tileCount[state].toLocaleString('en-IN')}</strong><span>{label}</span></button>)}
+  </div>}
+  {data&&<p className="sp-tiles-note">{drill.group?<>{byLabel} <strong>{drill.group}</strong> of {site.site}. <button type="button" className="sp-link" onClick={()=>narrow({group:null},false)}>Show all of {site.site}</button></>:<>All people of {site.site} in Employee Master. Press a tile, a group or any figure to see the people behind it.</>}
+   {data.origins&&<> Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR.</>}</p>}
   {data?.hrWarning&&<p className="cr-error" role="status">{data.hrWarning}</p>}
   {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so salary and bank details cannot be filled from Employee Master.</p>}
   {site.role.prepare&&<details className="am-form">
@@ -324,9 +344,21 @@ function Master({ask,site,ReportSection,onChanged}){
   </div>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {problems.length>0&&<ul className="cr-refused">{problems.slice(0,50).map((p,i)=><li key={i}>Line {p.line} · {p.employeeId}: {p.problem}</li>)}{problems.length>50&&<li>… and {problems.length-50} more.</li>}</ul>}
-  <ReportSection key="sp-master" reportKey="Salary master" title={`Step 2 · Salary master · ${site.site}`} category="salary-master" dataReady={Boolean(data)} recordDateFilter={false}
-   description={site.role.prepare?'Every person of the location in Employee Master. Press a line to enter or change its salary master.':'Every person of the location in Employee Master with the salary master line.'}
-   rows={people} columns={columns} rowKey={r=>r.number} rowClassName={r=>(r.problem||r.bankProblem?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={site.role.prepare?open:null} emptyMessage={data?'No one at this location in Employee Master.':'Reading…'}/>
+  {data&&<div className="am-actions sp-group-by" role="tablist" aria-label="Group the salary master by"><span>Group by</span>{MASTER_GROUPS.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={drill.by===key} className={drill.by===key?'cr-run':''} onClick={()=>narrow({by:key,group:null},false)}>{label}</button>)}</div>}
+  {data&&<ReportSection key={'sp-master-groups-'+drill.by} reportKey={'Salary master by '+byLabel} title={`Step 2 · Salary master by ${{designation:'designation',skill:'skill (A–D)',scheme:'scheme',origin:'source'}[drill.by]} · ${site.site}`} category="salary-master-groups" dataReady={Boolean(data)} recordDateFilter={false}
+   description={`One line per ${{designation:'designation',skill:'skill category',scheme:'scheme',origin:'source'}[drill.by]}. Press a line for its people, or a figure for just those people.`}
+   rows={groups.length?[...groups,masterGroupTotal(groups)]:[]} columns={groupColumns} rowKey={r=>r.total?'total':r.value} isTotalRow={r=>Boolean(r.total)}
+   rowClassName={r=>r.total?'tt-total':r.value===drill.group?'report-row-picked':''} onRowClick={r=>narrow({group:r.total?null:r.value,state:''})} emptyMessage="No one at this location in Employee Master."/>}
+  <div ref={listTop} className="sp-list-top"/>
+  {data&&(drill.group!==null||drill.state)&&<div className="sp-drill" role="status" aria-label="What the list shows">
+   <span>Showing <strong>{shownPeople.length.toLocaleString('en-IN')}</strong> of {people.length.toLocaleString('en-IN')}:</span>
+   {drill.group!==null&&<button type="button" className="sp-chip" title="Remove this filter" onClick={()=>narrow({group:null},false)}>{byLabel} = {drill.group} <b aria-hidden="true">✕</b></button>}
+   {drill.state&&<button type="button" className="sp-chip" title="Remove this filter" onClick={()=>narrow({state:''},false)}>{MASTER_STATES[drill.state]} <b aria-hidden="true">✕</b></button>}
+   <button type="button" className="sp-link" onClick={()=>narrow({group:null,state:''},false)}>Show everyone</button>
+  </div>}
+  <ReportSection key="sp-master" reportKey="Salary master" title={`Step 3 · Salary master · ${site.site}${drill.group!==null?' · '+drill.group:''}${drill.state?' · '+MASTER_STATES[drill.state]:''}`} category="salary-master" dataReady={Boolean(data)} recordDateFilter={false}
+   description={site.role.prepare?'Every person of the location in Employee Master (or the group and figure chosen above). Press a line to enter or change its salary master.':'Every person of the location in Employee Master (or the group and figure chosen above) with the salary master line.'}
+   rows={shownPeople} columns={columns} rowKey={r=>r.number} rowClassName={r=>(r.problem||r.bankProblem?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={site.role.prepare?open:null} emptyMessage={data?(drill.group!==null||drill.state?'No one matches the choice above.':'No one at this location in Employee Master.'):'Reading…'}/>
   {chosen&&form&&site.role.prepare&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send([form],'edit',()=>`Salary master of ${chosen.name} saved.`);}}>
    <h2>Salary master · {chosen.employeeId} {chosen.name}</h2>
    <div className="am-grid">

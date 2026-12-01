@@ -42,3 +42,32 @@
 :root[data-theme="dark"] .final-roster .fr-mark.fr-a{background:#4a1616;color:#ffd0d0}
 :root[data-theme="dark"] .final-roster .fr-mark.fr-mp{background:#6b5200;color:#fff3bf}
 :root[data-theme="dark"] .final-roster .fr-why{color:#f0c674}
+/* Salary master tiles and drill-down (owner, 1 Dec 2026: "make it bold, at least 3 times the current size"): the
+   figure is 39px, three times the 13px summary chip it replaces. shared/salary-master-drill.mjs. */
+.salary-processing .sp-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 6px}
+.salary-processing .sp-tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 18px;border:2px solid var(--line,#e5e9f1);border-radius:12px;background:var(--panel,#fff);color:var(--ink,#17233c);cursor:pointer;text-align:left;font:inherit}
+.salary-processing .sp-tile strong{font-size:39px;line-height:1.05;font-weight:800;letter-spacing:-.5px}
+.salary-processing .sp-tile span{font-size:16px;font-weight:700}
+.salary-processing .sp-tile:hover{box-shadow:0 2px 10px rgba(23,35,60,.12)}
+.salary-processing .sp-tile.is-on{outline:3px solid currentColor;outline-offset:-2px}
+.salary-processing .sp-tile-all{border-color:#9fb3d9;background:#eef3fc;color:#1d3a75}
+.salary-processing .sp-tile-missing{border-color:#f1a7a1;background:#fdecea;color:#9b1c13}
+.salary-processing .sp-tile-bank{border-color:#f3c48b;background:#fff4e5;color:#8a3f00}
+.salary-processing .sp-tile-done{border-color:#9fd8b5;background:#eaf7f0;color:#14532d}
+.salary-processing .sp-tiles-note{margin:4px 0 12px;font-size:13px}
+.salary-processing .sp-link{border:0;background:none;padding:0;color:#1d5fd1;text-decoration:underline;cursor:pointer;font:inherit}
+.salary-processing .sp-group-by{align-items:center}
+.salary-processing .sp-group-by>span{font-weight:700}
+.salary-processing .sp-figure{border:0;background:none;padding:0 2px;color:#1d5fd1;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+.salary-processing .sp-zero{color:#8a93a6}
+.salary-processing .sp-list-top{scroll-margin-top:80px}
+.salary-processing .sp-drill{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0;padding:10px 14px;border:1px solid #9fb3d9;border-radius:10px;background:#eef3fc;font-size:15px}
+.salary-processing .sp-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #1d3a75;border-radius:999px;background:#fff;color:#1d3a75;font:inherit;font-weight:700;cursor:pointer}
+@media (max-width:760px){.salary-processing .sp-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.salary-processing .sp-tile strong{font-size:32px}}
+:root[data-theme="dark"] .salary-processing .sp-tile-all{background:#14264a;border-color:#3b5a99;color:#cfe0ff}
+:root[data-theme="dark"] .salary-processing .sp-tile-missing{background:#4a1616;border-color:#8a2c2c;color:#ffd0d0}
+:root[data-theme="dark"] .salary-processing .sp-tile-bank{background:#4a2a05;border-color:#8a5a1a;color:#ffe0b8}
+:root[data-theme="dark"] .salary-processing .sp-tile-done{background:#123d24;border-color:#2e7a4d;color:#c9f2d6}
+:root[data-theme="dark"] .salary-processing :is(.sp-drill){background:#14264a;border-color:#3b5a99}
+:root[data-theme="dark"] .salary-processing .sp-chip{background:#0f1a30;color:#cfe0ff;border-color:#cfe0ff}
+:root[data-theme="dark"] .salary-processing :is(.sp-link,.sp-figure){color:#8db7ff}
