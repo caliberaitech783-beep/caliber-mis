@@ -4,7 +4,7 @@
 // user-wise report of single-punch decisions, "Final from HR" for Roster 1 and Roster 2, Lock for salary, and the
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {MARKS,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
+import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
@@ -15,7 +15,7 @@ const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2
 const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const markClass=mark=>'fr-mark fr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
-const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{day.mark}</span>:<span className="fr-mark fr-none"> </span>;
+const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{showMark(day.mark)}</span>:<span className="fr-mark fr-none"> </span>;
 const finalText=mark=>mark?`Final · ${mark.name||mark.by}`:'Not final';
 const TRAIL={'roster1-final':'Roster 1 marked final','roster1-taken-back':'Roster 1 taken back','roster2-final':'Roster 2 marked final','roster2-taken-back':'Roster 2 taken back',locked:'Locked for salary',unlocked:'Unlocked with a Director\'s OTP'};
 
@@ -59,10 +59,10 @@ export default function FinalRoster({session,ReportSection}){
  const holidayDates=new Set((roster?.holidays||[]).map(h=>h.date));
  const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
-  ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>r.days[date]?.mark||'',render:r=><Mark day={r.days[date]}/>})),
+  ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
   {key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
-  ...MARKS.filter(m=>m.mark!=='?').map(m=>({key:'m'+m.mark,label:m.mark,value:r=>r.counts[m.mark]||0})),
+  ...MARKS.filter(m=>m.mark!=='?').map(m=>({key:'m'+m.mark,label:showMark(m.mark),value:r=>r.counts[m.mark]||0})),
   {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'gate',label:'Gate pass cut (days)',value:r=>r.gatePassCut||0},{key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
  const totalLine=people.length?{total:true,employeeId:'',name:'All '+people.length,category:'',counts:Object.fromEntries(MARKS.map(m=>[m.mark,people.reduce((sum,p)=>sum+(p.counts[m.mark]||0),0)])),
   openIssues:people.reduce((sum,p)=>sum+p.openIssues,0),gatePassCut:roster.summary.gatePassCut||0,payableDays:roster.summary.payableDays,otDays:roster.summary.otDays,phWorkedDays:roster.summary.phWorked}:null;
@@ -85,7 +85,7 @@ export default function FinalRoster({session,ReportSection}){
   </header>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {notice&&<p className="am-notice" role="status">{notice}</p>}
-  <div className="am-legend fr-legend">{MARKS.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{m.mark}</span> {m.label}</span>)}</div>
+  <div className="am-legend fr-legend">{MARKS.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{showMark(m.mark)}</span> {m.label}</span>)}</div>
   {panel==='holidays'&&<Holidays ask={ask} month={month} list={list} onChanged={message=>void reload(message)}/>}
   {panel==='audit'&&<SanctionAudit ask={ask} month={month} site={site} ReportSection={ReportSection}/>}
   <ReportSection key="fr-sites" reportKey="Final Attendance Roster sites" title={`Step 1 · Sites · ${monthLabel(month)}`} category="final-roster-sites" dataReady={!busy} recordDateFilter={false}
@@ -179,7 +179,7 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startD
  const [date,setDate]=useState(single.includes(startDate)?startDate:single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
  const [otDays,setOtDays]=useState(String(person.otDays||0)),[otReason,setOtReason]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const rows=Object.entries(person.days).filter(([,day])=>day.mark).map(([day,value])=>({date:day,...value}));
- const columns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},{key:'mark',label:'Mark',value:r=>r.mark,render:r=><Mark day={r}/>},
+ const columns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},{key:'mark',label:'Mark',value:r=>showMark(r.mark),render:r=><Mark day={r}/>},
   {key:'meaning',label:'Meaning',value:r=>markInfo(r.mark)?.label||''},{key:'note',label:'Where it comes from',value:r=>r.note||''},{key:'ot',label:'OT days',value:r=>r.ot||''}];
  const send=async(what,url,method,body,message)=>{
   setBusy(what);setError('');
