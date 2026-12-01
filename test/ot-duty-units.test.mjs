@@ -27,7 +27,7 @@ const at=(sheet,label)=>sheet.columns.findIndex(c=>c.label===label);
 
 test('E3: the units of a date: duty rows, people (dummy IDs are not people) and REVIEW rows apart',()=>{
  const coloured=lines.filter(r=>r.date==='2026-12-01'&&r.flag!=='normal');
- assert.deepEqual(otDutyUnits(coloured),{rows:97,people:96,normal:0,red:53,orange:26,yellow:0,lightyellow:0,review:18,otPattern:79});
+ assert.deepEqual(otDutyUnits(coloured),{rows:97,people:96,normal:0,red:53,orange:26,yellow:0,lightyellow:0,review:18,reviewResolved:0,otPattern:79});
  assert.equal(otUnitsLine(otDutyUnits(coloured)),'97 duty rows · 96 people · 53 red · 26 orange · 18 REVIEW (brown, not confirmed OT)');
  // Every duty of 1 Nov: three normal rows more, one real person more; the two 8856 rows are nobody.
  const all=otDutyUnits(lines.filter(r=>r.date==='2026-12-01'));

@@ -16,6 +16,7 @@ import {otDutyUnits,otShiftCode,otShiftWord,otShiftText,otPayStatus,otUnitsLine}
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {OPERATIONAL_START,monthStartDate} from '../shared/operational-start.mjs';
 import './manpower-reports.css';
+import OtReviewDialog from './ot-review-dialog.jsx';
 
 const views=[['manpower','Manpower by Category'],['manpower-reconciliation','Manpower by Category Reconciliation'],['employee','Shift Performance'],['attendance','Shift Attendance Equipment Wise'],['ot','OT & Multiple Duties'],['attendance-batch','Attendance Batch-wise'],['attendance-month','Attendance Month-wise'],['attendance-site-sheet','Site Sheet vs Trip Card'],['attendance-sheet','Attendance Sheet Mismatch'],['attendance-trip-bio','Trip Card vs Bio-punch']];
 // MIS-HR OT Report (owner, 28 Nov 2026): two tabs, Payroll (locked days) and Live (every saved card).
@@ -74,7 +75,10 @@ const cutOffAnswer=response=>response?.ok
  ?'The answer arrived cut off. Press Refresh to read it again.'
  :'The server took too long to answer'+(response?.status?' ('+response.status+')':'')+'. Press Refresh in a minute, or choose fewer dates or one site.';
 // Step 4 of OT & Multiple Duties: one row per duty. Date, shift, site and category return as columns only when the list covers more than one.
-const otDutyColumns=({days,shifts,sites,equipment,month,year,opened,openDriver})=>columns([...(days?[['date','Duty date']]:[]),...(shifts?[['shift','Shift']]:[]),...(sites?[['site','Site']]:[]),...person,['category','Driver category'],...(equipment?[['equipment','Equipment category']]:[]),['doors','Door / equipment'],['makeModel','Make / model'],['logBook','Log book'],['others','Other shift worked'],['flagLabel','OT colour / reason'],['payStatus','Payroll status'],['hours','HMR hours (this shift)'],['trips','Completed VLB trips'],['otMonthRed','Red in '+monthName(month)],['otMonthOrange','Orange in '+monthName(month)],['otYearRed','Red in '+year],['otYearOrange','Orange in '+year],['books','Saved cards']]).map(otWords).map(flagChip('flagLabel')).map(driverButton(opened,openDriver)).map(keepOrder);
+// Check and resolve (owner, 1 Dec 2026, R6): a REVIEW row opens its linked duties and cards; a resolved one says so.
+const reviewAction=review=>c=>c.key!=='resolve'?c:{...c,value:r=>r.flag!=='review'?'':r.reviewResolved?'Resolved':'Check and resolve',
+ render:r=>r.flag!=='review'?'':<button type="button" className="mp-review-open" onClick={()=>review?.open?.(r)}>{r.reviewResolved?'Resolved · open':'Check and resolve'}</button>};
+const otDutyColumns=({days,shifts,sites,equipment,month,year,opened,openDriver,review})=>columns([...(days?[['date','Duty date']]:[]),...(shifts?[['shift','Shift']]:[]),...(sites?[['site','Site']]:[]),...person,['category','Driver category'],...(equipment?[['equipment','Equipment category']]:[]),['doors','Door / equipment'],['makeModel','Make / model'],['logBook','Log book'],['others','Other shift worked'],['flagLabel','OT colour / reason'],['payStatus','Payroll status'],...(review?[['resolve','Check and resolve']]:[]),['hours','HMR hours (this shift)'],['trips','Completed VLB trips'],['otMonthRed','Red in '+monthName(month)],['otMonthOrange','Orange in '+monthName(month)],['otYearRed','Red in '+year],['otYearOrange','Orange in '+year],['books','Saved cards']]).map(otWords).map(flagChip('flagLabel')).map(driverButton(opened,openDriver)).map(reviewAction(review)).map(keepOrder);
 // OT duty rows in words (E3): the shift as Day / Night, the other shifts likewise, and what the row means for pay.
 function otWords(c){
  if(c.key==='shift')return {...c,value:r=>otShiftName(r.shift)};
@@ -136,10 +140,12 @@ function driverHistory({driver,detail,reader,year,close,historyBox,ReportSection
 // the drivers of a category, one driver's history. Plain render function: its state lives in ManpowerReports.
 // Cases (one driver, several shifts) are counted on the site lines; from the date table down every number is a duty
 // (one driver, one shift, one date) and a duty carries the colour of the case it is part of.
-function otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites,otPick,setOtPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}){
+function otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites,otPick,setOtPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox,review}){
  // A duty saved in two log books belongs to both, so it is counted under each.
  const inBook=r=>!logBook||(r.logBooks||[]).includes(logBook);
- const cases=report.ot.filter(inBook),lines=(report.otDuties||[]).filter(inBook);
+ // A REVIEW row checked and resolved, its cards unchanged since (R6), carries its resolution.
+ const resolvedOf=r=>r.flag==='review'&&review?.resolved?.get?.(r.id);
+ const cases=report.ot.filter(inBook),lines=(report.otDuties||[]).filter(inBook).map(r=>resolvedOf(r)?{...r,reviewResolved:resolvedOf(r)}:r);
  const of=(site,level)=>cases.filter(r=>(site===EVERY||r.siteKey===site)&&(!level||r.severity===level));
  const worked=site=>lines.filter(r=>site===EVERY||r.siteKey===site);
  // No colour asked: the OT duties (red, orange, brown). Yellow is never OT.
@@ -256,7 +262,7 @@ function otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,s
    </ReportSection>:<p className="mp-notice">Press a box in the date table to see that date and shift by equipment category, then a category for its drivers, then a driver’s name for the month-wise history.</p>}
    {open&&<>
     <div className="mp-legend" aria-label="Row colours"><span className="mp-flag mp-flag-normal">White · Normal duty</span>{otFlags.map(([id,name,meaning])=><span key={id} className={'mp-flag mp-flag-'+id}>{name} · {meaning}</span>)}</div>
-    <ReportSection key={'drivers-'+query+'-'+siteKey+'-'+logBook+'-'+filter+'-'+date+'-'+shift+'-'+open+'-'+flag} title={['Step 4',siteLabel,scopeLabel,openLabel,colour?colour+' only':'','drivers'].filter(Boolean).join(' · ')} category="manpower-ot-drivers" description={otUnitsLine(otDutyUnits(listed))+' · '+books+' · OT duties first · Payroll status says what a colour means for pay · Press a name for the month-wise history'} rows={listed} columns={otDutyColumns({days:!(date||oneDate),shifts:!shift,sites:siteKey===EVERY,equipment:open===EVERY,month,year,opened:opened?.driverId||'',openDriver:setDriverOpen})} rowKey={r=>r.id} rowClassName={r=>'mp-duty-'+r.flag} recordDateFilter={false} emptyMessage="No duty matches this selection."/>
+    <ReportSection key={'drivers-'+query+'-'+siteKey+'-'+logBook+'-'+filter+'-'+date+'-'+shift+'-'+open+'-'+flag} title={['Step 4',siteLabel,scopeLabel,openLabel,colour?colour+' only':'','drivers'].filter(Boolean).join(' · ')} category="manpower-ot-drivers" description={otUnitsLine(otDutyUnits(listed))+' · '+books+' · OT duties first · Payroll status says what a colour means for pay · Press a name for the month-wise history'} rows={listed} columns={otDutyColumns({days:!(date||oneDate),shifts:!shift,sites:siteKey===EVERY,equipment:open===EVERY,month,year,opened:opened?.driverId||'',openDriver:setDriverOpen,review})} rowKey={r=>r.id} rowClassName={r=>'mp-duty-'+r.flag} recordDateFilter={false} emptyMessage="No duty matches this selection."/>
     {opened&&driverHistory({driver:opened,detail:opened.category,reader,year,close:()=>setDriverOpen(''),historyBox,ReportSection,sectionKey:'driver-history-'+query+'-'+opened.driverId})}
     <ReportSection key={'ot-'+query+'-'+siteKey+'-'+logBook+'-'+filter+'-'+date+'-'+shift+'-'+open+'-'+flag} title={[siteLabel,scopeLabel,openLabel,colour?colour+' only':'','each case'].filter(Boolean).join(' · ')} category="manpower-ot" description="One row per case behind the OT duties listed above: the driver and the shifts worked together. Scheduled times in IST; HMR hours are machine hours, not payable OT." rows={listedCases} columns={otColumns} rowKey={r=>r.id} rowClassName={r=>'mp-ot-'+r.severity} recordDateFilter={false} emptyMessage="No OT case among these duties."/>
    </>}
@@ -801,6 +807,8 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  const [stepSorts,setStepSorts]=useState({});
  // OT & Multiple Duties sub-tabs: '' Date by shift, 'shift' Shift-wise OT drivers, with its own steps (kept after the other state).
  const [otMode,setOtMode]=useState(''),[osPick,setOsPick]=useState(noOsPick);
+ // Check and resolve (R6): the REVIEW row open and the resolutions read for the dates on screen (kept after the other state).
+ const [reviewRow,setReviewRow]=useState(null),[reviewRead,setReviewRead]=useState({key:'',map:null}),[reviewRun,setReviewRun]=useState(0);
  const shiftWise=reportId==='ot'&&otMode==='shift';
  // The OT view always loads every assigned site; the Site selection there narrows the list of sites.
  // The attendance register reads every shift of every site: a day is coded from all its shifts and a person's other sites.
@@ -822,6 +830,9 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
   return()=>controller.abort();
  },[query,attendanceRead,session.token,refresh,valid,sheetCheck]);
  const ready=data?.query===query&&valid&&!busy&&!error,report=ready?data.payload:null;
+ // The resolutions of the OT dates on screen (R6): only those whose cards are unchanged count.
+ const reviewKey=reportId==='ot'&&ready?filters.from+'|'+filters.to+'|'+(reviewRun||0):'';
+ useEffect(()=>{if(!reviewKey||reviewRead?.key===reviewKey)return;let stale=false;fetch('/api/reports/ot-review/resolutions?'+new URLSearchParams({from:filters.from,to:filters.to}),{headers:{Authorization:'Bearer '+session.token}}).then(r=>r.ok?r.json():{resolutions:[]}).then(body=>{if(!stale)setReviewRead({key:reviewKey,map:new Map((body.resolutions||[]).filter(row=>row.valid).map(row=>[row.dutyKey,row]))});}).catch(()=>{});return ()=>{stale=true};},[reviewKey]);
  const siteKey=canonicalSiteName(filters.site),otSites=!report?[]:siteKey?report.otSites.filter(s=>s.siteKey===siteKey):report.otSites;
  // Month and year counts and a driver's history are read for one site at a time, only while that site's drivers are listed.
  // In a list of every site, the site is the one of the driver whose name was pressed.
@@ -895,7 +906,8 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
     {attendanceOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,pick,setPick,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox})}
    </>:reportId==='ot'?<>
     <div className="mp-book-pick mp-ot-mode" role="group" aria-label="OT sub-tab">{[['','Date by shift'],['shift','Shift-wise OT drivers']].map(([mode,label])=><button key={mode||'dates'} type="button" aria-pressed={otMode===mode} onClick={()=>{setOtMode(mode);setDriverOpen('');}}>{label}</button>)}</div>
-    {shiftWise?otShiftOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,osPick,setOsPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}):otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,otPick,setOtPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox})}
+    {shiftWise?otShiftOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,osPick,setOsPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}):otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,otPick,setOtPick,logBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox,review:{open:setReviewRow,resolved:reviewRead?.map}})}
+    {reviewRow&&<OtReviewDialog session={session} row={reviewRow} lines={report?.otDuties||[]} onClose={()=>setReviewRow(null)} onResolved={()=>setReviewRun(n=>n+1)}/>}
    </>:reportId==='manpower-reconciliation'?<>
     {reconciliationOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,rcPick,setRcPick})}
    </>:reportId==='employee'?<>

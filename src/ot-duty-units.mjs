@@ -20,6 +20,8 @@ export function otDutyUnits(lines=[]){
  const units={rows:lines.length,people:otPeople(lines),normal:0};
  for(const flag of FLAGS)units[flag]=0;
  for(const r of lines){if(FLAGS.includes(r.flag))units[r.flag]++;else units.normal++;}
+ // REVIEW rows checked and resolved (R6, server/routes/ot-review.mjs): still REVIEW rows, counted apart as resolved.
+ units.reviewResolved=lines.filter(r=>r.flag==='review'&&r.reviewResolved).length;
  // Red and orange: an OT pattern on the cards. REVIEW stays apart from them.
  units.otPattern=units.red+units.orange;
  return units;
@@ -37,6 +39,7 @@ export const otShiftText=value=>String(value??'')
 
 // What a row means for pay, in words, so a colour is never read as an approval.
 export function otPayStatus(r={}){
+ if(r.flag==='review'&&r.reviewResolved)return 'REVIEW resolved · separate duties verified by '+r.reviewResolved.by+' · not a payroll approval';
  if(r.flag==='review')return 'REVIEW · outside confirmed OT · not payable until resolved';
  if(r.flag==='red'||r.flag==='orange')return 'OT pattern on the cards · not a payroll approval';
  if(r.flag==='yellow'||r.flag==='lightyellow')return 'Two sites · not OT for HR';
@@ -54,6 +57,6 @@ const plural=(n,one,many)=>n+' '+(n===1?one:many);
 export function otUnitsLine(units){
  const parts=[plural(units.rows,'duty row','duty rows'),plural(units.people,'person','people')];
  for(const [key,word] of [['red','red'],['orange','orange'],['yellow','dark yellow'],['lightyellow','light yellow']])if(units[key])parts.push(units[key]+' '+word);
- if(units.review)parts.push(units.review+' REVIEW (brown, not confirmed OT)');
+ if(units.review)parts.push(units.review+' REVIEW (brown, not confirmed OT'+(units.reviewResolved?'; '+units.reviewResolved+' checked and resolved':'')+')');
  return parts.join(' · ');
 }
