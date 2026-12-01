@@ -88,7 +88,9 @@ test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered
 test('a salary master line is checked; an Excel with one bad line saves nothing',()=>{
  const good={employeeId:'CMPL8812',scheme:'hpc',skill:'c',ptState:'mh',messUnit:'day',messAmount:'150',pfApplicable:'Y',pan:'abcde1234f',uan:'100091234567',bankName:'SBI',accountNo:"'38200114567",ifsc:'sbin0010455',aadhaar:'1234 5678 3381'};
  assert.deepEqual(checkMasterLine(good),{number:'8812',scheme:'HPC',skill:'C',fixedSalary:0,monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'ABCDE1234F',uan:'100091234567',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:'3381'});
- assert.equal(checkMasterLine({...good,scheme:'Non-HPC',fixedSalary:'50,000'}).fixedSalary,50000);
+ assert.deepEqual(checkMasterLine({...good,scheme:'Non-HPC',skill:'',fixedSalary:'50,000'}).skill,'');
+ assert.equal(checkMasterLine({...good,scheme:'Non-HPC',skill:'C',fixedSalary:'50,000'}).fixedSalary,50000);
+ assert.equal(checkMasterLine({...good,scheme:'Non-HPC',skill:'C',fixedSalary:'50,000'}).skill,'','a Non-HPC line clears a stale skill');
  assert.equal(checkMasterLine({...good,pfApplicable:'No'}).pfApplicable,false);
  assert.match(checkMasterLine({...good,employeeId:''}).error,/Employee ID/);
  assert.match(checkMasterLine({...good,scheme:'Daily'}).error,/HPC or FIX/);
@@ -120,7 +122,8 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
   {number:'19880',scheme:'HPC',skill:'C',fixedSalary:0,monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',aadhaarLast4:''});
  assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'HPC'},'Maharashtra')).error,/A, B, C or D/,'a scheme alone is not enough');
  assert.match(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B'},'Maharashtra')).error,/fixed monthly salary/);
- assert.equal(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B',fixedSalary:'28000'},'Maharashtra')).fixedSalary,28000);
+ assert.equal(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',fixedSalary:'28000'},'Maharashtra')).fixedSalary,28000);
+ assert.equal(checkMasterLine(quickMasterLine(fresh,{scheme:'FIX',skill:'B',fixedSalary:'28000'},'Maharashtra')).skill,'');
  // A person already on the master: changing the category keeps mess, PF, PAN, UAN and bank as saved.
  const saved={...fresh,master:{scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Madhya Pradesh',messUnit:'day',messAmount:150,pfApplicable:false,pan:'ABCDE1234F',uan:'100091234567',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:'3381'}};
  const line=checkMasterLine(quickMasterLine(saved,{skill:'D'},'Maharashtra'));
@@ -131,7 +134,8 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
  assert.deepEqual([sitePtState('MH'),sitePtState('MP'),sitePtState('UP'),sitePtState(undefined)],['Maharashtra','Madhya Pradesh','None','None']);
  const page=source('src/salary-processing.jsx');
  assert.match(page,/aria-label=\{`Scheme of \$\{r\.name\}`\}/,'every line has a scheme dropdown');
- assert.match(page,/aria-label=\{`Skill category of \$\{r\.name\}`\}/,'every line has a skill category dropdown');
+ assert.match(page,/current\(r,'scheme'\)===\'FIX\'\?'—'/,'Non-HPC lines show skill as not applicable');
+ assert.match(page,/form\.scheme===\'HPC\'&&<label>Skill category/,'the edit form asks Skill only for HPC');
  assert.match(page,/send\(lines,'edit'/,'the dropdown lines are saved by the same salary master save');
 });
 
@@ -289,14 +293,15 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  // Pure rules first.
  assert.equal(designationKey('Asst. Mechanic  Tipper'),designationKey('ASST MECHANIC TIPPER'));
  assert.deepEqual(checkRule({designation:'Tipper Driver',scheme:'hpc',skill:'c'}),{designation:'Tipper Driver',key:'TIPPERDRIVER',scheme:'HPC',skill:'C',fixedSalary:0});
- assert.match(checkRule({designation:'Supervisor',scheme:'FIX',skill:'D'}).error,/fixed monthly salary/);
+ assert.match(checkRule({designation:'Supervisor',scheme:'FIX',skill:''}).error,/fixed monthly salary/);
+ assert.deepEqual(checkRule({designation:'Supervisor',scheme:'FIX',skill:'D',fixedSalary:45000}),{designation:'Supervisor',key:'SUPERVISOR',scheme:'FIX',skill:'',fixedSalary:45000});
  assert.equal(checkRule({designation:'Helper',scheme:''}).remove,true);
  const rule={scheme:'HPC',skill:'B',fixedSalary:0},hrBank={bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'',uan:''};
  assert.deepEqual(builtMaster({rule,hr:hrBank,ptState:'Maharashtra'}),{scheme:'HPC',skill:'B',fixedSalary:0,origin:'rule',monthlyOtherIncome:0,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true,pan:'',uan:'',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',aadhaarLast4:''});
  assert.equal(builtMaster({rule,hr:{...hrBank,scheme:'FIX',skill:'D',fixedSalary:45000}}).origin,'hr','the person\'s own joining record comes before the rule');
  assert.equal(builtMaster({hr:hrBank}),null,'no rule and no own salary: nothing is built');
  const incomplete=builtMaster({rule,hr:{scheme:'FIX',skill:'D'}});
- assert.deepEqual([incomplete.scheme,incomplete.skill,masterProblem(incomplete)],['FIX','D','Missing: Fixed Salary (Non-HPC)']);
+ assert.deepEqual([incomplete.scheme,incomplete.skill,masterProblem(incomplete)],['FIX','','Missing: Fixed Salary (Non-HPC)']);
  assert.equal(masterProblem(builtMaster({hr:{skill:'C'}})),'Missing: Scheme');
  assert.equal(builtMaster({rule,hr:{skill:'D'}}).skill,'D');
  const manual={scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',origin:'manual'};
@@ -346,7 +351,7 @@ test('an incomplete HR salary is shown in the master and blocks just that employ
  t.after(()=>db.close());
  const master=await salary.masterList({site:'Majri OC',user:office});
  const employee=master.people.find(p=>p.number==='8812');
- assert.deepEqual([employee.master.scheme,employee.master.skill,employee.problem],['FIX','C','Missing: Fixed Salary (Non-HPC)']);
+ assert.deepEqual([employee.master.scheme,employee.master.skill,employee.problem],['FIX','','Missing: Fixed Salary (Non-HPC)']);
  const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
  assert.equal(sheet.problems.find(p=>p.number==='8812').problem,employee.problem);
  assert.ok(sheet.lines.some(p=>p.number==='2602'));
@@ -363,18 +368,18 @@ test('the salary master prompts only for missing employee details; Excel is opti
 });
 
 test('the ERP salary screen: other income a month paid pro rata, the heads in its order, and Delete salary for given month',async t=>{
- // CMPL20457, Majri, October 2026 on the owner's ERP screen: Basic 33,000, category C, 25 paid days of 31.
+ // CMPL20457, Majri, October 2026: Non-HPC Basic 33,000, 25 paid days of 31.
  const master=checkMasterLine({employeeId:'CMPL20457',scheme:'FIX',skill:'C',fixedSalary:33000,monthlyOtherIncome:'1,321',ptState:'Maharashtra'});
  assert.equal(master.monthlyOtherIncome,1321);
  const line={...salaryLine({master,roster:{payableDays:25},month:'2026-10'}),present:25,holidays:0,od:0,paidLeave:0};
- assert.deepEqual([line.earning,line.unitDays,line.basicDays,line.basic,line.otherAllowance,line.earnedOtherIncome],[26613,18.89,18,25362,1251,1065],'GOVBASIC 1,409 × 18 = 25,362; other income 1,321 × 25 ÷ 31 = 1,065, as on the ERP');
+ assert.deepEqual([line.earning,line.unitDays,line.basicDays,line.basic,line.otherAllowance,line.earnedOtherIncome],[26613,null,25,26613,0,1065],'Non-HPC has no Skill rate: earned fixed salary is Basic; other income stays pro rata');
  assert.equal(line.gross,line.earning+line.earnedOtherIncome);
- assert.deepEqual([line.pfWage,line.epf],[25362,3000],'other income is not PF wages; earned basic above ₹25,000 takes the fixed ₹3,000');
+ assert.deepEqual([line.pfWage,line.epf],[26613,3000],'other income is not PF wages; earned basic above ₹25,000 takes the fixed ₹3,000');
  const heads=salaryHeads(line),value=name=>heads.find(h=>h.head===name)?.value;
  assert.deepEqual(heads.slice(0,4).map(h=>h.head),['TOTAL DAYS','PRESENT DAYS','OVER TIME','ACTUAL PAID DAYS']);
  assert.deepEqual([value('TOTAL DAYS'),value('PRESENT DAYS'),value('ACTUAL PAID DAYS'),value('BASIC'),value('PAID DAYS'),value('EARNEDBASICACT'),value('CTC'),value('GOVBASIC'),value('CALCULATEPAIDDAYS'),value('LPC DAYS'),value('EARNED BASIC'),value('PERFORMANCE INCENTIVE'),value('EARNED OTHER INCOME'),value('GROSS EARNING')],
-  [31,25,25,33000,25,26613,26613,1409,18,18,25362,1251,1065,27678],'every head 1 to 17 of the ERP slip, figure for figure');
- assert.equal(value('PERFORMANCE INCENTIVE'),line.earning-25362);
+  [31,25,25,33000,25,26613,26613,0,25,25,26613,0,1065,27678],'the Non-HPC slip does not invent an HPC Skill rate');
+ assert.equal(value('PERFORMANCE INCENTIVE'),0);
  assert.equal(heads.at(-1).head,'TO PAY');
  // Delete salary for given month: only Office HR, with a reason, only while the sheet is with Office HR.
  const {db,salary,state,office,rhr}=await fixture();
