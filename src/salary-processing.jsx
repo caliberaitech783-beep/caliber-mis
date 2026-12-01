@@ -18,6 +18,7 @@ import {BankFile,HoldLedger} from './salary-bank.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
 import MasterImportPreview from './master-import-preview.jsx';
 import {defaultImportSelection,selectedImportRecords,UPDATE_IMPORT_LABELS} from './master-import-preview.mjs';
+import {MASTER_GROUPS,MASTER_STATES,masterTiles,masterGroups,masterGroupTotal,filterMaster} from '../shared/salary-master-drill.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -303,7 +304,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
  const [picks,setPicks]=useState({});
  const ptDefault=sitePtState(REGION_DATA.find(r=>r.sites.includes(site.site))?.state);
  const current=(r,key)=>picks[r.number]?.[key]!==undefined?picks[r.number][key]:r.master?.[key]??(key==='ptState'?ptDefault:'');
- const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value}}));};
+ const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})}}));};
  const edit=site.role.prepare;
  const stop=event=>event.stopPropagation();
  const changed=people.filter(p=>picks[p.number]&&pickChanges(p,picks[p.number]));
@@ -315,7 +316,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
  };
  const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:r=>edit&&!r.master?.scheme?<select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:SCHEME_LABEL[current(r,'scheme')]||''},
-  {key:'skill',label:'Skill',value:r=>current(r,'skill'),render:r=>edit&&!r.master?.skill?<select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:current(r,'skill')},
+  {key:'skill',label:'Skill',value:r=>current(r,'scheme')==='FIX'?'':current(r,'skill'),render:r=>current(r,'scheme')==='FIX'?'—':edit&&!r.master?.skill?<select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:current(r,'skill')},
   {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&!r.master?.fixedSalary&&current(r,'scheme')==='FIX'?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
   {key:'monthlyOtherIncome',label:'Other income / month',value:r=>current(r,'monthlyOtherIncome')||'',render:r=>edit?<input type="number" min={0} step={1} aria-label={`Monthly other income of ${r.name}`} value={current(r,'monthlyOtherIncome')||''} onClick={stop} onChange={choose(r,'monthlyOtherIncome')} style={{width:'7rem'}}/>:current(r,'monthlyOtherIncome')?inr(current(r,'monthlyOtherIncome')):''},
   {key:'ptState',label:'PT state',value:r=>current(r,'ptState'),render:edit?r=><select aria-label={`PT state of ${r.name}`} value={current(r,'ptState')} onClick={stop} onChange={choose(r,'ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select>:undefined},
@@ -345,16 +346,36 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
    setImporting({name:chosen.name,preview});setImportSelected(defaultImportSelection(preview,{tickExisting:true}));
   }catch(e){setError(e.message||'This file could not be read as an Excel workbook.');}finally{setBusy(false);}
  };
- const set=key=>event=>setForm({...form,[key]:event.target.value});
+ const set=key=>event=>{const value=event.target.value;setForm({...form,[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})});};
  const chosen=people.find(p=>p.number===picked);
+ // Drill-down (owner, 1 Dec 2026): tiles → a group → one figure → the people → one person's line. shared/salary-master-drill.mjs.
+ const [drill,setDrill]=useState({by:'designation',group:null,state:''}),listTop=useRef(null);
+ const byLabel=(MASTER_GROUPS.find(([key])=>key===drill.by)||MASTER_GROUPS[0])[1];
+ const inGroup=filterMaster(people,{by:drill.by,group:drill.group}),tiles=masterTiles(inGroup),groups=masterGroups(people,drill.by);
+ const shownPeople=filterMaster(people,drill);
+ const narrow=(next,jump=true)=>{setDrill(old=>({...old,...next}));if(jump)requestAnimationFrame(()=>listTop.current?.scrollIntoView({behavior:'smooth',block:'start'}));};
+ const figure=(row,state)=>{const count=state?row[state]:row.people;
+  return count?<button type="button" className="sp-figure" title={`Show ${count} ${count===1?'person':'people'}`} onClick={event=>{event.stopPropagation();narrow({group:row.total?null:row.value,state});}}>{count.toLocaleString('en-IN')}</button>:<span className="sp-zero">0</span>;};
+ const groupColumns=[{key:'value',label:byLabel,value:r=>r.value},
+  {key:'people',label:'People',value:r=>r.people,render:r=>figure(r,'')},{key:'complete',label:'Complete',value:r=>r.complete,render:r=>figure(r,'complete')},
+  {key:'missing',label:'Missing salary details',value:r=>r.missing,render:r=>figure(r,'missing')},{key:'noBank',label:'Without bank details',value:r=>r.noBank,render:r=>figure(r,'noBank')},
+  {key:'noScheme',label:'Missing scheme',value:r=>r.noScheme,render:r=>figure(r,'noScheme')},{key:'noSkill',label:'Missing skill',value:r=>r.noSkill,render:r=>figure(r,'noSkill')},
+  {key:'noFixed',label:'Missing fixed salary',value:r=>r.noFixed,render:r=>figure(r,'noFixed')}];
+ const TILES=[['','People','sp-tile-all'],['missing','Missing salary details','sp-tile-missing'],['noBank','Without bank details','sp-tile-bank'],['complete','Complete','sp-tile-done']];
+ const tileCount={'':tiles.people,missing:tiles.missing,noBank:tiles.noBank,complete:tiles.complete};
  return <>
-  {data&&<div className="cr-summary" aria-label="Summary"><span><strong>{people.length}</strong> {scheme==='ALL'?'':label+' · '}people of {site.site}{scheme==='ALL'?'':` (of ${everyone.length})`}</span><span><strong>{people.filter(p=>p.problem).length}</strong> missing salary details</span><span><strong>{people.filter(p=>!p.problem&&p.bankProblem).length}</strong> without bank details</span>
-   {data.origins&&<span>Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR</span>}</div>}
+  {data&&<div className="sp-tiles" role="group" aria-label="Salary master summary">
+   {TILES.map(([state,name,tone])=><button type="button" key={name} className={'sp-tile '+tone+(drill.state===state?' is-on':'')} aria-pressed={drill.state===state} onClick={()=>narrow({state:drill.state===state&&state?'':state})}>
+    <strong>{tileCount[state].toLocaleString('en-IN')}</strong><span>{name}</span></button>)}
+  </div>}
+  {data&&<p className="sp-tiles-note">{drill.group?<>{byLabel} <strong>{drill.group}</strong> · {label} · {site.site}. <button type="button" className="sp-link" onClick={()=>narrow({group:null},false)}>Show all {label} people</button></>
+   :<>{scheme==='ALL'?'All people':scheme==='NONE'?'The people with no salary scheme':`The ${label} people`} of {site.site} in Employee Master{scheme==='ALL'?'':` (${people.length.toLocaleString('en-IN')} of ${everyone.length.toLocaleString('en-IN')})`}. Press a tile, a group or any figure to see the people behind it.</>}
+   {data.origins&&<> Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR.</>}</p>}
   {data?.hrWarning&&<p className="cr-error" role="status">{data.hrWarning}</p>}
   {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so salary and bank details cannot be filled from Employee Master.</p>}
   {site.role.prepare&&<details className="am-form">
    <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
-   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. The first three are needed; a file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
+   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. Employee ID and Scheme are needed; Skill is needed only for HPC, and Fixed Salary only for Non-HPC. A file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
   </details>}
   {importing&&(()=>{const lines=selectedImportRecords(importing.preview,importSelected);return <div className="am-form"><h3>Import preview · {importing.name}</h3><p className="am-note">Lines of people who already have a salary master line update it; the others are added. Problem lines cannot be saved. Only ticked lines are saved.</p>
@@ -368,16 +389,29 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
   </div>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {problems.length>0&&<ul className="cr-refused">{problems.slice(0,50).map((p,i)=><li key={i}>Line {p.line} · {p.employeeId}: {p.problem}</li>)}{problems.length>50&&<li>… and {problems.length-50} more.</li>}</ul>}
-  <ReportSection key={'sp-master-'+scheme} reportKey={'Salary master '+scheme} title={`Step 2 · Salary master · ${label} · ${site.site}`} category="salary-master" dataReady={Boolean(data)} recordDateFilter={false}
-   description={scheme==='NONE'?'The people of the location in Employee Master with no salary scheme yet. Choose HPC or Non-HPC (Fixed) for each and save: they then move to that scheme and its salary.'
-    :site.role.prepare?`The ${label} people of the location in Employee Master. Press a line to enter or change its salary master; changing the scheme moves the person to the other list.`:`The ${label} people of the location in Employee Master with the salary master line.`}
-   rows={people} columns={columns} rowKey={r=>r.number} rowClassName={r=>(r.problem||r.bankProblem?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={site.role.prepare?open:null}
-   emptyMessage={!data?'Reading…':scheme==='NONE'?'Everybody at this location has a salary scheme.':`No ${label} person at this location.`}/>
+  {data&&<div className="am-actions sp-group-by" role="tablist" aria-label="Group the salary master by"><span>Group by</span>{MASTER_GROUPS.map(([key,name])=><button type="button" key={key} role="tab" aria-selected={drill.by===key} className={drill.by===key?'cr-run':''} onClick={()=>narrow({by:key,group:null},false)}>{name}</button>)}</div>}
+  {data&&<ReportSection key={'sp-master-groups-'+scheme+'-'+drill.by} reportKey={'Salary master by '+byLabel} title={`Step 2 · Salary master by ${{designation:'designation',skill:'skill (A–D)',scheme:'scheme',origin:'source'}[drill.by]} · ${label} · ${site.site}`} category="salary-master-groups" dataReady={Boolean(data)} recordDateFilter={false}
+   description={`One line per ${{designation:'designation',skill:'skill category',scheme:'scheme',origin:'source'}[drill.by]}, for the ${scheme==='NONE'?'people with no salary scheme':label+' people'}. Press a line for its people, or a figure for just those people.`}
+   rows={groups.length?[...groups,masterGroupTotal(groups)]:[]} columns={groupColumns} rowKey={r=>r.total?'total':r.value} isTotalRow={r=>Boolean(r.total)}
+   rowClassName={r=>r.total?'tt-total':r.value===drill.group?'report-row-picked':''} onRowClick={r=>narrow({group:r.total?null:r.value,state:''})} emptyMessage={scheme==='NONE'?'Everybody at this location has a salary scheme.':`No ${label} person at this location.`}/>}
+  <div ref={listTop} className="sp-list-top"/>
+  {data&&(drill.group!==null||drill.state)&&<div className="sp-drill" role="status" aria-label="What the list shows">
+   <span>Showing <strong>{shownPeople.length.toLocaleString('en-IN')}</strong> of {people.length.toLocaleString('en-IN')}:</span>
+   {drill.group!==null&&<button type="button" className="sp-chip" title="Remove this filter" onClick={()=>narrow({group:null},false)}>{byLabel} = {drill.group} <b aria-hidden="true">✕</b></button>}
+   {drill.state&&<button type="button" className="sp-chip" title="Remove this filter" onClick={()=>narrow({state:''},false)}>{MASTER_STATES[drill.state]} <b aria-hidden="true">✕</b></button>}
+   <button type="button" className="sp-link" onClick={()=>narrow({group:null,state:''},false)}>Show everyone</button>
+  </div>}
+  <ReportSection key={'sp-master-'+scheme} reportKey={'Salary master '+scheme} title={`Step 3 · Salary master · ${label} · ${site.site}${drill.group!==null?' · '+drill.group:''}${drill.state?' · '+MASTER_STATES[drill.state]:''}`} category="salary-master" dataReady={Boolean(data)} recordDateFilter={false}
+   description={scheme==='NONE'?'The people of the location in Employee Master with no salary scheme yet (or the group and figure chosen above). Choose HPC or Non-HPC (Fixed) for each and save: they then move to that scheme and its salary.'
+    :site.role.prepare?`The ${label} people of the location in Employee Master (or the group and figure chosen above). Press a line to enter or change its salary master; changing the scheme moves the person to the other list.`
+    :`The ${label} people of the location in Employee Master (or the group and figure chosen above) with the salary master line.`}
+   rows={shownPeople} columns={columns} rowKey={r=>r.number} rowClassName={r=>(r.problem||r.bankProblem?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={site.role.prepare?open:null}
+   emptyMessage={!data?'Reading…':drill.group!==null||drill.state?'No one matches the choice above.':scheme==='NONE'?'Everybody at this location has a salary scheme.':`No ${label} person at this location.`}/>
   {chosen&&form&&site.role.prepare&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send([form],'edit',()=>`Salary master of ${chosen.name} saved.`);}}>
    <h2>Salary master · {chosen.employeeId} {chosen.name}</h2>
    <div className="am-grid">
     <label>Scheme<select value={form.scheme} onChange={set('scheme')}>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select></label>
-    <label>Skill category (HPC rate)<select required value={form.skill} onChange={set('skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s}>{s}</option>)}</select></label>
+    {form.scheme==='HPC'&&<label>Skill category (HPC rate)<select required value={form.skill} onChange={set('skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s}>{s}</option>)}</select></label>}
     {form.scheme==='FIX'&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
     <label>Other income per month (₹, paid pro rata)<input type="number" min={0} step={1} value={form.monthlyOtherIncome} onChange={set('monthlyOtherIncome')}/></label>
     <label>PT state<select value={form.ptState} onChange={set('ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>
