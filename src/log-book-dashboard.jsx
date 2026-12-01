@@ -7,6 +7,7 @@ import SmartSearchReport from './smart-search-report.jsx';
 import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 import './log-book-dashboard.css';
 import {scanImageExtensionForType} from '../public/scan-image-type.mjs';
+import {loadSourceScanPages,revokeSourceScanPages,sourceScanFileNames} from './source-scan-pages.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
 import {sitesLowToHigh} from '../shared/site-entry-ranking.mjs';
 import {misPageAllowed} from '../shared/mis-application-access.mjs';
@@ -50,7 +51,7 @@ function RecordDetails({selection,filters,session,fetcher,close,ReportSection}){
  const changeRecordSort=key=>setRecordSort(current=>({key,direction:current.key===key&&current.direction==='asc'?'desc':'asc'}));
  const load=async(before='')=>{setState(s=>({...s,loading:true,error:''}));try{const response=await fetcher('/api/dashboard/log-books/records?'+query({...filters,...selection,kind:selection.kind,before}),{headers:{Authorization:'Bearer '+session.token},cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'Unable to load records.');setState(s=>({records:before?[...s.records,...data.records]:data.records,cursor:data.nextCursor,loading:false,error:''}))}catch(e){setState(s=>({...s,loading:false,error:e.message}))}};
  useEffect(()=>{void load()},[]);
- const openScan=async row=>{try{const response=await fetcher(`/api/log-books/${row.book_type}/${row.id}/source-image`,{headers:{Authorization:'Bearer '+session.token}});if(!response.ok)throw Error('No original scan is available for this entry. Manual entries may have no scan.');const blob=await response.blob();const link=document.createElement('a'),url=URL.createObjectURL(blob);link.href=url;link.download=row.book_no.replaceAll('/','-')+scanImageExtensionForType(blob.type);link.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}catch(e){setState(s=>({...s,error:e.message}))}};
+ const openScan=async row=>{try{const pages=await loadSourceScanPages({kind:row.book_type,id:row.id,token:session.token,fetcher}).catch(()=>{throw Error('No original scan is available for this entry. Manual entries may have no scan.')});for(const {page,name} of sourceScanFileNames(pages,row.book_no.replaceAll('/','-'),scanImageExtensionForType)){const link=document.createElement('a');link.href=page.url;link.download=name;link.click();}setTimeout(()=>revokeSourceScanPages(pages),10000)}catch(e){setState(s=>({...s,error:e.message}))}};
  const title=({vehicle:'VLB',lmv:'LMV',dlb:'DLB',equipment:'ELB'}[selection.kind]||'Log book')+' saved cards'+(selection.location?' · '+selection.location:''),period=selection.hours?'Saved in the '+windowLabel(selection.hours).toLowerCase():dateLabel(selection.from||filters.from)+' – '+dateLabel(selection.to||filters.to);
  // The print holds the cards listed in the pop-up; while more can still be loaded, its heading says how many it has.
  // With the shared report table (the dashboard page) the pop-up has the VLB batch look: Smart Search, a filter and sort menu on
