@@ -62,7 +62,8 @@ test('opening several pages shows them one below the other; downloads name each 
 test('the saved card shows both pages, page 1 first, and where each trip was written',async()=>{
  const source=readFileSync(new URL('../src/saved-log-books.jsx',import.meta.url),'utf8');
  const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),'saved-log-books.jsx',{jsx:{runtime:'classic'}});
- const scope={ActionsTable,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect:'select',React,useState:v=>[v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
+ const calls=[],document={getElementById:id=>({scrollIntoView:o=>calls.push([id,'scroll',o]),focus:o=>calls.push([id,'focus',o])})};
+ const scope={document,ActionsTable,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect:'select',React,useState:v=>[v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
  const {SavedLogBookDetails}=new Function(...Object.keys(scope),code+';return {SavedLogBookDetails}')(...Object.values(scope));
  const record={id:129665,book_no:'VLB_S/28TH-NOV26/S2/712',data:{scanCardId:'b',tripCardSheet:'2/2',timeMode:'with',trips:[
   {equipmentName:'PC1',loadingTime:'12:28',unloadingTime:'12:36',tripCount:1,sourceSheet:1,sourceRow:2},
@@ -74,6 +75,10 @@ test('the saved card shows both pages, page 1 first, and where each trip was wri
  assert.match(html,/Page 1 of 2.*Page 2 of 2/s);
  assert.match(html,/Page · row/);assert.match(html,/Page 1 · row 2/);assert.match(html,/Unverified/);
  const single=renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record:{...record,data:{...record.data,tripCardSheet:''}},kind:'vehicle',imageUrl:'blob:only',scanPages:[{page:1,label:'Original scan',url:'blob:only'}]}));
+ // Pressing a trip's page and row brings that page into view.
+ const nodes=(tree,found=[])=>{if(Array.isArray(tree))tree.forEach(n=>nodes(n,found));else if(React.isValidElement(tree)){if(tree.type==='button'&&tree.props.className==='saved-logbook-page-link')found.push(tree);nodes(tree.props.children,found);}return found;};
+ const [link]=nodes(SavedLogBookDetails({record,kind:'vehicle',imageUrl:'blob:p1',scanPages}));
+ link.props.onClick();assert.deepEqual(calls.map(c=>c.slice(0,2)),[['saved-scan-page-129665-1','scroll'],['saved-scan-page-129665-1','focus']]);
  assert.doesNotMatch(single,/Page · row/);assert.match(single,/src="blob:only"/);
 });
 
