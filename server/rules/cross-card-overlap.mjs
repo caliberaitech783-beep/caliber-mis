@@ -52,7 +52,9 @@ export function cardIntervals(kind,data){
 
 const personOf=data=>{
  const id=String(data?.employeeId??'').trim(),code=String(data?.caliberId??'').trim();
- if(!id||isDummyEmployeeId(code)||isDummyEmployeeId(id))return '';
+ // The card's own date decides whether a bare dummy number (8856) is the dummy ID (shared/dummy-employee-ids.mjs). Only
+ // the written Caliber ID is checked: employeeId is the Employee Master record number, never an Employee ID.
+ if(!id||isDummyEmployeeId(code,{date:data?.bookDate}))return '';
  return id;
 };
 
