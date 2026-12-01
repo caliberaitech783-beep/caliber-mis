@@ -48,9 +48,11 @@ test('complete cards post independently without approval; retries, validation an
  assert.equal((await fetch(reportBase+'/report')).status,401);assert.equal((await fetch(reportBase+'/report.pdf',{headers:{Authorization:'normal'}})).status,403);
  assert.equal((await call(first)).data.record.id,saved.data.record.id);assert.equal(Number((await db.query('SELECT count(*) n FROM mis_log_books')).rows[0].n),1);
  assert.equal((await call(second)).status,409);assert.equal((await db.query('SELECT status FROM mis_scan_cards WHERE id=$1',[second])).rows[0].status,'review');
- await db.query('UPDATE mis_scan_cards SET draft=$1,revision=2 WHERE id=$2',[JSON.stringify({...valid,aFormNo:'76'}),second]);assert.equal((await call(second)).status,409);
+ // A different printed card for the same tipper later in the shift, continuing its meters (owner, 1 Dec 2026, R1/R2):
+ // it is then refused only by the combined shift-meter limit.
+ await db.query('UPDATE mis_scan_cards SET draft=$1,revision=2 WHERE id=$2',[JSON.stringify({...valid,aFormNo:'76',openingHmr:6,closingHmr:12,openingKmr:20,closingKmr:40,trips:[{...valid.trips[0],loadingTime:'10:02',unloadingTime:'10:09'}]}),second]);assert.equal((await call(second)).status,409);
  const excess=await call(second,2);assert.equal(excess.status,409);assert.match(excess.data.error,/Combined working HMR.*limit is 8 hours/i,'a different printed card proceeds to the normal shift-meter safety check');
- const otherVehicle={...vehicle(7),aFormNo:'76',openingHmr:200,closingHmr:202,openingKmr:20,closingKmr:40};
+ const otherVehicle={...vehicle(7),aFormNo:'76',openingHmr:200,closingHmr:202,openingKmr:20,closingKmr:40,trips:[{...valid.trips[0],loadingTime:'11:02',unloadingTime:'11:09'}]};
  await db.query('UPDATE mis_scan_cards SET draft=$1,revision=3 WHERE id=$2',[JSON.stringify({...otherVehicle,closingHmr:203}),second]);
  const driverOver=await call(second,3);assert.equal(driverOver.status,409);assert.match(driverOver.data.error,/across vehicles.*9 hours.*shift limit is 8 hours/);
  assert.equal((await db.query('SELECT status FROM mis_scan_cards WHERE id=$1',[second])).rows[0].status,'review');

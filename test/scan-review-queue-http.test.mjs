@@ -15,7 +15,9 @@ test('matching complete cards save automatically; explicit correction reduces te
  const context={bookDate:'2026-12-30',location:'Sasti OC',cardShift:'I',confirmed:true,cancelled:false},batch=randomUUID();await db.query("INSERT INTO mis_scan_batches(id,kind,name,created_by,expected_context) VALUES($1,'vehicle','Ten-card review','test-admin',$2::jsonb)",[batch,JSON.stringify(context)]);
  await prepareVlbFixture(db,context);
  const valid={bookDate:context.bookDate,location:context.location,cardShift:'I',employeeId:'2',shiftId:'3',workOrderId:'5',shiftHours:8,openingHmr:0,closingHmr:1,openingKmr:0,closingKmr:20,timeMode:'with',trips:[{equipmentName:'E5',loadingTime:'09:02',unloadingTime:'09:09',tripCount:1}],scanMachineSummary:[{equipmentName:'E5',tripCount:1}]};
- const cardDraft=index=>({...valid,doorText:tippers[index].door,assetId:String(tippers[index].id),aFormNo:String(index+1)});
+ // Each card works at its own time: the four cards of driver 2 must not overlap (owner, 1 Dec 2026, R1).
+ const clockAt=minutes=>String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+ const cardDraft=index=>({...valid,doorText:tippers[index].door,assetId:String(tippers[index].id),aFormNo:String(index+1),trips:[{...valid.trips[0],loadingTime:clockAt(310+index*20),unloadingTime:clockAt(317+index*20)}]});
  const ids=[];for(let i=0;i<10;i++){const id=randomUUID(),draft={...cardDraft(i),employeeId:i<4?'2':''};ids.push(id);await db.query("INSERT INTO mis_scan_cards(id,batch_id,ordinal,filename,image,image_hash,draft,raw_fields,status) VALUES($1,$2,$3,'test.png',$4,$5,$6::jsonb,$7::jsonb,'review')",[id,batch,i+1,Buffer.from('original'),randomUUID(),JSON.stringify(draft),JSON.stringify({extractionDraft:draft,locationReadings:['Sasti OC']})]);}
  const save=(id,revision)=>call('/api/scan-cards/'+id+'/auto-save',{revision});const rows=async()=>(await db.query('SELECT * FROM mis_scan_cards WHERE batch_id=$1 ORDER BY ordinal',[batch])).rows;
  for(const id of ids.slice(0,4)){const saved=await save(id,1);assert.equal(saved.status,200,JSON.stringify(saved));assert.equal(saved.data.status,'posted');}

@@ -94,7 +94,8 @@ test('database-backed log books enforce access, persist both forms, generate num
  assert.equal((await call('/api/log-books/vehicle','POST',{...body,requestKey:randomUUID(),shiftId:5})).status,400);
  assert.equal((await call('/api/log-books/equipment','POST',{...body,requestKey:randomUUID()})).status,400);
  const equipment=await call('/api/log-books/equipment','POST',{...body,assetId:4,requestKey:randomUUID()});assert.equal(equipment.status,201);assert.match(equipment.data.book_no,/^CAL\/ELB\/18-12-26\/001$/);assert.equal(equipment.data.data.breakdownHours,0);assert.equal(equipment.data.data.hoursSource.runningHours,6.5);assert.equal(equipment.data.data.idleHours,1.5);
- assert.equal((await call('/api/log-books/equipment')).data.records.length,1);const second=await call('/api/log-books/vehicle','POST',{...body,openingHmr:206.5,closingHmr:208,requestKey:randomUUID(),duplicateReason:'Test fixture: continuation card for the same tipper'});assert.equal(second.data.book_no,'VLB_M/18TH-DEC26/S1/002');
+ assert.equal((await call('/api/log-books/equipment')).data.records.length,1);// The continuation card works later in the shift: one tipper cannot be on two trips at once (owner, 1 Dec 2026, R1).
+ const second=await call('/api/log-books/vehicle','POST',{...body,openingHmr:206.5,closingHmr:208,openingKmr:1070,closingKmr:1090,trips:[{...body.trips[0],loadingTime:'10:20:00',unloadingTime:'10:40:00'},{...body.trips[1],loadingTime:'10:50:00',unloadingTime:'11:10:00'}],requestKey:randomUUID(),duplicateReason:'Test fixture: continuation card for the same tipper'});assert.equal(second.data.book_no,'VLB_M/18TH-DEC26/S1/002',JSON.stringify(second.data));
  const nextDay=await call('/api/log-books/vehicle','POST',{...body,assetId:11,bookDate:'2026-12-19',requestKey:randomUUID()});
  assert.equal(nextDay.status,201,JSON.stringify(nextDay.data));assert.equal(nextDay.data.book_no,'VLB_M/19TH-DEC26/S1/001');assert.equal((await call('/api/log-books/vehicle','POST',{...body,workOrderId:5,requestKey:randomUUID()})).status,400);
  const reliefEquipment={...body,assetId:4,openingHmr:206.5,jobCardNo:'RELIEF-TEST'};
@@ -112,7 +113,8 @@ test('database-backed log books enforce access, persist both forms, generate num
  assert.equal((await call('/api/log-books/vehicle/'+first.data.id,'DELETE',{revision:2},'normal')).status,403);
  assert.equal((await call('/api/log-books/vehicle/'+first.data.id,'DELETE',{revision:2})).status,403);
  assert.ok((await call('/api/log-books/vehicle')).data.records.some(r=>r.id===first.data.id));
- assert.equal((await call('/api/log-books/vehicle/'+first.data.id,'PUT',{...body,revision:3})).status,409);
+ // The card's own closing KMR (1070) joins the next card, so only the stale revision is left to refuse.
+ {const stale=await call('/api/log-books/vehicle/'+first.data.id,'PUT',{...body,closingKmr:1070,revision:3});assert.equal(stale.status,409,JSON.stringify(stale.data));}
  // Complementary driver cards link even when they arrive in reverse order.
  const handoverAsset=(await db.query('INSERT INTO master_records(master_name,record_data) VALUES($1,$2) RETURNING id',[
   'Equipment master',JSON.stringify({category:'Vehicle',door:'V-HANDOVER',currentLocation:'Sasti OC',equipmentName:'Tipper'}),
