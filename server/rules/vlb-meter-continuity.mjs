@@ -4,12 +4,12 @@
 // opening of the vehicle's next card when that one is already saved (a late card is checked on both sides).
 // The neighbours are found by date and shift order, never by save time, as the Meter Continuity report finds them,
 // and within its tolerance (2 km, 0.5 hours). No neighbour means continuity is not checked, never "zero".
-// Only cards saved from the rule date on take part: older cards are neither checked nor used as neighbours, so an
-// old wrong reading never holds up a new card (the old records stay as they are).
+// Owner, 1 Dec 2026 (R8): a card is checked when its book date is 1 December 2026 or later, whenever it is saved. Its
+// previous card may be a November card: the first December card must continue from the 30 November closing (owner:
+// "yes"). A November card itself is not checked, and its own readings are never changed here.
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {SHIFT_ORDER,DEFAULT_TOLERANCE} from '../../shared/meter-continuity-report.mjs';
-import {UNFINISHED_TRIP_RULE_FROM} from '../../shared/vlb-trip-handover.mjs';
-import {unfinishedTripRuleApplies} from './vlb-unfinished-trip.mjs';
+import {newRulesApply} from '../../shared/duty-date-rules.mjs';
 
 const fail=message=>{throw Object.assign(new Error(message),{status:400});};
 const number=value=>value===null||value===undefined||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
@@ -21,7 +21,7 @@ const fmt=value=>String(Number(Number(value).toFixed(3)));
 
 export const METER_NEIGHBOUR_SQL=`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL
  AND book_date>=$$2026-11-01$$ AND asset_id=$1 AND book_date BETWEEN ($2::date-7) AND ($2::date+7)
- AND created_at>=$3::timestamptz AND ($4::bigint IS NULL OR id<>$4)`;
+ AND ($3::bigint IS NULL OR id<>$3)`;
 
 // The neighbour cards of `data` among `cards` ({book_no, data}): the latest before it and the first after it.
 export function meterNeighbours(data,cards){
@@ -52,8 +52,8 @@ export function meterContinuityIssues(data,{previous,next},tolerance=DEFAULT_TOL
 
 export async function assertMeterContinuity(client,data,{recordId=null}={}){
  if(!data||!data.assetId||!/^\d{4}-\d{2}-\d{2}$/.test(String(data.bookDate||'')))return;
- if(!vlbRecordShift(data)||!await unfinishedTripRuleApplies(client,recordId))return;
- const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,UNFINISHED_TRIP_RULE_FROM,recordId])).rows;
+ if(!vlbRecordShift(data)||!newRulesApply(data))return;
+ const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows;
  const issues=meterContinuityIssues(data,meterNeighbours(data,cards));
  if(issues.length)fail(issues.join(' '));
 }
