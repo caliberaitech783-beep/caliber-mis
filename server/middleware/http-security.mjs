@@ -1,8 +1,11 @@
 import path from 'node:path';
 
 // Caliber One (pulse.cmll.in/one, owner 28 Nov 2026) shows Pulse, Pulse-II, HR Pulse and Diesel as tabs of
-// one installed window, so Pulse-II pages may be framed by Pulse as well as by Pulse-II itself. No other site.
-export const FRAME_ANCESTORS="frame-ancestors 'self' https://pulse.cmll.in";
+// one installed window, so Pulse-II pages may be framed by Pulse as well as by Pulse-II itself.
+// HR Pulse (hrpulse.cmll.in, owner 1 Dec 2026: "it should be on the same page for process as it was earlier in MIS")
+// shows Final Attendance Roster and Salary Processing inside its own page, and is itself a tab of Caliber One, so
+// it must be an allowed ancestor too. No other site.
+export const FRAME_ANCESTORS="frame-ancestors 'self' https://pulse.cmll.in https://hrpulse.cmll.in";
 
 export function securityHeaders(req,res,next){
   res.set('X-Content-Type-Options','nosniff');
