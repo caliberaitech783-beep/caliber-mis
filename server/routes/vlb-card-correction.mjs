@@ -8,7 +8,8 @@
 //   a December card whose meters change must still join its neighbours (R2); a November card keeps the earlier rules;
 // - the original values, the new values, the reason, the source evidence, who and when are kept on the card
 //   (correctionHistory) and in the batch audit; nothing else on the card or any other card changes.
-// It is a deliberate, authorised action for one card at a time; it never runs by itself and never in bulk.
+// It is a deliberate, authorised action for one card at a time; it never runs by itself and never in bulk. Owner,
+// 1 Dec 2026: it may be used on a card of any date, November included, by MIS only.
 import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {shiftMeterIssues,interTripGap} from '../../shared/trip-card-rules.mjs';
 import {requireLogBookSite} from '../../shared/log-book-access.mjs';

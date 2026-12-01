@@ -13,7 +13,7 @@ import {FAULT_METERS,METER_FAULT_APPROVAL_HOURS,namedApprovers,siteRegionCode} f
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
 import {requireLogBookSite} from '../../shared/log-book-access.mjs';
-import {newRulesApply} from '../../shared/duty-date-rules.mjs';
+import {newRulesApply,NEW_RULES_FROM_LABEL} from '../../shared/duty-date-rules.mjs';
 
 export const METER_FAULT_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_meter_fault_approvals(id UUID PRIMARY KEY,site TEXT NOT NULL,asset_id TEXT NOT NULL,
  door TEXT NOT NULL DEFAULT '',book_date DATE NOT NULL,card_shift TEXT NOT NULL DEFAULT '',meters JSONB NOT NULL,reason TEXT NOT NULL,fingerprint TEXT NOT NULL,
@@ -78,7 +78,7 @@ export function registerMeterFault(app,{pool,protect,pmLogins,deliver,now=()=>Da
   const meters=faultMeters(body.meters),reason=clean(body.reason,500),approver=lower(body.approver);
   if(!site||!assetId||!/^\d{4}-\d{2}-\d{2}$/.test(bookDate))fail('Choose the card site, vehicle and date first.');
   requireLogBookSite(req.logBookScope,site);
-  if(!newRulesApply({bookDate}))fail('Meter fault approval is for cards from 1 December 2026. Earlier cards follow the earlier rules.');
+  if(!newRulesApply({bookDate}))fail('Meter fault approval is for cards dated '+NEW_RULES_FROM_LABEL+'. Earlier cards, 30 November Shift C included, follow the earlier rules.');
   if(!meters)fail('Choose the meter that is not working: HMR, KMR or both.');
   if(reason.length<5)fail('Write why the meter is not working (at least 5 characters).');
   const {approvers}=await meterFaultApprovers(pool,site,{pmLogins});
