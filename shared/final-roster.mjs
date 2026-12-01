@@ -197,11 +197,14 @@ export function finalStaffDay({date,today,attendance=null}){
 // What a leave day with no punch becomes. A Leave Master entry, and a leave approved in HR Pulse of a paid (or not
 // configured) leave type, goes through the site's leave rule: L while it can be paid, else LWP. A leave of a type HR
 // Pulse marks unpaid (Leave Types › Paid: No) is LWP. A comp off is a paid day earned by working, so L without using the
-// leave balance. A half-day leave from HR Pulse is not a whole paid day: the day keeps its own mark (A) and says so.
+// leave balance, and so is a leave HR Pulse sends as paid as working (asWorking). A half-day leave from HR Pulse is not a whole paid day: the day keeps its own mark (A) and says so.
 export function leaveDecision(leave,account){
  if(leave?.source==='hr'){
   if(leave.halfDay)return null;
   if(leave.compOff)return {mark:'L',why:'comp off approved in HR Pulse, not from the leave balance'};
+  // Paid as working (owner, 1 Dec 2026, Majri OB's approved leave of Nov-26: "make the leave as working", "this are paid
+  // leave"): HR Pulse imported it as approved paid leave; every day is paid, without using the leave balance.
+  if(leave.asWorking)return {mark:'L',why:'approved leave paid as working in HR Pulse, not from the leave balance'};
   if(leave.paid==='No')return {mark:'LWP',why:'a leave type HR Pulse marks unpaid'};
  }
  return account.decide(leave.id);
