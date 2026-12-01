@@ -43,7 +43,8 @@ import {assetCapacityPair} from '../../shared/production-report.mjs';
 import {VLB_BATCH_SCHEMA,assertVlbBatchWrite,lockVlbBatchWrites,lockVlbBatchScope,vlbBatchScope,vlbRecordScope,syncVlbBatchRecord,isOpenBatchForDeletion,auditVlbBatch} from '../rules/vlb-batch-policy.mjs';
 import {assertCombinedShiftMeters} from '../rules/log-book-shift-hmr.mjs';
 import {assertSingleVlbCardPerShift} from '../rules/vlb-duplicate-card.mjs';
-import {formatTripCardSheet,savedCardSheets} from '../../shared/trip-card-sheet.mjs';
+import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tripSourceFields,tagSheetTrips,joinSheetTrips} from '../../shared/trip-card-sheet.mjs';
+import {newRulesApply} from '../../shared/duty-date-rules.mjs';
 import {twoStageEnabled,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {assertLmvBatchWrite,assertElbBatchWrite,syncElbBatchRecord} from '../rules/vlb-batch-stages.mjs';
 import {VLB_CARD_COUNTER_SCHEMA,allocateVlbCardNumber} from '../../shared/vlb-card-number.mjs';
@@ -163,7 +164,7 @@ const timeMode=input.timeMode==='without'?'without':'with';
    const tripCount=number(row.tripCount,`Trips in row ${index+1}`,{integer:true});if(tripCount<1)fail('Each trip row must contain at least one trip.');
    const loadingTime=timeMode==='with'?text(row.loadingTime,8):'',unloadingTime=timeMode==='with'?text(row.unloadingTime,8):'';
    if(timeMode==='with'&&!validTripTimes({loadingTime,unloadingTime}))fail('Enter at least one valid loading or unloading time for each trip.');
-   return {equipmentName,originalEquipmentName:text(row.originalEquipmentName||row.equipmentNotation?.original||row.equipmentName),...(row.equipmentId?{equipmentId:text(row.equipmentId)}:{}),...(row.equipmentSite?{equipmentSite:text(row.equipmentSite)}:{}),loadingTime,unloadingTime,tripCount,...(row.masterJob===true?{masterJob:true}:{}),...(row.workOrderId?{workOrderId:String(number(row.workOrderId,'Trip Work Order',{integer:true}))}:{}),...(row.jobType?{jobType:text(row.jobType,500)}:{}),...(row.remark?{remark:text(row.remark,2000)}:{}),...(row.timeEstimates?{timeEstimates:row.timeEstimates}:{}),...(timeMode==='with'&&row.writtenLoadingTime?{writtenLoadingTime:text(row.writtenLoadingTime,8)}:{}),...(timeMode==='with'&&row.writtenUnloadingTime?{writtenUnloadingTime:text(row.writtenUnloadingTime,8)}:{}),...(row.equipmentProvenance&&row.equipmentName===row.equipmentProvenance.value?{equipmentSource:'previous-shift',equipmentProvenance:row.equipmentProvenance}:{}),durationMinutes:timeMode==='with'&&loadingTime&&unloadingTime?timeGapMinutes(loadingTime,unloadingTime):null};
+   return {...tripSourceFields(row),equipmentName,originalEquipmentName:text(row.originalEquipmentName||row.equipmentNotation?.original||row.equipmentName),...(row.equipmentId?{equipmentId:text(row.equipmentId)}:{}),...(row.equipmentSite?{equipmentSite:text(row.equipmentSite)}:{}),loadingTime,unloadingTime,tripCount,...(row.masterJob===true?{masterJob:true}:{}),...(row.workOrderId?{workOrderId:String(number(row.workOrderId,'Trip Work Order',{integer:true}))}:{}),...(row.jobType?{jobType:text(row.jobType,500)}:{}),...(row.remark?{remark:text(row.remark,2000)}:{}),...(row.timeEstimates?{timeEstimates:row.timeEstimates}:{}),...(timeMode==='with'&&row.writtenLoadingTime?{writtenLoadingTime:text(row.writtenLoadingTime,8)}:{}),...(timeMode==='with'&&row.writtenUnloadingTime?{writtenUnloadingTime:text(row.writtenUnloadingTime,8)}:{}),...(row.equipmentProvenance&&row.equipmentName===row.equipmentProvenance.value?{equipmentSource:'previous-shift',equipmentProvenance:row.equipmentProvenance}:{}),durationMinutes:timeMode==='with'&&loadingTime&&unloadingTime?timeGapMinutes(loadingTime,unloadingTime):null};
  }):[];
  if(noTrips&&trips.length)fail(NO_TRIP_VEHICLE_MESSAGE);
  trips.forEach((row,index)=>{row.gapMinutes=timeMode==='with'?interTripGap(trips,index):null});
@@ -274,6 +275,8 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
 }
 export async function insertLogBook(client,kind,data,requestKey,createdBy,batchOptions){
  requireOperationalDate(data.bookDate);
+ // Each trip of a scanned card remembers its scan, page and printed row (owner's brief, 1 Dec 2026, error 2).
+ if(kind==='vehicle'&&data.scanCardId)data.trips=tagSheetTrips(data.trips,{scanCardId:data.scanCardId,sheetNo:parseTripCardSheet(data.tripCardSheet)?.sheetNo??null});
        let meterBatch=null;
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,createdBy,undefined,{adding:true});await assertSingleVlbCardPerShift(client,data,{batch,actor:createdBy});}
        else if(kind==='equipment')meterBatch=await assertElbBatchWrite(client,data,{adding:true});
@@ -300,7 +303,9 @@ export async function joinVlbCardSheet(client,target,sheetData,{actor='',applyHo
  const saved=row.data||{},sheet=target.sheet,label=formatTripCardSheet(sheet);
  if((saved.timeMode||'with')!==(sheetData.timeMode||'with'))throw Object.assign(new Error(`Sheet ${label} was read ${sheetData.timeMode==='without'?'without':'with'} trip times but ${row.book_no} was saved ${saved.timeMode==='without'?'without':'with'} them. Use the same With time / Without time choice on both sheets.`),{status:409});
  const heldNumbers=savedCardSheets(saved).map(held=>held.sheetNo),firstHeld=heldNumbers.length?Math.min(...heldNumbers):1;
- const trips=sheet.sheetNo<firstHeld?[...(sheetData.trips||[]),...(saved.trips||[])]:[...(saved.trips||[]),...(sheetData.trips||[])];
+ const incoming=tagSheetTrips(sheetData.trips,{scanCardId:sheetData.scanCardId,sheetNo:sheet.sheetNo});
+ // From 1 December 2026, Shift A: pages in page order whatever the upload order (owner's brief, error 3).
+ const trips=(newRulesApply(saved)&&joinSheetTrips(saved,incoming,sheet.sheetNo))||(sheet.sheetNo<firstHeld?[...incoming,...(saved.trips||[])]:[...(saved.trips||[]),...incoming]);
  const meters=hmrMeterReplaced(saved)?{}:{openingHmr:sheetMeter([saved.openingHmr,sheetData.openingHmr],Math.min),closingHmr:sheetMeter([saved.closingHmr,sheetData.closingHmr],Math.max)};
  if(!kmrMeterReplaced(saved))Object.assign(meters,{openingKmr:sheetMeter([saved.openingKmr,sheetData.openingKmr],Math.min),closingKmr:sheetMeter([saved.closingKmr,sheetData.closingKmr],Math.max)});
  const summary=new Map();
@@ -642,13 +647,30 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    res.set('Cache-Control','no-store').json({attachments:record.data.manualAttachments||[]});
   }catch(error){next(error)}
  });
+ // Every original page of a saved card, page 1 first (owner's brief, 1 Dec 2026, error 2): a card written on two
+ // sheets shows both, in page order, whichever was saved first. Pages whose scan is no longer posted to the record
+ // are left out.
+ app.get('/api/log-books/:kind/:id/source-pages',...protect,async(req,res,next)=>{
+   try{
+     await ensure();if(!['vehicle','equipment','lmv'].includes(req.params.kind)||!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid saved log book.'});
+     const record=(await pool.query('SELECT id,site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
+     if(!record||!siteAllowed(req.logBookScope,record.site))return res.status(404).json({error:'Saved scan is unavailable.'});
+     const pages=savedCardPages(record.data);
+     const posted=pages.length?new Set((await pool.query('SELECT id::text AS id FROM mis_scan_cards WHERE id=ANY($1::uuid[]) AND logbook_id=$2',[pages.map(row=>row.scanCardId),record.id])).rows.map(row=>row.id)):new Set();
+     res.set('Cache-Control','no-store').json({pages:pages.filter(row=>posted.has(row.scanCardId)).map(({page,pages:count,sheetNo,sheetTotal,label})=>({page,pages:count,sheetNo:sheetNo??null,sheetTotal:sheetTotal??null,label}))});
+   }catch(error){next(error)}
+ });
  app.get('/api/log-books/:kind/:id/source-image',...protect,async(req,res,next)=>{
    try{
      await ensure();if(!['vehicle','equipment','lmv'].includes(req.params.kind)||!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid saved log book.'});
      const record=(await pool.query('SELECT id,site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
      if(!record||!siteAllowed(req.logBookScope,record.site))return res.status(404).json({error:'Saved scan is unavailable.'});
      if(!/^[a-f0-9-]{36}$/i.test(record.data.scanCardId||''))return res.status(404).json({error:'This record has no source scan.'});
-     const card=(await pool.query('SELECT image,image_blob_key,image_hash FROM mis_scan_cards WHERE id=$1 AND logbook_id=$2',[record.data.scanCardId,record.id])).rows[0];
+     // ?page=N is the card's Nth page in page order (savedCardPages); without it, page 1. A page is served only
+     // while its scan is posted to this record.
+     const pages=savedCardPages(record.data),wanted=req.query.page===undefined?1:Number(req.query.page),page=pages.find(row=>row.page===wanted);
+     if(!page)return res.status(404).json({error:'This page of the source scan is unavailable.'});
+     const card=(await pool.query('SELECT image,image_blob_key,image_hash FROM mis_scan_cards WHERE id=$1 AND logbook_id=$2',[page.scanCardId,record.id])).rows[0];
      if(!card)return res.status(404).json({error:'Source scan is unavailable.'});
      if(card.image_blob_key){
        if(!imageStorage)return res.status(503).json({error:'Source scan storage is unavailable.'});
