@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
-import {gatePassCut,paidShare} from '../shared/final-roster.mjs';
+import {gatePassCut,paidShare,personalPass} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -438,13 +438,16 @@ test('a gate pass above the free minutes cuts the full time out from a worked da
  const base={site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,duties:DUTIES,presence:PRESENCE,locked:new Set(allNovember),punches:PUNCHES};
  const before=buildRoster(base);
  const after=buildRoster({...base,gatePassRule:rule,vtcDays:[{number:'8812',from:'2026-11-10',to:'2026-11-10',centre:'VTC Nagpur'}],
-  gatePasses:[{number:'2711',date:'2026-11-02',minutes:120,out:'10:00',back:'12:00',type:'Personal'},{number:'2711',date:'2026-11-03',minutes:45,out:'15:00',back:'15:45',type:'Personal'}]});
+  gatePasses:[{number:'2711',date:'2026-11-02',minutes:120,out:'10:00',back:'12:00',type:'Personal'},{number:'2711',date:'2026-11-02',minutes:180,out:'13:00',back:'16:00',type:'Official duty',cut:false},
+   {number:'2711',date:'2026-11-03',minutes:45,out:'15:00',back:'15:45',type:'Personal'},{number:'2711',date:'2026-11-04',minutes:300,out:'09:00',back:'14:00',type:'Medical'}]});
  const ramesh=after.people.find(p=>p.number==='8812'),santosh=after.people.find(p=>p.number==='2711'),old=before.people.find(p=>p.number==='2711');
  assert.equal(ramesh.days['2026-11-10'].mark,'VTC');
  assert.equal(ramesh.payableDays,before.people.find(p=>p.number==='8812').payableDays,'an A day turned VTC is still not paid');
  assert.deepEqual(santosh.days['2026-11-02'].gatePass,{minutes:120,cut:0.25});
- assert.match(santosh.days['2026-11-02'].note,/Gate pass 10:00–12:00 \(120 min\): 0\.25 day cut/);
+ assert.match(santosh.days['2026-11-02'].note,/Gate pass 10:00–12:00, 13:00–16:00 Official duty, not cut \(120 min Personal\): 0\.25 day cut/);
+ assert.deepEqual(santosh.days['2026-11-04'].gatePass,{minutes:0,cut:0},'owner, 1 Dec 2026: only a Personal pass is cut; Medical is not');
  assert.deepEqual([santosh.gatePassMinutes,santosh.gatePassCut,santosh.payableDays],[165,0.25,old.payableDays-0.25],'45 minutes on 3 Nov is free');
+ assert.deepEqual([personalPass({type:'Personal'}),personalPass({type:'Official duty'}),personalPass({type:'Personal',cut:false}),personalPass({type:'Medical',cut:true})],[true,false,false,true]);
  assert.equal(after.summary.gatePassCut,0.25);
  const line=salaryLines(after).find(l=>l.number==='2711');
  assert.deepEqual([line.payableDays,line.gatePassCut,line.gatePassMinutes],[santosh.payableDays,0.25,165]);

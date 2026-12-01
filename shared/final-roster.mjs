@@ -18,8 +18,9 @@
 // From HR Pulse after its final approval (owner, 1 Dec 2026, caliber-hr server/mis-leave-od.mjs), besides leave and OD:
 //   - VTC: an OD request of duty type VTC training. The day is VTC (not paid), for drivers and other staff alike; a day
 //     worked stays P and an OD of the day is OD.
-//   - Gate pass: HR Pulse's Attendance Policy rule. Up to gatePassRule.freeMinutes in a day is free; above it the FULL time
-//     out is cut at a day ÷ hoursPerDay per hour, from the payable share of a worked day (P, HD, PH-W). The cut is
+//   - Gate pass: only a Personal pass is cut (owner, 1 Dec 2026: "only cut personal gate passes"); Official duty and
+//     Medical passes are written on the day, never cut. HR Pulse's Attendance Policy rule: up to gatePassRule.freeMinutes
+//     of Personal pass in a day is free; above it the FULL time out is cut at a day ÷ hoursPerDay per hour, from the payable share of a worked day (P, HD, PH-W). The cut is
 //     written on the day and taken from the person's payable days (gatePassCut).
 // This file holds the pure rules; server/routes/final-roster.mjs holds the tables and routes; src/final-roster.jsx the screen.
 import {employeeNumber} from './hr-employee-master.mjs';
@@ -206,6 +207,8 @@ export function leaveDecision(leave,account){
 
 // ---- Gate pass (HR Pulse's Attendance Policy rule) ----
 const CUT_MARKS=new Set(['P','HD','PH-W']);
+// A pass is cut when HR Pulse says so (cut), else when its type is Personal.
+export const personalPass=pass=>typeof pass?.cut==='boolean'?pass.cut:text(pass?.type).toLowerCase()==='personal';
 // minutes: the person's gate pass minutes of the day; rule: {freeMinutes,hoursPerDay}. Returns the share of a day cut, at
 // most the day's own payable share; 0 up to the free minutes, on a day not worked, or without a rule.
 export function gatePassCut(mark,minutes,rule){
@@ -235,7 +238,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // A person on a trip card of the site in the month is a driver / operator whatever the designation says; everyone else
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
-// gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type}]; gatePassRule: {freeMinutes,hoursPerDay}
+// gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
  vtcDays=[],gatePasses=[],gatePassRule=null,rules=STAFF_RULES}){
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
@@ -273,9 +276,9 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    const passes=gateOf.get(number+'|'+date)||[];
    if(passes.length){
-    const minutes=passes.reduce((sum,g)=>sum+(Number(g.minutes)||0),0),cut=gatePassCut(day.mark,minutes,gatePassRule);
-    const times=passes.map(g=>`${text(g.out)}–${text(g.back)}`).join(', ');
-    day={...day,gatePass:{minutes,cut},note:`${text(day.note)} · Gate pass ${times} (${minutes} min)${cut?`: ${cut} day cut`:': free'}`};
+    const minutes=passes.filter(personalPass).reduce((sum,g)=>sum+(Number(g.minutes)||0),0),cut=gatePassCut(day.mark,minutes,gatePassRule);
+    const times=passes.map(g=>`${text(g.out)}–${text(g.back)}${personalPass(g)?'':` ${text(g.type)||'official'}, not cut`}`).join(', ');
+    day={...day,gatePass:{minutes,cut},note:`${text(day.note)} · Gate pass ${times} (${minutes} min Personal)${cut?`: ${cut} day cut`:': not cut'}`};
     gateMinutes+=minutes;gateCut=round2(gateCut+cut);
    }
    marks[date]=day;otDays+=day.ot||0;
