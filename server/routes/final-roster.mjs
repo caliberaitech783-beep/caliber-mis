@@ -72,8 +72,8 @@ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(v
 // approvers(): the attendance approvers ([{level,scope,login}]); Level 4 are the Directors who get the unlock OTP.
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // leaveFor({siteKey,site,range}) → {workType,rule,records}: the Leave Master of other staff (server/routes/leave-master.mjs).
-// hrLeaveOd({from,to}) → {leaves,ods,vtc,gatePasses,gatePassRule}: the leave, OD, VTC training and gate passes approved in HR
-//   Pulse (owner, 1 Dec 2026; caliber-hr server/mis-leave-od.mjs). An HR Pulse that sends no vtc / gatePasses gives none.
+// hrLeaveOd({from,to}) → {leaves,ods,vtc,gatePasses,holidays,gatePassRule}: leave, OD, VTC training, gate passes and
+//   Holiday Master dates from HR Pulse. HR holidays apply only to Driver / Operator roster 1.
 //   Leave, OD and VTC left Pulse-II's Masters menu on 30 Nov 2026; the Leave Master and OD Master records saved before still count.
 // salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
@@ -182,7 +182,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  async function hrLeaveOdOf(range,numbers){
   let answer;
   try{answer=await hrLeaveOd({from:range.from,to:range.to});}
-  catch(error){return {leaves:[],ods:[],vtc:[],gatePasses:[],gatePassRule:null,status:{read:false,error:clean(error?.message,300),leaves:0,ods:0,vtc:0,gatePasses:0}};}
+  catch(error){return {leaves:[],ods:[],vtc:[],gatePasses:[],holidays:[],gatePassRule:null,status:{read:false,error:clean(error?.message,300),leaves:0,ods:0,vtc:0,gatePasses:0,holidays:0}};}
   const mine=line=>numbers.has(employeeNumber(line?.number||line?.employeeCode));
   const leaves=(answer?.leaves||[]).filter(mine).map(l=>({id:'hr:'+text(l.id),number:employeeNumber(l.number||l.employeeCode),from:text(l.from),to:text(l.to),
    reason:'HR Pulse'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:text(l.paid),compOff:Boolean(l.compOff),asWorking:l.asWorking===true,halfDay:Boolean(l.halfDay)}));
@@ -193,8 +193,10 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const vtc=(Array.isArray(answer?.vtc)?answer.vtc:[]).filter(mine).map(v=>({number:employeeNumber(v.number||v.employeeCode),from:text(v.from),to:text(v.to),centre:clean(v.centre,120)}));
   const gatePasses=(Array.isArray(answer?.gatePasses)?answer.gatePasses:[]).filter(mine).filter(g=>validDate(text(g.date))&&Number(g.minutes)>0)
    .map(g=>({number:employeeNumber(g.number||g.employeeCode),date:text(g.date),minutes:Math.round(Number(g.minutes)),out:clean(g.out,5),back:clean(g.back,5),type:clean(g.type,40),...(typeof g.cut==='boolean'?{cut:g.cut}:{})}));
+  const holidays=(Array.isArray(answer?.holidays)?answer.holidays:[]).filter(h=>validDate(text(h.date))&&text(h.site))
+   .map(h=>({date:text(h.date),name:clean(h.name,120)||'Public Holiday',scope:text(h.site),hr:true,workedAsPresent:true}));
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
-  return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length}};
+  return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length}};
  }
  // The live roster of a site and month, from what Pulse-II holds now.
  async function liveRoster({site,siteKey,month,range}){
@@ -220,7 +222,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // A punch at another site's machine still shows the person was at work; its site is written beside the day.
   const punches=read.days.map(d=>({...d,site:d.site&&canonicalSiteName(d.site)!==siteKey?displaySiteName(hrSiteName(d.site)||d.site)||d.site:''}));
   const finalAttendance=(finalRead.attendance||[]).filter(line=>canonicalSiteName(line.site)===siteKey).map(line=>({...line,caliberCode:line.employeeCode}));
-  const roster=buildRoster({site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,
+  const roster=buildRoster({site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,
    vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};

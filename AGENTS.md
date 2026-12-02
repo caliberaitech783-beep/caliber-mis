@@ -487,3 +487,8 @@ Asked for on 2 December 2026: "keep a track on the November salary site wise ...
 - Who sees it (`trackerSites`): MIS administrators and the named RHR and Directors of salary approval see every site; an RHR or Director approver of attendance (Level 3 or 4) sees the sites they are named for; Site HR, Office HR and anyone else see none. A site not given to the login is refused with 403, and that refusal stays in the audit trail.
 - The two routes are on the MIS allow-list (`shared/mis-application-access.mjs`); a new tracker route must be added there too.
 - `test/salary-tracker.test.mjs` and `test/salary-tracker-routes.test.mjs` check this.
+
+# HR Holiday Master in Final Attendance Roster 1
+
+- `hrLeaveOd` supplies HR Pulse Holiday Master dates as `holidays`. They are separate from the legacy MIS holiday calendar and apply only to HPC Driver / Operator lines in Roster 1.
+- On an HR public holiday, trip-card duty has precedence and is shown as `P`; a Driver / Operator without duty is `PH`. Other Staff does not inherit these HR Holiday Master marks.

@@ -159,7 +159,7 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  const repeats=repeatsOf(duties),idle=duties.length-1-ot-repeats;
  const extra=duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
  if(holiday){
-  if(worked)return {mark:'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
+  if(worked)return {mark:holiday.workedAsPresent?'P':'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
   if(od||vtc)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)${od?'':': VTC training'}`};
   return {mark:'PH',ot:0,note:holiday.name+': not worked'};
  }
@@ -273,7 +273,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
-export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
+export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
  vtcDays=[],gatePasses=[],gatePassRule=null,rules=STAFF_RULES}){
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
@@ -298,7 +298,9 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   const marks={};let otDays=0,gateMinutes=0,gateCut=0;
   const account=category===STAFF?leaveAccount(leaveRule,leaveOpening.get(number)):null;
   for(const date of days){
-   const holiday=holidayOn(holidays,site,date);
+   // HR Holiday Master applies to the HPC Driver / Operator roster only. MIS's legacy holiday calendar remains
+   // available to both rosters. A trip-card duty on an HR holiday is ordinary Present (P); no duty is PH.
+   const holiday=holidayOn(category===DRIVER?[...driverHolidays,...holidays]:holidays,site,date);
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
