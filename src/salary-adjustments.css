@@ -4,5 +4,6 @@
 .salary-adjustments h2 { margin-block: 12px; }
 .salary-adjustments .sa-actions { display: flex; gap: 10px; margin-top: 14px; }
 .salary-adjustments .sa-table { overflow-x: auto; }
+.salary-adjustments .sa-confirm { margin-block: 12px; padding: 12px; border: 1px solid var(--line, #e5e9f1); }
 .salary-adjustments table { width: 100%; border-collapse: collapse; text-align: left; }
 .salary-adjustments th, .salary-adjustments td { padding: 8px 10px; border-bottom: 1px solid var(--line, #e5e9f1); }

@@ -69,6 +69,7 @@ function EntryForm({token,site,month,date,setDate}){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const [deleteEntry,setDeleteEntry]=useState(null);
  const query='?site='+encodeURIComponent(site)+'&month='+month;
  useEffect(()=>{
   let active=true;
@@ -98,7 +99,24 @@ function EntryForm({token,site,month,date,setDate}){
   }catch(error){setError(error.message);}
   finally{setBusy(false);}
  }
- const visibleEntries=(entries||[]).filter(row=>(!department||options.some(person=>String(person.number)===String(row.number)))&&(!form.number||String(row.number)===form.number));
+ async function remove(row){
+  if(busy)return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   await salaryRequest(token,'/other-adjustments/delete',{site,month,number:row.number,deleteId:row.deleteId});
+   setEntries(current=>current.filter(entry=>entry.number!==row.number));
+   setDeleteEntry(null);
+   if(form.number===String(row.number))setForm(blankEntry);
+   setNotice(`Entry for ${row.name} was deleted from ${monthLabel(month)} payroll.`);
+   if(typeof BroadcastChannel!=='undefined'){
+    const channel=new BroadcastChannel('salary-adjustments-changed');
+    channel.postMessage({site,month});
+    channel.close();
+   }
+  }catch(error){setError(error.message);}
+  finally{setBusy(false);}
+ }
+ const visibleEntries=(entries||[]).filter(row=>(row.otherIncome||row.otherDeduction)&&(!department||options.some(person=>String(person.number)===String(row.number)))&&(!form.number||String(row.number)===form.number));
  return <>
   <form className="am-form sa-entry" onSubmit={save}>
    <fieldset disabled={busy||!people||!entries}>
@@ -129,9 +147,16 @@ function EntryForm({token,site,month,date,setDate}){
   {notice&&<p className="am-notice" role="status">{notice}</p>}
   {entries&&<section className="am-form">
    <h2>Saved entries</h2>
+   {deleteEntry&&<div className="sa-confirm" role="group" aria-label="Confirm deletion">
+    <p>Delete other income and deductions for {deleteEntry.name} in {monthLabel(month)}?</p>
+    <div className="sa-actions">
+     <button type="button" disabled={busy} onClick={()=>void remove(deleteEntry)}>{busy?'Deleting…':'Confirm delete'}</button>
+     <button type="button" disabled={busy} onClick={()=>setDeleteEntry(null)}>Cancel</button>
+    </div>
+   </div>}
    {visibleEntries.length?<div className="sa-table"><table>
-    <thead><tr><th>Employee</th><th>Entry date</th><th>Other income</th><th>Other deduction</th><th>Remark</th></tr></thead>
-    <tbody>{visibleEntries.map(row=><tr key={row.number}><td>{row.name} · CMPL{row.number}</td><td>{row.date||'—'}</td><td>{money(row.otherIncome)}</td><td>{money(row.otherDeduction)}</td><td>{row.remark}</td></tr>)}</tbody>
+    <thead><tr><th>Employee</th><th>Entry date</th><th>Other income</th><th>Other deduction</th><th>Remark</th><th>Actions</th></tr></thead>
+    <tbody>{visibleEntries.map(row=><tr key={row.number}><td>{row.name} · CMPL{row.number}</td><td>{row.date||'—'}</td><td>{money(row.otherIncome)}</td><td>{money(row.otherDeduction)}</td><td>{row.remark}</td><td>{row.deleteId&&<button type="button" disabled={busy} aria-label={`Delete entry for ${row.name}`} onClick={()=>{setDeleteEntry(row);setError('');setNotice('');}}>Delete</button>}</td></tr>)}</tbody>
    </table></div>:<p>No entries for this selection.</p>}
   </section>}
  </>;
