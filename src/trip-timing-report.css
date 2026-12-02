@@ -69,3 +69,31 @@
 }
 @media print{.tt-report [data-category="operations-timing-shifts"]>.reports-section-heading,.tt-report [data-category="operations-timing-shifts"] .dsg thead th{position:static;box-shadow:none}}
 @media print{.tt-report .tt-crumbs,.tt-report .tt-subtabs,.tt-report .tt-chips,.tt-report .tt-notes,.tt-report .tt-exception{display:none}}
+/* Hourly Trip Timing (owner, 2 Dec 2026): the purple of the Breakdown "Hourly In/Out report" button. */
+.tt-report .tt-hourly-button{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:6px 14px;border:1px solid #522e90;border-radius:6px;background:#522e90;color:#fff;font:inherit;font-size:13px;font-weight:800;white-space:nowrap;cursor:pointer}
+.tt-report .tt-hourly-button[aria-pressed="true"]{outline:3px solid #c7b5dd;outline-offset:1px}
+.tt-report .tt-hourly-button:disabled{opacity:.5;cursor:not-allowed}
+.tt-report .tth-plain,.tt-report .tth-back{display:inline-flex;align-items:center;min-height:32px;padding:6px 14px;border:1px solid #c7b5dd;border-radius:6px;background:var(--card,#fff);color:#3b2466;font:inherit;font-size:13px;font-weight:750;white-space:nowrap;cursor:pointer}
+.tt-report .tt-hourly-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 10px;padding:10px 12px;border:1px solid #c7b5dd;border-radius:10px;background:#f6f1fc}
+.tt-report .tt-hourly-bar strong{color:#522e90;font-size:15px}
+.tt-report .tt-hourly-bar span{flex:1 1 220px;color:#4b3b66;font-size:13px}
+.tt-report .tt-pick{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid #d6cbe6;border-radius:8px;cursor:pointer;color:#4b3b66;font-weight:650;white-space:nowrap}
+.tt-report .tt-pick input{width:18px;height:18px;accent-color:#522e90;margin:0}
+.tt-report .tt-pick.is-on{border-color:#522e90;background:#f1eafb;color:#522e90}
+.tt-report .tt-pick small{color:#6b6280;font-weight:600}
+.tt-report .tth-controls{display:grid;gap:10px;margin:0;padding:12px 20px 4px}
+.tt-report .tth .tt-insight{margin:8px 20px 12px}
+.tt-report .tth-hours button b,.tt-report .tth-slots button b{margin-left:6px}
+.tt-report .tth-open{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.tt-report .tth-open strong{font-size:18px}
+.tt-report .tth-open span{margin-left:auto;color:#522e90;font-weight:750}
+.tt-report .tth-count{min-width:30px;padding:2px 9px}
+.tt-report button.tth-count:not(.tt-b1):not(.tt-b2):not(.tt-b3):not(.tt-b12):not(.tt-nj){background:var(--card,#fff);color:#522e90;border-color:#b7a1d1}
+.tt-report .tt-b12,.tt-report .tt-chips button.tt-b12{background:linear-gradient(90deg,#2f6fd0 0 50%,#d46a00 50% 100%);border-color:#7a5a6a;color:#fff}
+.tt-report .tt-nj,.tt-report .tt-chips button.tt-nj{background:#eceaf0;border-color:#b9b4c4;color:#3d3650}
+:root[data-theme="dark"] .tt-report .tt-hourly-bar{background:#2a2238;border-color:#5b4a78}
+:root[data-theme="dark"] .tt-report .tt-hourly-bar strong,:root[data-theme="dark"] .tt-report .tth-open span{color:#cdb6f2}
+:root[data-theme="dark"] .tt-report .tt-hourly-bar span,:root[data-theme="dark"] .tt-report .tt-pick{color:#d9d0e8}
+:root[data-theme="dark"] .tt-report .tt-pick.is-on{background:#3a2c55;color:#e6d9ff}
+:root[data-theme="dark"] .tt-report .tth-plain,:root[data-theme="dark"] .tt-report .tth-back{color:#e6d9ff;border-color:#5b4a78}
+@media print{.tt-report .tth-controls,.tt-report .tt-hourly-bar,.tt-report .tt-hourly-button,.tt-report .tth-back{display:none}}

@@ -5,6 +5,7 @@ import {tableLayoutAccount} from './table-layouts.mjs';
 import {BANDS,BAND_LABELS,MODES,GROUPS,DELAY_LIMIT,EXCEPTION_KEY,EXCEPTION_LABEL,tripEntries,summarise,delayedEntries,entryRemark,groupKey,
  overlapPairs,summariseOverlaps,overlapSlotKey,OVERLAP_MATCHES,OUTSIDE_FILTER,
  withExceptionTime,addExceptionRule,exceptionRulesFor,exceptionSiteKey,exceptionStorageKey,readExceptionView,storeExceptionView} from '../shared/trip-timing-report.mjs';
+import TripTimingHourly from './trip-timing-hourly.jsx';
 import './trip-timing-report.css';
 
 // Trip Timing & Gap Report: two delay sub-tabs (Loading → Unloading, Unloading → next Loading) and the plain trip rows.
@@ -195,6 +196,10 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  const [draft,setDraft]=useState({from:'',to:'',reason:''}),[problem,setProblem]=useState('');
  // Step 3: the equipment category opened ({key,label}); kept after the other state.
  const [category,setCategory]=useState(null);
+ // Hourly Trip Timing (owner, 2 Dec 2026): `picking` is '' (off), 'one' (press a shift to open it hour by hour) or 'many'
+ // (tick shifts, then View selected shifts); `chosen` holds the ticked shift keys; `hourly` is the view open, {slots, band}.
+ const [picking,setPicking]=useState(''),[chosen,setChosen]=useState([]),[hourly,setHourly]=useState(null);
+ const stopHourly=()=>{setPicking('');setChosen([]);setHourly(null);};
  const savePersonal=next=>{setPersonal(next);if(viewKey&&browserStorage())storeExceptionView(browserStorage(),viewKey,next);};
  const exception=personal.on;
  const rawEntries=useMemo(()=>tripEntries(records,{assets}),[records,assets]);
@@ -202,7 +207,7 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  // The loading machine filter keeps the trips loaded by that machine. Overlaps are found among all trips (R5).
  const machineMatch=useMemo(()=>loading?e=>e.machine===loading:null,[loading]);
  const visible=useMemo(()=>machineMatch?entries.filter(machineMatch):entries,[entries,machineMatch]);
- const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[...Object.entries(MODES).map(([key,m])=>[key,m.label]),['overlaps','Overlaps'],['rows','All trip rows']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}}>{label}</button>)}</nav>;
+ const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[...Object.entries(MODES).map(([key,m])=>[key,m.label]),['overlaps','Overlaps'],['rows','All trip rows']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);stopHourly();setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}}>{label}</button>)}</nav>;
  if(mode==='rows')return <div className="tt-report">{tabs}{rowsView}</div>;
  if(mode==='overlaps')return <div className="tt-report">{tabs}<OverlapSteps entries={entries} matches={machineMatch} filterLabel={loading?'loading machine '+loading:''} ReportSection={ReportSection} dataReady={dataReady} period={period}/></div>;
  const m=MODES[mode],what=mode==='load-unload'?'from loading to unloading':'from unloading to the next loading';
@@ -219,7 +224,7 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  const delayed=delayedEntries(itemEntries,mode,band),allDelayed=band?delayedEntries(itemEntries,mode):delayed;
  const cardEntries=card?entries.filter(e=>e.recordId===card):[],cardHead=cardEntries[0];
  const level=!site?1:!slot?2:!category?3:!item?4:!card?5:6;
- const openSite=(row,only='')=>{setSite(row.total?EVERY:row.key);setSlot(null);setCategory(null);setItem(null);setBand(only);setCard('');};
+ const openSite=(row,only='')=>{stopHourly();setSite(row.total?EVERY:row.key);setSlot(null);setCategory(null);setItem(null);setBand(only);setCard('');};
  const openSlot=(row,only=band)=>{setSlot(row.total?{key:EVERY,label:'All dates and shifts'}:{key:row.key,label:day(row.date)+' · '+row.shift});setCategory(null);setItem(null);setBand(only);setCard('');};
  const openCategory=(row,only=band)=>{setCategory(row.total?{key:EVERY,label:'All categories'}:{key:row.key,label:row.category});setItem(null);setBand(only);setCard('');};
  const openItem=(row,only=band)=>{setItem(row.total?{group,key:EVERY,label:'All delays'}:{group,key:row.key,label:itemLabel(group,row)});setBand(only);setCard('');};
@@ -275,6 +280,28 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  </section>;
  // One step back: the step before the one on screen, as in the line of steps above the table.
  const back=level>1?crumbs[level-2][1]:null,backTo=level>1?'Back to '+crumbs[level-2][0]:'';
+ // Hourly Trip Timing (owner, 2 Dec 2026), Loading → Unloading only: the purple button left of Smart Print in Step 2 turns
+ // the shift boxes into choices. One shift: press its box (or a colour, which opens that band). Several: Select multiple
+ // shifts, tick them, View selected shifts. Back to shift view returns to Step 2 as it was.
+ const hourlyOn=mode==='load-unload';
+ const toggleChosen=key=>setChosen(list=>list.includes(key)?list.filter(k=>k!==key):[...list,key]);
+ const openHourly=(slots,only='')=>{setHourly({slots,band:only===EXCEPTION_KEY?'':only});setPicking('');setChosen([]);};
+ const gridOpen=(r,b)=>picking==='one'?openHourly([r.key],b||band):picking==='many'?toggleChosen(r.key):openSlot(r,b||band);
+ const gridOpenAll=()=>picking==='one'?openHourly(shiftsListed.map(r=>r.key),band):picking==='many'?setChosen(chosen.length===shiftsListed.length?[]:shiftsListed.map(r=>r.key)):openSlot(shifts.total);
+ const pickCell=(list,where)=>{const r=list[0],on=chosen.includes(r.key);return <label className={'tt-pick'+(on?' is-on':'')}><input type="checkbox" checked={on} onChange={()=>toggleChosen(r.key)} aria-label={(on?'Selected':'Select')+' · '+where}/><span>{on?'Selected':'Select'}</span><small>{r.timed} {m.noun}{r.timed===1?'':'s'}</small></label>;};
+ const hourlyButton=hourlyOn?<button type="button" className="tt-hourly-button" aria-pressed={Boolean(picking)} title="See the trips of a shift hour by hour, or compare several shifts" onClick={()=>{setPicking(picking?'':'one');setChosen([]);}}>Hourly Trip Timing</button>:null;
+ const hourlyBar=picking?<div className="tt-hourly-bar" role="group" aria-label="Hourly mode">
+  <strong>Hourly mode</strong>
+  <button type="button" className={picking==='many'?'tt-hourly-button':'tth-plain'} aria-pressed={picking==='many'} onClick={()=>{setPicking(picking==='many'?'one':'many');setChosen([]);}}>Select multiple shifts</button>
+  <span>{picking==='one'?'Press a shift, or one of its colours, to see it hour by hour.':'Tick the shifts to compare, on one date or several, then press View selected shifts.'}</span>
+  {picking==='many'&&<button type="button" className="tt-hourly-button" disabled={!chosen.length} onClick={()=>openHourly(chosen)}>View {chosen.length} selected shift{chosen.length===1?'':'s'}</button>}
+  <button type="button" className="tth-plain" onClick={()=>{setPicking('');setChosen([]);}}>Cancel</button>
+ </div>:null;
+ if(hourly)return <div className="tt-report">{tabs}
+  <nav className="tt-crumbs" aria-label="Steps"><StepBackButton onBack={()=>setHourly(null)} label="Back to shift view"/><button type="button" onClick={()=>{stopHourly();setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}}>All sites</button><span aria-hidden="true">›</span><button type="button" onClick={()=>setHourly(null)}>{siteLabel}</button><span aria-hidden="true">›</span><strong aria-current="step">Hourly Trip Timing</strong></nav>
+  <TripTimingHourly entries={siteEntries} slotKeys={hourly.slots} siteLabel={siteLabel} manySites={manySites} period={period} initialBand={hourly.band} exception={exception} viewTitle={viewTitle} viewNote={viewNote}
+   ReportSection={ReportSection} dataReady={dataReady} cardColumns={cardColumns} onBack={()=>setHourly(null)}/>
+ </div>;
  return <div className="tt-report" ref={step2InView}>{tabs}
   <nav className="tt-crumbs" aria-label="Steps">{back&&<StepBackButton onBack={back} label={backTo}/>}{crumbs.map(([label,go],i)=><React.Fragment key={i}>{i>0&&<span aria-hidden="true">›</span>}{go&&i<crumbs.length-1?<button type="button" onClick={go}>{label}</button>:<strong aria-current="step">{label}</strong>}</React.Fragment>)}</nav>
   {exceptionPanel}
@@ -287,9 +314,10 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
    <p className="tt-insight">{summaryLine(shifts.total)}</p>
    {chips(shifts.total.over,key=>shifts.total[key])}
    <ReportSection key={'tt-shifts-'+mode+site+band+exception} reportKey={'Trip timing shifts '+mode} dataReady={dataReady} title={'Step 2 · '+m.label+' · '+siteLabel+' · date by shift · '+period+(band?' · '+LABELS[band]:'')+viewTitle} category="operations-timing-shifts" description={'In each box: '+m.noun+'s timed, then the '+m.noun+'s among them by minutes taken; the minutes of each colour are written above it. Press a box for that shift by equipment category; press a colour for only those. Press All dates for every date together.'+viewNote}
-    rows={shiftExport.rows} columns={shiftExport.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
-    <DateShiftGrid grid={shiftGrid} count={r=>r.timed} countLabel={m.unit} boxes={gridBoxes} dayColumns={shiftDay} onOpen={(r,b)=>openSlot(r,b||band)} onOpenAll={()=>openSlot(shifts.total)}
-     isPicked={r=>slot?.key===r.key} pickedBox={band} allPicked={slot?.key===EVERY} ariaLabel={m.unit+' by date and shift'} emptyMessage={'No '+m.noun+' over '+DELAY_LIMIT+' minutes here.'}/>
+    rows={shiftExport.rows} columns={shiftExport.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false} headingControl={hourlyButton}>
+    <DateShiftGrid grid={shiftGrid} count={r=>r.timed} countLabel={m.unit} boxes={gridBoxes} dayColumns={shiftDay} onOpen={gridOpen} onOpenAll={gridOpenAll} hint={hourlyBar}
+     {...(picking==='many'?{renderCell:pickCell,renderTotal:()=>null}:{})}
+     isPicked={r=>picking==='many'?chosen.includes(r.key):!picking&&slot?.key===r.key} pickedBox={picking?'':band} allPicked={!picking&&slot?.key===EVERY} ariaLabel={m.unit+' by date and shift'} emptyMessage={'No '+m.noun+' over '+DELAY_LIMIT+' minutes here.'}/>
    </ReportSection>
   </>}
   {level>=3&&<>
