@@ -62,6 +62,18 @@ test('OT: a 12-hour Day / Night card over a Shift A / B / C card is the same wor
  assert.doesNotMatch(one.note,/0 trips or 0 hours/);
 });
 
+test('HR Holiday Master applies only to drivers/operators: no duty is PH and trip-card duty stays P',()=>{
+ const hrHoliday={date:'2026-11-09',name:'Deepawali',scope:'Majri OC',hr:true,workedAsPresent:true};
+ assert.equal(driverDay({state:'locked',holiday:hrHoliday}).mark,'PH');
+ assert.equal(driverDay({state:'locked',duties:[vlb('2026-11-09','S1',5)],holiday:hrHoliday}).mark,'P');
+ const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-01',people:[
+  {number:'8812',name:'Driver',designation:'Tipper Driver'},{number:'9001',name:'Clerk',designation:'Clerk'}],
+  duties:[vlb('2026-11-08','S1',5)],locked:new Set(['2026-11-08','2026-11-09']),driverHolidays:[hrHoliday]});
+ const driver=roster.people.find(p=>p.number==='8812'),staff=roster.people.find(p=>p.number==='9001');
+ assert.equal(driver.days['2026-11-09'].mark,'PH');
+ assert.equal(staff.days['2026-11-09'].mark,'A','HR public holiday must not alter Other Staff');
+});
+
 test('Roster 1: a driver or operator day comes from the trip card of a day the Directors locked',()=>{
  const holiday={name:'Guru Nanak Jayanti'};
  assert.equal(driverDay({state:'future'}).mark,'');
@@ -431,7 +443,7 @@ test("the live roster reads HR Pulse leave and OD for the site's people only, by
  const santosh=live.people.find(p=>p.number==='2711'),anita=live.people.find(p=>p.number==='2602');
  assert.deepEqual(['2026-11-16','2026-11-17','2026-11-20','2026-11-05'].map(d=>santosh.days[d].mark),['L','L','OD','OD'],'HR Pulse leave and OD, and the OD Master records saved before');
  assert.equal(anita.days['2026-11-21'].mark,'OD','an OD sent with the code alone is matched by the code');
- assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC or gate pass gives none');
+ assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass or holiday gives none');
  hrLeave.fail='HR did not answer. Existing data retained.';
  const unread=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  assert.deepEqual([unread.hrLeave.read,unread.people.find(p=>p.number==='2711').days['2026-11-16'].mark],[false,'A']);
