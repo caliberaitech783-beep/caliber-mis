@@ -156,7 +156,7 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
   if(!name)throw fail(400,'Choose a location.');
   const known=await lists();
   if(!trackerSites({sites:[name],approvers:known.approvers,login:user.login,administrator:user.administrator}).length)throw fail(403,`The Salary Tracker of ${name} is not given to your login.`);
-  const [{facts,dayRows}]=await monthFacts([name],month,known,{dayTrail:true}),key=canonicalSiteName(name);
+  const [{facts,dayRows}]=await monthFacts([name],month,known,{dayTrail:true}),keys=keysOf(name);
   const line=siteLine(facts),logins=loginsOf(facts.roles),since=now()-PROBLEM_DAYS*DAY_MS;
   const problems=siteProblems(await failedSince(since),{site:name,logins,names:known.names});
   const actions=[];
@@ -164,7 +164,11 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
   const why=entry=>entry?.reason?`: “${entry.reason}”`:'';
   for(const row of dayRows)for(const entry of list(row.trail))act(entry?.by,entry?.name,`${trailWords(entry.action,'day')} · ${shortDate(row.date)}${['approved','sent_back'].includes(entry.action)&&levelLabel(entry.level)?' · '+levelLabel(entry.level):''}${why(entry)}`,entry?.at);
   for(const entry of facts.roster.trail)act(entry?.by,entry?.name,trailWords(entry?.action,'roster')+why(entry),entry?.at);
-  for(const row of await read('SELECT action,by_login,by_name,at,calc_no,employee_name,remark FROM mis_salary_trail WHERE site_key=$1 AND month=$2 ORDER BY at DESC LIMIT '+ACTIONS_SHOWN,[key,month]))
+  // Saving a calculation writes the calculation and no line in the salary trail, so each save is told from the saved
+  // calculations themselves, the replaced ones too (the salary screens build their own trail the same way).
+  for(const run of await read('SELECT calc_no,scheme,saved_by,saved_name,saved_at FROM mis_salary_runs WHERE calc_no IS NOT NULL AND month=$1 AND site_key=ANY($2::text[]) ORDER BY saved_at DESC LIMIT '+ACTIONS_SHOWN,[month,keys]))
+   act(run.saved_by,run.saved_name,[trailWords('saved','salary'),run.calc_no,SHEET_LABEL[runScheme(run.scheme)||'ALL']].join(' · '),run.saved_at);
+  for(const row of await read('SELECT action,by_login,by_name,at,calc_no,employee_name,remark FROM mis_salary_trail WHERE site_key=ANY($1::text[]) AND month=$2 ORDER BY at DESC LIMIT '+ACTIONS_SHOWN,[keys,month]))
    act(row.by_login,row.by_name,[trailWords(row.action,'salary'),row.calc_no,row.employee_name].filter(Boolean).join(' · ')+(row.remark?`: “${row.remark}”`:''),row.at);
   for(const event of await doneSince(since,logins)){
    const told=problemSite(event);

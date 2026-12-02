@@ -8,6 +8,7 @@ import {createSalaryTracker,registerSalaryTracker} from '../server/routes/salary
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
+import {AUDIT_HIDDEN_EVENT_TYPES,auditPayrollRefusal,auditRouteDetails,auditShouldRecord,auditSubmittedFields} from '../server/rules/audit-trail.mjs';
 
 const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const NOW=Date.parse('2026-12-02T13:30:00.000Z'); // 19:00 India time on 2 Dec 2026
@@ -42,12 +43,24 @@ const TABLES=`
   updated_by TEXT NOT NULL);
  CREATE TABLE auth_sessions(token UUID PRIMARY KEY DEFAULT gen_random_uuid(),login_name TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE user_login_history(session_id TEXT PRIMARY KEY,login TEXT NOT NULL,name TEXT NOT NULL DEFAULT '',started_at TIMESTAMPTZ NOT NULL,last_seen_at TIMESTAMPTZ NOT NULL);
- CREATE TABLE audit_events(id BIGSERIAL PRIMARY KEY,outcome TEXT NOT NULL DEFAULT 'Success',actor_login TEXT NOT NULL DEFAULT '',actor_name TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL DEFAULT '',
+ CREATE TABLE audit_events(id BIGSERIAL PRIMARY KEY,event_type TEXT NOT NULL,outcome TEXT NOT NULL DEFAULT 'Success',actor_login TEXT NOT NULL DEFAULT '',actor_name TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL DEFAULT '',
   changed_fields JSONB NOT NULL DEFAULT '[]'::jsonb,request_method TEXT NOT NULL DEFAULT '',request_path TEXT NOT NULL DEFAULT '',status_code INTEGER,occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`;
 const MAJRI=canonicalSiteName('Majri OC'),SASTI=canonicalSiteName('Sasti OC');
 const LOCK='2026-12-01T12:24:00.000Z',FINAL={by:'office.hr',name:'Anoop Paul',at:'2026-11-30T11:01:00.000Z'};
 const ACCOUNT='38200114567',IFSC='SBIN0010455';
-const named=site=>JSON.stringify([{field:'site',before:'',after:site},{field:'month',before:'',after:'2026-11'}]);
+// A request as the audit trail keeps it (server.mjs, the 'finish' step of the audit middleware): a refused payroll request
+// of a signed-in person under the rule's event type, with what was asked; one that went through under the event type its
+// handler named, with the body it sent. A request the audit trail does not keep is not put in the table (false comes
+// back), so no test here can lean on a row the live server never writes.
+async function kept(run,{login,name,method,path,status,message='',query={},body={},handler='',at}){
+ const failed=status>=400,refusal=auditPayrollRefusal(method,path,{statusCode:status,signedIn:Boolean(login),eventType:handler,query,body});
+ const eventType=handler||refusal?.eventType||auditRouteDetails(method,path).eventType;
+ if(!auditShouldRecord(method,path,{statusCode:status,eventType:handler})||AUDIT_HIDDEN_EVENT_TYPES.has(eventType))return false;
+ await run('INSERT INTO audit_events(event_type,outcome,actor_login,actor_name,request_method,request_path,reason,status_code,changed_fields,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)',
+  [eventType,failed?'Failed':'Success',login,name,method,path,message||(failed?`HTTP ${status}`:''),status,JSON.stringify(refusal?.changedFields||auditSubmittedFields(body)),at]);
+ return true;
+}
+const OFFICE={login:'office.hr',name:'Anoop Paul'},NOVEMBER={month:'2026-11'};
 
 async function seeded(){
  const db=new PGlite();await db.exec(TABLES);
@@ -64,7 +77,8 @@ async function seeded(){
  // Majri OC: an older calculation that was replaced, and the live HPC sheet RHR has passed to the Director.
  await run("INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,status,lines,totals,roster_locked_at,saved_by,saved_name,saved_at,replaced_at,scheme) VALUES('SC-0001',$1,$1,'2026-11','2026-12-07','saved','[]','{\"employees\":9,\"toPay\":1}',$2,'office.hr','Anoop Paul',$3,$3,'HPC')",[MAJRI,LOCK,'2026-12-01T12:25:00.000Z']);
  await run("INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,status,lines,totals,roster_locked_at,saved_by,saved_name,saved_at,scheme) VALUES('SC-0002',$1,$1,'2026-11','2026-12-07','rhr_passed','[]','{\"employees\":2,\"toPay\":57360}',$2,'office.hr','Anoop Paul',$3,'HPC')",[MAJRI,LOCK,'2026-12-01T12:30:00.000Z']);
- await run("INSERT INTO mis_salary_trail(site_key,site,month,calc_no,action,role,by_login,by_name,at,scheme) VALUES($1,$1,'2026-11','SC-0002','saved','Office HR','office.hr','Anoop Paul','2026-12-01T12:30:00.000Z','HPC'),($1,$1,'2026-11','SC-0002','rhr-passed','RHR','rhr.wcl','RHR West','2026-12-02T04:00:00.000Z','HPC')",[MAJRI]);
+ // Saving a calculation writes the run and no line in the salary trail (server/routes/salary.mjs); the trail starts with RHR.
+ await run("INSERT INTO mis_salary_trail(site_key,site,month,calc_no,action,role,by_login,by_name,at,scheme) VALUES($1,$1,'2026-11','SC-0002','rhr-passed','RHR','rhr.wcl','RHR West','2026-12-02T04:00:00.000Z','HPC')",[MAJRI]);
  await run("INSERT INTO mis_salary_trail(site_key,site,month,calc_no,action,role,by_login,by_name,at,employee_number,employee_name,remark,scheme) VALUES($1,$1,'2026-11','SC-0002','held','RHR','rhr.wcl','RHR West','2026-12-02T03:50:00.000Z','102','B','check OT','HPC')",[MAJRI]);
  await run("INSERT INTO mis_salary_holds(site_key,site,month,employee_number,employee_name,remark,held_role,held_by,held_name,held_at,calc_no,to_pay,scheme) VALUES($1,$1,'2026-11','102','B','check OT','RHR','rhr.wcl','RHR West','2026-12-02T03:50:00.000Z','SC-0002',22780,'HPC')",[MAJRI]);
  await run("INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,entered_by) VALUES($1,$1,'2026-11','101','office.hr'),($1,$1,'2026-11','102','office.hr')",[MAJRI]);
@@ -73,16 +87,23 @@ async function seeded(){
  await run("INSERT INTO mis_salary_master(employee_number,scheme,skill,fixed_salary,account_no,ifsc,updated_by) VALUES('101','HPC','A',0,$1,$2,'office.hr'),('102','FIX','',0,$1,$2,'office.hr'),('104','HPC','B',0,'','','office.hr')",[ACCOUNT,IFSC]);
  await run('INSERT INTO auth_sessions(login_name,created_at,last_seen_at) VALUES($1,$2,$3),($4,$2,$5)',['Director.One',ago(600),ago(5),'office.hr',ago(120)]);
  await run("INSERT INTO user_login_history(session_id,login,name,started_at,last_seen_at) VALUES('a','director.one','Director One',$1,$2),('b','office.hr','Anoop Paul',$1,$3),('c','rhr.wcl','RHR West',$4,$5)",[ago(600),ago(5),ago(120),ago(3000),ago(2880)]);
- const event=(outcome,login,name,method,path,reason,status,fields,at)=>run('INSERT INTO audit_events(outcome,actor_login,actor_name,request_method,request_path,reason,status_code,changed_fields,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)',
-  [outcome,login,name,method,path,reason,status,fields,at]);
- await event('Failed','Director.One','Director One','POST','/api/salary/review/approve','A salary on hold has to be decided before the sheet is approved.',409,named('Majri OC'),ago(60));
- await event('Failed','office.hr','Anoop Paul','GET','/api/salary/calculate','HTTP 504',504,'[]',ago(3*1440));
- await event('Failed','office.hr','Anoop Paul','POST','/api/salary/save','1 person with payable days has no salary master line.',409,named('Sasti OC'),ago(30));
- await event('Failed','director.one','Director One','GET','/api/salary/tracker/site','The Salary Tracker of Jayant OC is not given to your login.',403,'[]',ago(10));
- await event('Failed','office.hr','Anoop Paul','POST','/api/vlb-batches','Something else failed.',500,named('Majri OC'),ago(20));
- await event('Failed','office.hr','Anoop Paul','POST','/api/salary/save','Old trouble.',409,named('Majri OC'),ago(9*1440));
- await event('Success','office.hr','Anoop Paul','POST','/api/salary/master','',200,JSON.stringify([{field:'number',before:'',after:'104'}]),ago(90));
- await event('Success','office.hr','Anoop Paul','POST','/api/salary/save','',201,named('Majri OC'),ago(1500));
+ const event=row=>kept(run,row);
+ const recorded=[
+  await event({login:'Director.One',name:'Director One',method:'POST',path:'/api/salary/review/approve',status:409,message:'A salary on hold has to be decided before the sheet is approved.',body:{site:'Majri OC',...NOVEMBER,scheme:'HPC'},at:ago(60)}),
+  // A refused read names its site in the address; one that names no site (the opening read of the page) is told for the people of the site.
+  await event({...OFFICE,method:'GET',path:'/api/salary/calculate',status:409,message:'1 Non-HPC employee has payable days but no usable salary master line. Complete the salary master first.',query:{site:'Sasti OC',...NOVEMBER,scheme:'FIX'},at:ago(2*1440)}),
+  await event({...OFFICE,method:'GET',path:'/api/salary',status:500,query:NOVEMBER,at:ago(3*1440)}),
+  await event({...OFFICE,method:'POST',path:'/api/salary/save',status:409,message:'1 Non-HPC employee has payable days but no usable salary master line. Complete the salary master first.',body:{site:'Sasti OC',...NOVEMBER,scheme:'FIX'},at:ago(30)}),
+  await event({login:'director.one',name:'Director One',method:'GET',path:'/api/salary/tracker/site',status:403,message:'The Salary Tracker of Jayant OC is not given to your login.',query:{site:'Jayant OC',...NOVEMBER},at:ago(10)}),
+  await event({...OFFICE,method:'POST',path:'/api/masters/Employees',status:500,message:'Something else failed.',body:{site:'Majri OC'},at:ago(20)}),
+  await event({...OFFICE,method:'POST',path:'/api/salary/save',status:409,message:'Old trouble.',body:{site:'Majri OC',...NOVEMBER,scheme:'HPC'},at:ago(9*1440)}),
+  await event({...OFFICE,method:'POST',path:'/api/salary/master',status:200,handler:'Payroll',body:{number:'104'},at:ago(90)}),
+  await event({...OFFICE,method:'POST',path:'/api/salary/save',status:201,handler:'Payroll',body:{site:'Majri OC',...NOVEMBER,scheme:'HPC'},at:ago(1500)}),
+ ];
+ assert.ok(recorded.every(Boolean),'every request of this fixture is one the live audit trail keeps');
+ // What the live server does not keep is not in the table: a signed-out refusal, and a payroll read that went through.
+ assert.equal(await event({login:'',name:'',method:'POST',path:'/api/salary/save',status:401,message:'Sign in again.',body:{site:'Majri OC'},at:ago(15)}),false);
+ assert.equal(await event({...OFFICE,method:'GET',path:'/api/salary',status:200,query:NOVEMBER,at:ago(15)}),false);
  return db;
 }
 
@@ -147,9 +168,13 @@ test('a site through the stages: where it stands, its people, its problems',asyn
 
  assert.deepEqual(site.problems.map(problem=>[problem.login,problem.what,problem.message,problem.siteNamed]),[
   ['director.one','Approve the salary sheet','A salary on hold has to be decided before the sheet is approved.',true],
-  ['office.hr','Calculate the salary','HTTP 504',false]],'seven days, payroll requests only, this site or no site, never the tracker itself');
+  ['office.hr','Open Salary Processing','HTTP 500',false]],'seven days, payroll requests only, this site or no site, never the tracker itself, never a read refused for another site');
  const words=site.actions.map(action=>action.what);
- for(const expected of ['Locked the roster for salary','Marked Roster 1 final','Salary calculation saved for approval · SC-0002','Salary put on hold · SC-0002'])assert.ok(words.some(what=>what.startsWith(expected)),expected);
+ for(const expected of ['Locked the roster for salary','Marked Roster 1 final','Salary put on hold · SC-0002'])assert.ok(words.some(what=>what.startsWith(expected)),expected);
+ // Saving a calculation leaves no line in the salary trail: each save is told from the saved calculation itself, a replaced one too.
+ assert.deepEqual(site.actions.filter(action=>action.what.startsWith('Salary calculation saved for approval')).map(action=>[action.what,action.login,action.name,action.at]),[
+  ['Salary calculation saved for approval · SC-0002 · HPC','office.hr','Anoop Paul','2026-12-01T12:30:00.000Z'],
+  ['Salary calculation saved for approval · SC-0001 · HPC','office.hr','Anoop Paul','2026-12-01T12:25:00.000Z']]);
  assert.ok(words.some(what=>/^Approved a day · 20-11-2026 · Directors/.test(what)),'the approvals of the days');
  assert.equal(words.filter(what=>what==='Save the salary calculation').length,0,'a save the salary trail already tells is not told twice');
  assert.deepEqual(site.actions.map(action=>action.at),[...site.actions.map(action=>action.at)].sort().reverse(),'newest first');
@@ -160,6 +185,8 @@ test('a site through the stages: where it stands, its people, its problems',asyn
  assert.match(five.text,/3 people have payable days in the locked roster/);
  assert.match(five.stops.join(' '),/1 person with payable days has no usable salary master line/);
  assert.equal(sastiSite.line.standsAt.sr,5);
+ assert.deepEqual(sastiSite.problems.map(problem=>[problem.what,problem.siteNamed]),[['Save the salary calculation',true],['Calculate the salary',true],['Open Salary Processing',false]],
+  'the refused save and the refused read that named Sasti OC, then the one that named no site');
  for(const answer of [overview,site,sastiSite]){const text=JSON.stringify(answer);assert.ok(!text.includes(ACCOUNT)&&!text.includes(IFSC),'no bank details leave the server');}
 });
 
