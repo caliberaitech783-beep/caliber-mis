@@ -32,7 +32,9 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {key:'salary',label:`${monthName} salary`,value:r=>r.salary,render:r=>r.total?r.salary:<span className={'pd-state '+(r.sheets?'pd-done':'pd-wait')}>{r.salary}</span>},
   {key:'people',label:'People',value:r=>r.people},{key:'withScheme',label:'With scheme',value:r=>r.withScheme},
   {key:'notOnMaster',label:'Not on master',value:r=>r.notOnMaster,render:r=>r.notOnMaster?opener(r,'not-on-master',count(r.notOnMaster)):0},
-  {key:'noBank',label:'No bank details',value:r=>r.noBank,render:r=>r.noBank?opener(r,'no-bank',count(r.noBank)):0}];
+  {key:'noBank',label:'No bank details',value:r=>r.noBank,render:r=>r.noBank?opener(r,'no-bank',count(r.noBank)):0},
+  // The Salary Tracker's own words for the site (Sr 2 · Step 1 "Waiting with"); nothing is worked out on this page.
+  {key:'waitingWith',label:'Waiting with',value:r=>r.waitingWith||''}];
  const rows=data?[...data.sites,...(data.total?[{...data.total,siteKey:'*',total:true}]:[])]:[];
 
  const holders=detail?.holders||[],names=level=>(holders.find(one=>one.level===level)?.names||[]).join(', ');
@@ -50,8 +52,9 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {range&&range.daysInWindow<range.daysInMonth&&<p className="am-note" role="note">Days are counted for {shortDate(range.from)} to {shortDate(range.until)} only: the attendance approval open at present ({range.daysInWindow} of the month's {range.daysInMonth} dates). The dates after it are in no count on this page.</p>}
   {data?.hrWarning&&<p className="am-note" role="note">{data.hrWarning}</p>}
+  {data?.waitingWarning&&<p className="am-note" role="note">{data.waitingWarning}</p>}
   <ReportSection key="pd-sites" reportKey="Payroll Dashboard salary status" title={`Step 1 · Sites · salary status · ${monthLabel(month)}`} category="payroll-dashboard-sites" dataReady={Boolean(data)} recordDateFilter={false}
-   description="One line per site: the days the Directors locked and where the others wait, the roster, the salary sheets, and the salary master's counts. Press a line for its days; press a figure under Not on master or No bank details for the people."
+   description="One line per site: the days the Directors locked and where the others wait, the roster, the salary sheets, the salary master's counts, and who the site waits with now (the Salary Tracker's words, Sr 2). Press a line for its days; press a figure under Not on master or No bank details for the people."
    rows={rows} columns={columns} rowKey={r=>r.siteKey} rowClassName={r=>r.total?'tt-total':pick?.siteKey===r.siteKey?'report-row-picked':''} isTotalRow={r=>Boolean(r.total)}
    onRowClick={r=>{if(!r.total)onOpen(r,'days');}} emptyMessage={data?'No site\'s salary is given to your login.':'Reading…'}/>
   {pick&&detailError&&<p className="cr-error" role="alert">{detailError}</p>}

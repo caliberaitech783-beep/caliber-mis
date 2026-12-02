@@ -204,7 +204,17 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,masterPee
    people:peopleRows({roles:facts.roles,turn:line.turn,names:known.names,sessions,actions,problems}),problems,actions:actions.slice(0,ACTIONS_SHOWN)};
  }
 
- return {overview,site};
+ // The Step 1 line of each site given (siteLine), for a caller that decides itself who may see a site: the Payroll
+ // Dashboard's Sr 1 shows "Waiting with" from it (owner, 2 Dec 2026: "add waiting with column in Sr 1"). The same facts
+ // and the same rule as overview, so the two Sr Nos cannot say different things; no session and no problem is read.
+ async function lines({month,sites}){
+  if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
+  const wanted=[...new Set(list(sites).map(knownSite).filter(Boolean))];
+  if(!wanted.length)return [];
+  return (await monthFacts(wanted,month,await lists())).map(({facts})=>siteLine(facts));
+ }
+
+ return {overview,site,lines};
 }
 
 export function registerSalaryTracker(app,{tracker,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

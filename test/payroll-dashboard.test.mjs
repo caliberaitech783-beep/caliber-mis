@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {createSalary} from '../server/routes/salary.mjs';
-import {createPayrollDashboard,registerPayrollDashboard} from '../server/routes/payroll-dashboard.mjs';
+import {createPayrollDashboard,registerPayrollDashboard,WAITING_UNREAD} from '../server/routes/payroll-dashboard.mjs';
 import {dayTally,waitingWords,rosterWords,salaryWords,siteLine,totalLine,dayBoxes,dayHolders,monthDates,monthChoices,defaultMonth,PAYROLL_PANELS} from '../shared/payroll-dashboard.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
@@ -54,7 +54,18 @@ test('one line per site in the photo\'s columns, and a total line',()=>{
  const lalpeth=siteLine({site:'Lalpeth OC',siteKey:'lalpeth ob',...WINDOW,noBatch:Array.from({length:20},(_,i)=>({date:date(i+1)})),master:master(516,516,0)});
  assert.deepEqual([lalpeth.daysLocked,lalpeth.daysWaiting,lalpeth.roster,lalpeth.salary,lalpeth.withScheme],[0,'20 dates with no batch, not marked "No work at site"','not final','not saved',0]);
  const total=totalLine([majri,lalpeth]);
- assert.deepEqual(total,{site:'All 2 sites',daysLocked:20,daysWindow:40,daysWaiting:'20 dates with no batch',roster:'1 locked',salary:'1 sheet, 1 site',people:1762,withScheme:1044,notOnMaster:718,noBank:1});
+ assert.deepEqual(total,{site:'All 2 sites',daysLocked:20,daysWindow:40,daysWaiting:'20 dates with no batch',roster:'1 locked',salary:'1 sheet, 1 site',people:1762,withScheme:1044,notOnMaster:718,noBank:1,waitingWith:''});
+});
+
+test('"Waiting with" on a line is the Salary Tracker\'s own words, as given; nothing is worked out for it here',()=>{
+ const facts={site:'Majri OC',siteKey:'majri ob',...WINDOW,days:[day(1),day(2,{level:4})]};
+ // The days say "1 at Site HR, 1 at Directors"; the tracker may say it differently, and its words are not touched.
+ const told=siteLine({...facts,tracker:{site:'Majri OC',waitingWith:'Site (cards and batches) 8 days · Site HR 9 days · Directors 3 days',standsAt:{sr:1},stops:['x']}});
+ assert.deepEqual([told.daysWaiting,told.waitingWith],['1 at Site HR, 1 at Directors','Site (cards and batches) 8 days · Site HR 9 days · Directors 3 days']);
+ assert.deepEqual(Object.keys(told).filter(key=>/tracker|standsAt|stops/i.test(key)),[],'only the words are carried, not the tracker\'s line');
+ // Not read (no tracker, or the tracker gave no line for the site): the cell is empty, never a guess.
+ for(const tracker of [undefined,null,{},{waitingWith:null}])assert.equal(siteLine({...facts,tracker}).waitingWith,'');
+ assert.equal(totalLine([told,told]).waitingWith,'','the line of all sites has no one person to wait with');
 });
 
 test('Step 2 · Days: a box for every date of the month, and who holds the waiting days',()=>{
@@ -77,7 +88,7 @@ test('months: from November 2026, opening on the month that ended; only built Sr
 const MAJRI=canonicalSiteName('Majri OC'),SASTI=canonicalSiteName('Sasti OC');
 const PEOPLE=[['8812','Ramesh Yadav','Dumper Operator',MAJRI],['2602','Anita Wankhede','Store keeper',MAJRI],['3301','Prakash Rao','Supervisor',MAJRI],['9999','New Joiner','Helper',MAJRI],['7002','Sasti Person','Helper',SASTI]];
 const HR=[{number:'8812',scheme:'HPC',skill:'C',accountNo:'38200114567',ifsc:'SBIN0010455',bankName:'SBI',pan:'ABCDE1234F'},{number:'2602',scheme:'FIX',fixedSalary:28000},{number:'3301',scheme:'HPC'},{number:'7002',scheme:'HPC',skill:'A',accountNo:'555000111222',ifsc:'UTIB0001720',bankName:'Axis Bank'}];
-const fixture=async()=>{
+const fixture=async(over={})=>{
  const db=new PGlite();
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
@@ -90,7 +101,7 @@ const fixture=async()=>{
   approvers:async()=>[{level:1,scope:'Majri OC',login:'site.hr'},{level:2,scope:'Majri OC',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'director.one'}],
   finance:async()=>[{level:9,scope:'Majri OC',login:'finance.one'}],
   readIndex:async()=>({byNumber:new Map(PEOPLE.map(([number,name,designation,siteKey])=>[number,[{number,name,designation,master:'Employee master',listed:true,siteKeys:[siteKey]}]]))})});
- const dashboard=createPayrollDashboard({pool,approval,roster,salary,now:()=>clock.now});
+ const dashboard=createPayrollDashboard({pool,approval,roster,salary,now:()=>clock.now,...over});
  const count=async table=>Number((await db.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n);
  const user=(login,administrator=false)=>({login,name:login,administrator});
  return {db,pool,salary,dashboard,clock,calls,attendance,count,user,settle:()=>new Promise(resolve=>setTimeout(resolve,20))};
@@ -130,6 +141,7 @@ test('Sr 1: a login sees the lines of its own sites; the answer is kept for a mi
  assert.deepEqual([majri.daysLocked,majri.daysWindow,majri.daysWaiting,majri.roster,majri.salary,majri.people,majri.withScheme,majri.notOnMaster,majri.noBank],
   [0,20,'17 at Site HR, 3 at Directors','locked for salary 30-11 16:31 · ANOOP PAUL','SC-0002 HPC · With RHR for review',4,2,2,1]);
  assert.equal(office.asOf,'2026-12-02T14:12:00.000Z');
+ assert.deepEqual([majri.waitingWith,office.waitingWarning],['',''],'with no Salary Tracker given the column is empty and nothing is said about it');
  const admin=await dashboard.status({month:'2026-11',user:user('mis.admin',true)});
  assert.ok(admin.sites.length>=8&&admin.total.site===`All ${admin.sites.length} sites`);
  assert.equal(admin.sites.find(line=>line.site==='Sasti OC').daysWaiting,'20 dates with no batch, not marked "No work at site"');
@@ -144,6 +156,44 @@ test('Sr 1: a login sees the lines of its own sites; the answer is kept for a mi
  for(const secret of ['38200114567','SBIN0010455','555000111222','accountNo','ifsc','999999','toPay'])assert.ok(!text.includes(secret),secret);
  assert.deepEqual([await count('mis_salary_master'),await count('mis_salary_master_log')],[0,0],'nothing saved by the dashboard');
  await refused(dashboard.status({month:'2026-10',user:user('mis.admin',true)}),400,/November 2026/);
+});
+
+test('Sr 1 · "Waiting with": the Salary Tracker\'s line of each site, read once for everybody, shown to every login that sees the site',async()=>{
+ const asked=[];
+ const tracker={lines:async input=>{asked.push(input);return [{site:'Majri OC',waitingWith:'Site HR 17 days · Directors 3 days'},{site:'Sasti OC',waitingWith:'Site (cards and batches) 20 days'}];}};
+ const {dashboard,salary,calls,clock,count,user,settle}=await fixture({tracker});
+ await salary.masterGlance();await settle();
+ // Office HR sees the salary of Majri OC in Sr 1, so it sees who Majri OC waits with (roles and day counts, no names).
+ const office=await dashboard.status({month:'2026-11',user:user('office.hr')});
+ assert.deepEqual([office.sites.map(line=>[line.site,line.daysWaiting,line.waitingWith]),office.waitingWarning],[[['Majri OC','17 at Site HR, 3 at Directors','Site HR 17 days · Directors 3 days']],'']);
+ const admin=await dashboard.status({month:'2026-11',user:user('mis.admin',true)});
+ assert.equal(admin.sites.find(line=>line.site==='Sasti OC').waitingWith,'Site (cards and batches) 20 days');
+ assert.deepEqual(admin.sites.filter(line=>!['Majri OC','Sasti OC'].includes(line.site)).map(line=>line.waitingWith).filter(Boolean),[],'a site the tracker gave no line for stays empty');
+ assert.equal(admin.total.waitingWith,'');
+ assert.deepEqual([asked.length,calls.overview,asked[0].month,asked[0].sites.length],[1,1,'2026-11',admin.sites.length],'one reading of every site served both logins');
+ // A login with no site's salary gets no line, so no word of the tracker either.
+ assert.deepEqual((await dashboard.status({month:'2026-11',user:user('site.hr')})).sites,[]);
+ clock.now+=61_000;
+ await dashboard.status({month:'2026-11',user:user('office.hr')});
+ assert.equal(asked.length,2,'read again with the rest after a minute');
+ assert.deepEqual([await count('mis_salary_master'),await count('mis_salary_master_log')],[0,0],'still nothing saved');
+});
+
+test('Sr 1 · a Salary Tracker that cannot be read leaves "Waiting with" empty and says so; every other column stands',async()=>{
+ let fails=true;const tracker={lines:async()=>{if(fails)throw new Error('connection lost');return [{site:'Majri OC',waitingWith:'Directors'}];}};
+ const {dashboard,salary,clock,user,settle}=await fixture({tracker});
+ await salary.masterGlance();await settle();
+ const said=[],error=console.error;console.error=(...words)=>said.push(words.join(' '));
+ let office;try{office=await dashboard.status({month:'2026-11',user:user('office.hr')});}finally{console.error=error;}
+ const [majri]=office.sites;
+ assert.deepEqual([office.waitingWarning,majri.waitingWith],[WAITING_UNREAD,'']);
+ assert.deepEqual([majri.daysLocked,majri.daysWaiting,majri.roster,majri.salary,majri.people,majri.notOnMaster,majri.noBank],[0,'17 at Site HR, 3 at Directors','not final','not saved',4,2,1]);
+ assert.ok(said.some(line=>/Waiting with/.test(line)&&/connection lost/.test(line)),'the server keeps why');
+ assert.ok(!JSON.stringify(office).includes('connection lost'),'the reason is not sent to the screen');
+ // The next reading, a minute on, has the words again and the note is gone.
+ fails=false;clock.now+=61_000;
+ const next=await dashboard.status({month:'2026-11',user:user('office.hr')});
+ assert.deepEqual([next.waitingWarning,next.sites[0].waitingWith],['','Directors']);
 });
 
 test('Sr 1 · Step 2: what is behind a figure, only for a site of the login',async()=>{
@@ -183,7 +233,9 @@ test('the routes answer through the MIS allow-list, as reads only, and the serve
  await routes.get('/api/payroll-dashboard/site')[1]({query:{site:'Sasti OC',month:'2026-11',list:'days'},session:{login:'office.hr'}},second);
  assert.deepEqual([second.code,second.body],[403,{error:'Salary of Sasti OC is not given to your login.'}]);
  const server=source('server.mjs');
- assert.ok(server.includes('registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary}),requireSession});'));
+ // "Waiting with" comes from the Salary Tracker the server itself starts, through its lines() only.
+ assert.ok(server.includes('registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{lines:asked=>salaryTracker.lines(asked)}}),requireSession});'));
+ assert.match(server,/const salaryTracker=createSalaryTracker\(/);
  // The dashboard's own file never reaches for the reads that write.
  const own=source('server/routes/payroll-dashboard.mjs');
  for(const banned of ['masterList','autoBuild','calculate(','readiness(','INSERT ','UPDATE ','DELETE '])assert.ok(!own.includes(banned),banned);

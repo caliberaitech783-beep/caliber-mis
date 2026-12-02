@@ -29,19 +29,22 @@ const cells=(html,row)=>[...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/gs)].map(m=>[...
 const range={from:'2026-11-01',until:'2026-11-20'},month='2026-11';
 const day=(number,level,status='pending')=>({date:`2026-11-${String(number).padStart(2,'0')}`,level,status,approvers:{1:['hr.sasti'],4:['director.one']}});
 const sastiDays=[...Array.from({length:17},(_,i)=>day(i+1,1)),...[18,19,20].map(n=>day(n,4))];
-const sasti=siteLine({site:'Sasti OC',siteKey:'sasti oc',month,...range,days:sastiDays,master:{lines:Array(120).fill({}),missing:7,noBank:3}});
+// tracker: the Salary Tracker's line of the site, as the server hands it over; Sr 1 shows its "waiting with" words as given.
+const sasti=siteLine({site:'Sasti OC',siteKey:'sasti oc',month,...range,days:sastiDays,master:{lines:Array(120).fill({}),missing:7,noBank:3},tracker:{waitingWith:'Site HR 17 days · Directors 3 days'}});
 const majri=siteLine({site:'Majri OC',siteKey:'majri oc',month,...range,days:Array.from({length:20},(_,i)=>day(i+1,5,'locked')),
- roster:{roster1:{},roster2:{},lockedAt:'2026-11-30T11:01:00Z',lockedBy:'ANOOP PAUL',trail:[]},runs:[{calcNo:'SC-0002',scheme:'HPC',stage:'With RHR for review',rosterLockedAt:'2026-11-30T11:01:00Z'}],master:{lines:Array(80).fill({}),missing:0,noBank:0}});
+ roster:{roster1:{},roster2:{},lockedAt:'2026-11-30T11:01:00Z',lockedBy:'ANOOP PAUL',trail:[]},runs:[{calcNo:'SC-0002',scheme:'HPC',stage:'With RHR for review',rosterLockedAt:'2026-11-30T11:01:00Z'}],master:{lines:Array(80).fill({}),missing:0,noBank:0},tracker:{waitingWith:'RHR'}});
 const data={month,monthLabel:'November 2026',asOf:'2026-12-02T08:35:00Z',window:{...range,daysInMonth:30,daysInWindow:20},hrWarning:'',sites:[sasti,majri],total:totalLine([sasti,majri])};
 const draw=async props=>{const {SalaryStatusView}=await screen();return renderToStaticMarkup(h(SalaryStatusView,{ReportSection:Section,month,onOpen(){},onRefresh(){},...props}));};
 
 test('Sr 1 · Step 1 is the table of the photo: one line per site in his columns, then the line of all sites',async()=>{
  const html=await draw({data});
  assert.match(html,/data-title="Step 1 · Sites · salary status · November 2026"/);
- assert.deepEqual(cells(html,0),['Site','Days locked (of 20)','Days waiting','November roster','November salary','People','With scheme','Not on master','No bank details']);
- assert.deepEqual(cells(html,1),['Sasti OC','0','17 at Site HR, 3 at Directors','not final','not saved','120','113','7','3']);
- assert.deepEqual(cells(html,2),['Majri OC','20','none','locked for salary 30-11 16:31 · ANOOP PAUL','SC-0002 HPC · With RHR for review','80','80','0','0']);
- assert.deepEqual(cells(html,3),['All 2 sites','20 of 40','20 waiting','1 locked','1 sheet, 1 site','200','193','7','3']);
+ // "Waiting with" is the last column (owner, 2 Dec 2026: "add waiting with column in Sr 1"): the Salary Tracker's words.
+ assert.deepEqual(cells(html,0),['Site','Days locked (of 20)','Days waiting','November roster','November salary','People','With scheme','Not on master','No bank details','Waiting with']);
+ assert.deepEqual(cells(html,1),['Sasti OC','0','17 at Site HR, 3 at Directors','not final','not saved','120','113','7','3','Site HR 17 days · Directors 3 days']);
+ assert.deepEqual(cells(html,2),['Majri OC','20','none','locked for salary 30-11 16:31 · ANOOP PAUL','SC-0002 HPC · With RHR for review','80','80','0','0','RHR']);
+ assert.deepEqual(cells(html,3),['All 2 sites','20 of 40','20 waiting','1 locked','1 sheet, 1 site','200','193','7','3',''],'the line of all sites waits with nobody in particular');
+ assert.match(text(html),/who the site waits with now \(the Salary Tracker's words, Sr 2\)/);
  assert.match(html,/<tr class="tt-total is-total">/,'the line of all sites is a total line: no Sr. No., kept at the bottom');
  assert.match(text(html),/As of 02-12 14:05 · read again by itself every 5 minutes while this page is on screen/);
  assert.match(text(html),/Days are counted for 01-11-26 to 20-11-26 only: the attendance approval open at present \(20 of the month's 30 dates\)/);
@@ -86,6 +89,11 @@ test('what the page says before the figures arrive, when a read fails, and to a 
  assert.match(await draw({data:null,error:'The Payroll Dashboard is unavailable.'}),/<p class="cr-error" role="alert">The Payroll Dashboard is unavailable\.<\/p>/);
  assert.match(text(await draw({data:{...data,sites:[],total:null}})),/No site's salary is given to your login\./);
  assert.match(text(await draw({data:{...data,hrWarning:'HR Pulse\'s salary details are being read.'}})),/HR Pulse's salary details are being read\./);
+ // The Salary Tracker could not be read: the column is empty, the page says so, and the other columns are still drawn.
+ const unread=await draw({data:{...data,waitingWarning:'"Waiting with" could not be read just now; the other columns are as they stand. Press Refresh in a minute.',sites:data.sites.map(line=>({...line,waitingWith:''}))}});
+ assert.match(unread,/<p class="am-note" role="note">&quot;Waiting with&quot; could not be read just now; the other columns are as they stand\. Press Refresh in a minute\.<\/p>/);
+ assert.deepEqual(cells(unread,1),['Sasti OC','0','17 at Site HR, 3 at Directors','not final','not saved','120','113','7','3','']);
+ assert.doesNotMatch(await draw({data}),/could not be read just now/);
 });
 
 test('the page opens on the month that ended, with its Sr No strip; only the Sr No on screen is drawn',async()=>{

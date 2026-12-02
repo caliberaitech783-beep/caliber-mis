@@ -4,6 +4,8 @@
 // Reads only. It never calls the Salary master screen's read (that one saves the lines it builds), never waits for
 // HR Pulse, and no bank detail or amount leaves it. The answer of all sites is worked out once and kept for a minute;
 // each login gets the sites whose salary it may see (Office HR, RHR, Director of the site, or an MIS administrator).
+// "Waiting with" (owner, 2 Dec 2026: "add waiting with column in Sr 1") is never worked out here: it is the Salary
+// Tracker's own line of the site (tracker.lines), so Sr 1 and Sr 2 cannot say different things.
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
@@ -15,7 +17,10 @@ export const PAYROLL_DASHBOARD_KEEP_MS=60_000;
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 
-export function createPayrollDashboard({pool,approval,roster,salary,now=()=>Date.now(),keepMs=PAYROLL_DASHBOARD_KEEP_MS}){
+export const WAITING_UNREAD='"Waiting with" could not be read just now; the other columns are as they stand. Press Refresh in a minute.';
+
+// tracker: the Salary Tracker ({lines({month,sites}) → its Step 1 line of each site}); without one the column stays empty.
+export function createPayrollDashboard({pool,approval,roster,salary,tracker=null,now=()=>Date.now(),keepMs=PAYROLL_DASHBOARD_KEEP_MS}){
  const kept=new Map();
  // One reading serves everybody for keepMs; a failed one is not kept.
  const keep=(key,read)=>{
@@ -36,12 +41,20 @@ export function createPayrollDashboard({pool,approval,roster,salary,now=()=>Date
   const attendance=await approval.overview({login:'',admin:true});
   const [rosterOf,runs]=await Promise.all([rosters(month),salary.monthRuns({month})]);
   const master=await keep('master',()=>salary.masterGlance());
-  return {at:new Date(now()).toISOString(),attendance,rosterOf,runs,masterOf:new Map(master.sites.map(one=>[one.siteKey,one])),hrWarning:master.hrWarning||''};
+  const waits=await waiting(month);
+  return {at:new Date(now()).toISOString(),attendance,rosterOf,runs,masterOf:new Map(master.sites.map(one=>[one.siteKey,one])),hrWarning:master.hrWarning||'',waitingOf:waits.of,waitingWarning:waits.warning};
  });
+ // The tracker's line of every site, after the other reads (its queries run one after the other). A tracker read that
+ // fails must not take Sr 1 down: the column is left empty and the page says so.
+ async function waiting(month){
+  if(!tracker)return {of:new Map(),warning:''};
+  try{return {of:new Map((await tracker.lines({month,sites:SITES})).map(line=>[canonicalSiteName(line.site),line])),warning:''};}
+  catch(error){console.error('[payroll-dashboard] "Waiting with" was not read:',error?.message||error);return {of:new Map(),warning:WAITING_UNREAD};}
+ }
  const siteFacts=(all,site,month)=>{
   const siteKey=canonicalSiteName(site);
   return {site,siteKey,month,from:all.attendance.from,until:all.attendance.until,days:all.attendance.days.filter(day=>day.siteKey===siteKey),noBatch:all.attendance.noBatch.filter(one=>one.siteKey===siteKey),
-   roster:all.rosterOf.get(siteKey)||null,runs:all.runs.filter(run=>run.siteKey===siteKey),master:all.masterOf.get(siteKey)||null};
+   roster:all.rosterOf.get(siteKey)||null,runs:all.runs.filter(run=>run.siteKey===siteKey),master:all.masterOf.get(siteKey)||null,tracker:all.waitingOf.get(siteKey)||null};
  };
  const month_=value=>{if(!validMonth(value))throw fail(400,'Choose a month from November 2026.');return value;};
 
@@ -52,7 +65,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,now=()=>Date
   const lines=SITES.filter(site=>roles(site).view).map(site=>siteLine(siteFacts(all,site,month)));
   const {from,until}=all.attendance,dates=monthDates(month);
   return {month,monthLabel:monthLabel(month),asOf:all.at,window:{from,until,daysInMonth:dates.length,daysInWindow:dates.filter(date=>date>=from&&date<=until).length},
-   hrWarning:all.hrWarning,sites:lines,total:lines.length>1?totalLine(lines):null};
+   hrWarning:all.hrWarning,waitingWarning:all.waitingWarning,sites:lines,total:lines.length>1?totalLine(lines):null};
  }
  // Sr 1 · Step 2: what is behind a figure of one site.
  async function site({site:asked,month,list,user}){
