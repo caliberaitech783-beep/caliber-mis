@@ -432,7 +432,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
     {form.scheme==='FIX'&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
     <label>Other income per month (₹, paid pro rata)<input type="number" min={0} step={1} value={form.monthlyOtherIncome} onChange={set('monthlyOtherIncome')}/></label>
     <label>PT state<select value={form.ptState} onChange={set('ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>
-    <label>Mess deduction<select value={form.messUnit} onChange={set('messUnit')}>{MESS_UNITS.map(u=><option key={u} value={u}>{u==='none'?'None':'Per '+u}</option>)}</select></label>
+    <label>Mess deduction<select value={form.messUnit} onChange={set('messUnit')}>{MESS_UNITS.map(u=><option key={u} value={u}>{u==='none'?'None':'Per '+u}</option>)}</select><small>HR Pulse's Mess Master sets it when the joining form names Camp / Non-Camp or the mess plan</small></label>
     {form.messUnit!=='none'&&<label>Mess amount (₹)<input type="number" required min={1} step="0.5" value={form.messAmount} onChange={set('messAmount')}/></label>}
     <label>PF applicable<select value={form.pfApplicable} onChange={set('pfApplicable')}><option>Yes</option><option>No</option></select></label>
     <label>PAN<input value={form.pan} maxLength={10} onChange={set('pan')}/></label>
