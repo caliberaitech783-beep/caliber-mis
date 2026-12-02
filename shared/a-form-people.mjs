@@ -26,7 +26,7 @@ export function buildAFormPeople(rows=[]){
   const person={id:String(row.id),master:row.master_name,number,name:text(record.name||record.employee),designation:text(record.currentDesignationName||record.designationName||record.designation),
    siteLabel:sites.join(', '),siteKeys:sites.map(site=>canonicalSiteName(site)).filter(Boolean),listed:employeeOnHrList(record),left:record.hrLeft===true,
    // Professional Tax of Maharashtra has its own slab for women (owner, 30 Nov 2026); the salary reads it from here.
-   gender:text(record.gender)};
+   gender:text(record.gender),department:text(record.currentDepartmentName||record.departmentName||record.department||record.dept)};
   const held=byNumber.get(number);if(held)held.push(person);else byNumber.set(number,[person]);
  }
  return {byNumber,links:aFormLinks(rows)};

@@ -1,0 +1,8 @@
+.salary-adjustments .am-form { margin-block: 16px; }
+.salary-adjustments .am-grid { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+.salary-adjustments fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.salary-adjustments h2 { margin-block: 12px; }
+.salary-adjustments .sa-actions { display: flex; gap: 10px; margin-top: 14px; }
+.salary-adjustments .sa-table { overflow-x: auto; }
+.salary-adjustments table { width: 100%; border-collapse: collapse; text-align: left; }
+.salary-adjustments th, .salary-adjustments td { padding: 8px 10px; border-bottom: 1px solid var(--line, #e5e9f1); }
