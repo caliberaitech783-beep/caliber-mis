@@ -36,32 +36,34 @@ test('E3: the units of a date: duty rows, people (dummy IDs are not people) and 
  assert.deepEqual([second.rows,second.people,second.red,second.orange,second.review],[102,101,87,10,5]);
 });
 
-test('E3: Dhruv-2 reconciles: sheet heading, shift blocks, detail rows and the Summary sheet agree',()=>{
- assert.deepEqual(sheets.map(s=>s.name),['01-12-2026','02-12-2026','Summary']);
- for(const [sheet,u] of [[sheets[0],{rows:97,people:96,red:53,orange:26,review:18}],[sheets[1],{rows:102,people:101,red:87,orange:10,review:5}]]){
-  assert.match(sheet.headerRows[1][0],new RegExp(`${u.rows} duty rows · ${u.people} people · ${u.red} red · ${u.orange} orange · ${u.review} brown REVIEW$`));
-  assert.match(sheet.headerRows[2][0],/REVIEW \(brown\) rows are duty rows outside confirmed OT, not payable until resolved; a colour is not a payroll approval/);
-  const rows=detailRows(sheet);
-  assert.equal(rows.length,u.rows,'one detail row per duty row');
-  const status=at(sheet,'Payroll status');
-  assert.equal(rows.filter(r=>r[status].startsWith('REVIEW')).length,u.review);
-  assert.equal(rows.filter(r=>r[status].startsWith('OT pattern')).length,u.red+u.orange);
-  // The five shift blocks add up to the date: the first block's count is in the heading, the others in their bands.
-  const bandCounts=[sheet.headerRows[3],...sheet.rows.filter(r=>/^(SHIFT [ABC]|DAY|NIGHT)$/.test(r[0]))].map(r=>Number(String(r[0].includes('·')?r[0].split(' · ')[1]:r[1]).split(' ')[0]));
-  assert.equal(bandCounts.reduce((a,b)=>a+b,0),u.rows);
+test('E3: Dhruv-2 reconciles: Summary heading, its shift line, the bulk rows and the count by date agree',()=>{
+ assert.deepEqual(sheets.map(s=>s.name),['Summary','Count by date']);
+ const [summary,count]=sheets,rows=detailRows(summary),status=at(summary,'Payroll status'),date=at(summary,'Duty date');
+ assert.match(summary.headerRows[1][0],/199 duty rows · 197 people · 140 red · 36 orange · 23 brown REVIEW$/);
+ assert.match(summary.headerRows[3][0],/REVIEW \(brown\) rows are duty rows outside confirmed OT, not payable until resolved; a colour is not a payroll approval/);
+ assert.equal(rows.length,199,'one bulk row per duty row of both dates');
+ assert.deepEqual(rows.map(r=>r[0]),rows.map((_,i)=>String(i+1)),'numbered 1 to 199 over the whole selection');
+ for(const [day,u] of [['01-12-26',{rows:97,red:53,orange:26,review:18}],['02-12-26',{rows:102,red:87,orange:10,review:5}]]){
+  const mine=rows.filter(r=>r[date]===day);
+  assert.equal(mine.length,u.rows);
+  assert.equal(mine.filter(r=>r[status].startsWith('REVIEW')).length,u.review);
+  assert.equal(mine.filter(r=>r[status].startsWith('OT pattern')).length,u.red+u.orange);
  }
- const summary=sheets[2],cell=(label,i)=>summary.rows[i][at(summary,label)];
+ // The shift line adds up to the whole selection.
+ const shiftCounts=summary.headerRows[2][0].split(' | ').map(part=>Number(part.split(': ')[1].split(' ')[0]));
+ assert.equal(shiftCounts.reduce((a,b)=>a+b,0),199);
+ const cell=(label,i)=>count.rows[i][at(count,label)];
  const pick=i=>['Duty rows','People (distinct Employee IDs)','Red','Orange','Brown REVIEW (not confirmed OT)','Normal duty'].map(label=>cell(label,i));
  assert.deepEqual(pick(0),['97','96','53','26','18','0']);
  assert.deepEqual(pick(1),['102','101','87','10','5','0']);
  assert.deepEqual(pick(2),['199','197','140','36','23','0'],'All dates: people are distinct over both dates, not added');
- assert.equal(summary.rows[2][1],'All dates');
- assert.match(summary.headerRows[1][0],/199 duty rows · 197 people · 140 red · 36 orange · 23 REVIEW \(brown, not confirmed OT\)$/);
+ assert.equal(count.rows[2][1],'All dates');
+ assert.match(count.headerRows[1][0],/199 duty rows · 197 people · 140 red · 36 orange · 23 REVIEW \(brown, not confirmed OT\)$/);
  assert.ok(buildXlsxSheetsWorkbook('Dhruv-2',sheets).size>5000);
 });
 
-test('E3: each detail row carries its shift as Day / Night, its saved card, the pay meaning and the review reason',()=>{
- const sheet=sheets[0],rows=detailRows(sheet),shift=at(sheet,'Shift'),book=at(sheet,'Saved card (book no.)'),reason=at(sheet,'Review reason'),others=at(sheet,'Other shift worked');
+test('E3: each bulk row carries its shift as Day / Night, its saved card, the pay meaning and the review reason',()=>{
+ const sheet=sheets[0],rows=detailRows(sheet).filter(r=>r[at(sheet,'Duty date')]==='01-12-26'),shift=at(sheet,'Shift'),book=at(sheet,'Saved card (book no.)'),reason=at(sheet,'Review reason'),others=at(sheet,'Other shift worked');
  assert.deepEqual([...new Set(rows.map(r=>r[shift]))].sort(),['Day','Night','Shift A','Shift B','Shift C']);
  assert.ok(rows.every(r=>/^VLB-12-01-\d+$/.test(r[book])),'the book no. of the source card');
  const review=rows.filter(r=>r[at(sheet,'Payroll status')].startsWith('REVIEW'));
@@ -70,8 +72,9 @@ test('E3: each detail row carries its shift as Day / Night, its saved card, the 
  assert.ok(rows.every(r=>!/\b[DN]\b/.test(r[others])),'no bare D or N');
  assert.ok(rows.some(r=>r[others]==='Also worked Day'));
  assert.ok(rows.some(r=>r[others]==='Also worked Shift C on 31-10-26'));
- // The DAY and NIGHT blocks are there, under those names.
- assert.deepEqual(sheet.rows.filter(r=>/^(DAY|NIGHT)$/.test(r[0])).map(r=>r[0]),['DAY','NIGHT']);
+ // Within the date the rows run Shift A, B, C, Day, Night.
+ const order=['Shift A','Shift B','Shift C','Day','Night'],seen=rows.map(r=>order.indexOf(r[shift]));
+ assert.ok(seen.every((v,i)=>i===0||v>=seen[i-1]));
 });
 
 test('E3: words for shifts and pay',()=>{
