@@ -2,7 +2,9 @@
 # Merge a pull request into main and make it live, after Mr Anoop or Mr Mohit
 # Chadda taps Approve on Telegram (.github/workflows/merge-and-release.yml).
 #   1. The pull request must be open, against main, not a draft, mergeable,
-#      and every check finished without failing; otherwise nothing is asked.
+#      its checks build and logbook-layout (MIS validation) both passed, and
+#      every other check finished without failing; otherwise nothing is asked.
+#      A pull request that lists no check is not a pass.
 #   2. Pulse-II sends both of them Approve / Reject (server/routes/release-otp.mjs)
 #      with the PR, its size, who asked, the computer and its IP; this run
 #      waits up to twenty minutes for the first tap.
@@ -32,12 +34,17 @@ done
 [[ "$(field isDraft <<< "$info")" != true ]] || refuse "Pull request #${PR} is a draft."
 [[ "$(field baseRefName <<< "$info")" == main ]] || refuse "Pull request #${PR} does not target main."
 [[ "$(field mergeable <<< "$info")" == MERGEABLE ]] || refuse "Pull request #${PR} cannot be merged as it is ($(field mergeable <<< "$info")). Resolve conflicts first."
-# "passed (n)" when every check finished without failing; otherwise the names that block.
+# "passed (n)" when build and logbook-layout both passed and every other check finished without failing;
+# otherwise the names that block. A list with no check is not a pass (2 Dec 2026: GitHub started no check on
+# PR 692 and "passed (0)" went out for approval), and logbook-layout is listed only once build has ended, so
+# both are asked for by name (the jobs of .github/workflows/ci.yml; test/merge-and-release.test.mjs holds the names).
 checks="$(node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const rows=JSON.parse(s).statusCheckRollup||[];
 const name=r=>r.name||r.context||'check',done=r=>(r.status||'COMPLETED')==='COMPLETED'&&r.state!=='PENDING'&&r.state!=='EXPECTED';
 const ok=r=>['SUCCESS','NEUTRAL','SKIPPED'].includes(r.conclusion||r.state);
 const waiting=rows.filter(r=>!done(r)).map(name),failed=rows.filter(r=>done(r)&&!ok(r)).map(name);
-process.stdout.write(waiting.length?'waiting: '+waiting.join(', '):failed.length?'failed: '+failed.join(', '):'passed ('+rows.length+')');})" <<< "$info")"
+const missing=['build','logbook-layout'].filter(must=>!rows.some(r=>name(r)===must&&done(r)&&(r.conclusion||r.state)==='SUCCESS'));
+process.stdout.write(waiting.length?'waiting: '+waiting.join(', '):failed.length?'failed: '+failed.join(', '):missing.length?'missing: '+missing.join(', '):'passed ('+rows.length+')');})" <<< "$info")"
+[[ "$checks" != missing* ]] || refuse "Pull request #${PR} has no passed check named ${checks#missing: }: MIS validation has not run on it, or has not reached that part yet. Nothing was sent for approval."
 [[ "$checks" == passed* ]] || refuse "Pull request #${PR} checks are not all green (${checks}). Nothing was sent for approval."
 HEAD_SHA="$(field headRefOid <<< "$info")" TITLE="$(field title <<< "$info")"
 CHANGES="$(field changedFiles <<< "$info") files, +$(field additions <<< "$info") / -$(field deletions <<< "$info"); checks ${checks}"

@@ -99,3 +99,36 @@ test('a PR that is not ready is never sent for approval',async()=>{
  const bad=await run({input:'abc'});
  assert.equal(bad.code,1);assert.ok(bad.summary.includes('Enter the pull request number'));assert.equal(bad.gh.length,0);
 });
+
+// 2 Dec 2026: GitHub started no check on PR 692; its empty list read "passed (0)" and went out for approval.
+const passed=name=>({name,status:'COMPLETED',conclusion:'SUCCESS'});
+test('a pull request whose check has not run is never sent for approval: no check listed is not a pass',async()=>{
+ const cases=[
+  [[],'has no passed check named build, logbook-layout'],
+  // logbook-layout is listed only once build has ended: build alone is half a check.
+  [[passed('build')],'has no passed check named logbook-layout'],
+  [[passed('build'),{name:'logbook-layout',status:'COMPLETED',conclusion:'SKIPPED'}],'has no passed check named logbook-layout'],
+  [[{name:'build',status:'COMPLETED',conclusion:'SKIPPED'},passed('logbook-layout')],'has no passed check named build'],
+  [[passed('Some other check')],'has no passed check named build, logbook-layout'],
+ ];
+ for(const [statusCheckRollup,text] of cases){
+  const r=await run({prJson:pr({statusCheckRollup})});
+  assert.equal(r.code,1,r.summary);assert.ok(r.summary.includes(text)&&r.summary.includes('Nothing was sent for approval.'),r.summary);
+  assert.equal(r.calls.length,0,'no Telegram request');
+  assert.ok(!r.gh.some(line=>line.startsWith('pr merge')||line.startsWith('workflow run')),r.gh.join('\n'));
+ }
+});
+
+test('both named checks passed, and anything else listed is finished: the request goes out with the count',async()=>{
+ const r=await run({prJson:pr({statusCheckRollup:[passed('build'),passed('logbook-layout'),{name:'Record the code these checks passed',status:'COMPLETED',conclusion:'SKIPPED'}]})});
+ assert.equal(r.code,0,r.summary);
+ assert.equal(r.calls[0].body.changes,'11 files, +176 / -20; checks passed (3)');
+});
+
+test('the two checks the release asks for are the jobs MIS validation runs on a pull request',()=>{
+ const workflow=readFileSync(path.resolve('.github/workflows/ci.yml'),'utf8'),source=readFileSync(script,'utf8');
+ assert.match(workflow,/^name: MIS validation$/m);
+ const asked=source.match(/\['build','logbook-layout'\]/);
+ assert.ok(asked,'merge-and-release.sh names the checks it asks for');
+ for(const job of ['build','logbook-layout'])assert.match(workflow,new RegExp(`^  ${job}:$`,'m'),`ci.yml has a job named ${job}`);
+});
