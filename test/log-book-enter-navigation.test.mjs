@@ -2,7 +2,7 @@ import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
 import {idleShiftHours} from '../shared/breakdown-hours-source.mjs';
-import {MANUAL_SHIFTS,manualShiftWindow} from '../shared/manual-shift.mjs';
+import {MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow} from '../shared/manual-shift.mjs';
 import {transferPeriodLabel} from '../shared/log-book-transfers.mjs';
 import {assetForSiteOnDate} from '../shared/equipment-transfer-history.mjs';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
@@ -106,7 +106,7 @@ function harness({saveOptions={}}={}){
   const slots=[],effects=[];let cursor=0;
   const state=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return[slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value}]};
   const Null=()=>null;
- const scope={confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftWindow,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
+ const scope={confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
   for(const name of ['WorkOrderJobSelect','ManualLogBookDetails','BreakdownHoursField','SmartSelect','DoorCombobox','EmployeeIdLookup','ManualBookDate','Plus','Save','Trash2','RotateCcw','BookOpen','Search','ChevronsLeft','ChevronsRight','Pencil','Printer','X','LogOut','Info','ListFilter'])scope[name]=Null;
   const Component=new Function(...Object.keys(scope),code+';return LogBookForm')(...Object.values(scope));
   const render=(kind='vehicle',props={})=>{cursor=0;effects.length=0;return Component({kind,session:{token:'test'},...props})};
@@ -152,6 +152,23 @@ test('manual VLB and ELB allow Day, Night and 12 hours even with a selected batc
   all(tree,node=>node.props.name==='shiftId')[0].props.onChange({target:{value:'manual:night'}});
   assert.equal(app.slots[0].manualShift,'night');assert.equal(app.slots[0].shiftHours,12);
  }
+});
+
+// Owner, 2 Dec 2026: Day / Night is for LMV only. From duty date 1 Dec the Shift list of a manual VLB or ELB card has no
+// Day or Night; LMV keeps both, and a card saved as Day keeps Day (test/day-night-lmv-only.test.mjs).
+test('the Shift list of a December manual VLB or ELB has no Day or Night; LMV and a saved Day card keep it',()=>{
+ const manual=(kind,date,more={})=>{
+  const app=harness(),props={vlbBatch:{id:'b1',site:'Sasti OC',report_date:date,shift:'S1'}};
+  app.render(kind,props);app.slots[0]={...app.slots[0],bookDate:date,...more.form};if(more.saved)app.slots[1]=more.saved;
+  const shift=all(app.render(kind,props),node=>node.props.name==='shiftId')[0];
+  return all(shift,node=>node.type==='option').map(node=>node.props.value).filter(value=>String(value).startsWith('manual:'));
+ };
+ for(const kind of ['vehicle','equipment']){
+  assert.deepEqual(manual(kind,'2026-11-30'),['manual:day','manual:night'],kind+' in November');
+  assert.deepEqual(manual(kind,'2026-12-01'),[],kind+' from 1 December');
+  assert.deepEqual(manual(kind,'2026-12-01',{form:{manualShift:'day',shiftHours:12},saved:{book_no:'B-1',data:{manualShift:'day'}}}),['manual:day'],kind+' saved as Day');
+ }
+ assert.deepEqual(manual('lmv','2026-12-01'),['manual:day','manual:night']);
 });
 
 test('ELB shares VLB keyboard flow and controls while retaining equipment fields',()=>withFrames(flush=>{

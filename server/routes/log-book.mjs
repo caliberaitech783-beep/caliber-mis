@@ -45,6 +45,7 @@ import {assertCombinedShiftMeters} from '../rules/log-book-shift-hmr.mjs';
 import {assertSingleVlbCardPerShift} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tripSourceFields,tagSheetTrips,joinSheetTrips} from '../../shared/trip-card-sheet.mjs';
 import {newRulesApply} from '../../shared/duty-date-rules.mjs';
+import {dayNightEntryIssue} from '../../shared/duty-shift.mjs';
 import {twoStageEnabled,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {assertLmvBatchWrite,assertElbBatchWrite,syncElbBatchRecord} from '../rules/vlb-batch-stages.mjs';
 import {VLB_CARD_COUNTER_SCHEMA,allocateVlbCardNumber} from '../../shared/vlb-card-number.mjs';
@@ -132,7 +133,8 @@ export function timeGapMinutes(start,end){
 }
 // noTrips: a Water Tanker, Diesel Tanker, Service Van, Shift Van, Bus or LMV (shared/equipment-kind.mjs isNoTripVehicle).
 // Its card holds no trip rows and needs both HMR and KMR (owner, 24 Nov 2026).
-export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false}={}){
+// savedManualShift: the Day / Night choice the card holds now, when a saved card is saved again (shared/duty-shift.mjs).
+export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false,savedManualShift=''}={}){
  if(!['vehicle','equipment','lmv'].includes(kind))fail('Invalid log book type.');
  const vehicle=kind==='vehicle'||kind==='lmv',optionalHmr=kind==='lmv'&&!noTrips,meterKind=kind==='lmv'?'lmv':vehicle?'vehicle':'equipment';
  if(String(input.bookDateSource||'').startsWith('scan')&&!input.bookDate)fail('Enter the Book Date from the scanned card.');const bookDate=text(input.bookDate||systemBookDate());requireOperationalDate(bookDate);if(!/^\d{4}-\d{2}-\d{2}$/.test(bookDate)||!Number.isFinite(Date.parse(bookDate+'T00:00:00Z'))||new Date(bookDate+'T00:00:00Z').toISOString().slice(0,10)!==bookDate)fail('Enter a valid book date.');
@@ -144,6 +146,8 @@ export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false}
  // manual VLB or ELB (an LMV keeps its own hours).
  if(kind==='lmv'&&!text(input.shiftId)&&!isManualShift(input.manualShift)&&!CARD_SHIFTS[input.cardShift]&&!bookShiftCode(input.bookShiftCode))fail('Select the Shift for this LMV card. Shift is mandatory.');
  if(kind!=='lmv'&&manualEntry&&isManualShift(input.manualShift)&&!isJayantSite(input)&&Number(shiftHours)!==12)fail('Day and Night are 12-hour shifts. Select 12 Hrs.');
+ // Day / Night is for LMV only from duty date 1 Dec 2026 (owner, 2 Dec 2026; shared/duty-shift.mjs); a saved card keeps its own.
+ if(manualEntry){const lmvOnly=dayNightEntryIssue({kind,bookDate,choice:input.manualShift,saved:text(savedManualShift)});if(lmvOnly)fail(lmvOnly);}
  const shiftStatus=kind==='equipment'&&FLEET_STATUSES[input.shiftStatus]?input.shiftStatus:'',nonWorking=Boolean(shiftStatus)&&NON_WORKING_STATUSES.includes(shiftStatus);
  const assetId=number(input.assetId,'Door number',{integer:true}),employeeId=number(input.employeeId,vehicle?'Driver':'Operator',{integer:true,optional:nonWorking}),shiftId=number(input.shiftId,'Shift',{integer:true,optional:optionalShift});
  if(!assetId||!employeeId&&!nonWorking||!shiftId&&!optionalShift)fail('Select an asset, employee and shift from their masters.');
@@ -183,7 +187,9 @@ const woNames=WORK_ORDER_MASTERS;
 const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r.number||r.code||r.name);
 // assets: the Equipment master with aliases attached when the caller has already read it (a scan card
 // save reads it once, from the shared master copy, before its transaction starts).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId:editedId=null,requestKey=null}={}){
+// savedManualShift: the Day / Night choice of the saved card this save belongs to, when the caller has read it (the ELB
+// Manual machine entry: the machine's saved card, also for its relief card). Otherwise it is read from the edited card.
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId:editedId=null,requestKey=null,savedManualShift}={}){
  requireOperationalDate(input.bookDate||systemBookDate());
  // A retried save (the same save reference) is judged as the card it already saved, never against itself (owner, 1 Dec
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
@@ -203,7 +209,10 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  const differences=machineDiscrepancies(input.trips,input.scanMachineSummary);if(differences.length)fail(differences.join(' '));
  }
  const selectedAsset=historicalAssets.find(asset=>String(asset.id)===String(input.assetId));
- const data=normalizeLogBook(kind,input,{manualEntry,noTrips:kind!=='equipment'&&isNoTripVehicle(selectedAsset)});
+ // Day / Night on a VLB or ELB from duty date 1 Dec 2026 stands only on a card already saved with it (shared/duty-shift.mjs).
+ if(savedManualShift===undefined&&recordId&&manualEntry&&dayNightEntryIssue({kind,bookDate:input.bookDate||systemBookDate(),choice:input.manualShift}))
+  savedManualShift=(await client.query("SELECT data->>'manualShift' AS manual_shift FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[recordId])).rows[0]?.manual_shift;
+ const data=normalizeLogBook(kind,input,{manualEntry,savedManualShift,noTrips:kind!=='equipment'&&isNoTripVehicle(selectedAsset)});
  const jobRows=[...(data.trips||[]),...(data.jobDetails||[])];
  const tripOrderIds=[...new Set(jobRows.filter(row=>row.workOrderId).map(row=>String(number(row.workOrderId,'Job Work Order',{integer:true}))))];
  if(tripOrderIds.length){
