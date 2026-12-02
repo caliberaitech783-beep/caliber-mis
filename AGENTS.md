@@ -473,3 +473,17 @@ Asked for on 29 November 2026: a closed trip card batch is approved on Telegram 
 - A reopened batch withdraws its request in HR Pulse; closing it again raises a new one (`closure_revision` is the closing number).
 - Sync all masters shows the batches still waiting to reach HR Pulse and the ones whose approver has not linked the bot.
 - `test/hr-batch-outbox.test.mjs` checks this.
+
+# Salary Tracker
+
+Asked for on 2 December 2026: "keep a track on the November salary site wise ... upon clicking the site, it should show where it is standing right now. Is the user working? Are they facing any issues?" The screen opens as `?page=salary-tracker` (no sidebar entry, like the other payroll pages HR Pulse › Payroll Management links to).
+
+- It only reads. `server/routes/salary-tracker.mjs` holds SELECTs alone, run one after another, and a table that does not exist yet reads as empty. It never calls the reads of the other payroll screens: `GET /api/salary/master` builds master lines, and the roster and approval overviews are heavy. No bank detail and no salary line leaves it, only counts and totals.
+- Rule: `shared/salary-tracker.mjs` (pure). `siteSteps` gives the state of payroll Sr 1 to 13 of a site (`done`, `work`, `stop`, `none`, `optional`) with its words and its stops; `siteLine` gives where the site stands (the first step of `CHAIN` not done), who it waits with and the last movement. A new payroll step or gate is added there, with a test, and nowhere else.
+- Step 1 is one line per site: 13 boxes, Stands at, Waiting with, Last movement, Signed in now, Problems (24 h). Step 2 is the pressed site: Where it stands (Sr by Sr, stops in red, a link to the screen where the step is done), People, Problems faced (7 days). Step 3 is a pressed person: their payroll actions and problems, newest first.
+- "Is the user working" is answered with what is kept and no more: Signed in now (the login was seen in the last 15 minutes, the User Sessions rule), Last seen, and the last payroll action. A signed-in browser is never called working.
+- A problem is a payroll request (`/api/attendance-approval`, `/api/final-roster`, `/api/salary`) that was refused or failed, from `audit_events`, with the message the person saw. A request that named the site is told whoever sent it; one that named no site (most reads) is told only for the people of the site.
+- People are those named for the site on Masters › Attendance Approval (Trip Cards), the named RHR and Directors of salary approval, and Finance. A login that acted on the site without being named (an MIS administrator preparing the salary) is shown as "Other login".
+- Who sees it (`trackerSites`): MIS administrators and the named RHR and Directors of salary approval see every site; an RHR or Director approver of attendance (Level 3 or 4) sees the sites they are named for; Site HR, Office HR and anyone else see none. A site not given to the login is refused with 403, and that refusal stays in the audit trail.
+- The two routes are on the MIS allow-list (`shared/mis-application-access.mjs`); a new tracker route must be added there too.
+- `test/salary-tracker.test.mjs` and `test/salary-tracker-routes.test.mjs` check this.

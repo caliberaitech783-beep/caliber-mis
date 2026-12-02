@@ -304,6 +304,25 @@ const ROSTER_WORDS=Object.freeze({'roster1-final':'Marked Roster 1 final','roste
 // Plain words for a trail entry. kind: 'day' (attendance approval), 'roster' (final roster) or 'salary' (salary trail).
 export const trailWords=(action,kind='salary')=>(kind==='day'?DAY_WORDS:kind==='roster'?ROSTER_WORDS:TRAIL)[action]||String(action||'');
 
+// How long nothing has moved, counted up to the moment the tracker was read: "idle 2 d 5 h".
+export function idleWords(from,to){
+ const start=ms(from),end=ms(to);
+ if(!start||!end||end<=start)return '';
+ const minutes=Math.floor((end-start)/60000),whole=Math.floor(minutes/1440),hours=Math.floor((minutes%1440)/60);
+ return 'idle '+(whole?`${whole} d ${hours} h`:hours?`${hours} h`:`${minutes} min`);
+}
+
+// One day of the month in Sr 1, as the screen draws it: the colour of its box and who holds the day.
+export function dayBox(day){
+ const level=Number(day?.level)||0,status=String(day?.status||'');
+ if(level>=LOCKED_LEVEL)return {state:'done',words:'Locked by the Directors'};
+ if(status==='sent_back')return {state:'stop',words:'Sent back to the site'};
+ if(status==='unlocked')return {state:'work',words:'Opened again with a Director\'s OTP, for a correction at the site'};
+ if(status==='not_ready')return {state:'none',words:'A batch of the day is still open at the site'};
+ if(level<1)return {state:'none',words:'No batch of trip cards yet'};
+ return {state:'work',words:'Waits with '+APPROVAL_LEVELS[Math.min(4,level)-1].label};
+}
+
 // The month the tracker opens on: the month before today's (India date YYYY-MM-DD), never before the first roster month.
 export function defaultTrackerMonth(today){
  const [year,month]=String(today||'').slice(0,7).split('-').map(Number);

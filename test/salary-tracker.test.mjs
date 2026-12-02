@@ -3,8 +3,9 @@
 // payroll Sr 1 to 13, read only, from what the payroll screens already keep. The rule is shared/salary-tracker.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {TRACKER_STEPS,CHAIN,daysFacts,siteSteps,siteLine,defaultTrackerMonth,SIGNED_IN_MINUTES,PROBLEM_DAYS,PAYROLL_PATHS,siteRoles,trackerSites,peopleRows,problemSite,requestWords,siteProblems,
- trailWords} from '../shared/salary-tracker.mjs';
+ trailWords,idleWords,dayBox} from '../shared/salary-tracker.mjs';
 
 const DAYS20=Array.from({length:20},(_,index)=>`2026-11-${String(index+1).padStart(2,'0')}`);
 const ROLES={siteHr:['site.hr'],officeHr:['office.hr'],rhr:['rhr.wcl'],director:['director.one'],finance:['finance.wcl']};
@@ -298,4 +299,51 @@ test('plain words for a payroll request and for a trail entry',()=>{
  assert.equal(trailWords('roster1-final','roster'),'Marked Roster 1 final');
  assert.equal(trailWords('never-heard-of','salary'),'never-heard-of');
  assert.deepEqual(PAYROLL_PATHS,['/api/attendance-approval','/api/final-roster','/api/salary']);
+});
+
+// ---- The screen ----
+const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+
+test('the screen opens as ?page=salary-tracker, like the other payroll pages HR Pulse links to',()=>{
+ const main=source('src/main.jsx'),nav=source('src/mis-navigation.mjs');
+ assert.ok(main.includes('const SalaryTracker=createLazyFeature(()=>import("./salary-tracker.jsx"),undefined,{loadingLabel:"Loading Salary Tracker…"});'));
+ assert.ok(main.includes("if(name==='Salary Tracker')return Boolean(session?.token);"));
+ assert.ok(main.includes("renderedActive==='Salary Tracker' ? (<SalaryTracker session={session} ReportSection={ReportSection}/>)"));
+ assert.ok(nav.includes("'salary-tracker':'Salary Tracker'"));
+ assert.match(source('AGENTS.md'),/^# Salary Tracker$/m);
+});
+
+test('the screen only reads, and is drawn in the report steps',()=>{
+ const page=source('src/salary-tracker.jsx'),css=source('src/salary-tracker.css');
+ assert.match(page,/export default function SalaryTracker\(\{session,ReportSection\}\)/);
+ assert.doesNotMatch(page,/method\s*:/,'the tracker sends no request that changes anything');
+ assert.match(page,/\/api\/salary\/tracker\?month=/);
+ assert.match(page,/\/api\/salary\/tracker\/site\?site=/);
+ for(const title of ['`Step 1 · Sites · ','`Step 2 · ${site} · Where it stands','`Step 2 · ${site} · People','`Step 2 · ${site} · Problems faced','`Step 3 · '])assert.ok(page.includes(title),title);
+ assert.equal(page.split("'report-row-picked'").length>=3,true,'the pressed site and the pressed person stay marked');
+ assert.match(page,/Signed in now/);
+ assert.doesNotMatch(page,/is working|working now/i,'a signed-in browser is not called working');
+ assert.match(page,/href=\{'\/\?page='\+/,'each Sr links to the screen where the work is done');
+ for(const state of ['done','work','stop','none','optional'])assert.ok(css.includes('.st-box.st-'+state),state);
+ assert.doesNotMatch(css,/overflow-x\s*:\s*(auto|scroll)/,'Step 1 fits the screen; it does not scroll sideways');
+ assert.match(page,/import \{[^}]*\bidleWords\b[^}]*\bdayBox\b[^}]*\} from '\.\.\/shared\/salary-tracker\.mjs'/,'the screen draws with the tested rule, it keeps no rule of its own');
+});
+
+test('idle time is told in days and hours, up to the moment the tracker was read',()=>{
+ assert.equal(idleWords('2026-12-01T00:00:00.000Z','2026-12-03T05:30:00.000Z'),'idle 2 d 5 h');
+ assert.equal(idleWords('2026-12-02T00:00:00.000Z','2026-12-02T05:10:00.000Z'),'idle 5 h');
+ assert.equal(idleWords('2026-12-02T00:00:00.000Z','2026-12-02T00:20:30.000Z'),'idle 20 min');
+ assert.equal(idleWords(null,'2026-12-02T00:20:30.000Z'),'');
+ assert.equal(idleWords('2026-12-03T00:00:00.000Z','2026-12-02T00:00:00.000Z'),'','a movement after the read is not idle time');
+});
+
+test('a day of the month is coloured by who holds it',()=>{
+ assert.deepEqual(dayBox({date:'2026-11-01',level:5,status:'locked'}),{state:'done',words:'Locked by the Directors'});
+ assert.deepEqual(dayBox({date:'2026-11-02',level:3,status:'waiting'}),{state:'work',words:'Waits with RHR'});
+ assert.deepEqual(dayBox({date:'2026-11-02',level:4,status:'waiting'}),{state:'work',words:'Waits with Directors'});
+ assert.deepEqual(dayBox({date:'2026-11-03',level:1,status:'sent_back'}),{state:'stop',words:'Sent back to the site'});
+ assert.deepEqual(dayBox({date:'2026-11-04',level:1,status:'unlocked'}),{state:'work',words:'Opened again with a Director\'s OTP, for a correction at the site'});
+ assert.deepEqual(dayBox({date:'2026-11-05',level:1,status:'not_ready'}),{state:'none',words:'A batch of the day is still open at the site'});
+ assert.deepEqual(dayBox({date:'2026-11-06',level:0,status:'none'}),{state:'none',words:'No batch of trip cards yet'});
+ assert.deepEqual(dayBox(null),{state:'none',words:'No batch of trip cards yet'});
 });
