@@ -473,3 +473,8 @@ Asked for on 29 November 2026: a closed trip card batch is approved on Telegram 
 - A reopened batch withdraws its request in HR Pulse; closing it again raises a new one (`closure_revision` is the closing number).
 - Sync all masters shows the batches still waiting to reach HR Pulse and the ones whose approver has not linked the bot.
 - `test/hr-batch-outbox.test.mjs` checks this.
+
+# HR Holiday Master in Final Attendance Roster 1
+
+- `hrLeaveOd` supplies HR Pulse Holiday Master dates as `holidays`. They are separate from the legacy MIS holiday calendar and apply only to HPC Driver / Operator lines in Roster 1.
+- On an HR public holiday, trip-card duty has precedence and is shown as `P`; a Driver / Operator without duty is `PH`. Other Staff does not inherit these HR Holiday Master marks.
