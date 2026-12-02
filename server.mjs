@@ -8206,7 +8206,7 @@ registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:at
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
-const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames()});
+const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames(),masterPeek:(people,site)=>salary.masterPeek(people,site)});
 registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;

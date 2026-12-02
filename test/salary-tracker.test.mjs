@@ -104,21 +104,124 @@ test('rosters and lock: Sr 1 to 3',()=>{
  assert.match(stepOf(siteSteps(unlocked),3).text,/Unlocked 1 time, last on 02-12-2026 .*mis match attendence/);
 });
 
-test('Sr 5: the salary master of a locked site, when it has been read',()=>{
- const missing=facts({roster:LOCKED_ROSTER,master:{payable:1041,noDetails:538,noBank:3}}),step=stepOf(siteSteps(missing),5);
+// The salary master of a locked site as Salary Processing judges it: [working, incomplete, without bank] per scheme, the
+// people with payable days and no scheme, and HR Pulse's warning while its details are still being read.
+const WARMING='HR Pulse\'s salary details are being read. Until they arrive the salary master is counted as it is saved.';
+const master=(hpc=[0,0,0],fix=[0,0,0],noScheme=0,hrWarning='')=>({schemes:{HPC:{working:hpc[0],incomplete:hpc[1],noBank:hpc[2]},FIX:{working:fix[0],incomplete:fix[1],noBank:fix[2]}},noScheme,hrWarning});
+const BANK_FILE={fileNo:'BF-0001',kind:'main',calcNo:'SC-0002',employees:705,total:14800000,exportedBy:'Finance WCL',exportedAt:'2026-12-03T06:00:00.000Z'};
+const PAID={roster:LOCKED_ROSTER,sheets:[sheet({status:'approved',rhr:{by:'RHR West',at:'2026-12-02T04:00:00.000Z'},director:{by:'Director One',at:'2026-12-02T09:00:00.000Z'}})],
+ bank:{files:[BANK_FILE],waitingMain:{count:0,amount:0},waitingRelease:{count:0,amount:0}}};
+
+test('Sr 5: the salary master of a locked site is judged scheme by scheme, as Salary Processing saves',()=>{
+ const ready=stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:master([707,0,3],[334,0,0])})),5);
+ assert.deepEqual([ready.state,ready.stops],['done',[]]);
+ assert.equal(ready.text,'1,041 people have payable days in the locked roster: HPC 707, Non-HPC 334. 3 without bank details (their salary goes on hold at approval).');
+
+ // Non-HPC has people whose line cannot be used and no sheet: Salary Processing refuses its save, so that is a stop.
+ const blocked=facts({roster:LOCKED_ROSTER,master:master([707,0,3],[334,12,0])}),step=stepOf(siteSteps(blocked),5);
  assert.equal(step.state,'stop');
- assert.match(step.stops.join(' '),/538 people with payable days have no usable salary master line/);
- const ready=stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:{payable:1041,noDetails:0,noBank:3}})),5);
- assert.equal(ready.state,'done');
- assert.match(ready.text,/1,041 people with payable days are on the salary master/);
- assert.match(ready.text,/3 without bank details/);
- const one=stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:{payable:1,noDetails:1,noBank:0}})),5);
- assert.match(one.text,/^1 person has payable days in the locked roster\./);
- assert.match(one.stops.join(' '),/^1 person with payable days has no usable salary master line\./);
- assert.match(stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:{payable:1,noDetails:0,noBank:1}})),5).text,/^1 person with payable days is on the salary master, 1 without bank details/);
- assert.equal(stateOf(siteSteps(facts({master:{payable:0,noDetails:0,noBank:0}})),5),'none','nothing is read from a roster that is not locked');
+ assert.deepEqual(step.stops,['Non-HPC: 12 people with payable days have no usable salary master line. Office HR completes the salary master before Non-HPC can be saved.']);
+ assert.deepEqual([siteLine(blocked).standsAt.sr,siteLine(blocked).waitingWith,siteLine(blocked).turn],[5,'Office HR (salary master)',['officeHr']]);
+ // The other scheme is not held up by it: HPC can be calculated and saved.
+ assert.deepEqual([stateOf(siteSteps(blocked),7),stepOf(siteSteps(blocked),7).text],['work','Office HR calculates the salary and saves it.']);
+
+ const one=stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:master([1,1,0])})),5);
+ assert.equal(one.text,'1 person has payable days in the locked roster: HPC 1, Non-HPC 0.');
+ assert.deepEqual(one.stops,['HPC: 1 person with payable days has no usable salary master line. Office HR completes the salary master before HPC can be saved.']);
+ assert.equal(stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:master()})),5).text,'Nobody has payable days in the locked roster.');
+
+ // A scheme that already has its sheet was saved with every one of its people on the master: a line broken later stops nothing.
+ const later=facts({roster:LOCKED_ROSTER,sheets:[sheet()],master:master([707,4,0])});
+ assert.deepEqual([stateOf(siteSteps(later),5),stepOf(siteSteps(later),5).stops],['done',[]]);
+
+ assert.equal(stateOf(siteSteps(facts({master:master([5,5,0])})),5),'none','nothing is read from a roster that is not locked');
+ assert.equal(stateOf(siteSteps(facts({roster:LOCKED_ROSTER,sheets:[sheet()]})),5),'done','a caller that did not read the master: a saved sheet tells it');
  assert.equal(stepOf(siteSteps(facts()),6).text,'None entered (optional)');
  assert.equal(stepOf(siteSteps(facts({adjustments:4})),6).text,'4 entries for the month');
+});
+
+test('a scheme with people to pay and no sheet keeps the site with Office HR: it is never told as complete',()=>{
+ // HPC is saved, approved and paid; Non-HPC has 334 people with payable days and was never saved.
+ const half=facts({...PAID,master:master([707,0,3],[334,0,0])}),steps=siteSteps(half),line=siteLine(half);
+ assert.equal(stateOf(steps,7),'work');
+ assert.equal(stepOf(steps,7).text,'SC-0002 HPC · 707 employees · ₹1,48,79,936. Not saved yet: Non-HPC (334 people with payable days).');
+ assert.deepEqual([line.standsAt.sr,line.waitingWith,line.turn],[7,'Office HR',['officeHr']]);
+ assert.deepEqual([4,8,9,10].map(sr=>stateOf(steps,sr)),['work','none','work','work'],'the approvals are not complete while a scheme is still to come');
+ assert.equal(stepOf(steps,9).text,'RHR has passed SC-0002. Not saved yet: Non-HPC.');
+ assert.equal(stepOf(steps,10).text,'Approved for payment: SC-0002. Not saved yet: Non-HPC.');
+ assert.equal(stepOf(steps,4).text,'SC-0002 approved. Not saved yet: Non-HPC.');
+ // The same site when Non-HPC has nobody to pay is complete, and so is a month paid from one calculation of both schemes.
+ assert.equal(siteLine(facts({...PAID,master:master([707,0,3])})).standsAt,null);
+ const both=facts({...PAID,sheets:[sheet({status:'approved',scheme:'ALL',schemeLabel:'HPC + Non-HPC'})],master:master([707,0,0],[334,0,0])});
+ assert.equal(siteLine(both).standsAt,null);
+ assert.equal(stateOf(siteSteps(both),7),'done');
+});
+
+test('one scheme stopped on the salary master does not hide the other scheme\'s sheet with RHR or the Director',()=>{
+ const mixed=facts({roster:LOCKED_ROSTER,sheets:[sheet()],master:master([707,0,3],[334,12,0])}),steps=siteSteps(mixed),line=siteLine(mixed);
+ assert.deepEqual([5,7,9,10].map(sr=>stateOf(steps,sr)),['stop','work','work','none']);
+ assert.equal(stepOf(steps,9).text,'With RHR: SC-0002.');
+ assert.deepEqual([line.standsAt.sr,line.standsAt.state,line.waitingWith,line.turn],[5,'stop','Office HR (salary master) · RHR',['officeHr','rhr']]);
+ const passed=facts({roster:LOCKED_ROSTER,sheets:[sheet({status:'rhr_passed'})],master:master([707,0,3],[334,0,0])});
+ assert.deepEqual([siteLine(passed).standsAt.sr,siteLine(passed).waitingWith,siteLine(passed).turn],[7,'Office HR · Directors',['officeHr','director']]);
+ assert.equal(stepOf(siteSteps(passed),9).text,'RHR has passed SC-0002. Not saved yet: Non-HPC.');
+ // A sheet to be saved again is not with RHR, whatever else moves.
+ const back=facts({roster:LOCKED_ROSTER,sheets:[sheet({status:'returned',sentBack:{by:'RHR One',role:'RHR',at:'2026-12-02T05:00:00.000Z',remark:'check'}}),sheet({calcNo:'SC-0003',scheme:'FIX',schemeLabel:'Non-HPC',status:'rhr_passed'})]});
+ assert.deepEqual([7,9,10].map(sr=>stateOf(siteSteps(back),sr)),['work','work','work']);
+ assert.equal(stepOf(siteSteps(back),9).text,'RHR has passed SC-0003. To be saved again: SC-0002.');
+ assert.deepEqual([siteLine(back).standsAt.sr,siteLine(back).waitingWith],[7,'Office HR · Directors']);
+});
+
+test('people with payable days and no scheme are told at every stage; they stop nothing but their own salary',()=>{
+ const note='9 people with payable days have no scheme (HPC or Non-HPC) in the salary master. No salary is calculated for them until Office HR chooses one.';
+ const some=facts({...PAID,master:master([707,0,0],[0,0,0],9)}),steps=siteSteps(some),line=siteLine(some);
+ assert.deepEqual([stateOf(steps,5),stepOf(steps,5).stops],['done',[note]]);
+ assert.equal(stepOf(steps,5).text,'716 people have payable days in the locked roster: HPC 707, Non-HPC 0, no scheme 9.');
+ assert.deepEqual([line.standsAt,line.stops],[null,[note]],'everybody on a sheet is paid, and the nine are still told');
+ // Nobody has a scheme: no scheme can be saved at all, and that is a stop.
+ const none=facts({roster:LOCKED_ROSTER,master:master([0,0,0],[0,0,0],1)});
+ assert.deepEqual([stateOf(siteSteps(none),5),siteLine(none).standsAt.sr],['stop',5]);
+ assert.deepEqual(stepOf(siteSteps(none),5).stops,['1 person with payable days has no scheme (HPC or Non-HPC) in the salary master. No salary is calculated for them until Office HR chooses one.']);
+});
+
+test('while HR Pulse\'s details are still being read, nothing is called stopped or complete on a count they may change',()=>{
+ const warming=facts({roster:LOCKED_ROSTER,master:master([700,7,0],[334,12,0],3,WARMING)}),step=stepOf(siteSteps(warming),5);
+ assert.deepEqual([step.state,step.stops],['work',[]]);
+ assert.equal(step.text,'1,037 people have payable days in the locked roster: HPC 700, Non-HPC 334, no scheme 3. '+WARMING);
+ assert.equal(siteLine(warming).standsAt.sr,5);
+ const paid=facts({...PAID,master:master([707,0,0],[0,0,0],2,WARMING)});
+ assert.deepEqual([siteLine(paid).standsAt.sr,siteLine(paid).stops],[5,[]]);
+ // With every person on a saved line there is nothing HR Pulse could change.
+ assert.equal(stateOf(siteSteps(facts({roster:LOCKED_ROSTER,master:master([707,0,0],[334,0,0],0,WARMING)})),5),'done');
+});
+
+test('a day opened again after the rosters were marked final: the lock is refused, and Sr 3 says who holds the day',()=>{
+ const rows=[...dayRows(DAYS20.slice(0,17),5,'locked'),...dayRows(DAYS20.slice(17,18),1,'unlocked'),...dayRows(DAYS20.slice(18),4,'waiting')];
+ const reopened=facts({days:daysFacts(rows,DAYS20),roster:{roster1:FINAL,roster2:FINAL,lockedAt:null,lockedBy:'',trail:[]}}),steps=siteSteps(reopened),line=siteLine(reopened);
+ assert.equal(stateOf(steps,3),'stop');
+ assert.equal(stepOf(steps,3).text,'Both rosters are final.');
+ assert.deepEqual(stepOf(steps,3).stops,['3 days are not locked by the Directors (opened again after the rosters were marked final). Lock for salary is refused until every day is locked again.']);
+ assert.deepEqual([line.standsAt.sr,line.standsAt.state,line.waitingWith,line.turn],[3,'stop','Site (cards and batches) 1 day · Directors 2 days',['siteHr','director']]);
+ const oneDay=facts({days:daysFacts([...dayRows(DAYS20.slice(0,19),5,'locked'),...dayRows(DAYS20.slice(19),1,'unlocked')],DAYS20),roster:{roster1:FINAL,roster2:FINAL,lockedAt:null,lockedBy:'',trail:[]}});
+ assert.match(stepOf(siteSteps(oneDay),3).stops[0],/^1 day is not locked by the Directors /);
+ // Locked for salary already: a snapshot is what payroll reads, so nothing is stopped.
+ assert.equal(stateOf(siteSteps(facts({days:daysFacts(rows,DAYS20),roster:LOCKED_ROSTER})),3),'done');
+});
+
+test('a rupee figure is told only where it adds up more than one person\'s pay',()=>{
+ const approved={roster:LOCKED_ROSTER,sheets:[sheet({status:'approved',employees:1,toPay:22780})]};
+ const one=facts({...approved,bank:{files:[{...BANK_FILE,kind:'release',fileNo:'RF-0001',employees:1,total:22780}],waitingMain:{count:1,amount:22780},waitingRelease:{count:1,amount:22780}},
+  holds:{onHold:1,byRhr:1,byDirector:0,bySystem:0,amount:22780,released:0}}),steps=siteSteps(one);
+ assert.equal(stepOf(steps,7).text,'SC-0002 HPC · 1 employee');
+ assert.equal(stepOf(steps,11).text,'1 salary waits for the bank file.');
+ assert.equal(stepOf(steps,12).text,'1 salary on hold (1 by RHR). RHR releases each with a Director\'s OTP.');
+ assert.equal(stepOf(steps,13).text,'1 salary waits for the bank file. Exported: RF-0001 · 1 salary.');
+ assert.ok(!JSON.stringify(steps).includes('22,780'),'one person\'s pay is nowhere in the answer');
+ const two=siteSteps(facts({...approved,sheets:[sheet({status:'approved',employees:2,toPay:57360})],bank:{files:[],waitingMain:{count:2,amount:57360},waitingRelease:{count:0,amount:0}},
+  holds:{onHold:2,byRhr:2,byDirector:0,bySystem:0,amount:45560,released:0}}));
+ assert.match(stepOf(two,7).text,/2 employees · ₹57,360/);
+ assert.match(stepOf(two,11).text,/^2 salaries wait for the bank file · ₹57,360\./);
+ assert.match(stepOf(two,12).text,/^2 salaries on hold · ₹45,560 \(2 by RHR\)\./);
 });
 
 test('out-of-date sheet: saved before the roster was unlocked',()=>{
@@ -375,6 +478,18 @@ test('on its own page the tracker has its heading and its month picker',async()=
  assert.match(html,/Step 1 · Sites · November 2026/);
  assert.match(html,/Majri OC/);
  assert.match(html,/Read at 02-12-2026 19:00/);
+});
+
+test('what is still to be put right is counted on the site line, also when every step is done',async()=>{
+ const base=OVERVIEW.sites[0],note='1 person with payable days has no scheme (HPC or Non-HPC) in the salary master.';
+ const html=await drawTracker({},['2026-11',{...OVERVIEW,sites:[{...base,standsAt:{sr:7,title:'Salary calculation',state:'work'},waitingWith:'Office HR',stops:[note]},
+  {...base,site:'Sasti OC',standsAt:null,waitingWith:'Nothing waits',stops:[note,'A second thing.']}]}]);
+ assert.match(html,/Office HR<span class="cr-sub st-stop-text" title="1 person[^"]*">1 to fix<\/span>/);
+ assert.match(html,/Every step is done · 2 to fix/,'a site with every step done is not called complete while something is to be put right');
+ assert.doesNotMatch(html,/\d stops?</,'a note under a finished step is not called a stop');
+ const clean=await drawTracker({},['2026-11',{...OVERVIEW,sites:[{...base,standsAt:null,waitingWith:'Nothing waits',stops:[]}]}]);
+ assert.match(clean,/Every step is complete/);
+ assert.doesNotMatch(clean,/to fix/);
 });
 
 test('inside the Payroll Dashboard it has no heading or month picker of its own and follows the page\'s month',async()=>{

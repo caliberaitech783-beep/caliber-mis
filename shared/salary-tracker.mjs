@@ -77,9 +77,24 @@ function dayHolders(day){
 const siteParts=day=>[[day.sentBack,'sent back to the site'],[day.unlocked,'opened again by a Director'],[day.notReady,'with a batch still open'],[day.notStarted,'with no batch yet']]
  .filter(([n])=>n).map(([n,words])=>`${count(n)} ${words}`);
 
-const sheetWords=sheet=>`${sheet.calcNo} ${sheet.schemeLabel||sheet.scheme||''}`.trim()+` · ${many(sheet.employees,'employee')} · ${rupees(sheet.toPay)}`;
+// A rupee figure is told only where it adds up the pay of more than one person: one person's pay is not the tracker's to show.
+const amount=(n,value)=>Number(n)>1?` · ${rupees(value)}`:'';
+const sheetWords=sheet=>`${sheet.calcNo} ${sheet.schemeLabel||sheet.scheme||''}`.trim()+` · ${many(sheet.employees,'employee')}`+amount(sheet.employees,sheet.toPay);
 const names=sheets=>sheets.map(sheet=>sheet.calcNo).join(', ');
 const who=entry=>String(entry?.name||entry?.by||'').trim();
+// The two schemes a salary is saved for, each with its own sheet, review, approval and bank file (owner, 1 Dec 2026).
+const SCHEME_KEYS=Object.freeze(['HPC','FIX']);
+const SCHEME_NAME=Object.freeze({HPC:'HPC',FIX:'Non-HPC'});
+
+// Where each saved sheet is. A sheet saved before the roster was unlocked has to be saved again (an approved one is opened
+// again by a Director instead, so it is not judged), and so has one sent back; the others move on their own.
+function sheetStages(facts){
+ const sheets=facts.sheets||[],roster=facts.roster||{},open=sheets.filter(sheet=>sheet.status!=='approved');
+ const stale=open.filter(sheet=>staleRefusal({calcNo:sheet.calcNo,site:facts.site,month:facts.month,savedLock:sheet.rosterLockedAt,liveLock:roster.lockedAt}));
+ const returned=open.filter(sheet=>sheet.status==='returned'&&!stale.includes(sheet));
+ const moving=sheets.filter(sheet=>!stale.includes(sheet)&&!returned.includes(sheet));
+ return {stale,returned,moving,withRhr:moving.filter(sheet=>sheet.status==='saved'),withDirector:moving.filter(sheet=>sheet.status==='rhr_passed'),approved:sheets.filter(sheet=>sheet.status==='approved')};
+}
 
 // The state of each Sr No for one site and month. facts: see test/salary-tracker.test.mjs for the shape.
 export function siteSteps(facts){
@@ -105,62 +120,87 @@ export function siteSteps(facts){
  if(roster.roster2||locked)put(2,'done',roster.roster2?'Roster 2 is marked final.':'Locked for salary.',{by:who(roster.roster2)||roster.lockedBy||'',at:roster.roster2?.at||roster.lockedAt});
  else put(2,'work',facts.monthEnded?'Roster 2 (other staff) is to be marked final by HR, once no miss punch is left.':'Roster 2 (other staff) is marked final once the month has ended.');
 
- // Sr 3: Lock for salary. A Director's OTP unlocks it; every unlock is told.
+ // Sr 3: Lock for salary. A Director's OTP unlocks it; every unlock is told. A day opened again after the rosters were
+ // marked final is an open issue of Roster 1: the lock is refused until every day is locked again (lockRefusal).
  const unlocks=(roster.trail||[]).filter(entry=>entry?.action==='unlocked'),lastUnlock=unlocks[unlocks.length-1];
  const unlockWords=unlocks.length?`Unlocked ${many(unlocks.length,'time')}, last on ${trackerStamp(lastUnlock.at)}${who(lastUnlock)?' by '+who(lastUnlock):''}${lastUnlock.reason?`: “${lastUnlock.reason}”`:''}.`:'';
+ const reopened=Math.max(0,(Number(day.total)||0)-(Number(day.locked)||0));
  if(locked)put(3,'done',['Locked for salary.',unlockWords].filter(Boolean).join(' '),{by:roster.lockedBy||'',at:roster.lockedAt});
+ else if(roster.roster1&&roster.roster2&&reopened)put(3,'stop',['Both rosters are final.',unlockWords].filter(Boolean).join(' '),
+  {stops:[`${days(reopened)} ${reopened===1?'is':'are'} not locked by the Directors (opened again after the rosters were marked final). Lock for salary is refused until every day is locked again.`]});
  else if(roster.roster1&&roster.roster2)put(3,'work',['Both rosters are final. HR presses Lock for salary.',unlockWords].filter(Boolean).join(' '));
  else put(3,'none',[unlockWords,'Locked once Roster 1 and Roster 2 are both final.'].filter(Boolean).join(' '));
 
- // Sr 7: the saved sheets. A sheet saved before the roster was unlocked has to be saved again; an approved one is opened
- // again by a Director instead, so it is not judged here.
- const open=sheets.filter(sheet=>sheet.status!=='approved');
- const stale=open.filter(sheet=>staleRefusal({calcNo:sheet.calcNo,site:facts.site,month:facts.month,savedLock:sheet.rosterLockedAt,liveLock:roster.lockedAt}));
- const returned=open.filter(sheet=>sheet.status==='returned'&&!stale.includes(sheet));
+ // facts.master: the people with payable days in the locked roster against the salary master, as Salary Processing judges
+ // them: {schemes:{HPC,FIX:{working,incomplete,noBank}},noScheme,hrWarning}. Given for every locked site, on Step 1 and
+ // for the pressed site alike. A scheme with people to pay and no sheet is still to be saved, whatever the other scheme
+ // has reached; a calculation saved before the split (ALL) holds both.
+ const master=facts.master||null,part=key=>master?.schemes?.[key]||{working:0,incomplete:0,noBank:0};
+ const has=key=>sheets.some(sheet=>sheet.scheme===key||sheet.scheme==='ALL');
+ const unsaved=master?SCHEME_KEYS.filter(key=>part(key).working>0&&!has(key)):[];
+
+ // Sr 7: the saved sheets.
+ const {stale,returned,moving,withRhr,withDirector,approved}=sheetStages(facts);
  const lastSave=[...sheets].sort((a,b)=>ms(b.savedAt)-ms(a.savedAt))[0];
  if(!sheets.length)put(7,locked?'work':'none',locked?'Office HR calculates the salary and saves it.':'Saved once the roster is locked for salary.');
  else if(stale.length)put(7,'stop',sheets.map(sheetWords).join('; '),{by:lastSave?.savedBy||'',at:lastSave?.savedAt,
   stops:stale.map(sheet=>locked?`${sheet.calcNo} was saved before the roster was unlocked and locked again. Office HR saves it again.`:`${sheet.calcNo} was saved before the roster was unlocked. Office HR saves it again after the lock.`)});
  else if(returned.length)put(7,'work',returned.map(sheet=>`${sheet.calcNo} sent back to Office HR${sheet.sentBack?.by?' by '+sheet.sentBack.by:''}${sheet.sentBack?.remark?`: “${sheet.sentBack.remark}”`:''}`).join('; ')+'. Office HR corrects it and saves again.',{by:returned[0].sentBack?.by||'',at:returned[0].sentBack?.at||null});
+ else if(unsaved.length)put(7,'work',`${sheets.map(sheetWords).join('; ')}. Not saved yet: ${unsaved.map(key=>`${SCHEME_NAME[key]} (${persons(part(key).working)} with payable days)`).join(', ')}.`,{by:lastSave?.savedBy||'',at:lastSave?.savedAt});
  else put(7,'done',sheets.map(sheetWords).join('; '),{by:lastSave?.savedBy||'',at:lastSave?.savedAt});
- const saved=out.get(7).state==='done';
+ // Every scheme with people to pay has its sheet, and none is to be saved again.
+ const complete=out.get(7).state==='done';
 
- // Sr 5: every person with payable days needs a usable salary master line. facts.master is given for every locked site,
- // on Step 1 and for the pressed site alike; without it (a caller that did not read the master) Sr 5 is not judged.
- const master=facts.master;
+ // Sr 5: Salary Processing saves a scheme only when every person of that scheme with payable days has a usable salary
+ // master line; the other scheme's people never hold it up, and the people with no scheme are never calculated. So a
+ // scheme with such people and no sheet is a stop; the people with no scheme are told at every stage and stop nothing
+ // but their own salary. Without facts.master (a caller that did not read the master) Sr 5 is not judged.
  if(!locked)put(5,'none','Read once the roster is locked for salary.');
- else if(saved)put(5,'done','The salary is calculated from the locked roster.');
- else if(master&&master.noDetails>0)put(5,'stop',`${persons(master.payable)} ${master.payable===1?'has':'have'} payable days in the locked roster.`,
-  {stops:[`${persons(master.noDetails)} with payable days ${master.noDetails===1?'has':'have'} no usable salary master line. Office HR completes the salary master before the salary can be saved.`]});
- else if(master)put(5,'done',`${persons(master.payable)} with payable days ${master.payable===1?'is':'are'} on the salary master`+(master.noBank?`, ${count(master.noBank)} without bank details (their salary goes on hold at approval).`:'.'));
+ else if(master){
+  const noScheme=Number(master.noScheme)||0,total=SCHEME_KEYS.reduce((sum,key)=>sum+part(key).working,0)+noScheme,noBank=SCHEME_KEYS.reduce((sum,key)=>sum+part(key).noBank,0);
+  const blocked=SCHEME_KEYS.filter(key=>part(key).incomplete>0&&!has(key));
+  const summary=(total?`${persons(total)} ${total===1?'has':'have'} payable days in the locked roster: ${SCHEME_KEYS.map(key=>`${SCHEME_NAME[key]} ${count(part(key).working)}`).join(', ')}${noScheme?`, no scheme ${count(noScheme)}`:''}.`
+   :'Nobody has payable days in the locked roster.')+(noBank?` ${count(noBank)} without bank details (their salary goes on hold at approval).`:'');
+  // Until this server has HR Pulse's details, a line they would complete is counted as missing: nothing is called
+  // stopped, or complete, on such a count.
+  if(master.hrWarning&&(blocked.length||noScheme))put(5,'work',`${summary} ${master.hrWarning}`);
+  else{
+   const stops=blocked.map(key=>`${SCHEME_NAME[key]}: ${persons(part(key).incomplete)} with payable days ${part(key).incomplete===1?'has':'have'} no usable salary master line. Office HR completes the salary master before ${SCHEME_NAME[key]} can be saved.`);
+   if(noScheme)stops.push(`${persons(noScheme)} with payable days ${noScheme===1?'has':'have'} no scheme (HPC or Non-HPC) in the salary master. No salary is calculated for them until Office HR chooses one.`);
+   put(5,blocked.length||(noScheme>0&&total===noScheme&&!sheets.length)?'stop':'done',summary,{stops});
+  }
+ }
  else if(sheets.length)put(5,'done','A salary sheet was saved from the locked roster.');
  else put(5,'work','The roster is locked. Office HR checks the salary master and calculates.');
 
  put(6,'optional',facts.adjustments?`${many(facts.adjustments,'entry','entries')} for the month`:'None entered (optional)');
- put(8,saved?'done':'none',saved?'The salary sheet, PF report and TDS report can be taken from Salary Processing.':'Ready once the salary is saved.');
+ put(8,complete?'done':'none',complete?'The salary sheet, PF report and TDS report can be taken from Salary Processing.':'Ready once the salary is saved.');
 
- // Sr 9, 10 and 4: each scheme's sheet moves on its own, so one can be with the Director while another is with RHR.
- const withRhr=sheets.filter(sheet=>sheet.status==='saved'),withDirector=sheets.filter(sheet=>sheet.status==='rhr_passed'),approved=sheets.filter(sheet=>sheet.status==='approved');
- const allApproved=sheets.length>0&&approved.length===sheets.length;
+ // Sr 9, 10 and 4: each scheme's sheet moves on its own, so one can be with the Director while another is with RHR or
+ // not saved yet. The approvals are complete only when every scheme with people to pay has its sheet through them.
+ const allApproved=complete&&approved.length===sheets.length,passed=moving.filter(sheet=>sheet.status!=='saved'),again=[...stale,...returned];
+ const rest=[again.length&&`To be saved again: ${names(again)}.`,unsaved.length&&`Not saved yet: ${unsaved.map(key=>SCHEME_NAME[key]).join(', ')}.`].filter(Boolean).join(' ');
  const lastOf=key=>[...sheets].filter(sheet=>sheet[key]?.at).sort((a,b)=>ms(b[key].at)-ms(a[key].at))[0]?.[key]||null;
- if(!saved)put(9,'none','RHR reviews once the salary is saved.');
+ if(!moving.length)put(9,'none','RHR reviews once the salary is saved.');
  else if(withRhr.length)put(9,'work',`With RHR: ${names(withRhr)}.`);
- else put(9,'done','RHR has passed '+(sheets.length===1?'the sheet.':'every sheet.'),{by:lastOf('rhr')?.by||'',at:lastOf('rhr')?.at||null});
- if(!saved)put(10,'none','The Director approves once RHR has passed the sheet.');
+ else if(complete)put(9,'done','RHR has passed '+(sheets.length===1?'the sheet.':'every sheet.'),{by:lastOf('rhr')?.by||'',at:lastOf('rhr')?.at||null});
+ else put(9,'work',`RHR has passed ${names(passed)}. ${rest}`,{by:lastOf('rhr')?.by||'',at:lastOf('rhr')?.at||null});
+ if(!moving.length)put(10,'none','The Director approves once RHR has passed the sheet.');
  else if(withDirector.length)put(10,'work',`With the Director: ${names(withDirector)}.`);
  else if(allApproved)put(10,'done','Approved for payment: '+names(approved)+'.',{by:lastOf('director')?.by||'',at:lastOf('director')?.at||null});
+ else if(approved.length&&approved.length===moving.length)put(10,'work',`Approved for payment: ${names(approved)}. ${rest}`,{by:lastOf('director')?.by||'',at:lastOf('director')?.at||null});
  else put(10,'none','The Director approves once RHR has passed the sheet.');
- if(!saved)put(4,'none','Approvals start once the salary is saved.');
+ if(!moving.length)put(4,'none','Approvals start once the salary is saved.');
  else if(allApproved)put(4,'done','Every sheet is approved for payment.',{by:out.get(10).by,at:out.get(10).at});
- else put(4,'work',[withRhr.length&&`${names(withRhr)} with RHR`,withDirector.length&&`${names(withDirector)} with the Director`,approved.length&&`${names(approved)} approved`].filter(Boolean).join(', ')+'.');
+ else put(4,'work',[[withRhr.length&&`${names(withRhr)} with RHR`,withDirector.length&&`${names(withDirector)} with the Director`,approved.length&&`${names(approved)} approved`].filter(Boolean).join(', ')+'.',rest].filter(Boolean).join(' '));
 
  // Sr 11 to 13: the bank file of what is approved, the holds, and the separate file of what was released.
- const files=kind=>(bank.files||[]).filter(file=>file.kind===kind),fileWords=list=>list.map(file=>`${file.fileNo} · ${many(file.employees,'salary','salaries')} · ${rupees(file.total)}`).join('; ');
+ const files=kind=>(bank.files||[]).filter(file=>file.kind===kind),fileWords=list=>list.map(file=>`${file.fileNo} · ${many(file.employees,'salary','salaries')}${amount(file.employees,file.total)}`).join('; ');
  const lastFile=list=>[...list].sort((a,b)=>ms(b.exportedAt)-ms(a.exportedAt))[0];
  const noFinance=!(roles.finance||[]).length,financeStop='No Finance login is named for this site. An MIS administrator names one on Salary Processing.';
  const bankStep=(sr,kind,waiting,doneWords)=>{
   const list=files(kind),last=lastFile(list);
-  if(waiting?.count>0)return put(sr,noFinance?'stop':'work',[`${many(waiting.count,'salary waits','salaries wait')} for the bank file · ${rupees(waiting.amount)}.`,list.length&&`Exported: ${fileWords(list)}.`].filter(Boolean).join(' '),{stops:noFinance?[financeStop]:[],by:last?.exportedBy||'',at:last?.exportedAt||null});
+  if(waiting?.count>0)return put(sr,noFinance?'stop':'work',[`${many(waiting.count,'salary waits','salaries wait')} for the bank file${amount(waiting.count,waiting.amount)}.`,list.length&&`Exported: ${fileWords(list)}.`].filter(Boolean).join(' '),{stops:noFinance?[financeStop]:[],by:last?.exportedBy||'',at:last?.exportedAt||null});
   return put(sr,'done',list.length?`Exported: ${fileWords(list)}.`:doneWords,{by:last?.exportedBy||'',at:last?.exportedAt||null});
  };
  if(!approved.length){
@@ -170,7 +210,7 @@ export function siteSteps(facts){
  }else{
   bankStep(11,'main',bank.waitingMain,'No salary waits for the bank file.');
   const holdParts=[[holds.byRhr,'by RHR'],[holds.byDirector,'by a Director'],[holds.bySystem,'with no bank details']].filter(([n])=>n).map(([n,words])=>`${count(n)} ${words}`).join(', ');
-  if(holds.onHold>0)put(12,'work',`${many(holds.onHold,'salary','salaries')} on hold · ${rupees(holds.amount)}${holdParts?` (${holdParts})`:''}. RHR releases each with a Director's OTP.`);
+  if(holds.onHold>0)put(12,'work',`${many(holds.onHold,'salary','salaries')} on hold${amount(holds.onHold,holds.amount)}${holdParts?` (${holdParts})`:''}. RHR releases each with a Director's OTP.`);
   else put(12,'done',holds.released?`${many(holds.released,'held salary','held salaries')} released; none is on hold.`:'No salary is on hold.');
   if(holds.onHold>0&&!(bank.waitingRelease?.count>0))put(13,'none',files('release').length?`Exported: ${fileWords(files('release'))}. The rest follow once released.`:'Opens once a held salary is released.');
   else bankStep(13,'release',bank.waitingRelease,'No released salary waits for a bank file.');
@@ -178,21 +218,27 @@ export function siteSteps(facts){
  return TRACKER_STEPS.map(step=>out.get(step.sr));
 }
 
-// The line of one site on Step 1: the thirteen boxes, where it stands, who it waits with and what stops it.
+// The line of one site on Step 1: the thirteen boxes, where it stands, who it waits with and what is to be fixed.
 export function siteLine(facts){
  const steps=siteSteps(facts),step=sr=>steps[sr-1],day=facts.days||daysFacts([],[]),sheets=facts.sheets||[];
  const at=steps.find(one=>CHAIN.includes(one.sr)&&one.state!=='done')||null;
+ // A sheet that moves on its own is with RHR or the Directors whatever holds the rest of the site.
+ const stages=sheetStages(facts),also=[stages.withRhr.length&&['rhr','RHR'],stages.withDirector.length&&['director','Directors']].filter(Boolean);
+ const held=holders=>{waitingWith=holders.map(holder=>`${holder.label} ${days(holder.days)}`).join(' · ');turn=[...new Set(holders.map(holder=>holder.key))];};
  let waitingWith='Nothing waits',turn=[];
  if(at?.sr===1){
   const holders=day.total&&day.locked<day.total?dayHolders(day):[];
   if(!day.total)waitingWith='Nothing yet';
   else if(!holders.length){waitingWith='HR (mark Roster 1 final)';turn=['officeHr'];}
-  else{waitingWith=holders.map(holder=>`${holder.label} ${days(holder.days)}`).join(' · ');turn=[...new Set(holders.map(holder=>holder.key))];}
+  else held(holders);
  }else if(at?.sr===2){waitingWith='HR (mark Roster 2 final)';turn=['officeHr'];}
- else if(at?.sr===3){waitingWith='HR (Lock for salary)';turn=['officeHr'];}
- else if(at?.sr===5){waitingWith='Office HR (salary master)';turn=['officeHr'];}
- else if(at?.sr===7){waitingWith='Office HR';turn=['officeHr'];}
- else if(at?.sr===9){const director=step(10).state==='work';waitingWith=director?'RHR · Directors':'RHR';turn=director?['rhr','director']:['rhr'];}
+ else if(at?.sr===3){
+  // Stopped by a day opened again: it waits with whoever holds that day, not with HR's Lock button.
+  if(at.state==='stop'&&dayHolders(day).length)held(dayHolders(day));
+  else{waitingWith='HR (Lock for salary)';turn=['officeHr'];}
+ }
+ else if(at?.sr===5||at?.sr===7){waitingWith=[at.sr===5?'Office HR (salary master)':'Office HR',...also.map(([,label])=>label)].join(' · ');turn=['officeHr',...also.map(([key])=>key)];}
+ else if(at?.sr===9){const director=stages.withDirector.length>0;waitingWith=director?'RHR · Directors':'RHR';turn=director?['rhr','director']:['rhr'];}
  else if(at?.sr===10){waitingWith='Directors';turn=['director'];}
  else if(at?.sr===11||at?.sr===13){waitingWith='Finance';turn=['finance'];}
  else if(at?.sr===12){waitingWith='RHR and Directors (release with OTP)';turn=['rhr','director'];}

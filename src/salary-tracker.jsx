@@ -20,7 +20,9 @@ const LEGEND={done:'the step is complete',work:'someone has it in hand, or it is
 const State=({state})=><span className={'st-chip st-'+state}>{STATE_LABEL[state]||''}</span>;
 const Boxes=({steps})=><span className="st-boxes">{steps.map(step=><span key={step.sr} className={'st-box st-'+step.state}
  title={`Sr ${step.sr} · ${TRACKER_STEPS[step.sr-1]?.title||''} · ${STATE_LABEL[step.state]||''}`}>{step.sr}</span>)}</span>;
-const standsText=line=>line.standsAt?`Sr ${line.standsAt.sr} · ${line.standsAt.title}`:'Every step is complete';
+// What stops a step, and what is still to be put right under a step already done, are counted together as "to fix".
+const toFix=line=>line.stops?.length?`${count(line.stops.length)} to fix`:'';
+const standsText=line=>line.standsAt?`Sr ${line.standsAt.sr} · ${line.standsAt.title}`:toFix(line)?`Every step is done · ${toFix(line)}`:'Every step is complete';
 
 // On its own page (?page=salary-tracker) it has its heading and its month picker. Inside the Payroll Dashboard (Sr 2) the
 // page passes embedded (the page has the heading), month (the page's month: the picker here is hidden), its fetcher and
@@ -69,7 +71,7 @@ export default function SalaryTracker({session,ReportSection,fetcher=fetch,embed
   {key:'site',label:'Site',value:r=>r.site,render:r=><span>{r.site}{r.region&&<span className="cr-sub">{r.region}</span>}</span>},
   {key:'steps',label:'Sr 1 to 13',value:r=>r.steps.map(step=>`${step.sr} ${STATE_LABEL[step.state]}`).join(', '),render:r=><Boxes steps={r.steps}/>},
   {key:'stands',label:'Stands at',value:r=>standsText(r),render:r=><span>{standsText(r)}{r.standsAt&&<span className="cr-sub"><State state={r.standsAt.state}/></span>}</span>},
-  {key:'waiting',label:'Waiting with',value:r=>r.waitingWith,render:r=><span>{r.waitingWith}{r.stops.length>0&&<span className="cr-sub st-stop-text" title={r.stops.join('\n')}>{r.stops.length===1?'1 stop':r.stops.length+' stops'}</span>}</span>},
+  {key:'waiting',label:'Waiting with',value:r=>r.waitingWith,render:r=><span>{r.waitingWith}{toFix(r)&&<span className="cr-sub st-stop-text" title={r.stops.join('\n')}>{toFix(r)}</span>}</span>},
   {key:'moved',label:'Last movement',value:r=>trackerStamp(r.lastMovementAt),render:r=>r.lastMovementAt
    ?<span>{trackerStamp(r.lastMovementAt)}{r.standsAt&&<span className="cr-sub">{idleWords(r.lastMovementAt,list?.readAt)}</span>}</span>:<span className="st-quiet">No movement yet</span>},
   {key:'signed',label:'Signed in now',value:r=>`${r.signedIn} of ${r.people}`,render:r=><span>{r.signedIn} of {r.people}{r.signedInNames.length>0&&<span className="cr-sub">{r.signedInNames.join(', ')}</span>}</span>},
@@ -137,7 +139,7 @@ export default function SalaryTracker({session,ReportSection,fetcher=fetch,embed
    {days.length>0&&<div className="st-days" aria-label="The days of the month in Sr 1"><span className="st-days-label">Days (Sr 1)</span>
     {days.map(day=>{const box=dayBox(day);return <span key={day.date} className={'st-box st-'+box.state} title={shortDate(day.date)+' · '+box.words}>{Number(day.date.slice(8,10))}</span>;})}</div>}
    <ReportSection key={'st-steps-'+site} reportKey="Salary Tracker steps" title={`Step 2 · ${site} · Where it stands · ${label}`} category="salary-tracker-steps" dataReady={!reading} recordDateFilter={false}
-    description="The 13 payroll steps of this site in order. A stop is written in red under the step it holds. Open takes you to the screen where that step is done."
+    description="The 13 payroll steps of this site in order. What stops a step, or is still to be put right, is written in red under it. Open takes you to the screen where that step is done."
     rows={steps} columns={stepColumns} rowKey={r=>r.sr} rowClassName={r=>line.standsAt?.sr===r.sr?'st-row-stands':''} emptyMessage="Nothing is recorded for this site."/>
    <ReportSection key={'st-people-'+site} reportKey="Salary Tracker people" title={`Step 2 · ${site} · People`} category="salary-tracker-people" dataReady={!reading} recordDateFilter={false}
     description="Everyone named for this site on the masters, and any other login that acted on it. Signed in now: seen in the last 15 minutes. Press a person for what they did."

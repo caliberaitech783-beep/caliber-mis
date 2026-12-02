@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {createSalaryTracker,registerSalaryTracker} from '../server/routes/salary-tracker.mjs';
+import {createSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
@@ -17,7 +18,14 @@ const APPROVERS=[{level:1,scope:'Majri OC',login:'site.majri'},{level:2,scope:'W
 const FINANCE=[{level:5,scope:'WCL',login:'finance.wcl'}];
 const NAMES=new Map([['site.majri','Site HR Majri'],['office.hr','Anoop Paul'],['rhr.wcl','RHR West'],['director.one','Director One'],['mis.admin','MIS Admin']]);
 const ADMIN={login:'mis.admin',name:'MIS Admin',administrator:true},DIRECTOR={login:'Director.One',name:'Director One',administrator:false};
-const make=(db,over={})=>createSalaryTracker({pool:{query:(sql,params)=>db.query(sql,params)},approvers:async()=>APPROVERS,finance:async()=>FINANCE,loginNames:async()=>NAMES,now:()=>NOW,env:{},...over});
+// Salary Processing itself, on the same database: it makes the salary tables as the live server does, and the tracker is
+// given its own reading of the salary master (masterPeek), as server.mjs gives it.
+const salaryOn=db=>{
+ const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
+ return createSalary({pool:{query,connect:async()=>({query,release(){}})},roster:{},now:()=>NOW,readIndex:async()=>({byNumber:new Map()})});
+};
+const make=(db,over={})=>createSalaryTracker({pool:{query:(sql,params)=>db.query(sql,params)},approvers:async()=>APPROVERS,finance:async()=>FINANCE,loginNames:async()=>NAMES,
+ masterPeek:(people,site)=>salaryOn(db).masterPeek(people,site),now:()=>NOW,env:{},...over});
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const refused=async run=>{try{await run();}catch(error){return {status:error.status,message:error.message};}return null;};
 
@@ -27,8 +35,6 @@ const TABLES=`
   locked_at TIMESTAMPTZ,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site_key,book_date));
  CREATE TABLE mis_final_roster_months(site_key TEXT NOT NULL,month TEXT NOT NULL,site TEXT NOT NULL,roster1 JSONB,roster2 JSONB,locked_at TIMESTAMPTZ,locked_by TEXT,locked_name TEXT,snapshot JSONB,
   trail JSONB NOT NULL DEFAULT '[]'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site_key,month));
- CREATE TABLE mis_salary_runs(id BIGSERIAL PRIMARY KEY,calc_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,pay_date DATE NOT NULL,status TEXT NOT NULL DEFAULT 'saved',lines JSONB NOT NULL,
-  totals JSONB NOT NULL,roster_locked_at TIMESTAMPTZ,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT,scheme TEXT NOT NULL DEFAULT 'ALL');
  CREATE TABLE mis_salary_trail(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,calc_no TEXT NOT NULL,action TEXT NOT NULL,role TEXT NOT NULL DEFAULT '',by_login TEXT NOT NULL,
   by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL,employee_number TEXT,employee_name TEXT,remark TEXT NOT NULL DEFAULT '',details JSONB NOT NULL DEFAULT '{}'::jsonb,scheme TEXT NOT NULL DEFAULT 'ALL');
  CREATE TABLE mis_salary_holds(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',remark TEXT NOT NULL,
@@ -38,9 +44,6 @@ const TABLES=`
   employees INTEGER NOT NULL,total BIGINT NOT NULL,expected_total BIGINT NOT NULL,exported_by TEXT NOT NULL,exported_name TEXT NOT NULL DEFAULT '',exported_at TIMESTAMPTZ NOT NULL,scheme TEXT NOT NULL DEFAULT 'ALL');
  CREATE TABLE mis_salary_payments(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,calc_no TEXT NOT NULL,kind TEXT NOT NULL,employee_number TEXT NOT NULL,amount INTEGER NOT NULL,
   account_no TEXT NOT NULL,ifsc TEXT NOT NULL,ready_at TIMESTAMPTZ NOT NULL,file_id BIGINT,cancelled_at TIMESTAMPTZ);
- CREATE TABLE mis_salary_adjustments(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,entered_by TEXT NOT NULL,replaced_at TIMESTAMPTZ);
- CREATE TABLE mis_salary_master(employee_number TEXT PRIMARY KEY,scheme TEXT NOT NULL,skill TEXT NOT NULL,fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,account_no TEXT NOT NULL DEFAULT '',ifsc TEXT NOT NULL DEFAULT '',
-  updated_by TEXT NOT NULL);
  CREATE TABLE auth_sessions(token UUID PRIMARY KEY DEFAULT gen_random_uuid(),login_name TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE user_login_history(session_id TEXT PRIMARY KEY,login TEXT NOT NULL,name TEXT NOT NULL DEFAULT '',started_at TIMESTAMPTZ NOT NULL,last_seen_at TIMESTAMPTZ NOT NULL);
  CREATE TABLE audit_events(id BIGSERIAL PRIMARY KEY,event_type TEXT NOT NULL,outcome TEXT NOT NULL DEFAULT 'Success',actor_login TEXT NOT NULL DEFAULT '',actor_name TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL DEFAULT '',
@@ -63,16 +66,19 @@ async function kept(run,{login,name,method,path,status,message='',query={},body=
 const OFFICE={login:'office.hr',name:'Anoop Paul'},NOVEMBER={month:'2026-11'};
 
 async function seeded(){
- const db=new PGlite();await db.exec(TABLES);
+ const db=new PGlite();await salaryOn(db).ensure();await db.exec(TABLES);
  const run=(sql,params)=>db.query(sql,params);
  for(const key of [MAJRI,SASTI])for(let day=1;day<=20;day+=1){
   const date=`2026-11-${String(day).padStart(2,'0')}`;
   await run('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,trail,locked_at,updated_at) VALUES($1,$2,$3,5,$4,$5::jsonb,$6,$6)',[key,date,key,'locked',
    JSON.stringify([{level:3,action:'approved',by:'rhr.wcl',name:'RHR West',at:'2026-11-27T05:00:00.000Z'},{level:4,action:'approved',by:'director.one',name:'Director One',at:'2026-11-28T06:00:00.000Z'}]),'2026-11-28T06:00:00.000Z']);
  }
- const people=[{number:'101',payableDays:20},{number:'102',payableDays:18},{number:'103',payableDays:0},{number:'104',payableDays:5}];
+ // Majri OC: two HPC people with payable days and one with none. Sasti OC: the same, a Non-HPC person with payable days,
+ // and one who is in no salary master at all and has OT days only.
+ const person=(number,payableDays,otDays=0)=>({number,name:'Employee '+number,designation:'Operator',payableDays,otDays});
+ const people={[MAJRI]:[person('101',20),person('103',0),person('104',5)],[SASTI]:[person('101',20),person('102',18),person('103',0),person('104',5),person('105',0,2)]};
  for(const key of [MAJRI,SASTI])await run('INSERT INTO mis_final_roster_months(site_key,month,site,roster1,roster2,locked_at,locked_by,locked_name,snapshot,trail) VALUES($1,$2,$1,$3::jsonb,$3::jsonb,$4,$5,$6,$7::jsonb,$8::jsonb)',
-  [key,'2026-11',JSON.stringify(FINAL),LOCK,'office.hr','Anoop Paul',JSON.stringify({people}),
+  [key,'2026-11',JSON.stringify(FINAL),LOCK,'office.hr','Anoop Paul',JSON.stringify({people:people[key]}),
    JSON.stringify([{action:'roster1-final',...FINAL},{action:'roster2-final',...FINAL},{action:'locked',by:'office.hr',name:'Anoop Paul',at:LOCK}])]);
  // Majri OC: an older calculation that was replaced, and the live HPC sheet RHR has passed to the Director.
  await run("INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,status,lines,totals,roster_locked_at,saved_by,saved_name,saved_at,replaced_at,scheme) VALUES('SC-0001',$1,$1,'2026-11','2026-12-07','saved','[]','{\"employees\":9,\"toPay\":1}',$2,'office.hr','Anoop Paul',$3,$3,'HPC')",[MAJRI,LOCK,'2026-12-01T12:25:00.000Z']);
@@ -182,12 +188,48 @@ test('a site through the stages: where it stands, its people, its problems',asyn
 
  const sastiSite=await tracker.site({site:'Sasti OC',month:'2026-11',user:ADMIN}),five=sastiSite.steps.find(one=>one.sr===5);
  assert.equal(five.state,'stop');
- assert.match(five.text,/3 people have payable days in the locked roster/);
- assert.match(five.stops.join(' '),/1 person with payable days has no usable salary master line/);
+ assert.equal(five.text,'4 people have payable days in the locked roster: HPC 2, Non-HPC 1, no scheme 1. 1 without bank details (their salary goes on hold at approval).');
+ assert.deepEqual(five.stops,['Non-HPC: 1 person with payable days has no usable salary master line. Office HR completes the salary master before Non-HPC can be saved.',
+  '1 person with payable days has no scheme (HPC or Non-HPC) in the salary master. No salary is calculated for them until Office HR chooses one.']);
+ assert.deepEqual([sastiSite.steps.find(one=>one.sr===7).state,sastiSite.steps.find(one=>one.sr===7).text],['work','Office HR calculates the salary and saves it.'],'HPC is not held up by Non-HPC');
+ assert.equal(site.steps.find(one=>one.sr===5).text,'2 people have payable days in the locked roster: HPC 2, Non-HPC 0. 1 without bank details (their salary goes on hold at approval).');
  assert.equal(sastiSite.line.standsAt.sr,5);
  assert.deepEqual(sastiSite.problems.map(problem=>[problem.what,problem.siteNamed]),[['Save the salary calculation',true],['Calculate the salary',true],['Open Salary Processing',false]],
   'the refused save and the refused read that named Sasti OC, then the one that named no site');
  for(const answer of [overview,site,sastiSite]){const text=JSON.stringify(answer);assert.ok(!text.includes(ACCOUNT)&&!text.includes(IFSC),'no bank details leave the server');}
+});
+
+test('a scheme never saved keeps the site with Office HR, however far the other scheme has gone',async()=>{
+ const db=await seeded(),tracker=make(db);
+ // Sasti OC: the Non-HPC line is completed, and the HPC sheet is saved and approved. Non-HPC was never saved.
+ await db.query("UPDATE mis_salary_master SET fixed_salary=30000 WHERE employee_number='102'");
+ await db.query("INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,status,lines,totals,roster_locked_at,saved_by,saved_name,saved_at,scheme) VALUES('SC-0009',$1,$1,'2026-11','2026-12-07','approved','[]','{\"employees\":2,\"toPay\":57360}',$2,'office.hr','Anoop Paul',$3,'HPC')",[SASTI,LOCK,'2026-12-01T13:00:00.000Z']);
+ const line=(await tracker.overview({month:'2026-11',user:ADMIN})).sites.find(one=>one.site==='Sasti OC');
+ assert.deepEqual([line.standsAt.sr,line.standsAt.state,line.waitingWith],[7,'work','Office HR'],'never told as complete');
+ const site=await tracker.site({site:'Sasti OC',month:'2026-11',user:ADMIN}),step=sr=>site.steps.find(one=>one.sr===sr);
+ assert.equal(step(7).text,'SC-0009 HPC · 2 employees · ₹57,360. Not saved yet: Non-HPC (1 person with payable days).');
+ assert.deepEqual([step(5).state,step(5).stops],['done',['1 person with payable days has no scheme (HPC or Non-HPC) in the salary master. No salary is calculated for them until Office HR chooses one.']]);
+ assert.deepEqual([step(4).state,step(10).text],['work','Approved for payment: SC-0009. Not saved yet: Non-HPC.']);
+ // A tracker that is not given Salary Processing's reading of the master does not judge it.
+ const blind=await make(db,{masterPeek:null}).site({site:'Sasti OC',month:'2026-11',user:ADMIN});
+ assert.equal(blind.steps.find(one=>one.sr===5).text,'A salary sheet was saved from the locked roster.');
+});
+
+test('a locked roster is read once for as long as its lock stands, not on every reading of the tracker',async()=>{
+ const db=await seeded(),reads=[];
+ const tracker=make(db,{pool:{query:(sql,params)=>{if(sql.includes("snapshot->'people'"))reads.push([...params[0]].sort());return db.query(sql,params);}}});
+ await tracker.overview({month:'2026-11',user:ADMIN});
+ assert.deepEqual(reads,[[MAJRI,SASTI].sort()],'one read for the two locked sites');
+ await tracker.overview({month:'2026-11',user:ADMIN});
+ await tracker.site({site:'Sasti OC',month:'2026-11',user:ADMIN});
+ assert.equal(reads.length,1,'the locked rosters are not read again');
+ // Unlocked and locked again: the roster of that site alone is read afresh, and its people are counted as locked now.
+ await db.query("UPDATE mis_final_roster_months SET locked_at='2026-12-02T10:00:00.000Z',snapshot=$2::jsonb WHERE site_key=$1",[SASTI,JSON.stringify({people:[{number:'101',name:'Employee 101',designation:'Operator',payableDays:20,otDays:0}]})]);
+ const again=await tracker.site({site:'Sasti OC',month:'2026-11',user:ADMIN});
+ assert.deepEqual(reads.slice(1),[[SASTI]]);
+ assert.equal(again.steps.find(one=>one.sr===5).text,'1 person has payable days in the locked roster: HPC 1, Non-HPC 0.');
+ await tracker.overview({month:'2026-11',user:ADMIN});
+ assert.equal(reads.length,2);
 });
 
 test('access: Directors and RHR for their sites, MIS administrators for all, nobody else',async()=>{
@@ -235,7 +277,12 @@ test('never writes: the tracker only reads, and never calls the reads that build
  for(const column of ['account_no AS','ifsc AS','lines','snapshot AS'])assert.ok(!code.includes(column),column);
  const server=source('server.mjs');
  assert.ok(server.includes("import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';"));
- assert.ok(server.includes('const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames()});'));
+ assert.ok(!code.includes('mis_salary_master'),'the salary master is judged by Salary Processing\'s own reading (masterPeek), never read here');
+ assert.ok(server.includes('const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames(),masterPeek:(people,site)=>salary.masterPeek(people,site)});'));
+ // That reading writes nothing either: it plans what the salary master screen would build, and stops there.
+ const peek=source('server/routes/salary.mjs').match(/async function masterPeek\(people,site\)\{[\s\S]*?\n \}\r?\n/)?.[0]||'';
+ assert.match(peek,/planBuild\(people,site,\{hr\}\)/);
+ assert.doesNotMatch(peek,/autoBuild|ensure\(|transaction|INSERT|UPDATE|hrPeople\(/);
  assert.ok(server.includes('registerSalaryTracker(app,{tracker:salaryTracker,requireSession});'));
 });
 

@@ -3,22 +3,24 @@
 // One read of what the payroll screens already keep, per site across his payroll Sr 1 to 13 (shared/salary-tracker.mjs).
 //
 // It only reads. Every query here is a plain SELECT, one after the other (never several connections at once), on the
-// month and the sites asked; nothing is read per employee except the salary master check of the locked sites (two reads
-// for all of them), and that check returns counts only. It never calls the payroll reads that build or settle something on the way, and a
-// table that is not made yet reads as empty. Bank details and salary figures of a person never leave this file.
+// month and the sites asked. Nothing is read per employee except the people with work in a locked roster (read once for
+// each lock and kept), and the salary master is never read here: Salary Processing is asked how it judges those people
+// (masterPeek, which builds and saves nothing) and answers a yes or no for each, kept here as counts. It never calls
+// the payroll reads that build or settle something on the way, and a table that is not made yet reads as empty. Bank
+// details and salary figures of a person never reach this file.
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {siteKey as approvalSiteKey,siteRegion,levelLabel,indiaDate} from '../../shared/attendance-approval.mjs';
 import {validMonth,rosterRange,monthDays,monthEnded,monthLabel} from '../../shared/final-roster.mjs';
-import {masterProblem,runScheme} from '../../shared/salary-calc.mjs';
+import {runScheme} from '../../shared/salary-calc.mjs';
 import {TRACKER_STEPS,SIGNED_IN_MINUTES,PROBLEM_DAYS,PAYROLL_PATHS,daysFacts,siteSteps,siteLine,siteRoles,trackerSites,peopleRows,problemSite,requestWords,siteProblems,trailWords,
  defaultTrackerMonth} from '../../shared/salary-tracker.mjs';
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const SHEET_LABEL={HPC:'HPC',FIX:'Non-HPC',ALL:'HPC + Non-HPC'};
 const STAGE_ACTIONS=['rhr-passed','approved','sent-back'];
-const ACTIONS_SHOWN=300,EVENTS_READ=2000,DAY_MS=86400000;
+const ACTIONS_SHOWN=300,EVENTS_READ=2000,DAY_MS=86400000,ROSTERS_KEPT=400;
 // A successful request whose work the day, roster or salary trail already tells: it is not told a second time.
 const TOLD_BY_TRAIL=new Set(['POST /api/attendance-approval/act','POST /api/attendance-approval/no-work','POST /api/attendance-approval/unlock/verify','POST /api/final-roster/final','POST /api/final-roster/lock',
  'POST /api/final-roster/unlock/verify','POST /api/salary/save','POST /api/salary/review/hold','POST /api/salary/review/unhold','POST /api/salary/review/pass','POST /api/salary/review/approve','POST /api/salary/review/return',
@@ -32,7 +34,9 @@ const knownSite=asked=>{const key=canonicalSiteName(asked);return key?SITES.find
 const keysOf=site=>[...new Set([canonicalSiteName(site),approvalSiteKey(site)].filter(Boolean))];
 const list=value=>Array.isArray(value)?value:[];
 
-export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>Date.now(),env=process.env}){
+// masterPeek(people,site): Salary Processing's own judgement of the salary master for the people given (salary.mjs).
+// Without it the salary master step is not judged.
+export function createSalaryTracker({pool,approvers,finance,loginNames,masterPeek=null,now=()=>Date.now(),env=process.env}){
  // A table the payroll screens have not made yet reads as empty; any other failure is a failure.
  const tableMissing=error=>error?.code==='42P01';
  const read=async(sql,params=[])=>{try{return (await pool.query(sql,params)).rows;}catch(error){if(tableMissing(error))return [];throw error;}};
@@ -61,7 +65,7 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
    WHERE month=$1 AND site_key=ANY($2::text[]) AND file_id IS NULL AND cancelled_at IS NULL GROUP BY site_key,kind`,[month,keys]));
   const entries=by(await read('SELECT site_key,count(*)::int AS count FROM mis_salary_adjustments WHERE month=$1 AND site_key=ANY($2::text[]) AND replaced_at IS NULL GROUP BY site_key',[month,keys]));
   const sum=(rows,key)=>rows.reduce((total,row)=>total+(Number(row[key])||0),0);
-  const masters=await mastersOf(sites.map(site=>rosters.get(site)[0]).filter(row=>row?.locked_at).map(row=>row.site_key),month);
+  const masters=await mastersOf(sites.map(site=>rosters.get(site)[0]).filter(row=>row?.locked_at).map(row=>({site_key:row.site_key,locked_at:row.locked_at,site:siteOf.get(row.site_key)})),month);
   return sites.map(site=>{
    const roster=rosters.get(site)[0]||{},stage=(calcNo,action)=>stages.get(site).find(row=>row.calc_no===calcNo&&row.action===action)||null;
    const told=row=>row&&{by:row.by_name||row.by_login,at:iso(row.at)};
@@ -109,25 +113,44 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
  const doneSince=async(since,logins)=>logins.length?(await read(`SELECT ${EVENT_COLUMNS} FROM audit_events WHERE outcome='Success' AND occurred_at>=$1::timestamptz AND lower(trim(actor_login))=ANY($2::text[]) AND ${pathSql(3)}
   AND request_path NOT LIKE '/api/salary/tracker%' ORDER BY occurred_at DESC LIMIT ${ACTIONS_SHOWN}`,[iso(since),logins,...pathParams])).map(eventOut):[];
 
- // The people with payable days in the locked rosters against the salary master: counts only, per roster key.
- // Read for Step 1 and for the pressed site alike, so the two can never name a different step for one site.
- async function mastersOf(keys,month){
-  const out=new Map();if(!keys.length)return out;
-  const people=new Map(keys.map(key=>[key,new Set()]));
-  for(const row of await read(`SELECT m.site_key,p->>'number' AS number FROM mis_final_roster_months m
-   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.snapshot->'people')='array' THEN m.snapshot->'people' ELSE '[]'::jsonb END) AS p
-   WHERE m.site_key=ANY($1::text[]) AND m.month=$2 AND m.locked_at IS NOT NULL AND COALESCE(NULLIF(p->>'payableDays','')::numeric,0)>0`,[keys,month]))if(row.number)people.get(row.site_key)?.add(String(row.number));
-  const numbers=[...new Set([...people.values()].flatMap(set=>[...set]))];
-  const masters=new Map((numbers.length?await read(`SELECT employee_number AS number,scheme,skill,fixed_salary,(account_no<>'' AND ifsc<>'') AS has_bank FROM mis_salary_master WHERE employee_number=ANY($1::text[])`,[numbers]):[])
-   .map(row=>[String(row.number),row]));
-  for(const [key,set] of people){
-   let noDetails=0,noBank=0;
-   for(const number of set){
-    const master=masters.get(number);
-    if(!master||masterProblem({scheme:master.scheme,skill:master.skill,fixedSalary:Number(master.fixed_salary)||0}))noDetails+=1;
-    else if(!master.has_bank)noBank+=1;
+ // The people with work (payable days or OT days) in each locked roster → Map(roster key → [{number,name,designation}]).
+ // A locked roster does not change until it is unlocked and locked again, so the large stored roster is read once for
+ // each lock and the short list kept here; a roster locked again in between is not judged in this reading.
+ const worked=new Map();
+ async function workersOf(locks,month){
+  const keep=(key,lockedAt)=>[key,month,iso(lockedAt)].join('|'),fresh=locks.filter(lock=>!worked.has(keep(lock.site_key,lock.locked_at)));
+  if(fresh.length){
+   const found=new Map(fresh.map(lock=>[keep(lock.site_key,lock.locked_at),new Map()])),moved=new Set();
+   for(const row of await read(`SELECT m.site_key,m.locked_at,p->>'number' AS number,p->>'name' AS name,p->>'designation' AS designation FROM mis_final_roster_months m
+    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.snapshot->'people')='array' THEN m.snapshot->'people' ELSE '[]'::jsonb END) AS p
+    WHERE m.site_key=ANY($1::text[]) AND m.month=$2 AND m.locked_at IS NOT NULL
+     AND (COALESCE(NULLIF(p->>'payableDays','')::numeric,0)>0 OR COALESCE(NULLIF(p->>'otDays','')::numeric,0)>0)`,[fresh.map(lock=>lock.site_key),month])){
+    const people=found.get(keep(row.site_key,row.locked_at)),number=String(row.number||'').trim();
+    if(!people){moved.add(row.site_key);continue;}
+    if(number&&!people.has(number))people.set(number,{number,name:String(row.name||''),designation:String(row.designation||'')});
    }
-   out.set(key,{payable:set.size,noDetails,noBank});
+   for(const lock of fresh)if(!moved.has(lock.site_key))worked.set(keep(lock.site_key,lock.locked_at),[...found.get(keep(lock.site_key,lock.locked_at)).values()]);
+   for(const key of worked.keys()){if(worked.size<=ROSTERS_KEPT)break;worked.delete(key);}
+  }
+  return new Map(locks.filter(lock=>worked.has(keep(lock.site_key,lock.locked_at))).map(lock=>[lock.site_key,worked.get(keep(lock.site_key,lock.locked_at))]));
+ }
+
+ // Those people against the salary master, as Salary Processing judges them at this moment: counts for each scheme, per
+ // roster key. locks: [{site_key,locked_at,site}]. Asked for Step 1 and for the pressed site alike, so the two can never
+ // name a different step for one site.
+ async function mastersOf(locks,month){
+  const out=new Map();if(!masterPeek||!locks.length)return out;
+  const people=await workersOf(locks,month);
+  for(const lock of locks){
+   const peek=people.has(lock.site_key)?await given(()=>masterPeek(people.get(lock.site_key),lock.site),null):null;
+   if(!peek)continue;
+   const schemes={HPC:{working:0,incomplete:0,noBank:0},FIX:{working:0,incomplete:0,noBank:0}};let noScheme=0;
+   for(const person of list(peek.people)){
+    const part=schemes[person.scheme];
+    if(!part)noScheme+=1;
+    else{part.working+=1;if(person.problem)part.incomplete+=1;else if(person.noBank)part.noBank+=1;}
+   }
+   out.set(lock.site_key,{schemes,noScheme,hrWarning:String(peek.hrWarning||'')});
   }
   return out;
  }
@@ -188,7 +211,8 @@ export function registerSalaryTracker(app,{tracker,requireSession,isAdministrato
  const wrap=fn=>async(req,res,next)=>{try{res.set('Cache-Control','no-store');await fn(req,res);}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}};
  const user=req=>({login:lower(req.session?.login||req.session?.name),name:String(req.session?.name||req.session?.login||'').trim(),administrator:isAdministrator(req.session)});
  const month=req=>String(req.query?.month||'').trim()||defaultTrackerMonth(indiaDate(Date.now()));
- // A read that went through leaves no entry in the audit trail; a refused one is recorded as any refused request is.
+ // A read that went through leaves no entry in the audit trail. A refused one is recorded, as every refused payroll
+ // request is (server/rules/audit-trail.mjs, auditPayrollRefusal); the tracker never counts its own among the problems.
  app.get('/api/salary/tracker',requireSession,wrap(async(req,res)=>{const answer=await tracker.overview({month:month(req),user:user(req)});req.audit=false;res.json(answer);}));
  app.get('/api/salary/tracker/site',requireSession,wrap(async(req,res)=>{const answer=await tracker.site({site:String(req.query?.site||'').trim(),month:month(req),user:user(req)});req.audit=false;res.json(answer);}));
 }
