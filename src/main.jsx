@@ -236,6 +236,7 @@ const MachineCategoryRecheck=createLazyFeature(()=>import("./machine-category-re
 const MachineRoster=createLazyFeature(()=>import("./machine-roster.jsx"),undefined,{loadingLabel:"Loading Machine Roster…"});
 const FinalRoster=createLazyFeature(()=>import("./final-roster.jsx"),undefined,{loadingLabel:"Loading Final Attendance Roster…"});
 const SalaryProcessing=createLazyFeature(()=>import("./salary-processing.jsx"),undefined,{loadingLabel:"Loading Salary Processing…"});
+const SalaryAdjustments=createLazyFeature(()=>import("./salary-adjustments.jsx"),undefined,{loadingLabel:"Loading Other Income & Deductions…"});
 const AttendanceApproval=createLazyFeature(()=>import("./attendance-approval.jsx"),undefined,{loadingLabel:"Loading Attendance Approval (Trip Cards)…"});
 const BulkCardScanning=createLazyFeature(()=>import("./bulk-card-scanning.jsx"),undefined,{loadingLabel:"Loading card scanning…"});
 const FleetReconciliation=createLazyFeature(()=>import("./fleet-reconciliation.jsx"),undefined,{loadingLabel:"Loading fleet reconciliation…"});
@@ -11732,6 +11733,7 @@ function App() {
     if(name==='Attendance approval')return Boolean(session?.token);
     // Salary Processing (owner, 28 Nov 2026): every login; the page lists only the sites the login handles salary for.
     if(name==='Salary Processing')return Boolean(session?.token);
+    if(name==='Other Income & Deductions')return canOpenAdminPage('Salary Processing');
     if(['Fleet Capacity','Equipment Deployment'].includes(name)||ATTENDANCE_PAGES[name])return canOpenAdminPage('Reports');
     if(name==='Fleet reconciliation')return canOpenAdminPage('Dashboard');
     if(name==='Capacity master')return isMisAdministrator(session)&&canOpenAdminPage('Equipment master');
@@ -12082,7 +12084,9 @@ function App() {
   // Menu visibility, the back-button flag, and background service updates do
   // not change the current page. Preserve the page element across those root
   // renders so opening navigation cannot rebuild a large dashboard or table.
-  const adminPageContent = useMemo(() => renderedActive === "Dashboard" ? (
+  const adminPageContent = useMemo(() => renderedActive === 'Other Income & Deductions' ? (
+    <SalaryAdjustments session={session}/>
+  ) : renderedActive === "Dashboard" ? (
     requestsLoaded ? <MisDashboard goto={selectMenu} gotoEquipment={gotoEquipment} gotoBreakdownFleet={gotoBreakdownFleet} requests={requests} requestsError={requestsError} requestsUpdatedAt={requestState.updatedAt} onRefreshRequests={loadRequests} theme={theme} session={session} ReportSection={ReportSection} printDashboard={printDashboardReport} /> : <RequestDataState error={requestsError} retry={loadRequests} />
   ) : renderedActive==='Fleet reconciliation' ? (<details open className="scan-fleet-reconciliation"><summary>Site fleet · VLB / LMV / ELB, breakdown and idle details</summary><FleetReconciliation session={session}/></details>) : renderedActive==='Employee Current Location' ? (<EmployeeCurrentLocation session={session}/>) : renderedActive==='Employee master' ? (<EmployeeMaster session={session} ExportMenu={ExportMenu} PrintButton={PrintButton} parseCsv={parseCsv} ReportSection={ReportSection}/>) : renderedActive==='A Form Master' ? (<AFormMaster session={session}/>) : renderedActive==='Caliber ID Re-check' ? (<CaliberRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Caliber Punch Re-check' ? (<CaliberPunchRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Machine Category Re-check' ? (<MachineCategoryRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Machine Roster' ? (<MachineRoster session={session} ReportSection={ReportSection}/>) : renderedActive==='Final Attendance Roster' ? (<FinalRoster session={session} ReportSection={ReportSection}/>) : renderedActive==='Salary Processing' ? (<SalaryProcessing session={session} ReportSection={ReportSection}/>) : renderedActive==='Attendance approval' ? (<AttendanceApproval session={session} ReportSection={ReportSection}/>) : ['Work Order master','Financial Year master','Company master'].includes(renderedActive) ? (
     <ErpMasters key={renderedActive} name={renderedActive} session={session} ExportMenu={ExportMenu} PrintButton={PrintButton} parseCsv={parseCsv}/>

@@ -45,6 +45,7 @@ export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_adjustments(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',
   other_income INTEGER NOT NULL DEFAULT 0,other_deduction INTEGER NOT NULL DEFAULT 0,salary_advance INTEGER NOT NULL DEFAULT 0,loan_advance INTEGER NOT NULL DEFAULT 0,remark TEXT NOT NULL DEFAULT '',
   entered_by TEXT NOT NULL,entered_name TEXT NOT NULL DEFAULT '',entered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
+ ALTER TABLE mis_salary_adjustments ADD COLUMN IF NOT EXISTS entry_date DATE;
  CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_adjustments_live ON mis_salary_adjustments(site_key,month,employee_number) WHERE replaced_at IS NULL;
  CREATE TABLE IF NOT EXISTS mis_salary_runs(id BIGSERIAL PRIMARY KEY,calc_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,pay_date DATE NOT NULL,status TEXT NOT NULL DEFAULT 'saved',
   lines JSONB NOT NULL,totals JSONB NOT NULL,roster_locked_at TIMESTAMPTZ,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
@@ -80,7 +81,7 @@ const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:
 // HR Pulse's salary details are read at most every 10 minutes; a failed read keeps the last answer.
 const HR_DETAILS_KEEP_MS=10*60_000;
 const adjustOut=row=>({number:row.employee_number,name:row.employee_name,otherIncome:Number(row.other_income),otherDeduction:Number(row.other_deduction),salaryAdvance:Number(row.salary_advance),loanAdvance:Number(row.loan_advance),
- remark:row.remark,by:row.entered_name||row.entered_by,at:row.entered_at});
+ remark:row.remark,by:row.entered_name||row.entered_by,at:row.entered_at,date:row.entry_date_text||''});
 const runSchemeOf=row=>runScheme(row?.scheme)||'ALL';
 const runOut=row=>row&&{calcNo:row.calc_no,site:row.site,siteKey:row.site_key,month:row.month,monthLabel:monthLabel(row.month),scheme:runSchemeOf(row),schemeLabel:RUN_SCHEME_LABEL[runSchemeOf(row)],payDate:row.pay_date,status:row.status,stage:STAGE[row.status]||row.status,totals:row.totals,
  schemes:runSchemeOf(row)==='ALL'?`HPC ${row.totals?.hpc||0} · Non-HPC ${row.totals?.fixed||0}`:`${RUN_SCHEME_LABEL[runSchemeOf(row)]} ${row.totals?.employees||0}`,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at,rosterLockedAt:row.roster_locked_at};
@@ -128,7 +129,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const index=await readIndex(pool),people=new Map();
   for(const [number,everyone] of index.byNumber){
    const one=preferredPeople(everyone.filter(p=>p.listed&&p.siteKeys.includes(siteKey)))[0];
-   if(one)people.set(String(number),{number:String(number),employeeId:'CMPL'+number,name:one.name,designation:one.designation});
+   if(one)people.set(String(number),{number:String(number),employeeId:'CMPL'+number,name:one.name,designation:one.designation,department:one.department||''});
   }
   return people;
  }
@@ -139,7 +140,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  const onRun=(run,number)=>(run?.lines||[]).some(line=>String(line.number)===String(number));
  const liveArrear=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT id,ar_no,site,month,from_month,to_month,arrear_date::text AS arrear_date,lines,totals,saved_name,saved_by,saved_at FROM mis_salary_arrears WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
  const arrearOut=row=>row&&{arNo:row.ar_no,site:row.site,month:row.month,from:row.from_month,to:row.to_month,arrearDate:row.arrear_date,lines:row.lines,totals:row.totals,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at};
- const liveAdjustments=async(db,siteKey,month)=>(await db.query('SELECT * FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(adjustOut);
+ const liveAdjustments=async(db,siteKey,month)=>(await db.query('SELECT *,entry_date::text AS entry_date_text FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(adjustOut);
 
  async function overview({month,user}){
   if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
@@ -326,11 +327,17 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const fromHr=loans.dues?Object.fromEntries([...people.keys()].filter(n=>loans.dues.has(n)).map(n=>{const due=loans.dues.get(n);return [n,{salaryAdvance:due.salaryAdvance,loanAdvance:due.loanAdvance}];})):{};
   return {site:at.site,month,entries,hrLoans:{connected:Boolean(loans.dues),problem:loans.problem,people:fromHr}};
  }
- async function adjustmentSave({site,month,number,body,user}){
-  const at=place(site,month),no=employeeNumber(number),entry=checkAdjustment(body);
+ async function adjustmentSave({site,month,number,body,user,otherOnly=false}){
+  const at=place(site,month),no=employeeNumber(number);
+  const entry=checkAdjustment(otherOnly?{otherIncome:body.otherIncome,otherDeduction:body.otherDeduction,remark:body.remark}:body);
+  const date=otherOnly?String(body.date||''):null;
   await allow(user,at.site,'prepare');
   if(!no)throw fail(400,'Choose the employee.');
   if(entry.error)throw fail(400,entry.error);
+  if(otherOnly){
+   if(!date||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||!validDate(date))throw fail(400,'Choose a valid entry date.');
+   if(!entry.otherIncome&&!entry.otherDeduction)throw fail(400,'Enter an amount for other income or other deduction.');
+  }
   await ensure();
   const person=(await sitePeople(at.siteKey)).get(no);
   if(!person)throw fail(409,`Choose an employee of ${at.site}.`);
@@ -341,14 +348,19 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   }
   const who=lower(user.login),label=clean(user.name,80)||who;
   return transaction(async client=>{
+   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+at.siteKey+':'+month]);
    // The calculation the person is paid in: of their scheme, one they are already on, or the one saved before the split.
    const scheme=personScheme((await readMasters(client,[no])).get(no));
    for(const run of await liveRuns(client,at.siteKey,month,true))if(run.scheme==='ALL'||run.scheme===scheme||onRun(run,no))refuseAfterSave(run);
-   await client.query('UPDATE mis_salary_adjustments SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND month=$2 AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,month,no,iso(),who]);
+   const previous=(await client.query('UPDATE mis_salary_adjustments SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND month=$2 AND employee_number=$3 AND replaced_at IS NULL RETURNING salary_advance,loan_advance,entry_date::text AS entry_date',[at.siteKey,month,no,iso(),who])).rows[0];
+   if(otherOnly&&previous){
+    entry.salaryAdvance=Number(previous.salary_advance);
+    entry.loanAdvance=Number(previous.loan_advance);
+   }
    const nothing=!entry.otherIncome&&!entry.otherDeduction&&!entry.salaryAdvance&&!entry.loanAdvance;
-   if(!nothing)await client.query(`INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,employee_name,other_income,other_deduction,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[at.siteKey,at.site,month,no,person.name,entry.otherIncome,entry.otherDeduction,entry.salaryAdvance,entry.loanAdvance,entry.remark,who,label,iso()]);
-   return {site:at.site,month,number:no,name:person.name,...entry,cleared:nothing};
+   if(!nothing)await client.query(`INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,employee_name,other_income,other_deduction,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at,entry_date)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[at.siteKey,at.site,month,no,person.name,entry.otherIncome,entry.otherDeduction,entry.salaryAdvance,entry.loanAdvance,entry.remark,who,label,iso(),date||previous?.entry_date||null]);
+   return {site:at.site,month,number:no,name:person.name,...entry,date,cleared:nothing};
   });
  }
 
@@ -586,6 +598,11 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
  app.post('/api/salary/adjustments',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.adjustmentSave({site:body.site,month:String(body.month||''),number:body.number,body,user:user(req)});
   audit(req,'Enter other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,salaryAdvance:result.salaryAdvance,loanAdvance:result.loanAdvance,remark:result.remark});
+  res.json(result);
+ }));
+ app.post('/api/salary/other-adjustments',requireSession,wrap(async(req,res)=>{
+  const body=req.body||{},result=await salary.adjustmentSave({site:body.site,month:String(body.month||''),number:body.number,body,user:user(req),otherOnly:true});
+  audit(req,'Enter other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,date:result.date,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
   res.json(result);
  }));
  app.get('/api/salary/readiness',requireSession,wrap(async(req,res)=>{res.json(await salary.readiness({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));

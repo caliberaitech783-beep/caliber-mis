@@ -212,6 +212,14 @@ test('salary master, other income, the sheet from the roster, and the saved calc
  await salary.adjustmentSave({site:'Majri OC',month:'2026-11',number:'2602',body:{otherDeduction:500,remark:'Canteen dues'},user:office});
  await salary.adjustmentSave({site:'Majri OC',month:'2026-11',number:'2602',body:{},user:office});
  assert.deepEqual((await salary.adjustments({site:'Majri OC',month:'2026-11',user:office})).entries.map(e=>[e.number,e.otherIncome,e.loanAdvance,e.by]),[['8812',8715,5000,'Office HR']],'an entry set back to nothing is cleared');
+ const other={site:'Majri OC',month:'2026-11',number:'8812',otherOnly:true,user:office};
+ await refused(salary.adjustmentSave({...other,body:{date:'2026-11-31',otherIncome:9000,remark:'November adjustment'}}),400,/entry date/);
+ const otherSaved=await salary.adjustmentSave({...other,body:{date:'2026-12-02',otherIncome:9000,otherDeduction:350,remark:'November adjustment'}});
+ assert.deepEqual([otherSaved.otherIncome,otherSaved.otherDeduction,otherSaved.loanAdvance],[9000,350,5000]);
+ const updated=(await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office})).lines.find(line=>line.number==='8812');
+ assert.deepEqual([updated.otherIncome,updated.otherDeduction,updated.loanAdvance],[9000,350,5000]);
+ assert.equal((await salary.adjustments({site:'Majri OC',month:'2026-11',user:office})).entries[0].date,'2026-12-02');
+ await salary.adjustmentSave({site:'Majri OC',month:'2026-11',number:'8812',body:{otherIncome:8715,loanAdvance:5000,remark:'Arrears; loan instalment'},user:office});
  // The sheet, as a preview while the roster is live.
  const preview=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
  assert.deepEqual([preview.locked,preview.lines.map(l=>l.employeeId),preview.problems.length,preview.idle],[false,['CMPL8812','CMPL2602','CMPL3301'],0,1],'HPC first; a person with no payable day is left out');
@@ -269,6 +277,7 @@ test('salary master, other income, the sheet from the roster, and the saved calc
 test('Salary Processing: every login may open the page, the routes check the role, wired into the server and the menu',async()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misAccess:pages}});
  assert.equal(misPageAllowed(login(['Reports']),'Salary Processing','desktop'),true);
+ assert.equal(misPageAllowed(login(['Reports']),'Other Income & Deductions','desktop'),true);
  const allowed=(method,path)=>misRequestAllowed(login(['Reports']),{method,path});
  for(const path of ['/api/salary','/api/salary/master','/api/salary/adjustments','/api/salary/calculate','/api/salary/run','/api/salary/statutory'])assert.equal(allowed('GET',path),true,path);
  for(const path of ['/api/salary/master','/api/salary/adjustments','/api/salary/save'])assert.equal(allowed('POST',path),true,path);
@@ -282,7 +291,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const classification='GET /api/integrations/hr/salary-classification';
  const classificationSteps=routes[classification];
  delete routes[classification];
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/other-adjustments','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
  for(const key of Object.keys(routes)){const [method,path]=key.split(' ');assert.equal(allowed(method,path),true,key);}

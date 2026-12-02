@@ -27,7 +27,7 @@ export function misPageAllowed(session,page,view){
  if(page==='Attendance approval')return true;
  // Salary Processing (owner, 28 Nov 2026): every MIS login may open it; the page lists only the sites whose Office HR, RHR or
  // Director the login is, or all for an MIS administrator (server/routes/salary.mjs).
- if(page==='Salary Processing')return true;
+ if(page==='Salary Processing'||page==='Other Income & Deductions')return true;
  if(page==='Caliber ID Re-check')return ['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan','Employee master'].some(name=>misPageAllowed(session,name,view));
  if(page==='Batch reopening approvals')return session.role==='super'&&session.permissions.adminLevel==='Manager'&&managerRoleSelection(session.permissions.managerRoles?.length?session.permissions.managerRoles:session.permissions.managerRole).includes('Project Manager');
  if(['Tickets','Telegram Integration'].includes(page))return true;
@@ -90,6 +90,7 @@ export function misRequestAllowed(session,req){
  // Salary processing: the routes themselves check that the login is the site's Office HR, RHR, Director or an MIS administrator.
  if(['/api/salary','/api/salary/calculate','/api/salary/readiness','/api/salary/run','/api/salary/statutory'].includes(route))return read;
  if(route==='/api/salary/master'||route==='/api/salary/adjustments')return read||req.method==='POST';
+ if(route==='/api/salary/other-adjustments')return req.method==='POST';
  if(route==='/api/salary/save')return req.method==='POST';
  // 30 Nov 2026: the owner's MIS login got "This MIS menu is not assigned to your login" on the Designation Salary Rule
  // because PRs 645, 647 and 648 left these routes off the list. The routes check the role themselves (rule: MIS administrator).
