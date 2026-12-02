@@ -30,7 +30,7 @@ Payroll runs through his Sr 1 to 13. Each Sr has its own screen, so nobody sees 
 ## 4. Anti-goals
 
 - Opening the tracker writes anything. In particular it must never call `salary.masterList`, `calculate` or `readiness` (they build missing master lines) or `attendanceApproval.overview` (it reconciles days).
-- It slows the live server: Step 1 must be a handful of grouped reads; nothing per employee; the roster snapshot is opened only for the pressed site.
+- It slows the live server: Step 1 must be a handful of grouped reads; nothing per employee except the people with work in a locked roster, read from the stored roster once for each lock and kept (changed 2 Dec 2026 at the final review: the snapshot was opened for every locked site on every reading).
 - It shows a wrong "done": a sheet saved before the roster was unlocked must show as "save again", not as done.
 - It shows bank account numbers, IFSC or any salary line.
 - It says a person "is working" when all it knows is that a browser is signed in. Words used: "Signed in now" (seen in the last 15 minutes, the User Sessions rule) and "Last payroll action".
@@ -45,9 +45,9 @@ Titles are his (payroll note of 29 Nov 2026). States: **done**, **work** (someon
 | 2 | Biometric attendance (other staff) | `roster2` | Roster 2 marked final |
 | 3 | Day-wise final roster and closing | `locked_at`, `trail` | locked for salary |
 | 4 | Salary sheet passes approvals before payment | sheet status of every live sheet | every sheet approved |
-| 5 | Salary from locked attendance | every locked site, on Step 1 and for the pressed site alike (changed 2 Dec 2026 after the preview: read for the pressed site only, Step 1 and Step 2 named different steps for one site): locked snapshot's people with payable days against `mis_salary_master`, counts only | a sheet is saved, or nobody with payable days lacks salary details |
+| 5 | Salary from locked attendance | every locked site, on Step 1 and for the pressed site alike (changed 2 Dec 2026 after the preview: read for the pressed site only, Step 1 and Step 2 named different steps for one site): the locked snapshot's people with payable days or OT days, judged by Salary Processing itself (`salary.masterPeek`, which writes nothing), counts for each scheme (changed 2 Dec 2026 at the final review: the tracker judged the master itself, for both schemes as one) | for each scheme, its sheet is saved or none of its working people lacks a usable line; people with no scheme are told in red at every stage |
 | 6 | Other income and deductions (optional) | `mis_salary_adjustments` count | optional, never blocks |
-| 7 | Office HR calculates and saves | live `mis_salary_runs` (SC no., scheme, saved by, at) | a sheet is saved and none is out of date or sent back |
+| 7 | Office HR calculates and saves | live `mis_salary_runs` (SC no., scheme, saved by, at) | every scheme with working people has its sheet saved, and none is out of date or sent back (changed 2 Dec 2026 at the final review: one saved sheet used to count for both schemes) |
 | 8 | Salary sheet, PF report and TDS report | follows Sr 7 | sheets saved |
 | 9 | RHR reviews and holds only the exceptions | status `saved` = with RHR | no sheet waits at RHR |
 | 10 | Director approves and decides every hold | status `rhr_passed` = with Director | every sheet approved |
@@ -55,14 +55,14 @@ Titles are his (payroll note of 29 Nov 2026). States: **done**, **work** (someon
 | 12 | RHR releases held salaries only with a Director's OTP | `mis_salary_holds` | approved and nobody on hold |
 | 13 | Finance pays released hold salaries in a separate bank file | payments kind release waiting, files kind release | approved, nobody on hold, no released salary waiting |
 
-"Stands at" is the first Sr of 1, 2, 3, 5, 7, 9, 10, 11, 12, 13 that is not done. "Waiting with" is the role of that Sr (for Sr 1: the approval levels that hold days). Stops found from light reads: no approver named at the level that holds days, no Finance login named, a sheet out of date (`staleRefusal`), a sheet sent back.
+"Stands at" is the first Sr of 1, 2, 3, 5, 7, 9, 10, 11, 12, 13 that is not done. "Waiting with" is the role of that Sr (for Sr 1: the approval levels that hold days). Stops found from light reads: no approver named at the level that holds days, no Finance login named, a sheet out of date (`staleRefusal`), a sheet sent back, a day opened again after both rosters were marked final (Lock for salary is refused until it is locked again), and a scheme whose working people have no usable salary master line.
 
 ## 6. People and problems
 
 - People of a site: `mis_attendance_approvers` levels 1 to 4 covering the site, `NAMED_RHR`, `NAMED_DIRECTORS`, and `mis_salary_finance`.
 - Signed in now: an `auth_sessions` row of the login seen in the last 15 minutes. Last seen: `user_login_history`.
 - Last payroll action: the newest of the roster trail, the salary trail, the attendance day trail and a successful `audit_events` line on a payroll path.
-- Problems: `audit_events` with outcome `Failed` on `/api/attendance-approval…`, `/api/final-roster…`, `/api/salary…`, by a login of the site's people. `reason` holds the message the person saw. A problem whose request names another site is left out; one that names no site is shown for every site of that person (marked "site not named").
+- Problems: `audit_events` with outcome `Failed` on `/api/attendance-approval…`, `/api/final-roster…`, `/api/salary…`, by a login of the site's people. `reason` holds the message the person saw. The payroll routes answer a refusal themselves, so those lines exist only because of the rule added with the tracker (`auditPayrollRefusal`, `server/rules/audit-trail.mjs`): a refused or failed payroll request of a signed-in person is recorded, the same one once in ten minutes, and so also shows on the Audit Trail screen. A problem whose request names another site is left out; one that names no site is shown for every site of that person (marked "site not named").
 
 ## 7. Who sees it (my call)
 
