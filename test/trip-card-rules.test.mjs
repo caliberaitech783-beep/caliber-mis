@@ -21,6 +21,7 @@ test('scan shift labels and trip clocks follow each location master',async()=>{
  assert.equal(tripClockForShift('12:10','II',selectedMasterShift(rows,'Jayant OC','II')),'12:10');
  assert.equal(tripClockForShift('08:10','II',selectedMasterShift(rows,'Jayant OC','II')),'08:10');
  assert.equal(tripClockForShift('08:10','II',selectedMasterShift(rows,'Sasti OC','II')),'20:10');
+ assert.equal(tripClockForShift('0:82','I',selectedMasterShift(rows,'Sasti OC','I')),'0:82');
  assert.doesNotMatch(cardShiftLabel(rows,'Unknown','I'),/05:00/);
  const localMasters=masters.map(r=>r.master_name==='Shift Master'?{...r,record_data:{site:'Jayant OC',shiftName:'Shift C',startTime:'20:00:00',endTime:'04:00:00'}}:r);
  const draft=extractCard('Site: Jayant OC\nSHIFT [x] III\n1 V25 08:20 09:00','vehicle',localMasters).draft;

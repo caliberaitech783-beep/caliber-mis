@@ -31,6 +31,10 @@ test('trip modes, overnight times and invalid meter/date inputs are validated',(
  for(const patch of [{bookDate:'2026-02-31'},{closingHmr:'bad'},{openingKmr:''},{shiftHours:9},{assetId:true},{trips:[null]},{trips:[{equipmentName:'L1',tripCount:0}]},{trips:[{equipmentName:'L1',tripCount:1,loadingTime:'29:00',unloadingTime:'30:00'}]}])assert.throws(()=>normalizeLogBook('vehicle',{...input(),...patch}));
  assert.equal(assetBookKind({category:'Equipment'}),'equipment');assert.equal(assetBookKind({category:'Vehicle'}),'vehicle');
 });
+test('trip clock validation names the invalid value and permitted HH:MM ranges',()=>{
+ assert.throws(()=>normalizeLogBook('vehicle',{...input(),trips:[{equipmentName:'L1',tripCount:1,loadingTime:'06:32',unloadingTime:'00:82'}]}),/Trip row 1 unloading time 00:82 is invalid\. Use HH:MM with hours 00-23 and minutes 00-59\./);
+ assert.equal(normalizeLogBook('vehicle',{...input(),trips:[{equipmentName:'L1',tripCount:1,loadingTime:'06:32',unloadingTime:'06:54'}]}).trips[0].unloadingTime,'06:54');
+});
 
 test('water tanker, diesel tanker, service van, shift van, bus and LMV cards carry 0 trips with HMR and KMR',()=>{
  for(const asset of [{equipmentGroup:'Diesel Tanker'},{equipmentGroup:'WATER TANKER'},{equipmentGroup:'Service Van'},{equipmentName:'Shift Van'},{equipmentGroup:'BUS'},{category:'LMV',equipmentName:'Bolero'},{lmv:true}])
