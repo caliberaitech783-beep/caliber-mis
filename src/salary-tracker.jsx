@@ -22,15 +22,18 @@ const Boxes=({steps})=><span className="st-boxes">{steps.map(step=><span key={st
  title={`Sr ${step.sr} · ${TRACKER_STEPS[step.sr-1]?.title||''} · ${STATE_LABEL[step.state]||''}`}>{step.sr}</span>)}</span>;
 const standsText=line=>line.standsAt?`Sr ${line.standsAt.sr} · ${line.standsAt.title}`:'Every step is complete';
 
-export default function SalaryTracker({session,ReportSection}){
+// On its own page (?page=salary-tracker) it has its heading and its month picker. Inside the Payroll Dashboard (Sr 2) the
+// page passes embedded (the page has the heading), month (the page's month: the picker here is hidden) and its fetcher.
+export default function SalaryTracker({session,ReportSection,fetcher=fetch,embedded=false,month:pageMonth=''}){
  const headers=useMemo(()=>({Authorization:`Bearer ${session.token}`}),[session.token]);
- const [month,setMonth]=useState(()=>defaultTrackerMonth(indiaToday()));
+ const [ownMonth,setMonth]=useState(()=>defaultTrackerMonth(indiaToday()));
+ const month=pageMonth||ownMonth;
  const [list,setList]=useState(null),[detail,setDetail]=useState(null),[site,setSite]=useState(''),[person,setPerson]=useState('');
  const [busy,setBusy]=useState(false),[reading,setReading]=useState(false),[error,setError]=useState('');
  const run=useRef(0),siteRun=useRef(0);
  // Every request of this screen is a plain read.
  const ask=async url=>{
-  const response=await fetch(url,{headers}),answer=await response.json().catch(()=>({}));
+  const response=await fetcher(url,{cache:'no-store',headers}),answer=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(answer.error||'The Salary Tracker is unavailable.');
   return answer;
  };
@@ -52,7 +55,8 @@ export default function SalaryTracker({session,ReportSection}){
  const openSite=name=>{setSite(name);setPerson('');setDetail(null);void loadSite(name);};
  const openPerson=login=>{setPerson(login);requestAnimationFrame(()=>document.getElementById('st-step3')?.scrollIntoView({behavior:'smooth',block:'start'}));};
 
- const sites=list?.sites||[],label=list?.monthLabel||monthLabel(month);
+ // The answer on screen may still be the month before a change of month: the titles name the month chosen.
+ const sites=list?.sites||[],label=(list?.month===month&&list.monthLabel)||monthLabel(month);
  const siteColumns=[
   {key:'site',label:'Site',value:r=>r.site,render:r=><span>{r.site}{r.region&&<span className="cr-sub">{r.region}</span>}</span>},
   {key:'steps',label:'Sr 1 to 13',value:r=>r.steps.map(step=>`${step.sr} ${STATE_LABEL[step.state]}`).join(', '),render:r=><Boxes steps={r.steps}/>},
@@ -100,11 +104,11 @@ export default function SalaryTracker({session,ReportSection}){
 
  return <section className="caliber-recheck attendance-masters salary-tracker">
   <header className="cr-head">
-   <div><h1>Salary Tracker</h1>
+   {!embedded&&<div><h1>Salary Tracker</h1>
     <p>Where the salary of each site stands across payroll Sr 1 to 13, who it waits with, who is signed in, and the problems people faced. Press a site for its steps, people and problems; press a person for what they did.
-     This screen only shows; the work is done on the screen each Sr opens. “Signed in now” means the login was seen in the last 15 minutes.</p></div>
+     This screen only shows; the work is done on the screen each Sr opens. “Signed in now” means the login was seen in the last 15 minutes.</p></div>}
    <div className="am-head-tools">
-    <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
+    {!pageMonth&&<label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>}
     <button type="button" disabled={busy||reading} onClick={refresh}>{busy||reading?'Reading…':'Refresh'}</button>
     {list?.readAt&&<span className="st-read">Read at {trackerStamp(list.readAt)}</span>}
    </div>

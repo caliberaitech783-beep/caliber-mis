@@ -4,7 +4,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {TRACKER_STEPS,CHAIN,daysFacts,siteSteps,siteLine,defaultTrackerMonth,SIGNED_IN_MINUTES,PROBLEM_DAYS,PAYROLL_PATHS,siteRoles,trackerSites,peopleRows,problemSite,requestWords,siteProblems,
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {transformWithOxc} from 'vite';
+import {monthLabel} from '../shared/final-roster.mjs';
+import {TRACKER_STEPS,STATE_LABEL,trackerStamp,CHAIN,daysFacts,siteSteps,siteLine,defaultTrackerMonth,SIGNED_IN_MINUTES,PROBLEM_DAYS,PAYROLL_PATHS,siteRoles,trackerSites,peopleRows,problemSite,requestWords,siteProblems,
  trailWords,idleWords,dayBox} from '../shared/salary-tracker.mjs';
 
 const DAYS20=Array.from({length:20},(_,index)=>`2026-11-${String(index+1).padStart(2,'0')}`);
@@ -315,7 +319,7 @@ test('the screen opens as ?page=salary-tracker, like the other payroll pages HR 
 
 test('the screen only reads, and is drawn in the report steps',()=>{
  const page=source('src/salary-tracker.jsx'),css=source('src/salary-tracker.css');
- assert.match(page,/export default function SalaryTracker\(\{session,ReportSection\}\)/);
+ assert.match(page,/export default function SalaryTracker\(\{session,ReportSection,fetcher=fetch,embedded=false,month:pageMonth=''\}\)/);
  assert.doesNotMatch(page,/method\s*:/,'the tracker sends no request that changes anything');
  assert.match(page,/\/api\/salary\/tracker\?month=/);
  assert.match(page,/\/api\/salary\/tracker\/site\?site=/);
@@ -346,4 +350,42 @@ test('a day of the month is coloured by who holds it',()=>{
  assert.deepEqual(dayBox({date:'2026-11-05',level:1,status:'not_ready'}),{state:'none',words:'A batch of the day is still open at the site'});
  assert.deepEqual(dayBox({date:'2026-11-06',level:0,status:'none'}),{state:'none',words:'No batch of trip cards yet'});
  assert.deepEqual(dayBox(null),{state:'none',words:'No batch of trip cards yet'});
+});
+
+// Draws the real screen with a stand-in table. state: the values of its useState calls, in order
+// (month, list, detail, site, person, busy, reading, error). runEffects: also run its effect, to see what it asks for.
+async function drawTracker(props,state=[],{runEffects=false}={}){
+ const file=source('src/salary-tracker.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export default function/gm,'function').replace(/^export /gm,'');
+ const {code}=await transformWithOxc(file,'salary-tracker.jsx',{jsx:{runtime:'classic'}});
+ const ReportSection=({title,rows,columns,emptyMessage})=>React.createElement('section',{'data-title':title},React.createElement('h2',null,title),
+  React.createElement('table',null,React.createElement('tbody',null,rows.length?rows.map((row,i)=>React.createElement('tr',{key:i},columns.map(column=>React.createElement('td',{key:column.key},column.render?column.render(row):String(column.value(row)??''))))):React.createElement('tr',null,React.createElement('td',null,emptyMessage)))));
+ let slot=0;const useState=initial=>{const value=state[slot++]??(typeof initial==='function'?initial():initial);return [value,()=>{}];};
+ const env={React,useMemo:fn=>fn(),useState,useRef:value=>({current:value}),useEffect:fn=>{if(runEffects)fn();},TRACKER_STEPS,STATE_LABEL,defaultTrackerMonth,trackerStamp,idleWords,dayBox,monthLabel};
+ const Tracker=new Function(...Object.keys(env),code+';return SalaryTracker;')(...Object.values(env));
+ slot=0;return renderToStaticMarkup(React.createElement(Tracker,{session:{token:'t-1'},ReportSection,...props}));
+}
+const OVERVIEW={month:'2026-11',monthLabel:'November 2026',range:{from:'2026-11-01',to:'2026-11-30',closesOn:''},readAt:'2026-12-02T13:30:00.000Z',steps:TRACKER_STEPS,
+ sites:[{...siteLine({site:'Majri OC',days:daysFacts([],DAYS20),roles:ROLES}),region:'WCL',signedIn:1,signedInNames:['Office HR'],people:5,problems24h:2}]};
+
+test('on its own page the tracker has its heading and its month picker',async()=>{
+ const html=await drawTracker({},['2026-11',OVERVIEW]);
+ assert.match(html,/<h1>Salary Tracker<\/h1>/);
+ assert.match(html,/<input type="month"[^>]*value="2026-11"/);
+ assert.match(html,/Step 1 · Sites · November 2026/);
+ assert.match(html,/Majri OC/);
+ assert.match(html,/Read at 02-12-2026 19:00/);
+});
+
+test('inside the Payroll Dashboard it has no heading or month picker of its own and follows the page\'s month',async()=>{
+ const asked=[],fetcher=(url,options)=>{asked.push({url,options});return Promise.resolve({ok:true,json:async()=>({})});};
+ const html=await drawTracker({embedded:true,month:'2026-12',fetcher},['2026-11',null],{runEffects:true});
+ assert.doesNotMatch(html,/<h1/,'the page it sits in has the heading');
+ assert.doesNotMatch(html,/type="month"/,'the page it sits in chooses the month');
+ assert.match(html,/Step 1 · Sites · December 2026/,'the month of the page, not its own');
+ assert.match(html,/Refresh/);
+ assert.deepEqual(asked.map(one=>one.url),['/api/salary/tracker?month=2026-12'],'it reads the month of the page, through the page\'s fetcher');
+ assert.deepEqual(asked[0].options,{cache:'no-store',headers:{Authorization:'Bearer t-1'}});
+ const own=await drawTracker({embedded:true},['2026-11',OVERVIEW]);
+ assert.doesNotMatch(own,/<h1/);
+ assert.match(own,/<input type="month"[^>]*value="2026-11"/,'embedded with no month given, it keeps its own month picker');
 });
