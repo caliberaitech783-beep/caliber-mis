@@ -308,14 +308,23 @@ const BUILT_FIELDS=['scheme','skill','fixedSalary','monthlyOtherIncome','ptState
 export const sameMaster=(a,b)=>Boolean(a&&b)&&BUILT_FIELDS.every(key=>String(a[key]??'')===String(b[key]??''));
 // person: {number, designation}; rule: the designation's rule or null; hr: the person's HR Pulse details or null;
 // existing: the saved master line or null; ptState: the site's default. Returns the line to keep, or null (nothing to build).
+// The mess HR Pulse works out from its Mess Master and the person's joining record (owner, 2 Dec 2026: the Mess Master in
+// salary; caliber-hr server/mess-rule.mjs), or null when HR Pulse sends none (no Camp / Non-Camp or mess plan saved there).
+export function hrMess(h){
+ const unit=text(h?.messUnit).toLowerCase(),amount=Number(h?.messAmount);
+ if(!MESS_UNITS.includes(unit))return null;
+ if(unit==='none')return {messUnit:'none',messAmount:0};
+ return amount>0&&amount<=100000?{messUnit:unit,messAmount:amount}:null;
+}
 export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={}){
- const h=hr||{},bank=h.accountNo&&h.ifsc?{bankName:text(h.bankName),accountNo:text(h.accountNo),ifsc:text(h.ifsc)}:null;
+ const h=hr||{},bank=h.accountNo&&h.ifsc?{bankName:text(h.bankName),accountNo:text(h.accountNo),ifsc:text(h.ifsc)}:null,mess=hrMess(h);
  if(existing&&(existing.origin||'manual')==='manual'){
-  // HR's own line: only what it leaves blank is filled.
+  // HR's own line: only what it leaves blank is filled, except the mess: HR Pulse's Mess Master decides it when it sends one.
   const fill={...existing};
   if(!existing.accountNo&&!existing.ifsc&&bank)Object.assign(fill,bank);
   if(!existing.pan&&h.pan)fill.pan=h.pan;
   if(!existing.uan&&h.uan)fill.uan=h.uan;
+  if(mess)Object.assign(fill,mess);
   return fill;
  }
  const hrScheme=SCHEMES.includes(h.scheme)?h.scheme:'';
@@ -328,7 +337,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
  if(!scheme&&!skill)return null;
  const pay={scheme,skill,fixedSalary,origin:hrScheme||hrSkill?'hr':'rule'};
  const old=existing||{};
- return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState||ptState,messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0,
+ return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState||ptState,...(mess||{messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0}),
   pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...(bank||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
   aadhaarLast4:old.aadhaarLast4||''};
 }

@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -356,6 +356,32 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  assert.deepEqual([sheet.problems.length,sheet.lines.find(l=>l.number==='8812').skill],[0,'D']);
  const log=(await db.query("SELECT count(*)::int AS n FROM mis_salary_master_log WHERE source='auto' AND by_login='system'")).rows[0].n;
  assert.ok(log>=5,'every built line is kept in the master log');
+});
+
+// Owner, 2 Dec 2026: HR Pulse's Mess Master reaches salary; a person HR Pulse sends no mess for keeps the line's own.
+test('the mess comes from the HR Pulse Mess Master when it sends one, on built lines and on lines HR entered',async t=>{
+ assert.deepEqual([hrMess({messUnit:'day',messAmount:205}),hrMess({messUnit:'none',messAmount:9}),hrMess({}),hrMess({messUnit:'day',messAmount:0}),hrMess({messUnit:'week',messAmount:5})],
+  [{messUnit:'day',messAmount:205},{messUnit:'none',messAmount:0},null,null,null]);
+ const manual={scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',origin:'manual'};
+ assert.deepEqual(builtMaster({hr:{messUnit:'month',messAmount:500},existing:manual}),{...manual,messUnit:'month',messAmount:500});
+ assert.deepEqual(builtMaster({hr:{},existing:manual}),manual,'no mess from HR Pulse: the line keeps its own');
+ assert.deepEqual(builtMaster({rule:{scheme:'HPC',skill:'B'},hr:{messUnit:'day',messAmount:102.5},existing:{origin:'rule',messUnit:'month',messAmount:500}}).messAmount,102.5);
+ assert.equal(builtMaster({rule:{scheme:'HPC',skill:'B'},hr:{},existing:{origin:'rule',messUnit:'month',messAmount:500}}).messUnit,'month');
+ let hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C',messUnit:'day',messAmount:205},{number:'2602',scheme:'HPC',skill:'B'}]};
+ const {db,salary,clock,office}=await fixture({hrDetails:async()=>hrAnswer});
+ t.after(()=>db.close());
+ const master=async n=>(await salary.masterList({site:'Majri OC',user:office})).people.find(p=>p.number===n).master;
+ assert.deepEqual([(await master('8812')).messUnit,(await master('8812')).messAmount],['day',205]);
+ assert.equal((await master('2602')).messUnit,'none','no Camp / Non-Camp in HR Pulse: no mess');
+ // Office HR sets a mess by hand; it stays until HR Pulse sends one for the person.
+ await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL2602',scheme:'HPC',skill:'B',ptState:'Maharashtra',messUnit:'day',messAmount:'150'}],user:office});
+ assert.deepEqual([(await master('2602')).messUnit,(await master('2602')).messAmount,(await master('2602')).origin],['day',150,'manual']);
+ hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C',messUnit:'day',messAmount:220},{number:'2602',scheme:'HPC',skill:'B',messUnit:'month',messAmount:500}]};clock.now+=11*60_000;
+ assert.deepEqual([(await master('2602')).messUnit,(await master('2602')).messAmount,(await master('2602')).skill],['month',500,'B'],'the HR Pulse mess on a line HR entered; its other choices stay');
+ assert.equal((await master('8812')).messAmount,220,'a rate changed in the Mess Master follows');
+ const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
+ const line=sheet.lines.find(l=>l.number==='8812');
+ assert.ok(line.payableDays>0,'the fixture pays some days');assert.equal(line.mess,Math.round(220*line.payableDays));
 });
 
 test('an incomplete HR salary is shown in the master and blocks just that employee in calculation',async t=>{

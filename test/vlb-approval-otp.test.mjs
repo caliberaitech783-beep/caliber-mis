@@ -50,6 +50,7 @@ test('Unlock VLB and reopening a saved batch need no site PM approval',async t=>
  // Reopen a saved batch directly: any MIS user, no PM request or OTP.
  assert.equal((await call(path+'/lock-vlb','POST',{})).status,200);
  assert.equal((await call(path+'/lock-lmv','POST',{})).status,200);
+ assert.equal((await call(path+'/lock-dlb','POST',{})).status,200);
  const closed=await call(path+'/close','POST',{});assert.equal(closed.status,200,JSON.stringify(closed.data));assert.ok(closed.data.closed_at);assert.equal(closed.data.stage,'closed');
  assert.equal(closed.data.canReopen,true);assert.equal(closed.data.approvalExpired,false);
  assert.equal((await call(path+'/unlock-vlb','POST',{reason})).status,409,'closed batches reopen first');
@@ -65,7 +66,7 @@ test('Unlock VLB and reopening a saved batch need no site PM approval',async t=>
  assert.equal((await call(path+'/close','POST',{})).status,200);
  const other=await call('','POST',{site:'Sasti OC',date:'2026-12-31',shift:'S1',requestKey:randomUUID()},'bob');assert.equal(other.status,201,JSON.stringify(other.data));
  const blocked=await call(path+'/reopen','POST',{});assert.match(blocked.data.error,/Close the open batch/);
- assert.equal((await call('/'+other.data.id+'/lock-vlb','POST',{},'bob')).status,200);assert.equal((await call('/'+other.data.id+'/lock-lmv','POST',{},'bob')).status,200);assert.equal((await call('/'+other.data.id+'/close','POST',{},'bob')).status,200);
+ assert.equal((await call('/'+other.data.id+'/lock-vlb','POST',{},'bob')).status,200);assert.equal((await call('/'+other.data.id+'/lock-lmv','POST',{},'bob')).status,200);assert.equal((await call('/'+other.data.id+'/lock-dlb','POST',{},'bob')).status,200);assert.equal((await call('/'+other.data.id+'/close','POST',{},'bob')).status,200);
  const later=await call(path+'/reopen','POST',{},'bob');assert.equal(later.status,200,JSON.stringify(later.data));assert.equal(later.data.amendment_by,'bob','any MIS user may reopen');
  assert.equal((await call(path+'/close','POST',{},'bob')).status,200);
  const byPm=await call(path+'/reopen','POST',{},'pm');assert.equal(byPm.status,200,JSON.stringify(byPm.data));assert.equal(byPm.data.amendment_by,'pm','a site PM who is not an MIS user reopens too');
