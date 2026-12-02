@@ -5,7 +5,7 @@
 // HR Pulse, and no bank detail or amount leaves it. The answer of all sites is worked out once and kept for a minute;
 // each login gets the sites whose salary it may see (Office HR, RHR, Director of the site, or an MIS administrator).
 // "Waiting with" (owner, 2 Dec 2026: "add waiting with column in Sr 1") is never worked out here: it is the Salary
-// Tracker's own line of the site (tracker.lines), so Sr 1 and Sr 2 cannot say different things.
+// Tracker's own line of the site (tracker.places), so Sr 1 and Sr 2 cannot say different things.
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
@@ -19,7 +19,7 @@ const lower=value=>String(value||'').trim().toLowerCase();
 
 export const WAITING_UNREAD='"Waiting with" could not be read just now; the other columns are as they stand. Press Refresh in a minute.';
 
-// tracker: the Salary Tracker ({lines({month,sites}) → its Step 1 line of each site}); without one the column stays empty.
+// tracker: the Salary Tracker ({places({month,sites}) → its Step 1 line of each site}); without one the column stays empty.
 export function createPayrollDashboard({pool,approval,roster,salary,tracker=null,now=()=>Date.now(),keepMs=PAYROLL_DASHBOARD_KEEP_MS}){
  const kept=new Map();
  // One reading serves everybody for keepMs; a failed one is not kept.
@@ -48,7 +48,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
  // fails must not take Sr 1 down: the column is left empty and the page says so.
  async function waiting(month){
   if(!tracker)return {of:new Map(),warning:''};
-  try{return {of:new Map((await tracker.lines({month,sites:SITES})).map(line=>[canonicalSiteName(line.site),line])),warning:''};}
+  try{return {of:new Map((await tracker.places({month,sites:SITES})).map(line=>[canonicalSiteName(line.site),line])),warning:''};}
   catch(error){console.error('[payroll-dashboard] "Waiting with" was not read:',error?.message||error);return {of:new Map(),warning:WAITING_UNREAD};}
  }
  const siteFacts=(all,site,month)=>{

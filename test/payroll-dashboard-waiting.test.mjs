@@ -43,11 +43,11 @@ async function seeded(){
 }
 const place=line=>({site:line.site,steps:line.steps,standsAt:line.standsAt,waitingWith:line.waitingWith,turn:line.turn,stops:line.stops,lastMovementAt:line.lastMovementAt});
 
-test('the tracker\'s lines() are its Step 1 lines, site for site, with no session and no problem read',async()=>{
+test('the tracker\'s places() are its Step 1 lines, site for site, with no session and no problem read',async()=>{
  const {tracker,asked}=await seeded();
  const overview=await tracker.overview({month:'2026-11',user:ADMIN});
  asked.length=0;
- const lines=await tracker.lines({month:'2026-11',sites:SITES});
+ const lines=await tracker.places({month:'2026-11',sites:SITES});
  assert.deepEqual(lines.map(line=>line.site),SITES,'one line per site asked, in the order asked');
  lines.forEach((line,index)=>assert.deepEqual(place(line),place(overview.sites[index]),line.site));
  for(const line of lines){
@@ -57,16 +57,16 @@ test('the tracker\'s lines() are its Step 1 lines, site for site, with no sessio
  assert.deepEqual(asked.filter(sql=>/auth_sessions|user_login_history|audit_events/.test(sql)),[],'who is signed in and what failed are not read for it');
  assert.ok(asked.length&&asked.every(sql=>/^\s*SELECT/i.test(sql)),'reads only');
  // Only the sites named are read; a name that is no site is dropped; the same site twice is one line.
- assert.deepEqual((await tracker.lines({month:'2026-11',sites:['majri oc','Nowhere','Majri OC']})).map(line=>line.site),['Majri OC']);
- assert.deepEqual([await tracker.lines({month:'2026-11',sites:[]}),await tracker.lines({month:'2026-11'})],[[],[]]);
- await assert.rejects(tracker.lines({month:'2026-10',sites:SITES}),error=>error.status===400&&/November 2026/.test(error.message));
+ assert.deepEqual((await tracker.places({month:'2026-11',sites:['majri oc','Nowhere','Majri OC']})).map(line=>line.site),['Majri OC']);
+ assert.deepEqual([await tracker.places({month:'2026-11',sites:[]}),await tracker.places({month:'2026-11'})],[[],[]]);
+ await assert.rejects(tracker.places({month:'2026-10',sites:SITES}),error=>error.status===400&&/November 2026/.test(error.message));
 });
 
 test('Sr 1 shows for every site the words Sr 2 · Step 1 shows, to every login that sees the site in Sr 1',async()=>{
  const {pool,roster,salary,tracker}=await seeded();
  // The attendance approval's own answer is a stand-in here; "Waiting with" is not worked out from it.
  const approval={overview:async()=>({from:'2026-11-01',until:'2026-11-20',days:[],noBatch:[]}),loginNames:async()=>new Map()};
- const dashboard=createPayrollDashboard({pool,approval,roster,salary,tracker:{lines:asked=>tracker.lines(asked)},now:()=>NOW});
+ const dashboard=createPayrollDashboard({pool,approval,roster,salary,tracker:{places:asked=>tracker.places(asked)},now:()=>NOW});
  const overview=await tracker.overview({month:'2026-11',user:ADMIN}),wordsOf=new Map(overview.sites.map(line=>[line.site,line.waitingWith]));
  const status=await dashboard.status({month:'2026-11',user:ADMIN});
  assert.deepEqual([status.sites.map(line=>line.site),status.waitingWarning],[SITES,'']);

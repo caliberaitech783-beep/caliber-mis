@@ -8203,7 +8203,7 @@ const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approv
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
 // Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
 // Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
-registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{lines:asked=>salaryTracker.lines(asked)}}),requireSession});
+registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)}}),requireSession});
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.

@@ -160,7 +160,7 @@ test('Sr 1: a login sees the lines of its own sites; the answer is kept for a mi
 
 test('Sr 1 · "Waiting with": the Salary Tracker\'s line of each site, read once for everybody, shown to every login that sees the site',async()=>{
  const asked=[];
- const tracker={lines:async input=>{asked.push(input);return [{site:'Majri OC',waitingWith:'Site HR 17 days · Directors 3 days'},{site:'Sasti OC',waitingWith:'Site (cards and batches) 20 days'}];}};
+ const tracker={places:async input=>{asked.push(input);return [{site:'Majri OC',waitingWith:'Site HR 17 days · Directors 3 days'},{site:'Sasti OC',waitingWith:'Site (cards and batches) 20 days'}];}};
  const {dashboard,salary,calls,clock,count,user,settle}=await fixture({tracker});
  await salary.masterGlance();await settle();
  // Office HR sees the salary of Majri OC in Sr 1, so it sees who Majri OC waits with (roles and day counts, no names).
@@ -180,7 +180,7 @@ test('Sr 1 · "Waiting with": the Salary Tracker\'s line of each site, read once
 });
 
 test('Sr 1 · a Salary Tracker that cannot be read leaves "Waiting with" empty and says so; every other column stands',async()=>{
- let fails=true;const tracker={lines:async()=>{if(fails)throw new Error('connection lost');return [{site:'Majri OC',waitingWith:'Directors'}];}};
+ let fails=true;const tracker={places:async()=>{if(fails)throw new Error('connection lost');return [{site:'Majri OC',waitingWith:'Directors'}];}};
  const {dashboard,salary,clock,user,settle}=await fixture({tracker});
  await salary.masterGlance();await settle();
  const said=[],error=console.error;console.error=(...words)=>said.push(words.join(' '));
@@ -233,8 +233,8 @@ test('the routes answer through the MIS allow-list, as reads only, and the serve
  await routes.get('/api/payroll-dashboard/site')[1]({query:{site:'Sasti OC',month:'2026-11',list:'days'},session:{login:'office.hr'}},second);
  assert.deepEqual([second.code,second.body],[403,{error:'Salary of Sasti OC is not given to your login.'}]);
  const server=source('server.mjs');
- // "Waiting with" comes from the Salary Tracker the server itself starts, through its lines() only.
- assert.ok(server.includes('registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{lines:asked=>salaryTracker.lines(asked)}}),requireSession});'));
+ // "Waiting with" comes from the Salary Tracker the server itself starts, through its places() only.
+ assert.ok(server.includes('registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)}}),requireSession});'));
  assert.match(server,/const salaryTracker=createSalaryTracker\(/);
  // The dashboard's own file never reaches for the reads that write.
  const own=source('server/routes/payroll-dashboard.mjs');

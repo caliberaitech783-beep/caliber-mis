@@ -242,7 +242,7 @@ Calls I made on the reviewer's eight questions (the owner has not ruled on these
 The owner's words: **"add waiting with column in Sr 1"**. Nothing else was said, so the points below are calls I made (the owner has not ruled on these).
 
 1. **Where:** the last column of Step 1, after "No bank details" (the place section 8 had kept for "Next step").
-2. **What it says:** the Salary Tracker's own "Waiting with" words for the site, exactly as Sr 2 · Step 1 shows them. Sr 1 works nothing out. The server gives the dashboard the tracker's Step 1 line of each site (`tracker.lines`), read with the dashboard's other facts and kept with them for a minute.
+2. **What it says:** the Salary Tracker's own "Waiting with" words for the site, exactly as Sr 2 · Step 1 shows them. Sr 1 works nothing out. The server gives the dashboard the tracker's Step 1 line of each site (`tracker.places`), read with the dashboard's other facts and kept with them for a minute.
 3. **Who sees it:** every login that sees the site in Sr 1, Office HR included. The tracker's own page lists sites for MIS administrators, the named RHR and Directors and Level 3/4 approvers only; the words carry roles and day counts, no name and no login, so they are shown wherever the site's line is shown.
 4. **The line of all sites** leaves the cell empty: all sites together wait with nobody in particular.
 5. **When the tracker cannot be read**, the column is empty, the page says so ("Waiting with" could not be read just now ...), and every other column stands. The next reading tries again.
