@@ -107,7 +107,8 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal(created.status,201,JSON.stringify(created.data));assert.equal(created.data.twoStage,true);assert.equal(created.data.stage,'vlb_open');assert.equal(created.data.canLockVlb,false,'empty batch cannot lock');
  const batch='/api/vlb-batches/'+created.data.id;
  const card=(door,trips)=>({bookDate:'2026-12-18',location:'Sasti OC',assetId:ids[door],employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips,requestKey:randomUUID()});
- const lmv=()=>({...card('L1',[]),manualEntry:true});
+ // Strict shift rule (3 Dec 2026): an LMV card in a Shift A batch is Day.
+ const lmv=()=>({...card('L1',[]),shiftId:'',manualShift:'day',shiftHours:12,manualEntry:true});
  assert.equal((await call('/api/log-books/lmv','POST',{...lmv(),bookDate:'2026-12-19'})).status,409,'LMV requires an existing batch for its site, date and shift');
  assert.equal((await call(batch+'/lock-lmv','POST',{})).status,409);
  const first=await call('/api/log-books/vehicle','POST',card('V1',[{equipmentName:'V19',tripCount:5},{equipmentName:'VPC 019',tripCount:3}]));
@@ -173,7 +174,9 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  const third=await createBatch(thirdSelection);
  assert.equal(third.status,201,JSON.stringify(third.data));
  const nextLmv={...lmv(),shiftId:ids['Shift B'],cardShift:'II',openingHmr:106,closingHmr:110,openingKmr:1050,closingKmr:1060};
- assert.equal((await call('/api/log-books/lmv','POST',nextLmv)).status,409);
+ // Strict shift rule (3 Dec 2026): a Shift B batch takes no LMV entry at all.
+ const refusedLmv=await call('/api/log-books/lmv','POST',nextLmv);
+ assert.equal(refusedLmv.status,400,JSON.stringify(refusedLmv.data));assert.match(refusedLmv.data.error,/Shift B/);
  assert.equal((await call(nextPath+'/lock-lmv','POST',{},'bob')).status,409);
  assert.equal((await call(batch+'/close','POST',{})).status,409);
  assert.equal((await call('/api/log-books/equipment','POST',{...card('D1',[]),openingHmr:1,closingHmr:3})).status,409,'ELB waits for the LMV lock');
@@ -183,8 +186,8 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal(locked.status,200,JSON.stringify(locked.data));
  assert.deepEqual(locked.data.lmvRecords.map(row=>row.id),[savedLmv.data.id],'saved LMV cards remain visible after LMV is locked');
  assert.equal((await call(nextPath)).data.stageWait,'');
- const acceptedLmv=await call('/api/log-books/lmv','POST',nextLmv);
- assert.equal(acceptedLmv.status,201,JSON.stringify(acceptedLmv.data));
+ // The Shift B batch still takes no LMV entry once the earlier batch's LMV is locked; its own LMV stage locks empty.
+ assert.equal((await call('/api/log-books/lmv','POST',nextLmv)).status,400);
  const nextElb=await call(nextPath+'/lock-lmv','POST',{},'bob');
  assert.equal(nextElb.status,200,JSON.stringify(nextElb.data));
  assert.match(nextElb.data.stageWait,/Close DLB/);
@@ -227,7 +230,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  const noShift=await call(fleet(ids['VPC-019']),'POST',{manualShift:'',shiftHours:8,shiftStatus:'working',employeeId:ids.alice,openingHmr:500,closingHmr:505});
  assert.equal(noShift.status,400);assert.match(noShift.data.error,/Shift is mandatory/);
  const dayAt8=await call(fleet(ids['VPC-019']),'POST',{manualShift:'day',shiftHours:8,shiftStatus:'working',employeeId:ids.alice,openingHmr:500,closingHmr:505});
- assert.equal(dayAt8.status,400);assert.match(dayAt8.data.error,/12-hour/);
+ assert.equal(dayAt8.status,400);assert.match(dayAt8.data.error,/LMV only/);
  const tripsAsBreakdown=await call(fleet(ids['VPC-019']),'POST',{shiftStatus:'breakdown',statusReason:'Engine'});
  assert.equal(tripsAsBreakdown.status,400);assert.match(tripsAsBreakdown.data.error,/loaded 8 trips/);
  const zeroHours=await call(fleet(ids['VPC-019']),'POST',{shiftStatus:'working',employeeId:ids.alice,openingHmr:500,closingHmr:500});

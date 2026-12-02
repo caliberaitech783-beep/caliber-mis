@@ -18,6 +18,7 @@ import {vlbRecordSource,vlbRecordEntryType,vlbRecordTrips} from '../shared/vlb-b
 import {matchesSmartSearch} from '../shared/smart-search.mjs';
 import {splitEquipmentOperatorHmr} from '../shared/surface-miner-hmr.mjs';
 import {defaultDurationSort} from '../src/duration-sort.mjs';
+import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 const SmartSearchReport=()=>null;
 const fleetReport=tree=>nodes(tree,n=>n.type===SmartSearchReport&&String(n.props.title).startsWith('Equipment ELB'))[0].props;
 const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??''));
@@ -25,7 +26,7 @@ const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??'
 async function compile(file,scope,names){
  scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,...scope};
- scope={isJayantSite,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,...scope};
+ scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
  return new Function(...Object.keys(scope),code+';return {'+names.join(',')+'}')(...Object.values(scope));
@@ -443,7 +444,7 @@ test('ELB Manual machine entry offers Day / Night only before 1 December, or on 
   return {options:nodes(select,n=>n.type==='option').map(n=>n.props.value),value:select.props.value,hours:nodes(tree,n=>n.props['aria-label']==='Manual ELB Shift Hrs')[0].props.value};
  };
  assert.deepEqual(await shiftList('2026-11-30'),{options:['','batch','day','night'],value:'',hours:''});
- assert.deepEqual(await shiftList('2026-12-01'),{options:['','batch'],value:'batch',hours:''},'the only choice is already made; Shift Hrs is still picked');
+ assert.deepEqual(await shiftList('2026-12-01'),{options:['','batch'],value:'batch',hours:8},'the only choices, the batch shift and 8 Hrs, are already made (strict shift rule, 3 Dec 2026)');
  assert.deepEqual(await shiftList('2026-12-01',{...fleet[0],saved_at:'2026-12-01T03:00:00Z',logbook:{manualShift:'day',shiftHours:12}}),{options:['','batch','day'],value:'day',hours:12});
 });
 
