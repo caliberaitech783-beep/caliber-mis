@@ -128,14 +128,18 @@ export function dutyShowsWork(duty){
 // day for review and the MIS-HR OT report pays no OT for it; the roster now agrees. `sched` is the Shift Master [start,
 // end] in ms (otDuties); without it, a 12-hour and an 8-hour duty of one date are taken as overlapping.
 const EIGHT_HOUR=/^S[123]$/;
+// twelve (owner, 2 Dec 2026; shared/duty-shift.mjs): a 12 Hrs card under Shift A / B / C, duty date from 1 Dec 2026, is
+// a 12-hour duty too. It is read as a Day / Night duty is; with times, its 12 hours run from the shift's start.
+const eightHour=d=>EIGHT_HOUR.test(text(d?.shift))&&d?.twelve!==true;
+const span=d=>d.twelve===true?[d.sched[0],d.sched[0]+12*3600000]:d.sched;
 const overlaps=(a,b)=>{
- if(Array.isArray(a?.sched)&&Array.isArray(b?.sched)&&a.sched.every(Number.isFinite)&&b.sched.every(Number.isFinite))return a.sched[0]<b.sched[1]&&b.sched[0]<a.sched[1];
- return EIGHT_HOUR.test(text(a?.shift))!==EIGHT_HOUR.test(text(b?.shift));
+ if(Array.isArray(a?.sched)&&Array.isArray(b?.sched)&&a.sched.every(Number.isFinite)&&b.sched.every(Number.isFinite)){const x=span(a),y=span(b);return x[0]<y[1]&&y[0]<x[1];}
+ return eightHour(a)!==eightHour(b);
 };
 // The duties of a day that are separate work: Shift A / B / C first, then a Day / Night duty only when it meets none of them.
 export function separateDuties(duties){
  const kept=[];
- for(const d of [...(duties||[])].sort((a,b)=>Number(!EIGHT_HOUR.test(text(a.shift)))-Number(!EIGHT_HOUR.test(text(b.shift)))))
+ for(const d of [...(duties||[])].sort((a,b)=>Number(!eightHour(a))-Number(!eightHour(b))))
   if(!kept.some(k=>overlaps(k,d)))kept.push(d);
  return kept;
 }

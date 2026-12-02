@@ -5,7 +5,7 @@ import {validShiftHours,isJayantSite} from '../../shared/site-shift-hours.mjs';
 import {cardWorkingHmr,shareCardOperator,elbCardsNeedDuplicateReview} from '../../shared/log-book-shared-shift.mjs';
 import {assertCombinedShiftMeters} from './log-book-shift-hmr.mjs';
 import {manualShiftHours,manualShiftWindow} from '../../shared/manual-shift.mjs';
-import {manualEntryShiftIssue} from '../../shared/duty-shift.mjs';
+import {manualEntryShiftIssue,dayNightEntryIssue} from '../../shared/duty-shift.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {withEquipmentAliases} from '../../shared/equipment-aliases.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
@@ -281,7 +281,11 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  }
  // Shift and Shift Hrs are mandatory on every manual ELB (owner, 24 Nov 2026; shared/duty-shift.mjs): the user picks the
  // batch shift, Day or Night, and 8 or 12 Hrs; Day and Night are 12 hours. 'batch' is saved as no override ('').
- const shiftIssue=manualEntryShiftIssue({choice:text(input.manualShift),shiftHours:input.shiftHours,flexibleHours:isJayantSite({site:batch.site}),batchShift:batch.shift});
+ // Day / Night is for LMV only from duty date 1 Dec 2026 (owner, 2 Dec 2026; shared/duty-shift.mjs): the machine's saved
+ // card keeps a Day / Night it already holds, on an edit and for its relief card (which must match it, below).
+ const savedManualShift=row.logbook_id&&dayNightEntryIssue({kind:'equipment',bookDate:batch.report_date,choice:text(input.manualShift)})
+  ?text((await client.query("SELECT data->>'manualShift' AS manual_shift FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[row.logbook_id])).rows[0]?.manual_shift):'';
+ const shiftIssue=manualEntryShiftIssue({choice:text(input.manualShift),shiftHours:input.shiftHours,flexibleHours:isJayantSite({site:batch.site}),batchShift:batch.shift,bookDate:batch.report_date,saved:savedManualShift});
  if(shiftIssue)throw Object.assign(new Error(shiftIssue),{status:400,fields:{manualShift:shiftIssue}});
  input={...input,manualShift:input.manualShift==='batch'?'':input.manualShift};
  let operatorSplit;
@@ -317,7 +321,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
   workOrderId:batch.work_order_id,jobDetails:input.jobDetails,openingHmr:opening??(nonWorking?0:''),closingHmr:closing??(nonWorking?(opening??0):''),jobCardNo:text(input.jobCardNo),remark:text(input.remark),timeMode:'without',
   manualBreakdownHours:(status==='breakdown'&&!pulse?input.manualBreakdownHours:breakdownHours)??'',shiftStatus:status,statusReason:text(input.statusReason),breakdownDetails:Array.isArray(input.breakdownDetails)?input.breakdownDetails:undefined,
   idleHoursEntered:num(input.idleHours),batchId:batch.id,fleetTrips:elbTripCount(row),bookShiftCode:batch.shift};
- const data=await ops.resolve(client,'equipment',body,{...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true});
+ const data=await ops.resolve(client,'equipment',body,{...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift});
  Object.assign(data,{shiftStatus:status,statusReason:body.statusReason,fleetTrips:elbTripCount(row),batchId:batch.id,bookShiftCode:batch.shift,entrySource:'batch-fleet'});
  if(workingHours!==null)data.totalWorkingHmr=workingHours;
  if(pulse){

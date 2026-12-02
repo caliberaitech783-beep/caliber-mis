@@ -7,7 +7,7 @@ import {operationalDate,OPERATIONAL_START} from '../../shared/operational-start.
 import {equipmentGroupName} from '../../shared/equipment-group.mjs';
 import {isDummyEmployeeId} from '../../shared/dummy-employee-ids.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
-import {cardDutyShift,TWELVE_HOUR_CODES} from '../../shared/duty-shift.mjs';
+import {cardDutyShift,TWELVE_HOUR_CODES,twelveHourCard} from '../../shared/duty-shift.mjs';
 import {isAwayEntry,awayPresence} from '../../shared/vtc-training.mjs';
 import {hrAbsences,dutyToken,absentNote,isHrPresentEntry} from '../../shared/hr-attendance-change.mjs';
 import {isOtherStaff,OTHER_STAFF_CATEGORY} from '../../shared/caliber-id-check.mjs';
@@ -200,12 +200,16 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   const dutyShift=cardDutyShift(d,savedShift);
   if(dutyShift.conflict){r.shift='';r.eligible=false;addIssue(r,'Saved shift labels conflict; excluded from duty totals.');}else r.shift=dutyShift.code;
   r.schedule=shiftWindow(shifts,site,date,r.shift)||(TWELVE_HOUR_CODES.includes(r.shift)?savedWindow(date,d.masterShiftStart,d.shiftHours):null);
+  // A 12 Hrs VLB or ELB card under Shift A / B / C, duty date from 1 Dec 2026, is a 12-hour duty for the OT rules (owner,
+  // 2 Dec 2026; shared/duty-shift.mjs), unless the shift is itself that long. Its window stays the Shift Master's: HR Pulse
+  // reads two different times in one shift as a Shift Master conflict. Its HMR hours are checked against 12, not 8.
+  r.twelve=twelveHourCard({kind:r.kind,bookDate:date,shift:r.shift,shiftHours:d.shiftHours})&&!(r.schedule&&r.schedule.hours>=12);
   if(!r.schedule)addIssue(r,'Effective site shift schedule is missing or ambiguous; timing requires review.');
   else if(d.masterShiftStart&&text(d.masterShiftStart).slice(0,5)!==r.schedule.startLabel.slice(-5))addIssue(r,'Saved shift start differs from the effective Shift Master; timing requires review.');
   r.hours=meter(d,'Hmr');r.km=r.kind==='vehicle'?meter(d,'Kmr'):null;r.trips=r.kind==='vehicle'?number(d.completedTrips??d.totalTrips):null;
   // HMR is optional on an LMV card, so a blank one is not a review item; its hours simply stay unavailable.
   const blankLmvHmr=r.kind==='lmv'&&number(d.openingHmr)===null&&number(d.closingHmr)===null;
-  if(r.hours===null||r.schedule&&r.hours>r.schedule.hours){r.performanceValid=false;if(!blankLmvHmr)addIssue(r,'Invalid or excessive HMR hours; performance totals unavailable.');}
+  if(r.hours===null||r.schedule&&r.hours>(r.twelve?12:r.schedule.hours)){r.performanceValid=false;if(!blankLmvHmr)addIssue(r,'Invalid or excessive HMR hours; performance totals unavailable.');}
   if(r.kind==='vehicle'&&(r.km===null||r.trips===null||r.trips<0)){r.performanceValid=false;addIssue(r,'Missing or invalid kilometre / completed-trip values; performance totals unavailable.');}
   rows.push(r);
  }
@@ -237,10 +241,10 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   for(let i=0;i<sameAsset.length;i++)for(let j=i+1;j<sameAsset.length;j++){const a=sameAsset[i],b=sameAsset[j];if(a.hours>0&&b.hours>0&&Math.max(Number(a.data.openingHmr),Number(b.data.openingHmr))<Math.min(Number(a.data.closingHmr),Number(b.data.closingHmr))){for(const r of [a,b])if(r.performanceValid){r.performanceValid=false;addIssue(r,'Overlapping HMR intervals on this asset/shift; performance totals unavailable.');}}}
  }
  const dutiesOf=(saved,review)=>group(saved.filter(r=>r.eligible&&r.employeeKey&&r.shift),r=>JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift])).map(cards=>{
-  const r=cards[0],hours=sum(cards.map(c=>c.performanceValid?c.hours:null));
-  const issue=hours!==null&&r.schedule&&hours>r.schedule.hours;
+  const r=cards[0],hours=sum(cards.map(c=>c.performanceValid?c.hours:null)),twelve=cards.some(c=>c.twelve);
+  const issue=hours!==null&&r.schedule&&hours>(twelve?12:r.schedule.hours);
   if(issue&&review&&!dummyDuty(r))for(const card of cards)addIssue(card,'Combined card HMR exceeds this duty’s scheduled hours; review assignments.');
-  return {key:JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift]),date:r.date,site:r.site,shift:r.shift,employeeKey:r.employeeKey,employeeId:r.employeeId,caliberCode:r.caliberCode,designation:r.designation,employeeName:r.employeeName,schedule:cards.some(c=>c.issues.some(s=>/shift start differs/.test(s)))?null:r.schedule,cards,hours:issue?null:hours,trips:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.trips:null)),km:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.km:null))};
+  return {key:JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift]),date:r.date,site:r.site,shift:r.shift,employeeKey:r.employeeKey,employeeId:r.employeeId,caliberCode:r.caliberCode,designation:r.designation,employeeName:r.employeeName,schedule:cards.some(c=>c.issues.some(s=>/shift start differs/.test(s)))?null:r.schedule,twelve,cards,hours:issue?null:hours,trips:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.trips:null)),km:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.km:null))};
  });
  // OT reads all three log books. The manpower, performance and attendance tables stay VLB and ELB only.
  const core=deduped.filter(r=>r.kind!=='lmv'),otDuties=dutiesOf(deduped,true),duties=core.length===deduped.length?otDuties:dutiesOf(core,false);
@@ -267,7 +271,9 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
    source:cardSource(d.cards),batches:unique(d.cards.flatMap(r=>r.batchNames||[])).join('; '),
    // MIS-HR OT Report (owner, 28 Nov 2026): the Shift Master start and end (ms) give an OT shift its hours and tell back to
    // back from a gap; hrAbsent marks a duty HR Pulse marked absent where the read keeps it (the OT read: the card stands).
-   sched:d.schedule?[d.schedule.start,d.schedule.end]:null,...(d.cards[0].hrAbsent?{hrAbsent:true}:{}),
+   // twelve: a 12 Hrs card under Shift A / B / C from 1 Dec 2026 (shared/duty-shift.mjs); the MIS-HR OT report and the
+   // Final Attendance Roster read the duty as they read a Day / Night duty.
+   sched:d.schedule?[d.schedule.start,d.schedule.end]:null,...(d.twelve?{twelve:true}:{}),...(d.cards[0].hrAbsent?{hrAbsent:true}:{}),
    ...(hr?{start:d.schedule?.startLabel||'',end:d.schedule?.endLabel||'',scanned:d.cards.some(card=>card.data.scanCardId)}:{})};
  }).sort((x,y)=>x.date.localeCompare(y.date)||x.site.localeCompare(y.site)||x.shift.localeCompare(y.shift)||x.employeeName.localeCompare(y.employeeName));
  const visibleExceptions=exceptions.filter(e=>rowMatches(e.record,f)).map(({record,...e})=>({...e,site:siteName(e.site),siteKey:canonicalSiteName(e.site),logBook:logBookCode(record.kind)}));
@@ -468,7 +474,7 @@ function buildOt(duties,filters,marks=new Map(),linked=new Map(),{twoSites=true}
  for(const person of group(real,d=>JSON.stringify([d.employeeKey,canonicalSiteName(d.site)]))){
   const byDay=group(person,d=>d.date).sort((a,b)=>a[0].date.localeCompare(b[0].date));
   // The Shift A duties that follow the night's Shift C back to back: OT by the overnight case, never a date's normal shift.
-  const afterNight=new Set(person.filter(d=>d.shift==='S1'&&person.some(third=>third.shift==='S3'&&nextReportDate(third.date)===d.date&&third.schedule&&d.schedule&&third.schedule.end===d.schedule.start)).map(d=>d.key));
+  const afterNight=new Set(person.filter(d=>d.shift==='S1'&&!d.twelve&&person.some(third=>third.shift==='S3'&&!third.twelve&&nextReportDate(third.date)===d.date&&third.schedule&&d.schedule&&third.schedule.end===d.schedule.start)).map(d=>d.key));
   const add=(set,reason,severity)=>{
    // Only the later shifts of a case are OT (owner, 28 Nov 2026: "if a person does A and B shift, then B should be OT").
    // The first shift stays a normal duty; it is only noted as linked to the case.
@@ -481,16 +487,19 @@ function buildOt(duties,filters,marks=new Map(),linked=new Map(),{twoSites=true}
    const ordered=inOrder(set);
    events.push(caseOf(ordered,severity,reason,ordered[0].site,later.filter(d=>d!==normal).map(d=>d.date+' '+d.shift).join('; ')));
   };
-  for(const day of byDay){if(day.length<2)continue;const codes=new Set(day.map(d=>d.shift)),s=n=>day.find(d=>d.shift==='S'+n),adjacent=(a,b)=>a?.schedule&&b?.schedule&&a.schedule.end===b.schedule.start;
+  // eight: an 8-hour Shift A / B / C duty. A 12 Hrs card under Shift A / B / C from 1 Dec 2026 (twelve) is read as a Day /
+  // Night duty is: brown beside another shift of the date, never part of a red or orange pattern (owner, 2 Dec 2026).
+  const eight=d=>/^S[123]$/.test(d.shift)&&!d.twelve;
+  for(const day of byDay){if(day.length<2)continue;const plain=day.filter(d=>!d.twelve),codes=new Set(plain.map(d=>d.shift)),s=n=>plain.find(d=>d.shift==='S'+n),adjacent=(a,b)=>a?.schedule&&b?.schedule&&a.schedule.end===b.schedule.start;
    // A 12-hour Day / Night duty beside a Shift A / B / C duty of the same date is usually one piece of work written on two
    // cards, so the day is checked, never coloured red or orange by the 8-hour patterns (owner, 28 Nov 2026).
-   if([...codes].some(code=>/^S[123]$/.test(code))&&[...codes].some(code=>!/^S[123]$/.test(code)))add(day,'REVIEW — 12-hour (Day / Night) and 8-hour (Shift A / B / C) duties on one day; check the cards','review');
+   if(day.some(eight)&&day.some(d=>!eight(d)))add(day,day.some(d=>!/^S[123]$/.test(d.shift))?'REVIEW — 12-hour (Day / Night) and 8-hour (Shift A / B / C) duties on one day; check the cards':'REVIEW — 12-hour (12 Hrs card) and 8-hour (Shift A / B / C) duties on one day; check the cards','review');
    else if([1,2,3].every(n=>codes.has('S'+n)))add(day,'RED — All three shifts; red takes priority','red');
    else if(adjacent(s(1),s(2))||adjacent(s(2),s(3)))add(day,'RED — Back-to-back OT','red');
    else if(s(1)&&s(3)&&!s(2)&&s(1).schedule&&s(3).schedule&&s(3).schedule.start>s(1).schedule.end)add(day,'ORANGE — Shift A and Shift C with a shift gap','orange');
    else add(day,'REVIEW — Multiple duties; schedule or shift pattern needs confirmation','review');
   }
-  for(const third of person.filter(d=>d.shift==='S3')){const first=person.find(d=>d.date===nextReportDate(third.date)&&d.shift==='S1');if(!first)continue;const adjacent=third.schedule&&first.schedule&&third.schedule.end===first.schedule.start;add([third,first],adjacent?'RED — Shift C followed by next day’s Shift A':'REVIEW — Overnight duties; schedule continuity is unconfirmed',adjacent?'red':'review');}
+  for(const third of person.filter(d=>d.shift==='S3'&&!d.twelve)){const first=person.find(d=>d.date===nextReportDate(third.date)&&d.shift==='S1'&&!d.twelve);if(!first)continue;const adjacent=third.schedule&&first.schedule&&third.schedule.end===first.schedule.start;add([third,first],adjacent?'RED — Shift C followed by next day’s Shift A':'REVIEW — Overnight duties; schedule continuity is unconfirmed',adjacent?'red':'review');}
  }
  // The second pass: one person over every site. Only duties at two different sites form a case here; a pattern that would
  // need review across sites gets no colour.

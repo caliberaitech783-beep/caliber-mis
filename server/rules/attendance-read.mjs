@@ -19,7 +19,9 @@ const FEED_SUPPORTS=[...HR_FEED_SUPPORTS,'duty-times'];
 const DUTY_FIELDS=['id','date','shift','site','siteKey','employeeKey','employeeId','caliberCode','employeeName','category','equipment','doors','makeModel','logBook','flag','flagLabel','hours','trips','km','books'];
 // The log book, how the duty came in (scanned, manual, zero-trip entry) and its batches: Site Sheet vs Trip Card and
 // Trip Card vs Bio-punch filter and count by them. machineBook: the log book of a zero-trip entry's machine (it has no card).
-const CARD_FIELDS=['logBooks','source','batches','machineBook'];
+// twelve: a 12 Hrs card under Shift A / B / C from 1 Dec 2026 (shared/duty-shift.mjs), for the roster and the MIS-HR OT
+// report. The HR feed lines do not carry it.
+const CARD_FIELDS=['logBooks','source','batches','machineBook','twelve'];
 const PRESENCE_FIELDS=['date','shift','site','siteKey','employeeKey','employeeId','caliberCode','employeeName','equipment','doors','makeModel','flag','flagLabel','trips','actual'];
 const pick=(row,fields)=>Object.fromEntries(fields.map(k=>[k,row[k]]));
 

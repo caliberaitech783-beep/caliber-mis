@@ -432,6 +432,21 @@ test('a batch owner can start an additional ELB card from the same machine row',
  assert.equal(calls[0].body.requestKey,'relief-key');
 });
 
+// Owner, 2 Dec 2026: Day / Night is for LMV only. From duty date 1 Dec the ELB Manual machine entry offers the batch
+// shift alone (already chosen, Shift Hrs is still picked); a card saved as Day keeps Day (test/day-night-lmv-only.test.mjs).
+test('ELB Manual machine entry offers Day / Night only before 1 December, or on a card saved with it',async()=>{
+ const shiftList=async(report_date,machine=fleet[0])=>{
+  const h=hooks();
+  const {VlbFleetStepper}=await compile('vlb-fleet-stepper.jsx',{React,SmartSelect:'select',useState:h.useState,useEffect:()=>{}},['VlbFleetStepper']);
+  const tree=VlbFleetStepper({session:{token:'t'},batch:{id:'batch1',site:'Sasti OC',shift:'S1',report_date,fleet:[machine]},options:{employees:[]},embedded:true});
+  const select=nodes(tree,n=>n.props['aria-label']==='Manual ELB Shift')[0];
+  return {options:nodes(select,n=>n.type==='option').map(n=>n.props.value),value:select.props.value,hours:nodes(tree,n=>n.props['aria-label']==='Manual ELB Shift Hrs')[0].props.value};
+ };
+ assert.deepEqual(await shiftList('2026-11-30'),{options:['','batch','day','night'],value:'',hours:''});
+ assert.deepEqual(await shiftList('2026-12-01'),{options:['','batch'],value:'batch',hours:''},'the only choice is already made; Shift Hrs is still picked');
+ assert.deepEqual(await shiftList('2026-12-01',{...fleet[0],saved_at:'2026-12-01T03:00:00Z',logbook:{manualShift:'day',shiftHours:12}}),{options:['','batch','day'],value:'day',hours:12});
+});
+
 test('Jayant OC displays its server-provided Shift Master duration without an editable 8/12 restriction',async()=>{
  for(const [site,shift,expected,disabled] of [['Jayant OC','S2',[8],true],['jayant ob','S2',[8],true],['Jayant OC','S1',[8],true],['Sasti OC','S2',['',8,12],false]]){
   const h=hooks();
