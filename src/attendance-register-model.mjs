@@ -12,6 +12,10 @@
 //                 shift has not ended. Nothing saved that day is counted until every shift of it is locked.
 //  (blank)        a date after today
 // The register has no weekly-off, holiday or leave list yet, so such a day shows as A once the day is locked.
+// Double-duty days (owner, 2 Dec 2026, Majri OC CMLL1721: "showing 9, but it is 7"): a day with two or more separate duties.
+// A 12-hour Day / Night card over a Shift A / B / C card of the date is the same work (shared/duty-overlap.mjs), so PD+1 and
+// PN+3 are not double; PD+1+2 (A and B) still is. The day's code keeps every card as saved.
+import {separateDuties} from '../shared/duty-overlap.mjs';
 
 export const REGISTER_VIEWS=['attendance-batch','attendance-month'];
 const DIGITS={S1:'1',S2:'2',S3:'3'};
@@ -66,7 +70,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
   if(state==='future')return {date,code:'',kind:'future',flag:'',lines:[]};
   if(state!=='locked')return {date,code:'?',kind:'pending',flag:'',lines:[]};
   const all=linesBy.get(person.employeeKey+'|'+date)||[],here=all.filter(l=>l.siteKey===siteKey).sort((a,b)=>byText(a.shift,b.shift));
-  if(here.length)return {date,code:'P'+here.map(l=>shiftDigit(l.shift)).join('+'),kind:'present',flag:strongest(here.map(l=>l.flag)),lines:here,shifts:here.map(l=>l.shift)};
+  if(here.length)return {date,code:'P'+here.map(l=>shiftDigit(l.shift)).join('+'),kind:'present',flag:strongest(here.map(l=>l.flag)),lines:here,shifts:here.map(l=>l.shift),double:separateDuties(here).length>1};
   const away=all.filter(l=>l.siteKey!==siteKey);
   if(away.length)return {date,code:'TR',kind:'away',flag:'',lines:away,where:[...new Set(away.map(l=>l.site))].join(', ')};
   return {date,code:'A',kind:'absent',flag:'',lines:[]};
@@ -80,7 +84,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
    const cells=days.map(date=>dayOf(person,siteKey,date)),mine=cells.flatMap(c=>c.kind==='present'?c.lines:[]);
    const count=kind=>cells.filter(c=>c.kind===kind).length,present=count('present'),absent=count('absent');
    return {...person,id:siteKey+'|'+l.employeeKey,cells,duties:mine.length,shiftCounts:Object.fromEntries(shiftCodes.map(s=>[s,mine.filter(m=>m.shift===s).length])),
-    double:cells.filter(c=>c.kind==='present'&&c.lines.length>1).length,present,absent,pending:count('pending'),away:count('away'),
+    double:cells.filter(c=>c.kind==='present'&&c.double).length,present,absent,pending:count('pending'),away:count('away'),
     attendance:percent(present,present+absent),hours:total(mine.map(m=>m.hours)),trips:total(mine.map(m=>m.trips)),km:total(mine.map(m=>m.km)),lines:mine};
   }).sort((a,b)=>byText(a.employeeName,b.employeeName)||byText(a.caliberCode,b.caliberCode));
   return people;
@@ -105,7 +109,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
    const cellOf=p=>p.cells[days.indexOf(r.date)];
    const marked=people.filter(p=>who.has(p.employeeKey)).map(cellOf).filter(Boolean);
    return {id:siteKey+'|'+r.date+'|'+r.shift,siteKey,date:r.date,shift:r.shift,status:r.status,batch:r.batch,present:who.size,
-    double:marked.filter(c=>c.lines.length>1).length,red:marked.filter(c=>c.flag==='red').length,orange:marked.filter(c=>c.flag==='orange').length,yellow:marked.filter(c=>c.flag==='yellow').length,lightyellow:marked.filter(c=>c.flag==='lightyellow').length,review:marked.filter(c=>c.flag==='review').length,zero:marked.filter(c=>c.flag==='zero').length,training:marked.filter(c=>c.flag==='training').length,od:marked.filter(c=>c.flag==='od').length};
+    double:marked.filter(c=>c.double).length,red:marked.filter(c=>c.flag==='red').length,orange:marked.filter(c=>c.flag==='orange').length,yellow:marked.filter(c=>c.flag==='yellow').length,lightyellow:marked.filter(c=>c.flag==='lightyellow').length,review:marked.filter(c=>c.flag==='review').length,zero:marked.filter(c=>c.flag==='zero').length,training:marked.filter(c=>c.flag==='training').length,od:marked.filter(c=>c.flag==='od').length};
   }).sort((a,b)=>byText(a.date,b.date)||byText(a.shift,b.shift));
  };
  // The people of one site on one date: day totals for the date by shift table and the list under Step 3.
@@ -122,7 +126,7 @@ export function batchPeople(register,{siteKey,date,shift}){
  return register.register(siteKey).flatMap(p=>{const cell=p.cells[i];if(!cell||cell.kind!=='present'||!cell.shifts.includes(shift))return [];
   const list=cell.lines.filter(l=>l.shift===shift);
   return [{id:p.id+'|'+date+'|'+shift,employeeKey:p.employeeKey,caliberCode:p.caliberCode,employeeName:p.employeeName,category:p.category||'—',categories:[...new Set(list.map(l=>String(l.equipment||'').trim()||NO_CATEGORY))],logBook:[...new Set(list.map(l=>l.logBook))].join(' + '),doors:[...new Set(list.map(l=>l.doors).filter(Boolean))].join('; '),equipment:[...new Set(list.map(l=>l.equipment).filter(Boolean))].join('; '),
-   hours:total(list.map(l=>l.hours)),trips:total(list.map(l=>l.trips)),km:total(list.map(l=>l.km)),code:cell.code,flag:cell.flag,flagLabel:cell.lines.length>1?[...new Set(cell.lines.map(l=>l.flagLabel).filter(Boolean))].join('; ')||'Two duties this day':list[0].flagLabel||'Normal duty',books:list.map(l=>l.books).filter(Boolean).join('; ')}];});
+   hours:total(list.map(l=>l.hours)),trips:total(list.map(l=>l.trips)),km:total(list.map(l=>l.km)),code:cell.code,double:Boolean(cell.double),flag:cell.flag,flagLabel:cell.lines.length>1?[...new Set(cell.lines.map(l=>l.flagLabel).filter(Boolean))].join('; ')||'Two duties this day':list[0].flagLabel||'Normal duty',books:list.map(l=>l.books).filter(Boolean).join('; ')}];});
 }
 
 // Step 3 of the batch-wise view: the people of one shift (from batchPeople) by equipment category, most people first, then
@@ -131,7 +135,7 @@ export function batchPeople(register,{siteKey,date,shift}){
 export function batchCategories(people){
  const groups=new Map();
  for(const p of people)for(const name of p.categories){if(!groups.has(name))groups.set(name,[]);groups.get(name).push(p);}
- const line=(id,equipment,list)=>({id,equipment,present:list.length,double:list.filter(p=>p.code.includes('+')).length,
+ const line=(id,equipment,list)=>({id,equipment,present:list.length,double:list.filter(p=>p.double).length,
   red:list.filter(p=>p.flag==='red').length,orange:list.filter(p=>p.flag==='orange').length,yellow:list.filter(p=>p.flag==='yellow').length,lightyellow:list.filter(p=>p.flag==='lightyellow').length,review:list.filter(p=>p.flag==='review').length,zero:list.filter(p=>p.flag==='zero').length,training:list.filter(p=>p.flag==='training').length,od:list.filter(p=>p.flag==='od').length});
  const rows=[...groups].map(([name,list])=>line(name,name,list)).sort((a,b)=>b.present-a.present||byText(a.equipment,b.equipment));
  return {rows,total:line('*','All categories',people)};
