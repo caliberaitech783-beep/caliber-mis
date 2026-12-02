@@ -7,3 +7,4 @@ export function normalizeScannedTime(value){
  return match[1].padStart(2,'0')+':'+match[2].padStart(2,'0');
 }
 export const validScannedTime=value=>typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(normalizeScannedTime(value));
+export const CLOCK_TIME_RULE='Use HH:MM with hours 00-23 and minutes 00-59.';
