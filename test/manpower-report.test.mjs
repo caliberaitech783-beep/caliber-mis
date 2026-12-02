@@ -5,6 +5,7 @@ import {registerManpowerReports,otDateKey,otKeyParts,otKeyChange,otDayKey,OT_BUI
 import {linkVlbTripHandovers} from '../shared/vlb-trip-handover.mjs';
 import {createTextCache} from '../server/services/attendance-answer-cache.mjs';
 import {buildReportInWorker} from '../server/services/report-build-pool.mjs';
+import {otDaysOf} from '../shared/final-roster.mjs';
 
 const site='Sasti OC',date='2026-11-10';
 const shifts=[['A','05:00','13:00'],['B','13:00','21:00'],['C','21:00','05:00']].map(([shiftCode,startTime,endTime],i)=>({id:String(31+i),site,shiftCode,shiftName:'Shift '+shiftCode,startTime,endTime,status:'Active'}));
@@ -1079,4 +1080,18 @@ test('OT & Multiple Duties keeps its finished dates packed, answers the same fro
  assert.equal(part.status,200);assert.equal(dayBuilds(),4,'a week or a day inside the month is already there');
  const inside=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters({...range,from:'2026-11-03',to:'2026-11-12'}),batches});
  assert.deepEqual(part.result.otDuties,inside.otDuties);assert.deepEqual(part.result.ot,inside.ot);
+});
+
+test('a Day / Night duty at a site with no Day / Night in the Shift Master takes the hours saved on its card (2 Dec 2026)',()=>{
+ // Sasti OC's Shift Master here holds Shift A, B and C only. The card was saved as Day, 08:00, 12 hours. Before the fix the
+ // pattern /^(d{1,2}):(d{2})/ matched no time, so the duty had no window at all.
+ const at=clock=>Date.parse(date+'T'+clock+':00+05:30');
+ const day=card(2,1,{manualShift:'day',shiftName:'Day',shiftId:null,masterShiftStart:'08:00',shiftHours:12,assetId:2,door:'V2'});
+ const lines=report([card(1,1),day]).otDuties.filter(d=>d.employeeId==='21'||d.caliberCode==='CMLL101');
+ const dayLine=lines.find(d=>d.shift==='D');
+ assert.ok(dayLine,'the Day duty is a duty line');
+ assert.deepEqual(dayLine.sched,[at('08:00'),at('08:00')+12*3600000],'08:00 to 20:00 IST from the card');
+ assert.equal(otDaysOf(lines),0,'a Day card over Shift A is the same work: no OT in the Final Attendance Roster');
+ const third=report([card(3,3),card(4,3,{manualShift:'day',shiftName:'Day',shiftId:null,bookShiftCode:'S3',masterShiftStart:'08:00',shiftHours:12,assetId:2,door:'V2'})]).otDuties;
+ assert.equal(otDaysOf(third),1,'Day 08:00–20:00 and Shift C 21:00–05:00 do not meet: separate work, one OT day');
 });

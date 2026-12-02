@@ -39,9 +39,10 @@ function shiftWindow(shifts,site,date,code){
  return {start,end,hours:(end-start)/3600000,startLabel:`${date} ${a.slice(0,5)}`,endLabel:`${b<a?nextReportDate(date):date} ${b.slice(0,5)}`};
 }
 // The window a card was saved with (its shift start and hours), for a Day / Night duty at a site whose Shift Master lists
-// no Day or Night entry.
+// no Day or Night entry. Until 2 Dec 2026 the pattern read /^(d{1,2}):(d{2})/ (no backslashes), which matched no time,
+// so every such duty had no window: no hours in the MIS-HR OT report and no overlap check in the Final Attendance Roster.
 function savedWindow(date,start,hours){
- const m=text(start).match(/^(d{1,2}):(d{2})/),h=Number(hours);if(!m||+m[1]>23||+m[2]>59||!(h>0&&h<=24))return null;
+ const m=text(start).match(/^(\d{1,2}):(\d{2})/),h=Number(hours);if(!m||+m[1]>23||+m[2]>59||!(h>0&&h<=24))return null;
  const begin=Date.parse(`${date}T${m[1].padStart(2,'0')}:${m[2]}:00+05:30`),end=begin+h*3600000;
  const label=at=>new Date(at+19800000).toISOString().slice(0,16).replace('T',' ');
  return {start:begin,end,hours:h,startLabel:label(begin),endLabel:label(end)};
