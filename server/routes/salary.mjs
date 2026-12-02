@@ -91,7 +91,7 @@ const RUN_COLUMNS='id,calc_no,site_key,site,month,scheme,pay_date::text AS pay_d
 // finance(): the Finance logins as approver-style lines (server/routes/salary-bank.mjs). A Finance login is listed its
 // locations here and nothing else: no totals, no master, no sheet ("Finance Dept receives bank sheet only").
 // notices: the Telegram notice of each salary stage (server/routes/salary-notices.mjs); a save tells the site's RHR.
-// hrDetails(): HR Pulse's salary details ({people:[{number,bankName,accountNo,ifsc,pan,uan,scheme,skill,fixedSalary,ptState}]},
+// hrDetails(): HR Pulse's salary details ({people:[{number,bankName,accountNo,ifsc,pan,uan,scheme,skill,fixedSalary,ptState,messUnit?,messAmount?}]},
 // caliber-hr server/mis-salary-details.mjs), or null where HR Pulse is not connected.
 // hrLoans: HR Pulse's loans and salary advances (server/routes/salary-hr-loans.mjs; owner, 1 Dec 2026): dues(month) gives
 // the month's dues by employee number, null where HR Pulse is not connected. A person with a loan there has the Salary
@@ -194,9 +194,10 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    const at_=iso();
    for(const {number,name,line,existing} of writes){
     if(line.origin==='manual'){
-     // Only the blanks of HR's own line, and only while it is still HR's own line.
-     await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7
-      WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10`,[number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan]);
+     // Only the blanks of HR's own line and HR Pulse's mess, and only while it is still HR's own line as it was read.
+     await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7,mess_unit=$11,mess_amount=$12
+      WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10 AND mess_unit=$13 AND mess_amount=$14`,
+      [number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan,line.messUnit,line.messAmount,existing.messUnit,existing.messAmount]);
     }else{
      await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,origin,updated_by,updated_name,updated_at,monthly_other_income)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17,$18)
