@@ -29,7 +29,7 @@ import {readScanMasters} from '../services/scan-master-cache.mjs';
 import {SCAN_MASTER_NAMES} from '../services/a-form-people-index.mjs';
 import {logBookSiteScope,siteAllowed,requireLogBookSite,employeeAtLocation,employeeOnHrList} from '../../shared/log-book-access.mjs';
 import {recheckSavedCard,recheckCard,recheckCounts,RECHECK_REASONS,SHIFT_REASONS,canConfirmSaved,canRefreshFromHr,attendanceGap} from '../../shared/caliber-recheck.mjs';
-import {cardDutyShift} from '../../shared/duty-shift.mjs';
+import {cardDutyShift,dayNightEntryIssue} from '../../shared/duty-shift.mjs';
 import {bookShiftCode,selectedMasterShift} from '../../shared/trip-card-rules.mjs';
 import {matchesEmployeeReference} from '../../shared/employee-identity.mjs';
 import {needsDriverConfirm,employeeLeft,employeeDesignation,fetchRefusal} from '../../shared/caliber-id-check.mjs';
@@ -450,6 +450,10 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   const master=selectedMasterShift(shiftRows,card.site,code,card.date);
   if(!master&&!['D','N'].includes(code))fail('The Shift Master has no '+SHIFT_CHOICES[code].shiftName+' entry for '+(displaySiteName(card.site)||card.site)+'. Add it in the Shift Master first.',409);
   const choice=SHIFT_CHOICES[code],by=login(req),at=new Date().toISOString();
+  // Day / Night is for LMV only from duty date 1 Dec 2026 (owner, 2 Dec 2026; shared/duty-shift.mjs): a VLB or ELB card
+  // takes it here only when its own batch is that Day or Night, or the card already holds it.
+  const lmvOnly=dayNightEntryIssue({kind:card.book_type,bookDate:card.date,choice:choice.manualShift,saved:bookShiftCode(data.bookShiftCode)===code?choice.manualShift:text(data.manualShift)});
+  if(lmvOnly)fail(lmvOnly.replace('Select the batch shift (Shift A, B or C)','Choose Shift I, II or III'),409);
   const patch={bookShiftCode:code,cardShift:choice.cardShift,manualShift:choice.manualShift,
    shiftName:master&&bookShiftCode(master.shiftName||master.name)===code?text(master.shiftName||master.name):choice.shiftName,
    ...(master?{shiftId:String(master.id),masterShiftStart:text(master.startTime||master.start)}:{}),

@@ -657,6 +657,23 @@ test('manual cards that mark no attendance are listed: no driver on a working ca
  }finally{await f.close();}
 });
 
+// Owner, 2 Dec 2026: Day / Night is for LMV only. From duty date 1 Dec, Save shift does not put Day or Night on a VLB or
+// ELB card of a Shift A / B / C batch; an LMV card, and a card whose own batch is Day or Night, still take it.
+test('Save shift does not put Day or Night on a December VLB or ELB of a Shift A / B / C batch',async()=>{
+ const f=await fixture();
+ try{
+  const two={employeeId:'2',caliberId:'CMPL4401',employeeName:'DRIVER TWO'};
+  await f.book(30,'vehicle','2026-12-01',MAJRI,{...two,bookShiftCode:'S1',shiftName:'Shift B',assetId:72});
+  await f.book(31,'lmv','2026-12-01',MAJRI,{employeeId:'1',caliberId:'CMPL4400',employeeName:'DRIVER ONE',bookShiftCode:'S1',shiftName:'Shift B',assetId:73});
+  await f.book(32,'equipment','2026-12-01',MAJRI,{...two,bookShiftCode:'N',cardShift:'Day',openingHmr:100,closingHmr:106,trips:[],openingKmr:null,closingKmr:null,assetId:74});
+  const refused=await f.call('/api/caliber-recheck/shift',{logbookId:'30',shift:'D'});
+  assert.equal(refused.status,409,JSON.stringify(refused.body));assert.match(refused.body.error,/LMV only/);
+  assert.equal((await f.saved(30)).data.bookShiftCode,'S1','the card is not changed');
+  assert.equal((await f.call('/api/caliber-recheck/shift',{logbookId:'31',shift:'D'})).status,200,'an LMV card takes Day');
+  assert.equal((await f.call('/api/caliber-recheck/shift',{logbookId:'32',shift:'N'})).status,200,'a card of a Night batch takes Night');
+ }finally{await f.close();}
+});
+
 test('Save shift is on the allowed list and on the screen',()=>{
  const session={login:'site.user',role:'site',permissions:{applications:['Caliber ID Re-check']}};
  const source=readFileSync(new URL('../src/caliber-recheck.jsx',import.meta.url),'utf8');

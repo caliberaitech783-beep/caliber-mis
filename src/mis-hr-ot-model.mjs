@@ -63,14 +63,17 @@ export function buildMisHrOt({duties=[],lockedDays=null,from,to}){
    const day=byDate.get(date);let dayLocked=isLocked(first.siteKey,date);
    const shifts=SHIFTS.filter(s=>day.has(s)),other=[...day.keys()].filter(s=>!SHIFTS.includes(s)).sort();
    const ot=new Map();// shift → {severity, reason}
-   const a=day.get('S1');
+   // A 12 Hrs card under Shift A / B / C from 1 Dec 2026 (twelve; shared/duty-shift.mjs) is read as a Day / Night duty
+   // is (owner, 2 Dec 2026): it is no part of the overnight case, and its day beside another shift is brown, no OT.
+   const plain=duty=>duty&&!duty.twelve?duty:undefined;
+   const a=plain(day.get('S1'));
    // Rule 3: Shift C the day before, back to back. Inside the dates the day before is looked at directly; on the first
    // date the read's own colour tells it (the day before is outside the duty lines).
    // Payroll reads locked days only: when the day before is not locked its cards are not read, so whether a Shift A
    // follows a Shift C cannot be told yet. That person's day waits (?) until the day before is locked too.
    if(a&&locked&&!isLocked(first.siteKey,nextDate(date,-1))){pendingOvernight.push({siteKey:first.siteKey,date,employeeKey:first.employeeKey});dayLocked=false;}
    else if(a){
-    const prev=byDate.get(nextDate(date,-1))?.get('S3');
+    const prev=plain(byDate.get(nextDate(date,-1))?.get('S3'));
     const overnight=prev?adjacent(prev,a):date===from&&String(a.flagLabel||'').includes('Shift C followed by next day');
     if(overnight){
      // Rule 10: the day before is not locked yet, so this day waits (?) and adds nothing until both days are locked.
@@ -79,7 +82,7 @@ export function buildMisHrOt({duties=[],lockedDays=null,from,to}){
     }
    }
    // A day that mixes 12-hour Day / Night duties with Shift A / B / C is a brown case (owner, 28 Nov 2026, PR 597): no OT.
-   const pattern=other.length?null:dayPattern(day);
+   const pattern=other.length||shifts.some(s=>day.get(s).twelve)?null:dayPattern(day);
    if(pattern){
     // Rule 4: the first shift of the date that is not already OT is normal; the rest are OT.
     let normalTaken=false;
