@@ -45,6 +45,21 @@ test("each payroll family is recorded under the event type its own work uses, fo
   }
 });
 
+// Owner, 2 Dec 2026: "record dashboard refusals too".
+test("a refused read of the Payroll Dashboard is recorded too, in plain words, with the site it asked for", () => {
+  assert.equal(auditShouldRecord("GET", "/api/payroll-dashboard/site", {statusCode: 403}), true);
+  const refusal = auditPayrollRefusal("GET", "/api/payroll-dashboard/site", {statusCode: 403, signedIn, query: {site: "Majri OC", month: "2026-11", list: "days"}});
+  assert.deepEqual([refusal.eventType, refusal.module, refusal.action], ["Payroll", "Payroll Dashboard", "Open a site on the Payroll Dashboard"]);
+  assert.deepEqual(refusal.changedFields.map((entry) => [entry.field, entry.after]), [["site", "Majri OC"], ["month", "2026-11"], ["list", "days"]]);
+  // Every refusal from 400 up, as for the other payroll screens: a month or a list that cannot be opened is one too.
+  assert.equal(auditPayrollRefusal("GET", "/api/payroll-dashboard/status", {statusCode: 400, signedIn, query: {month: "2026-10"}}).action, "Open the Payroll Dashboard");
+  // A login with no site gets an empty list, which is no refusal.
+  assert.equal(auditPayrollRefusal("GET", "/api/payroll-dashboard/status", {statusCode: 200, signedIn, query: {month: "2026-11"}}), null);
+  // Kept in the audit trail only. The Salary Tracker's Problems are the requests of the three families where payroll
+  // work is done; a refused look at the dashboard (or at the tracker itself) is not a problem met while doing it.
+  assert.deepEqual(PAYROLL_PATHS, ["/api/attendance-approval", "/api/final-roster", "/api/salary"]);
+});
+
 test("a one-time password or a password a refused request carried is never kept", () => {
   const refusal = auditPayrollRefusal("POST", "/api/salary/review/otp/verify", {statusCode: 400, signedIn, body: {site: "Majri OC", otp: "482913", code: "482913"}});
   assert.deepEqual(refusal.changedFields.map((entry) => [entry.field, entry.after]), [["site", "Majri OC"], ["otp", "[protected]"], ["code", "[protected]"]]);
@@ -57,7 +72,7 @@ test("not a payroll refusal: a request that went through, nobody signed in, anot
   assert.equal(auditPayrollRefusal("POST", "/api/salary/save", {statusCode: 401, signedIn: false, body}), null, "a signed-out browser is not a person facing a payroll issue");
   assert.equal(auditPayrollRefusal("POST", "/api/vlb-batches", {statusCode: 500, signedIn, body}), null);
   assert.equal(auditPayrollRefusal("GET", "/api/salary-slips", {statusCode: 403, signedIn}), null);
-  assert.equal(auditPayrollRefusal("GET", "/api/payroll-dashboard/status", {statusCode: 403, signedIn}), null);
+  assert.equal(auditPayrollRefusal("GET", "/api/payroll-dashboards", {statusCode: 403, signedIn}), null);
   assert.equal(auditPayrollRefusal("POST", "/api/salary/save", {statusCode: 409, signedIn, eventType: "Payroll", body}), null, "the handler's own record stands");
   assert.equal(auditPayrollRefusal("POST", "/api/salary/save"), null);
 });

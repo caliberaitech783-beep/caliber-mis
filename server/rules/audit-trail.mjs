@@ -164,12 +164,15 @@ export function auditShouldRecord(method = "", path = "", {statusCode = 0, event
 // A refused or failed payroll request of a signed-in person (Salary Tracker, owner 2 Dec 2026: "Are they facing any
 // issues?"). The payroll routes answer a refusal without naming an event type, so it fell under the hidden "Activity" and
 // was never stored. It is recorded under the event type the same work uses when it goes through, in plain words, with
-// what was asked: a read sends its site in the address, a write in its body. One list with PAYROLL_PATHS of
-// shared/salary-tracker.mjs (a test holds the two together).
+// what was asked: a read sends its site in the address, a write in its body. Every one of PAYROLL_PATHS of
+// shared/salary-tracker.mjs is here (a test holds that), and the Payroll Dashboard beside them.
 const PAYROLL_REFUSALS = Object.freeze([
   ["/api/attendance-approval", "Approval", "Attendance approval"],
   ["/api/final-roster", "Attendance", "Final Attendance Roster"],
   ["/api/salary", "Payroll", "Salary processing"],
+  // Owner, 2 Dec 2026: "record dashboard refusals too". Kept in the audit trail only: the dashboard only shows, so its
+  // refusals are not among PAYROLL_PATHS, the requests the Salary Tracker counts as problems met while doing payroll.
+  ["/api/payroll-dashboard", "Payroll", "Payroll Dashboard"],
 ]);
 const plainObject = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
 

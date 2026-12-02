@@ -227,12 +227,13 @@ test('a rupee figure is told only where it adds up more than one person\'s pay',
 test('out-of-date sheet: saved before the roster was unlocked',()=>{
  const unlocked=facts({sheets:[sheet()]}),steps=siteSteps(unlocked);
  assert.equal(stateOf(steps,7),'stop');
- assert.match(stepOf(steps,7).stops.join(' '),/SC-0002 was saved before the roster was unlocked\. Office HR saves it again after the lock\./);
+ // The words of Sr 1 of the Payroll Dashboard for the same sheet ("out of date, to be saved again"): one page, one wording.
+ assert.deepEqual(stepOf(steps,7).stops,['SC-0002 is out of date, to be saved again by Office HR after the lock: it was saved before the roster was unlocked.']);
  assert.equal(stateOf(steps,9),'none','a sheet that must be saved again is not with RHR');
  assert.equal(siteLine(unlocked).standsAt.sr,1);
  const relocked=facts({roster:{...LOCKED_ROSTER,lockedAt:'2026-12-02T08:00:00.000Z'},sheets:[sheet()]});
  assert.equal(stateOf(siteSteps(relocked),7),'stop');
- assert.match(stepOf(siteSteps(relocked),7).stops.join(' '),/SC-0002 .* Office HR saves it again/);
+ assert.deepEqual(stepOf(siteSteps(relocked),7).stops,['SC-0002 is out of date, to be saved again by Office HR: it was saved before the roster was unlocked and locked again.']);
  assert.deepEqual([siteLine(relocked).standsAt.sr,siteLine(relocked).waitingWith],[7,'Office HR']);
  const approved=facts({sheets:[sheet({status:'approved'})]});
  assert.notEqual(stateOf(siteSteps(approved),7),'stop','an approved sheet is opened again by a Director, not saved again');
