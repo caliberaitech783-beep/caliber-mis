@@ -25,6 +25,7 @@ const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(nod
 const TripTimingReport=()=>null;
 // The Loading Equipment-wise tab does the same with its "All machines list" sub-tab.
 const LoadingMachineReport=()=>null;
+const OperationsExcelDownload=()=>null;
 // The reports that were one long table open in steps (owner, 17 Nov 2026). Since 18 Nov 2026 the server works the steps
 // out (test/operations-steps-api.test.mjs); the screen hands the server's answer and what is open to the steps.
 const SavedReportSteps=()=>null;
@@ -38,7 +39,7 @@ async function component(file,name,scope={},initial=[]){
   const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
   const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),file,{jsx:{runtime:'classic'}});
   const slots=[...initial];let cursor=0;
-  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
+  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,OperationsExcelDownload,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
   const render=new Function(...Object.keys(environment),code+';return '+name)(...Object.values(environment));
   const draw=props=>{cursor=0;return render({...props,ReportSection})};
   draw.slots=slots;
@@ -52,6 +53,9 @@ test('all operational reports use shared controls with full filtered data, prese
   for(const {id} of operations.operationReports.filter(r=>!['manpower','employee','ot'].includes(r.id))){
     render.slots[STEP_SLOT]=stepAnswer(id,filters);
     const tree=render({session:{token:'test'},reportId:id}),selected=operations.filterRecords(operations.normalise(records),filters);
+    const exports=nodes(tree,OperationsExcelDownload);
+    assert.equal(exports.length,['timing','loading'].includes(id)?1:0,id);
+    if(exports.length)assert.equal(exports[0].props.filters,filters);
     const expected=operations.buildOperationReport(id,selected,{...data,filters,monthly:false});
     if(hasReportSteps(id)){
       const [steps]=nodes(tree,SavedReportSteps);

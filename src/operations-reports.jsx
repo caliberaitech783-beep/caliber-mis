@@ -8,6 +8,7 @@ import SavedReportSteps,{CLOSED_STEPS} from './saved-report-steps.jsx';
 import {hasReportSteps} from './saved-report-steps-model.mjs';
 import TripTimingReport from './trip-timing-report.jsx';
 import LoadingMachineReport from './loading-machine-report.jsx';
+import OperationsExcelDownload from './operations-excel-download.jsx';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {operationReports,requirements,normalise,filterRecords,reportRecords,buildOperationReport} from './operations-report-model.mjs';
 import './operations-reports.css';
@@ -118,6 +119,7 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[monthly,setMonthly]=useState(false);
  const id=operationReports.some(r=>r.id===reportId)?reportId:'daily',definition=operationReports.find(r=>r.id===id);
  const parts=OPERATIONS_LOGBOOKS_ONLY.has(id)?'logbooks':'';
+ const excelReading=useRef(null);
  const valid=filters.from&&filters.to&&filters.from>='2026-11-01'&&filters.to>='2026-11-01'&&filters.from<=filters.to&&(Date.parse(filters.to)-Date.parse(filters.from))/86400000<=365;
  const days=rangeDays(filters.from,filters.to),[loadReading,setLoadReading]=useState(null);
  const stepped=hasReportSteps(id);
@@ -131,7 +133,10 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
    setBusy(true);const reading=operationsData(filters.from,filters.to,session.token,reload>0,parts);setLoadReading(reading);reading.promise.then(result=>{
    // The time is kept once per reading, on this computer, so the next clock can say how long it took last time.
    const stats=reading.stats();if(stats&&!stats.kept){stats.kept=true;rememberLoadTime(loadTimeKey(parts,days),stats.ms);}
-   if(!stopped)setData({...result,reportRange:filters.from+'|'+filters.to,loadStats:stats});}).catch(e=>{if(!stopped)setError(e.message);}).finally(()=>{if(!stopped)setBusy(false);});return()=>{stopped=true;reading.release();};},[filters.from,filters.to,session.token,reload,valid,parts,stepped,Boolean(requirements[id])]);
+   if(!stopped){
+    excelReading.current={token:session.token,reload,parts};
+    setData({...result,reportRange:filters.from+'|'+filters.to,loadStats:stats});
+   }}).catch(e=>{if(!stopped)setError(e.message);}).finally(()=>{if(!stopped)setBusy(false);});return()=>{stopped=true;reading.release();};},[filters.from,filters.to,session.token,reload,valid,parts,stepped,Boolean(requirements[id])]);
  const all=useMemo(()=>normalise(data?.records||[]),[data]);
  const effective=id==='missing'?{...filters,employee:'',workOrder:''}:filters;
  const selected=useMemo(()=>reportRecords(id,filterRecords(all,effective)),[all,filters,id]);
@@ -142,12 +147,23 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  const options=(key,label)=>[...new Map(optionRows.filter(r=>!filters.site||sameSite(r.location,filters.site)).map(r=>[String(r[key]||''),r[label]||r[key]])).entries()].filter(([v])=>v).sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
  const field=(key,label,choices)=> <label>{label}<SmartSelect value={filters[key]} onChange={e=>set(key,e.target.value)} disabled={id==='missing'&&['employee','workOrder'].includes(key)}><option value="">All</option>{choices.map(([value,text])=><option key={value} value={value}>{text}</option>)}</SmartSelect></label>;
  const canExport=Boolean(data)&&!busy&&!error&&valid&&data.reportRange===filters.from+'|'+filters.to;
+ const excelReady=canExport&&excelReading.current?.token===session.token&&excelReading.current?.reload===reload&&excelReading.current?.parts===parts;
+ const excelOptions={assets:data?.assets||[], fleet:data?.fleet||[], batches:data?.batches||[],
+  pulseBreakdowns:data?.pulseBreakdowns??null,pulseBreakdownsError:data?.pulseBreakdownsError||''};
  const recordDateFilter={value:encodeDateRange(filters.from,filters.to),onChange:value=>{const range=parseDateRange(value);setFilters(current=>({...current,from:range?.from||monthStartDate(today()),to:range?.to||today()}));}};
  // The table of the chosen report. The Trip Timing tab shows it as its "All trip rows" view, beside the two delay views,
  // and the Loading Equipment-wise tab as its "All machines list" view, beside the working and idle time view.
  const table=<ReportSection key={id} reportKey={definition.title} recordDateFilter={recordDateFilter} dataReady={canExport} title={definition.title+' · '+filters.from+' to '+filters.to} category={'operations-'+id} description={'Filters: '+(Object.entries(effective).filter(([key,value])=>value&&!['from','to'].includes(key)).map(([key,value])=>key+': '+value).join(' · ')||'All assigned records')} columns={report.columns.map((label,index)=>({key:id+'-'+index,label,value:row=>row[index]}))} rows={report.rows} emptyMessage="No matching records or exceptions found."/>;
  return <section className="operations-reports">
-  <header><div><small>MIS / REPORTS / {definition.group}</small><h1>{definition.title}</h1><p>Saved operational records · {filters.from} to {filters.to}{!busy&&data?.loadStats&&data.reportRange===filters.from+'|'+filters.to?' · '+loadedText(data.loadStats):''}</p></div><div className="op-actions"><button onClick={()=>setReload(v=>v+1)} disabled={busy}>Refresh</button></div></header>
+  <header>
+   <div><small>MIS / REPORTS / {definition.group}</small><h1>{definition.title}</h1><p>Saved operational records · {filters.from} to {filters.to}{!busy&&data?.loadStats&&data.reportRange===filters.from+'|'+filters.to?' · '+loadedText(data.loadStats):''}</p></div>
+   <div className="op-actions">
+    {parts&&<OperationsExcelDownload key={JSON.stringify([session.token,id,reload,effective])} id={id} title={definition.title}
+     filters={effective} records={selected} context={all} options={excelOptions} disabled={!excelReady} today={today()}
+     readBoundary={date=>operationsData(date,date,session.token,false,parts)}/>}
+    <button type="button" onClick={()=>setReload(v=>v+1)} disabled={busy}>Refresh</button>
+   </div>
+  </header>
   <div className="op-report-picker"><label>Report<SmartSelect value={id} onChange={e=>onSelect(e.target.value)}>{[...new Set(operationReports.map(r=>r.group))].map(group=><optgroup label={group} key={group}>{operationReports.filter(r=>r.group===group).map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</optgroup>)}</SmartSelect></label></div>
   <div className="op-filters"><label>From<input type="date" min="2026-11-01" value={filters.from} onChange={e=>set('from',e.target.value)}/></label><label>To<input type="date" min="2026-11-01" value={filters.to} onChange={e=>set('to',e.target.value)}/></label>{field('site','Site',stepped?step.options?.site||[]:siteChoices([...all.map(r=>r.location),...(data?.assets||[]).map(a=>a.site)]).map(v=>[v,v]))}{field('shift','Shift',stepped?step.options?.shift||[]:shiftChoices(optionRows.filter(r=>!filters.site||sameSite(r.location,filters.site)).map(r=>r.shiftName)).map(v=>[v,v]))}{field('asset','Vehicle / equipment',stepped?step.options?.asset||[]:options('assetId','door'))}{field('employee','Driver / operator',stepped?step.options?.employee||[]:options('employeeId','employeeName'))}{field('workOrder','Work order',stepped?step.options?.workOrder||[]:options('workOrderContract','workOrderContract'))}{['loading','timing'].includes(id)&&field('loading','Loading equipment',[...new Set(all.flatMap(r=>(r.trips||[]).map(t=>t.equipmentName)))].sort().map(v=>[v,v]))}{id==='trends'&&<label>Grouping<SmartSelect value={monthly?'monthly':'daily'} onChange={e=>setMonthly(e.target.value==='monthly')}><option value="daily">Daily</option><option value="monthly">Monthly</option></SmartSelect></label>}</div>
   {!valid&&<p role="alert">Choose a valid date range of at most 366 days.</p>}{(stepped?step.error:error)&&<p role="alert">{stepped?step.error:error}</p>}{!stepped&&busy&&<LoadClock reading={loadReading} days={days} parts={parts}/>}{stepped&&step.busy&&!step.current&&<StepClock startedAt={step.startedAt}/>}

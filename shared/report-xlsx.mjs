@@ -162,4 +162,4 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
   ]);
 }
 
-export {buildXlsxSheetsWorkbook,zipStoredFiles,escapeExportHtml};
+export {buildXlsxSheetsWorkbook,zipStoredFiles,escapeExportHtml,escapeXlsxText};
