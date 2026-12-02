@@ -44,8 +44,8 @@ import {VLB_BATCH_SCHEMA,assertVlbBatchWrite,lockVlbBatchWrites,lockVlbBatchScop
 import {assertCombinedShiftMeters} from '../rules/log-book-shift-hmr.mjs';
 import {assertSingleVlbCardPerShift} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tripSourceFields,tagSheetTrips,joinSheetTrips} from '../../shared/trip-card-sheet.mjs';
-import {newRulesApply} from '../../shared/duty-date-rules.mjs';
-import {dayNightEntryIssue} from '../../shared/duty-shift.mjs';
+import {newRulesApply,newRulesApplyOn} from '../../shared/duty-date-rules.mjs';
+import {dayNightEntryIssue,strictShiftIssue,lmvBatchDuty} from '../../shared/duty-shift.mjs';
 import {twoStageEnabled,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {assertLmvBatchWrite,assertElbBatchWrite,syncElbBatchRecord} from '../rules/vlb-batch-stages.mjs';
 import {VLB_CARD_COUNTER_SCHEMA,allocateVlbCardNumber} from '../../shared/vlb-card-number.mjs';
@@ -189,7 +189,8 @@ const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r
 // save reads it once, from the shared master copy, before its transaction starts).
 // savedManualShift: the Day / Night choice of the saved card this save belongs to, when the caller has read it (the ELB
 // Manual machine entry: the machine's saved card, also for its relief card). Otherwise it is read from the edited card.
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId:editedId=null,requestKey=null,savedManualShift}={}){
+// savedShift: the shift labels and Shift Hrs of that saved card, for the strict shift rule (shared/duty-shift.mjs).
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null}={}){
  requireOperationalDate(input.bookDate||systemBookDate());
  // A retried save (the same save reference) is judged as the card it already saved, never against itself (owner, 1 Dec
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
@@ -212,6 +213,11 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  // Day / Night on a VLB or ELB from duty date 1 Dec 2026 stands only on a card already saved with it (shared/duty-shift.mjs).
  if(savedManualShift===undefined&&recordId&&manualEntry&&dayNightEntryIssue({kind,bookDate:input.bookDate||systemBookDate(),choice:input.manualShift}))
   savedManualShift=(await client.query("SELECT data->>'manualShift' AS manual_shift FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[recordId])).rows[0]?.manual_shift;
+ // The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs): VLB and ELB shifts are 8 hours from duty date
+ // 1 Dec 2026. A scanned card takes its batch's shift already (shared/scan-batch-context.mjs); "12" read from the paper
+ // as its hours is taken as the shift's 8 in the same way, so the reader never stops a scanned card on it. Jayant keeps
+ // its own hours.
+ if(!manualEntry&&(kind==='vehicle'||kind==='equipment')&&newRulesApplyOn(input.bookDate||systemBookDate())&&!isJayantSite(input)&&Number(input.shiftHours)===12&&['S1','S2','S3'].includes(bookShiftCode(input.cardShift||input.bookShiftCode)))input={...input,shiftHours:8};
  const data=normalizeLogBook(kind,input,{manualEntry,savedManualShift,noTrips:kind!=='equipment'&&isNoTripVehicle(selectedAsset)});
  const jobRows=[...(data.trips||[]),...(data.jobDetails||[])];
  const tripOrderIds=[...new Set(jobRows.filter(row=>row.workOrderId).map(row=>String(number(row.workOrderId,'Job Work Order',{integer:true}))))];
@@ -261,6 +267,17 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
      Object.assign(data,{door:text(asset.door||asset.doorNo||equipmentDoorNumber(asset)),assetName:text(asset.equipmentName||asset.equipment||asset.name||asset.group),registration:text(asset.registration||asset.reg),employeeName:employee?text(employee.employee||employee.name||employee.login):'',caliberId:employee?employeeCode(employee):'',shiftName:text(shift?.shiftName||shift?.name||shift?.shift||(manualLmvShift==='day'?'Day':manualLmvShift==='night'?'Night':'')),masterShiftStart:text(shift?.startTime||shift?.start)});
  if(kind==='vehicle'){data.bookShiftCode=bookShiftCode(data.cardShift)||(optionalShift?bookShiftCode(input.bookShiftCode):'')||bookShiftCode(shift?.shiftCode)||bookShiftCode(data.shiftName);if(!data.bookShiftCode)fail('Select a marked Trip Card shift (I, II, III, Day or Night) for the book number.');}
  else data.bookShiftCode=(kind==='lmv'&&manualEntry?'':bookShiftCode(input.bookShiftCode))||bookShiftCode(data.cardShift)||bookShiftCode(shift?.shiftCode)||bookShiftCode(data.shiftName)||'';
+ // The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs), for every card whatever its route, by duty date
+ // from 1 Dec 2026: VLB and ELB are Shift A, B or C of 8 hours, never Day, Night or 12 Hrs; an LMV is Day in a Shift A
+ // batch, Night in a Shift C batch and not entered in a Shift B batch. A scanned LMV card has no Shift list, so it takes
+ // the one shift its batch allows. A saved card keeps the shift it holds.
+ if(kind==='lmv'&&!manualEntry&&!data.manualShift&&newRulesApply(data)){const duty=lmvBatchDuty(data.bookShiftCode||data.cardShift);if(duty)data.manualShift=duty;}
+ {
+  const judge=saved=>strictShiftIssue({kind,bookDate:data.bookDate,data,saved,flexibleHours:isJayantSite(data)});
+  let strict=judge(savedShift);
+  if(strict&&!savedShift&&recordId)strict=judge((await client.query('SELECT data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL',[recordId])).rows[0]?.data??null);
+  if(strict)fail(strict);
+ }
  // Trip times are saved on the shift's clock (owner, 17 Nov 2026): "12:50" written on a Shift C card is saved as 00:50,
  // and the written time stays on the row. The minutes of each row and the gap between rows follow the saved times.
  if(kind==='vehicle'&&data.timeMode==='with'){

@@ -169,6 +169,15 @@ export const AUTOMATIONS=[
   format:'The site, then one line per sheet: calc no., month, who did what, how many and how much, and the tab to open',controlledIn:'This page; live server only',
   telegram:context=>state(context.salaryNotices?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['salary-stage']},
   why:context=>[need(context.salaryNotices?.running,'this is not the live server'),misBotWhy(context)]},
+ // Owner, 3 Dec 2026 (the strict shift rule, shared/duty-shift.mjs): "plz remind me on 10 th dec, how many such batches
+ // are pending through telegram."
+ {code:'A31',key:'shift-rule-pending',name:'December VLB / ELB cards still on Day, Night or 12 Hrs (10 December reminder)',category:'Log books',
+  rule:'From duty date 1 December 2026 VLB and ELB work in Shift A, B or C of 8 hours only. December cards saved before that rule as Day, Night or 12 Hrs are not changed by the system; they are counted site-wise and told once',
+  trigger:context=>{const last=context.shiftRuleReminder?.last;return 'Once, at 10:00 on 10 December 2026, on the live server'+(last?.toldAt?`; told: ${last.cards} cards in ${last.batches} batches`:'');},
+  people:'Owner (logins with the owner\'s registered mobile) and Mr Mohit Chadda',
+  format:'Site-wise: cards and batches still on Day, Night or 12 Hrs (VLB and ELB apart), the total, and how to correct a card',controlledIn:'This page; live server only',
+  telegram:context=>state(context.shiftRuleReminder?.live&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-rule-pending']},
+  why:context=>[need(context.shiftRuleReminder?.live,'this is not the live server'),misBotWhy(context)]},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 

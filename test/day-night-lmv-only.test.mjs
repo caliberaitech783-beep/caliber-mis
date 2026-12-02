@@ -46,7 +46,9 @@ test('the Shift list of a manual card: Day / Night for LMV, and for VLB / ELB on
 test('ELB Manual machine entry: the shift check refuses Day / Night from 1 December and accepts batch shift with 12 Hrs',()=>{
  assert.match(manualEntryShiftIssue({choice:'day',shiftHours:12,batchShift:'S2',bookDate:DEC}),/LMV only/);
  assert.equal(manualEntryShiftIssue({choice:'day',shiftHours:12,batchShift:'S2',bookDate:NOV}),'');
- assert.equal(manualEntryShiftIssue({choice:'batch',shiftHours:12,batchShift:'S2',bookDate:DEC}),'','a 12-hour machine is the batch shift with 12 Hrs');
+ // Owner, 3 Dec 2026 (test/strict-shift-rule.test.mjs): VLB and ELB shifts are 8 hours; 12 Hrs is no longer a choice.
+ assert.match(manualEntryShiftIssue({choice:'batch',shiftHours:12,batchShift:'S2',bookDate:DEC}),/8 hours/);
+ assert.equal(manualEntryShiftIssue({choice:'batch',shiftHours:8,batchShift:'S2',bookDate:DEC}),'');
  assert.equal(manualEntryShiftIssue({choice:'day',shiftHours:12,batchShift:'S2',bookDate:DEC,saved:'day'}),'','a saved Day card and its relief card keep Day');
  assert.match(manualEntryShiftIssue({choice:'day',shiftHours:12,batchShift:'S2',bookDate:DEC,flexibleHours:true}),/LMV only/,'Jayant too');
  const blank=manualEntryShiftIssue({choice:'',shiftHours:8,bookDate:DEC});
@@ -86,12 +88,14 @@ function fleetFixture({saved=null}={}){
 const decBatch={id:'batch',site:'Sasti OC',report_date:DEC,shift:'S2',stage:'elb_open'};
 const machine={entryMode:'working-only',shiftHours:12,employeeId:'7',openingHmr:100,closingHmr:110,requestKey:'k'};
 
-test('the ELB machine entry save refuses Day in a December batch and saves the batch shift with 12 Hrs',async()=>{
+test('the ELB machine entry save refuses Day and 12 Hrs in a December batch and saves the batch shift on 8 Hrs',async()=>{
  const f=fleetFixture();
  await assert.rejects(()=>saveFleetEntry(f.client,decBatch,'19',{...machine,manualShift:'day'},'mis',f.ops),error=>error.status===400&&/LMV only/.test(error.fields.manualShift));
  assert.equal(f.resolved.length,0,'nothing was saved');
- const record=await saveFleetEntry(f.client,decBatch,'19',{...machine,manualShift:'batch'},'mis',f.ops);
- assert.deepEqual([record.data.manualShift,record.data.shiftHours,record.data.bookShiftCode],['',12,'S2']);
+ // Owner, 3 Dec 2026: the batch shift is saved on 8 Hrs; 12 Hrs is refused (test/strict-shift-rule.test.mjs).
+ await assert.rejects(()=>saveFleetEntry(f.client,decBatch,'19',{...machine,manualShift:'batch'},'mis',f.ops),/8 hours/);
+ const record=await saveFleetEntry(f.client,decBatch,'19',{...machine,manualShift:'batch',shiftHours:8,closingHmr:106},'mis',f.ops);
+ assert.deepEqual([record.data.manualShift,record.data.shiftHours,record.data.bookShiftCode],['',8,'S2']);
  const november=fleetFixture();
  const kept=await saveFleetEntry(november.client,{...decBatch,report_date:NOV},'19',{...machine,manualShift:'day'},'mis',november.ops);
  assert.equal(kept.data.manualShift,'day','a November batch keeps the Day pick');
