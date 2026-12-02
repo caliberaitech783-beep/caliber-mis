@@ -3,13 +3,15 @@
 // the month of November"). One line per site in the columns of his photo: days locked and waiting (Attendance
 // Approval), roster (Final Attendance Roster), salary sheets (Salary Processing) and the salary master's counts.
 // Pure: the saved facts in, the lines out. It reports only; no rule of payroll is decided here.
-// "Stands at / waiting with" is NOT worked out here: that rule is the Salary Tracker's (Sr 2), so the two cannot differ.
+// "Waiting with" (owner, 2 Dec 2026: "add waiting with column in Sr 1") is NOT worked out here: that rule is the Salary
+// Tracker's (Sr 2, shared/salary-tracker.mjs siteLine). A line only carries the tracker's own words for the site, as
+// they were given, so the two Sr Nos cannot differ.
 import {APPROVAL_LEVELS,LOCKED_LEVEL,levelInfo,istTime} from './attendance-approval.mjs';
 import {staleRefusal} from './salary-approval.mjs';
 
 export const PAYROLL_FIRST_MONTH='2026-11';
 // The Sr Nos of the dashboard. A panel is added here when it is built; only the chosen Sr No reads.
-export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'}];
+export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'}];
 export const PAYROLL_LISTS=['days','not-on-master','no-bank'];
 const two=value=>String(value).padStart(2,'0');
 const plural=(count,one,many=one+'s')=>`${count} ${count===1?one:many}`;
@@ -65,18 +67,19 @@ export function salaryWords(runs,at){
 }
 // master: {lines,missing,noBank} of salary.masterGlance for the site. "Not on master" is the Salary master screen's
 // "missing": no line, or a line that cannot be used yet; "With scheme" is everybody else.
-export function siteLine({site,siteKey,month,from,until,days=[],noBatch=[],roster=null,runs=[],master=null}){
+// tracker: the Salary Tracker's line of the site ({waitingWith}), or nothing when it was not read: the cell stays empty.
+export function siteLine({site,siteKey,month,from,until,days=[],noBatch=[],roster=null,runs=[],master=null,tracker=null}){
  const tally=dayTally({month,from,until,days,noBatch}),people=master?.lines?.length||0,notOnMaster=master?.missing||0;
  return {site,siteKey,days:tally,daysLocked:tally.locked,daysWindow:tally.windowDays,daysWaiting:waitingWords(tally),
   roster:rosterWords(roster),rosterLocked:Boolean(roster?.lockedAt),salary:salaryWords(runs,{site,month,liveLock:roster?.lockedAt||null}),sheets:runs.length,
-  people,withScheme:people-notOnMaster,notOnMaster,noBank:master?.noBank||0};
+  people,withScheme:people-notOnMaster,notOnMaster,noBank:master?.noBank||0,waitingWith:String(tracker?.waitingWith||'')};
 }
 export function totalLine(lines){
  const sum=pick=>lines.reduce((total,line)=>total+pick(line),0),waiting=sum(line=>line.days.waiting),noBatch=sum(line=>line.days.noBatch),sheets=sum(line=>line.sheets),withSheets=lines.filter(line=>line.sheets).length;
  return {site:`All ${plural(lines.length,'site')}`,daysLocked:sum(line=>line.daysLocked),daysWindow:sum(line=>line.daysWindow),
   daysWaiting:[waiting?`${waiting} waiting`:'',noBatch?`${plural(noBatch,'date')} with no batch`:''].filter(Boolean).join(', ')||'none',
   roster:`${sum(line=>line.rosterLocked?1:0)} locked`,salary:sheets?`${plural(sheets,'sheet')}, ${plural(withSheets,'site')}`:'not saved',
-  people:sum(line=>line.people),withScheme:sum(line=>line.withScheme),notOnMaster:sum(line=>line.notOnMaster),noBank:sum(line=>line.noBank)};
+  people:sum(line=>line.people),withScheme:sum(line=>line.withScheme),notOnMaster:sum(line=>line.notOnMaster),noBank:sum(line=>line.noBank),waitingWith:''};
 }
 // Step 2 · Days of a site: one box per date of the month.
 export function dayBoxes({month,from,until,days=[],noBatch=[]}){
