@@ -4,7 +4,7 @@
 // user-wise report of single-punch decisions, "Final from HR" for Roster 1 and Roster 2, Lock for salary, and the
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
+import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
@@ -54,16 +54,16 @@ export default function FinalRoster({session,ReportSection}){
  const siteColumns=[{key:'site',label:'Site',value:r=>r.site},
   {key:'roster1',label:'Roster 1 · driver / operator',value:r=>finalText(r.roster1)},{key:'roster2',label:'Roster 2 · other staff',value:r=>finalText(r.roster2)},
   {key:'lock',label:'Salary roster',value:r=>r.lockedAt?'Locked · '+r.lockedBy:'Not locked',render:r=><span className={'fr-state '+(r.lockedAt?'fr-locked':'fr-open')}>{r.lockedAt?'Locked · '+r.lockedBy:'Not locked'}</span>},
-  {key:'people',label:'People (locked)',value:r=>r.summary?.people??''},{key:'payable',label:'Payable days (locked)',value:r=>r.summary?.payableDays??''},{key:'ot',label:'OT days (locked)',value:r=>r.summary?.otDays??''}];
+  {key:'people',label:'People (locked)',value:r=>r.summary?.people??''},{key:'payable',label:'Payable days (locked)',value:r=>r.summary?.payableDays??''},...(OT_PAID?[{key:'ot',label:'OT days (locked)',value:r=>r.summary?.otDays??''}]:[])];
  const people=roster?.people||[],days=roster?.days||[],chosen=people.find(p=>p.number===person);
  const holidayDates=new Set((roster?.holidays||[]).map(h=>h.date));
  const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
   ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
-  {key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'open',label:'Open',value:r=>r.openIssues}];
+  {key:'payable',label:'Payable days',value:r=>r.payableDays},...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
   ...MARKS.filter(m=>m.mark!=='?').map(m=>({key:'m'+m.mark,label:showMark(m.mark),value:r=>r.counts[m.mark]||0})),
-  {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'gate',label:'Gate pass cut (days)',value:r=>r.gatePassCut||0},{key:'payable',label:'Payable days',value:r=>r.payableDays},{key:'ot',label:'OT days',value:r=>r.otDays},{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
+  {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'gate',label:'Gate pass cut (days)',value:r=>r.gatePassCut||0},{key:'payable',label:'Payable days',value:r=>r.payableDays},...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
  const totalLine=people.length?{total:true,employeeId:'',name:'All '+people.length,category:'',counts:Object.fromEntries(MARKS.map(m=>[m.mark,people.reduce((sum,p)=>sum+(p.counts[m.mark]||0),0)])),
   openIssues:people.reduce((sum,p)=>sum+p.openIssues,0),gatePassCut:roster.summary.gatePassCut||0,payableDays:roster.summary.payableDays,otDays:roster.summary.otDays,phWorkedDays:roster.summary.phWorked}:null;
  const summary=roster?.summary,openPunches=useMemo(()=>openMissPunches(people),[people]);
@@ -98,7 +98,7 @@ export default function FinalRoster({session,ReportSection}){
    {!roster.locked&&roster.hrLeave&&!roster.hrLeave.read&&<p className="cr-error" role="alert">The leave and OD approved in HR Pulse could not be read just now, so other staff on leave or OD may show absent. {roster.hrLeave.error} Press Refresh.</p>}
    <div className="cr-summary" aria-label="Summary">
     <span><strong>{count(summary.drivers)}</strong> drivers / operators</span><span><strong>{count(summary.staff)}</strong> other staff</span>
-    <span><strong>{count(summary.payableDays)}</strong> payable days</span><span><strong>{count(summary.otDays)}</strong> OT days</span><span><strong>{count(summary.phWorked)}</strong> PH worked days</span>
+    <span><strong>{count(summary.payableDays)}</strong> payable days</span>{OT_PAID&&<span><strong>{count(summary.otDays)}</strong> OT days</span>}<span><strong>{count(summary.phWorked)}</strong> PH worked days</span>
     <span><strong>{count(summary.pendingDays)}</strong> days not locked by the Directors</span>{summary.missPunch>0
      ?<button type="button" className="fr-open-link" aria-expanded={showOpen} onClick={()=>setShowOpen(!showOpen)}><strong>{count(summary.missPunch)}</strong> single punches to decide</button>
      :<span><strong>{count(summary.missPunch)}</strong> single punches to decide</span>}
@@ -111,7 +111,7 @@ export default function FinalRoster({session,ReportSection}){
     onRowClick={r=>openPerson(r.number,r.date)} emptyMessage="No single punch is left to decide."/>}
    <ReportSection key={'fr-roster-'+site} reportKey="Final Attendance Roster people" title={`Step 2 · ${site} · person × date · ${monthLabel(month)}`} category="final-roster-people" dataReady={!reading} recordDateFilter={false}
     stepSearch stepColumnFilters
-    description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day, to decide a single punch, or to enter OT days of other staff."
+    description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day or to decide a single punch."
     rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>openPerson(r.number)} emptyMessage="No one at this site in the month."/>
    {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
    <ReportSection key={'fr-salary-'+site} reportKey="Final Attendance Roster salary" title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} category="final-roster-salary" dataReady={!reading} recordDateFilter={false}
@@ -180,7 +180,7 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startD
  const [otDays,setOtDays]=useState(String(person.otDays||0)),[otReason,setOtReason]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const rows=Object.entries(person.days).filter(([,day])=>day.mark).map(([day,value])=>({date:day,...value}));
  const columns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},{key:'mark',label:'Mark',value:r=>showMark(r.mark),render:r=><Mark day={r}/>},
-  {key:'meaning',label:'Meaning',value:r=>markInfo(r.mark)?.label||''},{key:'note',label:'Where it comes from',value:r=>r.note||''},{key:'ot',label:'OT days',value:r=>r.ot||''}];
+  {key:'meaning',label:'Meaning',value:r=>markInfo(r.mark)?.label||''},{key:'note',label:'Where it comes from',value:r=>r.note||''},...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.ot||''}]:[])];
  const send=async(what,url,method,body,message)=>{
   setBusy(what);setError('');
   try{await ask(url,{method,body:JSON.stringify({site,...body})});onChanged(message);}
@@ -189,7 +189,7 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startD
  return <>
   <span id="fr-step3"/>
   <ReportSection key={'fr-person-'+person.number} reportKey="Final Attendance Roster person" title={`Step 3 · ${person.employeeId} ${person.name} · ${monthLabel(month)}`} category="final-roster-person" recordDateFilter={false}
-   description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''} · ${person.payableDays} payable days · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}.`}
+   description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''} · ${person.payableDays} payable days${OT_PAID?` · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}`:''}.`}
    rows={rows} columns={columns} rowKey={r=>r.date} rowClassName={r=>r.mark==='MP'||r.mark==='?'?'fr-has-open':''} emptyMessage="No day of the month has arrived."/>
   {staff&&!locked&&single.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('sanction','/api/final-roster/sanction','POST',{date,number:person.number,decision,reason},`Single punch of ${person.name} on ${shortDate(date)} decided: ${decision}.`);}}>
    <h2>Decide a single punch</h2>
@@ -201,7 +201,7 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startD
    <p className="am-note">A single punch is not paid until it is decided. Your name, the time and this reason go into the Single punch audit report.</p>
    <button type="submit" disabled={Boolean(busy)}>{busy==='sanction'?'Saving…':'Save decision'}</button>
   </form>}
-  {staff&&!locked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('ot','/api/final-roster/staff-ot','PUT',{month,number:person.number,days:Number(otDays),reason:otReason},`OT days of ${person.name} set to ${Number(otDays)}.`);}}>
+  {OT_PAID&&staff&&!locked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('ot','/api/final-roster/staff-ot','PUT',{month,number:person.number,days:Number(otDays),reason:otReason},`OT days of ${person.name} set to ${Number(otDays)}.`);}}>
    <h2>OT days of this month</h2>
    <div className="am-grid">
     <label>OT days (0 to {STAFF_OT_MAX_DAYS})<input type="number" required min={0} max={STAFF_OT_MAX_DAYS} step={1} value={otDays} onChange={e=>setOtDays(e.target.value)}/></label>
