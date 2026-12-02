@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { requestWords } from "../../shared/salary-tracker.mjs";
+
 const SENSITIVE_FIELD = /(password|hash|token|secret|otp|audio|image|attachment|complaintMedia|file_data|accessToken|authorization|cookie|^code$|recovery|totp|credential|connectionString|apiKey|privateKey)/i;
 
 export function auditIndiaDateKey(value = new Date()) {
@@ -156,4 +159,42 @@ export function auditShouldRecord(method = "", path = "", {statusCode = 0, event
   if (verb === "GET" && /^\/api\/(?:exports|reports|backups)\/.+\/(?:download|export)$/.test(route)) return true;
   if (verb === "GET" && /^\/api\/backups\/[^/]+\/download$/.test(route)) return true;
   return false;
+}
+
+// A refused or failed payroll request of a signed-in person (Salary Tracker, owner 2 Dec 2026: "Are they facing any
+// issues?"). The payroll routes answer a refusal without naming an event type, so it fell under the hidden "Activity" and
+// was never stored. It is recorded under the event type the same work uses when it goes through, in plain words, with
+// what was asked: a read sends its site in the address, a write in its body. One list with PAYROLL_PATHS of
+// shared/salary-tracker.mjs (a test holds the two together).
+const PAYROLL_REFUSALS = Object.freeze([
+  ["/api/attendance-approval", "Approval", "Attendance approval"],
+  ["/api/final-roster", "Attendance", "Final Attendance Roster"],
+  ["/api/salary", "Payroll", "Salary processing"],
+]);
+const plainObject = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+
+export function auditPayrollRefusal(method = "", path = "", {statusCode = 0, signedIn = false, eventType = "", query = {}, body = {}} = {}) {
+  if (!signedIn || Number(statusCode) < 400 || String(eventType || "").trim()) return null;
+  const route = String(path).replace(/\/+$/, "") || "/";
+  const family = PAYROLL_REFUSALS.find(([base]) => route === base || route.startsWith(base + "/"));
+  if (!family) return null;
+  return {eventType: family[1], module: family[2], action: requestWords(method, route), changedFields: auditSubmittedFields({...plainObject(query), ...plainObject(body)})};
+}
+
+// The same refusal met again and again (a person pressing Save five times) is recorded once in ten minutes. The gate
+// answers true when the key was not seen inside the window; it keeps a short fingerprint of each key, at most `limit`.
+export function auditRepeatGate({windowMs = 10 * 60 * 1000, limit = 2000} = {}) {
+  const seen = new Map();
+  return (key, at = Date.now()) => {
+    const print = createHash("sha256").update(String(key)).digest("base64");
+    const last = seen.get(print);
+    if (last !== undefined && at - last <= windowMs) return false;
+    seen.delete(print);
+    seen.set(print, at);
+    for (const [old, time] of seen) {
+      if (seen.size <= limit && at - time <= windowMs) break;
+      seen.delete(old);
+    }
+    return true;
+  };
 }

@@ -209,7 +209,7 @@ import {buildDirectorReportArchiveBuffer,buildDirectorReportTables,buildDirector
 import {buildSiteFleetReportTables,buildSiteReportMessage,reportSites,siteReportFilename,timestampInReportWindow} from './server/rules/site-consolidated-report.mjs';
 import {ADMIN_LOCK_TICKET_CUTOFF,ADMIN_LOCK_POLICY_PAUSED,isLockableAdmin,isTrueSuperAdmin} from './server/rules/admin-lock-policy.mjs';
 import {activeRequestConflictMessage,isActiveMaintenanceRequest} from './shared/request-conflict.mjs';
-import {AUDIT_HIDDEN_EVENT_TYPES,auditChangedFields,auditDateRange,auditIndiaDateKey,auditRouteDetails,auditSafeError,auditShouldRecord,auditSubmittedFields} from './server/rules/audit-trail.mjs';
+import {AUDIT_HIDDEN_EVENT_TYPES,auditChangedFields,auditDateRange,auditIndiaDateKey,auditPayrollRefusal,auditRepeatGate,auditRouteDetails,auditSafeError,auditShouldRecord,auditSubmittedFields} from './server/rules/audit-trail.mjs';
 import {requestDeletionBlocker,requestDeletionSnapshot,normalizeDeletionReferences,REQUEST_BULK_DELETE_LIMIT} from './shared/request-deletion.mjs';
 import {duplicateUsername,lockUsernamesForWrite} from './server/rules/user-username.mjs';
 import {canReadDashboardEquipment,currentDashboardUserCandidate,dashboardEquipmentScope,dashboardEquipmentScopeIsUsable,dashboardSessionFromProfile,scopeDashboardEquipmentRecords} from './server/rules/dashboard-equipment-access.mjs';
@@ -494,6 +494,7 @@ const auditRole=(session={})=>auditClean(session.permissions?.adminLevel||sessio
 const auditTargetReference=(req)=>auditClean(req.params?.reference||req.params?.id||req.body?.reference||req.body?.username||'',160);
 const auditIpAddress=(req)=>auditClean(String(req.headers?.['x-forwarded-for']||'').split(',')[0]||req.ip||req.socket?.remoteAddress,100);
 const AUDIT_HIDDEN_SECURITY_ACTIONS=new Set(['login','logout','administrator login','user login']);
+const payrollRefusalFresh=auditRepeatGate();
 function auditEventHidden(eventType='',action=''){
   const cleanEvent=auditClean(eventType,80);
   if(AUDIT_HIDDEN_EVENT_TYPES.has(cleanEvent))return true;
@@ -1598,10 +1599,15 @@ app.use((req,res,next)=>{
     if(req.audit===false)return;
     const outcome=res.statusCode>=200&&res.statusCode<400?'Success':'Failed';
     if(!auditShouldRecord(req.method,req.path,{statusCode:res.statusCode,eventType:req.audit?.eventType}))return;
+    // A refused payroll request of a signed-in person is recorded under its payroll event type (the Salary Tracker
+    // reads it as a problem the person met); the same refusal is not recorded again for ten minutes.
+    const refusal=auditPayrollRefusal(req.method,req.path,{statusCode:res.statusCode,signedIn:Boolean(req.session?.login),eventType:req.audit?.eventType,query:req.query,body:req.body});
+    if(refusal&&!payrollRefusalFresh([req.session.login,req.method,req.path,res.statusCode,req.auditResponseError,JSON.stringify(refusal.changedFields)].join('|')))return;
     req.auditStatusCode=res.statusCode;
     req.auditDurationMs=Date.now()-startedAt;
     void appendAuditEvent(req,{
       ...(req.audit||{}),
+      ...(refusal||{}),
       outcome,
       reason:req.audit?.reason||req.get(AUDIT_REASON_HEADER)||req.auditResponseError||(outcome==='Failed'?`HTTP ${res.statusCode}`:''),
     });
