@@ -3,8 +3,8 @@
 // One rule for the screen and the server: the saved facts of one site and month go in, the state of each payroll Sr 1 to
 // 13 comes out, with where the site stands, who it waits with and what stops it. Nothing here reads or writes anything.
 // Titles are the owner's (payroll note of 29 Nov 2026).
-import {staleRefusal} from './salary-approval.mjs';
-import {APPROVAL_LEVELS,LOCKED_LEVEL} from './attendance-approval.mjs';
+import {staleRefusal,NAMED_RHR,NAMED_DIRECTORS,FINANCE_LEVEL,TRAIL} from './salary-approval.mjs';
+import {APPROVAL_LEVELS,LOCKED_LEVEL,approversFor,siteKey} from './attendance-approval.mjs';
 import {ROSTER_FIRST_MONTH} from './final-roster.mjs';
 
 export const TRACKER_STEPS=Object.freeze([
@@ -91,7 +91,11 @@ export function siteSteps(facts){
  else if(!day.total)put(1,'none','No day of this month is in the roster yet.');
  else if(day.locked>=day.total)put(1,'work',`All ${days(day.total)} are locked. `+(facts.monthEnded?'Roster 1 is to be marked final by HR.':'Roster 1 is marked final once the month has ended; the month has not ended yet.'),{at:day.lastAt});
  else{
-  const holders=dayHolders(day),stops=[...new Set(holders.filter(holder=>!(roles[holder.key]||[]).length).map(holder=>`No ${ROLE_ONE[holder.key]} is named for this site, and ${days(holder.days)} wait${holder.days===1?'s':''} there.`))];
+  // The days are approved by the levels of Masters › Attendance Approval (Trip Cards); the named salary Directors and RHR
+  // are not approvers of a day, so a level with nobody named there stops the days whoever is named for the salary.
+  const approval=roles.approval||roles,empty=new Map();
+  for(const holder of dayHolders(day))if(!(approval[holder.key]||[]).length)empty.set(holder.key,(empty.get(holder.key)||0)+holder.days);
+  const stops=[...empty].map(([key,held])=>`No ${ROLE_ONE[key]} is named for this site on Masters › Attendance Approval (Trip Cards); ${days(held)} wait${held===1?'s':''} there.`);
   const waits=APPROVAL_LEVELS.filter(level=>day.waiting[level.level]).map(level=>`${count(day.waiting[level.level])} with ${level.label}`);
   put(1,stops.length?'stop':'work',[`${count(day.locked)} of ${days(day.total)} locked by the Directors.`,[...siteParts(day),...waits].join(', ')].filter(Boolean).join(' ')+(waits.length||siteParts(day).length?'.':''),{stops,at:day.lastAt});
  }
@@ -195,6 +199,108 @@ export function siteLine(facts){
  return {site:facts.site,steps:steps.map(one=>({sr:one.sr,state:one.state})),standsAt:at?{sr:at.sr,title:at.title,state:at.state}:null,waitingWith,turn,
   stops:[...new Set(steps.flatMap(one=>one.stops))],lastMovementAt};
 }
+
+// ---- People, problems and who may see the tracker ----
+// "Is the user working?" is answered with what is kept, and no more: signed in now (seen in the last 15 minutes, the
+// User Sessions rule), last seen, and the last payroll action. A signed-in browser is not called "working".
+export const SIGNED_IN_MINUTES=15;
+export const PROBLEM_DAYS=7;
+// The requests that are payroll work. A refused or failed one is a problem the person saw on the screen.
+export const PAYROLL_PATHS=Object.freeze(['/api/attendance-approval','/api/final-roster','/api/salary']);
+const lower=value=>String(value||'').trim().toLowerCase();
+const ROLE_ORDER=Object.freeze(['siteHr','officeHr','rhr','director','finance']);
+const PERSON_ROLE=Object.freeze({...ROLE_ONE,finance:'Finance'});
+export const OTHER_ROLE='Other login';
+
+// The people of one site. approvers: [{level,scope,login}] of Attendance Approval, finance: the same shape at FINANCE_LEVEL.
+// rhr and director carry the named RHR and Directors of the salary sheet; approval holds the attendance levels alone.
+export function siteRoles({approvers=[],finance=[],site}){
+ const at=level=>approversFor(approvers,site,level);
+ const approval={siteHr:at(1),officeHr:at(2),rhr:at(3),director:at(4)};
+ return {siteHr:approval.siteHr,officeHr:approval.officeHr,rhr:[...new Set([...approval.rhr,...NAMED_RHR])],director:[...new Set([...approval.director,...NAMED_DIRECTORS])],
+  finance:approversFor(finance,site,FINANCE_LEVEL),approval};
+}
+
+// The sites a login sees on the tracker: every site for an MIS administrator, a named RHR and a named Director; else the
+// sites where it is RHR (Level 3) or Director (Level 4). Site HR, Office HR and Finance do not see it.
+export function trackerSites({sites=[],approvers=[],login,administrator=false}){
+ const person=lower(login);
+ if(administrator)return [...sites];
+ if(!person)return [];
+ if(NAMED_RHR.includes(person)||NAMED_DIRECTORS.includes(person))return [...sites];
+ return sites.filter(site=>approversFor(approvers,site,3).includes(person)||approversFor(approvers,site,4).includes(person));
+}
+
+// One line per login of the site. turn: the role keys whose turn it is (siteLine). names: Map(login → name).
+// sessions: Map(login → {lastSeenAt,signedIn}). actions: [{login,what,at}] of the site's payroll. problems: siteProblems.
+// A login that acted or was refused here without being named for the site (an MIS administrator, say) is told last.
+export function peopleRows({roles={},turn=[],names=new Map(),sessions=new Map(),actions=[],problems=[]}={}){
+ const people=new Map(),person=login=>people.get(login)||people.set(login,{login,keys:[],last:null,problems:0}).get(login);
+ for(const key of ROLE_ORDER)for(const login of roles[key]||[]){const one=lower(login);if(one&&!person(one).keys.includes(key))person(one).keys.push(key);}
+ for(const action of actions||[]){
+  const one=lower(action?.login);if(!one||!ms(action.at))continue;
+  const row=person(one);if(!row.last||ms(action.at)>ms(row.last.at))row.last={what:String(action.what||''),at:new Date(ms(action.at)).toISOString()};
+ }
+ for(const problem of problems||[]){const one=lower(problem?.login);if(one)person(one).problems+=1;}
+ const rank=row=>row.keys.length?ROLE_ORDER.indexOf(row.keys[0]):ROLE_ORDER.length;
+ return [...people.values()].map(row=>{
+  const session=sessions.get(row.login)||{};
+  return {login:row.login,name:names.get(row.login)||row.login,roles:row.keys.length?row.keys.map(key=>PERSON_ROLE[key]):[OTHER_ROLE],rank:rank(row),signedIn:Boolean(session.signedIn),
+   lastSeenAt:session.lastSeenAt||null,lastAction:row.last,problems:row.problems,turn:row.keys.some(key=>turn.includes(key))};
+ }).sort((a,b)=>a.rank-b.rank||a.name.localeCompare(b.name)||a.login.localeCompare(b.login)).map(({rank:_rank,...row})=>row);
+}
+
+// The site a recorded request named: the audit trail keeps the fields a request sent ({field,before,after}).
+export function problemSite(event){
+ const fields=Array.isArray(event?.changedFields)?event.changedFields:[];
+ const entry=fields.find(one=>lower(one?.field)==='site');
+ return String(entry?.after||entry?.before||'').trim();
+}
+
+const REQUEST_WORDS=Object.freeze({
+ 'GET /api/attendance-approval':'Open Attendance Approval','GET /api/attendance-approval/day':'Open a day on Attendance Approval','POST /api/attendance-approval/act':'Approve or send back a day',
+ 'POST /api/attendance-approval/no-work':'Mark a day “No work at site”','POST /api/attendance-approval/sample':'Send a sample approval message','GET /api/attendance-approval/lock':'Check whether a day is locked',
+ 'POST /api/attendance-approval/unlock':'Ask a Director\'s OTP to open a locked day','POST /api/attendance-approval/unlock/verify':'Enter the OTP to open a locked day',
+ 'GET /api/attendance-approval/approvers':'Open the approvers','PUT /api/attendance-approval/approvers':'Save the approvers',
+ 'GET /api/final-roster':'Open the Final Attendance Roster','GET /api/final-roster/site':'Open the roster of a site','POST /api/final-roster/sanction':'Decide a miss punch','GET /api/final-roster/sanctions':'Open the miss punch decisions',
+ 'PUT /api/final-roster/staff-ot':'Save the OT of other staff','GET /api/final-roster/holidays':'Open the public holidays','POST /api/final-roster/holidays':'Add a public holiday','DELETE /api/final-roster/holidays/:id':'Remove a public holiday',
+ 'POST /api/final-roster/final':'Mark a roster final or take it back','POST /api/final-roster/lock':'Lock the roster for salary','POST /api/final-roster/unlock':'Ask a Director\'s OTP to unlock the roster',
+ 'POST /api/final-roster/unlock/verify':'Enter the OTP to unlock the roster','GET /api/final-roster/salary':'Open the salary lines of the roster',
+ 'GET /api/salary':'Open Salary Processing','GET /api/salary/master':'Open the salary master','POST /api/salary/master':'Save a salary master line','GET /api/salary/rules':'Open the designation rules','POST /api/salary/rules':'Save a designation rule',
+ 'GET /api/salary/adjustments':'Open other income and deductions','POST /api/salary/adjustments':'Save other income and deductions','POST /api/salary/other-adjustments':'Save other income and deductions',
+ 'POST /api/salary/other-adjustments/delete':'Delete an other income or deduction entry','GET /api/salary/readiness':'Check what stops the salary','GET /api/salary/calculate':'Calculate the salary',
+ 'GET /api/salary/arrears':'Open the arrears','POST /api/salary/arrears':'Save arrears','POST /api/salary/delete':'Delete a saved salary calculation','POST /api/salary/save':'Save the salary calculation',
+ 'GET /api/salary/run':'Open a saved salary sheet','GET /api/salary/statutory':'Open the PF and TDS reports','GET /api/salary/review':'Open the salary sheet for review','GET /api/salary/ledger':'Open the hold salary ledger',
+ 'POST /api/salary/review/hold':'Put a salary on hold','POST /api/salary/review/unhold':'Take a hold off','POST /api/salary/review/pass':'Pass the sheet to the Director','POST /api/salary/review/approve':'Approve the salary sheet',
+ 'POST /api/salary/review/return':'Send the salary sheet back','POST /api/salary/review/otp':'Ask a Director\'s OTP','POST /api/salary/review/otp/verify':'Enter the Director\'s OTP',
+ 'GET /api/salary/bank':'Open the bank file','POST /api/salary/bank/export':'Export the bank file','POST /api/salary/bank/download':'Download a bank file again','GET /api/salary/finance':'Open the Finance logins','PUT /api/salary/finance':'Save the Finance logins',
+});
+// Plain words for a payroll request; a request this list does not know reads as its method and path.
+export function requestWords(method,path){
+ const verb=String(method||'').trim().toUpperCase(),route=(String(path||'').trim().replace(/\/+$/,'')||'/').replace(/^(\/api\/final-roster\/holidays)\/[^/]+$/,'$1/:id');
+ return REQUEST_WORDS[`${verb} ${route}`]||`${verb} ${String(path||'').trim()}`.trim();
+}
+
+// The problems of one site, newest first. events: failed payroll requests {id,at,login,name,method,path,reason,status,
+// changedFields}. A request that named this site is told whoever made it; one that named no site (a read, mostly) is told
+// only for the people of the site, marked siteNamed false. Another site's, and one with nobody signed in, are left out.
+export function siteProblems(events,{site,logins=[],names=new Map()}={}){
+ const key=siteKey(site),people=new Set((logins||[]).map(lower));
+ return (events||[]).map(event=>{
+  const login=lower(event?.login);if(!login||String(event.path||'').startsWith('/api/salary/tracker'))return null;
+  const named=problemSite(event);
+  if(named?siteKey(named)!==key:!people.has(login))return null;
+  return {id:event.id,at:event.at,login,name:String(event.name||'').trim()||names.get(login)||login,what:requestWords(event.method,event.path),status:Number(event.status)||null,
+   message:String(event.reason||'').trim()||(event.status?`HTTP ${event.status}`:''),siteNamed:Boolean(named)};
+ }).filter(Boolean).sort((a,b)=>ms(b.at)-ms(a.at));
+}
+
+const DAY_WORDS=Object.freeze({approved:'Approved a day',sent_back:'Sent a day back',taken_back:'Took a day back',unlocked:'Opened a locked day with a Director\'s OTP',no_work_marked:'Marked a day “No work at site”',
+ batch_reopened:'A batch of the day was opened again',batches_changed:'The batches of the day changed'});
+const ROSTER_WORDS=Object.freeze({'roster1-final':'Marked Roster 1 final','roster1-taken-back':'Took Roster 1 back','roster2-final':'Marked Roster 2 final','roster2-taken-back':'Took Roster 2 back',
+ locked:'Locked the roster for salary',unlocked:'Unlocked the roster with a Director\'s OTP'});
+// Plain words for a trail entry. kind: 'day' (attendance approval), 'roster' (final roster) or 'salary' (salary trail).
+export const trailWords=(action,kind='salary')=>(kind==='day'?DAY_WORDS:kind==='roster'?ROSTER_WORDS:TRAIL)[action]||String(action||'');
 
 // The month the tracker opens on: the month before today's (India date YYYY-MM-DD), never before the first roster month.
 export function defaultTrackerMonth(today){

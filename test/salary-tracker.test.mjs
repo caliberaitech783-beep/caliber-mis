@@ -3,7 +3,8 @@
 // payroll Sr 1 to 13, read only, from what the payroll screens already keep. The rule is shared/salary-tracker.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {TRACKER_STEPS,CHAIN,daysFacts,siteSteps,siteLine,defaultTrackerMonth} from '../shared/salary-tracker.mjs';
+import {TRACKER_STEPS,CHAIN,daysFacts,siteSteps,siteLine,defaultTrackerMonth,SIGNED_IN_MINUTES,PROBLEM_DAYS,PAYROLL_PATHS,siteRoles,trackerSites,peopleRows,problemSite,requestWords,siteProblems,
+ trailWords} from '../shared/salary-tracker.mjs';
 
 const DAYS20=Array.from({length:20},(_,index)=>`2026-11-${String(index+1).padStart(2,'0')}`);
 const ROLES={siteHr:['site.hr'],officeHr:['office.hr'],rhr:['rhr.wcl'],director:['director.one'],finance:['finance.wcl']};
@@ -197,4 +198,100 @@ test('the month the tracker opens on is the month before today, from November 20
  assert.equal(defaultTrackerMonth('2026-11-15'),'2026-11');
  assert.equal(defaultTrackerMonth('2027-01-05'),'2026-12');
  assert.equal(defaultTrackerMonth('2027-03-31'),'2027-02');
+});
+
+// ---- People, problems and who may see the tracker ----
+const APPROVERS=[{level:1,scope:'Majri OC',login:'Site.HR'},{level:2,scope:'WCL',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'mohitchadda'},
+ {level:4,scope:'NCL',login:'director.ncl'},{level:2,scope:'Jayant OC',login:'office.ncl'}];
+const FINANCE=[{level:5,scope:'WCL',login:'finance.wcl'}];
+
+test('roles: the people of a site, the named RHR and Directors counted once, Finance by its own list',()=>{
+ const roles=siteRoles({approvers:APPROVERS,finance:FINANCE,site:'Majri OC'});
+ assert.deepEqual(roles.siteHr,['site.hr']);
+ assert.deepEqual(roles.officeHr,['office.hr']);
+ assert.deepEqual(roles.rhr,['rhr.wcl','vinodpinjarkar','viratsing','rohitkarade']);
+ assert.deepEqual(roles.director,['mohitchadda','manishchadda','rahulchadda'],'a Level 4 approver who is also named is one Director');
+ assert.deepEqual(roles.finance,['finance.wcl']);
+ assert.deepEqual(roles.approval,{siteHr:['site.hr'],officeHr:['office.hr'],rhr:['rhr.wcl'],director:['mohitchadda']},'the levels of Attendance Approval alone');
+ const jayant=siteRoles({approvers:APPROVERS,finance:FINANCE,site:'Jayant OC'});
+ assert.deepEqual([jayant.siteHr,jayant.officeHr,jayant.finance],[[],['office.ncl'],[]]);
+ assert.deepEqual(jayant.approval.director,['mohitchadda','director.ncl']);
+});
+
+test('Sr 1 looks at the approvers of the attendance levels, not at the named salary Directors',()=>{
+ const roles=siteRoles({approvers:[{level:1,scope:'Majri OC',login:'site.hr'}],finance:[],site:'Majri OC'});
+ assert.ok(roles.director.length>0,'the named Directors are Directors of the salary sheet everywhere');
+ const stuck=facts({days:daysFacts(dayRows(DAYS20,4,'waiting'),DAYS20),roles}),step=stepOf(siteSteps(stuck),1);
+ assert.equal(step.state,'stop');
+ assert.match(step.stops.join(' '),/No Director is named for this site on Masters › Attendance Approval \(Trip Cards\); 20 days wait there\./);
+ const fine=facts({days:daysFacts(dayRows(DAYS20,1,'waiting'),DAYS20),roles});
+ assert.equal(stateOf(siteSteps(fine),1),'work');
+});
+
+test('who may see: administrators, Directors and RHR, each for their own sites',()=>{
+ const SITES=['Sasti OC','Majri OC','Jayant OC'],see=(login,administrator=false)=>trackerSites({sites:SITES,approvers:APPROVERS,login,administrator});
+ assert.deepEqual(see('someone',true),SITES);
+ assert.deepEqual(see('rhr.wcl'),['Sasti OC','Majri OC']);
+ assert.deepEqual(see('director.ncl'),['Jayant OC']);
+ assert.deepEqual(see('MohitChadda'),SITES,'a named Director');
+ assert.deepEqual(see('viratsing'),SITES,'a named RHR');
+ assert.deepEqual(see('office.hr'),[],'Level 2 does not see the tracker');
+ assert.deepEqual(see('site.hr'),[]);
+ assert.deepEqual(see(''),[]);
+});
+
+test('people: one line per login, whose turn it is, signed in now, last payroll action and problems',()=>{
+ const roles={siteHr:['site.hr'],officeHr:['office.hr','both'],rhr:['both'],director:['mohitchadda'],finance:[],approval:{siteHr:['site.hr'],officeHr:[],rhr:[],director:[]}};
+ const rows=peopleRows({roles,turn:['officeHr'],names:new Map([['site.hr','Site HR One'],['office.hr','Anoop Paul'],['both','Zed Both'],['admin.one','Admin One']]),
+  sessions:new Map([['office.hr',{lastSeenAt:'2026-12-02T10:00:00.000Z',signedIn:true}],['site.hr',{lastSeenAt:'2026-12-01T10:00:00.000Z',signedIn:false}]]),
+  actions:[{login:'office.hr',what:'Marked Roster 1 final',at:'2026-11-30T10:00:00.000Z'},{login:'Office.HR',what:'Salary calculation saved for approval',at:'2026-12-01T17:55:00.000Z'},
+   {login:'admin.one',what:'Locked the roster for salary',at:'2026-12-01T17:54:00.000Z'},{login:'',what:'Batch reopened',at:'2026-12-02T00:00:00.000Z'}],
+  problems:[{id:1,login:'office.hr'},{id:2,login:'office.hr'},{id:3,login:'site.hr'},{id:4,login:'stranger'}]});
+ assert.deepEqual(rows.map(row=>row.login),['site.hr','office.hr','both','mohitchadda','admin.one','stranger'],'Site HR, Office HR, RHR, Directors, Finance, then others who acted here');
+ assert.deepEqual(rows.map(row=>row.roles),[['Site HR'],['Office HR'],['Office HR','RHR'],['Director'],['Other login'],['Other login']]);
+ assert.deepEqual(rows.map(row=>row.turn),[false,true,true,false,false,false]);
+ assert.deepEqual(rows.map(row=>row.name),['Site HR One','Anoop Paul','Zed Both','mohitchadda','Admin One','stranger']);
+ assert.deepEqual(rows[1].lastAction,{what:'Salary calculation saved for approval',at:'2026-12-01T17:55:00.000Z'});
+ assert.equal(rows[0].lastAction,null);
+ assert.deepEqual([rows[1].signedIn,rows[1].lastSeenAt],[true,'2026-12-02T10:00:00.000Z']);
+ assert.deepEqual([rows[0].signedIn,rows[0].lastSeenAt],[false,'2026-12-01T10:00:00.000Z']);
+ assert.deepEqual([rows[3].signedIn,rows[3].lastSeenAt],[false,null]);
+ assert.deepEqual(rows.map(row=>row.problems),[1,2,0,0,0,1]);
+ assert.deepEqual([SIGNED_IN_MINUTES,PROBLEM_DAYS],[15,7]);
+});
+
+test('problems: the refused and failed payroll actions of a site, with the message the person saw',()=>{
+ const named=site=>[{field:'site',before:'',after:site},{field:'month',before:'',after:'2026-11'}];
+ const EVENTS=[
+  {id:11,at:'2026-12-02T05:00:00.000Z',login:'Office.HR',name:'Anoop Paul',method:'POST',path:'/api/salary/save',reason:'538 people with payable days have no salary master line.',status:409,changedFields:named('Majri OC')},
+  {id:12,at:'2026-12-02T06:00:00.000Z',login:'office.hr',name:'',method:'GET',path:'/api/salary/calculate',reason:'HTTP 504',status:504,changedFields:[]},
+  {id:13,at:'2026-12-02T07:00:00.000Z',login:'office.hr',name:'Anoop Paul',method:'POST',path:'/api/final-roster/lock',reason:'Roster 2 is not final.',status:409,changedFields:named('Sasti OC')},
+  {id:14,at:'2026-12-02T08:00:00.000Z',login:'',name:'',method:'POST',path:'/api/salary/save',reason:'Sign in again.',status:401,changedFields:named('Majri OC')},
+  {id:15,at:'2026-12-02T09:00:00.000Z',login:'admin.one',name:'Admin One',method:'POST',path:'/api/salary/save',reason:'The roster is not locked.',status:409,changedFields:named('Majri OC')},
+  {id:16,at:'2026-12-02T09:30:00.000Z',login:'stranger',name:'Stranger',method:'GET',path:'/api/salary/review',reason:'Not given to your login.',status:403,changedFields:[]},
+ ];
+ const rows=siteProblems(EVENTS,{site:'Majri OC',logins:['office.hr','site.hr'],names:new Map([['office.hr','Anoop Paul']])});
+ assert.deepEqual(rows.map(row=>row.id),[15,12,11],'newest first; another site, no actor, and an outsider naming no site are left out');
+ assert.deepEqual(rows[2],{id:11,at:'2026-12-02T05:00:00.000Z',login:'office.hr',name:'Anoop Paul',what:'Save the salary calculation',status:409,
+  message:'538 people with payable days have no salary master line.',siteNamed:true});
+ assert.deepEqual([rows[1].what,rows[1].message,rows[1].siteNamed,rows[1].name],['Calculate the salary','HTTP 504',false,'Anoop Paul']);
+ assert.deepEqual([rows[0].login,rows[0].name,rows[0].siteNamed],['admin.one','Admin One',true],'whoever was refused on this site is told');
+ assert.equal(problemSite(EVENTS[0]),'Majri OC');
+ assert.equal(problemSite(EVENTS[1]),'');
+ assert.equal(problemSite({changedFields:'not a list'}),'');
+ assert.deepEqual(siteProblems(null,{site:'Majri OC',logins:[]}),[]);
+});
+
+test('plain words for a payroll request and for a trail entry',()=>{
+ assert.equal(requestWords('POST','/api/salary/save'),'Save the salary calculation');
+ assert.equal(requestWords('post','/api/final-roster/lock/'),'Lock the roster for salary');
+ assert.equal(requestWords('POST','/api/attendance-approval/act'),'Approve or send back a day');
+ assert.equal(requestWords('DELETE','/api/final-roster/holidays/14'),'Remove a public holiday');
+ assert.equal(requestWords('GET','/api/salary/something-new'),'GET /api/salary/something-new');
+ assert.equal(trailWords('approved','salary'),'Approved by the Director');
+ assert.equal(trailWords('approved','day'),'Approved a day');
+ assert.equal(trailWords('unlocked','roster'),'Unlocked the roster with a Director\'s OTP');
+ assert.equal(trailWords('roster1-final','roster'),'Marked Roster 1 final');
+ assert.equal(trailWords('never-heard-of','salary'),'never-heard-of');
+ assert.deepEqual(PAYROLL_PATHS,['/api/attendance-approval','/api/final-roster','/api/salary']);
 });
