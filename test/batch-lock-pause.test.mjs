@@ -73,7 +73,8 @@ test('while the pause runs, VLB, LMV and ELB cards save in every open stage and 
  // VLB open: the trip card, an LMV card and an ELB card all save.
  const first=await call('/api/log-books/vehicle','POST',card('V1',[{equipmentName:'VPC 019',tripCount:3}]));
  assert.equal(first.status,201,JSON.stringify(first.data));
- const lmv=await call('/api/log-books/lmv','POST',{...card('L1',[]),manualEntry:true});
+ // Strict shift rule (3 Dec 2026): an LMV card in a Shift A batch is Day.
+ const lmv=await call('/api/log-books/lmv','POST',{...card('L1',[]),shiftId:'',manualShift:'day',shiftHours:12,manualEntry:true});
  assert.equal(lmv.status,201,'LMV saves while VLB is open: '+JSON.stringify(lmv.data));
  const dozer=await call('/api/log-books/equipment','POST',elb('D1'));
  assert.equal(dozer.status,201,'ELB saves while VLB is open: '+JSON.stringify(dozer.data));

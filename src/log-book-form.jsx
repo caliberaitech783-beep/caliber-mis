@@ -205,7 +205,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 
  const entryLocation=(lmv&&options?.lmvEntrySite)||options?.accountLocation||'';
  useEffect(()=>{if(saved||!lmvDuty||form.manualShift===lmvDuty)return;setForm(current=>({...current,manualShift:lmvDuty,shiftHours:12}));},[saved,lmvDuty,form.manualShift]);
- useEffect(()=>{if(saved)return;if(vlbBatch){setForm(current=>({...current,...vlbEntryFields(vlbBatch,options)}));return;}setForm(current=>current.location===entryLocation||lmv&&options?.canSelectSite&&current.location?current:{...current,location:entryLocation,assetId:'',employeeId:'',shiftId:'',workOrderId:'',manualBreakdownHours:''});},[vehicle,saved,options,vlbBatch?.id]);
+ useEffect(()=>{if(saved)return;if(vlbBatch){setForm(current=>{const fields=vlbEntryFields(vlbBatch,options),duty=lmv&&newRulesApplyOn(fields.bookDate)?lmvBatchDuty(vlbBatch.shift):'';return {...current,...fields,...(duty?{manualShift:duty,shiftHours:12}:{})};});return;}setForm(current=>current.location===entryLocation||lmv&&options?.canSelectSite&&current.location?current:{...current,location:entryLocation,assetId:'',employeeId:'',shiftId:'',workOrderId:'',manualBreakdownHours:''});},[vehicle,saved,options,vlbBatch?.id]);
 
 
  const selectAsset=id=>{const row=options?.assets.find(asset=>asset.id===id);setForm(current=>({...current,assetId:id,manualBreakdownHours:'',...(!current.location&&row?.site?{location:row.site,shiftId:''}:{})}));setSuccess('');};
@@ -270,6 +270,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 
    {loading&&<p role="status">Loading log books and synced masters…</p>}
 
+   {lmv&&strictShift&&!saved&&<div className={'logbook-message'+(lmvBatchShift==='S2'?' error':'')} role="note">{lmvBatchShift==='S2'?LMV_NOT_IN_SHIFT_B:lmvDuty?'LMV in this batch: '+(lmvDuty==='day'?'Day':'Night')+' (12 Hrs) only, from 1 December 2026.':'From 1 December 2026 an LMV works Day or Night only: Day in the Shift A batch, Night in the Shift C batch, no LMV entry in the Shift B batch.'}</div>}
    {error&&<div className="logbook-message error" role="alert">{error}</div>}
 
    {editing&&Object.values(equipmentValidation.issues).map((message,i)=><div key={i} className="logbook-message error" role="alert">{message}</div>)}

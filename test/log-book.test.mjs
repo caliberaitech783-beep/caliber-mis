@@ -82,9 +82,8 @@ test('database-backed log books enforce access, persist both forms, generate num
  assert.equal(lmv.data.data.shiftHours,10.5);
  assert.equal(lmv.data.data.shiftName,'Day');
  const cleared=await call('/api/log-books/lmv/'+lmv.data.id,'PUT',{...lmvBody,manualShift:'',bookShiftCode:lmv.data.data.bookShiftCode,revision:1});
- assert.equal(cleared.status,200,JSON.stringify(cleared.data));
- assert.equal(cleared.data.data.shiftId,null);
- assert.equal(cleared.data.data.bookShiftCode,'');
+ // Strict shift rule (3 Dec 2026): a December LMV card is Day or Night, so its shift cannot be cleared.
+ assert.equal(cleared.status,400,JSON.stringify(cleared.data));assert.match(cleared.data.error,/Select Day or Night/);
  await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Region master',$1)",[{sites:'Dudhicua East OC | Dudhichua East OC | Dudhichua East OB'}]);
  const options=await call('/api/log-books/options');assert.deepEqual(options.data.sites.filter(site=>/east/i.test(site)),['Dudhichua East OC']);assert.equal(options.status,200);assert.equal(options.data.employees[0].caliberId,'EMP-123');assert.ok(!JSON.stringify(options.data).includes('private-not-exposed'));
  assert.equal(options.data.workOrders[0].number,'WO-TEST');const body={...input(),employeeId:7,workOrderId:6,duplicateReason:'Test fixture: repeated cards for the same tipper',trips:[{...input().trips[0],equipmentName:'TA35'},{...input().trips[0],equipmentName:'U49',loadingTime:'08:50:00',unloadingTime:'09:10:00'}],scanMachineSummary:[{equipmentName:'T35',tripCount:1},{equipmentName:'U49',tripCount:1}],requestKey:randomUUID()};const first=await call('/api/log-books/vehicle','POST',body);assert.equal(first.status,201);assert.match(first.data.book_no,/^VLB_M\/18TH-DEC26\/S1\/001$/);assert.equal(first.data.data.totalRunningKmr,50);assert.equal(first.data.data.caliberId,'EMP-123');assert.equal(first.data.data.workOrderContract,'WO-TEST');
