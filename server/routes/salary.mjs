@@ -28,7 +28,7 @@ import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {preferredPeople} from '../../shared/a-form-people.mjs';
 import {STAGE,OFFICE_MAY_SAVE,salaryRole} from '../../shared/salary-approval.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
-import {validMonth,monthLabel,salaryLines} from '../../shared/final-roster.mjs';
+import {validMonth,monthLabel,salaryLines,OT_PAID} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {hrSiteKey,requireHrAttendance} from './hr-attendance-access.mjs';
 import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
@@ -477,7 +477,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return (preferredPeople(everyone.filter(p=>p.listed))[0]?.gender||everyone.find(p=>p.gender)?.gender||'').trim();
   };
   for(const person of people){
-   const master=partial.get(String(person.number))||masters.get(person.number)||null,problem=masterProblem(master),works=Number(person.payableDays)>0||Number(person.otDays)>0||adjustOf.has(person.number);
+   const master=partial.get(String(person.number))||masters.get(person.number)||null,problem=masterProblem(master),works=Number(person.payableDays)>0||(OT_PAID&&Number(person.otDays)>0)||adjustOf.has(person.number);
    const own=personScheme(master),who={employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,payableDays:person.payableDays};
    if(scheme!=='ALL'){
     const paidIn=others.find(r=>onRun(r,person.number));
