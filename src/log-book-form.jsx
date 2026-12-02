@@ -33,6 +33,7 @@ import {canonicalSiteName} from '../shared/site-location.mjs';
 import {assetForSiteOnDate} from '../shared/equipment-transfer-history.mjs';
 
 import './log-book-form.css';
+import {savedCardMessage} from './meter-continuity-warning.mjs';
 
 
 
@@ -229,7 +230,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
    if(unconfirmedSave&&retry){const prior=await recover(signal);if(prior)return prior;}
    return api(`/api/log-books/${kind}${saved?'/'+saved.id:''}`,{method:saved?'PUT':'POST',signal,priority:'high',body:JSON.stringify({...equipmentValidation.draft,revision:saved?.revision,...(duplicateReason?{duplicateReason}:{})})});
   },{confirmOnly:unconfirmedSave&&!retry,recover});
-  setUnconfirmedSave(false);setSaved(result);setForm(current=>({...current,manualBreakdownHours:result.data?.manualBreakdownHours??''}));setEditing(false);setSuccess(`${result.book_no} saved successfully.`);if(!initialRecord)void loadRegister().catch(()=>setError('Saved successfully, but the register could not refresh. Reload the register to see the updated record.'));onSaved?.(result);}catch(e){
+  setUnconfirmedSave(false);setSaved(result);setForm(current=>({...current,manualBreakdownHours:result.data?.manualBreakdownHours??''}));setEditing(false);setSuccess(savedCardMessage(result));if(!initialRecord)void loadRegister().catch(()=>setError('Saved successfully, but the register could not refresh. Reload the register to see the updated record.'));onSaved?.(result);}catch(e){
   if(e.details?.code==='duplicate_card'&&!duplicateReason){setWorking(false);const reason=window.prompt(e.message+'\n\nTo save an additional card for this tipper, enter the reason (at least 10 characters). Leave empty to cancel.','');if(reason&&reason.trim().length>=10)return submit(reason.trim(),retry);setError(e.message);return;}
   if(e.code==='SAVE_UNCONFIRMED'&&!saved)setUnconfirmedSave(true);setError(e.message)}finally{setWorking(false)}};
  const save=async event=>{event.preventDefault();if(initialRecord&&(!saved||!editing||working||loading||!options))return;if(unconfirmedSave){await submit();return;}if(manualShiftError){setError(manualShiftError);return;}if(vlbBatch&&!sameVlbEntryContext(vlbBatch,form)){setError('This entry must use the selected batch site, date and shift.');return;}if(Object.keys(equipmentValidation.issues).length){setError(Object.values(equipmentValidation.issues).join(' '));return;}if(vehicle){const limits=Object.values(meterIssues);if(limits.length){setError(limits.join(' '));return;}setShowSaveConfirm(true);return;}await submit();};
