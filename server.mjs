@@ -66,6 +66,7 @@ import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs'
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
 import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
+import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
@@ -8193,6 +8194,8 @@ registerSalaryBank(app,{bank:salaryBank,requireSession});
 // and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.
 const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
+// Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
+registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary}),requireSession});
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).

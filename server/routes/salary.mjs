@@ -77,6 +77,8 @@ const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteN
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),monthlyOtherIncome:Number(row.monthly_other_income)||0,ptState:row.pt_state,messUnit:row.mess_unit,messAmount:Number(row.mess_amount),
  pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
+// The counts of a salary master list: one rule for its screen and for the Payroll Dashboard, so the two cannot differ.
+const masterTally=lines=>({schemes:Object.fromEntries([...SCHEMES,'NONE'].map(scheme=>[scheme,lines.filter(line=>line.scheme===scheme).length])),missing:lines.filter(line=>line.problem).length,noBank:lines.filter(line=>!line.problem&&line.bankProblem).length});
 const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at});
 // HR Pulse's salary details are read at most every 10 minutes; a failed read keeps the last answer.
 const HR_DETAILS_KEEP_MS=10*60_000;
@@ -125,14 +127,15 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   return role;
  }
  // Employee Master's people of the site, one line per CMLL number.
- async function sitePeople(siteKey){
-  const index=await readIndex(pool),people=new Map();
+ const peopleOf=(index,siteKey)=>{
+  const people=new Map();
   for(const [number,everyone] of index.byNumber){
    const one=preferredPeople(everyone.filter(p=>p.listed&&p.siteKeys.includes(siteKey)))[0];
    if(one)people.set(String(number),{number:String(number),employeeId:'CMPL'+number,name:one.name,designation:one.designation,department:one.department||''});
   }
   return people;
- }
+ };
+ const sitePeople=async siteKey=>peopleOf(await readIndex(pool),siteKey);
  const readMasters=async(db,numbers)=>new Map((numbers.length?(await db.query('SELECT * FROM mis_salary_master WHERE employee_number=ANY($1::text[])',[numbers])).rows:[]).map(row=>[row.employee_number,masterOut(row)]));
  const liveRun=async(db,siteKey,month,scheme,forUpdate=false)=>(await db.query(`SELECT ${RUN_COLUMNS},lines FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND scheme=$3 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month,scheme])).rows[0]||null;
  // Every live calculation of the site and month: one per scheme, or the one saved before the split.
@@ -184,9 +187,18 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
  const readRules=async(db=pool)=>new Map((await db.query('SELECT * FROM mis_salary_designation_rules')).rows.map(row=>[row.designation_key,ruleOut(row)]));
  const ptOf=site=>sitePtState(REGION_DATA.find(region=>region.sites.includes(site))?.state);
- // people: [{number,name,designation}] of one site. Writes what changed; a line HR entered keeps its choices.
- async function autoBuild(people,site){
-  const [rules,hr,masters]=await Promise.all([readRules(),hrPeople(),readMasters(pool,people.map(p=>String(p.number)))]);
+ // The copy of HR Pulse's details as it is kept at this moment, never waited for (Payroll Dashboard): one older than
+ // its keep time is asked again behind, and a server that has not read HR Pulse yet says so.
+ function hrKeptNow(){
+  if(!hrDetails)return {people:new Map(),warning:''};
+  if(now()-hrKept.at>=HR_DETAILS_KEEP_MS)void hrPeople().catch(()=>{});
+  return hrKept.at?hrKept:{...hrKept,warning:'HR Pulse\'s salary details are being read. Until they arrive the salary master is counted as it is saved.'};
+ }
+ // people: [{number,name,designation}] of one site. What the salary master would hold for them now: the lines to write
+ // and the ones still incomplete. Reads only. hr: a copy of HR Pulse's details already in hand (hrKeptNow), so that
+ // nothing waits for HR Pulse and every site of one reading is judged by the same copy.
+ async function planBuild(people,site,{hr:given=null}={}){
+  const [rules,hr,masters]=await Promise.all([readRules(),given||hrPeople(),readMasters(pool,people.map(p=>String(p.number)))]);
   const writes=[],partial=new Map();
   for(const person of people){
    const number=String(person.number),existing=masters.get(number)||null;
@@ -194,6 +206,11 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    if(built&&masterProblem(built)){partial.set(number,built);continue;}
    if(built&&!sameMaster({origin:'manual',...built},existing))writes.push({number,name:person.name,line:{origin:'manual',...built},existing});
   }
+  return {writes,partial,masters,hr};
+ }
+ // Writes what planBuild found changed; a line HR entered keeps its choices.
+ async function autoBuild(people,site){
+  const {writes,partial,hr}=await planBuild(people,site);
   if(writes.length)await transaction(async client=>{
    const at_=iso();
    for(const {number,name,line,existing} of writes){
@@ -274,9 +291,35 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await ensure();
   const people=await sitePeople(at.siteKey),build=await autoBuild([...people.values()],at.site),masters=await readMasters(pool,[...people.keys()]);
   const lines=[...people.values()].map(person=>{const master=build.partial.get(String(person.number))||masters.get(person.number)||null;return {...person,master,scheme:personScheme(master),problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
-  return {site:at.site,people:lines,schemes:Object.fromEntries([...SCHEMES,'NONE'].map(s=>[s,lines.filter(l=>l.scheme===s).length])),missing:lines.filter(l=>l.problem).length,noBank:lines.filter(l=>!l.problem&&l.bankProblem).length,
+  return {site:at.site,people:lines,...masterTally(lines),
    built:build.built,hrWarning:build.hrWarning,hrConnected:build.hrConnected,origins:Object.fromEntries(['rule','hr','manual'].map(o=>[o,lines.filter(l=>l.master?.origin===o).length]))};
  }
+ // The salary master of every site as its screen would show it at this moment, with nothing written and no wait for
+ // HR Pulse (Payroll Dashboard, owner 2 Dec 2026). A line a visit to the screen would write is counted as written.
+ // No bank detail leaves this function: a line says only that one is missing. One site after another, so the
+ // dashboard never holds more than two connections.
+ async function masterGlance(){
+  await ensure();
+  const index=await readIndex(pool),hr=hrKeptNow(),sites=[];
+  for(const site of SITES){
+   const siteKey=canonicalSiteName(site),people=[...peopleOf(index,siteKey).values()],plan=await planBuild(people,site,{hr}),planned=new Map(plan.writes.map(write=>[write.number,write.line]));
+   const lines=people.map(person=>{
+    const master=plan.partial.get(person.number)||planned.get(person.number)||plan.masters.get(person.number)||null;
+    return {...person,scheme:personScheme(master),problem:masterProblem(master),bankProblem:master?bankProblem(master):''};
+   }).sort((a,b)=>a.name.localeCompare(b.name));
+   sites.push({site,siteKey,lines,...masterTally(lines)});
+  }
+  return {sites,hrWarning:hr.warning||''};
+ }
+ // The live salary sheets of a month at every site: number, scheme and stage, never an amount (Payroll Dashboard).
+ async function monthRuns({month}){
+  if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
+  await ensure();
+  const {rows}=await pool.query('SELECT calc_no,site_key,site,scheme,status,roster_locked_at,saved_at FROM mis_salary_runs WHERE replaced_at IS NULL AND month=$1 ORDER BY calc_no',[month]);
+  return rows.map(row=>({calcNo:row.calc_no,site:row.site,siteKey:row.site_key,scheme:runSchemeOf(row),schemeLabel:RUN_SCHEME_LABEL[runSchemeOf(row)],status:row.status,stage:STAGE[row.status]||row.status,rosterLockedAt:row.roster_locked_at,savedAt:row.saved_at}));
+ }
+ // site → the login's salary role there, with Finance (the rule of the overview above), for pages that list sites.
+ const rolesFor=async user=>rolesOf(user,await Promise.resolve(finance()).catch(()=>[]));
  // lines: salary master lines as entered or read from the Excel. Every person must be of this site; all saved or none.
  async function masterSave({site,lines,source='edit',user}){
   const at=place(site);
@@ -590,7 +633,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {site:at.site,month,scheme,schemeLabel:name,calcNo:old.calc_no,deleted:true};
   });
  }
- return {ensure,overview,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterGlance,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

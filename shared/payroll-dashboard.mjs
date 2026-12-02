@@ -1,0 +1,101 @@
+// Payroll Dashboard · Sr 1 · Salary status, site-wise (owner, 2 Dec 2026: "a dashboard serial number wise ... in serial
+// number one, I need a report like photo number one, wherein we get the live status of what is the salary status for
+// the month of November"). One line per site in the columns of his photo: days locked and waiting (Attendance
+// Approval), roster (Final Attendance Roster), salary sheets (Salary Processing) and the salary master's counts.
+// Pure: the saved facts in, the lines out. It reports only; no rule of payroll is decided here.
+// "Stands at / waiting with" is NOT worked out here: that rule is the Salary Tracker's (Sr 2), so the two cannot differ.
+import {APPROVAL_LEVELS,LOCKED_LEVEL,levelInfo,istTime} from './attendance-approval.mjs';
+import {staleRefusal} from './salary-approval.mjs';
+
+export const PAYROLL_FIRST_MONTH='2026-11';
+// The Sr Nos of the dashboard. A panel is added here when it is built; only the chosen Sr No reads.
+export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'}];
+export const PAYROLL_LISTS=['days','not-on-master','no-bank'];
+const two=value=>String(value).padStart(2,'0');
+const plural=(count,one,many=one+'s')=>`${count} ${count===1?one:many}`;
+const SCHEME_SHORT={HPC:'HPC',FIX:'Non-HPC',ALL:'HPC + Non-HPC'};
+
+export function monthDates(month){
+ const [year,index]=String(month).split('-').map(Number),last=new Date(Date.UTC(year,index,0)).getUTCDate();
+ return Array.from({length:last},(_,day)=>`${month}-${two(day+1)}`);
+}
+// The months offered, newest first, and the one the page opens on: salary is made for the month that ended.
+export function monthChoices(today){
+ const months=[];let [year,index]=String(today).slice(0,7).split('-').map(Number);
+ for(;;){const month=`${year}-${two(index)}`;if(month<PAYROLL_FIRST_MONTH)break;months.push(month);index--;if(!index){index=12;year--;}}
+ return months.length?months:[PAYROLL_FIRST_MONTH];
+}
+export const defaultMonth=today=>monthChoices(today)[1]||PAYROLL_FIRST_MONTH;
+
+const isLocked=day=>day.status==='locked'||Number(day.level)>=LOCKED_LEVEL;
+// The counting of the Attendance Approval screen's site line (src/attendance-approval.jsx), for one site and month:
+// a day is locked, sent back, not ready (a batch still open), or waits at its level. Dates with no batch and no
+// "No work at site" mark are counted apart; a marked date is a day like any other.
+export function dayTally({month,from,until,days=[],noBatch=[]}){
+ const dates=monthDates(month),tally={monthDays:dates.length,windowDays:dates.filter(date=>date>=from&&date<=until).length,locked:0,sentBack:0,notReady:0,
+  levels:Object.fromEntries(APPROVAL_LEVELS.map(one=>[one.level,0])),noBatch:noBatch.filter(one=>String(one.date).startsWith(month)).length};
+ for(const day of days){
+  if(!String(day.date).startsWith(month))continue;
+  if(isLocked(day))tally.locked++;else if(day.status==='sent_back')tally.sentBack++;else if(day.status==='not_ready')tally.notReady++;else tally.levels[levelInfo(day.level)?.level||1]++;
+ }
+ tally.waiting=tally.sentBack+tally.notReady+Object.values(tally.levels).reduce((total,count)=>total+count,0);
+ return tally;
+}
+export function waitingWords(tally){
+ if(!tally.windowDays)return 'no date of this month is in the approval window';
+ const parts=APPROVAL_LEVELS.filter(one=>tally.levels[one.level]).map(one=>`${tally.levels[one.level]} at ${one.label}`);
+ if(tally.sentBack)parts.push(`${tally.sentBack} sent back`);
+ if(tally.notReady)parts.push(`${plural(tally.notReady,'day')} with a batch not closed`);
+ if(tally.noBatch)parts.push(`${plural(tally.noBatch,'date')} with no batch, not marked "No work at site"`);
+ return parts.join(', ')||'none';
+}
+// roster: {roster1,roster2,lockedAt,lockedBy,trail} of mis_final_roster_months, or nothing saved yet.
+export function rosterWords(roster){
+ if(roster?.lockedAt)return `locked for salary ${istTime(roster.lockedAt)}${roster.lockedBy?' · '+roster.lockedBy:''}`;
+ const finals=roster?.roster1&&roster?.roster2?'Roster 1 + 2 final':roster?.roster1?'Roster 1 final':roster?.roster2?'Roster 2 final':'';
+ const last=[...(roster?.trail||[])].reverse().find(entry=>entry?.action==='locked'||entry?.action==='unlocked');
+ if(last?.action==='unlocked')return `unlocked ${istTime(last.at)}${finals?' · '+finals:''}`;
+ return finals||'not final';
+}
+// A sheet saved from a roster that was unlocked since is out of date (shared/salary-approval.mjs): it is not "done".
+export const sheetStale=(run,{site,month,liveLock})=>Boolean(staleRefusal({calcNo:run.calcNo,site,month,savedLock:run.rosterLockedAt,liveLock}));
+export function salaryWords(runs,at){
+ if(!runs?.length)return 'not saved';
+ return runs.map(run=>`${run.calcNo} ${SCHEME_SHORT[run.scheme]||run.scheme} · ${sheetStale(run,at)?'out of date, to be saved again':run.stage}`).join('; ');
+}
+// master: {lines,missing,noBank} of salary.masterGlance for the site. "Not on master" is the Salary master screen's
+// "missing": no line, or a line that cannot be used yet; "With scheme" is everybody else.
+export function siteLine({site,siteKey,month,from,until,days=[],noBatch=[],roster=null,runs=[],master=null}){
+ const tally=dayTally({month,from,until,days,noBatch}),people=master?.lines?.length||0,notOnMaster=master?.missing||0;
+ return {site,siteKey,days:tally,daysLocked:tally.locked,daysWindow:tally.windowDays,daysWaiting:waitingWords(tally),
+  roster:rosterWords(roster),rosterLocked:Boolean(roster?.lockedAt),salary:salaryWords(runs,{site,month,liveLock:roster?.lockedAt||null}),sheets:runs.length,
+  people,withScheme:people-notOnMaster,notOnMaster,noBank:master?.noBank||0};
+}
+export function totalLine(lines){
+ const sum=pick=>lines.reduce((total,line)=>total+pick(line),0),waiting=sum(line=>line.days.waiting),noBatch=sum(line=>line.days.noBatch),sheets=sum(line=>line.sheets),withSheets=lines.filter(line=>line.sheets).length;
+ return {site:`All ${plural(lines.length,'site')}`,daysLocked:sum(line=>line.daysLocked),daysWindow:sum(line=>line.daysWindow),
+  daysWaiting:[waiting?`${waiting} waiting`:'',noBatch?`${plural(noBatch,'date')} with no batch`:''].filter(Boolean).join(', ')||'none',
+  roster:`${sum(line=>line.rosterLocked?1:0)} locked`,salary:sheets?`${plural(sheets,'sheet')}, ${plural(withSheets,'site')}`:'not saved',
+  people:sum(line=>line.people),withScheme:sum(line=>line.withScheme),notOnMaster:sum(line=>line.notOnMaster),noBank:sum(line=>line.noBank)};
+}
+// Step 2 · Days of a site: one box per date of the month.
+export function dayBoxes({month,from,until,days=[],noBatch=[]}){
+ const byDate=new Map(days.map(day=>[day.date,day])),missing=new Set(noBatch.map(one=>one.date));
+ return monthDates(month).map(date=>{
+  const day=byDate.get(date),noWork=day?.noWork?' · No work at site':'';
+  if(date<from||date>until)return {date,state:'outside',label:'Outside the approval window'};
+  if(!day)return missing.has(date)?{date,state:'no_batch',label:'No batch, not marked "No work at site"'}:{date,state:'none',label:'Not due yet'};
+  if(isLocked(day))return {date,state:'locked',label:'Locked'+noWork};
+  if(day.status==='sent_back')return {date,state:'sent_back',label:'Sent back'+noWork};
+  if(day.status==='not_ready')return {date,state:'not_ready',label:day.open?`${plural(day.open,'batch','batches')} open`:'Batch reopened'};
+  const level=levelInfo(day.level)||APPROVAL_LEVELS[0];
+  return {date,state:'waiting',level:level.level,label:`With ${level.label}${day.status==='unlocked'?' · reopened by OTP':''}${noWork}`};
+ });
+}
+// The levels that hold days of the site, each with its approvers' logins (names are put in by the server).
+export function dayHolders({month,days=[]}){
+ return APPROVAL_LEVELS.map(one=>{
+  const held=days.filter(day=>String(day.date).startsWith(month)&&!isLocked(day)&&!['sent_back','not_ready'].includes(day.status)&&(levelInfo(day.level)?.level||1)===one.level);
+  return {level:one.level,label:one.label,days:held.length,logins:[...new Set(held.flatMap(day=>day.approvers?.[one.level]||[]))]};
+ }).filter(one=>one.days);
+}
