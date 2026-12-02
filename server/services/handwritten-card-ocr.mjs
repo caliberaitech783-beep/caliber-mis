@@ -1,6 +1,7 @@
 import {loadImage,createCanvas} from '@napi-rs/canvas';
 import path from 'node:path';
 import {readingCellImages} from '../rules/trip-meter-ocr.mjs';
+import {normalizeScannedEmployeeCode} from '../../shared/scan-employee-code.mjs';
 let recognizer;
 export async function loadHandwritingModel(){
  if(!recognizer)recognizer=(async()=>{const {pipeline,env}=await import('@huggingface/transformers');env.cacheDir=process.env.HANDWRITING_MODEL_CACHE||path.join(import.meta.dirname,'../../ocr-model-cache');return pipeline('image-to-text','Xenova/trocr-small-handwritten',{revision:'2432e24d184b1d964d07ed04f5d9e21d31a59141',dtype:'q8',device:'cpu',session_options:{intraOpNumThreads:2,interOpNumThreads:1}})})().catch(e=>{recognizer=null;throw e});
@@ -11,7 +12,7 @@ export function cleanHandwrittenField(key,text){
  if(key==='location')return /^[A-Za-z][A-Za-z .()/-]{2,60}$/.test(value)?value:'';
  if(key==='bookDate'){const m=value.match(/^(\d{1,2})\s*[/ .-]?\s*(\d{1,2})\s*[/ .-]?\s*(\d{2}|\d{4})$/);if(!m)return '';const date=`${m[3].length===2?'20'+m[3]:m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;return Number.isFinite(Date.parse(date))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date?date:'';}
  if(key==='door'){const v=value.toUpperCase().replace(/[ .-]/g,'');return /^[A-Z]{1,5}\d{1,6}$/.test(v)?v:'';}
- if(key==='employeeCode'){const v=value.replace(/^CMPL\s*[- ]*/i,'').replace(/\s/g,'');return /^\d{3,6}$/.test(v)?v:'';}
+ if(key==='employeeCode'){const v=normalizeScannedEmployeeCode(value).replace(/^(?:CMPL|CMLL)/,'');return /^\d{3,6}$/.test(v)?v:'';}
  // Reject letter substitutions rather than turning an uncertain B into 8.
  const number=value.replace(/\s/g,'');return /^\d{3,8}(?:\.\d{1,3})?$/.test(number)&&!/^0\d/.test(number)?number:'';
 }
