@@ -190,7 +190,7 @@ test('VLB batch reopen OTP: five wrong codes end it, and an expired code is mark
  const made=await call('/api/vlb-batches',{site:'Sasti OC',date:'2026-12-30',shift:'S1',requestKey:randomUUID()});
  assert.equal(made.status,201,JSON.stringify(made.data));
  const path='/api/vlb-batches/'+made.data.id;
- for(const step of ['/lock-vlb','/lock-lmv','/close']){const done=await call(path+step,{});assert.equal(done.status,200,step+' '+JSON.stringify(done.data));}
+ for(const step of ['/lock-vlb','/lock-lmv','/lock-dlb','/close']){const done=await call(path+step,{});assert.equal(done.status,200,step+' '+JSON.stringify(done.data));}
  const reason='Late scan card received';
  const request=await call(path+'/reopen-request',{reason});
  assert.equal(request.status,200,JSON.stringify(request.data));
