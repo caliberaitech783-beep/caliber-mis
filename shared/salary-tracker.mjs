@@ -32,6 +32,7 @@ const count=n=>Number(n||0).toLocaleString('en-IN');
 const rupees=n=>'₹'+Math.round(Number(n||0)).toLocaleString('en-IN');
 const many=(n,one,more=one+'s')=>`${count(n)} ${Number(n)===1?one:more}`;
 const days=n=>many(n,'day');
+const persons=n=>many(n,'person','people');
 const ms=value=>{const time=value?new Date(value).getTime():NaN;return Number.isFinite(time)?time:0;};
 const newest=values=>{const top=Math.max(0,...values.map(ms));return top?new Date(top).toISOString():null;};
 // India date and time of a saved moment, as the payroll screens write it: 02-12-2026 13:14.
@@ -128,8 +129,9 @@ export function siteSteps(facts){
  const master=facts.master;
  if(!locked)put(5,'none','Read once the roster is locked for salary.');
  else if(saved)put(5,'done','The salary is calculated from the locked roster.');
- else if(master&&master.noDetails>0)put(5,'stop',`${count(master.payable)} people have payable days in the locked roster.`,{stops:[`${count(master.noDetails)} people with payable days have no usable salary master line. Office HR fills the salary master before the salary can be saved.`]});
- else if(master)put(5,'done',`${count(master.payable)} people with payable days are on the salary master`+(master.noBank?`, ${count(master.noBank)} without bank details (their salary goes on hold at approval).`:'.'));
+ else if(master&&master.noDetails>0)put(5,'stop',`${persons(master.payable)} ${master.payable===1?'has':'have'} payable days in the locked roster.`,
+  {stops:[`${persons(master.noDetails)} with payable days ${master.noDetails===1?'has':'have'} no usable salary master line. Office HR completes the salary master before the salary can be saved.`]});
+ else if(master)put(5,'done',`${persons(master.payable)} with payable days ${master.payable===1?'is':'are'} on the salary master`+(master.noBank?`, ${count(master.noBank)} without bank details (their salary goes on hold at approval).`:'.'));
  else if(sheets.length)put(5,'done','A salary sheet was saved from the locked roster.');
  else put(5,'work','The roster is locked. Office HR checks the salary master and calculates.');
 

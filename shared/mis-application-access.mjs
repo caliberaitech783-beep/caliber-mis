@@ -28,6 +28,9 @@ export function misPageAllowed(session,page,view){
  // Salary Processing (owner, 28 Nov 2026): every MIS login may open it; the page lists only the sites whose Office HR, RHR or
  // Director the login is, or all for an MIS administrator (server/routes/salary.mjs).
  if(page==='Salary Processing'||page==='Other Income & Deductions')return true;
+ // Salary Tracker (owner, 2 Dec 2026): every MIS login may open it; the read lists only the sites whose RHR or Director the
+ // login is, or all for an MIS administrator, and nothing for anyone else (server/routes/salary-tracker.mjs).
+ if(page==='Salary Tracker')return true;
  if(page==='Caliber ID Re-check')return ['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan','Employee master'].some(name=>misPageAllowed(session,name,view));
  if(page==='Batch reopening approvals')return session.role==='super'&&session.permissions.adminLevel==='Manager'&&managerRoleSelection(session.permissions.managerRoles?.length?session.permissions.managerRoles:session.permissions.managerRole).includes('Project Manager');
  if(['Tickets','Telegram Integration'].includes(page))return true;
@@ -104,6 +107,8 @@ export function misRequestAllowed(session,req){
  if(route==='/api/salary/ledger'||route==='/api/salary/bank')return read;
  if(route==='/api/salary/bank/export'||route==='/api/salary/bank/download')return req.method==='POST';
  if(route==='/api/salary/finance')return read||req.method==='PUT';
+ // Salary Tracker: two reads; the route checks that the login is an MIS administrator, or the site's RHR or Director.
+ if(route==='/api/salary/tracker'||route==='/api/salary/tracker/site')return read;
  // Only session maintenance and menu discovery are unconditional. New routes fail closed.
  if(['/api/logout','/api/session-heartbeat','/api/session-messages','/api/preferred-language','/api/navigation-settings','/api/request-shifts','/api/announcements','/api/notifications'].includes(route))return read||['/api/logout','/api/session-heartbeat','/api/preferred-language'].includes(route);
  if(route==='/api/session-location')return read||req.method==='POST';

@@ -107,6 +107,10 @@ test('Sr 5: the salary master of a locked site, when it has been read',()=>{
  assert.equal(ready.state,'done');
  assert.match(ready.text,/1,041 people with payable days are on the salary master/);
  assert.match(ready.text,/3 without bank details/);
+ const one=stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:{payable:1,noDetails:1,noBank:0}})),5);
+ assert.match(one.text,/^1 person has payable days in the locked roster\./);
+ assert.match(one.stops.join(' '),/^1 person with payable days has no usable salary master line\./);
+ assert.match(stepOf(siteSteps(facts({roster:LOCKED_ROSTER,master:{payable:1,noDetails:0,noBank:1}})),5).text,/^1 person with payable days is on the salary master, 1 without bank details/);
  assert.equal(stateOf(siteSteps(facts({master:{payable:0,noDetails:0,noBank:0}})),5),'none','nothing is read from a roster that is not locked');
  assert.equal(stepOf(siteSteps(facts()),6).text,'None entered (optional)');
  assert.equal(stepOf(siteSteps(facts({adjustments:4})),6).text,'4 entries for the month');

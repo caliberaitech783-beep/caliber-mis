@@ -1,0 +1,208 @@
+// Salary Tracker: the reads and the two routes (owner, 2 Dec 2026). The tracker only reads what the payroll screens keep:
+// it writes nothing, builds nothing, and a table that is not made yet reads as empty.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+import {createSalaryTracker,registerSalaryTracker} from '../server/routes/salary-tracker.mjs';
+import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
+import {canonicalSiteName} from '../shared/site-location.mjs';
+import {REGION_DATA} from '../shared/region-scope.mjs';
+
+const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+const NOW=Date.parse('2026-12-02T13:30:00.000Z'); // 19:00 India time on 2 Dec 2026
+const ago=minutes=>new Date(NOW-minutes*60000).toISOString();
+const APPROVERS=[{level:1,scope:'Majri OC',login:'site.majri'},{level:2,scope:'WCL',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'director.one'}];
+const FINANCE=[{level:5,scope:'WCL',login:'finance.wcl'}];
+const NAMES=new Map([['site.majri','Site HR Majri'],['office.hr','Anoop Paul'],['rhr.wcl','RHR West'],['director.one','Director One'],['mis.admin','MIS Admin']]);
+const ADMIN={login:'mis.admin',name:'MIS Admin',administrator:true},DIRECTOR={login:'Director.One',name:'Director One',administrator:false};
+const make=(db,over={})=>createSalaryTracker({pool:{query:(sql,params)=>db.query(sql,params)},approvers:async()=>APPROVERS,finance:async()=>FINANCE,loginNames:async()=>NAMES,now:()=>NOW,env:{},...over});
+const SITES=REGION_DATA.flatMap(region=>region.sites);
+const refused=async run=>{try{await run();}catch(error){return {status:error.status,message:error.message};}return null;};
+
+// The tables as the payroll routes make them, with the columns the tracker reads.
+const TABLES=`
+ CREATE TABLE mis_attendance_days(site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT NOT NULL,level SMALLINT NOT NULL DEFAULT 1,status TEXT NOT NULL,trail JSONB NOT NULL DEFAULT '[]'::jsonb,
+  locked_at TIMESTAMPTZ,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site_key,book_date));
+ CREATE TABLE mis_final_roster_months(site_key TEXT NOT NULL,month TEXT NOT NULL,site TEXT NOT NULL,roster1 JSONB,roster2 JSONB,locked_at TIMESTAMPTZ,locked_by TEXT,locked_name TEXT,snapshot JSONB,
+  trail JSONB NOT NULL DEFAULT '[]'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site_key,month));
+ CREATE TABLE mis_salary_runs(id BIGSERIAL PRIMARY KEY,calc_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,pay_date DATE NOT NULL,status TEXT NOT NULL DEFAULT 'saved',lines JSONB NOT NULL,
+  totals JSONB NOT NULL,roster_locked_at TIMESTAMPTZ,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT,scheme TEXT NOT NULL DEFAULT 'ALL');
+ CREATE TABLE mis_salary_trail(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,calc_no TEXT NOT NULL,action TEXT NOT NULL,role TEXT NOT NULL DEFAULT '',by_login TEXT NOT NULL,
+  by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL,employee_number TEXT,employee_name TEXT,remark TEXT NOT NULL DEFAULT '',details JSONB NOT NULL DEFAULT '{}'::jsonb,scheme TEXT NOT NULL DEFAULT 'ALL');
+ CREATE TABLE mis_salary_holds(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',remark TEXT NOT NULL,
+  held_role TEXT NOT NULL,held_by TEXT NOT NULL,held_name TEXT NOT NULL DEFAULT '',held_at TIMESTAMPTZ NOT NULL,calc_no TEXT NOT NULL,to_pay INTEGER NOT NULL DEFAULT 0,ended_at TIMESTAMPTZ,ended_how TEXT,
+  auto BOOLEAN NOT NULL DEFAULT FALSE,ledger BOOLEAN NOT NULL DEFAULT FALSE,scheme TEXT NOT NULL DEFAULT 'ALL');
+ CREATE TABLE mis_salary_bank_files(id BIGSERIAL PRIMARY KEY,file_no TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,seq INTEGER NOT NULL,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,calc_no TEXT NOT NULL,
+  employees INTEGER NOT NULL,total BIGINT NOT NULL,expected_total BIGINT NOT NULL,exported_by TEXT NOT NULL,exported_name TEXT NOT NULL DEFAULT '',exported_at TIMESTAMPTZ NOT NULL,scheme TEXT NOT NULL DEFAULT 'ALL');
+ CREATE TABLE mis_salary_payments(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,calc_no TEXT NOT NULL,kind TEXT NOT NULL,employee_number TEXT NOT NULL,amount INTEGER NOT NULL,
+  account_no TEXT NOT NULL,ifsc TEXT NOT NULL,ready_at TIMESTAMPTZ NOT NULL,file_id BIGINT,cancelled_at TIMESTAMPTZ);
+ CREATE TABLE mis_salary_adjustments(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,employee_number TEXT NOT NULL,entered_by TEXT NOT NULL,replaced_at TIMESTAMPTZ);
+ CREATE TABLE mis_salary_master(employee_number TEXT PRIMARY KEY,scheme TEXT NOT NULL,skill TEXT NOT NULL,fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,account_no TEXT NOT NULL DEFAULT '',ifsc TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL);
+ CREATE TABLE auth_sessions(token UUID PRIMARY KEY DEFAULT gen_random_uuid(),login_name TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ CREATE TABLE user_login_history(session_id TEXT PRIMARY KEY,login TEXT NOT NULL,name TEXT NOT NULL DEFAULT '',started_at TIMESTAMPTZ NOT NULL,last_seen_at TIMESTAMPTZ NOT NULL);
+ CREATE TABLE audit_events(id BIGSERIAL PRIMARY KEY,outcome TEXT NOT NULL DEFAULT 'Success',actor_login TEXT NOT NULL DEFAULT '',actor_name TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL DEFAULT '',
+  changed_fields JSONB NOT NULL DEFAULT '[]'::jsonb,request_method TEXT NOT NULL DEFAULT '',request_path TEXT NOT NULL DEFAULT '',status_code INTEGER,occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`;
+const MAJRI=canonicalSiteName('Majri OC'),SASTI=canonicalSiteName('Sasti OC');
+const LOCK='2026-12-01T12:24:00.000Z',FINAL={by:'office.hr',name:'Anoop Paul',at:'2026-11-30T11:01:00.000Z'};
+const ACCOUNT='38200114567',IFSC='SBIN0010455';
+const named=site=>JSON.stringify([{field:'site',before:'',after:site},{field:'month',before:'',after:'2026-11'}]);
+
+async function seeded(){
+ const db=new PGlite();await db.exec(TABLES);
+ const run=(sql,params)=>db.query(sql,params);
+ for(const key of [MAJRI,SASTI])for(let day=1;day<=20;day+=1){
+  const date=`2026-11-${String(day).padStart(2,'0')}`;
+  await run('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,trail,locked_at,updated_at) VALUES($1,$2,$3,5,$4,$5::jsonb,$6,$6)',[key,date,key,'locked',
+   JSON.stringify([{level:3,action:'approved',by:'rhr.wcl',name:'RHR West',at:'2026-11-27T05:00:00.000Z'},{level:4,action:'approved',by:'director.one',name:'Director One',at:'2026-11-28T06:00:00.000Z'}]),'2026-11-28T06:00:00.000Z']);
+ }
+ const people=[{number:'101',payableDays:20},{number:'102',payableDays:18},{number:'103',payableDays:0},{number:'104',payableDays:5}];
+ for(const key of [MAJRI,SASTI])await run('INSERT INTO mis_final_roster_months(site_key,month,site,roster1,roster2,locked_at,locked_by,locked_name,snapshot,trail) VALUES($1,$2,$1,$3::jsonb,$3::jsonb,$4,$5,$6,$7::jsonb,$8::jsonb)',
+  [key,'2026-11',JSON.stringify(FINAL),LOCK,'office.hr','Anoop Paul',JSON.stringify({people}),
+   JSON.stringify([{action:'roster1-final',...FINAL},{action:'roster2-final',...FINAL},{action:'locked',by:'office.hr',name:'Anoop Paul',at:LOCK}])]);
+ // Majri OC: an older calculation that was replaced, and the live HPC sheet RHR has passed to the Director.
+ await run("INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,status,lines,totals,roster_locked_at,saved_by,saved_name,saved_at,replaced_at,scheme) VALUES('SC-0001',$1,$1,'2026-11','2026-12-07','saved','[]','{\"employees\":9,\"toPay\":1}',$2,'office.hr','Anoop Paul',$3,$3,'HPC')",[MAJRI,LOCK,'2026-12-01T12:25:00.000Z']);
+ await run("INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,status,lines,totals,roster_locked_at,saved_by,saved_name,saved_at,scheme) VALUES('SC-0002',$1,$1,'2026-11','2026-12-07','rhr_passed','[]','{\"employees\":2,\"toPay\":57360}',$2,'office.hr','Anoop Paul',$3,'HPC')",[MAJRI,LOCK,'2026-12-01T12:30:00.000Z']);
+ await run("INSERT INTO mis_salary_trail(site_key,site,month,calc_no,action,role,by_login,by_name,at,scheme) VALUES($1,$1,'2026-11','SC-0002','saved','Office HR','office.hr','Anoop Paul','2026-12-01T12:30:00.000Z','HPC'),($1,$1,'2026-11','SC-0002','rhr-passed','RHR','rhr.wcl','RHR West','2026-12-02T04:00:00.000Z','HPC')",[MAJRI]);
+ await run("INSERT INTO mis_salary_trail(site_key,site,month,calc_no,action,role,by_login,by_name,at,employee_number,employee_name,remark,scheme) VALUES($1,$1,'2026-11','SC-0002','held','RHR','rhr.wcl','RHR West','2026-12-02T03:50:00.000Z','102','B','check OT','HPC')",[MAJRI]);
+ await run("INSERT INTO mis_salary_holds(site_key,site,month,employee_number,employee_name,remark,held_role,held_by,held_name,held_at,calc_no,to_pay,scheme) VALUES($1,$1,'2026-11','102','B','check OT','RHR','rhr.wcl','RHR West','2026-12-02T03:50:00.000Z','SC-0002',22780,'HPC')",[MAJRI]);
+ await run("INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,entered_by) VALUES($1,$1,'2026-11','101','office.hr'),($1,$1,'2026-11','102','office.hr')",[MAJRI]);
+ await run("INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,entered_by,replaced_at) VALUES($1,$1,'2026-11','101','office.hr',NOW())",[MAJRI]);
+ // The salary master: 101 complete, 102 Non-HPC with no fixed salary, 104 with no bank details; 103 has no payable days.
+ await run("INSERT INTO mis_salary_master(employee_number,scheme,skill,fixed_salary,account_no,ifsc,updated_by) VALUES('101','HPC','A',0,$1,$2,'office.hr'),('102','FIX','',0,$1,$2,'office.hr'),('104','HPC','B',0,'','','office.hr')",[ACCOUNT,IFSC]);
+ await run('INSERT INTO auth_sessions(login_name,created_at,last_seen_at) VALUES($1,$2,$3),($4,$2,$5)',['Director.One',ago(600),ago(5),'office.hr',ago(120)]);
+ await run("INSERT INTO user_login_history(session_id,login,name,started_at,last_seen_at) VALUES('a','director.one','Director One',$1,$2),('b','office.hr','Anoop Paul',$1,$3),('c','rhr.wcl','RHR West',$4,$5)",[ago(600),ago(5),ago(120),ago(3000),ago(2880)]);
+ const event=(outcome,login,name,method,path,reason,status,fields,at)=>run('INSERT INTO audit_events(outcome,actor_login,actor_name,request_method,request_path,reason,status_code,changed_fields,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)',
+  [outcome,login,name,method,path,reason,status,fields,at]);
+ await event('Failed','Director.One','Director One','POST','/api/salary/review/approve','A salary on hold has to be decided before the sheet is approved.',409,named('Majri OC'),ago(60));
+ await event('Failed','office.hr','Anoop Paul','GET','/api/salary/calculate','HTTP 504',504,'[]',ago(3*1440));
+ await event('Failed','office.hr','Anoop Paul','POST','/api/salary/save','1 person with payable days has no salary master line.',409,named('Sasti OC'),ago(30));
+ await event('Failed','director.one','Director One','GET','/api/salary/tracker/site','The Salary Tracker of Jayant OC is not given to your login.',403,'[]',ago(10));
+ await event('Failed','office.hr','Anoop Paul','POST','/api/vlb-batches','Something else failed.',500,named('Majri OC'),ago(20));
+ await event('Failed','office.hr','Anoop Paul','POST','/api/salary/save','Old trouble.',409,named('Majri OC'),ago(9*1440));
+ await event('Success','office.hr','Anoop Paul','POST','/api/salary/master','',200,JSON.stringify([{field:'number',before:'',after:'104'}]),ago(90));
+ await event('Success','office.hr','Anoop Paul','POST','/api/salary/save','',201,named('Majri OC'),ago(1500));
+ return db;
+}
+
+test('missing tables: before any payroll table is made every site reads as not started',async()=>{
+ const tracker=make(new PGlite()),overview=await tracker.overview({month:'2026-11',user:ADMIN});
+ assert.deepEqual(overview.sites.map(line=>line.site),SITES);
+ assert.deepEqual([overview.month,overview.monthLabel,overview.range],['2026-11','November 2026',{from:'2026-11-01',to:'2026-11-20',closesOn:'2026-11-20'}]);
+ assert.equal(overview.readAt,new Date(NOW).toISOString());
+ assert.equal(overview.steps.length,13);
+ for(const line of overview.sites){
+  assert.equal(line.standsAt.sr,1,line.site);
+  assert.equal(line.steps.length,13);
+  assert.deepEqual([line.signedIn,line.problems24h,line.lastMovementAt],[0,0,null]);
+ }
+ const lalpeth=overview.sites.find(line=>line.site==='Lalpeth OC');
+ assert.equal(lalpeth.region,'WCL');
+ assert.match(lalpeth.stops.join(' '),/No Site HR is named for this site/);
+ const site=await tracker.site({site:'Lalpeth OC',month:'2026-11',user:ADMIN});
+ assert.deepEqual([site.steps.length,site.days.length,site.problems.length,site.actions.length],[13,20,0,0]);
+ assert.ok(site.people.some(person=>person.login==='mohitchadda'&&person.roles.includes('Director')),'the named Directors are people of every site');
+});
+
+test('a site through the stages: where it stands, its people, its problems',async()=>{
+ const tracker=make(await seeded()),overview=await tracker.overview({month:'2026-11',user:ADMIN});
+ const majri=overview.sites.find(line=>line.site==='Majri OC'),sasti=overview.sites.find(line=>line.site==='Sasti OC');
+ assert.deepEqual([majri.standsAt.sr,majri.waitingWith,majri.turn],[10,'Directors',['director']]);
+ assert.deepEqual(majri.steps.filter(step=>step.state==='done').map(step=>step.sr),[1,2,3,5,7,8,9]);
+ assert.equal(majri.lastMovementAt,'2026-12-02T04:00:00.000Z','RHR passing the sheet is the last movement');
+ assert.deepEqual([majri.problems24h,majri.signedIn,majri.signedInNames,majri.people],[1,1,['Director One'],11],'one refused approval today; the Director is signed in; 11 people named');
+ assert.deepEqual([sasti.standsAt.sr,sasti.waitingWith,sasti.problems24h],[5,'Office HR (salary master)',1],'locked, nothing saved; the refused save named Sasti OC');
+
+ const site=await tracker.site({site:'Majri OC',month:'2026-11',user:DIRECTOR});
+ assert.deepEqual([site.site,site.month,site.monthLabel,site.line.standsAt.sr],['Majri OC','2026-11','November 2026',10]);
+ const step=sr=>site.steps.find(one=>one.sr===sr);
+ assert.match(step(7).text,/SC-0002 HPC · 2 employees · ₹57,360/);
+ assert.doesNotMatch(step(7).text,/SC-0001/,'a replaced calculation is not a sheet');
+ assert.deepEqual([step(9).state,step(9).by,step(9).at],['done','RHR West','2026-12-02T04:00:00.000Z']);
+ assert.deepEqual([step(10).state,step(10).text],['work','With the Director: SC-0002.']);
+ assert.equal(step(6).text,'2 entries for the month');
+ assert.deepEqual([step(3).state,step(3).by,step(3).at],['done','Anoop Paul',LOCK]);
+ assert.deepEqual([site.days.length,site.days[0]],[20,{date:'2026-11-01',level:5,status:'locked'}]);
+
+ const person=login=>site.people.find(one=>one.login===login);
+ assert.deepEqual([person('director.one').signedIn,person('director.one').turn,person('director.one').problems,person('director.one').lastSeenAt],[true,true,1,ago(5)]);
+ assert.deepEqual([person('office.hr').signedIn,person('office.hr').lastSeenAt,person('office.hr').turn],[false,ago(120),false]);
+ assert.deepEqual(person('office.hr').lastAction,{what:'Save a salary master line',at:ago(90)},'a payroll save that leaves no trail is still a payroll action');
+ assert.deepEqual([person('rhr.wcl').lastSeenAt,person('rhr.wcl').lastAction.what],[ago(2880),'Reviewed by RHR and passed to the Director · SC-0002']);
+ assert.deepEqual([person('site.majri').signedIn,person('site.majri').lastSeenAt,person('site.majri').lastAction],[false,null,null]);
+
+ assert.deepEqual(site.problems.map(problem=>[problem.login,problem.what,problem.message,problem.siteNamed]),[
+  ['director.one','Approve the salary sheet','A salary on hold has to be decided before the sheet is approved.',true],
+  ['office.hr','Calculate the salary','HTTP 504',false]],'seven days, payroll requests only, this site or no site, never the tracker itself');
+ const words=site.actions.map(action=>action.what);
+ for(const expected of ['Locked the roster for salary','Marked Roster 1 final','Salary calculation saved for approval · SC-0002','Salary put on hold · SC-0002'])assert.ok(words.some(what=>what.startsWith(expected)),expected);
+ assert.ok(words.some(what=>/^Approved a day · 20-11-2026 · Directors/.test(what)),'the approvals of the days');
+ assert.equal(words.filter(what=>what==='Save the salary calculation').length,0,'a save the salary trail already tells is not told twice');
+ assert.deepEqual(site.actions.map(action=>action.at),[...site.actions.map(action=>action.at)].sort().reverse(),'newest first');
+ assert.ok(site.actions.length<=300);
+
+ const sastiSite=await tracker.site({site:'Sasti OC',month:'2026-11',user:ADMIN}),five=sastiSite.steps.find(one=>one.sr===5);
+ assert.equal(five.state,'stop');
+ assert.match(five.text,/3 people have payable days in the locked roster/);
+ assert.match(five.stops.join(' '),/1 person with payable days has no usable salary master line/);
+ assert.equal(sastiSite.line.standsAt.sr,5);
+ for(const answer of [overview,site,sastiSite]){const text=JSON.stringify(answer);assert.ok(!text.includes(ACCOUNT)&&!text.includes(IFSC),'no bank details leave the server');}
+});
+
+test('access: Directors and RHR for their sites, MIS administrators for all, nobody else',async()=>{
+ const tracker=make(await seeded());
+ const office=await tracker.overview({month:'2026-11',user:{login:'office.hr',name:'Anoop Paul',administrator:false}});
+ assert.deepEqual(office.sites,[]);
+ assert.deepEqual((await tracker.overview({month:'2026-11',user:{login:'RHR.WCL',name:'RHR West',administrator:false}})).sites.map(line=>line.site),REGION_DATA.find(region=>region.code==='WCL').sites);
+ assert.deepEqual(await refused(()=>tracker.site({site:'Majri OC',month:'2026-11',user:{login:'office.hr',name:'Anoop Paul',administrator:false}})),{status:403,message:'The Salary Tracker of Majri OC is not given to your login.'});
+ assert.deepEqual(await refused(()=>tracker.site({site:'Jayant OC',month:'2026-11',user:{login:'rhr.wcl',name:'RHR West',administrator:false}})),{status:403,message:'The Salary Tracker of Jayant OC is not given to your login.'});
+ assert.deepEqual(await refused(()=>tracker.site({site:'Nowhere',month:'2026-11',user:ADMIN})),{status:400,message:'Choose a location.'});
+ assert.deepEqual(await refused(()=>tracker.overview({month:'2026-10',user:ADMIN})),{status:400,message:'Choose a month from November 2026.'});
+ assert.deepEqual(await refused(()=>tracker.site({site:'Majri OC',month:'next',user:ADMIN})),{status:400,message:'Choose a month from November 2026.'});
+});
+
+test('a read that fails for another reason is not hidden as an empty table',async()=>{
+ const tracker=make(null,{pool:{query:async()=>{throw Object.assign(new Error('connection lost'),{code:'08006'});}}});
+ await assert.rejects(()=>tracker.overview({month:'2026-11',user:ADMIN}),/connection lost/);
+});
+
+test('the routes: signed-in reads, never cached, never written to the audit trail',async()=>{
+ const routes={},requireSession=()=>{},seen=[];
+ const tracker={overview:async input=>{seen.push(input);return {month:input.month,sites:[]};},site:async input=>{seen.push(input);if(input.site==='Jayant OC')throw Object.assign(new Error('The Salary Tracker of Jayant OC is not given to your login.'),{status:403});return {site:input.site};}};
+ registerSalaryTracker({get:(path,...steps)=>{routes['GET '+path]=steps;}},{tracker,requireSession,isAdministrator:session=>session.login==='mis.admin'});
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary/tracker','GET /api/salary/tracker/site']);
+ for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
+ const call=async(key,req)=>{const out={headers:{}};const res={set(name,value){out.headers[name]=value;return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};
+  const request={session:{login:'Director.One',name:'Director One'},query:{},...req};await routes[key][1](request,res,error=>{out.error=error;});return {...out,audit:request.audit};};
+ const all=await call('GET /api/salary/tracker',{query:{month:'2026-11'}});
+ assert.deepEqual(seen[0],{month:'2026-11',user:{login:'director.one',name:'Director One',administrator:false}});
+ assert.deepEqual([all.body,all.headers['Cache-Control'],all.audit],[{month:'2026-11',sites:[]},'no-store',false]);
+ const one=await call('GET /api/salary/tracker/site',{session:{login:'mis.admin',name:'Admin'},query:{site:'Majri OC',month:'2026-11'}});
+ assert.deepEqual([seen[1],one.body],[{site:'Majri OC',month:'2026-11',user:{login:'mis.admin',name:'Admin',administrator:true}},{site:'Majri OC'}]);
+ const no=await call('GET /api/salary/tracker/site',{query:{site:'Jayant OC',month:'2026-11'}});
+ assert.deepEqual([no.status,no.body],[403,{error:'The Salary Tracker of Jayant OC is not given to your login.'}]);
+ const month=await call('GET /api/salary/tracker',{query:{}});
+ assert.match(seen[3].month,/^\d{4}-\d{2}$/,'with no month asked, the month before today');
+ assert.equal(month.status,undefined);
+});
+
+test('never writes: the tracker only reads, and never calls the reads that build or reconcile',()=>{
+ const code=source('server/routes/salary-tracker.mjs');
+ assert.doesNotMatch(code,/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE|FOR UPDATE)\b/);
+ assert.doesNotMatch(code,/masterList|calculate|readiness|reconcile|siteRoster|ensure\(/);
+ assert.doesNotMatch(code,/Promise\.all/,'one read at a time: the tracker never takes several connections at once');
+ for(const column of ['account_no AS','ifsc AS','lines','snapshot AS'])assert.ok(!code.includes(column),column);
+ const server=source('server.mjs');
+ assert.ok(server.includes("import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';"));
+ assert.ok(server.includes('const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames()});'));
+ assert.ok(server.includes('registerSalaryTracker(app,{tracker:salaryTracker,requireSession});'));
+});
+
+test('allow-list: an MIS login may open the page and read the two routes, and nothing else on them',()=>{
+ const login={permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misAccess:['Reports']}};
+ const allowed=(method,path)=>misRequestAllowed(login,{method,path});
+ assert.deepEqual([allowed('GET','/api/salary/tracker'),allowed('GET','/api/salary/tracker/site')],[true,true]);
+ assert.deepEqual([allowed('POST','/api/salary/tracker'),allowed('POST','/api/salary/tracker/site'),allowed('PUT','/api/salary/tracker'),allowed('GET','/api/salary/tracker/other')],[false,false,false,false]);
+ assert.equal(misPageAllowed(login,'Salary Tracker','desktop'),true);
+});
