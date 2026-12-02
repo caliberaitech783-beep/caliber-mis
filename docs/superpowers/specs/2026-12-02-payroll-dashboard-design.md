@@ -246,7 +246,35 @@ The owner's words: **"add waiting with column in Sr 1"**. Nothing else was said,
 3. **Who sees it:** every login that sees the site in Sr 1, Office HR included. The tracker's own page lists sites for MIS administrators, the named RHR and Directors and Level 3/4 approvers only; the words carry roles and day counts, no name and no login, so they are shown wherever the site's line is shown.
 4. **The line of all sites** leaves the cell empty: all sites together wait with nobody in particular.
 5. **When the tracker cannot be read**, the column is empty, the page says so ("Waiting with" could not be read just now ...), and every other column stands. The next reading tries again.
-6. **Two columns, two wordings:** "Days waiting" stays as the Attendance approval screen counts the days (each date at its level). "Waiting with" is the tracker's view of who has to move next, and it gives a reopened, sent-back, open-batch or no-batch date to the site itself. Both are kept; neither is changed to match the other.
+6. **Two columns, two wordings:** "Days waiting" stays as the Attendance approval screen counts the days (each date at its level). "Waiting with" is the tracker's view of who has to move next, and it gives a reopened, sent-back, open-batch or no-batch date to the site itself. Both are kept; neither is changed to match the other. *(Changed the same night for the reopened days: section 18.)*
 7. **No Step 2 behind the cell.** Who exactly is behind the words (names, signed in or not, problems met) is the Salary Tracker's Step 2, on Sr 2.
 
 Order of release: the column needs the Salary Tracker's rule, so it goes to `main` only after the Salary Tracker (PR 691).
+
+## 18. Days reopened by OTP, shown apart in "Days waiting" (2 Dec 2026, after "Waiting with" went live)
+
+**What was seen on the live site** (2 Dec 2026, about 23:48 IST, November 2026): for all 8 sites "Waiting with" in Sr 1 was word for word Sr 2's. But two sites read oddly side by side:
+
+| Sr | Site | Days reopened by OTP | "Days waiting" said | "Waiting with" said |
+|---|---|---|---|---|
+| 1 | Dudhichua OC | 15 | 20 at Site HR | Site (cards and batches) 15 days · Site HR 5 days |
+| 2 | Dhoptala OC (2nd) | 8 | 17 at Site HR, 3 at Directors | Site (cards and batches) 8 days · Site HR 9 days · Directors 3 days |
+
+**Asked:** should "Days waiting" show the days reopened by OTP apart (for example "5 at Site HR, 15 reopened by OTP"), so the two columns agree? **The owner's words: "Yes, show apart".**
+
+**Why it is also the truer count:** a day reopened with an OTP (status `unlocked`) is at no approval level. Site HR cannot approve it: the approval refuses with "It waits for the batch to be reopened and closed again" (`shared/attendance-approval.mjs`). Counting it "at Site HR" named a person who could not move it.
+
+**What changes** (this supersedes section 16 point 5 and section 17 point 6 for the reopened days only):
+
+1. **Step 1 · "Days waiting"** counts a reopened day apart, after the levels: "5 at Site HR, 15 reopened by OTP"; "9 at Site HR, 3 at Directors, 8 reopened by OTP". The order of the words: the levels, reopened by OTP, sent back, a batch not closed, no batch.
+2. **The line of all sites** still counts a reopened day as a day that waits ("40 waiting").
+
+The points below are calls I made (the owner ruled on the column only):
+
+3. **Step 2 · Days follows the column**, or the click would contradict the cell: a reopened day's line reads "Reopened by OTP · for a correction at the site" (before: "With Site HR · reopened by OTP"), "Who can approve" is empty for it, and the heading counts it after the levels: "Waiting: 5 at Site HR (names); 15 reopened by OTP, for a correction at the site."
+4. **Its colour** is the colour of a day sent back: both wait for the site.
+5. **The words do not say whose OTP** (a Director's, or RHR's): the Attendance approval screen tells that on the day itself.
+6. **The Attendance approval screen is not changed.** Its site line still counts a reopened day in its Site HR column. Whether that screen should show it apart too is a separate question for the owner.
+7. **"Waiting with" is not touched.** The tracker still adds the reopened, sent-back, open-batch and no-batch dates into one figure for the site; the figure at each level is now the same in both columns.
+
+Counting order, the same as the tracker's `daysFacts`: locked, sent back, reopened, batch not closed, then the level.
