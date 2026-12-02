@@ -120,8 +120,27 @@ export function dutyShowsWork(duty){
  if(books.includes('VLB'))return Number(duty?.trips)>0;
  return Number(duty?.hours)>0;
 }
-// OT days of one date: every duty of the day after the first that shows work. The day itself is present once.
-export const otDaysOf=duties=>Math.max(0,(duties||[]).filter(dutyShowsWork).length-1);
+// A 12-hour Day / Night duty (any code but Shift A / B / C) whose hours fall on a Shift A / B / C duty of the same person
+// and date is the same work written on two cards (owner, 2 Dec 2026, Majri OC CMLL1721: a water tanker entry of 12 hours
+// beside his normal 8-hour duty showed PD+1, PN+3 and was paid as OT). The OT & Multiple Duties check already holds such a
+// day for review and the MIS-HR OT report pays no OT for it; the roster now agrees. `sched` is the Shift Master [start,
+// end] in ms (otDuties); without it, a 12-hour and an 8-hour duty of one date are taken as overlapping.
+const EIGHT_HOUR=/^S[123]$/;
+const overlaps=(a,b)=>{
+ if(Array.isArray(a?.sched)&&Array.isArray(b?.sched)&&a.sched.every(Number.isFinite)&&b.sched.every(Number.isFinite))return a.sched[0]<b.sched[1]&&b.sched[0]<a.sched[1];
+ return EIGHT_HOUR.test(text(a?.shift))!==EIGHT_HOUR.test(text(b?.shift));
+};
+// The duties of a day that are separate work: Shift A / B / C first, then a Day / Night duty only when it meets none of them.
+export function separateDuties(duties){
+ const kept=[];
+ for(const d of [...(duties||[])].sort((a,b)=>Number(!EIGHT_HOUR.test(text(a.shift)))-Number(!EIGHT_HOUR.test(text(b.shift)))))
+  if(!kept.some(k=>overlaps(k,d)))kept.push(d);
+ return kept;
+}
+// OT days of one date: every separate duty of the day after the first that shows work. The day itself is present once.
+export const otDaysOf=duties=>Math.max(0,separateDuties((duties||[]).filter(dutyShowsWork)).length-1);
+// How many working duties of the day are a Day / Night card over a Shift A / B / C card (no OT for them).
+const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return work.length-separateDuties(work).length;};
 
 // state: 'locked' (the Directors locked the site's day), 'pending' (not yet) or 'future'.
 // duties: the person's duty lines of the date at the site; presence: his presence lines there (Present — 0 trips,
@@ -137,7 +156,8 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  const ot=worked?otDaysOf(duties):0;
  const shifts=[...new Set(duties.map(d=>text(d.shift)).filter(Boolean))].sort();
  const from=duties.length?duties.map(d=>`${text(d.logBook)||'Card'} ${text(d.shift)}`.trim()).join(', '):work.length?'Present — 0 trips':'';
- const extra=duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(duties.length-1>ot?' (a shift with 0 trips or 0 hours gives no OT)':''):'';
+ const repeats=repeatsOf(duties),idle=duties.length-1-ot-repeats;
+ const extra=duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
  if(holiday){
   if(worked)return {mark:'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
   if(od||vtc)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)${od?'':': VTC training'}`};

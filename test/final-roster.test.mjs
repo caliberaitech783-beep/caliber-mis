@@ -43,6 +43,25 @@ test('OT is in days: no OT for a VLB shift with 0 trips or an ELB shift with no 
  assert.deepEqual([two.mark,two.ot],['P',0]);assert.match(two.note,/0 trips or 0 hours gives no OT/);
 });
 
+test('OT: a 12-hour Day / Night card over a Shift A / B / C card is the same work (owner, 2 Dec 2026, Majri OC CMLL1721)',()=>{
+ // Majri OC's Shift Master: A 04–12, B 12–20, C 20–04; the water tanker's Day 08–20 and Night 20–08.
+ const at=(date,h)=>Date.parse(date+'T00:00:00+05:30')+h*3600000;
+ const on=(duty,from,to)=>({...duty,sched:[at(duty.date,from),at(duty.date,to)]});
+ const d='2026-11-03',A=on(vlb(d,'S1',5),4,12),B=on(vlb(d,'S2',4),12,20),C=on(vlb(d,'S3',3),20,28);
+ const day=on({...elb(d,'D',12),logBooks:['LMV'],logBook:'LMV'},8,20),night=on({...elb(d,'N',12),logBooks:['LMV'],logBook:'LMV'},20,32);
+ assert.equal(otDaysOf([day,A]),0,'PD+1: the water tanker entry is his Shift A');
+ assert.equal(otDaysOf([night,C]),0,'PN+3: one night on two cards');
+ assert.equal(otDaysOf([day,A,B]),1,'PD+1+2: Shift A and B back to back stay one OT day');
+ assert.equal(otDaysOf([night,A,C]),1,'PN+1+3: Shift A and C stay one OT day');
+ assert.equal(otDaysOf([on(elb(d,'D',12),8,20),C]),1,'a Day duty that ends when Shift C starts is separate work');
+ assert.equal(otDaysOf([elb(d,'D',12),vlb(d,'S1',5)]),0,'no Shift Master times: a 12-hour and an 8-hour duty are taken as one');
+ assert.equal(otDaysOf([vlb(d,'S1',5),vlb(d,'S2',4)]),1,'two 8-hour shifts without times keep their OT');
+ const one=driverDay({state:'locked',duties:[day,A]});
+ assert.deepEqual([one.mark,one.ot],['P',0]);
+ assert.match(one.note,/12-hour Day \/ Night card over a Shift A \/ B \/ C card is the same work: no OT/);
+ assert.doesNotMatch(one.note,/0 trips or 0 hours/);
+});
+
 test('Roster 1: a driver or operator day comes from the trip card of a day the Directors locked',()=>{
  const holiday={name:'Guru Nanak Jayanti'};
  assert.equal(driverDay({state:'future'}).mark,'');
