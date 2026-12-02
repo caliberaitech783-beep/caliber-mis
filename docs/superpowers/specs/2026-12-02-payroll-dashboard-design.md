@@ -236,3 +236,17 @@ Calls I made on the reviewer's eight questions (the owner has not ruled on these
 6. **"Not on master" is the Salary master screen's "missing"** (no line, or a line that cannot be used yet); "With scheme" is People less that. Both screens use one rule (`masterTally`).
 7. **The line of all sites adds up every site's window dates** (160 for 8 sites of 20 dates; the photo's 140 had left one site out).
 8. **Step 2 · Days is a table, one line per date** (Date, Day, Stands at, Who can approve), not a strip of boxes: it sorts, prints and exports like every other step.
+
+## 17. "Waiting with" in Sr 1 (2 Dec 2026, after Sr 1 went live)
+
+The owner's words: **"add waiting with column in Sr 1"**. Nothing else was said, so the points below are calls I made (the owner has not ruled on these).
+
+1. **Where:** the last column of Step 1, after "No bank details" (the place section 8 had kept for "Next step").
+2. **What it says:** the Salary Tracker's own "Waiting with" words for the site, exactly as Sr 2 · Step 1 shows them. Sr 1 works nothing out. The server gives the dashboard the tracker's Step 1 line of each site (`tracker.places`), read with the dashboard's other facts and kept with them for a minute.
+3. **Who sees it:** every login that sees the site in Sr 1, Office HR included. The tracker's own page lists sites for MIS administrators, the named RHR and Directors and Level 3/4 approvers only; the words carry roles and day counts, no name and no login, so they are shown wherever the site's line is shown.
+4. **The line of all sites** leaves the cell empty: all sites together wait with nobody in particular.
+5. **When the tracker cannot be read**, the column is empty, the page says so ("Waiting with" could not be read just now ...), and every other column stands. The next reading tries again.
+6. **Two columns, two wordings:** "Days waiting" stays as the Attendance approval screen counts the days (each date at its level). "Waiting with" is the tracker's view of who has to move next, and it gives a reopened, sent-back, open-batch or no-batch date to the site itself. Both are kept; neither is changed to match the other.
+7. **No Step 2 behind the cell.** Who exactly is behind the words (names, signed in or not, problems met) is the Salary Tracker's Step 2, on Sr 2.
+
+Order of release: the column needs the Salary Tracker's rule, so it goes to `main` only after the Salary Tracker (PR 691).

@@ -208,6 +208,19 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   }
   return {writes,partial,masters,hr};
  }
+ // people: [{number,name,designation}] of one site. Each person as Salary Processing would judge them at this moment:
+ // the scheme of their line (NONE while none is chosen), whether the line cannot be used yet, and whether it has no
+ // bank details. A line a visit to the screen would write is counted as written. Reads only, never waits for HR Pulse,
+ // and tells a yes or no for each: no bank detail and no figure leaves it (Salary Tracker, owner 2 Dec 2026).
+ async function masterPeek(people,site){
+  const hr=hrKeptNow();
+  if(!people?.length)return {people:[],hrWarning:hr.warning||''};
+  const plan=await planBuild(people,site,{hr}),planned=new Map(plan.writes.map(write=>[write.number,write.line]));
+  return {hrWarning:hr.warning||'',people:people.map(person=>{
+   const number=String(person.number),master=plan.partial.get(number)||planned.get(number)||plan.masters.get(number)||null;
+   return {number,scheme:personScheme(master),problem:Boolean(masterProblem(master)),noBank:Boolean(master&&bankProblem(master))};
+  })};
+ }
  // Writes what planBuild found changed; a line HR entered keeps its choices.
  async function autoBuild(people,site){
   const {writes,partial,hr}=await planBuild(people,site);
@@ -633,7 +646,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {site:at.site,month,scheme,schemeLabel:name,calcNo:old.calc_no,deleted:true};
   });
  }
- return {ensure,overview,masterGlance,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

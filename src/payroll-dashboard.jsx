@@ -8,6 +8,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {PAYROLL_PANELS,monthChoices,defaultMonth} from '../shared/payroll-dashboard.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {istTime} from '../shared/attendance-approval.mjs';
+import SalaryTracker from './salary-tracker.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './payroll-dashboard.css';
@@ -31,7 +32,9 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {key:'salary',label:`${monthName} salary`,value:r=>r.salary,render:r=>r.total?r.salary:<span className={'pd-state '+(r.sheets?'pd-done':'pd-wait')}>{r.salary}</span>},
   {key:'people',label:'People',value:r=>r.people},{key:'withScheme',label:'With scheme',value:r=>r.withScheme},
   {key:'notOnMaster',label:'Not on master',value:r=>r.notOnMaster,render:r=>r.notOnMaster?opener(r,'not-on-master',count(r.notOnMaster)):0},
-  {key:'noBank',label:'No bank details',value:r=>r.noBank,render:r=>r.noBank?opener(r,'no-bank',count(r.noBank)):0}];
+  {key:'noBank',label:'No bank details',value:r=>r.noBank,render:r=>r.noBank?opener(r,'no-bank',count(r.noBank)):0},
+  // The Salary Tracker's own words for the site (Sr 2 · Step 1 "Waiting with"); nothing is worked out on this page.
+  {key:'waitingWith',label:'Waiting with',value:r=>r.waitingWith||''}];
  const rows=data?[...data.sites,...(data.total?[{...data.total,siteKey:'*',total:true}]:[])]:[];
 
  const holders=detail?.holders||[],names=level=>(holders.find(one=>one.level===level)?.names||[]).join(', ');
@@ -49,8 +52,9 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {range&&range.daysInWindow<range.daysInMonth&&<p className="am-note" role="note">Days are counted for {shortDate(range.from)} to {shortDate(range.until)} only: the attendance approval open at present ({range.daysInWindow} of the month's {range.daysInMonth} dates). The dates after it are in no count on this page.</p>}
   {data?.hrWarning&&<p className="am-note" role="note">{data.hrWarning}</p>}
+  {data?.waitingWarning&&<p className="am-note" role="note">{data.waitingWarning}</p>}
   <ReportSection key="pd-sites" reportKey="Payroll Dashboard salary status" title={`Step 1 · Sites · salary status · ${monthLabel(month)}`} category="payroll-dashboard-sites" dataReady={Boolean(data)} recordDateFilter={false}
-   description="One line per site: the days the Directors locked and where the others wait, the roster, the salary sheets, and the salary master's counts. Press a line for its days; press a figure under Not on master or No bank details for the people."
+   description="One line per site: the days the Directors locked and where the others wait, the roster, the salary sheets, the salary master's counts, and who the site waits with now (the Salary Tracker's words, Sr 2). Press a line for its days; press a figure under Not on master or No bank details for the people."
    rows={rows} columns={columns} rowKey={r=>r.siteKey} rowClassName={r=>r.total?'tt-total':pick?.siteKey===r.siteKey?'report-row-picked':''} isTotalRow={r=>Boolean(r.total)}
    onRowClick={r=>{if(!r.total)onOpen(r,'days');}} emptyMessage={data?'No site\'s salary is given to your login.':'Reading…'}/>
   {pick&&detailError&&<p className="cr-error" role="alert">{detailError}</p>}
@@ -104,7 +108,11 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
 }
 
 // The screen of each Sr No. A new Sr No is named in PAYROLL_PANELS (shared/payroll-dashboard.mjs) and drawn here.
-const PANEL_VIEWS={1:SalaryStatus};
+// Sr 2 is the Salary Tracker (src/salary-tracker.jsx): drawn here without a heading or month picker of its own, on the
+// page's month and through the page's reader. It reads when it is opened, when the month changes while it is on screen
+// and on its Refresh button; never by itself, and nothing while another Sr No is on screen.
+const TrackerPanel=({session,fetcher,ReportSection,month,active})=><SalaryTracker session={session} fetcher={fetcher} ReportSection={ReportSection} month={month} active={active} embedded/>;
+const PANEL_VIEWS={1:SalaryStatus,2:TrackerPanel};
 
 export default function PayrollDashboard({session,fetcher=fetch,ReportSection,initialSr=PAYROLL_PANELS[0].sr,today=istToday()}){
  const months=useMemo(()=>monthChoices(today),[today]);

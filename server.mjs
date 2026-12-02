@@ -69,6 +69,7 @@ import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
+import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
 import {createSalaryNotices} from './server/routes/salary-notices.mjs';
 import {createSalaryHrLoans} from './server/routes/salary-hr-loans.mjs';
@@ -208,7 +209,7 @@ import {buildDirectorReportArchiveBuffer,buildDirectorReportTables,buildDirector
 import {buildSiteFleetReportTables,buildSiteReportMessage,reportSites,siteReportFilename,timestampInReportWindow} from './server/rules/site-consolidated-report.mjs';
 import {ADMIN_LOCK_TICKET_CUTOFF,ADMIN_LOCK_POLICY_PAUSED,isLockableAdmin,isTrueSuperAdmin} from './server/rules/admin-lock-policy.mjs';
 import {activeRequestConflictMessage,isActiveMaintenanceRequest} from './shared/request-conflict.mjs';
-import {AUDIT_HIDDEN_EVENT_TYPES,auditChangedFields,auditDateRange,auditIndiaDateKey,auditRouteDetails,auditSafeError,auditShouldRecord,auditSubmittedFields} from './server/rules/audit-trail.mjs';
+import {AUDIT_HIDDEN_EVENT_TYPES,auditChangedFields,auditDateRange,auditIndiaDateKey,auditPayrollRefusal,auditRepeatGate,auditRouteDetails,auditSafeError,auditShouldRecord,auditSubmittedFields} from './server/rules/audit-trail.mjs';
 import {requestDeletionBlocker,requestDeletionSnapshot,normalizeDeletionReferences,REQUEST_BULK_DELETE_LIMIT} from './shared/request-deletion.mjs';
 import {duplicateUsername,lockUsernamesForWrite} from './server/rules/user-username.mjs';
 import {canReadDashboardEquipment,currentDashboardUserCandidate,dashboardEquipmentScope,dashboardEquipmentScopeIsUsable,dashboardSessionFromProfile,scopeDashboardEquipmentRecords} from './server/rules/dashboard-equipment-access.mjs';
@@ -493,6 +494,7 @@ const auditRole=(session={})=>auditClean(session.permissions?.adminLevel||sessio
 const auditTargetReference=(req)=>auditClean(req.params?.reference||req.params?.id||req.body?.reference||req.body?.username||'',160);
 const auditIpAddress=(req)=>auditClean(String(req.headers?.['x-forwarded-for']||'').split(',')[0]||req.ip||req.socket?.remoteAddress,100);
 const AUDIT_HIDDEN_SECURITY_ACTIONS=new Set(['login','logout','administrator login','user login']);
+const payrollRefusalFresh=auditRepeatGate();
 function auditEventHidden(eventType='',action=''){
   const cleanEvent=auditClean(eventType,80);
   if(AUDIT_HIDDEN_EVENT_TYPES.has(cleanEvent))return true;
@@ -1597,10 +1599,15 @@ app.use((req,res,next)=>{
     if(req.audit===false)return;
     const outcome=res.statusCode>=200&&res.statusCode<400?'Success':'Failed';
     if(!auditShouldRecord(req.method,req.path,{statusCode:res.statusCode,eventType:req.audit?.eventType}))return;
+    // A refused payroll request of a signed-in person is recorded under its payroll event type (the Salary Tracker
+    // reads it as a problem the person met); the same refusal is not recorded again for ten minutes.
+    const refusal=auditPayrollRefusal(req.method,req.path,{statusCode:res.statusCode,signedIn:Boolean(req.session?.login),eventType:req.audit?.eventType,query:req.query,body:req.body});
+    if(refusal&&!payrollRefusalFresh([req.session.login,req.method,req.path,res.statusCode,req.auditResponseError,JSON.stringify(refusal.changedFields)].join('|')))return;
     req.auditStatusCode=res.statusCode;
     req.auditDurationMs=Date.now()-startedAt;
     void appendAuditEvent(req,{
       ...(req.audit||{}),
+      ...(refusal||{}),
       outcome,
       reason:req.audit?.reason||req.get(AUDIT_REASON_HEADER)||req.auditResponseError||(outcome==='Failed'?`HTTP ${res.statusCode}`:''),
     });
@@ -8195,9 +8202,13 @@ registerSalaryBank(app,{bank:salaryBank,requireSession});
 const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
 // Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
-registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary}),requireSession});
+// Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
+registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)}}),requireSession});
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
+// Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
+const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames(),masterPeek:(people,site)=>salary.masterPeek(people,site)});
+registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
 registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),afterMove:()=>hrSiteMoveOutbox?.flush()});
