@@ -3,8 +3,8 @@
 // One read of what the payroll screens already keep, per site across his payroll Sr 1 to 13 (shared/salary-tracker.mjs).
 //
 // It only reads. Every query here is a plain SELECT, one after the other (never several connections at once), on the
-// month and the sites asked; nothing is read per employee except the salary master check of the one pressed, locked site,
-// and that check returns counts only. It never calls the payroll reads that build or settle something on the way, and a
+// month and the sites asked; nothing is read per employee except the salary master check of the locked sites (two reads
+// for all of them), and that check returns counts only. It never calls the payroll reads that build or settle something on the way, and a
 // table that is not made yet reads as empty. Bank details and salary figures of a person never leave this file.
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
@@ -61,6 +61,7 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
    WHERE month=$1 AND site_key=ANY($2::text[]) AND file_id IS NULL AND cancelled_at IS NULL GROUP BY site_key,kind`,[month,keys]));
   const entries=by(await read('SELECT site_key,count(*)::int AS count FROM mis_salary_adjustments WHERE month=$1 AND site_key=ANY($2::text[]) AND replaced_at IS NULL GROUP BY site_key',[month,keys]));
   const sum=(rows,key)=>rows.reduce((total,row)=>total+(Number(row[key])||0),0);
+  const masters=await mastersOf(sites.map(site=>rosters.get(site)[0]).filter(row=>row?.locked_at).map(row=>row.site_key),month);
   return sites.map(site=>{
    const roster=rosters.get(site)[0]||{},stage=(calcNo,action)=>stages.get(site).find(row=>row.calc_no===calcNo&&row.action===action)||null;
    const told=row=>row&&{by:row.by_name||row.by_login,at:iso(row.at)};
@@ -80,6 +81,7 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
      waitingMain:wait('main'),waitingRelease:wait('release')},
     adjustments:sum(entries.get(site),'count'),lastTrailAt:iso(lastTrail.get(site).map(row=>row.at).sort((a,b)=>new Date(b)-new Date(a))[0]),
     roles:siteRoles({approvers:approverList,finance:financeList,site})};
+   if(roster.locked_at&&masters.has(roster.site_key))facts.master=masters.get(roster.site_key);
    return {facts,dayRows:days.get(site)};
   });
  }
@@ -107,20 +109,27 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
  const doneSince=async(since,logins)=>logins.length?(await read(`SELECT ${EVENT_COLUMNS} FROM audit_events WHERE outcome='Success' AND occurred_at>=$1::timestamptz AND lower(trim(actor_login))=ANY($2::text[]) AND ${pathSql(3)}
   AND request_path NOT LIKE '/api/salary/tracker%' ORDER BY occurred_at DESC LIMIT ${ACTIONS_SHOWN}`,[iso(since),logins,...pathParams])).map(eventOut):[];
 
- // The people with payable days in the locked roster of one site against the salary master: counts only.
- async function masterOf(key,month){
-  const numbers=[...new Set((await read(`SELECT p->>'number' AS number FROM mis_final_roster_months m
+ // The people with payable days in the locked rosters against the salary master: counts only, per roster key.
+ // Read for Step 1 and for the pressed site alike, so the two can never name a different step for one site.
+ async function mastersOf(keys,month){
+  const out=new Map();if(!keys.length)return out;
+  const people=new Map(keys.map(key=>[key,new Set()]));
+  for(const row of await read(`SELECT m.site_key,p->>'number' AS number FROM mis_final_roster_months m
    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.snapshot->'people')='array' THEN m.snapshot->'people' ELSE '[]'::jsonb END) AS p
-   WHERE m.site_key=$1 AND m.month=$2 AND m.locked_at IS NOT NULL AND COALESCE(NULLIF(p->>'payableDays','')::numeric,0)>0`,[key,month])).map(row=>String(row.number||'')).filter(Boolean))];
+   WHERE m.site_key=ANY($1::text[]) AND m.month=$2 AND m.locked_at IS NOT NULL AND COALESCE(NULLIF(p->>'payableDays','')::numeric,0)>0`,[keys,month]))if(row.number)people.get(row.site_key)?.add(String(row.number));
+  const numbers=[...new Set([...people.values()].flatMap(set=>[...set]))];
   const masters=new Map((numbers.length?await read(`SELECT employee_number AS number,scheme,skill,fixed_salary,(account_no<>'' AND ifsc<>'') AS has_bank FROM mis_salary_master WHERE employee_number=ANY($1::text[])`,[numbers]):[])
    .map(row=>[String(row.number),row]));
-  let noDetails=0,noBank=0;
-  for(const number of numbers){
-   const master=masters.get(number);
-   if(!master||masterProblem({scheme:master.scheme,skill:master.skill,fixedSalary:Number(master.fixed_salary)||0}))noDetails+=1;
-   else if(!master.has_bank)noBank+=1;
+  for(const [key,set] of people){
+   let noDetails=0,noBank=0;
+   for(const number of set){
+    const master=masters.get(number);
+    if(!master||masterProblem({scheme:master.scheme,skill:master.skill,fixedSalary:Number(master.fixed_salary)||0}))noDetails+=1;
+    else if(!master.has_bank)noBank+=1;
+   }
+   out.set(key,{payable:set.size,noDetails,noBank});
   }
-  return {payable:numbers.length,noDetails,noBank};
+  return out;
  }
 
  const head=month=>{const range=rosterRange(month,env);return {month,monthLabel:monthLabel(month),range:{from:range.from,to:range.to,closesOn:range.closesOn||''},readAt:iso(now())};};
@@ -148,7 +157,6 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,now=()=>D
   const known=await lists();
   if(!trackerSites({sites:[name],approvers:known.approvers,login:user.login,administrator:user.administrator}).length)throw fail(403,`The Salary Tracker of ${name} is not given to your login.`);
   const [{facts,dayRows}]=await monthFacts([name],month,known,{dayTrail:true}),key=canonicalSiteName(name);
-  if(facts.roster.lockedAt)facts.master=await masterOf(key,month);
   const line=siteLine(facts),logins=loginsOf(facts.roles),since=now()-PROBLEM_DAYS*DAY_MS;
   const problems=siteProblems(await failedSince(since),{site:name,logins,names:known.names});
   const actions=[];

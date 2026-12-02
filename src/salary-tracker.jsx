@@ -66,8 +66,7 @@ export default function SalaryTracker({session,ReportSection}){
  const line=detail?.line,steps=detail?.steps||[],people=detail?.people||[],problems=detail?.problems||[],actions=detail?.actions||[],days=detail?.days||[];
  const chosen=people.find(one=>one.login===person);
  const stepColumns=[
-  {key:'sr',label:'Sr',value:r=>r.sr},
-  {key:'title',label:'Step',value:r=>r.title},
+  {key:'title',label:'Payroll step',value:r=>`Sr ${r.sr} · ${r.title}`},
   {key:'state',label:'State',value:r=>STATE_LABEL[r.state]||'',render:r=><State state={r.state}/>},
   {key:'text',label:'Detail',value:r=>[r.text,...r.stops].filter(Boolean).join(' '),render:r=><span className="st-detail">{r.text}{r.stops.map((stop,i)=><span key={i} className="cr-sub st-stop-text">{stop}</span>)}</span>},
   {key:'by',label:'By',value:r=>r.by||''},
@@ -77,7 +76,7 @@ export default function SalaryTracker({session,ReportSection}){
   {key:'role',label:'Role',value:r=>r.roles.join(', ')},
   {key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}{r.name!==r.login&&<span className="cr-sub">{r.login}</span>}</span>},
   {key:'signed',label:'Signed in now',value:r=>r.signedIn?'Yes':'No',render:r=><span className={'st-chip '+(r.signedIn?'st-done':'st-none')}>{r.signedIn?'Yes':'No'}</span>},
-  {key:'seen',label:'Last seen',value:r=>trackerStamp(r.lastSeenAt)||'Not in the last 30 days'},
+  {key:'seen',label:'Last seen',value:r=>trackerStamp(r.lastSeenAt)||'No sign-in on record'},
   {key:'action',label:'Last payroll action',value:r=>r.lastAction?.what||'',render:r=>r.lastAction?<span className="st-detail">{r.lastAction.what}</span>:<span className="st-quiet">None recorded</span>},
   {key:'when',label:'When',value:r=>trackerStamp(r.lastAction?.at)},
   {key:'problems',label:'Problems (7 days)',value:r=>r.problems,render:r=><span className={r.problems>0?'st-stop-text st-figure':'st-figure'}>{count(r.problems)}</span>},
@@ -121,7 +120,7 @@ export default function SalaryTracker({session,ReportSection}){
    <div className="cr-summary" aria-label="Summary">
     <span>Stands at <strong>{standsText(line)}</strong></span><span>Waiting with <strong>{line.waitingWith}</strong></span>
     <span>Last movement <strong>{trackerStamp(line.lastMovementAt)||'none yet'}</strong>{line.standsAt&&line.lastMovementAt?' · '+idleWords(line.lastMovementAt,detail.readAt):''}</span>
-    <span><strong>{signedNow} of {people.length}</strong> signed in now</span><span className={problems.length?'st-stop-text':''}><strong>{count(problems.length)}</strong> problems in 7 days</span>
+    <span><strong>{signedNow} of {people.length}</strong> signed in now</span><span className={problems.length?'st-stop-text':''}><strong>{count(problems.length)}</strong> {problems.length===1?'problem':'problems'} in 7 days</span>
    </div>
    {days.length>0&&<div className="st-days" aria-label="The days of the month in Sr 1"><span className="st-days-label">Days (Sr 1)</span>
     {days.map(day=>{const box=dayBox(day);return <span key={day.date} className={'st-box st-'+box.state} title={shortDate(day.date)+' · '+box.words}>{Number(day.date.slice(8,10))}</span>;})}</div>}
@@ -136,7 +135,7 @@ export default function SalaryTracker({session,ReportSection}){
     rows={problems} columns={problemColumns} rowKey={r=>r.id} emptyMessage="No payroll request of this site was refused or failed in the last 7 days."/>
    {chosen&&<div id="st-step3"><ReportSection key={'st-person-'+site+'-'+chosen.login} reportKey="Salary Tracker person" title={`Step 3 · ${chosen.name} · ${chosen.roles.join(', ')} · ${site}`} category="salary-tracker-person"
     dataReady={!reading} recordDateFilter={false}
-    description={`${chosen.signedIn?'Signed in now.':'Not signed in now.'} Last seen ${trackerStamp(chosen.lastSeenAt)||'not in the last 30 days'}. The payroll actions of this person on ${site} and the problems they faced, newest first.`}
+    description={`${chosen.signedIn?'Signed in now.':'Not signed in now.'} ${chosen.lastSeenAt?'Last seen '+trackerStamp(chosen.lastSeenAt):'No sign-in on record'}. The payroll actions of this person on ${site} and the problems they faced, newest first.`}
     rows={personRows} columns={personColumns} rowKey={r=>r.key} emptyMessage="No payroll action or problem is recorded for this person on this site."/></div>}
   </>}
  </section>;

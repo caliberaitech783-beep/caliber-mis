@@ -105,6 +105,19 @@ test('missing tables: before any payroll table is made every site reads as not s
  assert.ok(site.people.some(person=>person.login==='mohitchadda'&&person.roles.includes('Director')),'the named Directors are people of every site');
 });
 
+test('Step 1 and the pressed site tell the same place: the salary master of every locked site is read for both',async()=>{
+ const tracker=make(await seeded()),overview=await tracker.overview({month:'2026-11',user:ADMIN});
+ const sasti=overview.sites.find(line=>line.site==='Sasti OC');
+ assert.deepEqual([sasti.standsAt.sr,sasti.standsAt.state,sasti.steps[4].state],[5,'stop','stop'],'a locked site whose salary master is not complete is stopped on Step 1 too');
+ assert.match(sasti.stops.join(' '),/1 person with payable days has no usable salary master line/);
+ const place=line=>({site:line.site,steps:line.steps,standsAt:line.standsAt,waitingWith:line.waitingWith,turn:line.turn,stops:line.stops,lastMovementAt:line.lastMovementAt});
+ for(const line of overview.sites){
+  const pressed=await tracker.site({site:line.site,month:'2026-11',user:ADMIN});
+  assert.deepEqual(place(pressed.line),place(line),line.site);
+ }
+ const text=JSON.stringify(overview);assert.ok(!text.includes(ACCOUNT)&&!text.includes(IFSC),'no bank details leave the server');
+});
+
 test('a site through the stages: where it stands, its people, its problems',async()=>{
  const tracker=make(await seeded()),overview=await tracker.overview({month:'2026-11',user:ADMIN});
  const majri=overview.sites.find(line=>line.site==='Majri OC'),sasti=overview.sites.find(line=>line.site==='Sasti OC');

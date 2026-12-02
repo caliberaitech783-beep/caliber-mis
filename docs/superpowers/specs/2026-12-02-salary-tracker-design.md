@@ -45,7 +45,7 @@ Titles are his (payroll note of 29 Nov 2026). States: **done**, **work** (someon
 | 2 | Biometric attendance (other staff) | `roster2` | Roster 2 marked final |
 | 3 | Day-wise final roster and closing | `locked_at`, `trail` | locked for salary |
 | 4 | Salary sheet passes approvals before payment | sheet status of every live sheet | every sheet approved |
-| 5 | Salary from locked attendance | pressed site only: locked snapshot's people with payable days against `mis_salary_master` | a sheet is saved, or nobody with payable days lacks salary details |
+| 5 | Salary from locked attendance | every locked site, on Step 1 and for the pressed site alike (changed 2 Dec 2026 after the preview: read for the pressed site only, Step 1 and Step 2 named different steps for one site): locked snapshot's people with payable days against `mis_salary_master`, counts only | a sheet is saved, or nobody with payable days lacks salary details |
 | 6 | Other income and deductions (optional) | `mis_salary_adjustments` count | optional, never blocks |
 | 7 | Office HR calculates and saves | live `mis_salary_runs` (SC no., scheme, saved by, at) | a sheet is saved and none is out of date or sent back |
 | 8 | Salary sheet, PF report and TDS report | follows Sr 7 | sheets saved |

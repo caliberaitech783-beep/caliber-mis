@@ -125,7 +125,8 @@ export function siteSteps(facts){
  else put(7,'done',sheets.map(sheetWords).join('; '),{by:lastSave?.savedBy||'',at:lastSave?.savedAt});
  const saved=out.get(7).state==='done';
 
- // Sr 5: every person with payable days needs a usable salary master line. The master is read for the pressed site only.
+ // Sr 5: every person with payable days needs a usable salary master line. facts.master is given for every locked site,
+ // on Step 1 and for the pressed site alike; without it (a caller that did not read the master) Sr 5 is not judged.
  const master=facts.master;
  if(!locked)put(5,'none','Read once the roster is locked for salary.');
  else if(saved)put(5,'done','The salary is calculated from the locked roster.');
