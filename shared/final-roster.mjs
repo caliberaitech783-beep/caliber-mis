@@ -32,6 +32,7 @@ import {monthRange,daysBetween} from './attendance-masters.mjs';
 import {TRAINING_FLAG,OD_FLAG} from './vtc-training.mjs';
 import {REGION_DATA} from './region-scope.mjs';
 import {leaveAccount} from './leave-master.mjs';
+import {separateDuties} from './duty-overlap.mjs';
 import {OT_PAID} from './ot-switch.mjs';
 export {OT_PAID};
 
@@ -122,27 +123,10 @@ export function dutyShowsWork(duty){
  if(books.includes('VLB'))return Number(duty?.trips)>0;
  return Number(duty?.hours)>0;
 }
-// A 12-hour Day / Night duty (any code but Shift A / B / C) whose hours fall on a Shift A / B / C duty of the same person
-// and date is the same work written on two cards (owner, 2 Dec 2026, Majri OC CMLL1721: a water tanker entry of 12 hours
-// beside his normal 8-hour duty showed PD+1, PN+3 and was paid as OT). The OT & Multiple Duties check already holds such a
-// day for review and the MIS-HR OT report pays no OT for it; the roster now agrees. `sched` is the Shift Master [start,
-// end] in ms (otDuties); without it, a 12-hour and an 8-hour duty of one date are taken as overlapping.
-const EIGHT_HOUR=/^S[123]$/;
-// twelve (owner, 2 Dec 2026; shared/duty-shift.mjs): a 12 Hrs card under Shift A / B / C, duty date from 1 Dec 2026, is
-// a 12-hour duty too. It is read as a Day / Night duty is; with times, its 12 hours run from the shift's start.
-const eightHour=d=>EIGHT_HOUR.test(text(d?.shift))&&d?.twelve!==true;
-const span=d=>d.twelve===true?[d.sched[0],d.sched[0]+12*3600000]:d.sched;
-const overlaps=(a,b)=>{
- if(Array.isArray(a?.sched)&&Array.isArray(b?.sched)&&a.sched.every(Number.isFinite)&&b.sched.every(Number.isFinite)){const x=span(a),y=span(b);return x[0]<y[1]&&y[0]<x[1];}
- return eightHour(a)!==eightHour(b);
-};
-// The duties of a day that are separate work: Shift A / B / C first, then a Day / Night duty only when it meets none of them.
-export function separateDuties(duties){
- const kept=[];
- for(const d of [...(duties||[])].sort((a,b)=>Number(!eightHour(a))-Number(!eightHour(b))))
-  if(!kept.some(k=>overlaps(k,d)))kept.push(d);
- return kept;
-}
+// A 12-hour Day / Night card (or a 12 Hrs card under Shift A / B / C, `twelve`) over a Shift A / B / C card of the same
+// date is the same work (owner, 2 Dec 2026, Majri OC CMLL1721): no OT for it. The rule is shared/duty-overlap.mjs, also
+// used by the attendance register's double-duty days.
+export {separateDuties};
 // OT days of one date: every separate duty of the day after the first that shows work. The day itself is present once.
 export const otDaysOf=duties=>Math.max(0,separateDuties((duties||[]).filter(dutyShowsWork)).length-1);
 // How many working duties of the day are a Day / Night card over a Shift A / B / C card (no OT for them).

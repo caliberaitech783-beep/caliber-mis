@@ -85,7 +85,10 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
  // The locked site-days of the selected dates, so the register marks a day ? or counts it by the same rule as the server.
  const firstDay=otPay&&filters.contextFrom?filters.contextFrom:filters.from;
  const lockedDays=[...lockedSet].filter(k=>{const date=k.slice(k.lastIndexOf('|')+1);return date>=firstDay&&date<=filters.to&&siteAllowed(scope,k.slice(0,k.lastIndexOf('|')));}).sort();
- const dutyLine=otPay?d=>{const line=pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']),t=timesOf(d);return t?{...line,hrTimes:timesLine(d,t)}:line;}:d=>pick(d,[...DUTY_FIELDS,...CARD_FIELDS]);
+ // Every duty line carries its Shift Master times (sched; owner, 2 Dec 2026): the Final Attendance Roster's OT and the
+ // register's double-duty days tell a Day / Night card over a Shift A / B / C card (same work) from a separate duty by them
+ // (shared/duty-overlap.mjs). Before, only the OT pay read had them, so both always took the no-times fallback.
+ const dutyLine=otPay?d=>{const line=pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']),t=timesOf(d);return t?{...line,hrTimes:timesLine(d,t)}:line;}:d=>pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']);
  return {filters:report.filters,lockedDays,otDuties:report.otDuties.map(dutyLine),
   // Only presence the duty lines do not already hold: a zero-trip entry without a card, or the second operator of a card.
   attendanceEquipment:report.attendanceEquipment.filter(r=>r.actual&&r.employeeKey&&r.shift&&!held.has(dutyKey(r))).map(r=>pick(r,[...PRESENCE_FIELDS,...CARD_FIELDS])),
