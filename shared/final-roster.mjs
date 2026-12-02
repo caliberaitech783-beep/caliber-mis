@@ -32,6 +32,8 @@ import {monthRange,daysBetween} from './attendance-masters.mjs';
 import {TRAINING_FLAG,OD_FLAG} from './vtc-training.mjs';
 import {REGION_DATA} from './region-scope.mjs';
 import {leaveAccount} from './leave-master.mjs';
+import {OT_PAID} from './ot-switch.mjs';
+export {OT_PAID};
 
 export const ROSTER_FIRST_MONTH='2026-11';
 // A full punch (In and Out) of this many hours or more is a present day; a shorter one is a half day.
@@ -157,11 +159,12 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':'')};
  const work=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),worked=duties.length>0||work.length>0;
  const od=hrOd||presence.some(p=>p.flag===OD_FLAG),vtc=hrVtc||presence.some(p=>p.flag===TRAINING_FLAG);
- const ot=worked?otDaysOf(duties):0;
+ // OT is not calculated for now (shared/ot-switch.mjs): an extra shift of the day gives no OT day.
+ const ot=worked&&OT_PAID?otDaysOf(duties):0;
  const shifts=[...new Set(duties.map(d=>text(d.shift)).filter(Boolean))].sort();
  const from=duties.length?duties.map(d=>`${text(d.logBook)||'Card'} ${text(d.shift)}`.trim()).join(', '):work.length?'Present — 0 trips':'';
  const repeats=repeatsOf(duties),idle=duties.length-1-ot-repeats;
- const extra=duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
+ const extra=duties.length>1&&!OT_PAID?` · ${duties.length} shifts (OT is not calculated for now)`:duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
  if(holiday){
   if(worked)return {mark:holiday.workedAsPresent?'P':'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
   if(od||vtc)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)${od?'':': VTC training'}`};
@@ -323,7 +326,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    marks[date]=day;otDays+=day.ot||0;
   }
-  const counts=countMarks(marks),entered=category===STAFF?otOf.get(number):null;
+  const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
    listed:Boolean(person),days:marks,counts,payableDays:Math.max(0,round2(payableDays(counts)-gateCut)),gatePassMinutes:gateMinutes,gatePassCut:gateCut,otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),
