@@ -72,6 +72,32 @@ test('Step 2 · Days: one line per date with where it stands and who can approve
  assert.ok(html.indexOf('data-title="Step 1')<html.indexOf('data-title="Step 2'),'Step 1 stays on screen, Step 2 under it');
 });
 
+// Owner, 2 Dec 2026: "Yes, show apart": a day reopened by OTP is not counted at Site HR, on the column or behind it.
+test('days reopened by OTP are shown apart: on "Days waiting", in Step 2\'s heading and on their lines',async()=>{
+ const days=[...Array.from({length:15},(_,i)=>day(i+1,1,'unlocked')),...[16,17,18,19,20].map(n=>day(n,1))];
+ const dudhichua=siteLine({site:'Dudhichua OC',siteKey:'dudhichua oc',month,...range,days,master:{lines:Array(10).fill({}),missing:0,noBank:0},tracker:{waitingWith:'Site (cards and batches) 15 days · Site HR 5 days'}});
+ const shown={...data,sites:[dudhichua,majri],total:totalLine([dudhichua,majri])},pick={site:'Dudhichua OC',siteKey:'dudhichua oc',list:'days'};
+ const detail={boxes:dayBoxes({month,...range,days}),holders:[{level:1,label:'Site HR',days:5,names:['Asha Rao']}]};
+ const html=await draw({data:shown,pick,detail}),step=html.slice(html.indexOf('data-title="Step 2'));
+ assert.deepEqual(cells(html,1).slice(0,3),['Dudhichua OC','0','5 at Site HR, 15 reopened by OTP']);
+ assert.equal(cells(html,1).at(-1),'Site (cards and batches) 15 days · Site HR 5 days');
+ assert.match(text(step),/Waiting: 5 at Site HR \(Asha Rao\); 15 reopened by OTP, for a correction at the site\./);
+ assert.deepEqual(cells(step,1),['01-11-26','Sun','Reopened by OTP · for a correction at the site',''],'nobody can approve a reopened day until the site has corrected it');
+ assert.match(step,/<span class="pd-state pd-day-reopened">Reopened by OTP · for a correction at the site<\/span>/);
+ assert.deepEqual(cells(step,16),['16-11-26','Mon','With Site HR','Asha Rao']);
+ // Every waiting day reopened: no level holds a day, and the heading still says where the days are.
+ const all=await draw({data:shown,pick,detail:{boxes:dayBoxes({month,...range,days:days.slice(0,15)}),holders:[]}});
+ assert.match(text(all.slice(all.indexOf('data-title="Step 2'))),/Waiting: 15 reopened by OTP, for a correction at the site\./);
+ // One reopened day reads the same way; no day waiting at all keeps the old words.
+ const one=await draw({data:shown,pick,detail:{boxes:dayBoxes({month,...range,days:days.slice(0,1)}),holders:[]}});
+ assert.match(text(one.slice(one.indexOf('data-title="Step 2'))),/Waiting: 1 reopened by OTP, for a correction at the site\./);
+ const none=await draw({data:shown,pick,detail:{boxes:dayBoxes({month,...range,days:[]}),holders:[]}});
+ assert.match(text(none.slice(none.indexOf('data-title="Step 2'))),/No day of this site waits at an approval level\./);
+ // The colour of a reopened day is the colour of a day sent back, in the light and the dark theme.
+ const css=read('src/payroll-dashboard.css');
+ assert.equal([...css.matchAll(/\.pd-day-sent_back,\.pd-day-no_batch,\.pd-day-reopened\)/g)].length,2);
+});
+
 test('Step 2 · the people not on the salary master, and the people without bank details',async()=>{
  const people=[{employeeId:'CMLL1001',name:'RAM KUMAR',designation:'Tipper Driver',department:'Operations',missing:'Missing: Scheme, Skill'}];
  let html=await draw({data,pick:{site:'Sasti OC',siteKey:'sasti oc',list:'not-on-master'},detail:{people}}),step=html.slice(html.indexOf('data-title="Step 2'));

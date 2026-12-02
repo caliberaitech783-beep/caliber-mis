@@ -30,22 +30,29 @@ export function monthChoices(today){
 export const defaultMonth=today=>monthChoices(today)[1]||PAYROLL_FIRST_MONTH;
 
 const isLocked=day=>day.status==='locked'||Number(day.level)>=LOCKED_LEVEL;
-// The counting of the Attendance Approval screen's site line (src/attendance-approval.jsx), for one site and month:
-// a day is locked, sent back, not ready (a batch still open), or waits at its level. Dates with no batch and no
-// "No work at site" mark are counted apart; a marked date is a day like any other.
+// A day reopened with an OTP for a correction (status "unlocked"). It is at no approval level: Site HR cannot approve
+// it until its batch has been reopened and closed again at the site (shared/attendance-approval.mjs).
+const isReopened=day=>day.status==='unlocked';
+// The days of one site and month: a day is locked, sent back, reopened by OTP, not ready (a batch still open), or
+// waits at its level. Dates with no batch and no "No work at site" mark are counted apart; a marked date is a day like
+// any other. Until 2 Dec 2026 a reopened day was counted at Site HR, as the Attendance Approval screen's site line
+// counts it, so "Days waiting" said "20 at Site HR" where "Waiting with" said "Site 15 days · Site HR 5 days". Asked
+// whether to show the reopened days apart so the two columns agree, the owner said: "Yes, show apart". It is the
+// Salary Tracker's order of counting (shared/salary-tracker.mjs daysFacts).
 export function dayTally({month,from,until,days=[],noBatch=[]}){
- const dates=monthDates(month),tally={monthDays:dates.length,windowDays:dates.filter(date=>date>=from&&date<=until).length,locked:0,sentBack:0,notReady:0,
+ const dates=monthDates(month),tally={monthDays:dates.length,windowDays:dates.filter(date=>date>=from&&date<=until).length,locked:0,sentBack:0,reopened:0,notReady:0,
   levels:Object.fromEntries(APPROVAL_LEVELS.map(one=>[one.level,0])),noBatch:noBatch.filter(one=>String(one.date).startsWith(month)).length};
  for(const day of days){
   if(!String(day.date).startsWith(month))continue;
-  if(isLocked(day))tally.locked++;else if(day.status==='sent_back')tally.sentBack++;else if(day.status==='not_ready')tally.notReady++;else tally.levels[levelInfo(day.level)?.level||1]++;
+  if(isLocked(day))tally.locked++;else if(day.status==='sent_back')tally.sentBack++;else if(isReopened(day))tally.reopened++;else if(day.status==='not_ready')tally.notReady++;else tally.levels[levelInfo(day.level)?.level||1]++;
  }
- tally.waiting=tally.sentBack+tally.notReady+Object.values(tally.levels).reduce((total,count)=>total+count,0);
+ tally.waiting=tally.sentBack+tally.reopened+tally.notReady+Object.values(tally.levels).reduce((total,count)=>total+count,0);
  return tally;
 }
 export function waitingWords(tally){
  if(!tally.windowDays)return 'no date of this month is in the approval window';
  const parts=APPROVAL_LEVELS.filter(one=>tally.levels[one.level]).map(one=>`${tally.levels[one.level]} at ${one.label}`);
+ if(tally.reopened)parts.push(`${tally.reopened} reopened by OTP`);
  if(tally.sentBack)parts.push(`${tally.sentBack} sent back`);
  if(tally.notReady)parts.push(`${plural(tally.notReady,'day')} with a batch not closed`);
  if(tally.noBatch)parts.push(`${plural(tally.noBatch,'date')} with no batch, not marked "No work at site"`);
@@ -90,15 +97,18 @@ export function dayBoxes({month,from,until,days=[],noBatch=[]}){
   if(!day)return missing.has(date)?{date,state:'no_batch',label:'No batch, not marked "No work at site"'}:{date,state:'none',label:'Not due yet'};
   if(isLocked(day))return {date,state:'locked',label:'Locked'+noWork};
   if(day.status==='sent_back')return {date,state:'sent_back',label:'Sent back'+noWork};
+  // Reopened by OTP: at no level, so the line names no level and nobody who can approve it.
+  if(isReopened(day))return {date,state:'reopened',label:'Reopened by OTP · for a correction at the site'+noWork};
   if(day.status==='not_ready')return {date,state:'not_ready',label:day.open?`${plural(day.open,'batch','batches')} open`:'Batch reopened'};
   const level=levelInfo(day.level)||APPROVAL_LEVELS[0];
-  return {date,state:'waiting',level:level.level,label:`With ${level.label}${day.status==='unlocked'?' · reopened by OTP':''}${noWork}`};
+  return {date,state:'waiting',level:level.level,label:`With ${level.label}${noWork}`};
  });
 }
-// The levels that hold days of the site, each with its approvers' logins (names are put in by the server).
+// The levels that hold days of the site, each with its approvers' logins (names are put in by the server). A day
+// reopened by OTP is held by no level.
 export function dayHolders({month,days=[]}){
  return APPROVAL_LEVELS.map(one=>{
-  const held=days.filter(day=>String(day.date).startsWith(month)&&!isLocked(day)&&!['sent_back','not_ready'].includes(day.status)&&(levelInfo(day.level)?.level||1)===one.level);
+  const held=days.filter(day=>String(day.date).startsWith(month)&&!isLocked(day)&&!isReopened(day)&&!['sent_back','not_ready'].includes(day.status)&&(levelInfo(day.level)?.level||1)===one.level);
   return {level:one.level,label:one.label,days:held.length,logins:[...new Set(held.flatMap(day=>day.approvers?.[one.level]||[]))]};
  }).filter(one=>one.days);
 }

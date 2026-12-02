@@ -62,6 +62,30 @@ test('the tracker\'s places() are its Step 1 lines, site for site, with no sessi
  await assert.rejects(tracker.places({month:'2026-10',sites:SITES}),error=>error.status===400&&/November 2026/.test(error.message));
 });
 
+// Owner, 2 Dec 2026: "Yes, show apart". On the live figures of that night Dudhichua OC had 15 days reopened by OTP and
+// 5 with Site HR: "Days waiting" said "20 at Site HR" beside the tracker's "Site (cards and batches) 15 days · Site HR
+// 5 days". Both columns now give the reopened days to the site, from the same saved days.
+test('"Days waiting" and "Waiting with" count the days reopened by OTP the same way, from the same saved days',async()=>{
+ const {db,pool,roster,salary,tracker}=await seeded(),DUDHICHUA=canonicalSiteName('Dudhichua OC'),DHOPTALA=canonicalSiteName('Dhoptala OC (2nd)');
+ for(let day=1;day<=20;day+=1){
+  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,1,$4,$5)',[DUDHICHUA,date(day),'Dudhichua OC',day<=15?'unlocked':'pending','2026-11-25T06:00:00.000Z']);
+  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,$4,$5,$6)',[DHOPTALA,date(day),'Dhoptala OC (2nd)',day<=17?1:4,day<=8?'unlocked':'pending','2026-11-25T06:00:00.000Z']);
+ }
+ // The attendance approval's answer, made of the very rows the tracker reads.
+ const saved=(await db.query('SELECT site_key,site,book_date::text AS date,level,status FROM mis_attendance_days')).rows.map(row=>({siteKey:row.site_key,site:row.site,date:row.date,level:row.level,status:row.status,approvers:{}}));
+ const approval={overview:async()=>({from:'2026-11-01',until:'2026-11-20',days:saved,noBatch:[]}),loginNames:async()=>new Map()};
+ const dashboard=createPayrollDashboard({pool,approval,roster,salary,tracker:{places:asked=>tracker.places(asked)},now:()=>NOW});
+ const status=await dashboard.status({month:'2026-11',user:ADMIN}),line=site=>status.sites.find(one=>one.site===site);
+ assert.deepEqual([line('Dudhichua OC').daysWaiting,line('Dudhichua OC').waitingWith],['5 at Site HR, 15 reopened by OTP','Site (cards and batches) 15 days · Site HR 5 days']);
+ assert.deepEqual([line('Dhoptala OC (2nd)').daysWaiting,line('Dhoptala OC (2nd)').waitingWith],['9 at Site HR, 3 at Directors, 8 reopened by OTP','Site (cards and batches) 8 days · Site HR 9 days · Directors 3 days']);
+ // A site with no reopened day reads as before.
+ assert.deepEqual([line('Sasti OC').daysWaiting,line('Sasti OC').waitingWith],['17 at Site HR, 3 at Directors','Site HR 17 days · Directors 3 days']);
+ // Step 2 behind the column: the 15 reopened days name no level and no approver; Site HR holds 5 days, not 20.
+ const days=await dashboard.site({site:'Dudhichua OC',month:'2026-11',list:'days',user:ADMIN});
+ assert.deepEqual([days.boxes.filter(box=>box.state==='reopened').length,days.boxes.filter(box=>box.state==='waiting').length],[15,5]);
+ assert.deepEqual(days.holders.map(holder=>[holder.label,holder.days]),[['Site HR',5]]);
+});
+
 test('Sr 1 shows for every site the words Sr 2 · Step 1 shows, to every login that sees the site in Sr 1',async()=>{
  const {pool,roster,salary,tracker}=await seeded();
  // The attendance approval's own answer is a stand-in here; "Waiting with" is not worked out from it.
