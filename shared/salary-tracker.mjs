@@ -144,7 +144,8 @@ export function siteSteps(facts){
  const lastSave=[...sheets].sort((a,b)=>ms(b.savedAt)-ms(a.savedAt))[0];
  if(!sheets.length)put(7,locked?'work':'none',locked?'Office HR calculates the salary and saves it.':'Saved once the roster is locked for salary.');
  else if(stale.length)put(7,'stop',sheets.map(sheetWords).join('; '),{by:lastSave?.savedBy||'',at:lastSave?.savedAt,
-  stops:stale.map(sheet=>locked?`${sheet.calcNo} was saved before the roster was unlocked and locked again. Office HR saves it again.`:`${sheet.calcNo} was saved before the roster was unlocked. Office HR saves it again after the lock.`)});
+  stops:stale.map(sheet=>locked?`${sheet.calcNo} is out of date, to be saved again by Office HR: it was saved before the roster was unlocked and locked again.`
+   :`${sheet.calcNo} is out of date, to be saved again by Office HR after the lock: it was saved before the roster was unlocked.`)});
  else if(returned.length)put(7,'work',returned.map(sheet=>`${sheet.calcNo} sent back to Office HR${sheet.sentBack?.by?' by '+sheet.sentBack.by:''}${sheet.sentBack?.remark?`: “${sheet.sentBack.remark}”`:''}`).join('; ')+'. Office HR corrects it and saves again.',{by:returned[0].sentBack?.by||'',at:returned[0].sentBack?.at||null});
  else if(unsaved.length)put(7,'work',`${sheets.map(sheetWords).join('; ')}. Not saved yet: ${unsaved.map(key=>`${SCHEME_NAME[key]} (${persons(part(key).working)} with payable days)`).join(', ')}.`,{by:lastSave?.savedBy||'',at:lastSave?.savedAt});
  else put(7,'done',sheets.map(sheetWords).join('; '),{by:lastSave?.savedBy||'',at:lastSave?.savedAt});
@@ -307,6 +308,7 @@ export function problemSite(event){
 }
 
 const REQUEST_WORDS=Object.freeze({
+ 'GET /api/payroll-dashboard/status':'Open the Payroll Dashboard','GET /api/payroll-dashboard/site':'Open a site on the Payroll Dashboard',
  'GET /api/attendance-approval':'Open Attendance Approval','GET /api/attendance-approval/day':'Open a day on Attendance Approval','POST /api/attendance-approval/act':'Approve or send back a day',
  'POST /api/attendance-approval/no-work':'Mark a day “No work at site”','POST /api/attendance-approval/sample':'Send a sample approval message','GET /api/attendance-approval/lock':'Check whether a day is locked',
  'POST /api/attendance-approval/unlock':'Ask a Director\'s OTP to open a locked day','POST /api/attendance-approval/unlock/verify':'Enter the OTP to open a locked day',
