@@ -19,17 +19,37 @@ const WINDOW={month:'2026-11',from:'2026-11-01',until:'2026-11-20'};
 const date=day=>'2026-11-'+String(day).padStart(2,'0');
 const day=(number,more={})=>({site:'Majri OC',siteKey:canonicalSiteName('Majri OC'),date:date(number),level:1,status:'waiting',approvers:{1:['site.hr'],2:['office.hr'],3:['rhr.wcl'],4:['director.one']},...more});
 
-test('the days of a site are counted as the Attendance Approval screen counts them',()=>{
+test('the days of a site: locked, at a level, reopened by OTP, sent back, a batch not closed, no batch',()=>{
  const days=[day(1,{level:5,status:'locked'}),day(2,{level:5,status:'locked',noWork:{reason:'Mine closed for rain'}}),day(3),day(4),day(5,{level:4}),day(6,{status:'sent_back'}),day(7,{status:'not_ready',open:2}),day(8,{status:'unlocked'}),day(9,{level:2})];
  const noBatch=[{siteKey:day(1).siteKey,date:date(10)},{siteKey:day(1).siteKey,date:date(11)}];
  const tally=dayTally({...WINDOW,days,noBatch});
- assert.deepEqual([tally.monthDays,tally.windowDays,tally.locked,tally.levels[1],tally.levels[2],tally.levels[4],tally.sentBack,tally.notReady,tally.noBatch,tally.waiting],[30,20,2,3,1,1,1,1,2,7]);
- assert.equal(waitingWords(tally),'3 at Site HR, 1 at Office HR, 1 at Directors, 1 sent back, 1 day with a batch not closed, 2 dates with no batch, not marked "No work at site"');
+ assert.deepEqual([tally.monthDays,tally.windowDays,tally.locked,tally.levels[1],tally.levels[2],tally.levels[4],tally.reopened,tally.sentBack,tally.notReady,tally.noBatch,tally.waiting],[30,20,2,2,1,1,1,1,1,2,7]);
+ assert.equal(waitingWords(tally),'2 at Site HR, 1 at Office HR, 1 at Directors, 1 reopened by OTP, 1 sent back, 1 day with a batch not closed, 2 dates with no batch, not marked "No work at site"');
  assert.equal(waitingWords(dayTally({...WINDOW,days:days.slice(0,2)})),'none');
  // December today: the approval window ends on 20 November, so no date of the month can be approved yet.
  const december=dayTally({month:'2026-12',from:WINDOW.from,until:WINDOW.until,days});
  assert.deepEqual([december.monthDays,december.windowDays,december.locked,december.waiting],[31,0,0,0]);
  assert.equal(waitingWords(december),'no date of this month is in the approval window');
+});
+
+// Owner, 2 Dec 2026, asked whether "Days waiting" should show the days reopened by OTP apart so that it agrees with
+// "Waiting with": "Yes, show apart". A reopened day is not Site HR's to approve: it waits for a correction at the site.
+test('"Days waiting" counts a day reopened by OTP apart, not at Site HR, so it agrees with "Waiting with"',()=>{
+ const reopened=number=>day(number,{status:'unlocked'}),many=(from,count,make)=>Array.from({length:count},(_,i)=>make(from+i));
+ // Dudhichua OC on 2 Dec 2026: 15 days reopened by OTP and 5 with Site HR; the column said "20 at Site HR".
+ const dudhichua=siteLine({site:'Dudhichua OC',siteKey:'dudhichua oc',...WINDOW,days:[...many(1,15,reopened),...many(16,5,n=>day(n))],tracker:{waitingWith:'Site (cards and batches) 15 days · Site HR 5 days'}});
+ assert.deepEqual([dudhichua.daysWaiting,dudhichua.waitingWith],['5 at Site HR, 15 reopened by OTP','Site (cards and batches) 15 days · Site HR 5 days']);
+ // Dhoptala OC: 8 reopened, 9 with Site HR, 3 with the Directors; the column said "17 at Site HR, 3 at Directors".
+ const dhoptala=siteLine({site:'Dhoptala OC',siteKey:'dhoptala oc',...WINDOW,days:[...many(1,8,reopened),...many(9,9,n=>day(n)),...many(18,3,n=>day(n,{level:4}))]});
+ assert.equal(dhoptala.daysWaiting,'9 at Site HR, 3 at Directors, 8 reopened by OTP');
+ assert.deepEqual([dhoptala.days.levels[1],dhoptala.days.levels[4],dhoptala.days.reopened,dhoptala.days.waiting],[9,3,8,20]);
+ // Every day of a site reopened: no level is named at all. One day: the same words.
+ assert.equal(siteLine({site:'Sasti OC',siteKey:'sasti oc',...WINDOW,days:many(1,20,reopened)}).daysWaiting,'20 reopened by OTP');
+ assert.equal(siteLine({site:'Sasti OC',siteKey:'sasti oc',...WINDOW,days:[reopened(1),day(2,{level:5,status:'locked'})]}).daysWaiting,'1 reopened by OTP');
+ // A reopened day is still a day that waits: the line of all sites counts it.
+ assert.equal(totalLine([dudhichua,dhoptala]).daysWaiting,'40 waiting');
+ // A day locked again after it was reopened is locked, whatever its trail says.
+ assert.equal(siteLine({site:'Sasti OC',siteKey:'sasti oc',...WINDOW,days:[day(1,{level:5,status:'locked',trail:[{action:'unlocked'}]})]}).daysWaiting,'none');
 });
 
 test('the roster and the salary sheets are said in the words of the screens that own them',()=>{
@@ -69,12 +89,16 @@ test('"Waiting with" on a line is the Salary Tracker\'s own words, as given; not
 });
 
 test('Step 2 · Days: a box for every date of the month, and who holds the waiting days',()=>{
- const days=[day(1,{level:5,status:'locked'}),day(2,{level:4}),day(3,{status:'not_ready',open:1}),day(4,{status:'sent_back'}),day(5,{status:'unlocked'}),day(6,{level:5,status:'locked',noWork:{}})];
+ const days=[day(1,{level:5,status:'locked'}),day(2,{level:4}),day(3,{status:'not_ready',open:1}),day(4,{status:'sent_back'}),day(5,{status:'unlocked'}),day(6,{level:5,status:'locked',noWork:{}}),day(8)];
  const boxes=dayBoxes({...WINDOW,days,noBatch:[{date:date(7)}]});
  assert.equal(boxes.length,30);
- assert.deepEqual(boxes.slice(0,7).map(box=>[box.state,box.label]),[['locked','Locked'],['waiting','With Directors'],['not_ready','1 batch open'],['sent_back','Sent back'],['waiting','With Site HR · reopened by OTP'],['locked','Locked · No work at site'],['no_batch','No batch, not marked "No work at site"']]);
- assert.deepEqual([boxes[7].state,boxes[20].state,boxes[29].label],['none','outside','Outside the approval window']);
+ // A day reopened by OTP is its own kind of day: it is at no level, so no approver is named for it.
+ assert.deepEqual(boxes.slice(0,8).map(box=>[box.state,box.label]),[['locked','Locked'],['waiting','With Directors'],['not_ready','1 batch open'],['sent_back','Sent back'],['reopened','Reopened by OTP · for a correction at the site'],['locked','Locked · No work at site'],['no_batch','No batch, not marked "No work at site"'],['waiting','With Site HR']]);
+ assert.deepEqual([boxes[4].level,boxes[7].level],[undefined,1]);
+ assert.deepEqual([boxes[8].state,boxes[20].state,boxes[29].label],['none','outside','Outside the approval window']);
+ // Who holds the waiting days: the reopened day is not one of Site HR's.
  assert.deepEqual(dayHolders({month:'2026-11',days}),[{level:1,label:'Site HR',days:1,logins:['site.hr']},{level:4,label:'Directors',days:1,logins:['director.one']}]);
+ assert.deepEqual(dayHolders({month:'2026-11',days:days.filter(one=>one.date!==date(8))}),[{level:4,label:'Directors',days:1,logins:['director.one']}]);
 });
 
 test('months: from November 2026, opening on the month that ended; only built Sr Nos have a tab',()=>{

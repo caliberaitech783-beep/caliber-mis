@@ -17,14 +17,14 @@
 .payroll-dashboard .pd-state{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600}
 .payroll-dashboard :is(.pd-done,.pd-day-locked){background:#dcf5e4;color:#14532d}
 .payroll-dashboard :is(.pd-wait,.pd-day-waiting){background:#fff0c2;color:#6b4e00}
-.payroll-dashboard :is(.pd-day-sent_back,.pd-day-no_batch){background:#ffe0e3;color:#8f1220}
+.payroll-dashboard :is(.pd-day-sent_back,.pd-day-no_batch,.pd-day-reopened){background:#ffe0e3;color:#8f1220}
 .payroll-dashboard .pd-day-not_ready{background:#ffe6cf;color:#7a3d00}
 .payroll-dashboard :is(.pd-day-none,.pd-day-outside){background:#eef0f4;color:#4b5567}
 :root[data-theme="dark"] .payroll-dashboard .pd-sr-tabs button b{background:#3a2a4d;color:#d8c2fb}
 :root[data-theme="dark"] .payroll-dashboard .pd-sr-tabs button[aria-selected=true] b{background:#fff;color:#56309a}
 :root[data-theme="dark"] .payroll-dashboard :is(.pd-done,.pd-day-locked){background:#123d24;color:#c9f2d6}
 :root[data-theme="dark"] .payroll-dashboard :is(.pd-wait,.pd-day-waiting){background:#4a3a08;color:#fde9a8}
-:root[data-theme="dark"] .payroll-dashboard :is(.pd-day-sent_back,.pd-day-no_batch){background:#4d1620;color:#ffd0d5}
+:root[data-theme="dark"] .payroll-dashboard :is(.pd-day-sent_back,.pd-day-no_batch,.pd-day-reopened){background:#4d1620;color:#ffd0d5}
 :root[data-theme="dark"] .payroll-dashboard .pd-day-not_ready{background:#4a2a08;color:#ffd9b0}
 :root[data-theme="dark"] .payroll-dashboard :is(.pd-day-none,.pd-day-outside){background:#2b3140;color:#c5cbd8}
 @media(max-width:540px){.payroll-dashboard .pd-sr-tabs{gap:6px;padding:6px}}

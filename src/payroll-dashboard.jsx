@@ -38,6 +38,10 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
  const rows=data?[...data.sites,...(data.total?[{...data.total,siteKey:'*',total:true}]:[])]:[];
 
  const holders=detail?.holders||[],names=level=>(holders.find(one=>one.level===level)?.names||[]).join(', ');
+ // Step 2's heading: the days at each level with who can approve them, then the days reopened by OTP, which are at no
+ // level (owner, 2 Dec 2026: "Yes, show apart").
+ const reopened=(detail?.boxes||[]).filter(one=>one.state==='reopened').length;
+ const held=[...holders.map(one=>`${one.days} at ${one.label}${one.names.length?' ('+one.names.join(', ')+')':''}`),...(reopened?[`${reopened} reopened by OTP, for a correction at the site`]:[])];
  const dayColumns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},
   {key:'label',label:'Stands at',value:r=>r.label,render:r=><span className={'pd-state pd-day-'+r.state}>{r.label}</span>},
   {key:'approvers',label:'Who can approve',value:r=>r.state==='waiting'?names(r.level):''}];
@@ -60,7 +64,7 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {pick&&detailError&&<p className="cr-error" role="alert">{detailError}</p>}
   {pick&&!detail&&!detailError&&<p className="cr-progress" role="status">Reading the {LIST_NAME[pick.list]} of {pick.site}…</p>}
   {pick&&detail&&pick.list==='days'&&<ReportSection key={'pd-days-'+pick.siteKey} reportKey="Payroll Dashboard days" title={stepTitle} category="payroll-dashboard-days" dataReady={!reading} recordDateFilter={false}
-   description={holders.length?'Waiting: '+holders.map(one=>`${one.days} at ${one.label}${one.names.length?' ('+one.names.join(', ')+')':''}`).join('; ')+'.':'No day of this site waits at an approval level.'}
+   description={held.length?'Waiting: '+held.join('; ')+'.':'No day of this site waits at an approval level.'}
    rows={detail.boxes||[]} columns={dayColumns} rowKey={r=>r.date} emptyMessage="No date in this month."/>}
   {pick&&detail&&pick.list==='not-on-master'&&<ReportSection key={'pd-master-'+pick.siteKey} reportKey="Payroll Dashboard not on master" title={stepTitle} category="payroll-dashboard-master" dataReady={!reading} recordDateFilter={false}
    description="No salary can be worked out for these people yet: they have no salary master line, or the line lacks what is named. The salary master is filled from HR Pulse."
