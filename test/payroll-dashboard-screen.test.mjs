@@ -18,7 +18,7 @@ async function screen(){
  return new Function('React','useEffect','useMemo','useRef','useState','PAYROLL_PANELS','monthChoices','defaultMonth','monthLabel','istTime','SalaryTracker',code+';return {SalaryStatusView,PayrollDashboard,PAYROLL_REFRESH_MS};')(React,useEffect,useMemo,useRef,useState,PAYROLL_PANELS,monthChoices,defaultMonth,monthLabel,istTime,TrackerStandIn);
 }
 // In place of the Salary Tracker (Sr 2; its own screen is tested in test/salary-tracker.test.mjs): what the page hands it.
-const TrackerStandIn=props=>h('div',{'data-tracker':[props.embedded===true?'embedded':'own page',props.month,props.session?.token,typeof props.fetcher,typeof props.ReportSection].join(' | ')});
+const TrackerStandIn=props=>h('div',{'data-tracker':[props.embedded===true?'embedded':'own page',props.month,props.session?.token,typeof props.fetcher,typeof props.ReportSection,'on screen: '+props.active].join(' | ')});
 // A plain table in place of the shared report step: its title, its headings and every line as the step would draw it.
 const Section=({title,description,rows,columns,rowKey,rowClassName,isTotalRow,emptyMessage})=>h('section',{'data-title':title},h('h2',null,title),h('p',null,description),
  rows.length?h('table',null,h('thead',null,h('tr',null,columns.map(c=>h('th',{key:c.key},c.label)))),
@@ -103,7 +103,7 @@ test('Sr 2 is the Salary Tracker, drawn inside the page: the page\'s heading, mo
  const {PayrollDashboard}=await screen();
  const html=renderToStaticMarkup(h(PayrollDashboard,{session:{token:'t'},ReportSection:Section,today:'2026-12-02',initialSr:2,fetcher:()=>{}}));
  assert.match(html,/<button type="button" role="tab" id="pd-sr-tab-2" aria-selected="true" aria-controls="pd-sr-2"><b>Sr 2<\/b><span>Salary Tracker<\/span>/);
- assert.match(html,/<div class="pd-sr" role="tabpanel" id="pd-sr-2" aria-labelledby="pd-sr-tab-2"><div data-tracker="embedded \| 2026-11 \| t \| function \| function"><\/div><\/div>/);
+ assert.match(html,/<div class="pd-sr" role="tabpanel" id="pd-sr-2" aria-labelledby="pd-sr-tab-2"><div data-tracker="embedded \| 2026-11 \| t \| function \| function \| on screen: true"><\/div><\/div>/);
  assert.equal([...html.matchAll(/role="tabpanel"/g)].length,1,'Sr 1 is not drawn, so it is not read, until it is opened');
  const page=read('src/payroll-dashboard.jsx');
  assert.match(page,/^import SalaryTracker from '\.\/salary-tracker\.jsx';$/m);

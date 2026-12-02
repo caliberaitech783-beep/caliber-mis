@@ -319,7 +319,7 @@ test('the screen opens as ?page=salary-tracker, like the other payroll pages HR 
 
 test('the screen only reads, and is drawn in the report steps',()=>{
  const page=source('src/salary-tracker.jsx'),css=source('src/salary-tracker.css');
- assert.match(page,/export default function SalaryTracker\(\{session,ReportSection,fetcher=fetch,embedded=false,month:pageMonth=''\}\)/);
+ assert.match(page,/export default function SalaryTracker\(\{session,ReportSection,fetcher=fetch,embedded=false,month:pageMonth='',active=true\}\)/);
  assert.doesNotMatch(page,/method\s*:/,'the tracker sends no request that changes anything');
  assert.match(page,/\/api\/salary\/tracker\?month=/);
  assert.match(page,/\/api\/salary\/tracker\/site\?site=/);
@@ -387,6 +387,9 @@ test('inside the Payroll Dashboard it has no heading or month picker of its own 
  assert.match(html,/Refresh/);
  assert.deepEqual(asked.map(one=>one.url),['/api/salary/tracker?month=2026-12'],'it reads the month of the page, through the page\'s fetcher');
  assert.deepEqual(asked[0].options,{cache:'no-store',headers:{Authorization:'Bearer t-1'}});
+ const quiet=[];
+ await drawTracker({embedded:true,month:'2026-12',active:false,fetcher:url=>{quiet.push(url);return Promise.resolve({ok:true,json:async()=>({})});}},['2026-11',null],{runEffects:true});
+ assert.deepEqual(quiet,[],'while another Sr No of the page is on screen it reads nothing');
  const own=await drawTracker({embedded:true},['2026-11',OVERVIEW]);
  assert.doesNotMatch(own,/<h1/);
  assert.match(own,/<input type="month"[^>]*value="2026-11"/,'embedded with no month given, it keeps its own month picker');

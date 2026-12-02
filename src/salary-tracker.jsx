@@ -23,14 +23,15 @@ const Boxes=({steps})=><span className="st-boxes">{steps.map(step=><span key={st
 const standsText=line=>line.standsAt?`Sr ${line.standsAt.sr} · ${line.standsAt.title}`:'Every step is complete';
 
 // On its own page (?page=salary-tracker) it has its heading and its month picker. Inside the Payroll Dashboard (Sr 2) the
-// page passes embedded (the page has the heading), month (the page's month: the picker here is hidden) and its fetcher.
-export default function SalaryTracker({session,ReportSection,fetcher=fetch,embedded=false,month:pageMonth=''}){
+// page passes embedded (the page has the heading), month (the page's month: the picker here is hidden), its fetcher and
+// active (false while another Sr No of the page is on screen: nothing is read then).
+export default function SalaryTracker({session,ReportSection,fetcher=fetch,embedded=false,month:pageMonth='',active=true}){
  const headers=useMemo(()=>({Authorization:`Bearer ${session.token}`}),[session.token]);
  const [ownMonth,setMonth]=useState(()=>defaultTrackerMonth(indiaToday()));
  const month=pageMonth||ownMonth;
  const [list,setList]=useState(null),[detail,setDetail]=useState(null),[site,setSite]=useState(''),[person,setPerson]=useState('');
  const [busy,setBusy]=useState(false),[reading,setReading]=useState(false),[error,setError]=useState('');
- const run=useRef(0),siteRun=useRef(0);
+ const run=useRef(0),siteRun=useRef(0),readMonth=useRef('');
  // Every request of this screen is a plain read.
  const ask=async url=>{
   const response=await fetcher(url,{cache:'no-store',headers}),answer=await response.json().catch(()=>({}));
@@ -51,7 +52,14 @@ export default function SalaryTracker({session,ReportSection,fetcher=fetch,embed
   finally{if(siteRun.current===mine)setReading(false);}
  };
  const refresh=()=>{void loadSites();void loadSite();};
- useEffect(()=>{setDetail(null);setPerson('');void loadSites();if(site)void loadSite(site);return()=>{run.current++;siteRun.current++;};},[month]);
+ // An answer that arrives after the screen is closed is dropped; a screen opened again reads again.
+ useEffect(()=>()=>{run.current++;siteRun.current++;readMonth.current='';},[]);
+ // The month is read once it is chosen and the screen is in front. A month changed on the page while another Sr No is
+ // on screen is read when this one is shown again.
+ useEffect(()=>{
+  if(!active||readMonth.current===month)return;
+  readMonth.current=month;setList(null);setDetail(null);setPerson('');void loadSites();if(site)void loadSite(site);
+ },[month,active]);
  const openSite=name=>{setSite(name);setPerson('');setDetail(null);void loadSite(name);};
  const openPerson=login=>{setPerson(login);requestAnimationFrame(()=>document.getElementById('st-step3')?.scrollIntoView({behavior:'smooth',block:'start'}));};
 
