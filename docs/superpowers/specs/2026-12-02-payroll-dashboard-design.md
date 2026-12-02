@@ -221,3 +221,18 @@ reuse `src/date-shift-grid.jsx` or a small strip of their own.
 
 The approval window ends on 20 Nov 2026 and the roster holds 1 to 20 Nov, while salary divides by 30 days. The
 dashboard shows this as it is (the note above Step 1); the decision is one of the eight asked in the 2 Dec note.
+
+## 16. Decisions after the review (2 Dec 2026) — these override the sections above where they differ
+
+The owner's ruling, after a parallel session was found building a "Salary Tracker": **"Yes, Sr 1 + Sr 2"**. One Payroll Dashboard page and one menu entry hold both. Sr 1 is his photo's table (this build). Sr 2 is the Salary Tracker (the other session's build), mounted as a panel: `{sr:2,name:'Salary Tracker'}` in `PAYROLL_PANELS` and a line in `PANEL_VIEWS`.
+
+Calls I made on the reviewer's eight questions (the owner has not ruled on these):
+
+1. **No "Next step" column and no chain in this build** (sections 8 "Next step" and the Step 1 column of that name are dropped). "Stands at / waiting with" comes only from the Salary Tracker's shared rule, so the two reports can never disagree; Sr 1 gets the column once that rule is merged.
+2. **The Roster and Salary cells are not clickable.** Step 2 opens for three things only: the days of a site, the people not on the salary master, the people without bank details. Pressing a line opens its days.
+3. **HR Pulse is never waited for.** The dashboard uses the copy of HR Pulse's salary details the server already holds, asks for a fresh one behind, and says so on the page when none has been read yet. One reading judges every site by the same copy.
+4. **Who sees a site:** MIS administrator, Office HR, RHR and Director of the site (`salaryRole(...).view`). A Finance-only login does not see Sr 1; Site HR alone and card makers see no site.
+5. **Days are counted exactly as the Attendance approval screen counts them**: locked, sent back, batch not closed, or at a level; a day reopened by OTP sits at its level. Dates with no batch and no "No work at site" mark are said apart.
+6. **"Not on master" is the Salary master screen's "missing"** (no line, or a line that cannot be used yet); "With scheme" is People less that. Both screens use one rule (`masterTally`).
+7. **The line of all sites adds up every site's window dates** (160 for 8 sites of 20 dates; the photo's 140 had left one site out).
+8. **Step 2 · Days is a table, one line per date** (Date, Day, Stands at, Who can approve), not a strip of boxes: it sorts, prints and exports like every other step.
