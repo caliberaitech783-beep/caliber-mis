@@ -16,6 +16,7 @@
 // This file holds the pure rules; server/routes/salary.mjs the tables and routes; src/salary-processing.jsx the screen.
 import {monthRange,daySpan} from './attendance-masters.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
+import {OT_PAID} from './ot-switch.mjs';
 
 export const SCHEMES=Object.freeze(['HPC','FIX']);
 export const SCHEME_LABEL={HPC:'HPC Rate',FIX:'Non-HPC (Fixed salary)'};
@@ -146,7 +147,9 @@ export function readMasterSheet(rows){
 // prior: what was already paid in this financial year in saved salary calculations: {months, paid, tds}. A month of the
 // year with no saved calculation is taken at the expected salary, as the prototype does.
 // gender: the person's gender in Employee Master, for Maharashtra's slab for women (professionalTax).
-export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}){
+// otPaid: whether OT days are paid (shared/ot-switch.mjs). Off, the roster's OT days are not paid, also from a roster
+// locked before OT was switched off; an arrear revises a month as it was paid.
+export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
  const paid=Math.max(0,Math.min(Number(roster.payableDays)||0,monthDays));
  // Owner, 30 Nov 2026: "roundup should not be ... keep the actual. I need the round up only for final month, not for per day".
@@ -169,7 +172,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
  const epf=(pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate))+(master.pfApplicable===false?0:arrearEpf),esic=0;
  const pt=professionalTax(master.ptState,gross,month,gender);
  const mess=!paid?0:master.messUnit==='day'?money(master.messAmount*paid):master.messUnit==='month'?money(master.messAmount):0;
- const otDays=Number(roster.otDays)||0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*exactDay);
+ const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*exactDay);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
  const fy=financialYear(month),expected=(hpc?rate*PAY.basicDays:master.fixedSalary)+monthlyOtherIncome;
  const known=Math.min(Number(prior.months)||0,fy.before),missing=fy.before-known;
@@ -190,7 +193,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender=''}
 // other income, ex-gratia) and the EPF on the revised basic; entered other income and deductions of those months stay
 // as they were. paid: a line of a saved salary calculation; master: the salary master now. → {month, paid…, revised…, diff}
 export function arrearMonth({master,paid,month}){
- const now=salaryLine({master,roster:{payableDays:paid.payableDays,otDays:paid.otDays,phWorkedDays:paid.phWorkedDays},month});
+ const now=salaryLine({master,roster:{payableDays:paid.payableDays,otDays:paid.otDays,phWorkedDays:paid.phWorkedDays},month,otPaid:true});
  const earnedThen=money(paid.earning)+money(paid.earnedOtherIncome)+money(paid.exGratia),earnedNow=now.earning+now.earnedOtherIncome+now.exGratia;
  const epfThen=money(paid.epf)-money(paid.arrearEpf),epfDiff=master.pfApplicable===false?0:now.epf-epfThen;
  return {month,payableDays:Number(paid.payableDays)||0,paidScheme:paid.scheme,paidSalary:paid.scheme==='HPC'?money(paid.rate):money(paid.fixedSalary),
@@ -225,7 +228,7 @@ export function salaryHeads(line={}){
  if(n(line.holidays))add('HOLIDAYS (PH)',line.holidays,'days');
  if(n(line.paidLeave))add('PAID LEAVE',line.paidLeave,'days');
  if(n(line.od))add('ON DUTY',line.od,'days');
- add('OVER TIME',line.otDays,'days');
+ if(OT_PAID||n(line.otDays))add('OVER TIME',line.otDays,'days');
  add('ACTUAL PAID DAYS',line.payableDays,'days');
  if(hpc)add('WAGE RATE (PER DAY)',line.rate,'money',`HPC rate of category ${line.skill||''}`);
  else add('BASIC',line.fixedSalary,'money','Fixed monthly salary');
@@ -252,7 +255,7 @@ export function salaryHeads(line={}){
  if(n(line.otherDeduction))add('OTHER DEDUCTION',line.otherDeduction);
  add('TOTAL DEDUCTION',line.deductions);
  add('NET PAY',line.net);
- if(n(line.exGratia))add('EX-GRATIA (OT + PH)',line.exGratia);
+ if(n(line.exGratia))add(OT_PAID||n(line.otDays)?'EX-GRATIA (OT + PH)':'EX-GRATIA (PH)',line.exGratia);
  add('TO PAY',line.toPay);
  return heads.map((h,i)=>({sn:i+1,...h}));
 }

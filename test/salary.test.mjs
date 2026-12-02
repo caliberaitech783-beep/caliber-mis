@@ -12,6 +12,9 @@ import {PGlite} from '@electric-sql/pglite';
 import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
+import {setOtPaid} from '../shared/ot-switch.mjs';
+// These tests check the OT rules, so OT is on here; test/ot-off.test.mjs checks the roster and salary with OT off.
+setOtPaid(true);
 
 const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const PROTOTYPE=JSON.parse(source('test/fixtures/salary-prototype-figures.json'));

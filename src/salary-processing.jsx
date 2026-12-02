@@ -11,7 +11,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {SCHEMES,SCHEME_LABEL,RUN_SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,salaryHeads,readMasterSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
-import {monthLabel} from '../shared/final-roster.mjs';
+import {monthLabel,OT_PAID} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
 import SalaryApproval from './salary-approval.jsx';
 import {BankFile,HoldLedger} from './salary-bank.jsx';
@@ -110,7 +110,7 @@ export default function SalaryProcessing({session,ReportSection}){
  return <section className="caliber-recheck attendance-masters final-roster salary-processing">
   <header className="cr-head">
    <div><h1>Salary Processing</h1>
-    <p>Salary is worked out from the Final Attendance Roster: wage rate or fixed salary on the payable days, then other income, EPF, Professional Tax, mess, TDS and the deductions entered, and ex-gratia for OT days and public holidays worked.
+    <p>Salary is worked out from the Final Attendance Roster: wage rate or fixed salary on the payable days, then other income, EPF, Professional Tax, mess, TDS and the deductions entered, and ex-gratia for {OT_PAID?'OT days and ':''}public holidays worked.{OT_PAID?'':' OT is not calculated for now.'}
      It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. The saved sheet goes to RHR for review and to the Director for approval; Finance then exports the bank file, and a held salary is paid after its release from the hold salary ledger. Financial year {data?.financialYear||''}.</p></div>
    <div className="am-head-tools">
     <label>Payroll month<input type="month" value={month} min="2026-11" onChange={e=>{if(e.target.value){setMonth(e.target.value);setNotice('');}}}/></label>
@@ -266,7 +266,7 @@ function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
  const sum=key=>lines.reduce((total,l)=>total+(Number(l[key])||0),0);
  const totals=Object.fromEntries(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','arrear','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay','fixedSalary'].map(k=>[k,sum(k)]));
  const days={key:'payableDays',label:'Payable days',value:r=>r.total?'':r.payableDays},monthDays={key:'monthDays',label:'Month days',value:r=>r.total?'':r.monthDays};
- const tail=[{...money('deductions','Total deductions')},money('net','Net'),{key:'otDays',label:'OT days',value:r=>r.total?'':r.otDays},{key:'phWorkedDays',label:'PH days',value:r=>r.total?'':r.phWorkedDays},money('exGratia','Ex-gratia'),money('toPay','Total pay'),...BANK];
+ const tail=[{...money('deductions','Total deductions')},money('net','Net'),...(OT_PAID?[{key:'otDays',label:'OT days',value:r=>r.total?'':r.otDays}]:[]),{key:'phWorkedDays',label:'PH days',value:r=>r.total?'':r.phWorkedDays},money('exGratia','Ex-gratia'),money('toPay','Total pay'),...BANK];
  const columns=view==='HPC'?[...IDENTITY,monthDays,days,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
   :view==='FIX'?[...IDENTITY,monthDays,days,money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':'₹'+Number(r.perDay).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})},money('earning','Salary earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
   :[...IDENTITY,{key:'schemeLabel',label:'Salary type',value:r=>r.schemeLabel||''},{key:'rate',label:'Wage rate',value:r=>r.total?'':r.rate,render:r=>r.total?'':<span>{inr(r.rate)}<span className="cr-sub">{r.skill} category{r.scheme==='FIX'?` · per day ${inr(r.perDay)}`:''}</span></span>},
@@ -300,7 +300,7 @@ function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
   {scheme==='ALL'&&<div className="am-actions">{[['HPC','HPC sheet'],['FIX','Non-HPC (fixed) sheet'],['BOTH','Salary report (HPC + Non-HPC)']].map(([key,name])=><button type="button" key={key} className={view===key?'cr-run':''} onClick={()=>setView(key)}>{name}</button>)}</div>}
   <ReportSection key={'sp-sheet-'+view} reportKey={'Salary sheet '+view} title={`Step 2 · ${view==='BOTH'?'Salary report – HPC and Non-HPC':'Salary sheet – '+SCHEME_LABEL[view]} · ${site.site} · ${monthLabel(month)}`} category={'salary-sheet-'+view} recordDateFilter={false}
    description={view==='BOTH'?'A – Basic = wage rate × Basic days (payable days up to 26; unit days for a salary below the HPC rate). B – Other allowance = earning − Basic. EPF = 12% of Basic, ₹3,000 above ₹25,000.'
-    :`${view==='HPC'?'Wage earning = wage rate':'Salary earning = fixed salary ÷ month days (exact, not rounded)'} × payable days. Gross = earning + other income. Net = gross − total deductions. Ex-gratia = (OT days + PH days) × rate. Total pay = net + ex-gratia.`}
+    :`${view==='HPC'?'Wage earning = wage rate':'Salary earning = fixed salary ÷ month days (exact, not rounded)'} × payable days. Gross = earning + other income. Net = gross − total deductions. Ex-gratia = ${OT_PAID?'(OT days + PH days)':'PH days'} × rate. Total pay = net + ex-gratia.`}
    rows={[...lines,...totalRow(lines,totals,`Total · ${lines.length} employees`)]} columns={columns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)}
    emptyMessage={view==='BOTH'?'Nobody on the sheet.':`No ${SCHEME_LABEL[view]} employee on the sheet.`}/>
   {site.role.prepare&&<div className="am-form">
