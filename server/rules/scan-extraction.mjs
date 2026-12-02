@@ -7,6 +7,7 @@ import {matchScannedSite,hasDchLocation,tripCardLocation} from '../../shared/sca
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {assetBookKind} from '../routes/log-book.mjs';
 import {formatScannedDoor} from '../../shared/scan-door-text.mjs';
+import {normalizeScannedEmployeeCode} from '../../shared/scan-employee-code.mjs';
 import {CARD_SHIFTS,normalizeCardShift,markedShiftEvidence,matchingWorkOrders,selectedMasterShift,tripClockForShift,latestWorkOrder} from '../../shared/trip-card-rules.mjs';
 import {formatTripCardSheet,parseTripCardSheet} from '../../shared/trip-card-sheet.mjs';
 const key=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -89,8 +90,9 @@ export function extractCard(text,kind,masters=[],hints={},{lmv=false}={}){
  const parsed=/^\d{4}-\d{2}-\d{2}$/.test(rawDate)?rawDate:m?`${m[3].length===2?'20'+m[3]:m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:'';
  const validDate=parsed&&Number.isFinite(Date.parse(parsed+'T00:00:00Z'))&&new Date(parsed+'T00:00:00Z').toISOString().slice(0,10)===parsed,bookDate=validDate?parsed:'';
  const raw={door:pick('door(?:\\s*(?:no\\.?|number))?|vehicle(?:\\s*(?:no\\.?|number))?|equipment(?:\\s*(?:no\\.?|number))?'),location:pick('location|site'),employee:pick('driver(?: name)?|operator(?: name)?'),employeeCode:hints.employeeCode||pick('caliber id|c\\.?\\s*id|employee id|emp(?:loyee)? code'),shift:pick('shift'),workOrder:pick('wo\\.?\\s*cont\\.?|work order(?: no\\.?)?|contract'),cardNo:pick('form a|a form(?: no\\.?)?')||pick('trip card(?: no\\.?)?|job card(?: no\\.?)?|card(?: no\\.?)?|a form(?: no\\.?)?|form a')};
- // Employee IDs are identifiers, never measurements: discard OCR punctuation.
- raw.employeeCode=String(raw.employeeCode||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+ // Employee IDs are identifiers. A slash-like pen stroke inside their numeric
+ // portion represents 1; never discard it and silently shorten the ID.
+ raw.employeeCode=normalizeScannedEmployeeCode(raw.employeeCode);
  if(!raw.employeeCode&&/^(?:(?:CMPL|CMLL)[\s/-]*)?\d+$/i.test(raw.employee||''))raw.employeeCode=String(raw.employee).trim().toUpperCase();
  if(hints.cardNumber)raw.cardNo=String(hints.cardNumber);
  if(/\b(?:S\.?\s*N|INT|JNT)\b/i.test(raw.cardNo)||!/^[-A-Z0-9/]{1,40}$/i.test(raw.cardNo))raw.cardNo='';

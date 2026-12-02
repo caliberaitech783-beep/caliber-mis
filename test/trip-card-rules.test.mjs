@@ -31,6 +31,8 @@ test('scan matches CMLL identifiers while preserving the written prefix and digi
  const employees=[{id:20,master_name:'Employee master',record_data:{caliberId:'CMPL16560',name:'Driver',site:'Jayant OC'}}];
  for(const hints of [{},{employeeCode:'cmll16560'},{employeeCode:'CMLL1839.6'},{employeeCode:'CMLL-16560'}]){const expected=hints.employeeCode?.includes('1839')?'CMLL18396':'CMLL16560',result=extractCard('Site: Jayant OC\nCaliber ID: CMLL16560','vehicle',employees,hints);assert.equal(result.raw.employeeCode,expected);if(expected==='CMLL16560')assert.equal(result.draft.employeeId,'20');}
  assert.equal(extractCard('Caliber ID: OTHER16560','vehicle',employees).raw.employeeCode,'OTHER16560');
+ assert.equal(extractCard('Caliber ID: CMPL 20/21','vehicle',employees).raw.employeeCode,'CMPL20121');
+ assert.equal(extractCard('Caliber ID: 20|21','vehicle',employees).raw.employeeCode,'20121');
 });
 test('explicit shift labels and provider variants match numeric and named location masters',async()=>{
  const {selectedMasterShift}=await import('../shared/trip-card-rules.mjs');
