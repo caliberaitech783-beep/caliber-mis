@@ -66,6 +66,14 @@ export default function SalaryProcessing({session,ReportSection}){
  const [scheme,setScheme]=useState('HPC'),[people,setPeople]=useState(null);
  const changed=message=>{setNotice(message||'');setStampKey(key=>key+1);void load();};
  const sites=data?.sites||[],opened=sites.find(s=>s.site===site),runs=data?.runs||[];
+ useEffect(()=>{
+  if(!site||typeof BroadcastChannel==='undefined')return;
+  const channel=new BroadcastChannel('salary-adjustments-changed');
+  channel.onmessage=({data})=>{
+   if(data?.site===site&&data.month===month)setStampKey(key=>key+1);
+  };
+  return()=>channel.close();
+ },[site,month]);
  // The salary master of the opened location, read once: it says each person's scheme (for the counts and the lists).
  useEffect(()=>{
   setPeople(null);

@@ -140,7 +140,10 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  const onRun=(run,number)=>(run?.lines||[]).some(line=>String(line.number)===String(number));
  const liveArrear=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT id,ar_no,site,month,from_month,to_month,arrear_date::text AS arrear_date,lines,totals,saved_name,saved_by,saved_at FROM mis_salary_arrears WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
  const arrearOut=row=>row&&{arNo:row.ar_no,site:row.site,month:row.month,from:row.from_month,to:row.to_month,arrearDate:row.arrear_date,lines:row.lines,totals:row.totals,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at};
- const liveAdjustments=async(db,siteKey,month)=>(await db.query('SELECT *,entry_date::text AS entry_date_text FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(adjustOut);
+ const liveAdjustments=async(db,siteKey,month,viewer)=>(await db.query('SELECT *,entry_date::text AS entry_date_text FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(row=>{
+  const entry=adjustOut(row);
+  return viewer===row.entered_by&&(entry.otherIncome||entry.otherDeduction)?{...entry,deleteId:String(row.id)}:entry;
+ });
 
  async function overview({month,user}){
   if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
@@ -322,7 +325,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const at=place(site,month);
   await allow(user,at.site);
   await ensure();
-  const [entries,loans,people]=await Promise.all([liveAdjustments(pool,at.siteKey,month),hrLoanDues(month),hrLoans?sitePeople(at.siteKey):new Map()]);
+  const [entries,loans,people]=await Promise.all([liveAdjustments(pool,at.siteKey,month,lower(user.login)),hrLoanDues(month),hrLoans?sitePeople(at.siteKey):new Map()]);
   // The people of the site whose Salary advance and Loan advance come from HR Pulse this month (read only on the screen).
   const fromHr=loans.dues?Object.fromEntries([...people.keys()].filter(n=>loans.dues.has(n)).map(n=>{const due=loans.dues.get(n);return [n,{salaryAdvance:due.salaryAdvance,loanAdvance:due.loanAdvance}];})):{};
   return {site:at.site,month,entries,hrLoans:{connected:Boolean(loans.dues),problem:loans.problem,people:fromHr}};
@@ -358,9 +361,30 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
     entry.loanAdvance=Number(previous.loan_advance);
    }
    const nothing=!entry.otherIncome&&!entry.otherDeduction&&!entry.salaryAdvance&&!entry.loanAdvance;
-   if(!nothing)await client.query(`INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,employee_name,other_income,other_deduction,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at,entry_date)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[at.siteKey,at.site,month,no,person.name,entry.otherIncome,entry.otherDeduction,entry.salaryAdvance,entry.loanAdvance,entry.remark,who,label,iso(),date||previous?.entry_date||null]);
-   return {site:at.site,month,number:no,name:person.name,...entry,date,cleared:nothing};
+   const added=nothing?null:(await client.query(`INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,employee_name,other_income,other_deduction,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at,entry_date)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,[at.siteKey,at.site,month,no,person.name,entry.otherIncome,entry.otherDeduction,entry.salaryAdvance,entry.loanAdvance,entry.remark,who,label,iso(),date||previous?.entry_date||null])).rows[0];
+   return {site:at.site,month,number:no,name:person.name,...entry,date,cleared:nothing,...(otherOnly&&added?{deleteId:String(added.id)}:{})};
+  });
+ }
+
+ async function deleteOtherAdjustment({site,month,number,deleteId,user}){
+  const at=place(site,month),no=employeeNumber(number),who=lower(user.login);
+  await allow(user,at.site,'prepare');
+  if(!no||!/^\d{1,19}$/.test(String(deleteId||'')))throw fail(400,'Choose a saved entry to delete.');
+  await ensure();
+  return transaction(async client=>{
+   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+at.siteKey+':'+month]);
+   const row=(await client.query('SELECT * FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,month,no])).rows[0];
+   if(!row||String(row.id)!==String(deleteId)||(!Number(row.other_income)&&!Number(row.other_deduction)))throw fail(409,'This entry has changed or already been deleted. Reload Saved entries.');
+   if(row.entered_by!==who)throw fail(403,'Only the user who saved this entry can delete it.');
+   const scheme=personScheme((await readMasters(client,[no])).get(no));
+   for(const run of await liveRuns(client,at.siteKey,month,true))if(run.scheme==='ALL'||run.scheme===scheme||onRun(run,no))refuseAfterSave(run);
+   await client.query('UPDATE mis_salary_adjustments SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[row.id,iso(),who]);
+   if(Number(row.salary_advance)||Number(row.loan_advance)){
+    await client.query(`INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,employee_name,other_income,other_deduction,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at)
+     SELECT site_key,site,month,employee_number,employee_name,0,0,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at FROM mis_salary_adjustments WHERE id=$1`,[row.id]);
+   }
+   return {site:at.site,month,...adjustOut(row)};
   });
  }
 
@@ -566,7 +590,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {site:at.site,month,scheme,schemeLabel:name,calcNo:old.calc_no,deleted:true};
   });
  }
- return {ensure,overview,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -614,6 +638,11 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   const result=await salary.prepareArrear({site:body.site,month:String(body.month||''),from:String(body.from||''),to:String(body.to||''),arrearDate:body.arrearDate,user:user(req)});
   audit(req,'Prepare the arrear',`${result.arNo} ${result.site} ${result.month}`,{from:result.from,to:result.to,employees:result.totals.employees,amount:result.totals.amount,replaced:result.replaced});
   res.status(201).json(result);
+ }));
+ app.post('/api/salary/other-adjustments/delete',requireSession,wrap(async(req,res)=>{
+  const body=req.body||{},result=await salary.deleteOtherAdjustment({site:body.site,month:String(body.month||''),number:body.number,deleteId:body.deleteId,user:user(req)});
+  audit(req,'Delete other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
+  res.json({number:result.number});
  }));
  app.post('/api/salary/delete',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.remove({site:body.site,month:String(body.month||''),scheme:body.scheme,reason:body.reason,user:user(req)});

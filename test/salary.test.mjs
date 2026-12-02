@@ -274,6 +274,38 @@ test('salary master, other income, the sheet from the roster, and the saved calc
  assert.ok(Math.abs(december.tds-assumed.tds)<50,'and the TDS stays close to the assumed one when November was paid in full');
 });
 
+test('only the owner can delete a current adjustment before approval, with advances preserved',async t=>{
+ const {db,salary,state,office,admin}=await fixture();
+ t.after(()=>db.close());
+ const scope={site:'Majri OC',month:'2026-11',user:office};
+ const entry={...scope,number:'8812'};
+ await salary.masterSave({site:scope.site,user:office,lines:MASTER});
+ await salary.adjustmentSave({...entry,body:{loanAdvance:500,remark:'Loan instalment'}});
+ const body={date:'2026-12-02',otherIncome:2000,otherDeduction:500,remark:'November adjustment'};
+ const first=await salary.adjustmentSave({...entry,otherOnly:true,body});
+ const latest=await salary.adjustmentSave({...entry,otherOnly:true,body});
+ const remove={...entry,deleteId:latest.deleteId};
+ assert.equal((await salary.adjustments(scope)).entries[0].deleteId,latest.deleteId);
+ assert.equal((await salary.adjustments({...scope,user:admin})).entries[0].deleteId,undefined);
+ await refused(salary.deleteOtherAdjustment({...remove,user:admin}),403,/Only the user/);
+ await refused(salary.deleteOtherAdjustment({...remove,deleteId:first.deleteId}),409,/changed/);
+ const amounts=async()=>{
+  const {lines}=await salary.calculate({...scope,scheme:'HPC'});
+  const {otherIncome,otherDeduction,loanAdvance}=lines.find(line=>line.number==='8812');
+  return [otherIncome,otherDeduction,loanAdvance];
+ };
+ assert.deepEqual(await amounts(),[2000,500,500]);
+ state.locked=true;
+ const saved=await salary.save({...scope,scheme:'HPC',payDate:'2026-12-02'});
+ await db.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE calc_no=$1",[saved.calcNo]);
+ await refused(salary.deleteOtherAdjustment(remove),409,/come back to Office HR/);
+ await db.query("UPDATE mis_salary_runs SET status='saved' WHERE calc_no=$1",[saved.calcNo]);
+ await salary.deleteOtherAdjustment(remove);
+ assert.deepEqual(await amounts(),[0,0,500]);
+ assert.equal((await db.query('SELECT replaced_by FROM mis_salary_adjustments WHERE id=$1',[latest.deleteId])).rows[0].replaced_by,office.login);
+ await refused(salary.deleteOtherAdjustment(remove),409,/already been deleted/);
+});
+
 test('Salary Processing: every login may open the page, the routes check the role, wired into the server and the menu',async()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misAccess:pages}});
  assert.equal(misPageAllowed(login(['Reports']),'Salary Processing','desktop'),true);
@@ -291,7 +323,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const classification='GET /api/integrations/hr/salary-classification';
  const classificationSteps=routes[classification];
  delete routes[classification];
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/other-adjustments','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/other-adjustments','POST /api/salary/other-adjustments/delete','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
  for(const key of Object.keys(routes)){const [method,path]=key.split(' ');assert.equal(allowed(method,path),true,key);}
