@@ -1,5 +1,10 @@
 /* Salary Tracker: the state colours of the 13 payroll steps, kept narrow so Step 1 fits a 900 px screen. */
 .salary-tracker .st-read{align-self:center;color:#5d6b82;font-size:12px}
+.salary-tracker .am-head-tools button{min-height:36px;padding:6px 14px;border:1px solid #d9cce8;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.salary-tracker .am-head-tools button:disabled{opacity:.6;cursor:default}
+/* Inside the Payroll Dashboard (Sr 2): the same bar as its Sr 1, the time read on the left and Refresh on the right. */
+.salary-tracker.st-embedded .cr-head{margin-bottom:8px}
+.salary-tracker.st-embedded .am-head-tools{flex:1;flex-direction:row-reverse;justify-content:space-between;align-items:center}
 .salary-tracker .st-legend{margin:0 0 10px;gap:6px 14px}
 .salary-tracker .st-boxes{display:grid;grid-template-columns:repeat(13,17px);gap:2px;width:max-content}
 .salary-tracker .st-box{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:4px;border:1px solid transparent;font-size:10px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}

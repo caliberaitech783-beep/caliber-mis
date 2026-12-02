@@ -369,6 +369,7 @@ const OVERVIEW={month:'2026-11',monthLabel:'November 2026',range:{from:'2026-11-
 
 test('on its own page the tracker has its heading and its month picker',async()=>{
  const html=await drawTracker({},['2026-11',OVERVIEW]);
+ assert.match(html,/^<section class="caliber-recheck attendance-masters salary-tracker">/);
  assert.match(html,/<h1>Salary Tracker<\/h1>/);
  assert.match(html,/<input type="month"[^>]*value="2026-11"/);
  assert.match(html,/Step 1 · Sites · November 2026/);
@@ -379,6 +380,7 @@ test('on its own page the tracker has its heading and its month picker',async()=
 test('inside the Payroll Dashboard it has no heading or month picker of its own and follows the page\'s month',async()=>{
  const asked=[],fetcher=(url,options)=>{asked.push({url,options});return Promise.resolve({ok:true,json:async()=>({})});};
  const html=await drawTracker({embedded:true,month:'2026-12',fetcher},['2026-11',null],{runEffects:true});
+ assert.match(html,/^<section class="salary-tracker st-embedded">/,'the page it sits in is the frame: no second page padding inside it');
  assert.doesNotMatch(html,/<h1/,'the page it sits in has the heading');
  assert.doesNotMatch(html,/type="month"/,'the page it sits in chooses the month');
  assert.match(html,/Step 1 · Sites · December 2026/,'the month of the page, not its own');

@@ -82,6 +82,10 @@ MIS administrators and super administrators: all sites. Directors (Level 4 or na
 - Wiring: `server.mjs`, `src/main.jsx`, `src/mis-navigation.mjs`, `shared/mis-application-access.mjs`, `AGENTS.md`.
 - Later, separate repo: the menu link in HR Pulse › Payroll Management (caliber-hr), after this is live.
 
+## 9a. After approval: Sr 2 of the Payroll Dashboard
+
+On 2 December 2026 the owner ruled, in the session that built the Payroll Dashboard (PR 689): "Yes, Sr 1 + Sr 2". One Payroll Dashboard page holds every payroll report; Sr 1 is the site-wise salary status of his photo, Sr 2 is this tracker. So the screen is mountable: `embedded` (the page has the heading), `month` (the page's month; the tracker's own picker is hidden) and `fetcher` (the page's reader). `PAYROLL_PANELS` names `{sr:2,name:'Salary Tracker'}` and `PANEL_VIEWS` draws it. `?page=salary-tracker` stays as a direct address (my call). Who sees a site is unchanged from section 7, so Office HR sees its sites in Sr 1 and none in Sr 2 (my call, to be confirmed by him).
+
 ## 10. Left to the builder
 
 Column widths, colours of the boxes within the app's palette, the exact wording of each stop, and the size of the action lists in Step 3.

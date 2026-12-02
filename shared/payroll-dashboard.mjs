@@ -9,7 +9,7 @@ import {staleRefusal} from './salary-approval.mjs';
 
 export const PAYROLL_FIRST_MONTH='2026-11';
 // The Sr Nos of the dashboard. A panel is added here when it is built; only the chosen Sr No reads.
-export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'}];
+export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'}];
 export const PAYROLL_LISTS=['days','not-on-master','no-bank'];
 const two=value=>String(value).padStart(2,'0');
 const plural=(count,one,many=one+'s')=>`${count} ${count===1?one:many}`;

@@ -8,6 +8,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {PAYROLL_PANELS,monthChoices,defaultMonth} from '../shared/payroll-dashboard.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {istTime} from '../shared/attendance-approval.mjs';
+import SalaryTracker from './salary-tracker.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './payroll-dashboard.css';
@@ -104,7 +105,10 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
 }
 
 // The screen of each Sr No. A new Sr No is named in PAYROLL_PANELS (shared/payroll-dashboard.mjs) and drawn here.
-const PANEL_VIEWS={1:SalaryStatus};
+// Sr 2 is the Salary Tracker (src/salary-tracker.jsx): drawn here without a heading or month picker of its own, on the
+// page's month and through the page's reader. It reads when it is opened and on its Refresh button, never by itself.
+const TrackerPanel=({session,fetcher,ReportSection,month})=><SalaryTracker session={session} fetcher={fetcher} ReportSection={ReportSection} month={month} embedded/>;
+const PANEL_VIEWS={1:SalaryStatus,2:TrackerPanel};
 
 export default function PayrollDashboard({session,fetcher=fetch,ReportSection,initialSr=PAYROLL_PANELS[0].sr,today=istToday()}){
  const months=useMemo(()=>monthChoices(today),[today]);

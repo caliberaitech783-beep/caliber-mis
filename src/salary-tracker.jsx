@@ -102,7 +102,7 @@ export default function SalaryTracker({session,ReportSection,fetcher=fetch,embed
   {key:'message',label:'Message shown',value:r=>r.message,render:r=><span className="st-detail st-stop-text">{r.message}</span>}];
  const signedNow=people.filter(one=>one.signedIn).length;
 
- return <section className="caliber-recheck attendance-masters salary-tracker">
+ return <section className={embedded?'salary-tracker st-embedded':'caliber-recheck attendance-masters salary-tracker'}>
   <header className="cr-head">
    {!embedded&&<div><h1>Salary Tracker</h1>
     <p>Where the salary of each site stands across payroll Sr 1 to 13, who it waits with, who is signed in, and the problems people faced. Press a site for its steps, people and problems; press a person for what they did.
