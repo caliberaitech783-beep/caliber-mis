@@ -241,7 +241,7 @@ and from a day **Step 4 · Cards**. When the roster is not locked: "The days ope
 | 1 | Date locked as "No work at site" (no batch) | 1 | day trail `no_work_marked`, `mis_attendance_no_work` |
 | 2 | Day reopened with a Director's OTP (or RHR's, before 29 Nov) | 1 | day trail `unlocked` |
 | 3 | Day sent back by Site HR; taken back as it is | 1 | day trail `sent_back`, `taken_back` |
-| 4 | Batches changed at the site on its own, after the day was closed and before Site HR approved | 1 | day trail `batch_reopened`, `batches_changed` that follow no send-back and no OTP |
+| 4 | Batches changed after an approval, with no OTP and no send-back before it | 1 | day trail `batch_reopened`, `batches_changed` at a level above Site HR that follow no send-back and no OTP |
 | 5 | Attendance changed from HR Pulse with an OTP (present, absent, as the card says, duty times) | 1 | `mis_hr_attendance_changes`, the ones the OTP made |
 | 6 | Single punch decided by HR (Present, Half day, Absent) | 2 | `mis_roster_punch_sanctions` |
 | 7 | OT days of other staff entered by HR | 2 | `mis_roster_staff_ot` |
@@ -263,6 +263,11 @@ and from a day **Step 4 · Cards**. When the roster is not locked: "The days ope
   its words ("… then the batch was reopened 29-11 14:40 and closed again 29-11 15:10"), not a line of its own. So one
   reopened date is one exception, not three. Kind 4 is only a batch change nobody sanctioned first: reopened and closed
   again is one line.
+- Found while building: the trail also records `batch_reopened` and `batches_changed` for a site's ordinary work before
+  Site HR's first approval (it closes Shift A, then makes Shift B; `reconcileDay` logs both at level 1). That is not an
+  exception. Kind 4 therefore counts only such an entry at a level above Site HR; the ordinary ones stay in the day's
+  history (Step 3) and in no count. Days are frozen from Site HR's approval, so kind 4 should stay at zero: a line
+  there is worth a look.
 - Every kind is in "All", and the columns of Step 1 add up to "All".
 - The day lines are read from `mis_attendance_days` and `mis_attendance_no_work` themselves, not from the approval
   screen's list: a "No work at site" date that was reopened leaves that list together with its history.
@@ -272,7 +277,7 @@ and from a day **Step 4 · Cards**. When the roster is not locked: "The days ope
 **Step 1 · Sites · exceptions · MONTH** — one line per site, a count of lines for each group, a total, and the line
 of all sites (the kinds of each column in brackets):
 
-Site | No work at site (1) | Reopened by OTP (2) | Sent back or taken back (3) | Batches changed at the site (4) |
+Site | No work at site (1) | Reopened by OTP (2) | Sent back or taken back (3) | Batches changed after approval (4) |
 Locked, not counted (15) | Changed from HR Pulse (5) | Punch and OT decided by HR (6, 7) | Roster taken back or
 unlocked (8, 9) | Sheets saved again, sent back, reopened (10, 11, 12) | Holds put and taken off (13, 14) | All.
 

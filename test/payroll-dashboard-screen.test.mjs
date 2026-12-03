@@ -15,10 +15,13 @@ const h=React.createElement;
 async function screen(){
  const source=read('src/payroll-dashboard.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export default /gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'payroll-dashboard.jsx',{jsx:{runtime:'classic'}});
- return new Function('React','useEffect','useMemo','useRef','useState','PAYROLL_PANELS','monthChoices','defaultMonth','monthLabel','istTime','SalaryTracker',code+';return {SalaryStatusView,PayrollDashboard,PAYROLL_REFRESH_MS};')(React,useEffect,useMemo,useRef,useState,PAYROLL_PANELS,monthChoices,defaultMonth,monthLabel,istTime,TrackerStandIn);
+ return new Function('React','useEffect','useMemo','useRef','useState','PAYROLL_PANELS','monthChoices','defaultMonth','monthLabel','istTime','SalaryTracker','DaySteps','ExceptionsPanel',code+';return {SalaryStatusView,PayrollDashboard,PAYROLL_REFRESH_MS};')(React,useEffect,useMemo,useRef,useState,PAYROLL_PANELS,monthChoices,defaultMonth,monthLabel,istTime,TrackerStandIn,DayStepsStandIn,ExceptionsStandIn);
 }
 // In place of the Salary Tracker (Sr 2; its own screen is tested in test/salary-tracker.test.mjs): what the page hands it.
 const TrackerStandIn=props=>h('div',{'data-tracker':[props.embedded===true?'embedded':'own page',props.month,props.session?.token,typeof props.fetcher,typeof props.ReportSection,'on screen: '+props.active].join(' | ')});
+// In place of a date's steps and of Sr 3 (their own screens are tested in test/payroll-drill-screen.test.mjs).
+const DayStepsStandIn=props=>h('div',{'data-day-steps':[props.site,props.date,'from Step '+props.first].join(' | ')});
+const ExceptionsStandIn=props=>h('div',{'data-exceptions':[props.month,props.session?.token,typeof props.fetcher,typeof props.ReportSection,'on screen: '+props.active].join(' | ')});
 // A plain table in place of the shared report step: its title, its headings and every line as the step would draw it.
 const Section=({title,description,rows,columns,rowKey,rowClassName,isTotalRow,emptyMessage})=>h('section',{'data-title':title},h('h2',null,title),h('p',null,description),
  rows.length?h('table',null,h('thead',null,h('tr',null,columns.map(c=>h('th',{key:c.key},c.label)))),
@@ -64,10 +67,11 @@ test('Step 2 · Days: one line per date with where it stands and who can approve
  const html=await draw({data,pick,detail}),step=html.slice(html.indexOf('data-title="Step 2'));
  assert.match(step,/^data-title="Step 2 · Days of Sasti OC · November 2026"/);
  assert.match(text(step),/Waiting: 17 at Site HR \(Asha Rao\); 3 at Directors \(Mohit Chadda, Anup Shah\)\./);
- assert.deepEqual(cells(step,0),['Date','Day','Stands at','Who can approve']);
- assert.deepEqual(cells(step,1),['01-11-26','Sun','With Site HR','Asha Rao']);
- assert.deepEqual(cells(step,18),['18-11-26','Wed','With Directors','Mohit Chadda, Anup Shah']);
- assert.deepEqual(cells(step,21),['21-11-26','Sat','Outside the approval window','']);
+ // Owner, 3 Dec 2026: five more columns say what the date holds (test/payroll-drill-screen.test.mjs fills them).
+ assert.deepEqual(cells(step,0),['Date','Day','Stands at','Who can approve','Batches','Locked on','Locked by','Counted in attendance','Done differently']);
+ assert.deepEqual(cells(step,1),['01-11-26','Sun','With Site HR','Asha Rao','','','','','']);
+ assert.deepEqual(cells(step,18).slice(0,4),['18-11-26','Wed','With Directors','Mohit Chadda, Anup Shah']);
+ assert.deepEqual(cells(step,21).slice(0,4),['21-11-26','Sat','Outside the approval window','']);
  assert.equal([...step.matchAll(/<tr/g)].length,31,'the heading and every date of the month');
  assert.ok(html.indexOf('data-title="Step 1')<html.indexOf('data-title="Step 2'),'Step 1 stays on screen, Step 2 under it');
 });
@@ -82,9 +86,9 @@ test('days reopened by OTP are shown apart: on "Days waiting", in Step 2\'s head
  assert.deepEqual(cells(html,1).slice(0,3),['Dudhichua OC','0','5 at Site HR, 15 reopened by OTP']);
  assert.equal(cells(html,1).at(-1),'Site (cards and batches) 15 days · Site HR 5 days');
  assert.match(text(step),/Waiting: 5 at Site HR \(Asha Rao\); 15 reopened by OTP, for a correction at the site\./);
- assert.deepEqual(cells(step,1),['01-11-26','Sun','Reopened by OTP · for a correction at the site',''],'nobody can approve a reopened day until the site has corrected it');
+ assert.deepEqual(cells(step,1).slice(0,4),['01-11-26','Sun','Reopened by OTP · for a correction at the site',''],'nobody can approve a reopened day until the site has corrected it');
  assert.match(step,/<span class="pd-state pd-day-reopened">Reopened by OTP · for a correction at the site<\/span>/);
- assert.deepEqual(cells(step,16),['16-11-26','Mon','With Site HR','Asha Rao']);
+ assert.deepEqual(cells(step,16).slice(0,4),['16-11-26','Mon','With Site HR','Asha Rao']);
  // Every waiting day reopened: no level holds a day, and the heading still says where the days are.
  const all=await draw({data:shown,pick,detail:{boxes:dayBoxes({month,...range,days:days.slice(0,15)}),holders:[]}});
  assert.match(text(all.slice(all.indexOf('data-title="Step 2'))),/Waiting: 15 reopened by OTP, for a correction at the site\./);

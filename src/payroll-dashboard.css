@@ -27,4 +27,7 @@
 :root[data-theme="dark"] .payroll-dashboard :is(.pd-day-sent_back,.pd-day-no_batch,.pd-day-reopened){background:#4d1620;color:#ffd0d5}
 :root[data-theme="dark"] .payroll-dashboard .pd-day-not_ready{background:#4a2a08;color:#ffd9b0}
 :root[data-theme="dark"] .payroll-dashboard :is(.pd-day-none,.pd-day-outside){background:#2b3140;color:#c5cbd8}
+/* People on duty (src/payroll-day-steps.jsx): a card the attendance register did not count. */
+.payroll-dashboard tr.pd-left>td{color:#8f1220}
+:root[data-theme="dark"] .payroll-dashboard tr.pd-left>td{color:#ffd0d5}
 @media(max-width:540px){.payroll-dashboard .pd-sr-tabs{gap:6px;padding:6px}}
