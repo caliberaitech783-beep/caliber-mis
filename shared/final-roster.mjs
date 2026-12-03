@@ -272,9 +272,10 @@ export function asPresent(day,date,until){
 //   Rule 1: worked on the PH → PH-W (a paid day, and the holiday worked goes to ex-gratia: 2 days in all).
 //   Rule 2: absent on the PH, present on the day before OR the day after → PH-P, the holiday is paid (1 day; "Haan, 1 din").
 //   Rule 3: absent on the PH and on both days around it → PH stays, not paid.
-// Holidays next to each other are passed over to the nearest day that is not a holiday. Present for this rule = P,
-// PH-W, OD or HD (a leave day, A, MP and a day not locked are not). A day outside the roster's month is not read.
-const AROUND_PRESENT=new Set(['P','PH-W','OD','HD']);
+// Holidays next to each other are passed over to the nearest day that is not a holiday. Present for this rule = P, L (paid
+// leave, owner 3 Dec 2026: "Paid leave ko bhi present gino"),
+// PH-W, OD or HD (LWP, A, MP and a day not locked are not). A day outside the roster's month is not read.
+const AROUND_PRESENT=new Set(['P','PH-W','OD','HD','L']);
 export function creditHolidays(marks,days){
  const out={...marks};
  const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(day?.mark!=='PH')return {date:days[i],day};}return null;};
