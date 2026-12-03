@@ -43,7 +43,7 @@ without changing them). They are mine, not his words; the builder treats them as
    names the stop and its approver.
 7. Changing or removing an approved stop needs a new OTP; the old approval stays in history marked Replaced.
 8. The Telegram message names everything being approved.
-9. Dhruv must connect Telegram before go-live (not connected as of 16 Nov 2026).
+9. Dhruv must connect Telegram (not connected as of 16 Nov 2026); until he does, only Mohit's code goes out.
 10. Periods saved in browsers under PR 210 are dropped, not imported.
 11. One request covers one site and one date with all its shifts.
 12. Dhruv and Mohit each get their own code; the code typed in records who approved.
@@ -52,7 +52,12 @@ without changing them). They are mine, not his words; the builder treats them as
 15. Scope: both Trip Timing views (Loading → Unloading, Unloading → next Loading) and the Dashboard Sr 2 panel. The
     Loading machine idle report is left out for now.
 16. Minutes inside a stop are taken out of a trip or gap and the band is judged on what is left (today's rule, PR 210).
-17. Ship switched off; turn on once Dhruv has Telegram and sites have entered breakfast.
+17. Ship switched off; turn on once Dhruv has Telegram and sites have entered breakfast. **Changed after the builder
+    check (my call, told to the owner at hand-over):** with the switch off no code could go out, so no breakfast could
+    ever be approved. The switch now ships ON like every Automation Centre line and only stops new codes; see 5.3 and 7.
+18. Codes go by Telegram only (added after the builder check, from the owner's "over telegram"): the WhatsApp fallback of
+    the existing OTP delivery sends only the bare code on the password-reset template (`server.mjs` around line 8145),
+    so an approver reached that way would not see what they approve.
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -134,12 +139,14 @@ and the earlier is marked Replaced.
    (login `dhruv`) and Mohit (login `mohitchadda`) each get a different 6-digit code, at the same time, on Telegram.
    Approvers are a fixed list in a shared module (`TRIP_EXCEPTION_APPROVERS`), like `METER_FAULT_APPROVERS` in
    `shared/meter-fault.mjs`; logins are not looked up from names.
-3. Delivery uses the existing OTP delivery (`server/services/otp-delivery.mjs` `createOtpDelivery().send`, as
-   `registerMeterFault` gets `deliver` in `server/routes/log-book.mjs` line 420). Event key
-   `trip-exception-otp:<requestId>`; the delivery adds `:<login>`. If neither approver can be reached, the request is
-   not saved and the page says "The OTP could not reach Dhruv or Mohit: neither has connected Telegram." If only one is
-   reached, the page says which one got it. (Like every OTP today, a person without Telegram falls back to WhatsApp on
-   the registered mobile; my call, kept for consistency.)
+3. Delivery is **Telegram only**. Use `createOtpDelivery` (`server/services/otp-delivery.mjs`) with the same
+   `telegramOutboxSender` that `server.mjs` gives `approvalOtpDelivery` (around line 8145) but **no `whatsapp` sender**,
+   and pass it to the new routes the way `registerMeterFault` gets `deliver` (`server/routes/log-book.mjs` line 420).
+   Reason: the shared delivery falls back to WhatsApp with only the bare code on the password-reset template, so the
+   approver would not see the site, date or times. Event key `trip-exception-otp:<requestId>`; the sender adds
+   `:<login>`. If neither approver has connected Telegram, the request is not saved and the page says "The OTP could
+   not reach Dhruv or Mohit: neither has connected Telegram." If only one is reached, the page says "OTP sent to Mohit
+   only (Dhruv has not connected Telegram)" (or the other way round).
 4. The site person calls an approver, who checks the details in the message and reads out their code. The site person
    types it in within 10 minutes.
 5. The server checks the code against both approvers' hashes. A match approves the request and records that approver
@@ -178,9 +185,10 @@ Never: the code in a channel copy, an audit detail, a log line, a summary, or th
 channel (`telegramOutboxSender` already says so); the builder confirms the new event key gets no channel copy.
 
 Switch: a new Automation Centre line **"Trip exception OTP"**, key `trip-exception-otp`, mapped in
-`server/services/automation-switches.mjs` `EVENT_PREFIX` (new automations need a key mapping, PR 292). It ships OFF;
-while OFF, Send OTP answers "Trip exception OTP is switched off in the Automation Centre." The builder checks how a
-line can default to OFF (today a missing switch reads as ON) and makes this one OFF until the owner turns it on.
+`server/services/automation-switches.mjs` `EVENT_PREFIX` (new automations need a key mapping, PR 292). It is ON by
+default like every line. It controls only new codes: while OFF, Send OTP answers "Trip exception OTP is switched off
+in the Automation Centre." and nothing is saved; stops already approved keep applying in the report, and the page and
+the report work as usual. No other part of the feature has a switch.
 
 ### 5.4 The new page: Trip Exception Time
 
@@ -310,16 +318,22 @@ read). Do not add columns to the session read (memory rule from sign-in location
   from either approver approves and records that approver; wrong code ×5 cancels; expired; send again cancels the
   waiting one; replacement on approval; site scope refused for another site; switch OFF refuses.
 - Access: every new route present in `misRequestAllowed` (the existing allow-list test pattern).
-- Delivery: the message text for a day sheet, a breakfast set and an empty day sheet; no code in the audit details.
+- Delivery: the message text for a day sheet, a breakfast set and an empty day sheet; no code in the audit details;
+  an approver without Telegram is "not reached" (no WhatsApp try); one approver reached gives the "sent to X only" text.
 - Local screen preview with a stubbed fetch (no test platform; opening a live scan batch auto-saves cards, so do not
   click through live pages): the page, and Trip Timing with and without approved stops, light and night theme.
 
 ## 7. Release
 
 - Production deploys on merge; merge needs the owner's yes naming the PR number; release approved on Telegram.
-- Ship with the Automation Centre line OFF. Before turning it on: Dhruv connects Telegram (check the Telegram
-  Integration page's linked list), each of the seven sites enters and gets approved its breakfast set, Shift Master
-  times checked for every site and shift.
+- Before release: Shift Master times checked for every site and shift of the seven Trip Timing sites (report gaps to
+  the owner); check on the Telegram Integration page's linked list whether `dhruv` has connected Telegram.
+- Release day: everyone's default figures do not change, because nothing is approved yet (the With view equals
+  Standard). Only people who used PR 210 personal periods lose them (decision 10). The Trip Timing panel says
+  "No approved exception time yet for these dates."
+- After release: each of the seven sites enters its breakfast set and gets it approved (by Mohit alone until Dhruv
+  connects Telegram); daily stops follow from then on. Tell the owner which sites have no approved breakfast after
+  the first few days.
 - After release, check `/api/health` shows the commit, then open Trip Timing signed in (without reloading a signed-in
   Pulse-II pane tab) and confirm the figures equal Standard view while no exception is approved.
 
