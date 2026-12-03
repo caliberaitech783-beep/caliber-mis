@@ -17,7 +17,7 @@ import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/o
 import {reportPrebuild} from '../services/report-prebuild.mjs';
 import {REPORT_PIECES_SCHEMA} from '../services/report-pieces.mjs';
 import {TIMING_UNUSED_CARD_FIELDS,TIMING_UNUSED_TRIP_FIELDS,logBooksForTiming} from '../rules/timing-card-fields.mjs';
-import {timingReading,readingMarks} from '../services/logbook-pieces.mjs';
+import {timingReading,readingMarks,timingDayList,timingDays} from '../services/logbook-pieces.mjs';
 import {registerTimingSteps} from './timing-steps-api.mjs';
 import {registerOperationsSteps} from './operations-steps-api.mjs';
 export {assetBookKind} from '../../shared/equipment-kind.mjs';
@@ -488,11 +488,13 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerOperationsSteps(app,{pool,protect,ensure,lane,readMasters:readOperationsMasters,readScanCards:readOperationsScanCards});
  // 3 Dec 2026: Trip Timing & Gap and Loading (Chart) ask the server for their open steps (timing-steps-api.mjs). The
  // reading is the same log-books-only reading as /api/reports/operations?parts=logbooks, Pulse read apart per person.
+ // Since the review of 3 Dec 2026 it is read by site-day (the list with fingerprints, then only the site-days the step
+ // thread does not hold) and the step thread does the rest; this thread passes the bytes on.
  // readBreakdownRows is defined further down; it is called only when a report opens, after this function has run.
  const timingSteps=registerTimingSteps(app,{protect,ensure,lane,
   readMarks:({from,to,scope})=>readingMarks(pool,{from,to,scope}),
-  readReading:(req,{from,to})=>timingReading(pool,{from,to,scope:req.logBookScope,login:req.session.login||req.session.name},{
-   filterSites:scope=>filterLogBookSites(pool,scope),readMasters:readOperationsMasters,readBreakdowns:null}),
+  readDayList:(req,{from,to})=>timingDayList(pool,{from,to,scope:req.logBookScope},{filterSites:scope=>filterLogBookSites(pool,scope),readMasters:readOperationsMasters}),
+  readDays:(req,{days,live})=>timingDays(pool,{days,live}),
   readBreakdowns:pulseMasterSync?(login,options)=>readReportBreakdowns(()=>readBreakdownRows(login),options):null});
  // The masters both Operations readings use, inside the caller's sites.
  async function readOperationsMasters(scope){

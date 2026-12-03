@@ -11,7 +11,7 @@
 // scope:  '*' for a piece every login may read (cut down by site afterwards); a login-scoped piece names its scope.
 // site:   the site as written on the cards.
 // REPORT_PREBUILD=0 turns off the 4 a.m. build and the use of stored pieces: everything is read live as before.
-import {packJson,unpackJson} from '../rules/packed-json.mjs';
+import {packJsonAsync,unpackJson} from '../rules/packed-json.mjs';
 
 export const REPORT_PIECES_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_report_pieces(
  family TEXT NOT NULL,scope TEXT NOT NULL,site TEXT NOT NULL,book_date DATE NOT NULL,fingerprint TEXT NOT NULL,
@@ -35,10 +35,20 @@ export async function readPieceFingerprints(client,{family,scope='*',from,to}){
  return new Map(rows.map(r=>[pieceKey(r.site,r.date),r.fingerprint]));
 }
 
+// The stored pieces of the given mine-days (keys from pieceKey), still packed, as the database keeps them: the Trip Timing
+// step thread unpacks them itself (3 Dec 2026), so the server's main thread neither unpacks nor parses them.
+export async function readPieceBuffers(client,{family,scope='*',keys}){
+ if(!keys.length)return new Map();
+ const {rows}=await client.query(`SELECT site,book_date::text AS date,fingerprint,piece FROM mis_report_pieces
+  WHERE family=$1 AND scope=$2 AND site||'|'||book_date::text=ANY($3::text[])`,[family,scope,keys]);
+ return new Map(rows.map(r=>[pieceKey(r.site,r.date),{fingerprint:r.fingerprint,piece:r.piece}]));
+}
+
+// Each item gives its value, or `text`: the value already as JSON (the rows' text as the database wrote it).
 export async function writePieces(client,family,list){
  let written=0,bytes=0;
- for(const {scope='*',site,date,fingerprint,value,rows=0,buildMs=0} of list){
-  const piece=packJson(JSON.stringify(value));
+ for(const {scope='*',site,date,fingerprint,value,text,rows=0,buildMs=0} of list){
+  const piece=await packJsonAsync(text??JSON.stringify(value));
   await client.query(`INSERT INTO mis_report_pieces(family,scope,site,book_date,fingerprint,piece,rows,bytes,build_ms,built_at)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
    ON CONFLICT(family,scope,site,book_date) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,piece=EXCLUDED.piece,

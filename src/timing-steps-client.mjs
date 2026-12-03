@@ -7,6 +7,8 @@
 // so a person who presses quickly never sees an older answer arrive after a newer one.
 import {useEffect,useRef,useState} from 'react';
 import {formatDuration} from './report-load-clock.mjs';
+// A list that appears twice in a step view comes once from the server; it is put back in both places here.
+import {restoreView} from '../shared/timing-view-pack.mjs';
 
 export const TIMING_FILTER_KEYS=['site','shift','asset','employee','workOrder','loading'];
 const STEPS_URL='/api/reports/timing/steps';
@@ -49,7 +51,7 @@ export function createStepsAsker({ask=askTimingSteps,onChange=()=>{},now=()=>Dat
    return ask(body,{token,signal:mine.signal}).then(answer=>{
     if(mine!==controller)return false;
     controller=null;
-    set({view:answer.view??null,answered:asked,answeredFilters:filtersKey,totals:answer.totals||null,options:answer.options||state.options,
+    set({view:restoreView(answer.view??null),answered:asked,answeredFilters:filtersKey,totals:answer.totals||null,options:answer.options||state.options,
      rows:answer.rows||null,stats:answer.stats||null,pulseBreakdownsError:answer.pulseBreakdownsError||'',busy:false,
      // The time of opening the report (the press that asks for the filter choices), not of each step after it.
      loadMs:body?.options||!state.loadMs?now()-startedAt:state.loadMs});

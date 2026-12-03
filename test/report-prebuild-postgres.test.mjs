@@ -7,7 +7,9 @@ import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {REPORT_PIECES_SCHEMA,readPieces,pieceKey} from '../server/services/report-pieces.mjs';
-import {readLogbookRows} from '../server/services/logbook-pieces.mjs';
+import {readLogbookRows,timingDayList,timingDays} from '../server/services/logbook-pieces.mjs';
+import {unpackJson} from '../server/rules/packed-json.mjs';
+import {VLB_TRIP_HANDOVER_SCHEMA} from '../server/rules/vlb-trip-handover-schema.mjs';
 import {reportPrebuild,PREBUILD_CLAIM_KEY} from '../server/services/report-prebuild.mjs';
 import {initializeRowSecurity,rowSecurityPool,rowSecurityContext} from '../server/services/row-security.mjs';
 
@@ -34,6 +36,7 @@ test('the 4 a.m. run stores the pieces, keeps its claim, honours the site rule a
  await native.query(`CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_no TEXT,book_type TEXT NOT NULL,book_date DATE NOT NULL,
   site TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,data JSONB NOT NULL,deleted_at TIMESTAMPTZ,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
  await native.query(REPORT_PIECES_SCHEMA);
+ await native.query(VLB_TRIP_HANDOVER_SCHEMA);
  await initializeRowSecurity(native,{enabled:true});
  const pool=rowSecurityPool(native,{enabled:true,resolveScope:async req=>req.scope});
  const asSite=(sites,task)=>new Promise((resolve,reject)=>rowSecurityContext({securitySession:{login:'site'},scope:{sites}},null,()=>Promise.resolve().then(task).then(resolve,reject)));
@@ -92,6 +95,26 @@ test('the 4 a.m. run stores the pieces, keeps its claim, honours the site rule a
  assert.equal(after.stats.built,0);assert.deepEqual(after.rows,(await readLogbookRows(pool,range,{useStore:false})).rows);
  assert.equal(pieceKey('Jayant OC','2026-12-15'),'Jayant OC|2026-12-15');
 
+ // The step thread's reading (review of 3 Dec 2026): the site-days listed with their fingerprints, each sent as its
+ // stored piece; unpacked they are the cards of the live reading. A site login lists and gets only its own site-days.
+ const deps=sites=>({filterSites:async()=>sites,readMasters:async()=>({assets:[],shifts:[]})});
+ const list=await timingDayList(pool,{...range,scope:{sites:null}},deps(null));
+ assert.equal(list.days.length,18);assert.equal(list.partners,'[]');
+ started=performance.now();
+ const sent=await timingDays(pool,{days:list.days});
+ const daysMs=Math.round(performance.now()-started);
+ assert.deepEqual(sent.stats,{stored:18,built:0});
+ const cards=sent.days.flatMap(day=>JSON.parse(day.piece?unpackJson(day.piece):day.text).map(row=>[day.date,Number(row.id),row]))
+  .sort((a,b)=>a[0].localeCompare(b[0])||a[1]-b[1]).map(entry=>entry[2]);
+ assert.deepEqual(cards,after.rows);
+ const sastiList=await asSite(['sasti ob'],()=>timingDayList(pool,{...range,scope:{sites:['sasti ob']}},deps(['Sasti OC'])));
+ assert.deepEqual([...new Set(sastiList.days.map(day=>day.site))],['Sasti OC']);
+ const sastiDays=await asSite(['sasti ob'],()=>timingDays(pool,{days:sastiList.days}));
+ assert.deepEqual(sastiDays.stats,{stored:6,built:0});
+ // A site-day the step thread could not use is read live as text.
+ const again=await timingDays(pool,{days:list.days.slice(0,1),live:[list.days[0].key]});
+ assert.equal(again.stats.built,1);assert.equal(typeof JSON.parse(again.days[0].text)[0].id,'string');
+
  // Another server holding the lock: this one skips.
  const holder=await admin.connect();
  try{
@@ -99,5 +122,5 @@ test('the 4 a.m. run stores the pieces, keeps its claim, honours the site rule a
   clock.now=at('2026-12-20','10:20');
   assert.deepEqual(await run.runOnce(),{skipped:'another instance'});
  }finally{await holder.query("SELECT pg_advisory_unlock(hashtext('mis_report_pieces'))");holder.release();}
- t.diagnostic(`nightly ${nightMs} ms for 18 site-days; open from pieces ${readyMs} ms`);
+ t.diagnostic(`nightly ${nightMs} ms for 18 site-days; open from pieces ${readyMs} ms; step thread's site-days ${daysMs} ms`);
 });

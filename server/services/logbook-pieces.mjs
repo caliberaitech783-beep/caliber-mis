@@ -13,10 +13,10 @@
 // batches, the fleet and the Pulse breakdowns are still read at each open, as before.
 import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
-import {withVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
+import {withVlbTripHandovers,handoverDoorKey} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {TIMING_UNUSED_CARD_FIELDS,logBooksForTiming} from '../rules/timing-card-fields.mjs';
-import {readPieces,writePieces,unpackPiece,pieceKey,reportPrebuildEnabled} from './report-pieces.mjs';
+import {readPieces,readPieceBuffers,writePieces,unpackPiece,pieceKey,reportPrebuildEnabled} from './report-pieces.mjs';
 
 export const LOGBOOK_FAMILY='logbooks';
 // Changing the fields the reading leaves out changes the form, so every stored piece is built again.
@@ -52,11 +52,33 @@ async function readDays(client,days){
 }
 const asPieces=(days,ms)=>[...days.values()].map(day=>({site:day.site,date:day.date,fingerprint:day.fingerprint,value:day.rows,rows:day.rows.length,buildMs:ms}));
 
+// The same site-days as text (review of 3 Dec 2026): the database writes each row as JSON, and a site-day's text is its
+// rows joined, so the server's main thread never parses the cards; the step thread does. The row has the fields and the
+// order of the rows above (the id as text, as the database driver gives a bigint).
+const ROW_TEXT="json_build_object('id',id::text,'book_no',book_no,'book_type',book_type,'data',data - $3::text[])::text";
+const DAY_TEXTS_SQL=`SELECT site,book_date::text AS date,${mark(' OVER w')} AS mark,${ROW_TEXT} AS row
+ FROM mis_log_books WHERE book_type IN ('vehicle','equipment') AND deleted_at IS NULL AND book_date>=$$2026-11-01$$
+ AND book_date=ANY($1::date[]) AND site=ANY($2::text[]) WINDOW w AS (PARTITION BY site,book_date) ORDER BY book_date,id`;
+async function readDayTexts(client,days){
+ const wanted=new Set(days.map(d=>pieceKey(d.site,d.date)));
+ const dates=[...new Set(days.map(d=>d.date))],sites=[...new Set(days.map(d=>d.site))];
+ const {rows}=await client.query(DAY_TEXTS_SQL,[dates,sites,TIMING_UNUSED_CARD_FIELDS]);
+ const found=new Map();
+ for(const {site,date,mark:value,row} of rows){
+  const key=pieceKey(site,date);if(!wanted.has(key))continue;
+  if(!found.has(key))found.set(key,{site,date,fingerprint:fingerprint(value),rows:[]});
+  found.get(key).rows.push(row);
+ }
+ for(const day of found.values()){day.count=day.rows.length;day.text='['+day.rows.join(',')+']';delete day.rows;}
+ return found;
+}
+const asTextPieces=(days,ms)=>[...days.values()].map(day=>({site:day.site,date:day.date,fingerprint:day.fingerprint,text:day.text,rows:day.count,buildMs:ms}));
+
 export async function buildLogbookPieces(client,days){
  if(!days.length)return {written:0,bytes:0};
  const started=performance.now();
- const built=await readDays(client,days);
- return writePieces(client,LOGBOOK_FAMILY,asPieces(built,(performance.now()-started)/Math.max(1,built.size)));
+ const built=await readDayTexts(client,days);
+ return writePieces(client,LOGBOOK_FAMILY,asTextPieces(built,(performance.now()-started)/Math.max(1,built.size)));
 }
 
 export async function readLogbookRows(client,{from,to},{useStore=reportPrebuildEnabled(),store=true}={}){
@@ -144,4 +166,66 @@ export async function timingReading(client,{from,to,scope,login},deps={}){
  // reused for a short while), so that a breakdown entered or closed after the ELB was saved still shows.
  const pulse=deps.readBreakdowns?await deps.readBreakdowns(login,{from,to,siteAllowed:site=>siteAllowed(scope,site)}):{pulseBreakdowns:null,pulseBreakdownsError:'Pulse is not connected.'};
  return {...body,...pulse};
+}
+
+// The reading of Trip Timing & Gap and Loading (Chart) for the step thread (review of 3 Dec 2026). The main thread only
+// reads the database and hands over bytes and text; the step thread (timing-steps-engine.mjs) unpacks, parses, links the
+// handover trips and keeps each site-day by its fingerprint, so a card saved later sends only its own site-day across.
+//
+// timingDayList: every site-day of the dates inside the caller's sites with its fingerprint, the partner cards of the
+// handover trips (as text), the masters, the batches and the fleet. deps as timingReading (filterSites, readMasters).
+export async function timingDayList(client,{from,to,scope={sites:null}},deps){
+ const started=performance.now();
+ const days=[...(await logbookDaySignatures(client,{from,to})).values()].filter(day=>siteAllowed(scope,day.site))
+  .map(({site,date,fingerprint:value})=>({key:pieceKey(site,date),site,date,fingerprint:value}));
+ const partners=await readPartnerTexts(client,{from,to,permittedSites:await deps.filterSites(scope)});
+ const {assets,shifts}=await deps.readMasters(scope);
+ const staged=(await client.query("SELECT to_regclass('mis_vlb_batch_fleet') AS fleet")).rows[0]?.fleet;
+ const batches=staged?(await client.query(BATCHES_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+ const fleet=staged?(await client.query(FLEET_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+ return {days,partners,assets,shifts,batches,fleet,stats:{listMs:Math.round(performance.now()-started)}};
+}
+
+// timingDays: the site-days asked, each as its stored piece (packed) while it matches, else read live as text and stored
+// again. `live` names site-days to read live whatever is stored (the step thread could not use the piece).
+export async function timingDays(client,{days,live=[]},{useStore=reportPrebuildEnabled(),store=true}={}){
+ const forced=new Set(live),out=[],stale=[];
+ const pieces=useStore?await readPieceBuffers(client,{family:LOGBOOK_FAMILY,keys:days.filter(d=>!forced.has(d.key)).map(d=>d.key)}):new Map();
+ for(const day of days){
+  const piece=pieces.get(day.key);
+  if(piece&&piece.fingerprint===day.fingerprint)out.push({key:day.key,date:day.date,fingerprint:day.fingerprint,piece:piece.piece});
+  else stale.push(day);
+ }
+ if(stale.length){
+  const started=performance.now();
+  const built=await readDayTexts(client,stale);
+  for(const day of stale){
+   const read=built.get(day.key);
+   // Every card of the site-day was deleted after the list was read: it has no rows now.
+   out.push(read?{key:day.key,date:day.date,fingerprint:read.fingerprint,text:read.text}:{key:day.key,date:day.date,fingerprint:day.fingerprint,text:'[]'});
+  }
+  if(useStore&&store&&built.size)await writePieces(client,LOGBOOK_FAMILY,asTextPieces(built,(performance.now()-started)/built.size))
+   .catch(error=>console.warn('[report-pieces] log book pieces not stored:',error?.message||error));
+ }
+ return {days:out,stats:{stored:days.length-stale.length,built:stale.length}};
+}
+
+// The partner cards withVlbTripHandovers reads, as one JSON text: every VLB in the caller's sites since 1 Nov at a site and
+// door where a card of the dates has a handover trip (no date limit, as the linking needs). The doors are chosen with the
+// database's own test of a handover trip, which takes in every card the linking's own test does and a few more; the step
+// thread leaves out partners at doors with no open trip (linkWithPartners), so the extra ones change nothing.
+const OPEN_DOORS_SQL=`SELECT DISTINCT data->>'location' AS location,data->>'door' AS door FROM mis_log_books
+ WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 AND mis_vlb_has_handover_trip(data)`;
+const CANDIDATES_SQL=`SELECT data->>'location' AS location,data->>'door' AS door,array_agg(id) AS ids FROM mis_log_books
+ WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($1::text[] IS NULL OR site=ANY($1::text[]))
+ AND mis_vlb_has_handover_trip(data) GROUP BY data->>'location',data->>'door'`;
+const PARTNERS_SQL=`SELECT COALESCE(json_agg(json_build_object('id',id::text,'book_no',book_no,'book_type',book_type,'data',data - $3::text[]) ORDER BY id)::text,'[]') AS partners
+ FROM mis_log_books WHERE id=ANY($1::bigint[]) AND book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($2::text[] IS NULL OR site=ANY($2::text[]))`;
+async function readPartnerTexts(client,{from,to,permittedSites}){
+ const doors=(await client.query(OPEN_DOORS_SQL,[from,to])).rows;
+ if(!doors.length)return '[]';
+ const keys=new Set(doors.map(row=>handoverDoorKey(row)));
+ const ids=(await client.query(CANDIDATES_SQL,[permittedSites])).rows.filter(row=>keys.has(handoverDoorKey(row))).flatMap(row=>row.ids);
+ if(!ids.length)return '[]';
+ return (await client.query(PARTNERS_SQL,[ids,permittedSites,TIMING_UNUSED_CARD_FIELDS])).rows[0]?.partners||'[]';
 }

@@ -8,12 +8,20 @@ import {PGlite} from '@electric-sql/pglite';
 import {registerTimingSteps} from '../server/routes/timing-steps-api.mjs';
 import {createTimingRunner} from '../server/services/timing-steps-engine.mjs';
 import {readingMarks} from '../server/services/logbook-pieces.mjs';
+import {createReportLane} from '../server/services/report-lane.mjs';
 import {VLB_TRIP_HANDOVER_SCHEMA} from '../server/rules/vlb-trip-handover-schema.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {EVERY} from '../shared/trip-timing-steps.mjs';
+import {restoreView} from '../shared/timing-view-pack.mjs';
 import {reading,SITES,DATES} from './helpers/report-steps-reading.mjs';
 
 const {rows,assets}=reading();
+
+// The cards of the dates by site-day, as the server stores them.
+const byDay=new Map();
+for(const row of rows){const key=row.data.location+'|'+row.data.bookDate;if(!byDay.has(key))byDay.set(key,{key,site:row.data.location,date:row.data.bookDate,rows:[]});byDay.get(key).rows.push(row);}
+const dayList=(from,to)=>[...byDay.values()].filter(d=>d.date>=from&&d.date<=to).map(({key,site,date})=>({key,site,date,fingerprint:'f1'}));
+const dayRows=days=>({days:days.map(d=>({key:d.key,date:d.date,fingerprint:d.fingerprint,rows:byDay.get(d.key).rows})),stats:{stored:days.length,built:0}});
 
 async function setup(t,{scope={sites:null},pulse=null}={}){
  let reads=0,pulseReads=0,marks={pieces:['Sasti OC|2026-11-28|1'],edges:[],batches:[],fleet:[],masters:'m1'};
@@ -21,9 +29,10 @@ async function setup(t,{scope={sites:null},pulse=null}={}){
  const steps=registerTimingSteps(app,{protect:[(req,res,next)=>{req.logBookScope=scope;req.session={login:req.get('x-login')||'tester'};next();}],
   runner:createTimingRunner({useWorker:false}),
   readMarks:async()=>marks,
-  // The cards as the server reads them: every mine, so the test shows the route keeps to the caller's sites itself.
-  readReading:async(req,{from,to})=>{reads++;await new Promise(r=>setTimeout(r,20));
-   return {records:rows.filter(r=>r.data.bookDate>=from&&r.data.bookDate<=to),assets,shifts:[],batches:[],fleet:[],stats:{stored:9,built:0,ms:20}};},
+  // The site-days as the server lists them: every mine, so the test shows the route keeps to the caller's sites itself.
+  readDayList:async(req,{from,to})=>{reads++;await new Promise(r=>setTimeout(r,20));
+   return {days:dayList(from,to),partners:[],assets,shifts:[],batches:[],fleet:[],stats:{listMs:20}};},
+  readDays:async(req,{days})=>dayRows(days),
   readBreakdowns:async()=>{pulseReads++;return pulse||{pulseBreakdowns:null,pulseBreakdownsError:'Pulse did not answer in time.'};}});
  app.use((err,req,res,next)=>res.status(500).json({error:err.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
@@ -97,9 +106,42 @@ test('a site login gets only its mine: lines, totals and filter choices',async t
  assert.deepEqual(one.body.options.site.map(([v])=>v),[SITES[0]]);
  assert.equal(one.body.totals.logbooks,rows.filter(r=>r.data.location===SITES[0]).length);
  const overlaps=await post({state:{mode:'overlaps',site:EVERY,slot:{key:EVERY}}});
- assert.ok(overlaps.body.view.listed.every(p=>p.site===SITES[0]));
+ const listed=restoreView(overlaps.body.view).listed;
+ assert.ok(listed.length>0&&listed.every(p=>p.site===SITES[0]));
  const loading=await post({id:'loading',state:{mode:'idle'}});
  assert.deepEqual(loading.body.view.sites.rows.map(r=>r.site),[SITES[0]]);
+});
+
+// The route with the real report lane, each request naming its own sites (x-sites), as on live: the review of 3 Dec 2026
+// found that a site's next press failed ("could not be kept") once three other sites had opened within 15 seconds.
+async function laneSetup(t,{runner=createTimingRunner({useWorker:false})}={}){
+ const count={lists:0,days:0};
+ const app=express();app.use(express.json());
+ registerTimingSteps(app,{protect:[(req,res,next)=>{const sites=req.get('x-sites');req.logBookScope={sites:sites?sites.split(','):null};req.session={login:req.get('x-login')||'tester'};next();}],
+  lane:createReportLane({slots:3}),runner,
+  readMarks:async({scope})=>({pieces:[JSON.stringify(scope.sites)],edges:[],batches:[],fleet:[],masters:'m1'}),
+  readDayList:async(req,{from,to})=>{count.lists++;return {days:dayList(from,to),partners:[],assets,shifts:[],batches:[],fleet:[],stats:{}};},
+  readDays:async(req,{days})=>{count.days+=days.length;return dayRows(days);}});
+ app.use((err,req,res,next)=>res.status(500).json({error:err.message}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
+ const url=`http://127.0.0.1:${server.address().port}/api/reports/timing/steps`;
+ const post=async(sites,body={})=>{
+  const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(sites?{'x-sites':sites}:{})},body:JSON.stringify({id:'timing',from:DATES[0],to:DATES[2],filters:{},state:{mode:'load-unload'},...body})});
+  return {status:r.status,body:await r.json()};
+ };
+ return {post,count};
+}
+
+test('four site logins opening within seconds: every press is answered, the first site\'s next one too',async t=>{
+ const {post,count}=await laneSetup(t);
+ const scopes=['sasti ob','jayant ob','nigahi ob','sasti ob,jayant ob'];
+ for(const sites of scopes){const one=await post(sites);assert.equal(one.status,200,sites+': '+JSON.stringify(one.body));}
+ assert.equal(count.days,dayList(DATES[0],DATES[2]).length,'each site-day read once, whichever login asked first');
+ const again=await post(scopes[0],{state:{mode:'load-unload',site:EVERY}});
+ assert.equal(again.status,200,JSON.stringify(again.body));
+ assert.deepEqual(again.body.view.sites.rows.map(r=>r.site),[SITES[0]]);
+ // The same again after the lane's 15 seconds have passed would read again; within them it must not fail either.
+ for(const sites of scopes)assert.equal((await post(sites,{state:{mode:'load-unload',site:EVERY}})).status,200,sites);
 });
 
 test('bad dates and reports without these steps are refused',async t=>{

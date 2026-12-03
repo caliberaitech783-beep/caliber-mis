@@ -2,7 +2,11 @@
 // answers each press with the open steps. Every answer must be what the screen works out from the same cards.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createTimingEngine,createTimingRunner} from '../server/services/timing-steps-engine.mjs';
+import {createTimingEngine,createTimingRunner,timingWorkerOptions} from '../server/services/timing-steps-engine.mjs';
+import {packView,restoreView} from '../shared/timing-view-pack.mjs';
+import {packJson} from '../server/rules/packed-json.mjs';
+import {linkWithPartners} from '../shared/vlb-trip-handover.mjs';
+import {logBooksForTiming} from '../server/rules/timing-card-fields.mjs';
 import {normalise,filterRecords,reportRecords,buildOperationReport,operationFilterOptions} from '../src/operations-report-model.mjs';
 import {MODES,GROUPS,BANDS,tripEntries,withExceptionTime,addExceptionRule} from '../shared/trip-timing-report.mjs';
 import {BANDS as IDLE_BANDS,machineShifts} from '../shared/loading-machine-report.mjs';
@@ -177,4 +181,101 @@ test('the reading is worked in a worker thread; with TIMING_STEPS_WORKER=0, or n
  const previous=process.env.TIMING_STEPS_WORKER;process.env.TIMING_STEPS_WORKER='0';
  try{const env=createTimingRunner();await env.run('load',input);assert.equal((await env.run('answer',press)).thread,0);}
  finally{if(previous===undefined)delete process.env.TIMING_STEPS_WORKER;else process.env.TIMING_STEPS_WORKER=previous;}
+});
+
+// Review of 3 Dec 2026: the step thread keeps each site-day by its fingerprint, answers a press in the same step as it
+// reads, writes the answer's text itself, and keeps its memory inside limits.
+const dayList=(list=rows)=>{
+ const byDay=new Map();
+ for(const row of list){const key=row.data.location+'|'+row.data.bookDate;if(!byDay.has(key))byDay.set(key,{key,date:row.data.bookDate,fingerprint:'f1',rows:[]});byDay.get(key).rows.push(row);}
+ return [...byDay.values()];
+};
+const bare=days=>days.map(({key,date,fingerprint})=>({key,date,fingerprint}));
+const bodyOf=result=>JSON.parse(Buffer.from(result.body).toString());
+const PRESS={id:'timing',filters:FILTERS,state:{mode:'load-unload',site:EVERY}};
+
+test('the step thread asks only for the site-days it does not hold, and answers from text, packed pieces or held days alike',()=>{
+ const engine=createTimingEngine({now:()=>NOW});
+ const days=dayList();
+ const input={key:'k1',slot:'s',seq:1,partners:'[]',assets,scope:{sites:null},press:PRESS};
+ assert.deepEqual(engine.loadAnswer({...input,days:bare(days)}).need.sort(),days.map(d=>d.key).sort());
+ const sent=days.map((d,i)=>i%2?{...bare([d])[0],text:JSON.stringify(d.rows)}:{...bare([d])[0],piece:new Uint8Array(packJson(JSON.stringify(d.rows)))});
+ const first=engine.loadAnswer({...input,days:sent});
+ assert.ok(first.body instanceof Uint8Array,'the answer goes over as bytes the step thread wrote');
+ // What the reading gave before: the cards linked as timingReading linked them.
+ const old=createTimingEngine({now:()=>NOW});
+ old.load({key:'o',slot:'o',records:logBooksForTiming([...linkWithPartners(rows.filter(r=>r.book_type==='vehicle'),[]),...rows.filter(r=>r.book_type!=='vehicle')]),assets,scope:{sites:null}});
+ const want=json(old.answer({key:'o',...PRESS}));
+ assert.deepEqual(restoreView(bodyOf(first).view),want.view);
+ assert.deepEqual(bodyOf(first).totals,want.totals);
+ // A card changed on one site-day: the next reading needs that site-day only.
+ const changed=bare(days).map((d,i)=>i===0?{...d,fingerprint:'f2'}:d);
+ assert.deepEqual(engine.loadAnswer({...input,key:'k2',seq:2,days:changed}).need,[days[0].key]);
+ const second=engine.loadAnswer({...input,key:'k2',seq:2,days:changed.map((d,i)=>i===0?{...d,text:JSON.stringify(days[0].rows)}:d)});
+ assert.deepEqual(restoreView(bodyOf(second).view),want.view);
+ assert.equal(engine.respond({key:'k1',...PRESS}).missing,true,'the older reading of the same dates and sites was let go');
+});
+
+test('a reading read later than another of the same dates and sites never replaces it, but still answers its own press',()=>{
+ const engine=createTimingEngine({now:()=>NOW});
+ const days=dayList(),full=bare(days).map((d,i)=>({...d,text:JSON.stringify(days[i].rows)}));
+ const input={slot:'s',partners:'[]',assets,scope:{sites:null},days:full,press:PRESS};
+ engine.loadAnswer({...input,key:'new',seq:5});
+ assert.ok(engine.loadAnswer({...input,key:'old',seq:4}).body,'the older one answers its press');
+ assert.ok(engine.respond({key:'new',...PRESS}).body,'the newer one is still held');
+ assert.equal(engine.respond({key:'old',...PRESS}).missing,true);
+});
+
+test('memory: readings are let go oldest-unused first beyond the size allowed or after hours unused; held site-days too',()=>{
+ const clock={now:NOW};
+ const days=dayList(),text=days.map(d=>JSON.stringify(d.rows)),size=text.reduce((s,t)=>s+t.length,0);
+ const engine=createTimingEngine({now:()=>clock.now,limits:{readingBytes:size*2.5,dayBytes:size*1.5,readingIdleMs:3600000,dayIdleMs:7200000}});
+ const load=(key,slot)=>engine.loadAnswer({key,slot,seq:1,partners:'[]',assets,scope:{sites:null},days:bare(days).map((d,i)=>({...d,text:text[i]})),press:PRESS});
+ load('a','a');load('b','b');
+ assert.ok(engine.respond({key:'a',...PRESS}).body,'a press keeps a reading in use');
+ load('c','c');
+ assert.equal(engine.held(),2,'three readings are more than the size allowed');
+ assert.equal(engine.respond({key:'b',...PRESS}).missing,true,'the one unused longest went');
+ assert.ok(engine.respond({key:'a',...PRESS}).body);
+ assert.ok(engine.daysHeld().bytes<=size*1.5);
+ clock.now+=3600001;engine.prune();
+ assert.equal(engine.held(),0,'nothing is held an hour unused');
+ assert.ok(engine.daysHeld().count>0,'the site-days stay longer');
+ clock.now+=7200001;engine.prune();
+ assert.deepEqual(engine.daysHeld(),{count:0,bytes:0});
+});
+
+test('the same list twice in a view goes over once and comes back the same',()=>{
+ const engine=engineFor();
+ for(const [id,state] of [['loading',{mode:'idle',site:EVERY,category:{key:EVERY},item:{key:EVERY}}],['timing',{mode:'overlaps',site:EVERY,slot:{key:EVERY}}],['timing',{mode:'load-unload',site:EVERY}]]){
+  const view=engine.answer({key:'k',id,filters:FILTERS,state}).view;
+  const packed=packView(view),sent=JSON.stringify(packed);
+  assert.ok(sent.length<JSON.stringify(view).length,id+' '+state.mode+' is smaller');
+  assert.deepEqual(restoreView(JSON.parse(sent)),json(view));
+ }
+ assert.deepEqual(restoreView(null),null);
+});
+
+test('a worker that runs out of memory fails the presses it had, never moving them onto the server\'s own thread',async()=>{
+ const made=[];
+ const fake=()=>{const handlers={};const w={on:(event,fn)=>{handlers[event]=fn;return w;},unref(){},postMessage(){},terminate:async()=>{},emit:(event,value)=>handlers[event]?.(value)};made.push(w);return w;};
+ const runner=createTimingRunner({createWorker:async()=>fake(),log:{error(){}}});
+ const pending=runner.run('respond',{key:'k'});
+ await new Promise(r=>setImmediate(r));
+ made[0].emit('error',Object.assign(new Error('heap'),{code:'ERR_WORKER_OUT_OF_MEMORY'}));
+ await assert.rejects(pending,error=>error.status===503&&/fewer dates/.test(error.message));
+ runner.run('respond',{key:'k'});await new Promise(r=>setImmediate(r));
+ assert.equal(made.length,2,'the next press starts a new worker');
+ assert.equal(timingWorkerOptions({}).resourceLimits.maxOldGenerationSizeMb,2048);
+ assert.equal(timingWorkerOptions({TIMING_STEPS_WORKER_MB:'3072'}).resourceLimits.maxOldGenerationSizeMb,3072);
+});
+
+test('in the worker thread the answer\'s bytes come back whole',async t=>{
+ const worker=createTimingRunner();t.after(()=>worker.close());
+ const days=dayList(),full=bare(days).map((d,i)=>({...d,text:JSON.stringify(days[i].rows)}));
+ const got=await worker.run('loadAnswer',{key:'w',slot:'w',seq:1,partners:'[]',assets,scope:{sites:null},days:full,press:PRESS});
+ assert.notEqual(got.meta.thread,0);
+ const here=createTimingRunner({useWorker:false});
+ const local=await here.run('loadAnswer',{key:'w',slot:'w',seq:1,partners:'[]',assets,scope:{sites:null},days:full,press:PRESS});
+ assert.deepEqual(bodyOf(got),bodyOf(local));
 });

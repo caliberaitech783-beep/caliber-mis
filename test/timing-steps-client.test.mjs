@@ -104,3 +104,15 @@ test('a view is shown only by the step of its own kind',()=>{
  assert.notEqual(stepKind('loading',{mode:'bd'}),stepKind('loading',{mode:'mismatch'}));
  assert.equal(stepKind('loading',null),'');
 });
+
+// The server sends a list that appears twice in a step view once (shared/timing-view-pack.mjs); the screen gets it back
+// in both places.
+test('a list the server sent once is in both places on screen',async()=>{
+ const shared=[{site:'Sasti OC',count:2}];
+ const view={level:3,slotPairs:shared,listed:{$same:'slotPairs'},shifts:{rows:shared,total:2},chosen:{$same:'shifts.rows'}};
+ const asker=createStepsAsker({ask:async()=>({view,stats:{held:true}}),onChange:()=>{}});
+ assert.equal(await asker.press({filtersKey:'k',state:{},body:{},token:'T'}),true);
+ assert.deepEqual(asker.state.view.listed,shared);
+ assert.deepEqual(asker.state.view.chosen,shared);
+ assert.equal(asker.state.view.level,3);
+});

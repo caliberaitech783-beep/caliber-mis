@@ -9,39 +9,68 @@
 // The reading of the dates is held per site access and kept by its marks (readingMarks in logbook-pieces.mjs: the cards
 // of the dates, the handover cards either side, the batches, the fleet and the masters). Each press reads the marks
 // only: while they are the same the held reading answers at once; a card saved after 4 a.m. changes them, and that press
-// reads again, from the pieces plus a live read of the changed site-days ("Show at once").
+// reads again ("Show at once").
+//
+// Since the review of 3 Dec 2026 this thread only reads the database and passes bytes on (timing-steps-engine.mjs does
+// the rest in its worker): the list of site-days with their fingerprints, then only the site-days the step thread does not
+// hold (stored pieces as they are kept, the others as the text of their rows), and the answer goes out as the bytes the
+// step thread wrote. A reading is read and answered in one step, so a press can no longer find it let go in between.
+// The database reads go through the report lane, never kept there: the step thread keeps what it read.
 //
 // Loading (Chart) also needs Pulse's breakdowns. They are read for each person when the report opens (the press that asks
 // for the filter choices, or Refresh) and kept for that person's next presses, as the browser kept them before.
 import {createHash} from 'node:crypto';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {createTimingRunner,TIMING_IDS,FILTER_KEYS} from '../services/timing-steps-engine.mjs';
+import {sendJsonWithBody} from '../services/chunked-json.mjs';
 
 const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const directLane={run:(_key,compute)=>compute()};
-const MAX_PULSE_HELD=200;
+const MAX_PULSE_HELD=200,MAX_ROUNDS=4;
 const sitesOf=scope=>scope?.sites==null?null:[...scope.sites].sort();
 // The reading's key: the dates, the caller's sites and every mark (each list already sorted by readingMarks).
 export const readingKey=(from,to,sites,marks)=>JSON.stringify([from,to,sites,marks.pieces,marks.edges,marks.batches,marks.fleet,marks.masters]);
 const pulseMark=pulse=>createHash('sha1').update(JSON.stringify([pulse.pulseBreakdownsError||'',(pulse.pulseBreakdowns||[]).map(b=>JSON.stringify(b)).sort()])).digest('hex');
+const notKept=()=>Object.assign(new Error('The report reading could not be kept. Press Refresh.'),{status:503});
 
-// readMarks({from,to,scope})  the marks of the dates (readingMarks);
-// readReading(req,{from,to})  the reading of the dates inside req.logBookScope (timingReading without Pulse);
+// readMarks({from,to,scope})        the marks of the dates (readingMarks);
+// readDayList(req,{from,to})        the site-days of the dates in req.logBookScope with their fingerprints, the partner
+//                                   cards, masters, batches and fleet (timingDayList);
+// readDays(req,{days,live})         those site-days' cards, stored piece or text (timingDays);
 // readBreakdowns(login,{from,to,siteAllowed})  Pulse's breakdowns for that person, or null when Pulse is not connected.
-export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directLane,readMarks,readReading,readBreakdowns=null,now=()=>Date.now(),runner=createTimingRunner()}){
- // A reading being read, so that people asking for the same dates and sites at once share one database read.
- const loading=new Map(),pulseHeld=new Map();
- const load=(req,{key,slot,from,to,fresh})=>{
-  if(loading.has(key))return loading.get(key);
-  const scope={sites:req.logBookScope?.sites??null};
-  const job=lane.run('timing-steps'+JSON.stringify([key,fresh?now():0]),async()=>{
-   const started=now();
-   const body=await readReading(req,{from,to});
-   return runner.run('load',{key,slot,records:body.records,assets:body.assets,shifts:body.shifts,batches:body.batches,fleet:body.fleet,scope,stats:{...body.stats,readMs:now()-started}});
-  }).finally(()=>loading.delete(key));
-  loading.set(key,job);
+export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directLane,readMarks,readDayList,readDays,readBreakdowns=null,now=()=>Date.now(),runner=createTimingRunner()}){
+ // Reads in progress, so that people asking for the same reading at once share one database read.
+ const reading=new Map(),pulseHeld=new Map();
+ let seq=0,laneSeq=0;
+ const once=(key,task)=>{
+  if(reading.has(key))return reading.get(key);
+  const job=Promise.resolve().then(task).finally(()=>reading.delete(key));
+  reading.set(key,job);
   return job;
  };
+ const inLane=(name,task)=>lane.run(name+':'+(++laneSeq),task,{cache:false});
+ // Reads the reading of `key` (taking every site-day the step thread holds) and answers `press` from it in one step.
+ async function loadAnswer(req,{key,slot,from,to,rebuild},press){
+  const mine=++seq,scope={sites:req.logBookScope?.sites??null};
+  const list=await once('list|'+key+(rebuild?'|'+mine:''),()=>inLane('timing-list',()=>readDayList(req,{from,to})));
+  const known=new Map(list.days.map(d=>[d.key,d])),sent=new Set();
+  let days=list.days.map(({key:day,date,fingerprint})=>({key:day,date,fingerprint})),stored=0,built=0;
+  for(let round=0;round<MAX_ROUNDS;round++){
+   const result=await runner.run('loadAnswer',{key,slot,seq:mine,rebuild:Boolean(rebuild)&&round===0,scope,days,partners:list.partners,
+    assets:list.assets,shifts:list.shifts,batches:list.batches,fleet:list.fleet,stats:{...list.stats,stored,built},press});
+   if(!result.need)return result;
+   const wanted=result.need.map(day=>known.get(day)).filter(Boolean);
+   if(!wanted.length)break;
+   // A site-day sent before and still not usable (a piece that would not unpack) is read live.
+   const live=wanted.filter(d=>sent.has(d.key)).map(d=>d.key);
+   const got=await once('days|'+key+'|'+JSON.stringify([result.need,live]),()=>inLane('timing-days',()=>readDays(req,{days:wanted,live})));
+   const data=new Map(got.days.map(d=>[d.key,d]));
+   for(const day of data.keys())sent.add(day);
+   days=days.map(d=>data.get(d.key)||{key:d.key,date:d.date,fingerprint:d.fingerprint});
+   stored+=got.stats?.stored||0;built+=got.stats?.built||0;
+  }
+  throw notKept();
+ }
  const pulseFor=async(req,{from,to,sites,scope,refresh})=>{
   if(!readBreakdowns){const pulse={pulseBreakdowns:null,pulseBreakdownsError:'Pulse is not connected.'};return {pulse,mark:pulseMark(pulse)};}
   const login=req.session?.login||req.session?.name||'',key=JSON.stringify([login,from,to,sites]);
@@ -52,8 +81,8 @@ export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directL
   while(pulseHeld.size>MAX_PULSE_HELD)pulseHeld.delete(pulseHeld.keys().next().value);
   return value;
  };
- // The reading of the dates for one site access, read now unless it is held under the same marks.
- async function ready(req,{from,to,fresh=false}){
+ // The key and slot of the reading of the dates for one site access, from its marks now.
+ async function ready(req,{from,to}){
   const scope={sites:req.logBookScope?.sites??null},sites=sitesOf(scope);
   const marks=await readMarks({from,to,scope});
   return {key:readingKey(from,to,sites,marks),slot:JSON.stringify([from,to,sites]),scope,sites};
@@ -70,22 +99,22 @@ export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directL
    const pulse=id==='loading'?await pulseFor(req,{from,to,sites,scope,refresh:fresh||options}):null;
    const state=b.state&&typeof b.state==='object'&&!Array.isArray(b.state)?b.state:{};
    const press={key,id,filters,state,rules:id==='timing'&&Array.isArray(b.rules)?b.rules:null,pulse:pulse?.pulse||null,pulseMark:pulse?.mark||'',options,rows:b.rows===true};
-   let held=!fresh,answer=fresh?{missing:true}:await runner.run('answer',press);
-   // Not held (first opening, a card changed, Refresh, or a restarted thread): read once, then answer.
-   if(answer.missing){held=false;await load(req,{key,slot,from,to,fresh});answer=await runner.run('answer',press);}
-   if(answer.missing)throw Object.assign(new Error('The report reading could not be kept. Press Refresh.'),{status:503});
-   const {stats={},readySince,thread,...body}=answer;
+   let held=!fresh,result=fresh?{missing:true}:await runner.run('respond',press);
+   // Not held (first opening, a card changed, Refresh, or a restarted thread): read and answer in one step.
+   if(result.missing){held=false;result=await loadAnswer(req,{key,slot,from,to,rebuild:fresh},press);}
+   const {stats={},readySince,thread}=result.meta||{};
    res.set('Cache-Control','no-store');
-   res.json({id,range:from+'|'+to,...body,pulseBreakdownsError:pulse?.pulse?.pulseBreakdownsError||'',
-    stats:{stored:stats.stored??0,built:stats.built??0,readMs:stats.readMs??0,buildMs:stats.buildMs??0,ms:now()-started,held,readySince,worker:thread!==0}});
-  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
+   await sendJsonWithBody(res,{id,range:from+'|'+to,pulseBreakdownsError:pulse?.pulse?.pulseBreakdownsError||'',
+    stats:{stored:stats.stored??0,built:stats.built??0,cached:stats.cached??0,readMs:stats.listMs??0,buildMs:stats.buildMs??0,ms:now()-started,held,readySince,worker:thread!==0}},result.body);
+  }catch(error){if(error.status&&!res.headersSent)return res.status(error.status).json({error:error.message});next(error);}
  });
  // The 4 a.m. run (report-prebuild.mjs): read the all-mines reading of the dates now, so the first open of the day is held.
  async function prime({from,to}){
   const req={logBookScope:{sites:null},session:{login:''}};
   const {key,slot}=await ready(req,{from,to});
-  const held=await runner.run('answer',{key,id:'timing',filters:{from,to},state:{mode:'rows'}});
-  if(held.missing)await load(req,{key,slot,from,to,fresh:false});
+  const press={key,id:'timing',filters:{from,to},state:{mode:'rows'}};
+  const held=await runner.run('respond',press);
+  if(held.missing)await loadAnswer(req,{key,slot,from,to,rebuild:false},press);
   return {key,held:!held.missing};
  }
  return {runner,prime};

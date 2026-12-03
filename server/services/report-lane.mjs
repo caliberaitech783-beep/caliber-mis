@@ -33,14 +33,16 @@ export function createReportLane({slots=3,cacheMs=15_000,maxCached=200,now=()=>D
   while(results.size>=maxCached)results.delete(results.keys().next().value);
   results.set(key,{value,until:time+cacheMs});
  };
- async function run(key,compute,{signal}={}){
-  const hit=results.get(key);
+ // cache:false: the result is never kept (the Trip Timing steps keep their reading themselves, 3 Dec 2026: a kept "loaded"
+ // answered for a reading the step thread had already let go, and the press failed).
+ async function run(key,compute,{signal,cache=true}={}){
+  const hit=cache&&results.get(key);
   if(hit&&hit.until>now()){cached++;return hit.value;}
   const running=inflight.get(key);
   if(running){shared++;return running;}
   const job=(async()=>{
    await acquire(signal);
-   try{const value=await compute();served++;remember(key,value);return value;}
+   try{const value=await compute();served++;if(cache)remember(key,value);return value;}
    finally{release();}
   })();
   inflight.set(key,job);

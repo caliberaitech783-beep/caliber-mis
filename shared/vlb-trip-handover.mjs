@@ -74,11 +74,28 @@ export function withVlbTripCounts(records){
  });
 }
 
+// The site and door of every card with a trip waiting for its other half (the cards whose partners are read).
+export const handoverDoorKey=data=>keyFor(data);
+export function handoverKeys(records){
+ return new Set(records.filter(record=>record.data?.location&&record.data?.door&&record.data.timeMode!=='without'&&(record.data.trips||[]).some(row=>validTripTimes(row)&&Boolean(row.loadingTime&&!isUnloadingOnlyTrip(row))!==Boolean(row.unloadingTime))).map(record=>keyFor(record.data)));
+}
+// withVlbTripHandovers with the partner cards already read (3 Dec 2026: Trip Timing's step thread links the cards it holds;
+// the server reads the partners as text and hands them over). Partners at a site and door with no open trip among the
+// records are left out, so handing over more partners than needed changes nothing.
+export function linkWithPartners(records,partners=[]){
+ const keys=handoverKeys(records);
+ if(!keys.size)return linkVlbTripHandovers(records);
+ const all=new Map(partners.filter(row=>row?.data&&keys.has(keyFor(row.data))).map(row=>[String(row.id),row]));
+ for(const row of records)all.set(String(row.id),row);
+ const linked=new Map(linkVlbTripHandovers([...all.values()]).map(row=>[String(row.id),row]));
+ return records.map(row=>linked.get(String(row.id)));
+}
+
 export async function withVlbTripHandovers(client,records,permittedSites=null){
  if(!records.length)return records;
  // Complete trips never enter the handover queue. Most manual saves need only
  // their own counts, not every historical card's trips and copied Pulse feed.
- const keys=new Set(records.filter(record=>record.data?.location&&record.data?.door&&record.data.timeMode!=='without'&&(record.data.trips||[]).some(row=>validTripTimes(row)&&Boolean(row.loadingTime&&!isUnloadingOnlyTrip(row))!==Boolean(row.unloadingTime))).map(record=>keyFor(record.data)));
+ const keys=handoverKeys(records);
  if(!keys.size)return linkVlbTripHandovers(records);
  // Match with the same JavaScript site/door rules as the linker. Fetch only
  // identity fields first so aliases and arbitrarily old open trips still work.
