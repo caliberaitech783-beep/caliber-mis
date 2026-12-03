@@ -25,7 +25,7 @@ const salaryOn=db=>{
  return createSalary({pool:{query,connect:async()=>({query,release(){}})},roster:{},now:()=>NOW,readIndex:async()=>({byNumber:new Map()})});
 };
 const make=(db,over={})=>createSalaryTracker({pool:{query:(sql,params)=>db.query(sql,params)},approvers:async()=>APPROVERS,finance:async()=>FINANCE,loginNames:async()=>NAMES,
- masterPeek:(people,site)=>salaryOn(db).masterPeek(people,site),now:()=>NOW,env:{FINAL_ROSTER_CLOSE_ON:'2026-11-20'},...over});
+ masterPeek:(people,site)=>salaryOn(db).masterPeek(people,site),now:()=>NOW,env:{},...over});
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const refused=async run=>{try{await run();}catch(error){return {status:error.status,message:error.message};}return null;};
 
