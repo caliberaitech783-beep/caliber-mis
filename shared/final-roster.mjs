@@ -152,7 +152,7 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  const repeats=repeatsOf(duties),idle=duties.length-1-ot-repeats;
  const extra=duties.length>1&&!OT_PAID?` · ${duties.length} shifts (OT is not calculated for now)`:duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
  if(holiday){
-  if(worked)return {mark:holiday.workedAsPresent?'P':'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
+  if(worked)return {mark:'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
   if(od||vtc)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)${od?'':': VTC training'}`};
   return {mark:'PH',ot:0,note:holiday.name+': not worked'};
  }

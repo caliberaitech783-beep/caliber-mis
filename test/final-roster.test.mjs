@@ -67,10 +67,10 @@ test('OT: a 12-hour Day / Night card over a Shift A / B / C card is the same wor
  assert.doesNotMatch(one.note,/0 trips or 0 hours/);
 });
 
-test('HR Holiday Master applies only to drivers/operators: no duty is PH and trip-card duty stays P',()=>{
- const hrHoliday={date:'2026-11-09',name:'Deepawali',scope:'Majri OC',hr:true,workedAsPresent:true};
+test('HR Holiday Master applies only to drivers/operators: no duty is PH and trip-card duty is PH-W (owner, 3 Dec 2026)',()=>{
+ const hrHoliday={date:'2026-11-09',name:'Deepawali',scope:'Majri OC',hr:true};
  assert.equal(driverDay({state:'locked',holiday:hrHoliday}).mark,'PH');
- assert.equal(driverDay({state:'locked',duties:[vlb('2026-11-09','S1',5)],holiday:hrHoliday}).mark,'P');
+ assert.equal(driverDay({state:'locked',duties:[vlb('2026-11-09','S1',5)],holiday:hrHoliday}).mark,'PH-W','owner, 3 Dec 2026: duty on an HR holiday is PH-W (paid + ex-gratia)');
  const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-01',people:[
   {number:'8812',name:'Driver',designation:'Tipper Driver'},{number:'9001',name:'Clerk',designation:'Clerk'}],
   duties:[vlb('2026-11-08','S1',5)],locked:new Set(['2026-11-08','2026-11-09']),driverHolidays:[hrHoliday]});
