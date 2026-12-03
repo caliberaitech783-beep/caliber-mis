@@ -191,7 +191,9 @@ test('exception time: only a sensible period is saved, once, and it is kept per 
 test('the screen offers the exception time and the two views, and the standard view is the one a user starts in',()=>{
  const view=fs.readFileSync(new URL('../src/trip-timing-report.jsx',import.meta.url),'utf8');
  for(const text of ['Add exception time','Standard view','Personalised view · exception time left out','{exceptionPanel}','In exception time (min)','Counted (min)','Band without exception'])assert.ok(view.includes(text),text);
- assert.match(view,/const entries=useMemo\(\(\)=>exception\?withExceptionTime\(rawEntries,personal\.rules\):rawEntries/,'the standard figures are untouched until the personalised view is opened');
+ assert.match(view,/const entries=useMemo\(\(\)=>exception&&!remote\?withExceptionTime\(rawEntries,personal\.rules\):rawEntries/,'the standard figures are untouched until the personalised view is opened');
+ // Since 3 Dec 2026 the server works the steps out: the exception time goes with a press only while the view is open.
+ assert.match(view,/rules=exception\?personal\.rules:null;/);
  assert.match(view,/exceptionStorageKey\(tableLayoutAccount\(\)\)/,'kept for the signed-in login');
  const css=fs.readFileSync(new URL('../src/trip-timing-report.css',import.meta.url),'utf8');
  for(const name of ['.tt-exception','.tt-exception-form','.tt-exception-list','.tt-view','.tt-given'])assert.ok(css.includes(name),name);

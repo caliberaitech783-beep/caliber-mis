@@ -52,7 +52,9 @@ test('a shift line names only the Pulse requests that fall inside that shift',()
  const screen=fs.readFileSync(new URL('../src/bd-hours-report.jsx',import.meta.url),'utf8');
  const steps=fs.readFileSync(new URL('../shared/loading-machine-steps.mjs',import.meta.url),'utf8');
  assert.match(steps,/const bdRows=opened\?requestRows\(opened\)\(opened\.shiftRequests\):\[\];/,'Step 6 lists the requests of that shift only');
- assert.match(screen,/const \{level,sites,shifts,categories,machines,shiftLines,opened,bdRows,kinds\}=useMemo\(\(\)=>bdView\(entries,/);
+ // Since 3 Dec 2026 the screen draws the server's answer; it works the steps out itself only without one (the tests).
+ assert.match(screen,/const local=useMemo\(\(\)=>remote\?null:bdView\(entries,\{mode,site,slot,category,item,line,only\}\)/);
+ assert.match(screen,/const \{sites,shifts,categories,machines,shiftLines,bdRows,kinds\}=shown;/);
 });
 
 test('BD hours: sites and machines highest Pulse BD hours first; the mismatch tab puts the biggest difference on top',()=>{

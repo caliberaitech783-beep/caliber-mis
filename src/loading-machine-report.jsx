@@ -1,8 +1,9 @@
-import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {StepBackButton,StepHeadingBack} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport,dateLine,siteDateLine} from './date-shift-grid.jsx';
 import {BANDS,BAND_LABELS,IDLE_LIMIT,RED_AFTER,WAIT_LIMIT,STATES,TONE_LABELS,machineShifts,shiftTimeline,clockTags,idleText,clockAt,breakdownText} from '../shared/loading-machine-report.mjs';
 import {EVERY,canDraw,stripOrder,loadingMatcher,loadingView} from '../shared/loading-machine-steps.mjs';
+import {stepKind,agreedLevel,sameStep} from './timing-steps-client.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {RequestTimelineContent} from './request-timeline.jsx';
 import BdHoursReport from './bd-hours-report.jsx';
@@ -246,7 +247,10 @@ export function ShiftTimelines({entries=[],title='',step='',onPick=()=>{},onOpen
  </section>;
 }
 
-export default function LoadingMachineReport({records=[],assets=[],fleet=[],batches=[],pulseBreakdowns=null,pulseBreakdownsError='',filters={},loading='',period='',ReportSection,dataReady=true,rowsView=null,token=''}){
+// Since 3 Dec 2026 the report asks the server for the steps that are open: `served` is its last answer ({view, answered:
+// the steps that answer is for}) and `onState` tells the report what is open now (src/timing-steps-client.mjs). Without
+// them (the tests) the steps are worked out here from `records`, as before; both are drawn by the same lines below.
+export default function LoadingMachineReport({records=[],assets=[],fleet=[],batches=[],pulseBreakdowns=null,pulseBreakdownsError='',filters={},loading='',period='',ReportSection,dataReady=true,rowsView=null,token='',served=null,onState=null}){
  const [mode,setMode]=useState('idle'),[site,setSite]=useState(''),[slot,setSlot]=useState(null),[item,setItem]=useState(null),[strip,setStrip]=useState(''),[only,setOnly]=useState(''),[card,setCard]=useState('');
  // Step 3: the equipment category opened ({key,label}); kept after the other state.
  const [category,setCategory]=useState(null);
@@ -254,25 +258,37 @@ export default function LoadingMachineReport({records=[],assets=[],fleet=[],batc
  const [bdShift,setBdShift]=useState(''),[bdRequest,setBdRequest]=useState('');
  // Owner, 17 Nov 2026: the tick on Step 4 that draws the chart of every machine of the shift, one under the other.
  const [chartAll,setChartAll]=useState(false);
- const entries=useMemo(()=>machineShifts(records,{assets,fleet,batches,filters,pulseBreakdowns}),[records,assets,fleet,batches,filters,pulseBreakdowns]);
+ const remote=Boolean(onState);
+ const entries=useMemo(()=>remote?[]:machineShifts(records,{assets,fleet,batches,filters,pulseBreakdowns}),[remote,records,assets,fleet,batches,filters,pulseBreakdowns]);
  const visible=useMemo(()=>loading?entries.filter(loadingMatcher(loading)):entries,[entries,loading]);
  // The open steps of the first tab (worked out only while it is shown; hooks stay above the tab returns below).
- const view=useMemo(()=>mode==='idle'?loadingView(entries,{site,slot,category,item,strip,only,chartAll,bdShift,card,loading},records):null,
-  [mode,entries,records,site,slot,category,item,strip,only,chartAll,bdShift,card,loading]);
+ const view=useMemo(()=>mode==='idle'&&!remote?loadingView(entries,{site,slot,category,item,strip,only,chartAll,bdShift,card,loading},records):null,
+  [remote,mode,entries,records,site,slot,category,item,strip,only,chartAll,bdShift,card,loading]);
+ // What is open, for the server (the two BD tabs say it from their own steps).
+ useEffect(()=>{if(remote&&mode!=='bd'&&mode!=='mismatch')onState({state:mode==='rows'?{mode}:{mode,site,slot,category,item,strip,only,chartAll,bdShift,card},rules:null});},
+  [remote,mode,site,slot,category,item,strip,only,chartAll,bdShift,card]);
  const reset=()=>{setSite('');setSlot(null);setCategory(null);setItem(null);setStrip('');setOnly('');setCard('');setBdShift('');setBdRequest('');};
  // Owner, 17 Nov 2026: two more tabs, the BD hours of every loading machine from Pulse and from the ELB, and their mismatch.
  const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[['idle','Machine working and idle time'],['bd','BD hours (Pulse + ELB)'],['mismatch','BD mismatch'],['rows','All machines list']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);reset();}}>{label}</button>)}</nav>;
  if(mode==='rows')return <div className="tt-report lm-report">{tabs}{rowsView}</div>;
- if(mode==='bd'||mode==='mismatch')return <div className="tt-report lm-report">{tabs}<BdHoursReport key={mode} mode={mode} entries={visible} period={period} ReportSection={ReportSection} dataReady={dataReady} pulseBreakdownsError={pulseBreakdownsError} ShiftTimelines={ShiftTimelines} breakdownDetailColumns={breakdownDetailColumns}/></div>;
+ if(mode==='bd'||mode==='mismatch')return <div className="tt-report lm-report">{tabs}<BdHoursReport key={mode} mode={mode} entries={visible} period={period} ReportSection={ReportSection} dataReady={dataReady} pulseBreakdownsError={pulseBreakdownsError} ShiftTimelines={ShiftTimelines} breakdownDetailColumns={breakdownDetailColumns} served={served} onState={onState}/></div>;
  // Steps stay one below the other. The green chip belongs to the time-line of Step 4 only, so the steps above it read
  // the colour chosen without it (`upper`). Step 3 sits under the grid as soon as a site is open: every date and shift of
  // the site until a box narrows it to one; Step 3 by equipment category, Step 4 the machines of the category opened.
  // A machine over many shifts (or many machines) is drawn as one 8-hour strip per shift; pressing a strip opens that
  // shift on its own. The list of loadings follows the strip; a machine that did not run has only what its ELB says.
  // Since 3 Dec 2026 every step is worked out in shared/loading-machine-steps.mjs, the same on the screen and the server.
- const {level,band,upper,allShifts,sites,shifts,shiftsListed,categories,categoriesListed,machines,machinesListed,itemEntries,chartItems,stacked,focus,shownEntries,
-  pick,ran,notWorked,lines,opened,manyLines,bdEntry,bdRows,manyDates,bandStops,cardRows}=view;
- const siteLabel=site===EVERY?'All sites':site,cardHead=cardRows[0];
+ // From the server: the answer of this tab (the steps on screen stay while the next answer is on its way, down to the
+ // first step opened differently since); until the first one comes, the report's clock shows above the tabs.
+ const answered=served?.answered;
+ const shown=remote?(stepKind('loading',answered)==='idle'?served.view:null):view;
+ if(!shown)return <div className="tt-report lm-report">{tabs}</div>;
+ const {band,upper,allShifts,sites,shifts,shiftsListed,categories,categoriesListed,machines,machinesListed,itemEntries,chartItems,stacked,focus,shownEntries,
+  pick,ran,notWorked,lines,opened,manyLines,bdRows,manyDates,bandStops,cardRows}=shown;
+ const level=remote?Math.min(shown.level,agreedLevel([[answered.site,site],[[answered.slot,slot],[answered.category,category]],[answered.item,item]])):shown.level;
+ const holds=key=>!remote||sameStep(answered[key],{card,bdShift}[key]);
+ const bdEntry=holds('bdShift')?shown.bdEntry:null;
+ const siteLabel=site===EVERY?'All sites':site,cardHead=level>=4&&holds('card')?cardRows[0]:null;
  const openBd=e=>{setBdShift(bdShift===e.id?'':e.id);setBdRequest('');};
  const openSite=(row,pick='')=>{setSite(row.total?EVERY:row.key);setSlot(null);setCategory(null);setItem(null);setStrip('');setOnly(pick);setCard('');};
  const openSlot=(row,pick=only)=>{setSlot(row.total?null:{key:row.key,label:day(row.date)+' · '+row.shift});setCategory(null);setItem(null);setStrip('');setOnly(pick);setCard('');};
@@ -283,7 +299,7 @@ export default function LoadingMachineReport({records=[],assets=[],fleet=[],batc
  const upward=()=>setOnly(o=>o==='ok'?'':o);
  const crumbs=[['All sites',reset],...(site?[[siteLabel,()=>{setSlot(null);setCategory(null);setItem(null);setStrip('');setCard('');upward();}]]:[]),...(slot?[[slot.label,()=>{setCategory(null);setItem(null);setStrip('');setCard('');upward();}]]:[]),
   ...(category?[[category.label,()=>{setItem(null);setStrip('');setCard('');upward();}]]:[]),
-  ...(item?[[item.label,()=>{setStrip('');setCard('');}]]:[]),...(focus&&stacked?[[day(focus.date)+' · '+focus.shift+(item.key===EVERY?' · '+focus.door:''),()=>setCard('')]]:[]),...(card?[[cardHead?.book||'Trip card',null]]:[])];
+  ...(item?[[item.label,()=>{setStrip('');setCard('');}]]:[]),...(level>=4&&focus&&stacked?[[day(focus.date)+' · '+focus.shift+(item.key===EVERY?' · '+focus.door:''),()=>setCard('')]]:[]),...(card?[[cardHead?.book||'Trip card',null]]:[])];
  const chips=(total,withStates)=><nav className="tt-chips" aria-label="Show only">{[['','All machines',total.machineShifts,''],...(withStates?[['breakdown',STATES.breakdown,total.breakdown,'lm-breakdown'],['nohours',STATES.nohours,total.nohours,'lm-nohours']]:[]),...BANDS.map(b=>[b.key,'Idle '+b.label,total[b.key],'lm-'+b.key])].map(([key,label,n,tone])=><button key={key||'all'} type="button" className={tone} aria-current={upper===key?'page':undefined} onClick={()=>setOnly(key)}>{label} · {n}</button>)}</nav>;
  const tripChips=<nav className="tt-chips" aria-label="Show only">{[['','All trips',opened.loadings,''],['ok','Green · '+BAND_LABELS.ok,opened.ok,'lm-ok'],...BANDS.map(b=>[b.key,'Idle '+b.label,opened[b.key],'lm-'+b.key])].map(([key,label,n,tone])=><button key={key||'all'} type="button" className={tone} aria-current={pick===key?'page':undefined} onClick={()=>setOnly(key)}>{label} · {n}</button>)}</nav>;
  const summaryLine=t=>t.machineShifts?`${t.running} of ${t.machineShifts} machine shifts ran, ${t.breakdown} were in BD and ${t.nohours} had no hours without BD. `

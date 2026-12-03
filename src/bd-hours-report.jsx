@@ -1,7 +1,8 @@
-import React,{useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
 import {StepBackButton} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport,dateLine,siteDateLine} from './date-shift-grid.jsx';
 import {EVERY,bdView} from '../shared/loading-machine-steps.mjs';
+import {stepKind,agreedLevel,sameStep} from './timing-steps-client.mjs';
 import {MISMATCH_KINDS,KIND_LABELS,BD_TOLERANCE_MINUTES,hoursText,differenceText} from '../shared/bd-hours-report.mjs';
 import './bd-hours-report.css';
 
@@ -43,13 +44,21 @@ const isTotal=r=>Boolean(r.total);
 const lineClass=r=>r.total?'tt-total':'bd-row-'+(r.tone||'none');
 
 // The Loading machines report hands over its strip (ShiftTimelines) and its Pulse breakdown columns, so the two files
-// do not import each other.
-export default function BdHoursReport({entries=[],mode='bd',period='',ReportSection,dataReady=true,pulseBreakdownsError='',ShiftTimelines=()=>null,breakdownDetailColumns=[]}){
+// do not import each other. `served` and `onState` (3 Dec 2026): the server's answer and what is open, as on the Loading
+// machines report; without them the steps are worked out here from `entries`.
+export default function BdHoursReport({entries=[],mode='bd',period='',ReportSection,dataReady=true,pulseBreakdownsError='',ShiftTimelines=()=>null,breakdownDetailColumns=[],served=null,onState=null}){
  const [site,setSite]=useState(''),[slot,setSlot]=useState(null),[category,setCategory]=useState(null),[item,setItem]=useState(null),[line,setLine]=useState(''),[only,setOnly]=useState('');
- const mismatch=mode==='mismatch';
+ const mismatch=mode==='mismatch',remote=Boolean(onState);
  // A kind chosen (mismatch tab) keeps only those machine shifts in every step. Since 3 Dec 2026 every step is worked
  // out in shared/loading-machine-steps.mjs, the same on the screen and the server.
- const {level,sites,shifts,categories,machines,shiftLines,opened,bdRows,kinds}=useMemo(()=>bdView(entries,{mode,site,slot,category,item,line,only}),[entries,mode,site,slot,category,item,line,only]);
+ const local=useMemo(()=>remote?null:bdView(entries,{mode,site,slot,category,item,line,only}),[remote,entries,mode,site,slot,category,item,line,only]);
+ useEffect(()=>{if(remote)onState({state:{mode,site,slot,category,item,line,only},rules:null});},[remote,mode,site,slot,category,item,line,only]);
+ const answered=served?.answered;
+ const shown=remote?(stepKind('loading',answered)===mode?served.view:null):local;
+ if(!shown)return null;
+ const {sites,shifts,categories,machines,shiftLines,bdRows,kinds}=shown;
+ const level=remote?Math.min(shown.level,agreedLevel([[answered.site,site],[[answered.slot,slot],[answered.category,category]],[answered.item,item]])):shown.level;
+ const opened=level>=4&&(!remote||sameStep(answered.line,line))?shown.opened:null;
  const siteLabel=site===EVERY?'All sites':site,manySites=site===EVERY;
  const reset=()=>{setSite('');setSlot(null);setCategory(null);setItem(null);setLine('');};
  const openSite=(row,pick)=>{setSite(row.total?EVERY:row.key);setSlot(null);setCategory(null);setItem(null);setLine('');if(pick)setOnly(pick);};

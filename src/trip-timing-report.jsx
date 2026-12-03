@@ -6,6 +6,7 @@ import {BANDS,BAND_LABELS,MODES,GROUPS,DELAY_LIMIT,EXCEPTION_KEY,EXCEPTION_LABEL
  overlapPairs,OVERLAP_MATCHES,OUTSIDE_FILTER,
  withExceptionTime,addExceptionRule,exceptionRulesFor,exceptionSiteKey,exceptionStorageKey,readExceptionView,storeExceptionView} from '../shared/trip-timing-report.mjs';
 import {EVERY,timingView,overlapView,overlapMatcher} from '../shared/trip-timing-steps.mjs';
+import {stepKind,agreedLevel} from './timing-steps-client.mjs';
 import './trip-timing-report.css';
 
 // Trip Timing & Gap Report: two delay sub-tabs (Loading → Unloading, Unloading → next Loading) and the plain trip rows.
@@ -128,11 +129,17 @@ export function overlapPairColumns(manySites=false){
   ...card(1,p=>p.first,p=>p.firstInFilter),...card(2,p=>p.second,p=>p.secondInFilter)];
 }
 // `entries`: every trip, so a pair is found with both its trips; `loading`: the loading machine filter on screen, or '';
-// `filterLabel` names it.
-function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady,period}){
+// `filterLabel` names it. `served` and `onState`: as on TripTimingReport below; `rules` the exception time sent with them.
+function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady,period,served=null,onState=null,rules=null}){
  const [site,setSite]=useState(''),[slot,setSlot]=useState(null),[box,setBox]=useState(''),[pairId,setPairId]=useState('');
- const pairs=useMemo(()=>overlapPairs(entries,{matches:overlapMatcher(loading)}),[entries,loading]),filtered=Boolean(loading);
- const {level,sites,slots,slotPairs,listed,pair,cardRows,slotTotal}=overlapView(entries,{loading,site,slot,box,pairId,pairs});
+ const remote=Boolean(onState);
+ const pairs=useMemo(()=>remote?null:overlapPairs(entries,{matches:overlapMatcher(loading)}),[remote,entries,loading]),filtered=Boolean(loading);
+ useEffect(()=>{if(remote)onState({state:{mode:'overlaps',site,slot,box,pairId},rules});},[remote,site,slot,box,pairId,JSON.stringify(rules)]);
+ const answered=served?.answered;
+ const shown=remote?(stepKind('timing',answered)==='overlaps'?served.view:null):overlapView(entries,{loading,site,slot,box,pairId,pairs});
+ if(!shown)return null;
+ const {sites,slots,slotPairs,listed,pair,cardRows,slotTotal}=shown;
+ const level=remote?Math.min(shown.level,agreedLevel([[answered.site,site],[answered.slot,slot],[answered.pairId,pairId]])):shown.level;
  const siteLabel=site===EVERY?'All sites':site;
  const openSite=(r,only='')=>{setSite(r.total?EVERY:r.key);setSlot(null);setBox(only);setPairId('');};
  const openSlot=(r,only=box)=>{setSlot(r.total?{key:EVERY,label:'All dates and shifts'}:{key:r.key,label:day(r.date)+' · '+r.shift});setBox(only);setPairId('');};
@@ -180,7 +187,10 @@ function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady
  </>;
 }
 
-export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null}){
+// Since 3 Dec 2026 the report asks the server for the steps that are open: `served` is its last answer ({view, answered:
+// the steps that answer is for}) and `onState` tells the report what is open now (src/timing-steps-client.mjs). Without
+// them (the tests) the steps are worked out here from `records`, as before; both are drawn by the same lines below.
+export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null,served=null,onState=null}){
  const step2InView=useStep2InView();
  const [mode,setMode]=useState('load-unload'),[group,setGroup]=useState('driver'),[site,setSite]=useState(''),[item,setItem]=useState(null),[band,setBand]=useState(''),[card,setCard]=useState(''),[slot,setSlot]=useState(null);
  // Exception time: the signed-in user's own periods (blasting, breakfast) and whether his personalised view is open.
@@ -191,18 +201,27 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  // Step 3: the equipment category opened ({key,label}); kept after the other state.
  const [category,setCategory]=useState(null);
  const savePersonal=next=>{setPersonal(next);if(viewKey&&browserStorage())storeExceptionView(browserStorage(),viewKey,next);};
- const exception=personal.on;
- const rawEntries=useMemo(()=>tripEntries(records,{assets}),[records,assets]);
- const entries=useMemo(()=>exception?withExceptionTime(rawEntries,personal.rules):rawEntries,[rawEntries,exception,personal.rules]);
+ const exception=personal.on,remote=Boolean(onState),rules=exception?personal.rules:null;
+ const rawEntries=useMemo(()=>remote?[]:tripEntries(records,{assets}),[remote,records,assets]);
+ const entries=useMemo(()=>exception&&!remote?withExceptionTime(rawEntries,personal.rules):rawEntries,[remote,rawEntries,exception,personal.rules]);
+ // What is open, for the server (Overlaps says it from its own steps).
+ useEffect(()=>{if(remote&&mode!=='overlaps')onState(mode==='rows'?{state:{mode},rules:null}:{state:{mode,site,slot,category,group,item,band,card},rules});},
+  [remote,mode,site,slot,category,group,item,band,card,JSON.stringify(rules)]);
  // The loading machine filter keeps the trips loaded by that machine (timingView). Overlaps are found among all trips (R5).
  const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[...Object.entries(MODES).map(([key,m])=>[key,m.label]),['overlaps','Overlaps'],['rows','All trip rows']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}}>{label}</button>)}</nav>;
  if(mode==='rows')return <div className="tt-report">{tabs}{rowsView}</div>;
- if(mode==='overlaps')return <div className="tt-report">{tabs}<OverlapSteps entries={entries} loading={loading} filterLabel={loading?'loading machine '+loading:''} ReportSection={ReportSection} dataReady={dataReady} period={period}/></div>;
+ if(mode==='overlaps')return <div className="tt-report">{tabs}<OverlapSteps entries={entries} loading={loading} filterLabel={loading?'loading machine '+loading:''} ReportSection={ReportSection} dataReady={dataReady} period={period} served={served} onState={onState} rules={rules}/></div>;
  const m=MODES[mode],what=mode==='load-unload'?'from loading to unloading':'from unloading to the next loading';
  // Step 1 all sites; Step 2 one site by date and shift; Step 3 that shift by equipment category; Step 4 the drivers (doors,
  // machines) of the category; Step 5 the delayed trips of one line; Step 6 the full card.
- const {level,sites,shifts,shiftsListed,categories,categoriesListed,lines,listed,delayed,delayedCounts,cardEntries}=timingView(entries,{mode,site,slot,category,group,item,band,card,loading});
- const siteLabel=site===EVERY?'All sites':site,manySites=site===EVERY,cardHead=cardEntries[0];
+ // From the server: the answer of a delay view (the step on screen stays while the next answer is on its way, down to the
+ // first step opened differently since); until the first one comes, the report's clock shows above the tabs.
+ const answered=served?.answered;
+ const shown=remote?(stepKind('timing',answered)==='delay'?served.view:null):timingView(entries,{mode,site,slot,category,group,item,band,card,loading});
+ if(!shown)return <div className="tt-report">{tabs}</div>;
+ const {sites,shifts,shiftsListed,categories,categoriesListed,lines,listed,delayed,delayedCounts,cardEntries}=shown;
+ const level=remote?Math.min(shown.level,agreedLevel([[answered.site,site],[answered.slot,slot],[answered.category,category],[answered.item,item],[answered.card,card]])):shown.level;
+ const siteLabel=site===EVERY?'All sites':site,manySites=site===EVERY,cardHead=level>=6?cardEntries[0]:null;
  const openSite=(row,only='')=>{setSite(row.total?EVERY:row.key);setSlot(null);setCategory(null);setItem(null);setBand(only);setCard('');};
  const openSlot=(row,only=band)=>{setSlot(row.total?{key:EVERY,label:'All dates and shifts'}:{key:row.key,label:day(row.date)+' · '+row.shift});setCategory(null);setItem(null);setBand(only);setCard('');};
  const openCategory=(row,only=band)=>{setCategory(row.total?{key:EVERY,label:'All categories'}:{key:row.key,label:row.category});setItem(null);setBand(only);setCard('');};
