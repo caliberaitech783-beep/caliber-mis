@@ -615,3 +615,12 @@ Owner, 3 December 2026, on HR Pulse's Dashboard: "also show how many users are w
 - The place is the one the User Sessions screen shows (`userSessionLocationName`), sent with `scope` (site, several, all, none) and the sites as a list, so HR Pulse can put a login of both softwares on one line under one site.
 - It only reads, and it is not written to the audit trail (HR Pulse asks at most twice a minute). Without the key set on this server nobody gets the list; HR Pulse then counts its own logins and says so.
 - `server/routes/working-now-hr.mjs`; `test/working-now-hr.test.mjs` checks it.
+
+# OB staff: more than 1 hour worked is present
+
+Owner, 3 Dec 2026 (Majri OC, 13247: HR Pulse's locked Final Attendance showed A on days his punch was shorter than half his shift): "if any user had worked less than half day also, more than 1 hrs -- it should mark present ... in biomatric attendence for OB staff only".
+
+- In the Final Attendance Roster, Roster 2 (other staff), at a site whose work type is OB (Leave Master; every site is OB until changed): a day that comes out `A` while the biometric has both In and Out more than 1 hour apart is `P`, a whole payable day. This covers HR Pulse's locked `A`. The day keeps `A` in `asPresent` and its note gives the hours.
+- One hour or less, a single punch, no punch, drivers / operators and Coal sites are not touched.
+- A roster already locked for salary keeps its snapshot until it is locked again.
+- The Azure setting `FINAL_ROSTER_SHORT_PUNCH_HOURS=<hours>` moves the limit, `=off` ends it. `shortPunchHours`, `shortPunchPresent` in `shared/final-roster.mjs`; `test/final-roster-short-punch-present.test.mjs` checks it.

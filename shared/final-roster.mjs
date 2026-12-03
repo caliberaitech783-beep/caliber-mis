@@ -292,6 +292,26 @@ export function halfDayAsPresent(day,on=true){
  if(!on||day?.mark!=='HD')return day;
  return {...day,mark:'P',asPresent:'HD',note:`${text(day.note)} · half day counted present (full day)`};
 }
+// Over one hour worked is present for OB staff (owner, 3 Dec 2026, Majri OC, 13247: HR Pulse's locked Final Attendance
+// showed A on days his punch was shorter than half his shift: "if any user had worked less than half day also, more than
+// 1 hrs -- it should mark present ... in biomatric attendence for OB staff only"). For other staff (Roster 2) at a site
+// whose work type is OB, a day that comes out A while the biometric has both In and Out more than the hours set
+// here apart is P, a whole payable day; HR Pulse's mark is kept in asPresent. One hour or less, a single punch, drivers /
+// operators and Coal sites are not touched. The Azure setting FINAL_ROSTER_SHORT_PUNCH_HOURS=<hours> moves the limit,
+// =off ends it.
+export const SHORT_PUNCH_HOURS_DEFAULT=1;
+export function shortPunchHours(env=process.env){
+ const raw=text(env?.FINAL_ROSTER_SHORT_PUNCH_HOURS??SHORT_PUNCH_HOURS_DEFAULT).toLowerCase();
+ if(raw==='off')return 0;
+ const n=Number(raw);
+ return raw!==''&&Number.isFinite(n)&&n>0?n:SHORT_PUNCH_HOURS_DEFAULT;
+}
+export function shortPunchPresent(day,punch,limit){
+ if(!limit||day?.mark!=='A')return day;
+ const hours=punchHours(punch);
+ if(hours===null||!(hours>limit))return day;
+ return {...day,mark:'P',asPresent:day.asPresent||day.mark,shortPunch:hours,note:`${text(day.note)} · worked ${hours} h (In ${text(punch.inTime)}, Out ${text(punch.outTime)}): more than ${limit} h, counted present (OB staff)`};
+}
 
 // ---- Public Holiday credit from the days around it ----
 // Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the holiday" (Day 25, Day 26 PH, Day 27):
@@ -352,8 +372,9 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
- vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
+ const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
  const inMonth=line=>days.includes(line.date);
@@ -388,6 +409,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punchOf.get(number+'|'+date)||null,rules)==='MP')day={...day,single:true};
    day=asPresent(day,date,presentUpTo);
    day=halfDayAsPresent(day,hdPresent);
+   if(category===STAFF)day=shortPunchPresent(day,punchOf.get(number+'|'+date)||null,shortLimit);
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
