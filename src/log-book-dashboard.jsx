@@ -28,9 +28,13 @@ export const recheckAllowed=session=>!session?.permissions?.separateMisCredentia
 export const LOGBOOK_COLOURS={vehicle:'#56309A',lmv:'#7041B8',dlb:'#D07A12',equipment:'#F34856'};
 const number=n=>Number(n||0).toLocaleString('en-IN');
 const todayIst=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
-// The dashboard opens on the month so far: 1 November 2026 (the first operating day) to today, then the 1st of each later month.
+// The month so far: 1 November 2026 (the first operating day) to today, then the 1st of each later month ("Month to date").
 export function monthToDate(to=todayIst()){const first=to.slice(0,8)+'01';return {from:first<OPERATIONAL_START?OPERATIONAL_START:first,to};}
-export function initialLogbookRange(){return {...monthToDate(),location:'',shift:''};}
+const dayBefore=(day,days)=>new Date(Date.parse(day+'T00:00:00Z')-days*86400000).toISOString().slice(0,10);
+// The dashboard opens on yesterday and the ten days before it (owner, 3 Dec 2026: "current date-1 day will be to date and
+// from date shall be 10 days prior"): on 3 Dec it shows 22 Nov to 2 Dec. Never before 1 November 2026.
+export function defaultDashboardRange(today=todayIst()){const to=dayBefore(today,1),from=dayBefore(to,10),start=day=>day<OPERATIONAL_START?OPERATIONAL_START:day;return {from:start(from),to:start(to)};}
+export function initialLogbookRange(){return {...defaultDashboardRange(),location:'',shift:''};}
 export const rangeValid=({from,to},today=todayIst())=>Boolean(from&&to)&&from>=OPERATIONAL_START&&to>=from&&to<=today&&(Date.parse(to)-Date.parse(from))/86400000<=365;
 const query=filters=>new URLSearchParams(Object.entries(filters).filter(([,v])=>v)).toString();
 const dateLabel=value=>new Date(value+'T00:00:00Z').toLocaleDateString('en-IN',{day:'2-digit',month:'short',timeZone:'UTC'});
@@ -88,6 +92,14 @@ export const panelShown=(chosen,sr)=>chosen===ALL_PANELS||chosen===sr;
 export const nextPanelToOpen=(chosen,opened)=>chosen===ALL_PANELS?DASHBOARD_PANELS.map(panel=>panel.sr).find(sr=>!opened.includes(sr))??null:null;
 // The longest All waits for the reports already open to finish reading before it opens the next one anyway.
 export const PANEL_OPEN_WAIT_MS=15000;
+// Every Sr No follows the dates at the top (owner, 3 Dec 2026: "if the top date is changed then all the sr no dates also
+// should get changed"). The Sr No on screen takes them at once. One hidden behind another tab keeps the dates it was read
+// for and takes the new ones when its tab is opened again, so a change of dates never starts a hidden report's reading.
+// kept: the dates each Sr No was last shown with, by Sr No.
+export const followTopDates=(kept,chosen,top)=>{let next=kept;for(const {sr} of DASHBOARD_PANELS)if(panelShown(chosen,sr)&&(kept[sr]?.from!==top.from||kept[sr]?.to!==top.to)){if(next===kept)next={...kept};next[sr]={from:top.from,to:top.to};}return next;};
+export const panelDates=(kept,chosen,sr,top)=>panelShown(chosen,sr)||!kept[sr]?{from:top.from,to:top.to}:kept[sr];
+// A report is started again with the new dates: its own date boxes show them and its steps start again at Step 1.
+export const datesKey=dates=>'dates-'+dates.from+'-'+dates.to;
 function SrPanel({sr,chosen,opened,children}){return opened.includes(sr)?<div className="lb-sr" role="tabpanel" id={'lb-sr-'+sr} aria-labelledby={'lb-sr-tab-'+sr} hidden={!panelShown(chosen,sr)}>{children}</div>:null}
 export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilters,ReportSection,printDashboard,initialSr=1}){
  const printRoot=useRef(null),[printing,setPrinting]=useState(''),[printError,setPrintError]=useState('');
@@ -96,6 +108,10 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  const [applied,setApplied]=useState(()=>initialFilters||initialLogbookRange()),[range,setRange]=useState(()=>({from:applied.from,to:applied.to})),[data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0),[selection,setSelection]=useState(null);
  // The Sr No on screen, and the Sr Nos opened so far (those stay on the page, hidden, with their figures).
  const [sr,setSr]=useState(initialSr),[opened,setOpened]=useState(()=>[initialSr===ALL_PANELS?DASHBOARD_PANELS[0].sr:initialSr]);
+ // The dates each Sr No was last shown with (see followTopDates).
+ const [srDates,setSrDates]=useState(()=>({}));
+ useEffect(()=>{setSrDates(kept=>followTopDates(kept,sr,applied));},[sr,applied.from,applied.to]);
+ const datesOf=number=>panelDates(srDates,sr,number,applied);
  const shown=number=>panelShown(sr,number);
  // Without the report table (a screen that passes no ReportSection) only the panels drawn here have a tab.
  const panels=DASHBOARD_PANELS.filter(panel=>ReportSection||panel.sr===1);
@@ -173,11 +189,11 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
   <div className="lb-reports" aria-label="Reports on the dashboard">
    {ReportSection&&<SrPanel sr={1} chosen={sr} opened={opened}>
     {recheckAllowed(session)&&<Suspense fallback={<p role="status" className="lb-muted">Loading the Caliber ID re-check…</p>}><CaliberRecheck session={session} ReportSection={ReportSection} embedded onOpenPage={goto?()=>goto('Caliber ID Re-check'):undefined}/></Suspense>}
-    <BatchStatusReport session={session} ReportSection={ReportSection} embedded paused={!shown(1)}/></SrPanel>}
-   {ReportSection&&<SrPanel sr={2} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Trip Timing &amp; Gap Report…</p>}><OperationsReports session={session} reportId="timing" ReportSection={ReportSection}/></Suspense></SrPanel>}
-   {ReportSection&&<SrPanel sr={3} chosen={sr} opened={opened}><ManpowerReports session={session} reportId="ot" ReportSection={ReportSection} embedded initialFrom={monthToDate().from}/></SrPanel>}
-   {ReportSection&&<SrPanel sr={4} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading the Loading Equipment-wise Report (Chart)…</p>}><OperationsReports session={session} reportId="loading" ReportSection={ReportSection}/></Suspense></SrPanel>}
-   {ReportSection&&<SrPanel sr={5} chosen={sr} opened={opened}><ManpowerReports session={session} reportId="attendance-month" ReportSection={ReportSection} embedded initialFrom={monthToDate().from}/></SrPanel>}
-   {ReportSection&&<SrPanel sr={6} chosen={sr} opened={opened}><ManpowerReports session={session} reportId="attendance" ReportSection={ReportSection} embedded initialFrom={monthToDate().from}/></SrPanel>}
+    <BatchStatusReport key={datesKey(datesOf(1))} session={session} ReportSection={ReportSection} embedded paused={!shown(1)} initialFrom={datesOf(1).from} initialTo={datesOf(1).to}/></SrPanel>}
+   {ReportSection&&<SrPanel sr={2} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Trip Timing &amp; Gap Report…</p>}><OperationsReports key={datesKey(datesOf(2))} session={session} reportId="timing" ReportSection={ReportSection} initialFrom={datesOf(2).from} initialTo={datesOf(2).to}/></Suspense></SrPanel>}
+   {ReportSection&&<SrPanel sr={3} chosen={sr} opened={opened}><ManpowerReports key={datesKey(datesOf(3))} session={session} reportId="ot" ReportSection={ReportSection} embedded initialFrom={datesOf(3).from} initialTo={datesOf(3).to}/></SrPanel>}
+   {ReportSection&&<SrPanel sr={4} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading the Loading Equipment-wise Report (Chart)…</p>}><OperationsReports key={datesKey(datesOf(4))} session={session} reportId="loading" ReportSection={ReportSection} initialFrom={datesOf(4).from} initialTo={datesOf(4).to}/></Suspense></SrPanel>}
+   {ReportSection&&<SrPanel sr={5} chosen={sr} opened={opened}><ManpowerReports key={datesKey(datesOf(5))} session={session} reportId="attendance-month" ReportSection={ReportSection} embedded initialFrom={datesOf(5).from} initialTo={datesOf(5).to}/></SrPanel>}
+   {ReportSection&&<SrPanel sr={6} chosen={sr} opened={opened}><ManpowerReports key={datesKey(datesOf(6))} session={session} reportId="attendance" ReportSection={ReportSection} embedded initialFrom={datesOf(6).from} initialTo={datesOf(6).to}/></SrPanel>}
   </div></div>
 }

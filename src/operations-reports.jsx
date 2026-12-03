@@ -113,8 +113,9 @@ function StepClock({startedAt}){
  useEffect(()=>{const timer=setInterval(()=>redraw(n=>n+1),500);return()=>clearInterval(timer);},[]);
  return <p role="status" className="op-load-clock">Loading the report… {Math.max(0,Math.round((Date.now()-startedAt)/1000))} s</p>;
 }
-function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportSection}){
- const [filters,setFilters]=useState(()=>({from:monthStartDate(today()),to:today(),site:'',shift:'',asset:'',employee:'',workOrder:'',loading:''}));
+// initialFrom / initialTo: the dates it opens on (the dashboard's dates, owner 3 Dec 2026); otherwise the month so far.
+function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportSection,initialFrom='',initialTo=''}){
+ const [filters,setFilters]=useState(()=>({from:initialFrom||monthStartDate(today()),to:initialTo||today(),site:'',shift:'',asset:'',employee:'',workOrder:'',loading:''}));
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[monthly,setMonthly]=useState(false);
  const id=operationReports.some(r=>r.id===reportId)?reportId:'daily',definition=operationReports.find(r=>r.id===id);
  const parts=OPERATIONS_LOGBOOKS_ONLY.has(id)?'logbooks':'';

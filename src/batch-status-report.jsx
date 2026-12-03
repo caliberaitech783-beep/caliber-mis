@@ -47,9 +47,10 @@ export const reworkColumns=[column('label','Rework in this batch'),column('count
 export const actionColumns=[column('sr','Sr'),column('at','Time',r=>when(r.at)),column('stage','Stage'),column('action','Action'),column('item','Item'),column('by','Done by'),column('gapMinutes','Gap from previous action (minutes)'),column('workMinutes','Working time (minutes)'),column('remark','Remark')];
 
 // On the dashboard (embedded) the page is kept short: one-line Live now heading, a summary that can be hidden, no search box and no notes.
-export default function BatchStatusReport({session,ReportSection,embedded=false,paused=false}){
- const [filters,setFilters]=useState(()=>({from:monthStart(today()),to:today()})),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [run,setRun]=useState(()=>({query:new URLSearchParams({from:monthStart(today()),to:today()}).toString(),at:0}));
+// initialFrom / initialTo: the dates it opens on (the dashboard's dates, owner 3 Dec 2026); otherwise the month so far.
+export default function BatchStatusReport({session,ReportSection,embedded=false,paused=false,initialFrom='',initialTo=''}){
+ const [filters,setFilters]=useState(()=>({from:initialFrom||monthStart(today()),to:initialTo||today()})),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [run,setRun]=useState(()=>({query:new URLSearchParams({from:initialFrom||monthStart(today()),to:initialTo||today()}).toString(),at:0}));
  const [siteKey,setSiteKey]=useState(''),[stage,setStage]=useState(''),[batchId,setBatchId]=useState(''),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState(''),[actionStage,setActionStage]=useState('');
  const query=useMemo(()=>new URLSearchParams(filters).toString(),[filters]);
  useEffect(()=>{
