@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
-import {gatePassCut,paidShare,personalPass,creditHolidays} from '../shared/final-roster.mjs';
+import {gatePassCut,paidShare,personalPass,creditHolidays,lastDayBefore} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -209,16 +209,16 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
+ const clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
  const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
-  readPunches:async()=>({days:PUNCHES.map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
+  readPunches:async()=>({days:[...PUNCHES,...extraPunches].map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
   hrFinal:async()=>({attendance:[]}),
   hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule};},
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,otps,reads,machine,salarySheet,hrLeave,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
@@ -539,4 +539,38 @@ test('PH is paid from the days around it (owner, 3 Dec 2026: Day 25, Day 26 PH, 
  const santosh=roster.people.find(p=>p.number==='2711');
  assert.equal(santosh.days['2026-11-03'].mark,'PH-P','staff punched on 2 Nov: Roster 2 follows the same rule');
  assert.equal(roster.summary.phPaid,roster.people.reduce((n,p)=>n+(p.counts['PH-P']||0),0));
+});
+
+test('a PH on the 1st looks back into the month before (owner, 3 Dec 2026: "Pichhle mahine ka din bhi dekho")',()=>{
+ const dec=['2026-12-01','2026-12-02'];
+ const marks={'2026-12-01':{mark:'PH',note:'n'},'2026-12-02':{mark:'A'}};
+ assert.equal(creditHolidays(marks,dec)['2026-12-01'].mark,'PH','nothing known of November: unpaid');
+ assert.equal(creditHolidays(marks,dec,{date:'2026-11-30',day:{mark:'P'}})['2026-12-01'].mark,'PH-P');
+ assert.match(creditHolidays(marks,dec,{date:'2026-11-30',day:{mark:'P'}})['2026-12-01'].note,/present on 2026-11-30 \(P\)/);
+ assert.equal(creditHolidays(marks,dec,{date:'2026-11-30',day:{mark:'A'}})['2026-12-01'].mark,'PH');
+ const nov={days:['2026-11-28','2026-11-29','2026-11-30'],people:[
+  {number:'1',days:{'2026-11-28':{mark:'P'},'2026-11-29':{mark:'PH-P'},'2026-11-30':{mark:'PH'}}},
+  {number:'2',days:{'2026-11-28':{mark:'P'},'2026-11-29':{mark:'A'},'2026-11-30':{mark:'A'}}}]};
+ const before=lastDayBefore(nov,'2026-12-01');
+ assert.deepEqual(before.get('1'),{date:'2026-11-28',day:{mark:'P'}},'holidays at the end of November are passed over');
+ assert.equal(before.get('2').day.mark,'A');
+ assert.equal(lastDayBefore(nov,'2026-12-02').size,0,'a month before that does not end the day before is not read');
+ const roster=buildRoster({site:'Majri OC',month:'2026-12',today:'2026-12-03',people:[{number:'2711',name:'Santosh',designation:'Security'},{number:'2712',name:'Ravi',designation:'Security'}],
+  holidays:[{date:'2026-12-01',name:'Test holiday',scope:'*'}],monthBefore:new Map([['2711',{date:'2026-11-30',day:{mark:'P'}}],['2712',{date:'2026-11-30',day:{mark:'A'}}]])});
+ const mark=number=>roster.people.find(p=>p.number===number).days['2026-12-01'].mark;
+ assert.deepEqual([mark('2711'),mark('2712')],['PH-P','PH'],'present on 30 Nov: paid; absent on 30 Nov and 2 Dec: not paid');
+});
+
+test('the live roster of December reads 30 November for a PH on 1 December, and only then',async t=>{
+ const {db,roster,clock,extraPunches,reads,hr}=await fixture();
+ t.after(()=>db.close());
+ clock.now=Date.parse('2026-12-03T06:00:00Z');
+ extraPunches.push({caliberCode:'2602',date:'2026-11-30',inTime:'09:00',outTime:'18:00'});
+ await roster.siteRoster({site:'Majri OC',month:'2026-12'});
+ assert.ok(!reads.some(r=>r.from==='2026-11-01'),'no holiday on 1 Dec: November is not read');
+ await roster.addHoliday({body:{date:'2026-12-01',name:'Test holiday',scope:'*'},...hr,scope:{sites:null},administrator:true});
+ const live=await roster.siteRoster({site:'Majri OC',month:'2026-12'});
+ assert.ok(reads.some(r=>r.from==='2026-11-01'),'November is read, live while it is not locked');
+ const mark=number=>live.people.find(p=>p.number===number).days['2026-12-01'].mark;
+ assert.deepEqual([mark('2602'),mark('2711')],['PH-P','PH'],'Anita punched on 30 Nov: paid; Santosh did not: not paid');
 });

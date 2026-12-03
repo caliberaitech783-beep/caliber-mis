@@ -33,7 +33,7 @@ import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
-import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,checkHoliday,buildRoster,finalRefusal,OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber} from '../../shared/final-roster.mjs';
+import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,checkHoliday,buildRoster,finalRefusal,OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_public_holidays(id BIGSERIAL PRIMARY KEY,holiday_date DATE NOT NULL,name TEXT NOT NULL,scope TEXT NOT NULL,
@@ -198,6 +198,17 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
   return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length}};
  }
+ // A public holiday on the first day of the month looks back into the month before (owner, 3 Dec 2026: "Pichhle mahine
+ // ka din bhi dekho"): that month as it was locked, else as it stands now. Read only when the first day is a holiday.
+ async function monthBeforeDays({site,siteKey,month,range,holidayList}){
+  if(!holidayOn(holidayList,site,range.from))return new Map();
+  const first=new Date(range.from+'T00:00:00Z');first.setUTCDate(0);
+  const prior=first.toISOString().slice(0,7);
+  if(!validMonth(prior))return new Map();
+  const row=await readState(pool,siteKey,prior);
+  const roster=row?.locked_at&&row.snapshot?row.snapshot:await liveRoster({site,siteKey,month:prior,range:rosterRange(prior)});
+  return lastDayBefore(roster,range.from);
+ }
  // The live roster of a site and month, from what Pulse-II holds now.
  async function liveRoster({site,siteKey,month,range}){
   const day=today(),to=range.to<day?range.to:day,scope={sites:[siteKey]};
@@ -222,8 +233,9 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // A punch at another site's machine still shows the person was at work; its site is written beside the day.
   const punches=read.days.map(d=>({...d,site:d.site&&canonicalSiteName(d.site)!==siteKey?displaySiteName(hrSiteName(d.site)||d.site)||d.site:''}));
   const finalAttendance=(finalRead.attendance||[]).filter(line=>canonicalSiteName(line.site)===siteKey).map(line=>({...line,caliberCode:line.employeeCode}));
+  const before=await monthBeforeDays({site,siteKey,month,range,holidayList:[...hr.holidays,...holidayList]});
   const roster=buildRoster({site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,
-   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule});
+   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
   return {...roster,biometric,hrLeave:hr.status,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};
