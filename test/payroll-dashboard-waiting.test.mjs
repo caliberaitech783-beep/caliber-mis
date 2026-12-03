@@ -39,7 +39,7 @@ async function seeded(){
  const roster={ensure:async()=>{}};
  const salary=createSalary({pool,roster,now:()=>NOW,hrDetails:async()=>({people:[]}),approvers:async()=>APPROVERS,finance:async()=>[],readIndex:async()=>({byNumber:new Map()})});
  const tracker=createSalaryTracker({pool:{query:(sql,params)=>{asked.push(sql);return db.query(sql,params);}},approvers:async()=>APPROVERS,finance:async()=>[],loginNames:async()=>new Map(),
-  masterPeek:(people,site)=>salary.masterPeek(people,site),now:()=>NOW,env:{}});
+  masterPeek:(people,site)=>salary.masterPeek(people,site),now:()=>NOW,env:{FINAL_ROSTER_CLOSE_ON:'2026-11-20'}});
  return {db,pool,roster,salary,tracker,asked};
 }
 const place=line=>({site:line.site,steps:line.steps,standsAt:line.standsAt,waitingWith:line.waitingWith,turn:line.turn,stops:line.stops,lastMovementAt:line.lastMovementAt});
