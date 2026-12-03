@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
-import {gatePassCut,paidShare,personalPass} from '../shared/final-roster.mjs';
+import {gatePassCut,paidShare,personalPass,creditHolidays} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -26,7 +26,7 @@ const vlb=(date,shift,trips,code='CMPL8812')=>({caliberCode:code,employeeName:'R
 const elb=(date,shift,hours,code='CMPL8812')=>({caliberCode:code,employeeName:'Ramesh Yadav',date,shift,site:'Majri OC',siteKey:'majri ob',logBooks:['ELB'],logBook:'ELB',trips:null,hours});
 
 test('present days only: what each mark pays, with no weekly off and VTC not counted',()=>{
- assert.deepEqual(MARKS.filter(m=>m.paid).map(m=>[m.mark,m.paid]),[['P',1],['PH-W',1],['OD',1],['L',1],['HD',0.5]],'L is the paid leave of other staff (Leave Master)');
+ assert.deepEqual(MARKS.filter(m=>m.paid).map(m=>[m.mark,m.paid]),[['P',1],['PH-W',1],['PH-P',1],['OD',1],['L',1],['HD',0.5]],'L is the paid leave of other staff (Leave Master)');
  assert.ok(!MARKS.some(m=>m.mark==='WO'),'weekly off is not applicable');
  assert.equal(payableDays({P:20,'PH-W':1,OD:2,HD:3,PH:1,VTC:3,A:4,MP:2,'?':1}),24.5);
  assert.equal(validMonth('2026-10'),false);assert.equal(validMonth('2026-11'),true);
@@ -75,7 +75,7 @@ test('HR Holiday Master applies only to drivers/operators: no duty is PH and tri
   {number:'8812',name:'Driver',designation:'Tipper Driver'},{number:'9001',name:'Clerk',designation:'Clerk'}],
   duties:[vlb('2026-11-08','S1',5)],locked:new Set(['2026-11-08','2026-11-09']),driverHolidays:[hrHoliday]});
  const driver=roster.people.find(p=>p.number==='8812'),staff=roster.people.find(p=>p.number==='9001');
- assert.equal(driver.days['2026-11-09'].mark,'PH');
+ assert.equal(driver.days['2026-11-09'].mark,'PH-P','present on 8 Nov, the day before: the holiday is paid');
  assert.equal(staff.days['2026-11-09'].mark,'A','HR public holiday must not alter Other Staff');
 });
 
@@ -171,7 +171,7 @@ test('the roster of a site and month: one line per employee, one mark per day, p
  assert.equal(roster.days.length,30);
  const [ramesh,visitor,anita,santosh]=roster.people;
  assert.deepEqual([ramesh.category,visitor.category,anita.category,santosh.category],['driver','driver','staff','staff'],'drivers and operators first; a person on a trip card here is one');
- assert.deepEqual([visitor.number,visitor.listed,visitor.name,visitor.payableDays],['7002',false,'Visiting Driver',1],'a driver of another site is listed for the days driven here');
+ assert.deepEqual([visitor.number,visitor.listed,visitor.name,visitor.payableDays],['7002',false,'Visiting Driver',2],'a driver of another site is listed for the days driven here (10 Nov driven, so the PH of 9 Nov is PH-P)');
  assert.deepEqual(['2026-11-02','2026-11-03','2026-11-04','2026-11-05','2026-11-06','2026-11-09'].map(d=>ramesh.days[d].mark),['P','P','OD','OD','A','PH-W']);
  assert.deepEqual([ramesh.counts.P,ramesh.counts['PH-W'],ramesh.counts.OD,ramesh.counts.VTC||0,ramesh.payableDays,ramesh.otDays,ramesh.phWorkedDays],[2,1,2,0,5,1,1],'VTC is OD and paid; the 0-hour ELB shift gives no OT');
  assert.deepEqual(['2026-11-02','2026-11-03','2026-11-04','2026-11-05','2026-11-09'].map(d=>anita.days[d].mark),['P','HD','MP','A','PH-W']);
@@ -285,7 +285,7 @@ test('a site and month is read live, decided, marked final, locked for salary an
  assert.deepEqual([kept.locked,kept.lockedBy,kept.people.length,kept.directors],[true,'HR One',4,['director.one']]);
  assert.deepEqual(kept.state.trail.map(e=>e.action),['roster1-final','roster1-taken-back','roster1-final','roster2-final','locked']);
  const salary=await roster.salary({site:'Majri OC',month:'2026-11'});
- assert.deepEqual(salary.employees.find(e=>e.number==='2602'),{employeeId:'CMPL2602',number:'2602',name:'Anita Wankhede',designation:'Store keeper',category:'staff',present:2,phWorked:1,od:0,paidLeave:0,unpaidLeave:0,halfDays:1,holidays:0,vtc:0,absent:26,payableDays:3.5,gatePassMinutes:0,gatePassCut:0,otDays:2,phWorkedDays:1});
+ assert.deepEqual(salary.employees.find(e=>e.number==='2602'),{employeeId:'CMPL2602',number:'2602',name:'Anita Wankhede',designation:'Store keeper',category:'staff',present:2,phWorked:1,phPaid:0,od:0,paidLeave:0,unpaidLeave:0,halfDays:1,holidays:0,vtc:0,absent:26,payableDays:3.5,gatePassMinutes:0,gatePassCut:0,otDays:2,phWorkedDays:1});
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'A',reason:'Changed my mind later',...hr}),423,/locked for salary/);
  await refused(roster.staffOt({site:'Majri OC',month:'2026-11',number:'2602',days:5,reason:'Changed my mind later',...hr}),423);
  await refused(roster.removeHoliday({id:holiday.id,reason:'Entered by mistake',...hr,scope:{sites:null},administrator:true}),423,/Majri OC .* locked for salary/);
@@ -514,4 +514,28 @@ test('leave codes: paid leave shows PL, leave without pay shows L; pending HR le
  assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'LWP'}}).mark,'LWP');
  assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'PL'}}).mark,'L');
  assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'L'}}).mark,'L');
+});
+
+test('PH is paid from the days around it (owner, 3 Dec 2026: Day 25, Day 26 PH, Day 27)',()=>{
+ const days=['2026-11-25','2026-11-26','2026-11-27'];
+ const run=(...marks)=>creditHolidays(Object.fromEntries(days.map((d,i)=>[d,{mark:marks[i],note:'n'}])),days)['2026-11-26'].mark;
+ assert.equal(run('A','PH-W','A'),'PH-W','Rule 1: worked on the PH');
+ assert.equal(run('P','PH','A'),'PH-P','Rule 2: present the day before');
+ assert.equal(run('A','PH','P'),'PH-P','Rule 2: present the day after only');
+ assert.equal(run('OD','PH','A'),'PH-P');
+ assert.equal(run('HD','PH','A'),'PH-P');
+ assert.equal(run('A','PH','A'),'PH','Rule 3: absent on both days');
+ assert.equal(run('L','PH','LWP'),'PH','a leave day is not present');
+ assert.equal(run('?','PH','MP'),'PH');
+ assert.equal(paidShare('PH-P'),1);
+ assert.equal(payableDays({P:1,'PH-P':1,PH:1}),2,'Rule 2 gives 2 days with the day present');
+ const four=['2026-11-01','2026-11-02','2026-11-03','2026-11-04'];
+ const both=creditHolidays({'2026-11-01':{mark:'P'},'2026-11-02':{mark:'PH'},'2026-11-03':{mark:'PH'},'2026-11-04':{mark:'A'}},four);
+ assert.deepEqual([both['2026-11-02'].mark,both['2026-11-03'].mark],['PH-P','PH-P'],'holidays next to each other look past each other');
+ assert.match(both['2026-11-03'].note,/present on 2026-11-01 \(P\)/);
+ const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,duties:DUTIES,presence:PRESENCE,locked:new Set(allNovember),punches:PUNCHES,
+  holidays:[{date:'2026-11-03',name:'Test holiday',scope:'*'}]});
+ const santosh=roster.people.find(p=>p.number==='2711');
+ assert.equal(santosh.days['2026-11-03'].mark,'PH-P','staff punched on 2 Nov: Roster 2 follows the same rule');
+ assert.equal(roster.summary.phPaid,roster.people.reduce((n,p)=>n+(p.counts['PH-P']||0),0));
 });
