@@ -73,7 +73,7 @@ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(v
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // leaveFor({siteKey,site,range}) → {workType,rule,records}: the Leave Master of other staff (server/routes/leave-master.mjs).
 // hrLeaveOd({from,to}) → {leaves,ods,vtc,gatePasses,holidays,gatePassRule}: leave, OD, VTC training, gate passes and
-//   Holiday Master dates from HR Pulse. HR holidays apply only to Driver / Operator roster 1.
+//   Holiday Master dates from HR Pulse. HR holidays apply to Driver / Operator and Other Staff rosters.
 //   Leave, OD and VTC left Pulse-II's Masters menu on 30 Nov 2026; the Leave Master and OD Master records saved before still count.
 // salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},

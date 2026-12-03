@@ -366,9 +366,9 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   const marks={};let otDays=0,gateMinutes=0,gateCut=0,plTaken=0;
   const account=category===STAFF?leaveAccount(leaveRule,leaveOpening.get(number)):null;
   for(const date of days){
-   // HR Holiday Master applies to the HPC Driver / Operator roster only. MIS's legacy holiday calendar remains
-   // available to both rosters. A trip-card duty on an HR holiday is ordinary Present (P); no duty is PH.
-   const holiday=holidayOn(category===DRIVER?[...driverHolidays,...holidays]:holidays,site,date);
+   // HR Holiday Master applies to both Driver / Operator and Other Staff. Each roster keeps its existing
+   // public-holiday worked and paid calculation.
+   const holiday=holidayOn([...driverHolidays,...holidays],site,date);
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
