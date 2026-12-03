@@ -51,5 +51,7 @@ test('drill-down reports show a Back button one step up, and the top-bar arrow t
     assert.doesNotMatch(src,/onBack=\{back\} backLabel=/,'one Back per step: the step line only, not again beside Search');
   }
   assert.equal((read('manpower-reports.jsx').match(/<StepBackButton onBack=/g)||[]).length,6,'OT (Date by shift and Shift-wise OT drivers), manpower, reconciliation, Shift Attendance and Shift Performance trails');
-  assert.match(read('vlb-batch-card-details.jsx'),/<StepBackButton onBack=\{onClose\} label="Back to batch report"\/>/);
+  // On VLB Reports and ELB Reports the card is Step 5: its heading has Back to Step 4, and this button closes the card.
+  assert.match(read('vlb-batch-card-details.jsx'),/<StepBackButton onBack=\{onClose\} label=\{step\?'Close this '\+label\+' card':'Back to batch report'\}\/>/);
+  assert.match(read('vlb-batch-card-details.jsx'),/\{step>1&&<StepHeadingBack step=\{step\}\/>\}/);
 });
