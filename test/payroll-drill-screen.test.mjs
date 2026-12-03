@@ -24,7 +24,7 @@ const hooks={React,useEffect,useMemo,useRef,useState};
 const daySteps=()=>load('src/payroll-day-steps.jsx',{...hooks,istTime},'DayStepsView,DaySteps,payrollReader');
 const DayStepsStandIn=props=>h('div',{'data-day-steps':[props.site,props.date,'from Step '+props.first,'refresh '+props.refresh].join(' | ')});
 const exceptions=()=>load('src/payroll-exceptions.jsx',{...hooks,monthLabel,istTime,DaySteps:DayStepsStandIn,payrollReader:()=>async()=>({})},'ExceptionsView,ExceptionsPanel,lineId');
-const dashboard=()=>load('src/payroll-dashboard.jsx',{...hooks,PAYROLL_PANELS,monthChoices,defaultMonth,monthLabel,istTime,SalaryTracker:()=>null,DaySteps:DayStepsStandIn,ExceptionsPanel:props=>h('div',{'data-exceptions':props.month+' | on screen: '+props.active})},'SalaryStatusView,PayrollDashboard');
+const dashboard=()=>load('src/payroll-dashboard.jsx',{...hooks,PAYROLL_PANELS,monthChoices,defaultMonth,monthLabel,istTime,SalaryTracker:()=>null,DaySteps:DayStepsStandIn,ExceptionsPanel:props=>h('div',{'data-exceptions':props.month+' | on screen: '+props.active}),MoreSteps:()=>null,PersonDays:()=>null,MORE_LISTS:['roster','sheets','people','with-scheme']},'SalaryStatusView,PayrollDashboard');
 // A plain table in place of the shared report step: its title, its words, its headings and every line.
 const Section=({title,description,rows,columns,rowKey,rowClassName,isTotalRow,onRowClick,emptyMessage})=>h('section',{'data-title':title},h('h2',null,title),h('p',{className:'words'},description),
  rows.length?h('table',null,h('thead',null,h('tr',null,columns.map(c=>h('th',{key:c.key},c.label)))),

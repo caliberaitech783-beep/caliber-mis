@@ -13,6 +13,7 @@ import {istTime} from '../shared/attendance-approval.mjs';
 import SalaryTracker from './salary-tracker.jsx';
 import DaySteps from './payroll-day-steps.jsx';
 import ExceptionsPanel from './payroll-exceptions.jsx';
+import MoreSteps,{PersonDays,MORE_LISTS} from './payroll-more-steps.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './payroll-dashboard.css';
@@ -23,21 +24,24 @@ const istToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).fo
 const count=value=>Number(value||0).toLocaleString('en-IN');
 const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
 const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
-const LIST_NAME={days:'days','not-on-master':'people not on the salary master','no-bank':'people without bank details'};
+const LIST_NAME={days:'days',roster:'roster',sheets:'salary sheets',people:'people','with-scheme':'people with a scheme','not-on-master':'people not on the salary master','no-bank':'people without bank details'};
 // "Counted in attendance" of a date: green when the register holds it, red when it is left out, grey for no work.
 const COUNTED_LOOK={yes:'pd-done','no-work':'pd-day-none','no-open':'pd-day-sent_back','no-shifts':'pd-day-sent_back'};
 
 // Sr 1 as it is drawn: Step 1 the sites, Step 2 under it for the line and figure pressed (pick = {site,siteKey,list}).
 // dayPick: the date of Step 2 · Days that is open; daySteps: its steps (Step 3 to 5), drawn under Step 2.
-export function SalaryStatusView({ReportSection,month,data,busy=false,error='',pick=null,detail=null,detailError='',reading=false,dayPick='',daySteps=null,onOpen,onOpenDay=()=>{},onRefresh}){
+// more: the steps of the roster, the salary sheets or the people of the site (src/payroll-more-steps.jsx);
+// personPick / personSteps: the person of a "Not on master" or "No bank details" list that is open, day by day.
+export function SalaryStatusView({ReportSection,month,data,busy=false,error='',pick=null,detail=null,detailError='',reading=false,dayPick='',daySteps=null,more=null,personPick='',personSteps=null,onOpen,onOpenDay=()=>{},onOpenPerson=()=>{},onRefresh}){
  const monthName=monthLabel(month).split(' ')[0],range=data?.window,picked=(line,list)=>pick?.siteKey===line.siteKey&&pick.list===list;
  const opener=(line,list,text)=>line.total?text:<button type="button" className="pd-open" aria-pressed={picked(line,list)} aria-label={`Open the ${LIST_NAME[list]} of ${line.site}`} onClick={()=>onOpen(line,list)}>{text}</button>;
  const columns=[{key:'site',label:'Site',value:r=>r.site},
   {key:'daysLocked',label:`Days locked (of ${range?.daysInWindow??''})`,value:r=>r.total?`${r.daysLocked} of ${r.daysWindow}`:r.daysLocked},
   {key:'daysWaiting',label:'Days waiting',value:r=>r.daysWaiting,render:r=>opener(r,'days',r.daysWaiting)},
-  {key:'roster',label:`${monthName} roster`,value:r=>r.roster,render:r=>r.total?r.roster:<span className={'pd-state '+(r.rosterLocked?'pd-done':'pd-wait')}>{r.roster}</span>},
-  {key:'salary',label:`${monthName} salary`,value:r=>r.salary,render:r=>r.total?r.salary:<span className={'pd-state '+(r.sheets?'pd-done':'pd-wait')}>{r.salary}</span>},
-  {key:'people',label:'People',value:r=>r.people},{key:'withScheme',label:'With scheme',value:r=>r.withScheme},
+  // Owner, 3 Dec 2026 ("drill down option till the end"): the roster, the salary and the people open too.
+  {key:'roster',label:`${monthName} roster`,value:r=>r.roster,render:r=>r.total?r.roster:opener(r,'roster',<span className={'pd-state '+(r.rosterLocked?'pd-done':'pd-wait')}>{r.roster}</span>)},
+  {key:'salary',label:`${monthName} salary`,value:r=>r.salary,render:r=>r.total?r.salary:opener(r,'sheets',<span className={'pd-state '+(r.sheets?'pd-done':'pd-wait')}>{r.salary}</span>)},
+  {key:'people',label:'People',value:r=>r.people,render:r=>r.people?opener(r,'people',count(r.people)):0},{key:'withScheme',label:'With scheme',value:r=>r.withScheme,render:r=>r.withScheme?opener(r,'with-scheme',count(r.withScheme)):0},
   {key:'notOnMaster',label:'Not on master',value:r=>r.notOnMaster,render:r=>r.notOnMaster?opener(r,'not-on-master',count(r.notOnMaster)):0},
   {key:'noBank',label:'No bank details',value:r=>r.noBank,render:r=>r.noBank?opener(r,'no-bank',count(r.noBank)):0},
   // The Salary Tracker's own words for the site (Sr 2 · Step 1 "Waiting with"); nothing is worked out on this page.
@@ -70,7 +74,7 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {data?.hrWarning&&<p className="am-note" role="note">{data.hrWarning}</p>}
   {data?.waitingWarning&&<p className="am-note" role="note">{data.waitingWarning}</p>}
   <ReportSection key="pd-sites" reportKey="Payroll Dashboard salary status" title={`Step 1 · Sites · salary status · ${monthLabel(month)}`} category="payroll-dashboard-sites" dataReady={Boolean(data)} recordDateFilter={false}
-   description="One line per site: the days the Directors locked and where the others wait, the roster, the salary sheets, the salary master's counts, and who the site waits with now (the Salary Tracker's words, Sr 2). Press a line for its days; press a figure under Not on master or No bank details for the people."
+   description="One line per site: the days the Directors locked and where the others wait, the roster, the salary sheets, the salary master's counts, and who the site waits with now (the Salary Tracker's words, Sr 2). Press a line for its days; press the roster, the salary or a figure of people for what is behind it, step by step to the end."
    rows={rows} columns={columns} rowKey={r=>r.siteKey} rowClassName={r=>r.total?'tt-total':pick?.siteKey===r.siteKey?'report-row-picked':''} isTotalRow={r=>Boolean(r.total)}
    onRowClick={r=>{if(!r.total)onOpen(r,'days');}} emptyMessage={data?'No site\'s salary is given to your login.':'Reading…'}/>
   {pick&&detailError&&<p className="cr-error" role="alert">{detailError}</p>}
@@ -81,10 +85,12 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {pick&&detail&&pick.list==='days'&&dayPick&&daySteps}
   {pick&&detail&&pick.list==='not-on-master'&&<ReportSection key={'pd-master-'+pick.siteKey} reportKey="Payroll Dashboard not on master" title={stepTitle} category="payroll-dashboard-master" dataReady={!reading} recordDateFilter={false}
    description="No salary can be worked out for these people yet: they have no salary master line, or the line lacks what is named. The salary master is filled from HR Pulse."
-   rows={detail.people||[]} columns={[...personColumns,{key:'missing',label:'What is missing',value:r=>r.missing||''}]} rowKey={r=>r.employeeId} emptyMessage="Everybody at this site is on the salary master."/>}
+   rows={detail.people||[]} columns={[...personColumns,{key:'missing',label:'What is missing',value:r=>r.missing||''}]} rowKey={r=>r.employeeId} rowClassName={r=>r.number&&r.number===personPick?'report-row-picked':''} onRowClick={r=>{if(r.number)onOpenPerson(r.number);}} emptyMessage="Everybody at this site is on the salary master."/>}
   {pick&&detail&&pick.list==='no-bank'&&<ReportSection key={'pd-bank-'+pick.siteKey} reportKey="Payroll Dashboard no bank details" title={stepTitle} category="payroll-dashboard-bank" dataReady={!reading} recordDateFilter={false}
    description="Their salary master line has no bank account number or IFSC, so the bank file cannot carry them."
-   rows={detail.people||[]} columns={personColumns} rowKey={r=>r.employeeId} emptyMessage="Everybody on the salary master of this site has bank details."/>}
+   rows={detail.people||[]} columns={personColumns} rowKey={r=>r.employeeId} rowClassName={r=>r.number&&r.number===personPick?'report-row-picked':''} onRowClick={r=>{if(r.number)onOpenPerson(r.number);}} emptyMessage="Everybody on the salary master of this site has bank details."/>}
+  {pick&&detail&&(pick.list==='not-on-master'||pick.list==='no-bank')&&personPick&&personSteps}
+  {pick&&detail&&MORE_LISTS.includes(pick.list)&&more}
  </>;
 }
 
@@ -93,7 +99,7 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [pick,setPick]=useState(null),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState(''),[reading,setReading]=useState(false);
  // The date of Step 2 · Days that is open, and how many times Refresh was pressed (the date's steps read again on it).
- const [dayPick,setDayPick]=useState(''),[refreshed,setRefreshed]=useState(0);
+ const [dayPick,setDayPick]=useState(''),[refreshed,setRefreshed]=useState(0),[personPick,setPersonPick]=useState('');
  const run=useRef(0),detailRun=useRef(0),readAt=useRef(0),again=useRef(null);
  const ask=async url=>{
   const response=await fetcher(url,{cache:'no-store',headers:{Authorization:'Bearer '+session.token}}),answer=await response.json().catch(()=>({}));
@@ -117,7 +123,7 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
  // attendance register's own read, and it is not asked again by itself.
  const refresh=()=>{reread();setRefreshed(value=>value+1);};
  again.current=reread;
- useEffect(()=>{setData(null);setPick(null);setDetail(null);setDetailError('');setDayPick('');void load();return()=>{run.current++;detailRun.current++;};},[month]);
+ useEffect(()=>{setData(null);setPick(null);setDetail(null);setDetailError('');setDayPick('');setPersonPick('');void load();return()=>{run.current++;detailRun.current++;};},[month]);
  useEffect(()=>{
   if(!active)return undefined;
   const tick=()=>{if(document.visibilityState==='visible'&&readAt.current&&Date.now()-readAt.current>=PAYROLL_REFRESH_MS)again.current?.();};
@@ -125,10 +131,12 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
   document.addEventListener('visibilitychange',tick);
   return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);};
  },[active]);
- const open=(line,list)=>{const chosen={site:line.site,siteKey:line.siteKey,list};setPick(chosen);setDetail(null);setDayPick('');void loadDetail(chosen);};
+ const open=(line,list)=>{const chosen={site:line.site,siteKey:line.siteKey,list};setPick(chosen);setDetail(null);setDayPick('');setPersonPick('');void loadDetail(chosen);};
+ const more=pick&&MORE_LISTS.includes(pick.list)&&detail?<MoreSteps key={pick.siteKey+pick.list+month} session={session} fetcher={fetcher} ReportSection={ReportSection} pick={pick} month={month} detail={detail} reading={reading} refresh={refreshed}/>:null;
+ const personSteps=pick&&personPick?<PersonDays key={pick.siteKey+month+personPick} session={session} fetcher={fetcher} ReportSection={ReportSection} site={pick.site} month={month} number={personPick} first={3} refresh={refreshed}/>:null;
  const daySteps=pick?.list==='days'&&dayPick?<DaySteps key={pick.siteKey+dayPick} session={session} fetcher={fetcher} ReportSection={ReportSection} site={pick.site} date={dayPick} first={3} refresh={refreshed}/>:null;
  return <SalaryStatusView ReportSection={ReportSection} month={month} data={data} busy={busy} error={error} pick={pick} detail={detail} detailError={detailError} reading={reading}
-  dayPick={dayPick} daySteps={daySteps} onOpen={open} onOpenDay={setDayPick} onRefresh={refresh}/>;
+  dayPick={dayPick} daySteps={daySteps} more={more} personPick={personPick} personSteps={personSteps} onOpen={open} onOpenDay={setDayPick} onOpenPerson={setPersonPick} onRefresh={refresh}/>;
 }
 
 // The screen of each Sr No. A new Sr No is named in PAYROLL_PANELS (shared/payroll-dashboard.mjs) and drawn here.

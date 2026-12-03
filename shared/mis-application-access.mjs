@@ -111,7 +111,7 @@ export function misRequestAllowed(session,req){
  if(route==='/api/salary/bank/export'||route==='/api/salary/bank/download')return req.method==='POST';
  if(route==='/api/salary/finance')return read||req.method==='PUT';
  // Payroll Dashboard: reads only (Sr 1 with its steps, Sr 3 · Exceptions); the routes give each login only the sites whose salary it may see.
- if(['/api/payroll-dashboard/status','/api/payroll-dashboard/site','/api/payroll-dashboard/day','/api/payroll-dashboard/day-people','/api/payroll-dashboard/cards','/api/payroll-dashboard/exceptions','/api/payroll-dashboard/exceptions/site'].includes(route))return read;
+ if(['/api/payroll-dashboard/status','/api/payroll-dashboard/site','/api/payroll-dashboard/day','/api/payroll-dashboard/day-people','/api/payroll-dashboard/cards','/api/payroll-dashboard/exceptions','/api/payroll-dashboard/exceptions/site','/api/payroll-dashboard/roster-people','/api/payroll-dashboard/person','/api/payroll-dashboard/sheet'].includes(route))return read;
  // Salary Tracker: two reads; the route checks that the login is an MIS administrator, or the site's RHR or Director.
  if(route==='/api/salary/tracker'||route==='/api/salary/tracker/site')return read;
  // Only session maintenance and menu discovery are unconditional. New routes fail closed.

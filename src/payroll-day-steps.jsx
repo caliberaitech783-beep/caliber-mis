@@ -20,6 +20,34 @@ export const payrollReader=(fetcher,session)=>async url=>{
  return answer;
 };
 
+// The cards of one person on one date, as they are saved: the last step. cards: the answer of /cards.
+export function CardsSection({ReportSection,sectionKey,title,cards}){
+ const cardColumns=[{key:'cardNo',label:'Card no.',value:r=>r.cardNo},{key:'book',label:'Book',value:r=>r.book||''},{key:'shift',label:'Shift',value:r=>r.shift||''},{key:'machine',label:'Machine',value:r=>r.machine||''},
+  {key:'openingHmr',label:'Opening HMR',value:r=>figure(r.openingHmr)},{key:'closingHmr',label:'Closing HMR',value:r=>figure(r.closingHmr)},{key:'openingKmr',label:'Opening KMR',value:r=>figure(r.openingKmr)},{key:'closingKmr',label:'Closing KMR',value:r=>figure(r.closingKmr)},
+  {key:'trips',label:'Trips',value:r=>figure(r.trips)},{key:'entered',label:'Entered',value:r=>r.entered||''},{key:'savedBy',label:'Saved by',value:r=>r.savedBy||''},{key:'savedAt',label:'Saved on',value:r=>r.savedAt?istTime(r.savedAt):''},
+  {key:'changedAt',label:'Changed on',value:r=>r.changedAt?istTime(r.changedAt):''},{key:'revision',label:'Saved (times)',value:r=>figure(r.revision)},{key:'batch',label:'Batch',value:r=>r.batch||''},{key:'review',label:'To review',value:r=>r.review||'',wrap:true}];
+ const entries=cards?.entries||[];
+ const cardWords=[cards.cards.length?`${plural(cards.cards.length,'card')} behind this person's duties on the date, each as it is saved. This is the last step.`:'',
+  entries.length?'Without a card: '+entries.map(entry=>[entry.what,entry.shift,entry.machine].filter(Boolean).join(', ')+(entry.note?` (${entry.note})`:'')).join('; ')+'.':''].filter(Boolean).join(' ');
+ return <ReportSection key={sectionKey} reportKey="Payroll Dashboard day cards" title={title} category="payroll-dashboard-cards" dataReady recordDateFilter={false}
+  description={cardWords||'No card.'} rows={cards.cards||[]} columns={cardColumns} rowKey={r=>r.cardNo} emptyMessage="This duty has no card: it is an entry made without one."/>;
+}
+// The cards step with its own read, for a day of a person of the roster (employee: "n:" + the employee number).
+// It is the attendance register's answer, so it may wait as the register does.
+export function PersonCards({session,fetcher,ReportSection,site,date,employee,who='',title,refresh=0}){
+ const [cards,setCards]=useState(null),[error,setError]=useState('');
+ const run=useRef(0);
+ useEffect(()=>{
+  const mine=++run.current;setError('');
+  payrollReader(fetcher,session)(`/api/payroll-dashboard/cards?site=${encodeURIComponent(site)}&date=${date}&employee=${encodeURIComponent(employee)}`)
+   .then(answer=>{if(run.current===mine)setCards(answer);}).catch(e=>{if(run.current===mine){setError(e.message);setCards(null);}});
+  return()=>{run.current++;};
+ },[site,date,employee,refresh]);
+ if(error)return <p className="cr-error" role="alert">{error}</p>;
+ if(!cards)return <p className="cr-progress" role="status">Reading the cards of {who} · {shortDate(date)}… It may wait a few seconds for the biometric punches.</p>;
+ return <CardsSection ReportSection={ReportSection} sectionKey={'pd-person-cards-'+site+date+employee} title={title} cards={cards}/>;
+}
+
 // The steps as they are drawn. first: the number of the Approvals step (3 under Sr 1 · Step 2 and Sr 3 · Step 2).
 // person: the line of People on duty that was pressed ({open,employeeId,employeeName}).
 export function DayStepsView({ReportSection,site,date,first=3,day=null,dayError='',people=null,peopleError='',peopleReading=false,person=null,cards=null,cardsError='',onOpenPerson}){
@@ -39,13 +67,6 @@ export function DayStepsView({ReportSection,site,date,first=3,day=null,dayError=
   :`${plural(people.duties,'duty','duties')} of ${plural(people.people,'person','people')} counted in attendance, exactly as the attendance register holds them.${left?` ${plural(left,'card')} the register did not count ${left===1?'is':'are'} listed after them, with its reason.`:''} Press a line for the cards.`;
 
  const who=person?[person.employeeId,person.employeeName].filter(Boolean).join(' ')||person.cameFrom||'Card':'';
- const cardColumns=[{key:'cardNo',label:'Card no.',value:r=>r.cardNo},{key:'book',label:'Book',value:r=>r.book||''},{key:'shift',label:'Shift',value:r=>r.shift||''},{key:'machine',label:'Machine',value:r=>r.machine||''},
-  {key:'openingHmr',label:'Opening HMR',value:r=>figure(r.openingHmr)},{key:'closingHmr',label:'Closing HMR',value:r=>figure(r.closingHmr)},{key:'openingKmr',label:'Opening KMR',value:r=>figure(r.openingKmr)},{key:'closingKmr',label:'Closing KMR',value:r=>figure(r.closingKmr)},
-  {key:'trips',label:'Trips',value:r=>figure(r.trips)},{key:'entered',label:'Entered',value:r=>r.entered||''},{key:'savedBy',label:'Saved by',value:r=>r.savedBy||''},{key:'savedAt',label:'Saved on',value:r=>r.savedAt?istTime(r.savedAt):''},
-  {key:'changedAt',label:'Changed on',value:r=>r.changedAt?istTime(r.changedAt):''},{key:'revision',label:'Saved (times)',value:r=>figure(r.revision)},{key:'batch',label:'Batch',value:r=>r.batch||''},{key:'review',label:'To review',value:r=>r.review||'',wrap:true}];
- const entries=cards?.entries||[];
- const cardWords=!cards?'':[cards.cards.length?`${plural(cards.cards.length,'card')} behind this person's duties on the date, each as it is saved. This is the last step.`:'',
-  entries.length?'Without a card: '+entries.map(entry=>[entry.what,entry.shift,entry.machine].filter(Boolean).join(', ')+(entry.note?` (${entry.note})`:'')).join('; ')+'.':''].filter(Boolean).join(' ');
 
  return <>
   {dayError&&<p className="cr-error" role="alert">{dayError}</p>}
@@ -59,8 +80,7 @@ export function DayStepsView({ReportSection,site,date,first=3,day=null,dayError=
    onRowClick={r=>onOpenPerson(r)} emptyMessage={people.counted?'The attendance register holds no duty for this date.':'Nobody is counted for this date.'}/>}
   {person&&cardsError&&<p className="cr-error" role="alert">{cardsError}</p>}
   {person&&!cards&&!cardsError&&<p className="cr-progress" role="status">Reading the cards of {who} · {shortDate(date)}…</p>}
-  {person&&cards&&<ReportSection key={'pd-cards-'+site+date+person.open} reportKey="Payroll Dashboard day cards" title={`Step ${first+2} · ${who} · ${shortDate(date)} · Cards`} category="payroll-dashboard-cards" dataReady recordDateFilter={false}
-   description={cardWords||'No card.'} rows={cards.cards||[]} columns={cardColumns} rowKey={r=>r.cardNo} emptyMessage="This duty has no card: it is an entry made without one."/>}
+  {person&&cards&&<CardsSection ReportSection={ReportSection} sectionKey={'pd-cards-'+site+date+person.open} title={`Step ${first+2} · ${who} · ${shortDate(date)} · Cards`} cards={cards}/>}
  </>;
 }
 
