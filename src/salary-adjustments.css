@@ -3,6 +3,15 @@
 .salary-adjustments fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .salary-adjustments h2 { margin-block: 12px; }
 .salary-adjustments .sa-actions { display: flex; gap: 10px; margin-top: 14px; }
+.salary-adjustments .sa-actions { flex-wrap: wrap; align-items: center; }
+.salary-adjustments .sa-file { display: inline-flex; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--line, #d9cdea); border-radius: 8px; cursor: pointer; }
+.salary-adjustments .sa-file input { max-width: 220px; }
+.salary-adjustments .sa-preview { margin-top: 14px; }
+.salary-adjustments .sa-problem { background: #fff1f2; color: #9f1239; }
+.salary-adjustments .sa-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.salary-adjustments .sa-danger { color: #b42318; border-color: #f0aaa4; }
+.salary-adjustments .sa-confirm-danger { border-color: #f0aaa4; background: #fff7f6; }
+.salary-adjustments .sa-confirm-danger label { display: grid; gap: 6px; max-width: 520px; }
 .salary-adjustments .sa-table { overflow-x: auto; }
 .salary-adjustments .sa-confirm { margin-block: 12px; padding: 12px; border: 1px solid var(--line, #e5e9f1); }
 .salary-adjustments table { width: 100%; border-collapse: collapse; text-align: left; }

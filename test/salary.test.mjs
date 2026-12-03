@@ -16,6 +16,26 @@ import {setOtPaid} from '../shared/ot-switch.mjs';
 // These tests check the OT rules, so OT is on here; test/ot-off.test.mjs checks the roster and salary with OT off.
 setOtPaid(true);
 
+test('sitewise other income bulk import validates first and permanent deletion preserves advances',async t=>{
+ const {db,salary,office}=await fixture();
+ t.after(()=>db.close());
+ const scope={site:'Majri OC',month:'2026-11',date:'2026-12-03',user:office};
+ await salary.masterSave({site:scope.site,user:office,lines:MASTER});
+ const lines=[{employeeId:'CMPL8812',otherIncome:1200,otherDeduction:100,remark:'November arrears'},{employeeId:'CMPL7002',otherIncome:500,remark:'Wrong location'}];
+ const preview=await salary.bulkOtherAdjustments({...scope,lines});
+ assert.deepEqual([preview.ready,preview.problems,preview.lines[1].problem],[1,1,'Employee is not active at Majri OC.']);
+ await refused(salary.bulkOtherAdjustments({...scope,lines,apply:true}),400,/Nothing was saved/);
+ assert.equal((await salary.adjustments(scope)).entries.length,0);
+ await salary.adjustmentSave({site:scope.site,month:scope.month,number:'8812',body:{loanAdvance:750,remark:'Loan instalment'},user:office});
+ const applied=await salary.bulkOtherAdjustments({...scope,lines:[lines[0]],apply:true});
+ assert.equal(applied.saved,1);
+ assert.deepEqual((await salary.adjustments(scope)).entries.map(row=>[row.otherIncome,row.otherDeduction,row.loanAdvance]),[[1200,100,750]]);
+ await refused(salary.deleteSiteOtherAdjustments({...scope,confirmation:'DELETE'}),400,/Type DELETE OTHER INCOME DEDUCTIONS/);
+ const removed=await salary.deleteSiteOtherAdjustments({...scope,confirmation:'DELETE OTHER INCOME DEDUCTIONS'});
+ assert.deepEqual([removed.current,removed.preservedAdvances],[1,1]);
+ assert.deepEqual((await salary.adjustments(scope)).entries.map(row=>[row.otherIncome,row.otherDeduction,row.loanAdvance]),[[0,0,750]]);
+});
+
 const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const PROTOTYPE=JSON.parse(source('test/fixtures/salary-prototype-figures.json'));
 const MONTH={'October 2026':'2026-10','November 2026':'2026-11','February 2027':'2027-02'};
@@ -326,7 +346,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const classification='GET /api/integrations/hr/salary-classification';
  const classificationSteps=routes[classification];
  delete routes[classification];
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/other-adjustments','POST /api/salary/other-adjustments/delete','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/other-adjustments','POST /api/salary/other-adjustments/bulk','POST /api/salary/other-adjustments/delete','POST /api/salary/other-adjustments/delete-site','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
  for(const key of Object.keys(routes)){const [method,path]=key.split(' ');assert.equal(allowed(method,path),true,key);}
