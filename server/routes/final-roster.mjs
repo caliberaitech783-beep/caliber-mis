@@ -194,7 +194,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const gatePasses=(Array.isArray(answer?.gatePasses)?answer.gatePasses:[]).filter(mine).filter(g=>validDate(text(g.date))&&Number(g.minutes)>0)
    .map(g=>({number:employeeNumber(g.number||g.employeeCode),date:text(g.date),minutes:Math.round(Number(g.minutes)),out:clean(g.out,5),back:clean(g.back,5),type:clean(g.type,40),...(typeof g.cut==='boolean'?{cut:g.cut}:{})}));
   const holidays=(Array.isArray(answer?.holidays)?answer.holidays:[]).filter(h=>validDate(text(h.date))&&text(h.site))
-   .map(h=>({date:text(h.date),name:clean(h.name,120)||'Public Holiday',scope:text(h.site),hr:true,workedAsPresent:true}));
+   .map(h=>({date:text(h.date),name:clean(h.name,120)||'Public Holiday',scope:text(h.site),hr:true}));
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
   return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length}};
  }
