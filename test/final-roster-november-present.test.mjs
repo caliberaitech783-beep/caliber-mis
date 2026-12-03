@@ -57,11 +57,13 @@ test('a single punch HR Pulse locked as A is P in November, and stays A in Decem
  assert.equal(dayOf(dec,'2026-12-09').mark,'A');assert.equal(dayOf(dec,'2026-12-09').single,undefined);
 });
 
-test('December keeps MP, HD and OD as they are', () => {
+test('December keeps MP and OD as they are; HD is P by the half-day rule', () => {
  const decPunches=[punch('2026-12-02','08:00',''),punch('2026-12-03','08:00','12:00')];
  const r=roster('2026-12',decPunches,{odStaff:[{number:'3417',from:'2026-12-05',to:'2026-12-05'}]});
  assert.equal(dayOf(r,'2026-12-02').mark,'MP');
- assert.equal(dayOf(r,'2026-12-03').mark,'HD');
+ assert.equal(dayOf(r,'2026-12-03').mark,'P');assert.equal(dayOf(r,'2026-12-03').asPresent,'HD');
+ const off=roster('2026-12',decPunches,{env:{FINAL_ROSTER_HD_PRESENT:'off'}});
+ assert.equal(dayOf(off,'2026-12-03').mark,'HD');
  assert.equal(dayOf(r,'2026-12-05').mark,'OD');
  assert.equal(r.summary.missPunch,1);
 });

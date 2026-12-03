@@ -396,9 +396,17 @@ Owner, 3 Dec 2026: "ye sabhi mispunch, halfday and od ko present mark karna hai 
 
 - In the Final Attendance Roster of every month up to and including November 2026 (the roster starts in November 2026), at every site: every MP (miss punch), every single punch (only In or only Out, also one HR decided Half day or Absent), every HD (half day, from the punch or from HR Pulse) and every OD day, of anyone, is `P`, a whole payable day. A single punch on a public holiday stays `PH-W`. The day keeps what it was in `asPresent` and its note says so. Roster 2 has no miss punch left.
 - A single punch that HR Pulse's locked Final Attendance marks `A` is `P` too (owner, 3 Dec 2026, "Haan, P karo", after Majri OC showed 9 such days still A): such a day is marked `single` when its punch is only In or only Out, in the months of this rule only. An HR Pulse `A` with no punch stays `A`.
-- December 2026 and every later month keep the rules of the Final Attendance Roster section (MP 0 until HR decides, HD ½, OD shown as OD).
+- December 2026 and every later month keep the rules of the Final Attendance Roster section (MP 0 until HR decides, OD shown as OD), except HD: see the next section.
 - A roster already locked for salary keeps its snapshot, and a salary already saved its figures, until they are locked or saved again.
 - The Azure setting `FINAL_ROSTER_PRESENT_UNTIL=YYYY-MM` moves the last month, `=off` ends it. `presentUntil`, `asPresent` in `shared/final-roster.mjs`; `test/final-roster-november-present.test.mjs` checks it.
+
+# Half day (HD) is P, a whole day, every month
+
+Owner, 3 Dec 2026: "MAKE HD TO P FOR EVERY USER ATTENDENCE WHERE U SEE THIS"; asked, he chose "P + full day paid".
+
+- In the Final Attendance Roster of every month, at every site, for everyone: an HD day (a punch shorter than 8 hours, HR's Half day decision on a single punch, or HR Pulse's locked Final Attendance HD) is `P`, a whole payable day. The day keeps HD in `asPresent` and its note says "half day counted present (full day)". It runs after the November rule (previous section).
+- A roster already locked for salary keeps its snapshot, and a salary already saved its figures, until they are locked or saved again.
+- The Azure setting `FINAL_ROSTER_HD_PRESENT=off` gives HD its half day back. `halfDayPresentOn`, `halfDayAsPresent` in `shared/final-roster.mjs`; `test/final-roster-half-day-present.test.mjs` checks it.
 
 # Final Attendance Roster reads leave and OD from HR Pulse
 

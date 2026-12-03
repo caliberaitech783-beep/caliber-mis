@@ -15,7 +15,9 @@ import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {setOtPaid} from '../shared/ot-switch.mjs';
 // These tests check the ordinary rules; November 2026's MP / HD / OD as present has its own test (final-roster-november-present).
+// HD as present (every month, 3 Dec 2026) has its own test too (final-roster-half-day-present).
 process.env.FINAL_ROSTER_PRESENT_UNTIL='off';
+process.env.FINAL_ROSTER_HD_PRESENT='off';
 // These tests check the OT rules, so OT is on here; test/ot-off.test.mjs checks the roster and salary with OT off.
 setOtPaid(true);
 // These tests use the whole of November 2026; the testing close on 20 Nov is checked in final-roster-close.test.mjs.

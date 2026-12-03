@@ -281,6 +281,17 @@ export function asPresent(day,date,until){
  const what=single?`single punch${day.mark==='MP'?'':` (HR had decided ${day.mark})`}`:PRESENT_LABEL[day.mark];
  return {...day,mark:'P',asPresent:day.mark,note:`${text(day.note)} · ${what} counted present, up to ${monthLabel(until)}`};
 }
+// Half day is present, every month (owner, 3 Dec 2026: "MAKE HD TO P FOR EVERY USER ATTENDENCE WHERE U SEE THIS";
+// asked, he chose "P + full day paid"): an HD day of anyone (a short punch, HR's decision on a single punch, or HR
+// Pulse's locked Final Attendance) is P, a whole payable day, in every month. The day keeps HD in asPresent and its
+// note says so. The Azure setting FINAL_ROSTER_HD_PRESENT=off gives HD its half day back.
+export function halfDayPresentOn(env=process.env){
+ return text(env?.FINAL_ROSTER_HD_PRESENT).toLowerCase()!=='off';
+}
+export function halfDayAsPresent(day,on=true){
+ if(!on||day?.mark!=='HD')return day;
+ return {...day,mark:'P',asPresent:'HD',note:`${text(day.note)} · half day counted present (full day)`};
+}
 
 // ---- Public Holiday credit from the days around it ----
 // Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the holiday" (Day 25, Day 26 PH, Day 27):
@@ -342,7 +353,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
  vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),rules=STAFF_RULES,env=process.env}){
- const presentUpTo=presentUntil(env),plMax=plMonthMax(env);
+ const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
  const inMonth=line=>days.includes(line.date);
@@ -376,6 +387,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    // months of the rule above it is P like every other single punch. Only the punch is looked at; HR Pulse's mark is kept in asPresent.
    if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punchOf.get(number+'|'+date)||null,rules)==='MP')day={...day,single:true};
    day=asPresent(day,date,presentUpTo);
+   day=halfDayAsPresent(day,hdPresent);
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
