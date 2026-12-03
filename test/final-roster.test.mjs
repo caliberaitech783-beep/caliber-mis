@@ -69,7 +69,7 @@ test('OT: a 12-hour Day / Night card over a Shift A / B / C card is the same wor
  assert.doesNotMatch(one.note,/0 trips or 0 hours/);
 });
 
-test('HR Holiday Master applies only to drivers/operators: no duty is PH and trip-card duty is PH-W (owner, 3 Dec 2026)',()=>{
+test('HR Holiday Master applies to drivers/operators and Other Staff; each keeps its PH calculation',()=>{
  const hrHoliday={date:'2026-11-09',name:'Deepawali',scope:'Majri OC',hr:true};
  assert.equal(driverDay({state:'locked',holiday:hrHoliday}).mark,'PH');
  assert.equal(driverDay({state:'locked',duties:[vlb('2026-11-09','S1',5)],holiday:hrHoliday}).mark,'PH-W','owner, 3 Dec 2026: duty on an HR holiday is PH-W (paid + ex-gratia)');
@@ -78,7 +78,7 @@ test('HR Holiday Master applies only to drivers/operators: no duty is PH and tri
   duties:[vlb('2026-11-08','S1',5)],locked:new Set(['2026-11-08','2026-11-09']),driverHolidays:[hrHoliday]});
  const driver=roster.people.find(p=>p.number==='8812'),staff=roster.people.find(p=>p.number==='9001');
  assert.equal(driver.days['2026-11-09'].mark,'PH-P','present on 8 Nov, the day before: the holiday is paid');
- assert.equal(staff.days['2026-11-09'].mark,'A','HR public holiday must not alter Other Staff');
+ assert.equal(staff.days['2026-11-09'].mark,'PH','HR public holiday also gives Other Staff PH');
 });
 
 test('Roster 1: a driver or operator day comes from the trip card of a day the Directors locked',()=>{
