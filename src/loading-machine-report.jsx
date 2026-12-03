@@ -1,5 +1,5 @@
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {StepBackButton} from './step-back.jsx';
+import {StepBackButton,StepHeadingBack} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport,dateLine,siteDateLine} from './date-shift-grid.jsx';
 import {BANDS,BAND_LABELS,IDLE_LIMIT,RED_AFTER,WAIT_LIMIT,STATES,TONE_LABELS,machineShifts,summarise,loadingLines,shiftTimeline,clockTags,shiftsNotWorked,idleText,groupKey,clockAt,breakdownText} from '../shared/loading-machine-report.mjs';
 import {tripEntries} from '../shared/trip-timing-report.mjs';
@@ -237,8 +237,10 @@ export function ShiftTimelines({entries=[],title='',step='',onPick=()=>{},onOpen
  const label=e=>single?'':[manyShifts&&day(e.date)+' · '+e.shift,(manyMachines||!manyShifts)&&e.door].filter(Boolean).join(' · ');
  // One shift names itself in full, with its hours; many shifts carry the name of what was opened.
  const one=drawn[0],heading=single?'Machine '+one.door+' · '+one.site+' · '+day(one.date)+' · '+one.shift+(one.axis.known?' · '+clockAt(one.axis.start)+' to '+clockAt(one.axis.start,one.axis.minutes):''):title;
- return <section className="lm-timeline" aria-label="Shift time-line">
-  <h3>{step}{single?'Shift time-line':'Shift time-lines'} · {heading}</h3>
+ // Owner, 3 Dec 2026: this step is drawn by hand, so it writes its own number and Back (AGENTS.md, Report step style).
+ const stepNo=Number(/^Step (\d+)/.exec(step)?.[1]||0);
+ return <section className="lm-timeline" aria-label="Shift time-line" data-step-no={stepNo||undefined}>
+  <div className="lm-tl-head"><h3>{step}{single?'Shift time-line':'Shift time-lines'} · {heading}</h3>{stepNo>1&&<StepHeadingBack step={stepNo}/>}</div>
   <Legend/>
   <div className="lm-tl-scroll"><div className="lm-tl-inner">{shown.map(e=><Strip key={e.id} entry={e} label={label(e)} single={single} onPick={onPick} onOpen={single?null:onOpen} picked={e.id===pickedId}/>)}</div></div>
   <p className="lm-tl-foot">{single

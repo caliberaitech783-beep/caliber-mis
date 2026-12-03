@@ -61,6 +61,10 @@
 /* The shift time-line: one strip per machine shift on the hours of the shift. Its own light card, so that the colours read the same by day and by night. */
 .lm-report .lm-timeline{padding:14px 16px;border:1px solid #d9cfe8;border-radius:12px;background:#fff;color:#2a2140;min-width:0}
 .lm-report .lm-timeline h3{margin:0 0 8px;font-size:16px;font-weight:750;color:#2a2140}
+/* Back to the step before stands at the right of the time-line's heading (owner, 3 Dec 2026). */
+.lm-report .lm-tl-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.lm-report .lm-tl-head h3{flex:1 1 320px;min-width:0}
+.lm-report .lm-tl-head .step-heading-back{margin-bottom:8px}
 .lm-report .lm-tl-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px;font-size:13px;font-weight:600}
 .lm-report .lm-tl-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .lm-report .lm-tl-legend i{display:inline-block;width:16px;height:12px;border-radius:3px}

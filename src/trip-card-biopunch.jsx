@@ -85,7 +85,7 @@ export default function TripCardBioPunch({session,ReportSection}){
  const against=view?.sheet?'your sheet and the bio-punch':'the bio-punch';
  return <div className="asc-page ssc-page">
   <p className="asc-intro">Your attendance Excel, Pulse-II trip cards and the biometric punches Pulse-II holds (machine direct from HR Pulse and files imported on Attendance Management), side by side for drivers and operators. Upload your sheet (or skip it to compare only trip card and bio-punch), choose the site, a log book and the dates, press Check. You get, date by date, your sheet P, the trip cards scanned and manual, the bio-punches and every difference; the trip cards that agree are counted as <b>OK, need no attention</b> and only the ones that need attention are listed. Nothing is changed in Pulse-II.</p>
-  <div className="asc-steps">
+  <div className="asc-steps" data-step-no="1">
    <section className="asc-step"><h2>1 · Your attendance Excel (optional)</h2>
     <label className={'asc-upload'+(file.busy?' busy':'')}><Upload size={16}/>{file.busy?'Reading the file…':sheet?'Choose another file':'Choose the Excel file'}<input type="file" accept=".xlsx,.xlsm,.xlk" disabled={file.busy||run.busy} onChange={choose}/></label>
     {sheet&&<p className="asc-note" role="status"><strong>{file.name}</strong> · sheet “{sheet.sheetName}” · {many(sheet.people.length,'employee')} · {sheet.filledDates.length?'marks from '+dmy(sheet.filledDates[0])+' to '+dmy(sheet.filledDates.at(-1)):'no date is marked'} <button type="button" className="asc-again" disabled={run.busy} onClick={removeFile}>Remove</button></p>}
