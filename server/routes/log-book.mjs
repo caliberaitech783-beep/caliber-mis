@@ -14,6 +14,7 @@ import {requireOperationalDate} from '../../shared/operational-start.mjs';
 import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
+import {REPORT_PIECES_SCHEMA} from '../services/report-pieces.mjs';
 import {registerOperationsSteps} from './operations-steps-api.mjs';
 export {assetBookKind} from '../../shared/equipment-kind.mjs';
 import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs';
@@ -411,7 +412,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   try{return await readSaveHandoverAnswer(async()=>(await withVlbTripHandovers(pool,[record],await filterLogBookSites(pool,req.logBookScope)))[0]);}
   catch(error){console.warn('[log-book] '+record.book_no+' is saved; answered without handover links:',error?.message||error);return linkVlbTripHandovers([record])[0]||record;}
  };
- const ensure=()=>ready??=(pool.query(LOG_BOOK_SCHEMA+SHIFT_ATTENDANCE_SCHEMA+HR_ATTENDANCE_CHANGE_SCHEMA+ATTENDANCE_DAY_STORE_SCHEMA+OPERATIONS_DAY_STORE_SCHEMA).catch(error=>{ready=null;throw error}));
+ const ensure=()=>ready??=(pool.query(LOG_BOOK_SCHEMA+SHIFT_ATTENDANCE_SCHEMA+HR_ATTENDANCE_CHANGE_SCHEMA+ATTENDANCE_DAY_STORE_SCHEMA+OPERATIONS_DAY_STORE_SCHEMA+REPORT_PIECES_SCHEMA).catch(error=>{ready=null;throw error}));
  const protect=[requireSession,requireAdministrator,async(req,res,next)=>{try{req.logBookScope=await getSiteScope(req.session);next()}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}}];
  registerLogBookDashboard(app,{pool,protect,ensureBooks:ensure});
  registerFleetReconciliation(app,{pool,protect,ensureBooks:ensure,pulseMasterSync,breakdownMirror});
