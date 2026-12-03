@@ -525,7 +525,8 @@ test('PH is paid from the days around it (owner, 3 Dec 2026: Day 25, Day 26 PH, 
  assert.equal(run('OD','PH','A'),'PH-P');
  assert.equal(run('HD','PH','A'),'PH-P');
  assert.equal(run('A','PH','A'),'PH','Rule 3: absent on both days');
- assert.equal(run('L','PH','LWP'),'PH','a leave day is not present');
+ assert.equal(run('L','PH','A'),'PH-P','owner, 3 Dec 2026: paid leave (L) counts as present');
+ assert.equal(run('LWP','PH','LWP'),'PH','leave without pay is not present');
  assert.equal(run('?','PH','MP'),'PH');
  assert.equal(paidShare('PH-P'),1);
  assert.equal(payableDays({P:1,'PH-P':1,PH:1}),2,'Rule 2 gives 2 days with the day present');
