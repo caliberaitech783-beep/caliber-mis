@@ -670,7 +670,9 @@ test('Save shift does not put Day or Night on a December VLB or ELB of a Shift A
   assert.equal(refused.status,409,JSON.stringify(refused.body));assert.match(refused.body.error,/LMV only/);
   assert.equal((await f.saved(30)).data.bookShiftCode,'S1','the card is not changed');
   assert.equal((await f.call('/api/caliber-recheck/shift',{logbookId:'31',shift:'D'})).status,200,'an LMV card takes Day');
-  assert.equal((await f.call('/api/caliber-recheck/shift',{logbookId:'32',shift:'N'})).status,200,'a card of a Night batch takes Night');
+  // Strict shift rule (3 Dec 2026, "No, LMV only"): a Night batch takes LMV cards only, so its ELB card is refused too.
+  const night=await f.call('/api/caliber-recheck/shift',{logbookId:'32',shift:'N'});
+  assert.equal(night.status,409,JSON.stringify(night.body));assert.match(night.body.error,/LMV only/);
  }finally{await f.close();}
 });
 

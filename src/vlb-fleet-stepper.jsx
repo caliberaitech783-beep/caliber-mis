@@ -1,5 +1,6 @@
 import {isJayantSite} from '../shared/site-shift-hours.mjs';
 import {manualEntryShiftIssue} from '../shared/duty-shift.mjs';
+import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 import React,{useState,useEffect} from 'react';
 import PreviousElbEntries from './previous-elb-entries.jsx';
 import WorkOrderJobSelect from './work-order-job-select.jsx';
@@ -77,20 +78,26 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
 
  const row=fleet[index]||null;
  const jayantSite=isJayantSite({site:batch.site});
- const lookupShiftHours=Number(form.shiftHours)||8;
+ // The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs): from duty date 1 Dec 2026 an ELB shift is 8 hours.
+ // 8 Hrs is then the only choice and is shown as chosen; a card saved on 12 Hrs or as Day / Night keeps its own, and
+ // Jayant keeps its Shift Master hours.
+ const savedHours=row?.logbook?.shiftHours??null;
+ const eightOnly=newRulesApplyOn(batch?.report_date)&&!jayantSite&&Number(savedHours)!==12&&!['day','night'].includes(row?.logbook?.manualShift)&&!['D','N'].includes(batch?.shift);
+ const shiftHours=eightOnly?8:form.shiftHours;
+ const lookupShiftHours=Number(shiftHours)||8;
  const canEditSaved=batch?.canEditSavedFleet===true;
  const [activeTab,setActiveTab]=useState('working'),[pulseTick,setPulseTick]=useState(0),[pulseLookup,setPulseLookup]=useState({key:'',loading:false,data:null,error:''});
  const [reliefRequestKey,setReliefRequestKey]=useState('');
  const additional=Boolean(reliefRequestKey);
  // Day / Night is for LMV only from duty date 1 Dec 2026 (owner, 2 Dec 2026; shared/duty-shift.mjs): the Shift list offers
  // Day or Night only where the save accepts it (a batch before 1 Dec, or the Day / Night this machine's saved card holds).
- // With both closed the batch shift is the only choice, so it is taken as chosen; Shift Hrs (8 or 12) is still picked.
+ // With both closed the batch shift is the only choice, so it is taken as chosen.
  const savedShift=row?.logbook?.manualShift||'';
  const shiftOpen=choice=>!manualEntryShiftIssue({choice,flexibleHours:true,bookDate:batch?.report_date,saved:savedShift});
  const dayOpen=shiftOpen('day'),nightOpen=shiftOpen('night');
  const manualShift=form.manualShift||(dayOpen||nightOpen?'':'batch');
  const twelveHourShift=['day','night'].includes(manualShift)||manualShift==='batch'&&['D','N'].includes(batch?.shift);
- const shiftIssue=manualEntryShiftIssue({choice:manualShift,shiftHours:form.shiftHours,flexibleHours:jayantSite,batchShift:batch?.shift,bookDate:batch?.report_date,saved:savedShift});
+ const shiftIssue=manualEntryShiftIssue({choice:manualShift,shiftHours,flexibleHours:jayantSite,batchShift:batch?.shift,bookDate:batch?.report_date,saved:savedShift,savedHours});
  const pulseShift=manualShift==='batch'?'':manualShift||'';
  const lookupKey=[batch?.id,row?.assetId,batch?.report_date,batch?.site,batch?.shift,pulseShift,lookupShiftHours].join(':');
  const api=async(url,method,body,signal)=>{
@@ -123,7 +130,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
   if(shiftIssue){setError(shiftIssue);return}
   setBusy(true);setError('');setNotice('');
   try{
-   const result=await api(`/api/vlb-batches/${batch.id}/fleet/${row.assetId}`,'POST',{...form,manualShift,...(jayantSite&&pulse?.shiftHours?{shiftHours:pulse.shiftHours}:{}),...(additional?{additionalCard:true}:{revision:row.logbook_revision}),idleHours:idleHours===null?'':String(idleHours),shiftStatus:'working',entryMode:'working-only',requestKey:reliefRequestKey||crypto.randomUUID()});
+   const result=await api(`/api/vlb-batches/${batch.id}/fleet/${row.assetId}`,'POST',{...form,manualShift,shiftHours,...(jayantSite&&pulse?.shiftHours?{shiftHours:pulse.shiftHours}:{}),...(additional?{additionalCard:true}:{revision:row.logbook_revision}),idleHours:idleHours===null?'':String(idleHours),shiftStatus:'working',entryMode:'working-only',requestKey:reliefRequestKey||crypto.randomUUID()});
    const list=result.fleet||fleet.map(item=>item.assetId===row.assetId?{...item,saved_at:new Date().toISOString(),shift_status:form.shiftStatus,draft:null,skipped:false}:item);
    setFleet(list);setReliefRequestKey('');setDirty(false);onChanged?.(result);
    const target=nextUnsaved(list,list.findIndex(item=>item.assetId===row.assetId));
@@ -192,7 +199,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
    <button type="button" id="elb-previous-tab" role="tab" aria-selected={activeTab==='previous'} aria-controls="elb-previous-panel" onClick={()=>setActiveTab('previous')}>Previous ELB entries</button>
   </nav>
   <p className="logbook-message">{batch.site} · {batch.report_date} · {batch.shift} · {row.door}</p>
-  <div className="logbook-fields"><label className="logbook-field"><span>Shift *</span><SmartSelect aria-label="Manual ELB Shift" required disabled={busy||additional} value={manualShift||''} onChange={event=>{const manualShift=event.target.value;setForm(current=>({...current,manualShift,shiftHours:['day','night'].includes(manualShift)||manualShift==='batch'&&['D','N'].includes(batch.shift)?12:current.shiftHours}));setDirty(true);setError('');}}><option value="">Select shift</option><option value="batch">Batch shift · {batch.shift}</option>{dayOpen&&<option value="day">Day (12 Hrs)</option>}{nightOpen&&<option value="night">Night (12 Hrs)</option>}</SmartSelect></label><label className="logbook-field"><span>Shift Hrs *</span><SmartSelect aria-label="Manual ELB Shift Hrs" required disabled={busy||jayantSite||additional} value={jayantSite?lookupShiftHours:form.shiftHours===''||form.shiftHours==null?'':Number(form.shiftHours)} onChange={event=>update('shiftHours',event.target.value===''?'':Number(event.target.value))}>{jayantSite?<option value={lookupShiftHours}>{lookupShiftHours} Hrs</option>:<><option value="">Select hours</option><option value={8} disabled={twelveHourShift}>8 Hrs</option><option value={12}>12 Hrs</option></>}</SmartSelect></label></div>{shiftIssue&&<p className="logbook-message" role="note">{shiftIssue}</p>}<p className="vlb-fleet-pulse-status" role="status">{pulseLoading?'Fetching breakdown hours from Pulse…':pulse?'Pulse breakdown hours loaded.':''}</p>
+  <div className="logbook-fields"><label className="logbook-field"><span>Shift *</span><SmartSelect aria-label="Manual ELB Shift" required disabled={busy||additional} value={manualShift||''} onChange={event=>{const manualShift=event.target.value;setForm(current=>({...current,manualShift,shiftHours:['day','night'].includes(manualShift)||manualShift==='batch'&&['D','N'].includes(batch.shift)?12:current.shiftHours}));setDirty(true);setError('');}}><option value="">Select shift</option><option value="batch">Batch shift · {batch.shift}</option>{dayOpen&&<option value="day">Day (12 Hrs)</option>}{nightOpen&&<option value="night">Night (12 Hrs)</option>}</SmartSelect></label><label className="logbook-field"><span>Shift Hrs *</span><SmartSelect aria-label="Manual ELB Shift Hrs" required disabled={busy||jayantSite||additional} value={jayantSite?lookupShiftHours:shiftHours===''||shiftHours==null?'':Number(shiftHours)} onChange={event=>update('shiftHours',event.target.value===''?'':Number(event.target.value))}>{jayantSite?<option value={lookupShiftHours}>{lookupShiftHours} Hrs</option>:eightOnly?<option value={8}>8 Hrs</option>:<><option value="">Select hours</option><option value={8} disabled={twelveHourShift}>8 Hrs</option><option value={12}>12 Hrs</option></>}</SmartSelect></label></div>{shiftIssue&&<p className="logbook-message" role="note">{shiftIssue}</p>}<p className="vlb-fleet-pulse-status" role="status">{pulseLoading?'Fetching breakdown hours from Pulse…':pulse?'Pulse breakdown hours loaded.':''}</p>
   {pulseError&&<p className="logbook-message error" role="alert">Pulse breakdown lookup failed: {pulseError} <button type="button" onClick={()=>setPulseTick(n=>n+1)}>Retry Pulse</button></p>}
   <div id="elb-working-panel" role="tabpanel" aria-labelledby="elb-working-tab" hidden={activeTab!=='working'}>
   <section className="logbook-section"><div className="logbook-fields vlb-fleet-fields" onKeyDown={focusNextElbField}>

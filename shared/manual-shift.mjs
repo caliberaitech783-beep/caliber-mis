@@ -1,11 +1,15 @@
 import {validShiftHours} from './site-shift-hours.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {bookShiftCode} from './trip-card-rules.mjs';
-import {dayNightEntryIssue} from './duty-shift.mjs';
+import {dayNightEntryIssue,lmvBatchDuty} from './duty-shift.mjs';
+import {newRulesApplyOn} from './duty-date-rules.mjs';
 export const MANUAL_SHIFTS=[{value:'day',label:'Day'},{value:'night',label:'Night'}];
 // The Day / Night choices the Shift list of a manual card offers (shared/duty-shift.mjs: LMV only from duty date 1 Dec
 // 2026; a card saved as Day / Night keeps its own choice). kind: 'vehicle', 'equipment' or 'lmv'.
-export const manualShiftChoices=({kind,bookDate,saved=''}={})=>MANUAL_SHIFTS.filter(shift=>!dayNightEntryIssue({kind,bookDate,choice:shift.value,saved}));
+// batchShift: the shift of the batch an LMV card is entered in. From duty date 1 Dec 2026 a Shift A (or Day) batch offers
+// Day only, a Shift C (or Night) batch Night only and a Shift B batch neither (the strict rule in shared/duty-shift.mjs).
+export const manualShiftChoices=({kind,bookDate,saved='',batchShift=''}={})=>MANUAL_SHIFTS.filter(shift=>!dayNightEntryIssue({kind,bookDate,choice:shift.value,saved})
+ &&(kind!=='lmv'||!batchShift||!newRulesApplyOn(bookDate)||shift.value===saved||shift.value===lmvBatchDuty(batchShift)));
 export const isManualShift=value=>MANUAL_SHIFTS.some(row=>row.value===value);
 export function manualShiftHours(input={}){
  const hours=Number(input.shiftHours);

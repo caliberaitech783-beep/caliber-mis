@@ -2,6 +2,8 @@ import {requireOperationalDate} from './operational-start.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {tripCardLocation} from './scan-site-match.mjs';
 import {CARD_SHIFTS} from './trip-card-rules.mjs';
+import {newRulesApplyOn} from './duty-date-rules.mjs';
+import {DAY_NIGHT_BATCH_LMV_ONLY,LMV_NOT_IN_SHIFT_B} from './duty-shift.mjs';
 export function parseScanContext(value){
  const {bookDate,location,cardShift}=value||{};
  if(!/^\d{4}-\d{2}-\d{2}$/.test(bookDate||'')||!Number.isFinite(Date.parse(bookDate+'T00:00:00Z'))||new Date(bookDate+'T00:00:00Z').toISOString().slice(0,10)!==bookDate||typeof location!=='string'||!location.trim()||location.length>200||!Object.hasOwn(CARD_SHIFTS,cardShift))throw new Error('Choose a valid card date, site and shift before scanning or uploading.');
@@ -67,4 +69,13 @@ export function scanContextError(gate){
  if(!gate)return 'Enter the card date, site and marked shift before scanning or uploading.';
  if(gate.mismatches.length)return 'Upload blocked: cards must have the same date, site and marked shift. '+gate.mismatches.map(card=>'Card '+card.ordinal+' ('+(card.filename||card.id)+'): '+card.issues.join('; ')).join(' | ');
  return gate.waiting?'Wait until every page has been read and its date and shift checked.':'Confirm the batch date, site and shift before proceeding.';
+}
+
+// The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs), for a new scan batch or a changed batch selection of
+// duty date 1 Dec 2026 onward: Trip Cards and Job Cards are scanned under Shift I, II or III only (Day / Night is for LMV
+// only), and LMV cards are not scanned into Shift II (LMV is Day in Shift I, Night in Shift III).
+export function scanContextShiftIssue(kind,context){
+ if(!context||!newRulesApplyOn(context.bookDate))return '';
+ if(context.logBookKind==='lmv')return context.cardShift==='II'?LMV_NOT_IN_SHIFT_B:'';
+ return ['Day','Night'].includes(context.cardShift)?DAY_NIGHT_BATCH_LMV_ONLY:'';
 }

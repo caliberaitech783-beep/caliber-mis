@@ -3,6 +3,9 @@ import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
 import {idleShiftHours} from '../shared/breakdown-hours-source.mjs';
 import {MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow} from '../shared/manual-shift.mjs';
+import {lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY} from '../shared/duty-shift.mjs';
+import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
+import {isJayantSite} from '../shared/site-shift-hours.mjs';
 import {transferPeriodLabel} from '../shared/log-book-transfers.mjs';
 import {assetForSiteOnDate} from '../shared/equipment-transfer-history.mjs';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
@@ -106,7 +109,7 @@ function harness({saveOptions={}}={}){
   const slots=[],effects=[];let cursor=0;
   const state=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return[slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value}]};
   const Null=()=>null;
- const scope={confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
+ const scope={confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow,lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY,newRulesApplyOn,isJayantSite,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
   for(const name of ['WorkOrderJobSelect','ManualLogBookDetails','BreakdownHoursField','SmartSelect','DoorCombobox','EmployeeIdLookup','ManualBookDate','Plus','Save','Trash2','RotateCcw','BookOpen','Search','ChevronsLeft','ChevronsRight','Pencil','Printer','X','LogOut','Info','ListFilter'])scope[name]=Null;
   const Component=new Function(...Object.keys(scope),code+';return LogBookForm')(...Object.values(scope));
   const render=(kind='vehicle',props={})=>{cursor=0;effects.length=0;return Component({kind,session:{token:'test'},...props})};
@@ -139,9 +142,11 @@ test('LMV manual fills the default site without setting the shift',()=>{
  assert.equal(app.slots[0].shiftId,'');
 });
 
-test('manual VLB and ELB allow Day, Night and 12 hours even with a selected batch',()=>{
+// November cards only: from duty date 1 Dec 2026 the strict shift rule closes Day, Night and 12 Hrs on VLB and ELB (next tests).
+test('a November manual VLB and ELB allow Day, Night and 12 hours even with a selected batch',()=>{
  for(const kind of ['vehicle','equipment']){
   const app=harness(),props={vlbBatch:{id:'b1',site:'Jayant OC',report_date:'2026-11-01',shift:'S1'}};
+  app.render(kind,props);app.slots[0]={...app.slots[0],bookDate:'2026-11-01'};
   let tree=app.render(kind,props);
   const shift=all(tree,node=>node.props.name==='shiftId')[0];
   assert.equal(shift.props.disabled,false);
@@ -168,7 +173,27 @@ test('the Shift list of a December manual VLB or ELB has no Day or Night; LMV an
   assert.deepEqual(manual(kind,'2026-12-01'),[],kind+' from 1 December');
   assert.deepEqual(manual(kind,'2026-12-01',{form:{manualShift:'day',shiftHours:12},saved:{book_no:'B-1',data:{manualShift:'day'}}}),['manual:day'],kind+' saved as Day');
  }
- assert.deepEqual(manual('lmv','2026-12-01'),['manual:day','manual:night']);
+ assert.deepEqual(manual('lmv','2026-11-30'),['manual:day','manual:night'],'a November LMV card keeps both');
+});
+
+// Owner, 3 Dec 2026 (the strict shift rule): "in a shift day 12hrs entry and b shift lmv entry not allowed and c shift
+// night lmv entry allowed"; VLB and ELB "strictly work in 8 hrs only".
+test('from 1 December an LMV card takes only the shift its batch allows, and VLB / ELB have no 12 Hrs',()=>{
+ const form=(kind,shift,site='Sasti OC')=>{
+  const app=harness(),props={vlbBatch:{id:'b1',site,report_date:'2026-12-01',shift}};
+  app.render(kind,props);app.slots[0]={...app.slots[0],bookDate:'2026-12-01',location:site,cardShift:{S1:'I',S2:'II',S3:'III'}[shift]};
+  const tree=app.render(kind,props);
+  const options=name=>all(all(tree,node=>node.props.name===name)[0],node=>node.type==='option').map(node=>node.props.value);
+  return {shifts:options('shiftId').filter(Boolean),hours:options('shiftHours')};
+ };
+ assert.deepEqual(form('lmv','S1').shifts,['manual:day'],'Shift A batch: Day only');
+ assert.deepEqual(form('lmv','S3').shifts,['manual:night'],'Shift C batch: Night only');
+ assert.deepEqual(form('lmv','S2').shifts,[],'Shift B batch: no LMV entry');
+ for(const kind of ['vehicle','equipment']){
+  assert.ok(!form(kind,'S1').hours.includes(12),kind+' has no 12 Hrs');
+  assert.ok(form(kind,'S1').hours.includes(8));
+  assert.ok(form(kind,'S1','Jayant OC').hours.includes(12),kind+' at Jayant keeps its own hours');
+ }
 });
 
 test('ELB shares VLB keyboard flow and controls while retaining equipment fields',()=>withFrames(flush=>{

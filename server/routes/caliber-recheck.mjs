@@ -29,7 +29,8 @@ import {readScanMasters} from '../services/scan-master-cache.mjs';
 import {SCAN_MASTER_NAMES} from '../services/a-form-people-index.mjs';
 import {logBookSiteScope,siteAllowed,requireLogBookSite,employeeAtLocation,employeeOnHrList} from '../../shared/log-book-access.mjs';
 import {recheckSavedCard,recheckCard,recheckCounts,RECHECK_REASONS,SHIFT_REASONS,canConfirmSaved,canRefreshFromHr,attendanceGap} from '../../shared/caliber-recheck.mjs';
-import {cardDutyShift,dayNightEntryIssue} from '../../shared/duty-shift.mjs';
+import {cardDutyShift,dayNightEntryIssue,strictShiftIssue} from '../../shared/duty-shift.mjs';
+import {newRulesApplyOn} from '../../shared/duty-date-rules.mjs';
 import {bookShiftCode,selectedMasterShift} from '../../shared/trip-card-rules.mjs';
 import {matchesEmployeeReference} from '../../shared/employee-identity.mjs';
 import {needsDriverConfirm,employeeLeft,employeeDesignation,fetchRefusal} from '../../shared/caliber-id-check.mjs';
@@ -458,6 +459,10 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
    shiftName:master&&bookShiftCode(master.shiftName||master.name)===code?text(master.shiftName||master.name):choice.shiftName,
    ...(master?{shiftId:String(master.id),masterShiftStart:text(master.startTime||master.start)}:{}),
    shiftCorrection:{from:{bookShiftCode:text(data.bookShiftCode),cardShift:text(data.cardShift),shiftName:text(data.shiftName),manualShift:text(data.manualShift),shiftId:text(data.shiftId)},to:code,by,byName:nameOf(req),at}};
+  // The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs): from duty date 1 Dec 2026 a VLB or ELB card is
+  // Shift I, II or III only and an LMV card is Day or Night only. The card names no shift yet, so nothing is "kept".
+  {const strict=card.book_type==='lmv'&&!['D','N'].includes(code)?'LMV works in Day and Night shifts only from 1 December 2026. Choose Day or Night.':strictShiftIssue({kind:card.book_type,bookDate:card.date,data:{...patch,shiftHours:8}});
+   if(strict&&newRulesApplyOn(card.date))fail(strict.replace('Select the batch shift (Shift A, B or C)','Choose Shift I, II or III'),409);}
   const saved=await transaction(async client=>{
    const live=(await client.query(CARD_SQL+' FOR UPDATE',[card.id,OPERATIONAL_START])).rows[0];
    if(!live||Number(live.revision)!==Number(card.revision))fail('The card was changed meanwhile. Check the list again.',409);

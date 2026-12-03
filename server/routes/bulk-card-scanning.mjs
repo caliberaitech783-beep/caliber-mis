@@ -29,7 +29,7 @@ import {scanValidationClient} from '../rules/scan-validation-cache.mjs';
 import {createEntryReadSteps} from '../services/entry-read-steps.mjs';
 import {createScanFleetQueue} from '../rules/scan-fleet-queue.mjs';
 import {scanFleetAssignment,scanFleetIssues,scanFleetSignature,scanFleetBlockingMessage,scanFleetReviewNeedsRefresh} from '../../shared/scan-fleet-assignment.mjs';
-import {parseScanContext,scanContextNotes,scanContextIssues,scanCardSaveContextBlocked,scanContextGate,requireScanUploadContext,scanContextError,applyScanContext} from '../../shared/scan-batch-context.mjs';
+import {parseScanContext,scanContextNotes,scanContextIssues,scanCardSaveContextBlocked,scanContextGate,requireScanUploadContext,scanContextError,applyScanContext,scanContextShiftIssue} from '../../shared/scan-batch-context.mjs';
 import {normalizeScanEquipmentRows,scanEquipmentMatchIssues,tripRowWrittenMachine} from '../../shared/scan-machine-rules.mjs';
 import {withEquipmentAliases,equipmentAliasAttacher,loadEquipmentAliases,attachEquipmentAliases,scanBatchMismatches,createEquipmentAlias,aliasOtpEnabled,publicAlias,requeueHeldScanCards as requeueHeldScanCardsFor} from '../../shared/equipment-aliases.mjs';
 import {selectTripEquipment,resolvedMachineName,cardMachineKey} from '../../shared/scan-machine-rules.mjs';
@@ -411,7 +411,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   if(rows.length>25000)fail('Choose a shorter date range to export at most 25,000 cards.');
   res.set('Cache-Control','no-store').attachment('scan-history-'+bookKind+'-'+from+'-to-'+to+'.csv').type('text/csv').send(scanHistoryCsv(rows));
  }));
- app.post('/api/scan-batches',...protect,wrap(async(req,res)=>{if(!['vehicle','equipment'].includes(req.body.kind))fail('Choose Trip Cards or Job Cards.');let context;try{context=requireScanUploadContext(req.body.kind,req.body.expectedContext)}catch(e){fail(e.message)}if(context)requireLogBookSite(req.logBookScope,context.location);const batch=await createScanBatch(pool,{id:randomUUID(),kind:req.body.kind,name:req.body.name,user:req.session.login||req.session.name,expectedContext:context||undefined});res.status(201).json(batch);}));
+ app.post('/api/scan-batches',...protect,wrap(async(req,res)=>{if(!['vehicle','equipment'].includes(req.body.kind))fail('Choose Trip Cards or Job Cards.');let context;try{context=requireScanUploadContext(req.body.kind,req.body.expectedContext)}catch(e){fail(e.message)}{const strict=scanContextShiftIssue(req.body.kind,context);if(strict)fail(strict);}if(context)requireLogBookSite(req.logBookScope,context.location);const batch=await createScanBatch(pool,{id:randomUUID(),kind:req.body.kind,name:req.body.name,user:req.session.login||req.session.name,expectedContext:context||undefined});res.status(201).json(batch);}));
  app.post('/api/scan-batches/:id/remove',...protect,wrap(async(req,res)=>{const batch=await getBatch(pool,req.params.id);const c=await pool.connect();let blobs=[];try{await c.query('BEGIN');await c.query('SELECT id FROM mis_scan_batches WHERE id=$1 FOR UPDATE',[batch.id]);const cards=(await c.query('SELECT status,image_blob_key FROM mis_scan_cards WHERE batch_id=$1 FOR UPDATE',[batch.id])).rows;if(cards.some(card=>card.status==='posted'))fail('This batch contains saved log-book records and cannot be removed here.',409);blobs=cards.map(card=>card.image_blob_key).filter(Boolean);await c.query('DELETE FROM mis_scan_cards WHERE batch_id=$1',[batch.id]);await c.query('DELETE FROM mis_scan_batches WHERE id=$1',[batch.id]);await c.query('COMMIT');}catch(error){await c.query('ROLLBACK');throw error}finally{c.release()}if(imageStorage?.remove)for(const key of blobs)try{await imageStorage.remove(key)}catch{}res.json({removed:true});}));
  // Section 3 of the equipment alias spec: written machines no Pulse door answers, beside the Pulse
  // equipment at the site that no card names, category by category. Pairing applies the choice to the
@@ -688,7 +688,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.params.id]);
    const batch=await getBatch(c,req.params.id);
    if(batch.expected_context){if(scanContextIssues(batch.expected_context,selected).length)fail('This entry has a different scan selection. Start a new scan entry.',409);}
-   else{await c.query('UPDATE mis_scan_batches SET expected_context=$2::jsonb WHERE id=$1',[batch.id,JSON.stringify(selected)]);}
+   else{const strict=scanContextShiftIssue(batch.kind,selected);if(strict)fail(strict);await c.query('UPDATE mis_scan_batches SET expected_context=$2::jsonb WHERE id=$1',[batch.id,JSON.stringify(selected)]);}
    await c.query('COMMIT');res.json({expectedContext:batch.expected_context||selected});
   }catch(error){await c.query('ROLLBACK');throw error}finally{c.release()}
  }));
