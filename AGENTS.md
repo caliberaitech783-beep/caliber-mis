@@ -592,7 +592,7 @@ Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the 
 - **Rule 1, worked on the PH**: `PH-W`, a paid day, and the holiday worked goes to ex-gratia (2 days in all). HR Holiday Master dates too (3 Dec 2026).
 - **Rule 2, absent on the PH, present the day before or the day after**: `PH-P`, the holiday is paid (1 day), beside the day present. Present for this rule = P, PH-W, OD, HD or paid leave L (owner, 3 Dec 2026: "Paid leave ko bhi present gino"); LWP, A, MP and a day not locked are not.
 - **Rule 3, absent on the PH and on both days around it**: `PH`, not paid.
-- Holidays next to each other look past each other to the nearest day that is not a holiday. A day outside the roster's month is not read (a PH on the 1st or the last day looks at one side only).
+- Holidays next to each other look past each other to the nearest day that is not a holiday. A PH at the start of the month looks back into the month before (owner, 3 Dec 2026: "Pichhle mahine ka din bhi dekho"): that month as it was locked for salary, else as it stands now; it is read only when the first day of the month is a holiday (`monthBeforeDays` in `server/routes/final-roster.mjs`, `lastDayBefore`). The month after is not read: it is not locked when this month's salary is made, so a PH on the last day looks back only.
 - Both rosters, every site, every month built from now: wherever a day comes out `PH` (the MIS holiday calendar, or HR Pulse's Holiday Master for drivers). A roster already locked for salary keeps its snapshot until it is locked again.
 - The day's note says which date made it paid. Salary lines carry `phPaid`; the days are in `payableDays`.
 - `creditHolidays` in `shared/final-roster.mjs`; `test/final-roster.test.mjs` checks it.
