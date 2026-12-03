@@ -67,11 +67,15 @@ export function createStepsAsker({ask=askTimingSteps,onChange=()=>{},now=()=>Dat
 
 // What the report's header says after an answer: how long it took, and whether the reading was ready (read at 4 a.m. or
 // by someone before) or some mine-days were read now because a card was saved after their piece was made.
-const istClock=ms=>new Date(Number(ms)+330*60000).toISOString().slice(11,16);
+// The server sends the time as ISO text; a number of milliseconds is read too. A time it cannot read gives ''.
+const istClock=value=>{
+ const ms=typeof value==='number'?value:Date.parse(String(value||''));
+ return Number.isFinite(ms)?new Date(ms+330*60000).toISOString().slice(11,16):'';
+};
 export function servedLoadText(stats,ms){
  if(!stats)return '';
- const took='loaded in '+formatDuration(ms);
- if(stats.held&&stats.readySince)return took+' · ready since '+istClock(stats.readySince);
+ const took='loaded in '+formatDuration(ms),since=stats.held?istClock(stats.readySince):'';
+ if(since)return took+' · ready since '+since;
  if(stats.built>0)return took+' · '+stats.built+' mine-day'+(stats.built===1?'':'s')+' updated now';
  return took;
 }

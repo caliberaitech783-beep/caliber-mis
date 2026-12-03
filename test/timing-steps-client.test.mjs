@@ -90,6 +90,10 @@ test('the header says how long the report took, and whether it was ready or some
  assert.equal(servedLoadText({held:false,built:1,stored:29},6100),'loaded in 6 s · 1 mine-day updated now');
  assert.equal(servedLoadText({held:false,built:0,stored:30},900),'loaded in 1 s');
  assert.equal(servedLoadText(null,0),'');
+ // The server sends the time as ISO text (timing-steps-engine.mjs). Found in the local preview, 3 Dec 2026: reading it as
+ // a number threw "Invalid time value" and blanked the whole report at the second press.
+ assert.equal(servedLoadText({held:true,readySince:'2026-12-02T22:35:00.000Z',built:0},2400),'loaded in 2 s · ready since 04:05');
+ assert.equal(servedLoadText({held:true,readySince:'not a time',built:0},2400),'loaded in 2 s','a time it cannot read is left out, never an error');
 });
 
 test('a view is shown only by the step of its own kind',()=>{
