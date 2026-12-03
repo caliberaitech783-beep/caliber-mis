@@ -389,6 +389,15 @@ Set by the owner on 28 November 2026, from the payroll steps 1 to 3 and his "Fin
 - **Testing close on 20 Nov 2026, ended 3 Dec 2026** (owner, 3 Dec 2026: the November muster is the whole month, 1 to 30 Nov; `ROSTER_CLOSE_DEFAULT` is now empty, so no month closes early unless `FINAL_ROSTER_CLOSE_ON` sets a date. A roster locked for salary on the 1 to 20 Nov copy keeps that copy until a Director unlocks it with an OTP; then it is marked final and locked again over 30 days, and its salary saved again). Earlier (asked on 30 Nov 2026 for Majri OC: "as we are in testing the app we need the month closer to 20th of this month and active it for lock the salary roaster"): trip cards were approved only for 1 to 20 Nov, so the November 2026 roster holds 1 to 20 Nov only, its month has ended from 21 Nov, and Mark final and Lock for salary open on those days (`rosterRange`, `ROSTER_CLOSE_DEFAULT`). The page says so. Salary still divides by the calendar month's days. The Azure setting `FINAL_ROSTER_CLOSE_ON=YYYY-MM-DD` closes that date's month on that date, `=off` gives every month whole (a setting change restarts the app, no release). `test/final-roster-close.test.mjs` checks it.
 - `shared/final-roster.mjs` holds the rule, `server/routes/final-roster.mjs` the tables, routes and OTP, `src/final-roster.jsx` the screen; `test/final-roster.test.mjs` checks it.
 
+# November 2026: miss punch, half day and OD are present
+
+Owner, 3 Dec 2026: "ye sabhi mispunch, halfday and od ko present mark karna hai ... par ye sirf November month ke liye ... december month me ye lagu nahi hoga".
+
+- In the Final Attendance Roster of November 2026 every MP (miss punch not yet decided), HD (half day, from the punch, HR's decision on a single punch or HR Pulse) and OD day, of anyone, is `P`, a whole payable day. The day keeps what it was in `asPresent` and its note says so. Roster 2 has no miss punch left in November.
+- December 2026 and every other month keep the rules of the Final Attendance Roster section (MP 0, HD ½, OD shown as OD).
+- A roster already locked for salary keeps its snapshot, and a salary already saved its figures, until they are locked or saved again.
+- The Azure setting `FINAL_ROSTER_PRESENT_MONTHS=YYYY-MM[,YYYY-MM]` names the months, `=off` ends it. `presentMonths`, `asPresent` in `shared/final-roster.mjs`; `test/final-roster-november-present.test.mjs` checks it.
+
 # Final Attendance Roster reads leave and OD from HR Pulse
 
 Owner, 1 Dec 2026 ("Yes, do it"): after VTC Master, OD Master and Leave Master left the Masters menu (30 Nov 2026; kept in HR Pulse, Employee Master › Leave / OD / Gatepass / VTC), the roster reads the leave and OD approved in HR Pulse.
