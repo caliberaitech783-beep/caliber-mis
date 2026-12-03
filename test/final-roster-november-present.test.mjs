@@ -1,39 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRoster,presentMonths,asPresent,PRESENT_MONTHS_DEFAULT} from '../shared/final-roster.mjs';
+import {buildRoster,presentUntil,asPresent,PRESENT_UNTIL_DEFAULT} from '../shared/final-roster.mjs';
 
 // Owner, 3 Dec 2026: miss punch, half day and OD are present for November 2026 only; December keeps the rules.
+// Then: "make mp as full day attendence, single punch as full day attendence, for all sites till nov 2026".
 const PEOPLE=[{number:'3417',name:'Mahesh Kumar',designation:'Welder'}];
-const roster=(month,punches,more={})=>buildRoster({site:'Majri OC',month,today:'2026-12-31',people:PEOPLE,punches,env:{FINAL_ROSTER_CLOSE_ON:'off'},...more});
+const roster=(month,punches,more={})=>buildRoster({site:'Majri OC',month,today:'2026-12-31',people:PEOPLE,punches,env:{},...more});
 const dayOf=(r,date)=>r.people.find(p=>p.number==='3417').days[date];
 const punch=(date,inTime,outTime)=>({caliberCode:'CMPL3417',date,inTime,outTime,site:'Majri OC'});
 
-test('November 2026 is the default month', () => {
- assert.equal(PRESENT_MONTHS_DEFAULT,'2026-11');
- assert.deepEqual([...presentMonths({})],['2026-11']);
- assert.deepEqual([...presentMonths({FINAL_ROSTER_PRESENT_MONTHS:'off'})],[]);
- assert.deepEqual([...presentMonths({FINAL_ROSTER_PRESENT_MONTHS:'2026-11, 2026-10'})],['2026-11','2026-10']);
+test('the rule runs up to and including November 2026 by default', () => {
+ assert.equal(PRESENT_UNTIL_DEFAULT,'2026-11');
+ assert.equal(presentUntil({}),'2026-11');
+ assert.equal(presentUntil({FINAL_ROSTER_PRESENT_UNTIL:'off'}),'');
+ assert.equal(presentUntil({FINAL_ROSTER_PRESENT_UNTIL:'2026-12'}),'2026-12');
 });
 
-test('asPresent turns MP, HD and OD into P in a named month only', () => {
- const months=new Set(['2026-11']);
+test('asPresent turns MP, HD, OD and every single punch into P up to the month only', () => {
  for(const mark of ['MP','HD','OD']){
-  const day=asPresent({mark,note:'x'},'2026-11-05',months);
-  assert.equal(day.mark,'P');assert.equal(day.asPresent,mark);assert.match(day.note,/November 2026 only/);
-  assert.equal(asPresent({mark,note:'x'},'2026-12-05',months).mark,mark);
+  const day=asPresent({mark,note:'x'},'2026-11-05','2026-11');
+  assert.equal(day.mark,'P');assert.equal(day.asPresent,mark);assert.match(day.note,/up to November 2026/);
+  assert.equal(asPresent({mark,note:'x'},'2026-12-05','2026-11').mark,mark);
+  assert.equal(asPresent({mark,note:'x'},'2026-11-05','').mark,mark);
  }
- for(const mark of ['A','PH','L','LWP','P'])assert.equal(asPresent({mark},'2026-11-05',months).mark,mark);
+ assert.equal(asPresent({mark:'A',single:true,note:'x'},'2026-11-05','2026-11').mark,'P');
+ assert.match(asPresent({mark:'A',single:true,note:'x'},'2026-11-05','2026-11').note,/HR had decided A/);
+ for(const mark of ['A','PH','L','LWP','P','PH-W'])assert.equal(asPresent({mark},'2026-11-05','2026-11').mark,mark);
+ assert.equal(asPresent({mark:'PH-W',single:true},'2026-11-05','2026-11').mark,'PH-W');
 });
 
-test('a November roster pays MP, HD and OD as whole present days', () => {
- const novPunches=[punch('2026-11-02','08:00',''),punch('2026-11-03','08:00','12:00'),punch('2026-11-04','08:00','17:00')];
- const r=roster('2026-11',novPunches,{odStaff:[{number:'3417',from:'2026-11-05',to:'2026-11-05'}],env:{FINAL_ROSTER_CLOSE_ON:'off'}});
- assert.equal(dayOf(r,'2026-11-02').mark,'P');assert.equal(dayOf(r,'2026-11-02').asPresent,'MP');
- assert.equal(dayOf(r,'2026-11-03').mark,'P');assert.equal(dayOf(r,'2026-11-03').asPresent,'HD');
- assert.equal(dayOf(r,'2026-11-04').mark,'P');assert.equal(dayOf(r,'2026-11-04').asPresent,undefined);
- assert.equal(dayOf(r,'2026-11-05').mark,'P');assert.equal(dayOf(r,'2026-11-05').asPresent,'OD');
- const person=r.people.find(p=>p.number==='3417');
- assert.equal(person.payableDays,4);
+test('a November roster pays MP, HD, OD and decided single punches as whole present days', () => {
+ const novPunches=[punch('2026-11-02','08:00',''),punch('2026-11-03','08:00','12:00'),punch('2026-11-04','08:00','17:00'),punch('2026-11-06','','17:00'),punch('2026-11-07','08:00','')];
+ const sanctions=[{number:'3417',date:'2026-11-06',decision:'A',by:'hr',name:'HR'},{number:'3417',date:'2026-11-07',decision:'HD',by:'hr',name:'HR'}];
+ const r=roster('2026-11',novPunches,{odStaff:[{number:'3417',from:'2026-11-05',to:'2026-11-05'}],sanctions});
+ assert.equal(dayOf(r,'2026-11-02').asPresent,'MP');
+ assert.equal(dayOf(r,'2026-11-03').asPresent,'HD');
+ assert.equal(dayOf(r,'2026-11-04').asPresent,undefined);
+ assert.equal(dayOf(r,'2026-11-05').asPresent,'OD');
+ assert.equal(dayOf(r,'2026-11-06').asPresent,'A');
+ assert.equal(dayOf(r,'2026-11-07').asPresent,'HD');
+ for(const d of ['02','03','04','05','06','07'])assert.equal(dayOf(r,'2026-11-'+d).mark,'P');
+ assert.equal(dayOf(r,'2026-11-08').mark,'A');
+ assert.equal(r.people.find(p=>p.number==='3417').payableDays,6);
  assert.equal(r.summary.missPunch,0);assert.equal(r.summary.roster2Open,0);assert.equal(r.summary.halfDays,0);
 });
 
@@ -47,6 +55,6 @@ test('December keeps MP, HD and OD as they are', () => {
 });
 
 test('the setting off gives November its ordinary rules back', () => {
- const r=roster('2026-11',[punch('2026-11-02','08:00','')],{env:{FINAL_ROSTER_PRESENT_MONTHS:'off',FINAL_ROSTER_CLOSE_ON:'off'}});
+ const r=roster('2026-11',[punch('2026-11-02','08:00','')],{env:{FINAL_ROSTER_PRESENT_UNTIL:'off'}});
  assert.equal(dayOf(r,'2026-11-02').mark,'MP');
 });
