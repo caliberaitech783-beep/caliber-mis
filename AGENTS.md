@@ -555,3 +555,13 @@ Asked for on 2 December 2026: "keep a track on the November salary site wise ...
 
 - `hrLeaveOd` supplies HR Pulse Holiday Master dates as `holidays`. They are separate from the legacy MIS holiday calendar and apply only to HPC Driver / Operator lines in Roster 1.
 - On an HR public holiday, trip-card duty has precedence and is shown as `P`; a Driver / Operator without duty is `PH`. Other Staff does not inherit these HR Holiday Master marks.
+
+# HR Pulse's Working now reads Pulse-II's signed-in logins
+
+Owner, 3 December 2026, on HR Pulse's Dashboard: "also show how many users are working on which site". Asked what to count, he chose the logins signed in right now, in both softwares (HR Pulse and Pulse-II).
+
+- HR Pulse's Dashboard shows one line: the total, then one button a site with its count and the names on a click (caliber-hr `server/working-now.mjs`, `src/WorkingNow.tsx`). Pulse-II gives its half to HR Pulse's server: `GET /api/integrations/hr/working-now`, with the key both servers share (`HR_SYNC_KEY` here, `MIS_SYNC_KEY` there) in the header `X-HR-Pulse-Key`. The browser never calls it.
+- A login is working now when one of its sessions was seen in the last 3 minutes (`auth_sessions.last_seen_at`: an open tab reports itself every minute and every request touches its session). One line a login, its latest session; Tender tracking sessions are left out.
+- The place is the one the User Sessions screen shows (`userSessionLocationName`), sent with `scope` (site, several, all, none) and the sites as a list, so HR Pulse can put a login of both softwares on one line under one site.
+- It only reads, and it is not written to the audit trail (HR Pulse asks at most twice a minute). Without the key set on this server nobody gets the list; HR Pulse then counts its own logins and says so.
+- `server/routes/working-now-hr.mjs`; `test/working-now-hr.test.mjs` checks it.
