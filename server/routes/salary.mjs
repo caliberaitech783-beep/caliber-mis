@@ -143,9 +143,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  const onRun=(run,number)=>(run?.lines||[]).some(line=>String(line.number)===String(number));
  const liveArrear=async(db,siteKey,month,forUpdate=false)=>(await db.query(`SELECT id,ar_no,site,month,from_month,to_month,arrear_date::text AS arrear_date,lines,totals,saved_name,saved_by,saved_at FROM mis_salary_arrears WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL${forUpdate?' FOR UPDATE':''}`,[siteKey,month])).rows[0]||null;
  const arrearOut=row=>row&&{arNo:row.ar_no,site:row.site,month:row.month,from:row.from_month,to:row.to_month,arrearDate:row.arrear_date,lines:row.lines,totals:row.totals,savedBy:row.saved_name||row.saved_by,savedAt:row.saved_at};
- const liveAdjustments=async(db,siteKey,month,viewer)=>(await db.query('SELECT *,entry_date::text AS entry_date_text FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(row=>{
+ const liveAdjustments=async(db,siteKey,month,mayDelete)=>(await db.query('SELECT *,entry_date::text AS entry_date_text FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL ORDER BY employee_name,employee_number',[siteKey,month])).rows.map(row=>{
   const entry=adjustOut(row);
-  return viewer===row.entered_by&&(entry.otherIncome||entry.otherDeduction)?{...entry,deleteId:String(row.id)}:entry;
+  return mayDelete&&(entry.otherIncome||entry.otherDeduction)?{...entry,deleteId:String(row.id)}:entry;
  });
 
  async function overview({month,user}){
@@ -379,9 +379,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
  async function adjustments({site,month,user}){
   const at=place(site,month);
-  await allow(user,at.site);
+  const role=await allow(user,at.site);
   await ensure();
-  const [entries,loans,people]=await Promise.all([liveAdjustments(pool,at.siteKey,month,lower(user.login)),hrLoanDues(month),hrLoans?sitePeople(at.siteKey):new Map()]);
+  const [entries,loans,people]=await Promise.all([liveAdjustments(pool,at.siteKey,month,role.prepare),hrLoanDues(month),hrLoans?sitePeople(at.siteKey):new Map()]);
   // The people of the site whose Salary advance and Loan advance come from HR Pulse this month (read only on the screen).
   const fromHr=loans.dues?Object.fromEntries([...people.keys()].filter(n=>loans.dues.has(n)).map(n=>{const due=loans.dues.get(n);return [n,{salaryAdvance:due.salaryAdvance,loanAdvance:due.loanAdvance}];})):{};
   return {site:at.site,month,entries,hrLoans:{connected:Boolean(loans.dues),problem:loans.problem,people:fromHr}};
@@ -432,7 +432,6 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+at.siteKey+':'+month]);
    const row=(await client.query('SELECT * FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,month,no])).rows[0];
    if(!row||String(row.id)!==String(deleteId)||(!Number(row.other_income)&&!Number(row.other_deduction)))throw fail(409,'This entry has changed or already been deleted. Reload Saved entries.');
-   if(row.entered_by!==who)throw fail(403,'Only the user who saved this entry can delete it.');
    const scheme=personScheme((await readMasters(client,[no])).get(no));
    for(const run of await liveRuns(client,at.siteKey,month,true))if(run.scheme==='ALL'||run.scheme===scheme||onRun(run,no))refuseAfterSave(run);
    await client.query('UPDATE mis_salary_adjustments SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[row.id,iso(),who]);

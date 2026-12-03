@@ -378,7 +378,7 @@ Set by the owner on 28 November 2026, from the payroll steps 1 to 3 and his "Fin
   - "present days only": payable days = P + PH-W + OD + half of HD. `A`, `PH`, `MP` and `?` are not paid (`VTC` too, only on rosters saved before 1 Dec 2026). The one addition, which he made the same day, is the paid leave of other staff: `L` is a payable day and `LWP` is not (the Leave Master section below).
   - "Weekly off is not applicable in our organization": there is no weekly-off mark; every day is a working day.
   - "vtc not to be counted": a VTC day showed as `VTC` and was not paid. **Replaced** (owner, 1 Dec 2026: "put the VTC user to OD", he chose "Roster: VTC days as OD (paid)"): a VTC training day, from HR Pulse or a VTC Master entry saved before, is `OD` and paid, for drivers and other staff, on a public holiday too; the note says "VTC training". A locked HR Pulse day of VTC is OD. A day worked stays P.
-  - A single punch (only In or only Out) is `MP`, not paid, until HR decides it Present, Half day or Absent with a reason: "can edited from absent to present, but maintain a user wise report who has sanctioned the since punch for audit review". Every decision is kept in `mis_roster_punch_sanctions` (who, when, why; a later decision replaces an earlier one and both stay), and **Single punch audit** on the page lists them user-wise.
+  - A single IN punch is `MP`, not paid, until HR decides it Present, Half day or Absent with a reason: "can edited from absent to present, but maintain a user wise report who has sanctioned the since punch for audit review". Every decision is kept in `mis_roster_punch_sanctions` (who, when, why; a later decision replaces an earlier one and both stay), and **Single punch audit** on the page lists them user-wise. An OUT-only punch follows the later all-sites rule below and is P without a decision.
   - "not ot hrs, it is ot days", and "no OT shall be provided if the trip card trips are 0 for the VLB. For ELB, if there are no hours, then it should not allow OT working. That is very mandate." A driver's or operator's OT days of a date are the duties of that date after the first that show work: a duty with a VLB card needs trips, a duty of ELB or LMV cards only needs working hours (`dutyShowsWork`, `otDaysOf`). The system gives no way to override this.
   - Owner, 2 Dec 2026 (Majri OC, CMLL1721: a water tanker entry of 12 hours beside his normal 8-hour duty showed PD+1, PD+1+2, PN+1+3, PN+3 and was paid as OT; "yes fix the final roster OT rule"): a 12-hour Day / Night duty whose Shift Master hours (`sched`) meet a Shift A / B / C duty of the same date is the same work and gives no OT; the A / B / C duties keep their OT among themselves (PD+1 and PN+3: 0, PD+1+2 and PN+1+3: 1). Without Shift Master times a Day / Night and an A / B / C duty of one date are taken as one; a Day / Night duty that meets no A / B / C duty is separate work. The day's note says so. This matches the OT & Multiple Duties REVIEW case and the MIS-HR OT report, which pay no OT for it (`separateDuties` in `shared/duty-overlap.mjs`; `test/final-roster.test.mjs`). A VLB or ELB card of 12 Hrs under Shift A / B / C from duty date 1 Dec 2026 is read the same way (the duty line's `twelve`; see "Day / Night is for LMV only").
   - Owner, 2 Dec 2026 (the month-wise register showed CMLL1721 with 9 double-duty days, "but it is 7"): the attendance register's **Double** (month-wise, Step 1 sites, batch-wise boxes and categories) counts a day only when it has two or more separate duties by the same rule, so PD+1 and PN+3 are not double, PD+1+2 still is; the day's code keeps every card. The register read (`attendanceAnswer`, also what this roster reads) now carries each duty's Shift Master times (`sched`); before, only the OT pay read had them, so the roster always took the no-times fallback. A Day / Night card at a site without Day / Night in the Shift Master takes the start and hours saved on it (`savedWindow`). `test/register-double-overlap.test.mjs` checks the read, the register and the roster together.
@@ -397,9 +397,23 @@ Owner, 3 Dec 2026: "ye sabhi mispunch, halfday and od ko present mark karna hai 
 
 - In the Final Attendance Roster of every month up to and including November 2026 (the roster starts in November 2026), at every site: every MP (miss punch), every single punch (only In or only Out, also one HR decided Half day or Absent), every HD (half day, from the punch or from HR Pulse) and every OD day, of anyone, is `P`, a whole payable day. A single punch on a public holiday stays `PH-W`. The day keeps what it was in `asPresent` and its note says so. Roster 2 has no miss punch left.
 - A single punch that HR Pulse's locked Final Attendance marks `A` is `P` too (owner, 3 Dec 2026, "Haan, P karo", after Majri OC showed 9 such days still A): such a day is marked `single` when its punch is only In or only Out, in the months of this rule only. An HR Pulse `A` with no punch stays `A`.
-- December 2026 and every later month keep the rules of the Final Attendance Roster section (MP 0 until HR decides, OD shown as OD), except HD: see the next section.
+- December 2026 and every later month keep the rules of the Final Attendance Roster section (an unmatched IN remains MP 0 until HR decides, OD shown as OD), except HD and unmatched OUT: see the next sections.
 - A roster already locked for salary keeps its snapshot, and a salary already saved its figures, until they are locked or saved again.
 - The Azure setting `FINAL_ROSTER_PRESENT_UNTIL=YYYY-MM` moves the last month, `=off` ends it. `presentUntil`, `asPresent` in `shared/final-roster.mjs`; `test/final-roster-november-present.test.mjs` checks it.
+
+# An unmatched OUT punch is present at every site
+
+Owner, 3 December 2026: a day whose only biometric punch is an unmatched OUT must be Present (`P`) wherever this case
+is found, at every site. This is not limited to November: it applies to every date. An unmatched IN still remains `MP`
+for HR to decide.
+
+- `punchMark` returns P for OUT-only and MP for IN-only. `staffDay` keeps `outOnly` and writes the rule in the day's note.
+- A locked HR Pulse Final Attendance A / MP over an OUT-only raw day is changed to P by `outOnlyAsPresent`; the HR mark
+  stays in `asPresent` for audit. A locked A with no punch or with an IN-only punch stays A.
+- HR Pulse applies the same rule in its DAT calculation and runs a one-time correction of already locked OUT-only rows,
+  so its Final Report, payroll feed and Pulse-II agree.
+- A roster already locked for salary keeps its snapshot until a Director unlocks and locks it again.
+- `test/final-roster-out-only-present.test.mjs` checks every-site, later-month and locked-HR cases.
 
 # Half day (HD) is P, a whole day, every month
 
@@ -605,6 +619,7 @@ Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the 
 - Both rosters, every site, every month built from now: wherever a day comes out `PH` (the MIS holiday calendar, or HR Pulse's Holiday Master for drivers). A roster already locked for salary keeps its snapshot until it is locked again.
 - The day's note says which date made it paid. Salary lines carry `phPaid`; the days are in `payableDays`.
 - `creditHolidays` in `shared/final-roster.mjs`; `test/final-roster.test.mjs` checks it.
+- **Attendance Month-wise / Batch-wise show it too** (owner, 3 Dec 2026, Majri OC, CMPL21365 ABDUL MAJID: Salary Processing paid 23 days, 22 duties from 9 to 30 Nov and Diwali on 8 Nov by Rule 2, while the register showed "Duties 22"; asked, he chose "23 is right"). The register reads the same holidays (`GET /api/reports/manpower/holidays`, `server/routes/register-holidays.mjs`: Pulse-II's calendar and HR Pulse's Holiday Master, the login's sites; HR not answering leaves only its holidays out and the page says so) and applies `creditHolidays`: a locked holiday with no duty is **PH-P** (paid) or **PH**, a holiday worked stays P1 / P2 / P3. Step 3 has **PH paid** and **Days + PH** (days present + PH-P), the days the salary pays a driver / operator. A day before or after outside the dates shown is not read. `test/register-holidays.test.mjs` checks it.
 
 # HR Pulse's Working now reads Pulse-II's signed-in logins
 
@@ -622,5 +637,6 @@ Owner, 3 Dec 2026 (Majri OC, 13247: HR Pulse's locked Final Attendance showed A 
 
 - In the Final Attendance Roster, Roster 2 (other staff), at a site whose work type is OB (Leave Master; every site is OB until changed): a day that comes out `A` while the biometric has both In and Out more than 1 hour apart is `P`, a whole payable day. This covers HR Pulse's locked `A`. The day keeps `A` in `asPresent` and its note gives the hours.
 - One hour or less, a single punch, no punch, drivers / operators and Coal sites are not touched.
+- A day HR Pulse locked as A sends no punch, only a correction A (`Locked in HR Pulse as not worked`). HR Pulse puts the In and Out of that date's duty on it (caliber-hr `server/mis-biometric-punches.mjs`); `machineDays` keeps the day out of every biometric check as before and hands its times apart (`lockedWorked`), which only this rule reads (`lockedPunches` in `buildRoster`).
 - A roster already locked for salary keeps its snapshot until it is locked again.
 - The Azure setting `FINAL_ROSTER_SHORT_PUNCH_HOURS=<hours>` moves the limit, `=off` ends it. `shortPunchHours`, `shortPunchPresent` in `shared/final-roster.mjs`; `test/final-roster-short-punch-present.test.mjs` checks it.
