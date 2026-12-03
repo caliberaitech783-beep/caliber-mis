@@ -3,12 +3,16 @@
 // opened earlier stays on the page, hidden, with its figures and the step reached in it.
 // Sr 1 · Salary status, site-wise: the table of his photo read live, one line per site (shared/payroll-dashboard.mjs;
 // routes: server/routes/payroll-dashboard.mjs). Pressing a line opens Step 2 under it: the days of the site, the
-// people not on the salary master, or the people without bank details. It reads only; nothing is decided here.
+// people not on the salary master, or the people without bank details. A date of Step 2 · Days opens to the end under
+// it: its approvals, the people on duty and one person's cards (src/payroll-day-steps.jsx).
+// Sr 3 · Exceptions, site-wise (src/payroll-exceptions.jsx). It reads only; nothing is decided here.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {PAYROLL_PANELS,monthChoices,defaultMonth} from '../shared/payroll-dashboard.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {istTime} from '../shared/attendance-approval.mjs';
 import SalaryTracker from './salary-tracker.jsx';
+import DaySteps from './payroll-day-steps.jsx';
+import ExceptionsPanel from './payroll-exceptions.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './payroll-dashboard.css';
@@ -20,9 +24,12 @@ const count=value=>Number(value||0).toLocaleString('en-IN');
 const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
 const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
 const LIST_NAME={days:'days','not-on-master':'people not on the salary master','no-bank':'people without bank details'};
+// "Counted in attendance" of a date: green when the register holds it, red when it is left out, grey for no work.
+const COUNTED_LOOK={yes:'pd-done','no-work':'pd-day-none','no-open':'pd-day-sent_back','no-shifts':'pd-day-sent_back'};
 
 // Sr 1 as it is drawn: Step 1 the sites, Step 2 under it for the line and figure pressed (pick = {site,siteKey,list}).
-export function SalaryStatusView({ReportSection,month,data,busy=false,error='',pick=null,detail=null,detailError='',reading=false,onOpen,onRefresh}){
+// dayPick: the date of Step 2 · Days that is open; daySteps: its steps (Step 3 to 5), drawn under Step 2.
+export function SalaryStatusView({ReportSection,month,data,busy=false,error='',pick=null,detail=null,detailError='',reading=false,dayPick='',daySteps=null,onOpen,onOpenDay=()=>{},onRefresh}){
  const monthName=monthLabel(month).split(' ')[0],range=data?.window,picked=(line,list)=>pick?.siteKey===line.siteKey&&pick.list===list;
  const opener=(line,list,text)=>line.total?text:<button type="button" className="pd-open" aria-pressed={picked(line,list)} aria-label={`Open the ${LIST_NAME[list]} of ${line.site}`} onClick={()=>onOpen(line,list)}>{text}</button>;
  const columns=[{key:'site',label:'Site',value:r=>r.site},
@@ -44,7 +51,12 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
  const held=[...holders.map(one=>`${one.days} at ${one.label}${one.names.length?' ('+one.names.join(', ')+')':''}`),...(reopened?[`${reopened} reopened by OTP, for a correction at the site`]:[])];
  const dayColumns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},
   {key:'label',label:'Stands at',value:r=>r.label,render:r=><span className={'pd-state pd-day-'+r.state}>{r.label}</span>},
-  {key:'approvers',label:'Who can approve',value:r=>r.state==='waiting'?names(r.level):''}];
+  {key:'approvers',label:'Who can approve',value:r=>r.state==='waiting'?names(r.level):''},
+  // Owner, 3 Dec 2026: a date no longer reads only "Locked". What the day holds, and whether the register counts it.
+  {key:'batches',label:'Batches',value:r=>r.batches?`${r.batches} · ${(r.shifts||[]).join(', ')}`:''},
+  {key:'lockedAt',label:'Locked on',value:r=>r.lockedAt?istTime(r.lockedAt):''},{key:'lockedBy',label:'Locked by',value:r=>r.lockedBy||''},
+  {key:'counted',label:'Counted in attendance',value:r=>r.countedLabel||'',render:r=>r.countedLabel?<span className={'pd-state '+COUNTED_LOOK[r.counted]}>{r.countedLabel}</span>:''},
+  {key:'different',label:'Done differently',value:r=>r.different||'',wrap:true}];
  const personColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name},{key:'designation',label:'Designation',value:r=>r.designation||''},{key:'department',label:'Department',value:r=>r.department||''}];
  const stepTitle=pick?.list==='days'?`Step 2 · Days of ${pick.site} · ${monthLabel(month)}`:pick?.list==='not-on-master'?`Step 2 · Not on the salary master · ${pick.site}`:pick?`Step 2 · No bank details · ${pick.site}`:'';
 
@@ -64,8 +76,9 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
   {pick&&detailError&&<p className="cr-error" role="alert">{detailError}</p>}
   {pick&&!detail&&!detailError&&<p className="cr-progress" role="status">Reading the {LIST_NAME[pick.list]} of {pick.site}…</p>}
   {pick&&detail&&pick.list==='days'&&<ReportSection key={'pd-days-'+pick.siteKey} reportKey="Payroll Dashboard days" title={stepTitle} category="payroll-dashboard-days" dataReady={!reading} recordDateFilter={false}
-   description={held.length?'Waiting: '+held.join('; ')+'.':'No day of this site waits at an approval level.'}
-   rows={detail.boxes||[]} columns={dayColumns} rowKey={r=>r.date} emptyMessage="No date in this month."/>}
+   description={(held.length?'Waiting: '+held.join('; ')+'.':'No day of this site waits at an approval level.')+' Press a date for its approvals, the people on duty and their cards.'+(detail.registerRead===false?' "Counted in attendance" could not be read just now.':'')}
+   rows={detail.boxes||[]} columns={dayColumns} rowKey={r=>r.date} rowClassName={r=>r.date===dayPick?'report-row-picked':''} onRowClick={r=>onOpenDay(r.date)} emptyMessage="No date in this month."/>}
+  {pick&&detail&&pick.list==='days'&&dayPick&&daySteps}
   {pick&&detail&&pick.list==='not-on-master'&&<ReportSection key={'pd-master-'+pick.siteKey} reportKey="Payroll Dashboard not on master" title={stepTitle} category="payroll-dashboard-master" dataReady={!reading} recordDateFilter={false}
    description="No salary can be worked out for these people yet: they have no salary master line, or the line lacks what is named. The salary master is filled from HR Pulse."
    rows={detail.people||[]} columns={[...personColumns,{key:'missing',label:'What is missing',value:r=>r.missing||''}]} rowKey={r=>r.employeeId} emptyMessage="Everybody at this site is on the salary master."/>}
@@ -79,6 +92,8 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
 function SalaryStatus({session,fetcher,ReportSection,month,active}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [pick,setPick]=useState(null),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState(''),[reading,setReading]=useState(false);
+ // The date of Step 2 · Days that is open, and how many times Refresh was pressed (the date's steps read again on it).
+ const [dayPick,setDayPick]=useState(''),[refreshed,setRefreshed]=useState(0);
  const run=useRef(0),detailRun=useRef(0),readAt=useRef(0),again=useRef(null);
  const ask=async url=>{
   const response=await fetcher(url,{cache:'no-store',headers:{Authorization:'Bearer '+session.token}}),answer=await response.json().catch(()=>({}));
@@ -97,9 +112,12 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
   catch(e){if(detailRun.current===mine){setDetailError(e.message);setDetail(null);}}
   finally{if(detailRun.current===mine)setReading(false);}
  };
- const refresh=()=>{void load();if(pick)void loadDetail(pick);};
- again.current=refresh;
- useEffect(()=>{setData(null);setPick(null);setDetail(null);setDetailError('');void load();return()=>{run.current++;detailRun.current++;};},[month]);
+ const reread=()=>{void load();if(pick)void loadDetail(pick);};
+ // The Refresh button reads the open date's steps again too. The 5-minute reading does not: People on duty is the
+ // attendance register's own read, and it is not asked again by itself.
+ const refresh=()=>{reread();setRefreshed(value=>value+1);};
+ again.current=reread;
+ useEffect(()=>{setData(null);setPick(null);setDetail(null);setDetailError('');setDayPick('');void load();return()=>{run.current++;detailRun.current++;};},[month]);
  useEffect(()=>{
   if(!active)return undefined;
   const tick=()=>{if(document.visibilityState==='visible'&&readAt.current&&Date.now()-readAt.current>=PAYROLL_REFRESH_MS)again.current?.();};
@@ -107,16 +125,19 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
   document.addEventListener('visibilitychange',tick);
   return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);};
  },[active]);
- const open=(line,list)=>{const chosen={site:line.site,siteKey:line.siteKey,list};setPick(chosen);setDetail(null);void loadDetail(chosen);};
- return <SalaryStatusView ReportSection={ReportSection} month={month} data={data} busy={busy} error={error} pick={pick} detail={detail} detailError={detailError} reading={reading} onOpen={open} onRefresh={refresh}/>;
+ const open=(line,list)=>{const chosen={site:line.site,siteKey:line.siteKey,list};setPick(chosen);setDetail(null);setDayPick('');void loadDetail(chosen);};
+ const daySteps=pick?.list==='days'&&dayPick?<DaySteps key={pick.siteKey+dayPick} session={session} fetcher={fetcher} ReportSection={ReportSection} site={pick.site} date={dayPick} first={3} refresh={refreshed}/>:null;
+ return <SalaryStatusView ReportSection={ReportSection} month={month} data={data} busy={busy} error={error} pick={pick} detail={detail} detailError={detailError} reading={reading}
+  dayPick={dayPick} daySteps={daySteps} onOpen={open} onOpenDay={setDayPick} onRefresh={refresh}/>;
 }
 
 // The screen of each Sr No. A new Sr No is named in PAYROLL_PANELS (shared/payroll-dashboard.mjs) and drawn here.
 // Sr 2 is the Salary Tracker (src/salary-tracker.jsx): drawn here without a heading or month picker of its own, on the
 // page's month and through the page's reader. It reads when it is opened, when the month changes while it is on screen
 // and on its Refresh button; never by itself, and nothing while another Sr No is on screen.
+// Sr 3 is the exceptions of the month, site-wise (src/payroll-exceptions.jsx): read as Sr 2 is, never by itself.
 const TrackerPanel=({session,fetcher,ReportSection,month,active})=><SalaryTracker session={session} fetcher={fetcher} ReportSection={ReportSection} month={month} active={active} embedded/>;
-const PANEL_VIEWS={1:SalaryStatus,2:TrackerPanel};
+const PANEL_VIEWS={1:SalaryStatus,2:TrackerPanel,3:ExceptionsPanel};
 
 export default function PayrollDashboard({session,fetcher=fetch,ReportSection,initialSr=PAYROLL_PANELS[0].sr,today=istToday()}){
  const months=useMemo(()=>monthChoices(today),[today]);

@@ -106,7 +106,7 @@ test('months: from November 2026, opening on the month that ended; only built Sr
  assert.equal(defaultMonth('2026-12-02'),'2026-11');
  assert.deepEqual([monthChoices('2027-01-15').length,defaultMonth('2027-01-15'),defaultMonth('2026-11-10')],[3,'2026-12','2026-11']);
  assert.deepEqual([monthDates('2026-11').length,monthDates('2027-02').at(-1)],[30,'2027-02-28']);
- assert.deepEqual(PAYROLL_PANELS,[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'}]);
+ assert.deepEqual(PAYROLL_PANELS,[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'},{sr:3,name:'Exceptions, site-wise'}]);
 });
 
 const MAJRI=canonicalSiteName('Majri OC'),SASTI=canonicalSiteName('Sasti OC');
@@ -247,7 +247,9 @@ test('the routes answer through the MIS allow-list, as reads only, and the serve
  const routes=new Map(),app={get:(path,...handlers)=>routes.set(path,handlers)};
  const seen=[];
  registerPayrollDashboard(app,{dashboard:{status:async input=>{seen.push(input);return {sites:[]};},site:async input=>{seen.push(input);throw Object.assign(new Error('Salary of Sasti OC is not given to your login.'),{status:403});}},requireSession:'guard',isAdministrator:session=>session.role==='admin'});
- assert.deepEqual([...routes.keys()],['/api/payroll-dashboard/status','/api/payroll-dashboard/site']);
+ // Sr 1's two reads first; the reads of the drill-down and of Sr 3 have their own test (payroll-drill-routes).
+ assert.deepEqual([...routes.keys()].slice(0,2),['/api/payroll-dashboard/status','/api/payroll-dashboard/site']);
+ assert.ok([...routes.keys()].every(path=>path.startsWith('/api/payroll-dashboard/')));
  const reply=()=>{const res={code:200,headers:{},set(key,value){res.headers[key]=value;return res;},status(code){res.code=code;return res;},json(body){res.body=body;return res;}};return res;};
  const [guard,status]=routes.get('/api/payroll-dashboard/status'),first=reply();
  assert.equal(guard,'guard');
@@ -258,7 +260,8 @@ test('the routes answer through the MIS allow-list, as reads only, and the serve
  assert.deepEqual([second.code,second.body],[403,{error:'Salary of Sasti OC is not given to your login.'}]);
  const server=source('server.mjs');
  // "Waiting with" comes from the Salary Tracker the server itself starts, through its places() only.
- assert.ok(server.includes('registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)}}),requireSession});'));
+ // People on duty and the cards are the attendance register's own read, the one the Final Attendance Roster uses.
+ assert.ok(server.includes('registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});'));
  assert.match(server,/const salaryTracker=createSalaryTracker\(/);
  // The dashboard's own file never reaches for the reads that write.
  const own=source('server/routes/payroll-dashboard.mjs');

@@ -8,14 +8,15 @@
 // they were given, so the two Sr Nos cannot differ.
 import {APPROVAL_LEVELS,LOCKED_LEVEL,levelInfo,istTime} from './attendance-approval.mjs';
 import {staleRefusal} from './salary-approval.mjs';
+import {doneDifferently,lockedBy,countedWords} from './payroll-exceptions.mjs';
 
 export const PAYROLL_FIRST_MONTH='2026-11';
 // The Sr Nos of the dashboard. A panel is added here when it is built; only the chosen Sr No reads.
-export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'}];
+export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'},{sr:3,name:'Exceptions, site-wise'}];
 export const PAYROLL_LISTS=['days','not-on-master','no-bank'];
 const two=value=>String(value).padStart(2,'0');
 const plural=(count,one,many=one+'s')=>`${count} ${count===1?one:many}`;
-const SCHEME_SHORT={HPC:'HPC',FIX:'Non-HPC',ALL:'HPC + Non-HPC'};
+export const SCHEME_SHORT={HPC:'HPC',FIX:'Non-HPC',ALL:'HPC + Non-HPC'};
 
 export function monthDates(month){
  const [year,index]=String(month).split('-').map(Number),last=new Date(Date.UTC(year,index,0)).getUTCDate();
@@ -89,19 +90,26 @@ export function totalLine(lines){
   people:sum(line=>line.people),withScheme:sum(line=>line.withScheme),notOnMaster:sum(line=>line.notOnMaster),noBank:sum(line=>line.noBank),waitingWith:''};
 }
 // Step 2 · Days of a site: one box per date of the month.
-export function dayBoxes({month,from,until,days=[],noBatch=[]}){
+// Owner, 3 Dec 2026 ("give me drill down option till the end and give me all the details step wise"): a date no longer
+// reads only "Locked". Each box also says how many batches it has and their shifts, when and by whom it was locked,
+// whether the attendance register counts it (registerDays: the "siteKey|date" keys the register holds, or null when
+// not read) and what was done differently on it (shared/payroll-exceptions.mjs). opens: the date has a history to open.
+export function dayBoxes({month,from,until,days=[],noBatch=[],registerDays=null}){
  const byDate=new Map(days.map(day=>[day.date,day])),missing=new Set(noBatch.map(one=>one.date));
+ const bare={batches:0,shifts:[],lockedAt:null,lockedBy:'',counted:'',countedLabel:'',different:'',opens:false};
  return monthDates(month).map(date=>{
   const day=byDate.get(date),noWork=day?.noWork?' · No work at site':'';
-  if(date<from||date>until)return {date,state:'outside',label:'Outside the approval window'};
-  if(!day)return missing.has(date)?{date,state:'no_batch',label:'No batch, not marked "No work at site"'}:{date,state:'none',label:'Not due yet'};
-  if(isLocked(day))return {date,state:'locked',label:'Locked'+noWork};
-  if(day.status==='sent_back')return {date,state:'sent_back',label:'Sent back'+noWork};
+  if(date<from||date>until)return {date,state:'outside',label:'Outside the approval window',...bare};
+  if(!day)return missing.has(date)?{date,state:'no_batch',label:'No batch, not marked "No work at site"',...bare}:{date,state:'none',label:'Not due yet',...bare};
+  const {counted,label:countedLabel}=countedWords({noWork:Boolean(day.noWork),open:Number(day.open)||0,batches:Number(day.batches)||0,inRegister:registerDays?registerDays.has(day.siteKey+'|'+date):null});
+  const more={batches:Number(day.batches)||0,shifts:[...(day.shifts||[])].filter(Boolean).sort(),lockedAt:isLocked(day)?day.lockedAt||null:null,lockedBy:isLocked(day)?lockedBy(day.trail):'',counted,countedLabel,different:doneDifferently(day.trail),opens:true};
+  if(isLocked(day))return {date,state:'locked',label:'Locked'+noWork,...more};
+  if(day.status==='sent_back')return {date,state:'sent_back',label:'Sent back'+noWork,...more};
   // Reopened by OTP: at no level, so the line names no level and nobody who can approve it.
-  if(isReopened(day))return {date,state:'reopened',label:'Reopened by OTP · for a correction at the site'+noWork};
-  if(day.status==='not_ready')return {date,state:'not_ready',label:day.open?`${plural(day.open,'batch','batches')} open`:'Batch reopened'};
+  if(isReopened(day))return {date,state:'reopened',label:'Reopened by OTP · for a correction at the site'+noWork,...more};
+  if(day.status==='not_ready')return {date,state:'not_ready',label:day.open?`${plural(day.open,'batch','batches')} open`:'Batch reopened',...more};
   const level=levelInfo(day.level)||APPROVAL_LEVELS[0];
-  return {date,state:'waiting',level:level.level,label:`With ${level.label}${noWork}`};
+  return {date,state:'waiting',level:level.level,label:`With ${level.label}${noWork}`,...more};
  });
 }
 // The levels that hold days of the site, each with its approvers' logins (names are put in by the server). A day
