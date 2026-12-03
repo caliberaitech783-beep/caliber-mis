@@ -27,10 +27,11 @@ export const FROZEN_LEVEL=2;
 export const isFrozenLevel=level=>Number(level)>=FROZEN_LEVEL;
 export const FROZEN_HELP='To correct it, ask a Director for the reopen OTP on Masters › Attendance Approval (Trip Cards).';
 export const ALL_SITES='*';
-// The days that go through approval: trip card batches from 1 Nov 2026 up to 20 Nov 2026 (owner, 27 Nov 2026).
+// The days that go through approval: trip card batches from 1 Nov 2026 up to 30 Nov 2026 (owner, 27 Nov 2026: up to
+// 20 Nov; 3 Dec 2026: the whole of November, so 21 to 30 Nov are locked for the November muster).
 // The Azure setting ATTENDANCE_APPROVAL_UNTIL=YYYY-MM-DD moves the last day.
 export const APPROVAL_FROM='2026-11-01';
-export const APPROVAL_UNTIL_DEFAULT='2026-11-20';
+export const APPROVAL_UNTIL_DEFAULT='2026-11-30';
 export const SEND_BACK_REASON_MIN=5;
 export const ATTENDANCE_LOCKED_SQLSTATE='CA423';
 

@@ -24,10 +24,10 @@ const APPROVERS=[
  {level:2,scope:'*',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:3,scope:'NCL',login:'rhr.ncl'},{level:4,scope:'*',login:'director.one'},
 ];
 
-test('the window runs from 1 Nov to 20 Nov 2026 unless the setting moves it',()=>{
- assert.equal(approvalUntil({}),'2026-11-20');
+test('the window runs from 1 Nov to 30 Nov 2026 unless the setting moves it',()=>{
+ assert.equal(approvalUntil({}),'2026-11-30');
  assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'2026-11-25'}),'2026-11-25');
- assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'soon'}),'2026-11-20');
+ assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'soon'}),'2026-11-30');
  assert.deepEqual(APPROVAL_LEVELS.map(l=>l.label),['Site HR','Office HR','RHR','Directors']);
 });
 
@@ -102,7 +102,7 @@ const fixture=async(extra=()=>({}))=>{
  const pool={query:(sql,params)=>{queries.push(String(sql));return query(sql,params);},connect:async()=>({query,release(){}})};
  const sent=[],texts=[];
  const otps=[],clock={now:Date.parse('2026-11-27T06:00:00Z')};
- const approval=createAttendanceApproval({pool,env:{},now:()=>clock.now,log:()=>{},quietMinutes:0,
+ const approval=createAttendanceApproval({pool,env:{ATTENDANCE_APPROVAL_UNTIL:'2026-11-20'},now:()=>clock.now,log:()=>{},quietMinutes:0,
   sendButtons:async(chatId,text,buttons)=>{sent.push({chatId,text,buttons});return true;},
   sendText:async(chatId,text,options)=>{texts.push({chatId,text,options});return true;},
   deliverOtp:async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};},...extra(sent)});
@@ -438,7 +438,7 @@ test('days approved one after another reach the next level as one message, after
  // The same database and clock, with the production wait (10 minutes quiet, 30 at most).
  const sent=[];
  const approval=createAttendanceApproval({pool:{query:(sql,params)=>/pg_(try_)?advisory/.test(sql)?Promise.resolve({rows:[{ok:true}]}):!params?.length?f.db.exec(sql).then(r=>r.at(-1)||{rows:[]}):f.db.query(sql,params),connect:async()=>({query:(sql,params)=>!params?.length?f.db.exec(sql).then(r=>r.at(-1)||{rows:[]}):f.db.query(sql,params),release(){}})},
-  env:{},now:()=>f.clock.now,log:()=>{},sendButtons:async(chatId,text,buttons)=>{sent.push({chatId,text,buttons});return true;},sendText:async()=>true});
+  env:{ATTENDANCE_APPROVAL_UNTIL:'2026-11-20'},now:()=>f.clock.now,log:()=>{},sendButtons:async(chatId,text,buttons)=>{sent.push({chatId,text,buttons});return true;},sendText:async()=>true});
  await approval.reconcile();
  await approval.notifyDue();assert.equal(sent.length,0,'Site HR waits too while days are arriving');
  f.clock.now+=10*60000;await approval.notifyDue();assert.equal(sent.length,1);
@@ -599,7 +599,7 @@ test('a date is marked only after it has ended, and a month locked for salary re
  const view=await f.approval.overview({login:'sasti.hr'});
  assert.equal(view.noBatch.at(-1).date,'2026-11-14','up to yesterday (India)');
  const query=(sql,params)=>!params?.length?f.db.exec(sql).then(results=>results.at(-1)||{rows:[]}):f.db.query(sql,params);
- const locked=createAttendanceApproval({pool:{query,connect:async()=>({query,release(){}})},env:{},now:()=>f.clock.now,log:()=>{},
+ const locked=createAttendanceApproval({pool:{query,connect:async()=>({query,release(){}})},env:{ATTENDANCE_APPROVAL_UNTIL:'2026-11-20'},now:()=>f.clock.now,log:()=>{},
   salaryLocked:async()=>'The Final Attendance Roster of Sasti OC for November 2026 is locked for salary. A Director unlocks it with an OTP.'});
  await assert.rejects(locked.markNoWork({site:'Sasti OC',date:'2026-11-10',reason:'Mine closed for a strike',login:'sasti.hr'}),e=>e.status===423&&/locked for salary/.test(e.message));
 });
