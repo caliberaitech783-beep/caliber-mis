@@ -444,6 +444,51 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   });
  }
 
+ async function bulkOtherAdjustments({site,month,date,lines,apply=false,user}){
+  const at=place(site,month);
+  await allow(user,at.site,'prepare');
+  if(!validDate(date))throw fail(400,'Choose a valid entry date.');
+  if(!Array.isArray(lines)||!lines.length||lines.length>IMPORT_MAX_LINES)throw fail(400,`Import 1 to ${IMPORT_MAX_LINES} Excel rows.`);
+  await ensure();
+  const people=await sitePeople(at.siteKey),seen=new Set(),checked=[];
+  for(const [index,line] of lines.entries()){
+   const employeeId=clean(line?.employeeId,40),no=employeeNumber(employeeId),person=no&&people.get(no);
+   const entry=checkAdjustment({otherIncome:line?.otherIncome,otherDeduction:line?.otherDeduction,remark:line?.remark});
+   let problem='';
+   if(!no)problem='Write a valid Employee ID.';
+   else if(seen.has(no))problem='Employee ID is repeated in the file.';
+   else if(!person)problem=`Employee is not active at ${at.site}.`;
+   else if(entry.error)problem=entry.error;
+   else if(!entry.otherIncome&&!entry.otherDeduction)problem='Enter other income or other deduction.';
+   if(no)seen.add(no);
+   checked.push({line:index+1,employeeId:employeeId||'',number:no||'',name:person?.name||clean(line?.name,120),otherIncome:entry.otherIncome||0,otherDeduction:entry.otherDeduction||0,remark:entry.remark||'',problem});
+  }
+  const problems=checked.filter(line=>line.problem);
+  if(apply&&problems.length)throw Object.assign(fail(400,`${problems.length} imported row${problems.length===1?' has':'s have'} a problem. Nothing was saved.`),{problems});
+  if(!apply)return {site:at.site,month,date,lines:checked,ready:checked.length-problems.length,problems:problems.length};
+  const saved=[];
+  for(const line of checked)saved.push(await adjustmentSave({site:at.site,month,number:line.number,body:{date,otherIncome:line.otherIncome,otherDeduction:line.otherDeduction,remark:line.remark},user,otherOnly:true}));
+  return {site:at.site,month,date,saved:saved.length,lines:checked};
+ }
+
+ async function deleteSiteOtherAdjustments({site,month,confirmation,user}){
+  const at=place(site,month),phrase='DELETE OTHER INCOME DEDUCTIONS';
+  await allow(user,at.site,'prepare');
+  if(String(confirmation||'').trim()!==phrase)throw fail(400,`Type ${phrase} to permanently delete this site's data.`);
+  await ensure();
+  const who=lower(user.login),label=clean(user.name,80)||who;
+  return transaction(async client=>{
+   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+at.siteKey+':'+month]);
+   const current=(await client.query(`SELECT * FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND replaced_at IS NULL AND (other_income<>0 OR other_deduction<>0) FOR UPDATE`,[at.siteKey,month])).rows;
+   const numbers=[...new Set(current.map(row=>row.employee_number))],masters=await readMasters(client,numbers);
+   for(const run of await liveRuns(client,at.siteKey,month,true))if(run.scheme==='ALL'||numbers.some(no=>run.scheme===personScheme(masters.get(no))||onRun(run,no)))refuseAfterSave(run);
+   const removed=(await client.query(`DELETE FROM mis_salary_adjustments WHERE site_key=$1 AND month=$2 AND (other_income<>0 OR other_deduction<>0) RETURNING id`,[at.siteKey,month])).rowCount;
+   for(const row of current.filter(row=>Number(row.salary_advance)||Number(row.loan_advance)))await client.query(`INSERT INTO mis_salary_adjustments(site_key,site,month,employee_number,employee_name,other_income,other_deduction,salary_advance,loan_advance,remark,entered_by,entered_name,entered_at,entry_date)
+    VALUES($1,$2,$3,$4,$5,0,0,$6,$7,$8,$9,$10,$11,$12)`,[row.site_key,row.site,row.month,row.employee_number,row.employee_name,row.salary_advance,row.loan_advance,row.remark,who,label,iso(),row.entry_date]);
+   return {site:at.site,month,deleted:removed,current:current.length,preservedAdvances:current.filter(row=>Number(row.salary_advance)||Number(row.loan_advance)).length};
+  });
+ }
+
  // What each person was already paid in saved calculations of this financial year, before this month (any site).
  async function priorPaid(month){
   const fy=financialYear(month),paid=new Map();
@@ -646,7 +691,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {site:at.site,month,scheme,schemeLabel:name,calcNo:old.calc_no,deleted:true};
   });
  }
- return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -685,6 +730,11 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   audit(req,'Enter other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,date:result.date,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
   res.json(result);
  }));
+ app.post('/api/salary/other-adjustments/bulk',requireSession,wrap(async(req,res)=>{
+  const body=req.body||{},result=await salary.bulkOtherAdjustments({site:body.site,month:String(body.month||''),date:String(body.date||''),lines:body.lines,apply:Boolean(body.apply),user:user(req)});
+  audit(req,body.apply?'Import other income and deductions':'Preview other income and deductions import',`${result.site} ${result.month}`,{rows:result.lines?.length||0,saved:result.saved||0,problems:result.problems||0});
+  res.status(body.apply?201:200).json(result);
+ }));
  app.get('/api/salary/readiness',requireSession,wrap(async(req,res)=>{res.json(await salary.readiness({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
  app.get('/api/salary/calculate',requireSession,wrap(async(req,res)=>{res.json(await salary.calculate({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme,user:user(req)}));}));
  app.get('/api/salary/arrears',requireSession,wrap(async(req,res)=>{res.json(await salary.arrears({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
@@ -699,6 +749,11 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
   const body=req.body||{},result=await salary.deleteOtherAdjustment({site:body.site,month:String(body.month||''),number:body.number,deleteId:body.deleteId,user:user(req)});
   audit(req,'Delete other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
   res.json({number:result.number});
+ }));
+ app.post('/api/salary/other-adjustments/delete-site',requireSession,wrap(async(req,res)=>{
+  const body=req.body||{},result=await salary.deleteSiteOtherAdjustments({site:body.site,month:String(body.month||''),confirmation:body.confirmation,user:user(req)});
+  audit(req,'Permanently delete site other income and deductions',`${result.site} ${result.month}`,{deletedRows:result.deleted,currentEntries:result.current,preservedAdvances:result.preservedAdvances});
+  res.json(result);
  }));
  app.post('/api/salary/delete',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.remove({site:body.site,month:String(body.month||''),scheme:body.scheme,reason:body.reason,user:user(req)});
