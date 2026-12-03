@@ -243,6 +243,29 @@ export function gatePassCut(mark,minutes,rule){
  return Math.min(paidShare(mark),round2(minutes/(hours*60)));
 }
 
+// ---- November 2026: miss punch, half day and OD count as present ----
+// Owner, 3 Dec 2026: "ye sabhi mispunch, halfday and od ko present mark karna hai ... par ye sirf November month ke
+// liye ... december month me ye lagu nahi hoga". In the months named here an MP, HD or OD day, of anyone, is P, a whole
+// payable day. Then, same day: "make mp as full day attendence, single punch as full day attendence, for all sites till
+// nov 2026": every single punch (only In or only Out) is P too, also one HR decided Half day or Absent. It applies to
+// every month up to and including the month of the Azure setting FINAL_ROSTER_PRESENT_UNTIL=YYYY-MM (default 2026-11;
+// the roster starts in November 2026), =off ends it. Every later month keeps the rules above.
+export const PRESENT_UNTIL_DEFAULT='2026-11';
+const AS_PRESENT=new Set(['MP','HD','OD']);
+export function presentUntil(env=process.env){
+ const raw=text(env?.FINAL_ROSTER_PRESENT_UNTIL??PRESENT_UNTIL_DEFAULT).toLowerCase();
+ return /^\d{4}-\d{2}$/.test(raw)?raw:'';
+}
+const PRESENT_LABEL={MP:'miss punch',HD:'half day',OD:'On Duty (OD)'};
+export function asPresent(day,date,until){
+ const month=String(date).slice(0,7);
+ if(!day||!until||month>until)return day;
+ const single=day.single&&(day.mark==='A'||day.mark==='HD'||day.mark==='MP');
+ if(!single&&!AS_PRESENT.has(day.mark))return day;
+ const what=single?`single punch${day.mark==='MP'?'':` (HR had decided ${day.mark})`}`:PRESENT_LABEL[day.mark];
+ return {...day,mark:'P',asPresent:day.mark,note:`${text(day.note)} · ${what} counted present, up to ${monthLabel(until)}`};
+}
+
 // ---- The roster of one site and month ----
 const countMarks=days=>{const counts={};for(const day of Object.values(days))if(day.mark)counts[day.mark]=(counts[day.mark]||0)+1;return counts;};
 export const payableDays=counts=>round2(MARKS.reduce((sum,m)=>sum+(counts[m.mark]||0)*m.paid,0));
@@ -266,7 +289,8 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
- vtcDays=[],gatePasses=[],gatePassRule=null,rules=STAFF_RULES}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,rules=STAFF_RULES,env=process.env}){
+ const presentUpTo=presentUntil(env);
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
  const inMonth=line=>days.includes(line.date);
@@ -296,6 +320,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
+   day=asPresent(day,date,presentUpTo);
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
