@@ -793,8 +793,9 @@ function performanceOverview({stepSorts,setStepSorts,report,filters,query,descri
 // On the dashboard (embedded) the report stands alone: it opens on the dates given and shows no tabs for the other views.
 // Each tab reads only its own tables, a week of cards at a time (server/rules/manpower-report.mjs MANPOWER_VIEWS).
 const REPORT_VIEWS={manpower:'category-counts','manpower-reconciliation':'reconciliation',employee:'performance',attendance:'equipment'};
-export default function ManpowerReports({session,reportId='manpower',onSelect,ReportSection,embedded=false,initialFrom=''}){
- const [filters,setFilters]=useState(()=>{const date=today();return {from:initialFrom||monthStartDate(date),to:date,site:'',shift:'',batch:'',employee:'',asset:''};});
+// initialFrom / initialTo: the dates it opens on (the dashboard's dates, owner 3 Dec 2026); otherwise the month so far.
+export default function ManpowerReports({session,reportId='manpower',onSelect,ReportSection,embedded=false,initialFrom='',initialTo=''}){
+ const [filters,setFilters]=useState(()=>{const date=today();return {from:initialFrom||monthStartDate(date),to:initialTo||date,site:'',shift:'',batch:'',employee:'',asset:''};});
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0),[options,setOptions]=useState({});
  const [autoHide,setAutoHide]=useState(()=>remembered('caliberReportFiltersAutoHide')),[filtersOpen,setFiltersOpen]=useState(false),filterBox=useRef(null),historyBox=useRef(null);
  const [logBook,setLogBook]=useState(''),[tally,setTally]=useState({key:'',data:null,error:''}),[driverOpen,setDriverOpen]=useState('');

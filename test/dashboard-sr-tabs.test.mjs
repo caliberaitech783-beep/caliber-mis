@@ -11,20 +11,20 @@ const compile=async file=>(await transformWithOxc(read(file).replace(/^import .*
 
 const cards={updatedAt:'2026-11-14T12:00:00Z',kinds:['vehicle','lmv','dlb','equipment'],totals:{vehicle:120,lmv:12,dlb:5,equipment:40,activeSites:2,recoveryDrafts:1},bySite:[{site:'Sasti OC',vehicle:80,lmv:8,dlb:3,equipment:30},{site:'Jayant OC',vehicle:40,lmv:4,dlb:2,equipment:10}]};
 // The dashboard drawn once with its states set by hand: the Sr No on screen and the Sr Nos opened so far.
-async function dashboard({sr=1,opened=[1],data=cards,ReportSection=()=>null,session={token:'t'},goto}={}){
+async function dashboard({sr=1,opened=[1],data=cards,ReportSection=()=>null,session={token:'t'},goto,kept={}}={}){
  const calls={recent:null},drawn={};
  const dates={from:'2026-11-01',to:'2026-11-14'};
- // In the order of the screen's useState calls: printing, print error, dates applied, dates typed, cards, error, loading, refresh, pop-up, Sr No, Sr Nos opened.
- const states=['','',{...dates,location:'',shift:''},dates,data,'',false,0,null,sr,opened];
+ // In the order of the screen's useState calls: printing, print error, dates applied, dates typed, cards, error, loading, refresh, pop-up, Sr No, Sr Nos opened, dates each Sr No was last shown with.
+ const states=['','',{...dates,location:'',shift:''},dates,data,'',false,0,null,sr,opened,kept];
  let cursor=0;
- const stub=name=>props=>{drawn[name]=props;return React.createElement('div',{'data-stub':name,'data-report':props.reportId||'','data-paused':String(props.paused??'')});};
+ const stub=name=>props=>{drawn[name]=props;return React.createElement('div',{'data-stub':name,'data-report':props.reportId||'','data-paused':String(props.paused??''),'data-dates':(props.initialFrom||'')+'|'+(props.initialTo||'')});};
  const icon=()=>null;
  const environment={React,Suspense:React.Suspense,lazy:loader=>stub(String(loader).includes('caliber-recheck')?'recheck':'operations'),useEffect:()=>{},useRef:()=>({current:null}),useState:()=>[states[cursor++],()=>{}],
   BookOpen:icon,Building2:icon,ShieldCheck:icon,ArrowUpRight:icon,X:icon,Download:icon,Printer:icon,
   openSmartPrint:()=>{},TableSmartPrint,misPageAllowed,scanImageExtensionForType:()=>'.jpg',OPERATIONAL_START:'2026-11-01',sitesLowToHigh:rows=>rows||[],
   BatchStatusReport:stub('batch'),ManpowerReports:stub('manpower'),RecentActivityPanel:stub('recent'),
   useRecentActivity:options=>{calls.recent=options;return {recent:null,error:''};},windowLabel:hours=>`Last ${hours} hours`};
- const api=new Function(...Object.keys(environment),await compile('log-book-dashboard.jsx')+';return {LogBookDashboard,DASHBOARD_PANELS,ALL_PANELS,panelShown,nextPanelToOpen,PANEL_OPEN_WAIT_MS,recheckAllowed}')(...Object.values(environment));
+ const api=new Function(...Object.keys(environment),await compile('log-book-dashboard.jsx')+';return {LogBookDashboard,DASHBOARD_PANELS,ALL_PANELS,panelShown,nextPanelToOpen,PANEL_OPEN_WAIT_MS,recheckAllowed,defaultDashboardRange,initialLogbookRange,followTopDates,panelDates,datesKey,monthToDate}')(...Object.values(environment));
  const html=renderToStaticMarkup(api.LogBookDashboard({session,ReportSection,goto}));
  assert.equal(cursor,states.length,'every state of the screen was set by the test');
  const plain=text=>text.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
@@ -85,7 +85,55 @@ test('a Sr No is put on the page when its tab is opened, and is hidden, not remo
  view=await dashboard({sr:6,opened:[1,5,6]});
  assert.equal(view.panel(6),'shown');assert.ok(view.has('manpower','attendance'),'Sr 6 is Attendance Shift-wise (Shift Attendance)');assert.equal(view.panel(5),'hidden');
  const screen=read('log-book-dashboard.jsx');
- for(const report of ['attendance-month','attendance'])assert.ok(screen.includes('<ManpowerReports session={session} reportId="'+report+'" ReportSection={ReportSection} embedded initialFrom={monthToDate().from}/>'),report+' opens on the month so far, without the other tabs');
+ for(const [sr,report] of [[5,'attendance-month'],[6,'attendance']])assert.ok(screen.includes('<ManpowerReports key={datesKey(datesOf('+sr+'))} session={session} reportId="'+report+'" ReportSection={ReportSection} embedded initialFrom={datesOf('+sr+').from} initialTo={datesOf('+sr+').to}/>'),report+' opens on the dashboard dates, without the other tabs');
+});
+
+// Owner, 3 Dec 2026: "if the top date is changed then all the sr no dates also should get changed. also default date should
+// be current date-1 day will be to date and from date shall be 10 days prior".
+test('the dashboard opens on yesterday and the ten days before it, never before 1 November 2026',async()=>{
+ const {api}=await dashboard();
+ assert.deepEqual(api.defaultDashboardRange('2026-12-03'),{from:'2026-11-22',to:'2026-12-02'},'on 3 Dec: 22 Nov to 2 Dec, as in his photo');
+ assert.deepEqual(api.defaultDashboardRange('2027-01-01'),{from:'2026-12-21',to:'2026-12-31'},'across the year end');
+ assert.deepEqual(api.defaultDashboardRange('2026-03-01'),{from:'2026-11-01',to:'2026-11-01'},'held at the first operating day');
+ assert.deepEqual(api.defaultDashboardRange('2026-11-05'),{from:'2026-11-01',to:'2026-11-04'});
+ const opening=api.initialLogbookRange();
+ assert.deepEqual(Object.keys(opening),['from','to','location','shift']);
+ assert.equal((Date.parse(opening.to)-Date.parse(opening.from))/86400000<=10,true);
+ assert.deepEqual(api.monthToDate('2026-12-03'),{from:'2026-12-01',to:'2026-12-03'},'Month to date stays a button');
+});
+
+test('every Sr No opens on the top dates, and one on screen takes new top dates at once',async()=>{
+ const top='2026-11-01|2026-11-14';
+ let view=await dashboard({sr:'all',opened:[1,2,3,4,5,6]});
+ for(const [name,report] of [['batch',''],['operations','timing'],['manpower','ot'],['operations','loading'],['manpower','attendance-month'],['manpower','attendance']])
+  assert.ok(view.html.includes('data-stub="'+name+'" data-report="'+report+'" data-paused="'+(name==='batch'?'false':'')+'" data-dates="'+top+'"'),name+' '+report+' has the top dates');
+ // A Sr No hidden behind another tab keeps the dates it was read for; the one on screen has the new top dates.
+ view=await dashboard({sr:3,opened:[1,2,3],kept:{1:{from:'2026-11-05',to:'2026-11-10'},2:{from:'2026-11-05',to:'2026-11-10'},3:{from:'2026-11-05',to:'2026-11-10'}}});
+ assert.ok(view.html.includes('data-report="ot" data-paused="" data-dates="'+top+'"'),'Sr 3 on screen follows the top dates');
+ assert.ok(view.html.includes('data-report="timing" data-paused="" data-dates="2026-11-05|2026-11-10"'),'hidden Sr 2 is not read again');
+ assert.ok(view.html.includes('data-stub="batch" data-report="" data-paused="true" data-dates="2026-11-05|2026-11-10"'),'hidden Sr 1 is not read again');
+ const {followTopDates,panelDates,datesKey}=view.api,dates={from:'2026-11-22',to:'2026-12-02'},old={from:'2026-11-01',to:'2026-12-03'};
+ let kept=followTopDates({},1,dates);
+ assert.deepEqual(kept,{1:dates},'the Sr No on screen keeps the dates it is shown with');
+ assert.equal(followTopDates(kept,1,{...dates}),kept,'nothing changes when the dates are the same');
+ kept=followTopDates({1:old,2:old},2,dates);
+ assert.deepEqual(kept,{1:old,2:dates},'only the Sr No on screen takes the new dates');
+ assert.deepEqual(panelDates(kept,2,1,dates),old,'Sr 1 behind the tab keeps its dates');
+ assert.deepEqual(panelDates(kept,1,1,dates),dates,'and takes the new ones when its tab is opened again');
+ assert.deepEqual(panelDates({},2,4,dates),dates,'a Sr No opened for the first time takes the top dates');
+ assert.deepEqual(followTopDates({},'all',dates),{1:dates,2:dates,3:dates,4:dates,5:dates,6:dates},'with All every Sr No follows');
+ assert.equal(datesKey(dates),'dates-2026-11-22-2026-12-02');
+ assert.notEqual(datesKey(dates),datesKey(old),'a report starts again when its dates change');
+ const screen=read('log-book-dashboard.jsx');
+ assert.ok(screen.includes('useEffect(()=>{setSrDates(kept=>followTopDates(kept,sr,applied));},[sr,applied.from,applied.to]);'));
+ assert.ok(screen.includes('<BatchStatusReport key={datesKey(datesOf(1))} session={session} ReportSection={ReportSection} embedded paused={!shown(1)} initialFrom={datesOf(1).from} initialTo={datesOf(1).to}/>'));
+ for(const [sr,report] of [[2,'timing'],[4,'loading']])assert.ok(screen.includes('<OperationsReports key={datesKey(datesOf('+sr+'))} session={session} reportId="'+report+'" ReportSection={ReportSection} initialFrom={datesOf('+sr+').from} initialTo={datesOf('+sr+').to}/>'));
+ assert.ok(screen.includes('<ManpowerReports key={datesKey(datesOf(3))} session={session} reportId="ot" ReportSection={ReportSection} embedded initialFrom={datesOf(3).from} initialTo={datesOf(3).to}/>'));
+ // The three report screens open on the dates they are given, and on the month so far elsewhere.
+ assert.ok(read('batch-status-report.jsx').includes("const [filters,setFilters]=useState(()=>({from:initialFrom||monthStart(today()),to:initialTo||today()}))"));
+ assert.ok(read('batch-status-report.jsx').includes("const [run,setRun]=useState(()=>({query:new URLSearchParams({from:initialFrom||monthStart(today()),to:initialTo||today()}).toString(),at:0}));"),'Batch Status reads its dates at once');
+ assert.ok(read('operations-reports.jsx').includes("const [filters,setFilters]=useState(()=>({from:initialFrom||monthStartDate(today()),to:initialTo||today(),"));
+ assert.ok(read('manpower-reports.jsx').includes("return {from:initialFrom||monthStartDate(date),to:initialTo||date,"));
 });
 
 test('All puts every Sr No on the page, opened one after another',async()=>{
@@ -223,8 +271,8 @@ test('the last 24 hours are read only while a panel that shows them is on screen
 
 test('Working now of Batch Status stops while the dashboard shows another Sr No',()=>{
  const report=read('batch-status-report.jsx'),screen=read('log-book-dashboard.jsx');
- assert.match(report,/export default function BatchStatusReport\(\{session,ReportSection,embedded=false,paused=false\}\)\{/,'the Reports page never pauses it');
+ assert.match(report,/export default function BatchStatusReport\(\{session,ReportSection,embedded=false,paused=false,initialFrom='',initialTo=''\}\)\{/,'the Reports page never pauses it');
  assert.match(report,/if\(!reportShown\)\{setLive\(null\);setLiveError\(''\);return;\}\n\s+if\(paused\)return;\n\s+const c=new AbortController\(\);\n\s+const stop=startVisiblePoll\(/,'paused: no reading every minute, and the last figures stay');
  assert.match(report,/return\(\)=>\{c\.abort\(\);stop\(\);\};\n \},\[reportShown,session\.token,paused\]\);/,'it reads again when its tab comes back');
- assert.match(screen,/<BatchStatusReport session=\{session\} ReportSection=\{ReportSection\} embedded paused=\{!shown\(1\)\}\/>/);
+ assert.match(screen,/<BatchStatusReport key=\{datesKey\(datesOf\(1\)\)\} session=\{session\} ReportSection=\{ReportSection\} embedded paused=\{!shown\(1\)\} initialFrom=\{datesOf\(1\)\.from\} initialTo=\{datesOf\(1\)\.to\}\/>/);
 });

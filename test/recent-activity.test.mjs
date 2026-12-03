@@ -177,10 +177,11 @@ test('the dashboard shows the last 6, 12 and 24 hours with Batch Status under th
  const screen=read('log-book-dashboard.jsx'),panel=read('log-book-recent-activity.jsx'),css=read('log-book-dashboard.css');
  assert.ok(!screen.includes('Daily entry trend'),'the daily trend graph is removed');
  assert.match(screen,/<RecentActivityPanel recent=\{live\.recent\} error=\{live\.error\} Dialog=\{Dialog\} customHours=\{live\.customHours\} onCustomHours=\{live\.setCustomHours\}\/>/);
- const timing=screen.indexOf('<OperationsReports session={session} reportId="timing" ReportSection={ReportSection}/>'),batch=screen.indexOf('<BatchStatusReport');
+ // Since 3 Dec 2026 each report also carries the dashboard dates (key, initialFrom, initialTo).
+ const timing=screen.indexOf('<OperationsReports key={datesKey(datesOf(2))} session={session} reportId="timing" ReportSection={ReportSection}'),batch=screen.indexOf('<BatchStatusReport');
  assert.ok(batch>0&&timing>batch,'Batch Status (Sr 1), then Trip Timing');
  assert.ok(!screen.includes('<h3>Site comparison</h3>'),'the site comparison is removed (owner, 18 Nov 2026)');
- const overtime=screen.indexOf('<ManpowerReports session={session} reportId="ot"'),loading=screen.indexOf('<OperationsReports session={session} reportId="loading" ReportSection={ReportSection}/>');
+ const overtime=screen.indexOf('<ManpowerReports key={datesKey(datesOf(3))} session={session} reportId="ot"'),loading=screen.indexOf('<OperationsReports key={datesKey(datesOf(4))} session={session} reportId="loading" ReportSection={ReportSection}');
  assert.ok(overtime>timing&&loading>overtime,'OT & Multiple Duties, then the Loading Equipment-wise Report (Chart)');
  assert.match(panel,/headers:\{Authorization:'Bearer '\+session\.token\}/,'the read carries the sign-in');
  for(const text of ['Log books saved',' shifts completed','Completed in the last 6, 12 and 24 hours'])assert.ok(panel.includes(text),text);
