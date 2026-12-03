@@ -48,8 +48,13 @@ test('a shift line names only the Pulse requests that fall inside that shift',()
  const [inside]=bdLines([entry('TPC101',{pulse:45,elb:1,requests:[
   {reference:'REQ-3',reason:'Hose',ongoing:false,shiftMinutes:45},{reference:'REQ-4',reason:'Earlier day',ongoing:false,shiftMinutes:0}]})]);
  assert.deepEqual([inside.breakdownCount,inside.pulseRefs,inside.pulseReasons],[1,'REQ-3','Hose']);
+ // Since 3 Dec 2026 the steps are worked out in shared/loading-machine-steps.mjs, the same on the screen and the server.
  const screen=fs.readFileSync(new URL('../src/bd-hours-report.jsx',import.meta.url),'utf8');
- assert.match(screen,/const bdRows=opened\?\(opened\.shiftRequests\|\|\[\]\)/,'Step 6 lists the requests of that shift only');
+ const steps=fs.readFileSync(new URL('../shared/loading-machine-steps.mjs',import.meta.url),'utf8');
+ assert.match(steps,/const bdRows=opened\?requestRows\(opened\)\(opened\.shiftRequests\):\[\];/,'Step 6 lists the requests of that shift only');
+ // Since 3 Dec 2026 the screen draws the server's answer; it works the steps out itself only without one (the tests).
+ assert.match(screen,/const local=useMemo\(\(\)=>remote\?null:bdView\(entries,\{mode,site,slot,category,item,line,only\}\)/);
+ assert.match(screen,/const \{sites,shifts,categories,machines,shiftLines,bdRows,kinds\}=shown;/);
 });
 
 test('BD hours: sites and machines highest Pulse BD hours first; the mismatch tab puts the biggest difference on top',()=>{

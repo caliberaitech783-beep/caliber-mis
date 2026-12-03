@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {linkVlbTripHandovers,validTripTimes,withVlbTripHandovers} from '../shared/vlb-trip-handover.mjs';
+import {linkVlbTripHandovers,validTripTimes,withVlbTripHandovers,handoverKeys,linkWithPartners} from '../shared/vlb-trip-handover.mjs';
 const card=(id,date,driver,trips,patch={})=>({id,book_no:'VLB/'+id,data:{location:'Sasti OC',door:'V189',bookDate:date,employeeId:id,employeeName:driver,shiftId:id,masterShiftStart:'21:00:00',timeMode:'with',trips,...patch}});
 const loading=(time='23:50')=>({equipmentName:'V25',loadingTime:time,unloadingTime:'',tripCount:1});
 const unloading=(time='00:10')=>({equipmentName:'V99',loadingTime:'',unloadingTime:time,tripCount:1});
@@ -21,6 +21,18 @@ test('partial cards fetch full history only for matching canonical site/door, wi
  assert.equal(calls.length,2);assert.deepEqual(calls[1].args,[[1,2],scope]);
  assert.equal(result[0].data.trips[0].handoverLinks[0].counterpart.logBookId,'1');
 });
+// Trip Timing's step thread links the cards itself (3 Dec 2026): the server reads the partner cards (any card at a site and
+// door with a handover trip) and hands them over; linking with them gives what withVlbTripHandovers gives.
+test('linking with the partner cards handed over equals withVlbTripHandovers; extra partners at other doors change nothing',async()=>{
+ const records=[card(1,'2026-11-02','First',[loading()],{door:'Volvo 00189',location:'Sasti II'}),card(2,'2026-12-28','Second',[unloading()],{door:'V-189',location:'Sasti OC'})];
+ const other=card(3,'2026-12-27','Other',[loading()],{door:'V500'}),closed=card(4,'2026-12-28','Closed',[{...loading(),unloadingTime:'23:59'}],{door:'V500'});
+ const client={async query(sql,args){return /array_agg/.test(sql)?{rows:records.map(r=>({ids:[r.id],location:r.data.location,door:r.data.door}))}:{rows:records.filter(r=>args[0].includes(r.id))};}};
+ const want=await withVlbTripHandovers(client,[records[1],closed]);
+ assert.deepEqual(handoverKeys([records[1],closed]),new Set([JSON.stringify(['sasti ob','V189'])]));
+ assert.deepEqual(linkWithPartners([records[1],closed],[records[0],other]),want);
+ assert.deepEqual(linkWithPartners([closed],[records[0],other]),linkVlbTripHandovers([closed]),'no open trip: no partner is used');
+});
+
 test('cross-shift cards close once, preserve driver credits and literal missing times',()=>{
  const a=card(1,'2026-12-28','First', [loading()]);
  const b=card(2,'2026-12-29','Next',[unloading()],{masterShiftStart:'00:00:00'});

@@ -18,6 +18,7 @@ import {manpowerCategoryCells} from '../server/rules/manpower-report.mjs';
 import * as filterOptions from '../shared/report-filter-options.mjs';
 // OT & Multiple Duties counts duty rows, people and REVIEW rows apart (owner, 1 Dec 2026, E3).
 import * as otUnits from '../src/ot-duty-units.mjs';
+import {servedLoadText,stepKind} from '../src/timing-steps-client.mjs';
 
 const ReportSection=()=>null;
 const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);visit(node.props.rowsView)};visit(tree);return found};
@@ -25,6 +26,9 @@ const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(nod
 const TripTimingReport=()=>null;
 // The Loading Equipment-wise tab does the same with its "All machines list" sub-tab.
 const LoadingMachineReport=()=>null;
+// Since 3 Dec 2026 those two ask the server for the steps they have open (test/timing-steps-screens.test.mjs); here the
+// first answer has not come yet.
+const useTimingSteps=()=>({view:null,answered:null,current:false,busy:true,error:'',options:null,totals:null,rows:null,stats:null,startedAt:0,loadMs:0,pulseBreakdownsError:''});
 // The reports that were one long table open in steps (owner, 17 Nov 2026). Since 18 Nov 2026 the server works the steps
 // out (test/operations-steps-api.test.mjs); the screen hands the server's answer and what is open to the steps.
 const SavedReportSteps=()=>null;
@@ -38,7 +42,7 @@ async function component(file,name,scope={},initial=[]){
   const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
   const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),file,{jsx:{runtime:'classic'}});
   const slots=[...initial];let cursor=0;
-  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
+  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useTimingSteps,servedLoadText,stepKind,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
   const render=new Function(...Object.keys(environment),code+';return '+name)(...Object.values(environment));
   const draw=props=>{cursor=0;return render({...props,ReportSection})};
   draw.slots=slots;
@@ -53,6 +57,18 @@ test('all operational reports use shared controls with full filtered data, prese
     render.slots[STEP_SLOT]=stepAnswer(id,filters);
     const tree=render({session:{token:'test'},reportId:id}),selected=operations.filterRecords(operations.normalise(records),filters);
     const expected=operations.buildOperationReport(id,selected,{...data,filters,monthly:false});
+    // Trip Timing and Loading (Chart) draw their screen at once, with no cards: it tells the page what is open and the
+    // server answers it; the "All rows" table comes from the server too, when its tab is open.
+    if(['timing','loading'].includes(id)){
+      const [screen]=nodes(tree,id==='timing'?TripTimingReport:LoadingMachineReport);
+      assert.ok(screen,id+' draws its screen');
+      assert.equal(typeof screen.props.onState,'function',id);
+      assert.equal(screen.props.records,undefined,id+': the cards are not read in the browser');
+      assert.equal(screen.props.dataReady,false,id+': nothing to export before the answer');
+      const [rows]=nodes(tree,ReportSection);
+      assert.deepEqual([rows.props.rows,rows.props.dataReady],[[],false],id);
+      continue;
+    }
     if(hasReportSteps(id)){
       const [steps]=nodes(tree,SavedReportSteps);
       assert.ok(steps,id+' opens in steps');assert.equal(nodes(tree,ReportSection).length,0,id);

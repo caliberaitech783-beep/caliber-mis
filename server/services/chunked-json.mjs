@@ -39,3 +39,31 @@ export async function sendJsonInChunks(res,body,{chunk=250}={}){
   if(!closed)res.end();
  }
 }
+
+// Sends {...head, ...body} where `body` is the JSON of an object already written as bytes elsewhere (the Trip Timing step
+// thread, 3 Dec 2026): this thread neither builds nor copies the large text. The head's fields go first, then the body's
+// bytes `chunk` at a time, waiting whenever the connection's buffer is full.
+export async function sendJsonWithBody(res,head,body,{chunk=1<<20}={}){
+ if(!res.get('Content-Type'))res.type('application/json; charset=utf-8');
+ const bytes=Buffer.from(body.buffer,body.byteOffset,body.byteLength);
+ let closed=false;const onClose=()=>{closed=true;};
+ res.on('close',onClose);
+ const write=async piece=>{
+  if(closed)return;
+  if(!res.write(piece)&&!closed)await new Promise(resolve=>{const done=()=>{res.off('drain',done);res.off('close',done);resolve();};res.on('drain',done);res.on('close',done);});
+ };
+ try{
+  const start=JSON.stringify(head).slice(0,-1);
+  // An empty body ({}) adds nothing; otherwise its fields follow the head's.
+  if(bytes.length<=2){await write(start+'}');return;}
+  await write(start+',');
+  for(let at=1;at<bytes.length;at+=chunk){
+   if(closed)return;
+   await write(bytes.subarray(at,Math.min(bytes.length,at+chunk)));
+   if(at+chunk<bytes.length)await pause();
+  }
+ }finally{
+  res.off('close',onClose);
+  if(!closed)res.end();
+ }
+}

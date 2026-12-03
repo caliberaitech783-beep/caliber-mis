@@ -99,8 +99,12 @@ test('R5: a pair matched by both the driver and the vehicle is still one pair',(
 
 test('R5: the screen finds pairs among all trips, filters them as pairs, and names the trip outside the filter in the list and its exports',()=>{
  const view=fs.readFileSync(new URL('../src/trip-timing-report.jsx',import.meta.url),'utf8');
- assert.match(view,/<OverlapSteps entries=\{entries\} matches=\{machineMatch\}/,'all trips, with the loading machine as the filter');
- assert.match(view,/overlapPairs\(entries,\{matches\}\)/);
+ // Since 3 Dec 2026 the steps are worked out in shared/trip-timing-steps.mjs, the same on the screen and the server.
+ const steps=fs.readFileSync(new URL('../shared/trip-timing-steps.mjs',import.meta.url),'utf8');
+ assert.match(view,/<OverlapSteps entries=\{entries\} loading=\{loading\}/,'all trips, with the loading machine as the filter');
+ assert.match(view,/overlapPairs\(entries,\{matches:overlapMatcher\(loading\)\}\)/);
+ assert.match(steps,/export const overlapMatcher=loading=>loading\?e=>e\.machine===loading:null;/);
+ assert.match(steps,/const all=pairs\|\|overlapPairs\(entries,\{matches:overlapMatcher\(loading\)\}\);/);
  // The column value is what Smart Print, PDF and Excel write, so they carry the same words as the screen.
  assert.match(view,/const tripText=\(e,inside\)=>tripOf\(e\)\+\(inside===false\?' · '\+OUTSIDE_FILTER:''\)/);
  assert.match(view,/column\('trip'\+n,'Driver and trip '\+n,p=>driverOf\(pick\(p\)\)\+' · '\+tripText\(pick\(p\),inside\(p\)\)/);

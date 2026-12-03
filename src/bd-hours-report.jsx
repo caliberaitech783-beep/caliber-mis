@@ -1,8 +1,9 @@
-import React,{useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
 import {StepBackButton} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport,dateLine,siteDateLine} from './date-shift-grid.jsx';
-import {groupKey} from '../shared/loading-machine-report.mjs';
-import {bdLines,summariseBd,machineShiftLines,MISMATCH_KINDS,KIND_LABELS,BD_TOLERANCE_MINUTES,hoursText,differenceText} from '../shared/bd-hours-report.mjs';
+import {EVERY,bdView} from '../shared/loading-machine-steps.mjs';
+import {stepKind,agreedLevel,sameStep} from './timing-steps-client.mjs';
+import {MISMATCH_KINDS,KIND_LABELS,BD_TOLERANCE_MINUTES,hoursText,differenceText} from '../shared/bd-hours-report.mjs';
 import './bd-hours-report.css';
 
 // Owner, 17 Nov 2026: two tabs of the Loading machines report.
@@ -12,7 +13,6 @@ import './bd-hours-report.css';
 //   breakdown on one side only, or no ELB entered), the biggest difference on top.
 // Both drill down as every report does (owner's rule, 15 Nov 2026): Step 1 sites, Step 2 date by shift, Step 3 equipment
 // category, Step 4 machines, Step 5 the machine's shifts, Step 6 the Pulse breakdowns of one shift with its strip.
-const EVERY='*';
 const blank=v=>v===null||v===undefined||v==='';
 const day=date=>/^\d{4}-\d{2}-\d{2}/.test(String(date))?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):date;
 const column=(key,label,value,render,sortBy)=>({key,label,value:value||(r=>blank(r[key])?'—':r[key]),...(render?{render}:{}),...(sortBy?{sortValue:sortBy}:{})});
@@ -44,28 +44,27 @@ const isTotal=r=>Boolean(r.total);
 const lineClass=r=>r.total?'tt-total':'bd-row-'+(r.tone||'none');
 
 // The Loading machines report hands over its strip (ShiftTimelines) and its Pulse breakdown columns, so the two files
-// do not import each other.
-export default function BdHoursReport({entries=[],mode='bd',period='',ReportSection,dataReady=true,pulseBreakdownsError='',ShiftTimelines=()=>null,breakdownDetailColumns=[]}){
+// do not import each other. `served` and `onState` (3 Dec 2026): the server's answer and what is open, as on the Loading
+// machines report; without them the steps are worked out here from `entries`.
+export default function BdHoursReport({entries=[],mode='bd',period='',ReportSection,dataReady=true,pulseBreakdownsError='',ShiftTimelines=()=>null,breakdownDetailColumns=[],served=null,onState=null}){
  const [site,setSite]=useState(''),[slot,setSlot]=useState(null),[category,setCategory]=useState(null),[item,setItem]=useState(null),[line,setLine]=useState(''),[only,setOnly]=useState('');
- const mismatch=mode==='mismatch';
- const all=bdLines(entries);
- // A kind chosen (mismatch tab) keeps only those machine shifts in every step.
- const lines=only?all.filter(l=>l.kind===only):all;
- const sites=summariseBd(lines,'site',mode);
- const siteLines=!site?[]:site===EVERY?lines:lines.filter(l=>l.site===site),siteLabel=site===EVERY?'All sites':site,manySites=site===EVERY;
- const shifts=summariseBd(siteLines,'shift',mode);
- const slotLines=!site?[]:!slot?siteLines:siteLines.filter(l=>groupKey('shift',l)===slot.key);
- const categories=summariseBd(slotLines,'category',mode);
- const categoryLines=!category?[]:category.key===EVERY?slotLines:slotLines.filter(l=>groupKey('category',l)===category.key);
- const machines=summariseBd(categoryLines,'machine',mode);
- const itemLines=!item?[]:item.key===EVERY?categoryLines:categoryLines.filter(l=>groupKey('machine',l)===item.key);
- const shiftLines=machineShiftLines(itemLines,mode),opened=line?itemLines.find(l=>l.id===line)||null:null;
+ const mismatch=mode==='mismatch',remote=Boolean(onState);
+ // A kind chosen (mismatch tab) keeps only those machine shifts in every step. Since 3 Dec 2026 every step is worked
+ // out in shared/loading-machine-steps.mjs, the same on the screen and the server.
+ const local=useMemo(()=>remote?null:bdView(entries,{mode,site,slot,category,item,line,only}),[remote,entries,mode,site,slot,category,item,line,only]);
+ useEffect(()=>{if(remote)onState({state:{mode,site,slot,category,item,line,only},rules:null});},[remote,mode,site,slot,category,item,line,only]);
+ const answered=served?.answered;
+ const shown=remote?(stepKind('loading',answered)===mode?served.view:null):local;
+ if(!shown)return null;
+ const {sites,shifts,categories,machines,shiftLines,bdRows,kinds}=shown;
+ const level=remote?Math.min(shown.level,agreedLevel([[answered.site,site],[[answered.slot,slot],[answered.category,category]],[answered.item,item]])):shown.level;
+ const opened=level>=4&&(!remote||sameStep(answered.line,line))?shown.opened:null;
+ const siteLabel=site===EVERY?'All sites':site,manySites=site===EVERY;
  const reset=()=>{setSite('');setSlot(null);setCategory(null);setItem(null);setLine('');};
  const openSite=(row,pick)=>{setSite(row.total?EVERY:row.key);setSlot(null);setCategory(null);setItem(null);setLine('');if(pick)setOnly(pick);};
  const openSlot=(row,pick)=>{setSlot(row.total?null:{key:row.key,label:day(row.date)+' · '+row.shift});setCategory(null);setItem(null);setLine('');if(pick)setOnly(pick);};
  const openCategory=(row,pick)=>{setCategory(row.total?{key:EVERY,label:'All categories'}:{key:row.key,label:row.category});setItem(null);setLine('');if(pick)setOnly(pick);};
  const openItem=row=>{setItem(row.total?{key:EVERY,label:'All machines'}:{key:row.key,label:'Machine '+row.door});setLine('');};
- const level=!site?1:!category?2:!item?3:4;
  const crumbs=[['All sites',reset],...(site?[[siteLabel,()=>{setSlot(null);setCategory(null);setItem(null);setLine('');}]]:[]),...(slot?[[slot.label,()=>{setCategory(null);setItem(null);setLine('');}]]:[]),
   ...(category?[[category.label,()=>{setItem(null);setLine('');}]]:[]),...(item?[[item.label,()=>setLine('')]]:[]),...(opened?[[day(opened.date)+' · '+opened.shift,null]]:[])];
  const back=crumbs.length>1?crumbs.at(-2)[1]:null,backTo=crumbs.length>1?'Back to '+crumbs.at(-2)[0]:'';
@@ -76,7 +75,7 @@ export default function BdHoursReport({entries=[],mode='bd',period='',ReportSect
  const summaryLine=t=>t.machineShifts?`${plural(t.machineShifts,'machine shift')} of ${plural(t.bdMachineCount,'machine')} had a breakdown in Pulse or on the ELB: ${hoursText(t.pulseMinutes)} hours in Pulse, ${hoursText(t.elbMinutes)} hours on the ELB (difference ${differenceText(t.diffMinutes)} h). `
   +`${plural(t.mismatches,'machine shift')} do not agree (more than ${BD_TOLERANCE_MINUTES} minutes apart, BD on one side only, or no ELB): `+MISMATCH_KINDS.filter(k=>k.key!=='match').map(k=>`${t[k.key]} ${k.label}`).join(', ')+`; ${t.match} match.`
   :'No breakdown in Pulse or on the ELB of a loading machine in these dates and filters.';
- const chips=mismatch&&<nav className="tt-chips bd-chips" aria-label="Show only">{[['','All',all.length,''],...MISMATCH_KINDS.map(k=>[k.key,k.label,all.filter(l=>l.kind===k.key).length,'bd-'+k.tone])].map(([key,label,n,tone])=><button key={key||'all'} type="button" className={tone} aria-current={only===key?'page':undefined} onClick={()=>setOnly(key)}>{label} · {n}</button>)}</nav>;
+ const chips=mismatch&&<nav className="tt-chips bd-chips" aria-label="Show only">{[['','All',kinds.all,''],...MISMATCH_KINDS.map(k=>[k.key,k.label,kinds[k.key],'bd-'+k.tone])].map(([key,label,n,tone])=><button key={key||'all'} type="button" className={tone} aria-current={only===key?'page':undefined} onClick={()=>setOnly(key)}>{label} · {n}</button>)}</nav>;
  // Step 2: one line per date, the shifts side by side. BD hours: Pulse hours in the box, the ELB hours beside it.
  // Mismatch: the mismatches in the box, each kind as a coloured box beside it.
  const gridBoxes=mismatch?MISMATCH_KINDS.filter(k=>k.key!=='match').map(k=>({key:k.key,label:k.label,className:'bd-count bd-'+k.tone})):[{key:'elbTenths',label:'ELB BD hours',className:'bd-count bd-elbbox'}];
@@ -89,8 +88,7 @@ export default function BdHoursReport({entries=[],mode='bd',period='',ReportSect
  const gridExport=dateShiftExport(grid,{count,countLabel,boxes:gridBoxes,dayColumns});
  const name=mismatch?'BD mismatch':'BD hours';
  const sortWords=mismatch?'the machine shifts where Pulse and the ELB do not agree first, the biggest difference on top':'the most BD hours in Pulse on top';
- // Step 6 lists the Pulse requests inside this shift only (shared/bd-hours-report.mjs `shiftRequests`).
- const bdRows=opened?(opened.shiftRequests||[]).map((r,i)=>({...r,id:opened.id+'|bd|'+i,site:opened.site,date:opened.date,shift:opened.shift,door:opened.door,machineName:opened.machineName})):[];
+ // Step 6 lists the Pulse requests inside this shift only (shared/bd-hours-report.mjs `shiftRequests`), as `bdRows`.
  return <div className="bd-report">
   <p className="tt-insight bd-rule">{mismatch
    ?`Pulse BD hours: from the start and end of each breakdown in Pulse, only the part inside the shift (a breakdown still open counts to the end of the shift). ELB BD hours: as typed by the site. They agree when they are within ${BD_TOLERANCE_MINUTES} minutes.`

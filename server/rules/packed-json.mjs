@@ -9,7 +9,9 @@
 // build that writes the answer unpacks what it is given. The main thread only holds the bytes (and copies 2 MB between
 // threads, not 30). Level 1 is the fastest: 113 ms to pack that OT week and 87 ms to unpack it; a higher level saves
 // little more. Text that was never packed is passed through as it is.
-import {gzipSync,gunzipSync} from 'node:zlib';
+import {gzip,gzipSync,gunzipSync} from 'node:zlib';
 
 export const packJson=text=>gzipSync(text,{level:1});
+// The same, on Node's own work threads (3 Dec 2026): the ready log book pieces are packed while the server answers others.
+export const packJsonAsync=text=>new Promise((resolve,reject)=>gzip(text,{level:1},(error,packed)=>error?reject(error):resolve(packed)));
 export const unpackJson=piece=>typeof piece==='string'?piece:gunzipSync(piece).toString();

@@ -17,6 +17,14 @@ test('reports use at most the lane slots; the rest wait their turn instead of ta
   assert.equal(lane.stats().active,0);
 });
 
+test('cache:false never keeps the result: the next run computes again, still inside the lane slots',async()=>{
+  const lane=createReportLane({slots:1,cacheMs:15000});let reads=0;
+  assert.equal(await lane.run('k',async()=>++reads,{cache:false}),1);
+  assert.equal(await lane.run('k',async()=>++reads,{cache:false}),2);
+  assert.equal(lane.stats().cached,0);
+  assert.equal(await lane.run('k',async()=>++reads),3);assert.equal(await lane.run('k',async()=>++reads),3,'kept as before without the option');
+});
+
 test('identical requests made together share one read',async()=>{
   const lane=createReportLane({slots:3,cacheMs:0});const gate=deferred();let reads=0;
   const jobs=Array.from({length:5},()=>lane.run('same',async()=>{reads++;await gate.promise;return {rows:1};}));

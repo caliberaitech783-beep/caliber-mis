@@ -14,6 +14,11 @@ import {requireOperationalDate} from '../../shared/operational-start.mjs';
 import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
+import {reportPrebuild} from '../services/report-prebuild.mjs';
+import {REPORT_PIECES_SCHEMA} from '../services/report-pieces.mjs';
+import {TIMING_UNUSED_CARD_FIELDS,TIMING_UNUSED_TRIP_FIELDS,logBooksForTiming} from '../rules/timing-card-fields.mjs';
+import {timingReading,readingMarks,timingDayList,timingDays} from '../services/logbook-pieces.mjs';
+import {registerTimingSteps} from './timing-steps-api.mjs';
 import {registerOperationsSteps} from './operations-steps-api.mjs';
 export {assetBookKind} from '../../shared/equipment-kind.mjs';
 import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs';
@@ -357,21 +362,9 @@ export async function joinVlbCardSheet(client,target,sheetData,{actor='',applyHo
  if(batch)await auditVlbBatch(client,batch,actor,'card_sheet_joined',{bookNo:row.book_no,door:text(saved.door),sheet:label,scanCardId:sheetData.scanCardId,tripRows:joined.tripRows});
  return result.rows[0];
 }
-// Parts of a saved card that only the scan and entry screens use. Trip Timing & Gap and Loading Equipment-wise never read
-// them, yet on 5 Nov 2026 they were 41% of a day's reading (7.4 of 18 MB, hoursSource alone 4.5 MB). The log-books-only
-// reading (parts=logbooks) leaves them out; every other reading still sends the whole card. A field may join this list
-// only after checking that no file behind those two reports reads it (test/trip-timing-reading.test.mjs checks the list).
-export const TIMING_UNUSED_CARD_FIELDS=['hoursSource','scanMachineSummary','meterCorrectionHistory','machineSummary','meterRuleErrors','autoSavedBy','autoSavedAt','scanSaveMode','scanBatchId','siteHolds'];
-export const TIMING_UNUSED_TRIP_FIELDS=['handoverLinks'];
-export function logBooksForTiming(records){
- const drop=(row,fields)=>{const kept={...row};for(const field of fields)delete kept[field];return kept;};
- return records.map(record=>{
-  if(!record.data||typeof record.data!=='object')return record;
-  const data=drop(record.data,TIMING_UNUSED_CARD_FIELDS);
-  if(Array.isArray(data.trips))data.trips=data.trips.map(trip=>trip&&typeof trip==='object'?drop(trip,TIMING_UNUSED_TRIP_FIELDS):trip);
-  return {...record,data};
- });
-}
+// The card and trip fields Trip Timing & Gap and Loading Equipment-wise leave out, and the trim itself
+// (server/rules/timing-card-fields.mjs, where the ready log book pieces read them too).
+export {TIMING_UNUSED_CARD_FIELDS,TIMING_UNUSED_TRIP_FIELDS,logBooksForTiming};
 // The full reading (every Operations report except Trip Timing & Gap and Loading Equipment-wise) builds its tables in
 // src/operations-report-model.mjs, which never reads the fields above nor the breakdowns copied onto ELB cards, and reads
 // a card's trip rows only to count trips. On 16 Nov 2026 one day of this reading was 32 MB (trip rows 8.8 MB, scanned
@@ -412,7 +405,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   try{return await readSaveHandoverAnswer(async()=>(await withVlbTripHandovers(pool,[record],await filterLogBookSites(pool,req.logBookScope)))[0]);}
   catch(error){console.warn('[log-book] '+record.book_no+' is saved; answered without handover links:',error?.message||error);return linkVlbTripHandovers([record])[0]||record;}
  };
- const ensure=()=>ready??=(pool.query(LOG_BOOK_SCHEMA+SHIFT_ATTENDANCE_SCHEMA+HR_ATTENDANCE_CHANGE_SCHEMA+ATTENDANCE_DAY_STORE_SCHEMA+OPERATIONS_DAY_STORE_SCHEMA).catch(error=>{ready=null;throw error}));
+ const ensure=()=>ready??=(pool.query(LOG_BOOK_SCHEMA+SHIFT_ATTENDANCE_SCHEMA+HR_ATTENDANCE_CHANGE_SCHEMA+ATTENDANCE_DAY_STORE_SCHEMA+OPERATIONS_DAY_STORE_SCHEMA+REPORT_PIECES_SCHEMA).catch(error=>{ready=null;throw error}));
  const protect=[requireSession,requireAdministrator,async(req,res,next)=>{try{req.logBookScope=await getSiteScope(req.session);next()}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}}];
  registerLogBookDashboard(app,{pool,protect,ensureBooks:ensure});
  registerFleetReconciliation(app,{pool,protect,ensureBooks:ensure,pulseMasterSync,breakdownMirror});
@@ -452,34 +445,43 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      // report shows, nor the scan and entry details of each saved card (TIMING_UNUSED_CARD_FIELDS), so that reading
      // leaves them out. Any other value, or none, reads everything as before.
      const withScans=req.query.parts!=='logbooks';
+     // Since 3 Dec 2026 the log-books-only reading takes each site-day's cards from its ready piece while the piece still
+     // matches the cards (server/services/logbook-pieces.mjs); the answer is the same as before.
+     if(!withScans){
+      const reading=await timingReading(pool,{from,to,scope:req.logBookScope,login:req.session.login||req.session.name},{
+       share:task=>lane.run(reportKey('operations',req,{withScans}),task),
+       filterSites:scope=>filterLogBookSites(pool,scope),
+       readMasters:readOperationsMasters,
+       // 17 Nov 2026: the per-person live read came back empty while the ELB saves read Pulse-II's stored copy of Pulse's
+       // breakdown list; the report reads the same stored copy first and the live read only when there is no copy.
+       readBreakdowns:pulseMasterSync?(login,options)=>readReportBreakdowns(()=>readBreakdownRows(login),options):null});
+      res.set('Cache-Control','no-store');
+      // scanConnected is null when the scanned cards were not asked for, so a screen cannot read it as "not connected".
+      return await sendJsonInChunks(res,{...reading,cards:[],scanConnected:null});
+     }
      // A month of cards with all their details, read again by everyone who opens the report: it goes through the report
      // lane with Batch Status and Manpower, so only a few heavy readings hold database connections at once, and people
      // asking for the same dates with the same site access while one is running share it.
      const body=await lane.run(reportKey('operations',req,{withScans}),async()=>{
      // The database leaves out the card fields this reading drops anyway (scan and entry details, copied breakdowns),
      // so neither Postgres nor this server moves and parses them: they were most of each card's bytes.
-     const sourceRecords=(await pool.query("SELECT id,book_no,book_type,data - $3::text[] AS data FROM mis_log_books WHERE deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 AND book_type IN ('vehicle','equipment') ORDER BY book_date,id",[from,to,withScans?OPERATIONS_UNUSED_CARD_FIELDS:TIMING_UNUSED_CARD_FIELDS])).rows;
+     const sourceRecords=(await pool.query("SELECT id,book_no,book_type,data - $3::text[] AS data FROM mis_log_books WHERE deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 AND book_type IN ('vehicle','equipment') ORDER BY book_date,id",[from,to,OPERATIONS_UNUSED_CARD_FIELDS])).rows;
      const visibleRecords=sourceRecords.filter(r=>siteAllowed(req.logBookScope,r.data.location));
      const vehicleRecords=visibleRecords.filter(r=>r.book_type==='vehicle');
      // The full reading keeps only each trip row's counts, which come from the card's own rows: it skips the second
      // read of every card with a handover trip since 1 Nov and the linking across them. Trip Timing still links them.
-     const linked=withScans?withVlbTripCounts(vehicleRecords):await withVlbTripHandovers(pool,vehicleRecords,await filterLogBookSites(pool,req.logBookScope));
-     const allRecords=[...linked,...visibleRecords.filter(r=>r.book_type!=='vehicle')];
-     const records=withScans?logBooksForOperations(allRecords):logBooksForTiming(allRecords);
+     const linked=withVlbTripCounts(vehicleRecords);
+     const records=logBooksForOperations([...linked,...visibleRecords.filter(r=>r.book_type!=='vehicle')]);
      const {assets,shifts}=await readOperationsMasters(req.logBookScope);
      // Loading Equipment-wise Report: the stage of every batch in the dates, and the site machines of those batches with no saved ELB.
      const staged=(await pool.query("SELECT to_regclass('mis_vlb_batch_fleet') AS fleet")).rows[0]?.fleet;
      const batches=staged?(await pool.query("SELECT site,book_date::text AS date,shift,CASE WHEN closed_at IS NOT NULL THEN 'closed' ELSE stage END AS stage FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 ORDER BY book_date,id",[from,to])).rows.filter(r=>siteAllowed(req.logBookScope,r.site)):[];
      const fleet=staged?(await pool.query("SELECT b.site,b.book_date::text AS date,b.shift,f.asset_id::text AS \"assetId\",f.door,f.equipment_name AS name,f.equipment_group AS \"group\" FROM mis_vlb_batch_fleet f JOIN mis_vlb_batches b ON b.id=f.batch_id WHERE b.deleted_at IS NULL AND b.archived_at IS NULL AND f.logbook_id IS NULL AND b.book_date>=$$2026-11-01$$ AND b.book_date BETWEEN $1 AND $2 ORDER BY b.book_date,b.id,f.door",[from,to])).rows.filter(r=>siteAllowed(req.logBookScope,r.site)):[];
-     const scans=withScans?await readOperationsScanCards({from,to},req.logBookScope):{cards:[],scanConnected:null};
-     // scanConnected is null when the scanned cards were not asked for, so a screen cannot read it as "not connected".
+     const scans=await readOperationsScanCards({from,to},req.logBookScope);
      return {records,assets,shifts,batches,fleet,cards:scans.cards,scanConnected:scans.scanConnected};
      });
-     // Loading Equipment-wise Report: the breakdowns in Pulse now, for each person apart (Pulse reads are per sign-in and
-     // reused for a short while), so that a breakdown entered or closed after the ELB was saved still shows.
-     // 17 Nov 2026: the per-person live read came back empty while the ELB saves read Pulse-II's stored copy of Pulse's
-     // breakdown list; the report now reads the same stored copy first and the live read only when there is no copy.
-     const pulse=!withScans&&pulseMasterSync?await readReportBreakdowns(()=>readBreakdownRows(req.session.login||req.session.name),{from,to,siteAllowed:site=>siteAllowed(req.logBookScope,site)}):{pulseBreakdowns:null,pulseBreakdownsError:withScans?'':'Pulse is not connected.'};
+     // Only the log-books-only reading above reads the Pulse breakdowns.
+     const pulse={pulseBreakdowns:null,pulseBreakdownsError:''};
      // Written in pieces so that a month of cards does not stop the server for seconds (chunked-json.mjs).
      res.set('Cache-Control','no-store');
      await sendJsonInChunks(res,{...body,...pulse});
@@ -487,6 +489,16 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  });
  // The step reading (owner, 18 Nov 2026, second stage): the twelve step reports get only the lines of the steps open.
  registerOperationsSteps(app,{pool,protect,ensure,lane,readMasters:readOperationsMasters,readScanCards:readOperationsScanCards});
+ // 3 Dec 2026: Trip Timing & Gap and Loading (Chart) ask the server for their open steps (timing-steps-api.mjs). The
+ // reading is the same log-books-only reading as /api/reports/operations?parts=logbooks, Pulse read apart per person.
+ // Since the review of 3 Dec 2026 it is read by site-day (the list with fingerprints, then only the site-days the step
+ // thread does not hold) and the step thread does the rest; this thread passes the bytes on.
+ // readBreakdownRows is defined further down; it is called only when a report opens, after this function has run.
+ const timingSteps=registerTimingSteps(app,{protect,ensure,lane,
+  readMarks:({from,to,scope})=>readingMarks(pool,{from,to,scope}),
+  readDayList:(req,{from,to})=>timingDayList(pool,{from,to,scope:req.logBookScope},{filterSites:scope=>filterLogBookSites(pool,scope),readMasters:readOperationsMasters}),
+  readDays:(req,{days,live})=>timingDays(pool,{days,live}),
+  readBreakdowns:pulseMasterSync?(login,options)=>readReportBreakdowns(()=>readBreakdownRows(login),options):null});
  // The masters both Operations readings use, inside the caller's sites.
  async function readOperationsMasters(scope){
      const masters=(await pool.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])",[['Equipment master','Shift Master']])).rows;
@@ -848,10 +860,15 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // Stored locked days for the attendance register; server.mjs starts the sweep.
  const attendanceDayStore=attendanceDayStoreSweep({pool,ensure});
  const operationsDayStore=operationsDayStoreSweep({pool,ensure});
+ // The 4 a.m. run of the log book pieces and the day-time catch-up (report-prebuild.mjs); server.mjs starts it. The
+ // catch-up waits while people are waiting in the report lane.
+ const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));}});
  // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
  return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
   // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).
-  attendanceRead:manpowerReports.attendanceRead};
+  attendanceRead:manpowerReports.attendanceRead,
+  // timingSteps.prime: the 4 a.m. run reads the Trip Timing & Gap reading of the ten days before anyone opens it.
+  timingSteps,reportPrebuild:reportPrebuildRun};
 }
 
 
