@@ -6,13 +6,23 @@
 // each login gets the sites whose salary it may see (Office HR, RHR, Director of the site, or an MIS administrator).
 // "Waiting with" (owner, 2 Dec 2026: "add waiting with column in Sr 1") is never worked out here: it is the Salary
 // Tracker's own line of the site (tracker.places), so Sr 1 and Sr 2 cannot say different things.
+// Owner, 3 Dec 2026: "give me drill down option till the end and give me all the details step wise and also give me a
+// note serial no wise where are we making some exceptions". A date of Sr 1 opens its approvals (day), the people on
+// duty (dayPeople) and one person's cards (cards); Sr 3 lists every exception of the month, site-wise (exceptions,
+// exceptionsOf). People on duty and the cards are the attendance register's own answer (attendanceRead, the read the
+// Final Attendance Roster uses): they are the one place where the dashboard may wait for HR Pulse, as the register
+// does for the biometric punches. Every other read here still never waits for it.
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {validMonth,monthLabel} from '../../shared/final-roster.mjs';
-import {siteLine,totalLine,dayBoxes,dayHolders,monthDates,PAYROLL_LISTS} from '../../shared/payroll-dashboard.mjs';
+import {siteLine,totalLine,dayBoxes,dayHolders,monthDates,PAYROLL_LISTS,SCHEME_SHORT} from '../../shared/payroll-dashboard.mjs';
+import {dayTrailLines,dayWords,dutyLines,cardLines,cardReviews,monthExceptions,exceptionCounts,exceptionTotal,groupOfKind,standingExceptions,EXCEPTION_GROUPS,SALARY_EXCEPTION_ACTIONS} from '../../shared/payroll-exceptions.mjs';
+import {lockedSiteDays} from '../rules/manpower-report.mjs';
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
+// Payroll in Pulse-II starts with November 2026: no date before it is opened.
+const PAYROLL_FIRST_DATE='2026-11-01';
 export const PAYROLL_DASHBOARD_KEEP_MS=60_000;
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
@@ -20,7 +30,9 @@ const lower=value=>String(value||'').trim().toLowerCase();
 export const WAITING_UNREAD='"Waiting with" could not be read just now; the other columns are as they stand. Press Refresh in a minute.';
 
 // tracker: the Salary Tracker ({places({month,sites}) → its Step 1 line of each site}); without one the column stays empty.
-export function createPayrollDashboard({pool,approval,roster,salary,tracker=null,now=()=>Date.now(),keepMs=PAYROLL_DASHBOARD_KEEP_MS}){
+// attendanceRead: ({from,to,scope}) → the attendance register's answer (server/routes/manpower-report-api.mjs); without
+// one, People on duty and the cards cannot be opened.
+export function createPayrollDashboard({pool,approval,roster,salary,tracker=null,attendanceRead=null,now=()=>Date.now(),keepMs=PAYROLL_DASHBOARD_KEEP_MS}){
  const kept=new Map();
  // One reading serves everybody for keepMs; a failed one is not kept.
  const keep=(key,read)=>{
@@ -36,13 +48,27 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   const {rows}=await pool.query('SELECT site_key,roster1,roster2,locked_at,locked_by,locked_name,trail FROM mis_final_roster_months WHERE month=$1',[month]);
   return new Map(rows.map(row=>[row.site_key,{roster1:row.roster1||null,roster2:row.roster2||null,lockedAt:row.locked_at||null,lockedBy:row.locked_name||row.locked_by||'',trail:row.trail||[]}]));
  }
+ // The rows of a read; none when the table is not made yet (a payroll screen nobody has opened on this server).
+ const rowsOf=async(sql,params=[])=>{
+  try{return (await pool.query(sql,params)).rows;}
+  catch(error){if(error?.code==='42P01'||/relation .* does not exist/i.test(String(error?.message)))return null;throw error;}
+ };
+ // The site's dates the attendance register holds ("siteKey|date"), by the register's own rule (lockedSiteDays: every
+ // batch closed and the closed shifts make the whole day). null when the batches could not be read: nothing is guessed.
+ async function registerDays(from,until){
+  const batches=await rowsOf('SELECT site,book_date::text AS report_date,shift,closed_at FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1::date AND $2::date',[from,until]);
+  if(!batches)return null;
+  const shifts=(await rowsOf("SELECT id,record_data FROM master_records WHERE master_name='Shift Master' ORDER BY id")||[]).map(row=>({...row.record_data,id:String(row.id)}));
+  return lockedSiteDays(shifts,batches);
+ }
  // Everything of one month for every site. One group of reads after another, so no more than two connections are held.
  const facts=month=>keep('month:'+month,async()=>{
   const attendance=await approval.overview({login:'',admin:true});
   const [rosterOf,runs]=await Promise.all([rosters(month),salary.monthRuns({month})]);
   const master=await keep('master',()=>salary.masterGlance());
   const waits=await waiting(month);
-  return {at:new Date(now()).toISOString(),attendance,rosterOf,runs,masterOf:new Map(master.sites.map(one=>[one.siteKey,one])),hrWarning:master.hrWarning||'',waitingOf:waits.of,waitingWarning:waits.warning};
+  const register=await registerDays(attendance.from,attendance.until);
+  return {at:new Date(now()).toISOString(),attendance,rosterOf,runs,masterOf:new Map(master.sites.map(one=>[one.siteKey,one])),hrWarning:master.hrWarning||'',waitingOf:waits.of,waitingWarning:waits.warning,registerDays:register};
  });
  // The tracker's line of every site, after the other reads (its queries run one after the other). A tracker read that
  // fails must not take Sr 1 down: the column is left empty and the page says so.
@@ -54,7 +80,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
  const siteFacts=(all,site,month)=>{
   const siteKey=canonicalSiteName(site);
   return {site,siteKey,month,from:all.attendance.from,until:all.attendance.until,days:all.attendance.days.filter(day=>day.siteKey===siteKey),noBatch:all.attendance.noBatch.filter(one=>one.siteKey===siteKey),
-   roster:all.rosterOf.get(siteKey)||null,runs:all.runs.filter(run=>run.siteKey===siteKey),master:all.masterOf.get(siteKey)||null,tracker:all.waitingOf.get(siteKey)||null};
+   roster:all.rosterOf.get(siteKey)||null,runs:all.runs.filter(run=>run.siteKey===siteKey),master:all.masterOf.get(siteKey)||null,tracker:all.waitingOf.get(siteKey)||null,registerDays:all.registerDays||null};
  };
  const month_=value=>{if(!validMonth(value))throw fail(400,'Choose a month from November 2026.');return value;};
 
@@ -77,12 +103,117 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   const one=siteFacts(await facts(month),name,month),head={site:name,month,monthLabel:monthLabel(month),list};
   if(list==='days'){
    const names=await approval.loginNames();
-   return {...head,boxes:dayBoxes(one),holders:dayHolders(one).map(({logins,...holder})=>({...holder,names:logins.map(login=>names.get(lower(login))||login)}))};
+   return {...head,boxes:dayBoxes(one),registerRead:Boolean(one.registerDays),holders:dayHolders(one).map(({logins,...holder})=>({...holder,names:logins.map(login=>names.get(lower(login))||login)}))};
   }
   const people=(one.master?.lines||[]).filter(line=>list==='not-on-master'?line.problem:!line.problem&&line.bankProblem);
   return {...head,people:people.map(line=>({employeeId:line.employeeId,name:line.name,designation:line.designation,department:line.department,...(list==='not-on-master'?{missing:line.problem}:{})}))};
  }
- return {status,site};
+ // A real date of the calendar (31 November is none), from the first date of payroll here.
+ const validDate=date=>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return false;
+  const at=new Date(date+'T00:00:00Z');
+  return !Number.isNaN(at.getTime())&&at.toISOString().slice(0,10)===date&&date>=PAYROLL_FIRST_DATE;
+ };
+ // The site asked for, by its name here, once the login may see its salary.
+ async function siteOf(asked,user){
+  const name=SITES.find(one=>canonicalSiteName(one)===canonicalSiteName(asked));
+  if(!name)throw fail(400,'Choose a site.');
+  if(!(await salary.rolesFor(user))(name).view)throw fail(403,`Salary of ${name} is not given to your login.`);
+  return name;
+ }
+ const dated=date=>{if(!validDate(date))throw fail(400,'Choose a date from 1 November 2026.');return date;};
+
+ // Sr 1 · Step 3 · Approvals of one date: the day's own history (who, when, from where, why), its batches and cards.
+ // The trail is the one Step 2 was drawn from; a date that left the approval screen's list (a "No work at site" mark
+ // reopened with an OTP) is read from its saved line, so its history is not lost.
+ async function day({site:asked,date,user}){
+  dated(date);
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),month=date.slice(0,7);
+  const one=siteFacts(await facts(month_(month)),name,month),listed=one.days.find(line=>line.date===date)||null,box=dayBoxes(one).find(line=>line.date===date)||null;
+  const saved=listed?null:(await rowsOf('SELECT trail FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[siteKey,date])||[])[0]||null;
+  const marks=(await rowsOf('SELECT reason,marked_by,marked_name,marked_at,removed_at,removed_by,removed_reason FROM mis_attendance_no_work WHERE site_key=$1 AND book_date=$2::date ORDER BY marked_at',[siteKey,date])||[])
+   .map(row=>({reason:row.reason,by:row.marked_name||row.marked_by,at:row.marked_at,removedAt:row.removed_at||null,removedBy:row.removed_by||'',removedReason:row.removed_reason||''}));
+  // The approval screen's own words for the day. It knows only a date of its window that has a batch or a mark.
+  let detail=null;
+  if(listed)try{detail=await approval.dayDetail({site:name,date});}catch(error){if(error?.status!==404)throw error;}
+  const names=detail?.batches?.length?await approval.loginNames():new Map();
+  const closed=detail?.batches?.length?new Map((await rowsOf('SELECT id::text AS id,closed_at FROM mis_vlb_batches WHERE id::text=ANY($1::text[])',[detail.batches.map(batch=>String(batch.id))])||[]).map(row=>[row.id,row.closed_at])):new Map();
+  const batches=(detail?.batches||[]).map(batch=>({shift:batch.shift,closed:Boolean(batch.closed),closedAt:closed.get(String(batch.id))||null,createdBy:names.get(lower(batch.createdBy))||batch.createdBy||''}));
+  return {site:name,siteKey,date,stands:box?.label||'',state:box?.state||'',counted:box?.counted||'',countedLabel:box?.countedLabel||'',lockedAt:box?.lockedAt||null,lockedBy:box?.lockedBy||'',
+   trail:dayTrailLines(listed?listed.trail:saved?.trail),batches,summary:detail?.summary||null,marks,words:dayWords({stands:box?.label||'',batches,summary:detail?.summary||null,marks})};
+ }
+ // The attendance register's answer for one site and date, kept for a minute. It is the register's own read: it asks
+ // who punched (HR Pulse is waited for a few seconds at most, as the register waits) and takes its place in the lane.
+ const registerOf=(siteKey,date)=>{
+  if(!attendanceRead)throw fail(503,'The attendance register cannot be read from this page just now.');
+  return keep('people:'+siteKey+'|'+date,()=>attendanceRead({from:date,to:date,scope:{sites:[siteKey]}}));
+ };
+ // The register's lines of one site and date. A date the register does not hold has nobody on duty: nothing is
+ // worked out for it here, whatever the answer carries.
+ const peopleOf=async(siteKey,date)=>{
+  const answer=await registerOf(siteKey,date),counted=(answer.lockedDays||[]).includes(siteKey+'|'+date);
+  return {answer,counted,lines:counted?dutyLines(answer,{siteKey,date}):[]};
+ };
+ // Sr 1 · Step 4 · People on duty of one date: exactly the register's duties and presence, and what it left out.
+ async function dayPeople({site:asked,date,user}){
+  dated(date);
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),{counted,lines}=await peopleOf(siteKey,date);
+  const month=date.slice(0,7),box=validMonth(month)?dayBoxes(siteFacts(await facts(month),name,month)).find(line=>line.date===date)||null:null;
+  return {site:name,siteKey,date,counted,reason:counted?'':box?.countedLabel&&box.counted!=='yes'?box.countedLabel:'This date is not in the attendance register: it counts a date only when every batch is closed and the closed shifts make the whole day.',
+   lines:lines.map(({books,employeeKey,...line})=>({...line,cards:books.join('; ')})),duties:lines.filter(line=>line.counted).length,people:new Set(lines.filter(line=>line.counted).map(line=>line.open)).size};
+ }
+ // Sr 1 · Step 5 · the cards of one person on one date: the saved cards behind the register's duties, read only.
+ async function cards({site:asked,date,employee,user}){
+  dated(date);
+  const key=String(employee||'').trim();
+  if(!key||key.length>120)throw fail(400,'Choose a person.');
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),{answer,lines}=await peopleOf(siteKey,date);
+  const mine=lines.filter(line=>line.open===key);
+  if(!mine.length)throw fail(404,'This person has no duty on this date at this site.');
+  const numbers=[...new Set(mine.flatMap(line=>line.books))];
+  const saved=numbers.length?(await rowsOf('SELECT book_no,book_type,site,data,created_by,created_at,updated_at,revision FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND book_no=ANY($2::text[]) ORDER BY book_no',[date,numbers])||[]).filter(row=>canonicalSiteName(row.site)===siteKey):[];
+  const made=cardLines({duties:mine,saved,reviews:cardReviews(answer,{siteKey,date})}),names=made.cards.some(card=>card.savedBy)?await approval.loginNames():new Map();
+  return {site:name,siteKey,date,employeeId:mine[0].employeeId,employeeName:mine[0].employeeName,cards:made.cards.map(card=>({...card,savedBy:names.get(lower(card.savedBy))||card.savedBy})),entries:made.entries};
+ }
+
+ // Sr 3 · Exceptions: every row of the month the payroll screens kept about something done differently, all sites,
+ // read once and kept for a minute. Named columns only: no sheet line, total, amount or bank detail is read.
+ const exceptionFacts=month=>keep('exceptions:'+month,async()=>{
+  const all=await facts(month),dates=monthDates(month),first=dates[0],last=dates.at(-1),none=rows=>rows||[];
+  const days=none(await rowsOf('SELECT site_key AS "siteKey",book_date::text AS date,level,status,trail,locked_at AS "lockedAt" FROM mis_attendance_days WHERE book_date BETWEEN $1::date AND $2::date',[first,last]));
+  const noWorkLive=new Set(none(await rowsOf('SELECT site_key,book_date::text AS date FROM mis_attendance_no_work WHERE removed_at IS NULL AND book_date BETWEEN $1::date AND $2::date',[first,last])).map(row=>row.site_key+'|'+row.date));
+  const hrChanges=none(await rowsOf(`SELECT site_key AS "siteKey",book_date::text AS date,shift,employee_id AS "employeeId",employee_name AS "employeeName",mark,reason,COALESCE(NULLIF(requested_name,''),requested_by) AS by,used_at AS at,start_time AS start,end_time AS "end"
+   FROM mis_hr_attendance_changes WHERE status='used' AND book_date BETWEEN $1::date AND $2::date`,[first,last]));
+  const punches=none(await rowsOf(`SELECT site_key AS "siteKey",book_date::text AS date,employee_number AS "employeeNumber",employee_name AS "employeeName",decision,reason,COALESCE(NULLIF(decided_name,''),decided_by) AS by,decided_at AS at
+   FROM mis_roster_punch_sanctions WHERE book_date BETWEEN $1::date AND $2::date`,[first,last]));
+  const staffOt=none(await rowsOf(`SELECT site_key AS "siteKey",employee_number AS "employeeNumber",employee_name AS "employeeName",ot_days AS "otDays",reason,COALESCE(NULLIF(entered_name,''),entered_by) AS by,entered_at AS at
+   FROM mis_roster_staff_ot WHERE month=$1`,[month]));
+  const replacedRuns=none(await rowsOf('SELECT site_key AS "siteKey",calc_no AS "calcNo",scheme,replaced_at AS "replacedAt",replaced_by AS "replacedBy" FROM mis_salary_runs WHERE month=$1 AND replaced_at IS NOT NULL',[month]))
+   .map(row=>({...row,schemeLabel:SCHEME_SHORT[row.scheme]||''}));
+  const salaryTrail=none(await rowsOf(`SELECT site_key AS "siteKey",calc_no AS "calcNo",action,COALESCE(NULLIF(by_name,''),by_login) AS by,at,employee_number AS "employeeNumber",employee_name AS "employeeName",remark
+   FROM mis_salary_trail WHERE month=$1 AND action=ANY($2::text[])`,[month,[...SALARY_EXCEPTION_ACTIONS]]));
+  const rosters=[...all.rosterOf].map(([siteKey,one])=>({siteKey,trail:one.trail}));
+  // Where a row kept only the login, the line says the person's name (the same names the approval screens show).
+  const names=await approval.loginNames();
+  return {at:new Date(now()).toISOString(),from:all.attendance.from,until:all.attendance.until,
+   lines:monthExceptions({days,noWorkLive,registerDays:all.registerDays,hrChanges,punches,staffOt,rosters,replacedRuns,salaryTrail}).map(line=>({...line,by:names.get(lower(line.by))||line.by}))};
+ });
+ // Sr 3 · Step 1: one line per site of the login, the number of exception lines in each column, and the line of all.
+ async function exceptions({month,user}){
+  month_(month);
+  const [roles,all]=await Promise.all([salary.rolesFor(user),exceptionFacts(month)]);
+  const sites=SITES.filter(site=>roles(site).view).map(site=>{const siteKey=canonicalSiteName(site);return {site,siteKey,counts:exceptionCounts(all.lines.filter(line=>line.siteKey===siteKey))};});
+  return {month,monthLabel:monthLabel(month),asOf:all.at,groups:EXCEPTION_GROUPS.map(({key,label})=>({key,label})),standing:standingExceptions({month,from:all.from,until:all.until}),sites,total:sites.length>1?exceptionTotal(sites):null};
+ }
+ // Sr 3 · Step 2: the numbered lines of one site, all of them or those of one column.
+ async function exceptionsOf({site:asked,month,group='',user}){
+  month_(month);
+  if(group&&!EXCEPTION_GROUPS.some(one=>one.key===group))throw fail(400,'Choose a column of the exceptions.');
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),all=await exceptionFacts(month);
+  return {site:name,siteKey,month,monthLabel:monthLabel(month),group,groupLabel:EXCEPTION_GROUPS.find(one=>one.key===group)?.label||'',
+   lines:all.lines.filter(line=>line.siteKey===siteKey&&(!group||groupOfKind(line.kind)===group)).map(({siteKey:_,...line})=>line)};
+ }
+ return {status,site,day,dayPeople,cards,exceptions,exceptionsOf};
 }
 
 export function registerPayrollDashboard(app,{dashboard,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -90,4 +221,10 @@ export function registerPayrollDashboard(app,{dashboard,requireSession,isAdminis
  const user=req=>({login:lower(req.session?.login||req.session?.name),name:String(req.session?.name||req.session?.login||'').trim(),administrator:isAdministrator(req.session)});
  app.get('/api/payroll-dashboard/status',requireSession,wrap(async(req,res)=>{res.json(await dashboard.status({month:String(req.query.month||''),user:user(req)}));}));
  app.get('/api/payroll-dashboard/site',requireSession,wrap(async(req,res)=>{res.json(await dashboard.site({site:req.query.site,month:String(req.query.month||''),list:String(req.query.list||''),user:user(req)}));}));
+ const text=value=>typeof value==='string'?value:'';
+ app.get('/api/payroll-dashboard/day',requireSession,wrap(async(req,res)=>{res.json(await dashboard.day({site:text(req.query.site),date:text(req.query.date),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/day-people',requireSession,wrap(async(req,res)=>{res.json(await dashboard.dayPeople({site:text(req.query.site),date:text(req.query.date),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/cards',requireSession,wrap(async(req,res)=>{res.json(await dashboard.cards({site:text(req.query.site),date:text(req.query.date),employee:text(req.query.employee),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/exceptions',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptions({month:text(req.query.month),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/exceptions/site',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptionsOf({site:text(req.query.site),month:text(req.query.month),group:text(req.query.group),user:user(req)}));}));
 }
