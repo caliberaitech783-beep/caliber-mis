@@ -112,8 +112,11 @@ export function hrCorrections({corrections=[],sites=[]}={},{siteName=name=>name}
  return list;
 }
 
+// A day HR Pulse locked as not worked (A) may carry the In and Out of the duty its punches made (owner, 3 Dec 2026: OB
+// staff who worked more than 1 hour are present). It stays no biometric day here, so every check reads it as before;
+// its In and Out are given apart (lockedWorked) for the Final Attendance Roster's rule alone.
 export function machineDays({punches=[],sites=[],corrections=[]}={},{siteName=name=>name}={}){
- const byCode=new Map();let unread=0;
+ const byCode=new Map(),lockedWorked=[];let unread=0;
  const fixes=hrCorrections({corrections,sites},{siteName}),nights=new Map([...fixes.values()].filter(c=>c.overnight).map(c=>[c.caliberCode+'|'+c.nextDate,c]));
  for(const row of Array.isArray(punches)?punches:[]){
   const [code,machineId,stamp,siteAt,type]=Array.isArray(row)?row:[];
@@ -150,12 +153,12 @@ export function machineDays({punches=[],sites=[],corrections=[]}={},{siteName=na
  }
  for(const [key,c] of fixes){
   const held=days.get(key),hr={by:c.by,reason:c.reason,status:c.status,inTime:c.inTime,outTime:c.outTime};
-  if(c.absent){days.delete(key);continue;}
+  if(c.absent){days.delete(key);if(c.status==='A'&&c.inTime&&c.outTime)lockedWorked.push({caliberCode:c.caliberCode,date:c.date,inTime:c.inTime,outTime:c.outTime,site:c.site||held?.site||'',reason:c.reason,by:c.by});continue;}
   if(c.inTime){days.set(key,{caliberCode:c.caliberCode,date:c.date,inTime:c.inTime,outTime:c.outTime,site:c.site||held?.site||'',source:'machine',corrected:hr});continue;}
   // P, HD or OD with no time: present by HR's word.
   days.set(key,{caliberCode:c.caliberCode,date:c.date,inTime:held?.inTime||'',outTime:held?.outTime||'',site:held?.site||c.site,source:'machine',corrected:hr,presentByHr:true});
  }
- return {days:[...days.values()],unread};
+ return {days:[...days.values()],unread,lockedWorked};
 }
 
 // Lines of mis_biometric_punches (already one per employee and date).

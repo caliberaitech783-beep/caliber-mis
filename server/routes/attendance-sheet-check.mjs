@@ -50,12 +50,12 @@ const validDate=d=>ISO.test(String(d))&&new Date(d+'T00:00:00Z').toISOString().s
 export async function readBiometricDays({pool,hrPunches,site,from,to,source='both',numbers=[]}){
  const siteKey=canonicalSiteName(site),asked=new Set(numbers.map(employeeNumber).filter(Boolean)),inRange=d=>d.date>=from&&d.date<=to;
  const machine={asked:source!=='imported',connected:false,punches:0,unread:0,error:''},imported={asked:source!=='machine',lines:0};
- let machineList=[],importedList=[];
+ let machineList=[],importedList=[],lockedList=[];
  if(machine.asked){
   try{
    const answer=await readHrPunchesWithDayBefore(hrPunches,{from,to});
    const read=machineDays(answer,{siteName:name=>hrSiteName(name)||name});
-   machineList=read.days;Object.assign(machine,{connected:true,punches:answer?.punches?.length||0,unread:read.unread});
+   machineList=read.days;lockedList=read.lockedWorked||[];Object.assign(machine,{connected:true,punches:answer?.punches?.length||0,unread:read.unread});
   }catch(error){machine.error=error.status===503?'Pulse-II is not connected to HR Pulse, so the machine punches could not be read.':'HR Pulse did not give the machine punches ('+(error.message||'no answer')+').';}
  }
  if(imported.asked){
@@ -64,7 +64,8 @@ export async function readBiometricDays({pool,hrPunches,site,from,to,source='bot
   imported.lines=importedList.length;
  }
  const days=mergeBiometricDays(machineList,importedList).filter(d=>inRange(d)&&(!d.site||canonicalSiteName(d.site)===siteKey||asked.has(d.caliberCode)));
- return {days,machine,imported};
+ const lockedWorked=lockedList.filter(d=>inRange(d)&&(!d.site||canonicalSiteName(d.site)===siteKey||asked.has(d.caliberCode)));
+ return {days,machine,imported,lockedWorked};
 }
 
 // readIndex: the employee lists and A Form Master together (server/services/a-form-people-index.mjs); a test passes its own.

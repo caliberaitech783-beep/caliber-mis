@@ -372,7 +372,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
- vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
@@ -383,6 +383,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const onCard=new Map();
  for(const line of [...duties,...presence].filter(inMonth)){const n=lineNumber(line);if(n&&!onCard.has(n))onCard.set(n,line);}
  const punchOf=new Map(punches.map(p=>[lineNumber(p)+'|'+p.date,p]));
+ // In and Out of a day HR Pulse locked as A (machineDays' lockedWorked): read only by the OB staff rule below.
+ const lockedPunchOf=new Map(lockedPunches.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const finalOf=new Map(finalAttendance.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const sanctionOf=new Map(sanctions.map(s=>[text(s.number)+'|'+s.date,s]));
  const otOf=new Map(staffOt.map(o=>[text(o.number),o]));
@@ -409,7 +411,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punchOf.get(number+'|'+date)||null,rules)==='MP')day={...day,single:true};
    day=asPresent(day,date,presentUpTo);
    day=halfDayAsPresent(day,hdPresent);
-   if(category===STAFF)day=shortPunchPresent(day,punchOf.get(number+'|'+date)||null,shortLimit);
+   if(category===STAFF)day=shortPunchPresent(day,punchOf.get(number+'|'+date)||(day.final?lockedPunchOf.get(number+'|'+date):null)||null,shortLimit);
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
