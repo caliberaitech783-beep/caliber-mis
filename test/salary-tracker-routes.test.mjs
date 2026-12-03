@@ -68,7 +68,7 @@ const OFFICE={login:'office.hr',name:'Anoop Paul'},NOVEMBER={month:'2026-11'};
 async function seeded(){
  const db=new PGlite();await salaryOn(db).ensure();await db.exec(TABLES);
  const run=(sql,params)=>db.query(sql,params);
- for(const key of [MAJRI,SASTI])for(let day=1;day<=20;day+=1){
+ for(const key of [MAJRI,SASTI])for(let day=1;day<=30;day+=1){
   const date=`2026-11-${String(day).padStart(2,'0')}`;
   await run('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,trail,locked_at,updated_at) VALUES($1,$2,$3,5,$4,$5::jsonb,$6,$6)',[key,date,key,'locked',
    JSON.stringify([{level:3,action:'approved',by:'rhr.wcl',name:'RHR West',at:'2026-11-27T05:00:00.000Z'},{level:4,action:'approved',by:'director.one',name:'Director One',at:'2026-11-28T06:00:00.000Z'}]),'2026-11-28T06:00:00.000Z']);
@@ -116,7 +116,7 @@ async function seeded(){
 test('missing tables: before any payroll table is made every site reads as not started',async()=>{
  const tracker=make(new PGlite()),overview=await tracker.overview({month:'2026-11',user:ADMIN});
  assert.deepEqual(overview.sites.map(line=>line.site),SITES);
- assert.deepEqual([overview.month,overview.monthLabel,overview.range],['2026-11','November 2026',{from:'2026-11-01',to:'2026-11-20',closesOn:'2026-11-20'}]);
+ assert.deepEqual([overview.month,overview.monthLabel,overview.range],['2026-11','November 2026',{from:'2026-11-01',to:'2026-11-30',closesOn:''}]);
  assert.equal(overview.readAt,new Date(NOW).toISOString());
  assert.equal(overview.steps.length,13);
  for(const line of overview.sites){
@@ -128,7 +128,7 @@ test('missing tables: before any payroll table is made every site reads as not s
  assert.equal(lalpeth.region,'WCL');
  assert.match(lalpeth.stops.join(' '),/No Site HR is named for this site/);
  const site=await tracker.site({site:'Lalpeth OC',month:'2026-11',user:ADMIN});
- assert.deepEqual([site.steps.length,site.days.length,site.problems.length,site.actions.length],[13,20,0,0]);
+ assert.deepEqual([site.steps.length,site.days.length,site.problems.length,site.actions.length],[13,30,0,0]);
  assert.ok(site.people.some(person=>person.login==='mohitchadda'&&person.roles.includes('Director')),'the named Directors are people of every site');
 });
 
@@ -163,7 +163,7 @@ test('a site through the stages: where it stands, its people, its problems',asyn
  assert.deepEqual([step(10).state,step(10).text],['work','With the Director: SC-0002.']);
  assert.equal(step(6).text,'2 entries for the month');
  assert.deepEqual([step(3).state,step(3).by,step(3).at],['done','Anoop Paul',LOCK]);
- assert.deepEqual([site.days.length,site.days[0]],[20,{date:'2026-11-01',level:5,status:'locked'}]);
+ assert.deepEqual([site.days.length,site.days[0]],[30,{date:'2026-11-01',level:5,status:'locked'}]);
 
  const person=login=>site.people.find(one=>one.login===login);
  assert.deepEqual([person('director.one').signedIn,person('director.one').turn,person('director.one').problems,person('director.one').lastSeenAt],[true,true,1,ago(5)]);
@@ -181,7 +181,7 @@ test('a site through the stages: where it stands, its people, its problems',asyn
  assert.deepEqual(site.actions.filter(action=>action.what.startsWith('Salary calculation saved for approval')).map(action=>[action.what,action.login,action.name,action.at]),[
   ['Salary calculation saved for approval · SC-0002 · HPC','office.hr','Anoop Paul','2026-12-01T12:30:00.000Z'],
   ['Salary calculation saved for approval · SC-0001 · HPC','office.hr','Anoop Paul','2026-12-01T12:25:00.000Z']]);
- assert.ok(words.some(what=>/^Approved a day · 20-11-2026 · Directors/.test(what)),'the approvals of the days');
+ assert.ok(words.some(what=>/^Approved a day · 30-11-2026 · Directors/.test(what)),'the approvals of the days');
  assert.equal(words.filter(what=>what==='Save the salary calculation').length,0,'a save the salary trail already tells is not told twice');
  assert.deepEqual(site.actions.map(action=>action.at),[...site.actions.map(action=>action.at)].sort().reverse(),'newest first');
  assert.ok(site.actions.length<=300);
