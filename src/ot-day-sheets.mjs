@@ -1,13 +1,12 @@
 // OT & Multiple Duties, Step 2 Smart Print: Dhruv-1 and Dhruv-2 (owner, 29 Nov 2026, "OT REPORT DOWNLOAD").
-// One Excel file for the dates on screen, one sheet per date ("01-11-2026"), and on each sheet the duties in five
-// blocks one under the other: SHIFT A, SHIFT B, SHIFT C, DAY, NIGHT, each with its own column headings.
+// One Excel file for the dates on screen. Until 3 Dec 2026 it had one sheet per date with the duties in Shift A, B, C,
+// Day and Night blocks; now it is one Summary sheet with every duty row in bulk, then the count by date (see otDaySheets).
 //   Dhruv-1 · OT and manpower: every duty (one driver, one shift, one date), the OT colour written on the coloured ones.
 //   Dhruv-2 · OT drivers only: only the coloured duties (red, orange, dark yellow, light yellow, brown).
 // The rows are the duties Step 2 counts: the open site (or All sites), the log book and the equipment category picked.
-// A shift with no duty keeps its block with "No duty", so every shift is always shown.
 // Owner, 1 Dec 2026 (E3): every count says its unit. Duty rows, distinct people (dummy IDs are not people) and REVIEW rows
-// (brown: duty rows outside confirmed OT, not payable until resolved) are written apart, for each date, each shift and the
-// whole selection (a Summary sheet after the dates). Each row carries its shift (Day and Night, never D and N), its saved
+// (brown: duty rows outside confirmed OT, not payable until resolved) are written apart, for each shift, each date and the
+// whole selection. Each row carries its shift (Day and Night, never D and N), its saved
 // card (book no.), what it means for pay, and the review reason. A colour is not a payroll approval.
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
@@ -38,51 +37,41 @@ const tally=list=>tallyParts(list).join(' · ');
 const REVIEW_NOTE='REVIEW (brown) rows are duty rows outside confirmed OT, not payable until resolved; a colour is not a payroll approval';
 
 // lines: the duties (report.otDuties after the log book filter); dates: the dates of Step 2 in order.
+// Owner, 3 Dec 2026, on the Dhruv-2 file of Majri OC (2 to 30 Nov, 29 date sheets): "instead of sharing the date-wise OT
+// Report ... kindly provide the data in bulk in the Summary Sheet itself". So the file is now the Summary sheet with every
+// duty row of the dates in one table (date, then Shift A, B, C, Day, Night, then colour), filterable in Excel, followed by
+// the count by date. There is no sheet per date any more.
 export function otDaySheets({lines=[],dates=[],mode='dhruv-1',siteLabel='',allSites=false,filter='',books='VLB, ELB and LMV'}){
  const how=DHRUV_MODES[mode]||DHRUV_MODES['dhruv-1'];
  const labels=allSites?[...LABELS.slice(0,4),'Site',...LABELS.slice(4)]:LABELS;
  const colourAt=labels.indexOf(COLOUR_LABEL);
  const rowOf=(r,n)=>{const cells=[String(n),shortDate(r.date),text(r.employeeId),text(r.caliberCode),text(r.employeeName),text(r.category),text(r.equipment),text(r.doors),text(r.makeModel),text(r.logBook),text(otShiftText(r.others)),text(r.flagLabel),
   text(otShiftWord(r.shift)),text(r.books),otPayStatus(r),text(otReviewReason(r))];return allSites?[...cells.slice(0,4),text(r.site),...cells.slice(4)]:cells;};
- const sort=(a,b)=>(ORDER[a.flag]??9)-(ORDER[b.flag]??9)||String(a.equipment).localeCompare(String(b.equipment))||String(a.site).localeCompare(String(b.site))||String(a.employeeName).localeCompare(String(b.employeeName));
- const blank=()=>labels.map(()=>'');
- // The shift name alone in the first cell and each count in a cell of its own, so no column grows wider for it.
- const band=(title,list)=>{const row=blank();row[0]=title;tallyParts(list).forEach((part,i)=>{row[i+1]=part;});return row;};
- const fillAll=key=>Object.fromEntries(labels.map((_,i)=>[i,key]));
- const sheets=dates.map(date=>{
-  const day=lines.filter(r=>r.date===date&&how.keep(r));
-  const byBlock=new Map(BLOCKS.map(([code])=>[code,[]])),other=[];
-  for(const r of day){const code=blockOf(r.shift);(code?byBlock.get(code):other).push(r);}
-  const blocks=[...BLOCKS.map(([code,title])=>[title,byBlock.get(code)]),...(other.length?[['OTHER SHIFT',other]]:[])];
-  const rows=[],cellFills=[];
-  const put=(row,fills={})=>{rows.push(row);cellFills.push(fills);};
-  blocks.forEach(([title,list],at)=>{
-   const sorted=[...list].sort(sort);
-   // The first block's heading line is the sheet's own heading row; every later block repeats it under its band.
-   if(at>0){put(band(title,sorted),fillAll('band'));put([...labels],fillAll('heading'));}
-   if(!sorted.length){const row=blank();row[1]='No duty in this shift';put(row);}
-   sorted.forEach((r,i)=>put(rowOf(r,i+1),COLOUR_NAME[r.flag]?{[colourAt]:r.flag}:{}));
-  });
-  const where=[siteLabel,longDate(date)+' ('+weekday(date)+')',books,filter||'All categories'].filter(Boolean).join(' · ');
-  const [firstTitle,firstList]=blocks[0];
-  return {name:longDate(date),title:how.title+' · '+where,plainSerial:true,
-   headerRows:[[how.title+' · '+how.name],[where+' · '+how.about+' · '+tally(day)],[REVIEW_NOTE],[firstTitle+' · '+tally(firstList)]],
-   headerFills:{3:'band'},fills:DHRUV_FILLS,columns:labels.map(label=>({label})),rows,cellFills};
- });
- return [...sheets,summarySheet({lines:lines.filter(r=>dates.includes(r.date)&&how.keep(r)),dates,how,siteLabel,filter,books})];
+ const dateAt=new Map(dates.map((d,i)=>[d,i])),blockAt=r=>{const i=BLOCK_ORDER.indexOf(blockOf(r.shift));return i<0?BLOCK_ORDER.length:i;};
+ const sort=(a,b)=>dateAt.get(a.date)-dateAt.get(b.date)||blockAt(a)-blockAt(b)||(ORDER[a.flag]??9)-(ORDER[b.flag]??9)||String(a.equipment).localeCompare(String(b.equipment))||String(a.site).localeCompare(String(b.site))||String(a.employeeName).localeCompare(String(b.employeeName));
+ const chosen=lines.filter(r=>dateAt.has(r.date)&&how.keep(r)).sort(sort);
+ const rows=chosen.map((r,i)=>rowOf(r,i+1)),cellFills=chosen.map(r=>COLOUR_NAME[r.flag]?{[colourAt]:r.flag}:{});
+ if(!rows.length){const row=labels.map(()=>'');row[1]='No duty in these dates';rows.push(row);cellFills.push({});}
+ const range=dateRange(dates),where=[siteLabel,range,books,filter||'All categories'].filter(Boolean).join(' · ');
+ const byShift=[...BLOCKS,['','OTHER SHIFT']].map(([code,title])=>[title,chosen.filter(r=>blockOf(r.shift)===code)]).filter(([title,list])=>list.length||title!=='OTHER SHIFT').map(([title,list])=>title+': '+tally(list)).join(' | ');
+ const summary={name:'Summary',title:how.title+' · Summary · '+where,plainSerial:true,
+  headerRows:[[how.title+' · '+how.name+' · Summary (every duty row of the dates)'],[where+' · '+how.about+' · '+tally(chosen)],[byShift],[REVIEW_NOTE]],
+  fills:DHRUV_FILLS,columns:labels.map(label=>({label})),rows,cellFills};
+ return [summary,countSheet({lines:chosen,dates,how,siteLabel,filter,books})];
 }
+const BLOCK_ORDER=BLOCKS.map(([code])=>code);
+const dateRange=dates=>dates.length?longDate(dates[0])+(dates.length>1?' to '+longDate(dates[dates.length-1]):''):'';
 
-// The whole selection after the date sheets: one line per date and a line for all dates, in the same units. People on the
+// The count by date after the Summary: one line per date and a line for all dates, in the same units. People on the
 // All dates line are distinct over every date, so they are not the sum of the date lines.
 const SUMMARY_LABELS=['Sr. No.','Duty date','Duty rows','People (distinct Employee IDs)','Red','Orange','Dark yellow','Light yellow','Brown REVIEW (not confirmed OT)','Normal duty'];
-export function summarySheet({lines,dates,how,siteLabel='',filter='',books=''}){
+export function countSheet({lines,dates,how,siteLabel='',filter='',books=''}){
  const line=(label,list,n)=>{const u=otDutyUnits(list);return [n,label,String(u.rows),String(u.people),String(u.red),String(u.orange),String(u.yellow),String(u.lightyellow),String(u.review),String(u.normal)];};
  const rows=dates.map((date,i)=>line(longDate(date)+' ('+weekday(date)+')',lines.filter(r=>r.date===date),String(i+1)));
  rows.push(line('All dates',lines,''));
- const range=dates.length?longDate(dates[0])+(dates.length>1?' to '+longDate(dates[dates.length-1]):''):'';
- const where=[siteLabel,range,books,filter||'All categories'].filter(Boolean).join(' · ');
- return {name:'Summary',title:how.title+' · Summary · '+where,plainSerial:true,
-  headerRows:[[how.title+' · '+how.name+' · Summary'],[where+' · '+otUnitsLine(otDutyUnits(lines))],[REVIEW_NOTE]],
+ const where=[siteLabel,dateRange(dates),books,filter||'All categories'].filter(Boolean).join(' · ');
+ return {name:'Count by date',title:how.title+' · Count by date · '+where,plainSerial:true,
+  headerRows:[[how.title+' · '+how.name+' · Count by date'],[where+' · '+otUnitsLine(otDutyUnits(lines))],[REVIEW_NOTE]],
   fills:DHRUV_FILLS,cellFills:rows.map((_,i)=>i===rows.length-1?Object.fromEntries(SUMMARY_LABELS.map((__,c)=>[c,'heading'])):{}),
   columns:SUMMARY_LABELS.map(label=>({label})),rows};
 }

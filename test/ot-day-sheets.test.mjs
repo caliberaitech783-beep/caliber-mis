@@ -10,45 +10,46 @@ const lines=[
 ];
 const dates=['2026-11-01','2026-11-02','2026-11-03'];
 
-test('Dhruv-1: one sheet per date, every duty, five shift blocks in order', ()=>{
+test('Dhruv-1: one Summary sheet with every duty in bulk, then the count by date (owner, 3 Dec 2026)', ()=>{
  const sheets=otDaySheets({lines,dates,mode:'dhruv-1',siteLabel:'Majri OC'});
- assert.deepEqual(sheets.map(s=>s.name),['01-11-2026','02-11-2026','03-11-2026','Summary'],'one sheet per date, then the whole selection (E3)');
- const [first]=sheets;
- assert.equal(first.headerRows[0][0],'OT AND MANPOWER · Dhruv-1');
- assert.match(first.headerRows[3][0],/^SHIFT A · 1 duty row · 1 person$/);
- const bands=first.rows.filter(r=>/^(SHIFT [ABC]|DAY|NIGHT)$/.test(r[0])).map(r=>r[0]);
- assert.deepEqual(bands,['SHIFT B','SHIFT C','DAY','NIGHT']);
- // Shift B: the red duty first, then the normal one, numbered from 1 again.
- const b=first.rows.findIndex(r=>r[0].startsWith('SHIFT B'));
- assert.deepEqual(first.rows[b].slice(0,4),['SHIFT B','2 duty rows','2 people','1 red']);
- assert.equal(first.rows[b+1][0],'Sr. No.');
- assert.deepEqual([first.rows[b+2][0],first.rows[b+2][4],first.rows[b+3][0],first.rows[b+3][4]],['1','ARVIND','2','BABULAL']);
- assert.equal(first.rows[b+2][10],'Also worked Shift A');
- assert.equal(first.cellFills[b+2][11],'red');
- // Night has no duty and still has its block.
- const n=first.rows.findIndex(r=>r[0].startsWith('NIGHT'));
- assert.equal(first.rows[n+2][1],'No duty in this shift');
- // A date with no duty keeps its sheet.
- assert.equal(sheets[2].rows.filter(r=>r[1]==='No duty in this shift').length,5);
+ assert.deepEqual(sheets.map(s=>s.name),['Summary','Count by date'],'no sheet per date any more');
+ const [summary,count]=sheets;
+ assert.equal(summary.headerRows[0][0],'OT AND MANPOWER · Dhruv-1 · Summary (every duty row of the dates)');
+ assert.match(summary.headerRows[1][0],/^Majri OC · 01-11-2026 to 03-11-2026 · VLB, ELB and LMV · All categories · every duty, OT colour on the coloured ones · 6 duty rows · 5 people · 1 red · 1 orange · 1 brown REVIEW$/);
+ assert.equal(summary.headerRows[2][0],'SHIFT A: 2 duty rows · 2 people · 1 brown REVIEW | SHIFT B: 2 duty rows · 2 people · 1 red | SHIFT C: 1 duty row · 1 person · 1 orange | DAY: 1 duty row · 1 person | NIGHT: 0 duty rows · 0 people');
+ // Every duty once, numbered 1 to 6, by date, then Shift A, B, C, Day, Night, then colour; no bands or repeated headings.
+ assert.deepEqual(summary.rows.map(r=>[r[0],r[1],r[12],r[4]]),[
+  ['1','01-11-26','Shift A','ARVIND'],['2','01-11-26','Shift B','ARVIND'],['3','01-11-26','Shift B','BABULAL'],
+  ['4','01-11-26','Shift C','MD SHAMIM'],['5','01-11-26','Day','MUKESH'],['6','02-11-26','Shift A','GULZAR']]);
+ assert.equal(summary.rows[1][10],'Also worked Shift A');
+ assert.equal(summary.cellFills[1][11],'red');
+ assert.deepEqual(summary.cellFills[0],{},'a normal duty has no colour');
+ assert.deepEqual(count.rows.map(r=>[r[1],r[2]]),[['01-11-2026 (Sun)','5'],['02-11-2026 (Mon)','1'],['03-11-2026 (Tue)','0'],['All dates','6']]);
 });
 
-test('Dhruv-2: only coloured duties', ()=>{
- const [first,second]=otDaySheets({lines,dates,mode:'dhruv-2',siteLabel:'Majri OC'});
- assert.equal(first.headerRows[0][0],'OT DRIVERS ONLY · Dhruv-2');
- const names=first.rows.map(r=>r[4]).filter(v=>v&&v!=='Driver / operator'&&v!=='');
- assert.deepEqual(names,['ARVIND','MD SHAMIM']);
- assert.match(first.headerRows[3][0],/^SHIFT A · 0 duty rows · 0 people$/);
- assert.equal(second.rows.find(r=>r[4]==='GULZAR')[11],'RED — Back-to-back OT');
+test('Dhruv-2: only coloured duties, in bulk', ()=>{
+ const [summary,count]=otDaySheets({lines,dates,mode:'dhruv-2',siteLabel:'Majri OC'});
+ assert.equal(summary.headerRows[0][0],'OT DRIVERS ONLY · Dhruv-2 · Summary (every duty row of the dates)');
+ assert.deepEqual(summary.rows.map(r=>[r[0],r[1],r[4]]),[['1','01-11-26','ARVIND'],['2','01-11-26','MD SHAMIM'],['3','02-11-26','GULZAR']]);
+ assert.equal(summary.rows[2][11],'RED — Back-to-back OT');
+ assert.equal(count.rows.at(-1)[2],'3');
+});
+
+test('a selection with no duty says so on the Summary', ()=>{
+ const [summary]=otDaySheets({lines,dates:['2026-11-03'],mode:'dhruv-2',siteLabel:'Majri OC'});
+ assert.equal(summary.rows.length,1);
+ assert.equal(summary.rows[0][1],'No duty in these dates');
 });
 
 test('All sites adds a Site column; Day and Night codes find their blocks', ()=>{
  const [first]=otDaySheets({lines,dates:['2026-11-01'],mode:'dhruv-1',siteLabel:'All sites',allSites:true});
  assert.equal(first.columns[4].label,'Site');
  assert.equal(first.columns.length,17);
+ assert.equal(first.rows[0][4],'Majri OC');
  assert.equal(blockOf('D'),'D');assert.equal(blockOf('Shift Night'),'N');assert.equal(blockOf('s2'),'S2');
 });
 
-test('the workbook builds with one worksheet per date and the Summary', ()=>{
+test('the workbook builds with the Summary and the count by date', ()=>{
  const sheets=otDaySheets({lines,dates,mode:'dhruv-1',siteLabel:'Majri OC'});
  const blob=buildXlsxSheetsWorkbook('Dhruv-1',sheets);
  assert.ok(blob.size>2000);
