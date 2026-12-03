@@ -15,7 +15,7 @@ const h=React.createElement;
 async function screen(){
  const source=read('src/payroll-dashboard.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export default /gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'payroll-dashboard.jsx',{jsx:{runtime:'classic'}});
- return new Function('React','useEffect','useMemo','useRef','useState','PAYROLL_PANELS','monthChoices','defaultMonth','monthLabel','istTime','SalaryTracker','DaySteps','ExceptionsPanel',code+';return {SalaryStatusView,PayrollDashboard,PAYROLL_REFRESH_MS};')(React,useEffect,useMemo,useRef,useState,PAYROLL_PANELS,monthChoices,defaultMonth,monthLabel,istTime,TrackerStandIn,DayStepsStandIn,ExceptionsStandIn);
+ return new Function('React','useEffect','useMemo','useRef','useState','PAYROLL_PANELS','monthChoices','defaultMonth','monthLabel','istTime','SalaryTracker','DaySteps','ExceptionsPanel','MoreSteps','PersonDays','MORE_LISTS',code+';return {SalaryStatusView,PayrollDashboard,PAYROLL_REFRESH_MS};')(React,useEffect,useMemo,useRef,useState,PAYROLL_PANELS,monthChoices,defaultMonth,monthLabel,istTime,TrackerStandIn,DayStepsStandIn,ExceptionsStandIn,()=>null,()=>null,['roster','sheets','people','with-scheme']);
 }
 // In place of the Salary Tracker (Sr 2; its own screen is tested in test/salary-tracker.test.mjs): what the page hands it.
 const TrackerStandIn=props=>h('div',{'data-tracker':[props.embedded===true?'embedded':'own page',props.month,props.session?.token,typeof props.fetcher,typeof props.ReportSection,'on screen: '+props.active].join(' | ')});
@@ -56,7 +56,10 @@ test('Sr 1 · Step 1 is the table of the photo: one line per site in his columns
 test('a figure that has people behind it is a button that opens Step 2; a zero and the total line are plain figures',async()=>{
  const html=await draw({data,pick:{site:'Sasti OC',siteKey:'sasti oc',list:'not-on-master'}});
  const buttons=[...html.matchAll(/<button type="button" class="pd-open" aria-pressed="(true|false)" aria-label="([^"]+)"/g)].map(m=>[m[2],m[1]]);
- assert.deepEqual(buttons,[['Open the days of Sasti OC','false'],['Open the people not on the salary master of Sasti OC','true'],['Open the people without bank details of Sasti OC','false'],['Open the days of Majri OC','false']]);
+ // Owner, 3 Dec 2026: the roster, the salary and the people figures open too (test/payroll-more-steps.test.mjs).
+ const newer=/^Open the (roster|salary sheets|people|people with a scheme) of /;
+ assert.ok(buttons.some(([label])=>label==='Open the roster of Sasti OC')&&buttons.some(([label])=>label==='Open the salary sheets of Majri OC'));
+ assert.deepEqual(buttons.filter(([label])=>!newer.test(label)),[['Open the days of Sasti OC','false'],['Open the people not on the salary master of Sasti OC','true'],['Open the people without bank details of Sasti OC','false'],['Open the days of Majri OC','false']]);
  assert.match(html,/<tr class="report-row-picked">/,'the line that opened Step 2 is marked');
  assert.match(text(html),/Reading the people not on the salary master of Sasti OC…/);
 });

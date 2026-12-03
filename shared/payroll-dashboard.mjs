@@ -13,7 +13,7 @@ import {doneDifferently,lockedBy,countedWords} from './payroll-exceptions.mjs';
 export const PAYROLL_FIRST_MONTH='2026-11';
 // The Sr Nos of the dashboard. A panel is added here when it is built; only the chosen Sr No reads.
 export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'},{sr:3,name:'Exceptions, site-wise'}];
-export const PAYROLL_LISTS=['days','not-on-master','no-bank'];
+export const PAYROLL_LISTS=['days','roster','sheets','people','with-scheme','not-on-master','no-bank'];
 const two=value=>String(value).padStart(2,'0');
 const plural=(count,one,many=one+'s')=>`${count} ${count===1?one:many}`;
 export const SCHEME_SHORT={HPC:'HPC',FIX:'Non-HPC',ALL:'HPC + Non-HPC'};

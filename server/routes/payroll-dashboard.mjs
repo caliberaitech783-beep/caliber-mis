@@ -15,7 +15,8 @@
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
-import {validMonth,monthLabel} from '../../shared/final-roster.mjs';
+import {validMonth,monthLabel,lineNumber} from '../../shared/final-roster.mjs';
+import {rosterHistory,rosterPeople,personDays,personHead,sheetLines,sheetHistory,peopleLines,PEOPLE_LISTS} from '../../shared/payroll-steps.mjs';
 import {siteLine,totalLine,dayBoxes,dayHolders,monthDates,PAYROLL_LISTS,SCHEME_SHORT} from '../../shared/payroll-dashboard.mjs';
 import {dayTrailLines,dayWords,dutyLines,cardLines,cardReviews,monthExceptions,exceptionCounts,exceptionTotal,groupOfKind,standingExceptions,EXCEPTION_GROUPS,SALARY_EXCEPTION_ACTIONS} from '../../shared/payroll-exceptions.mjs';
 import {lockedSiteDays} from '../rules/manpower-report.mjs';
@@ -99,15 +100,64 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   month_(month);
   const name=SITES.find(one=>canonicalSiteName(one)===canonicalSiteName(asked));
   if(!name)throw fail(400,'Choose a site.');
-  if(!PAYROLL_LISTS.includes(list))throw fail(400,'Choose what to open: days, not on master, or no bank details.');
+  if(!PAYROLL_LISTS.includes(list))throw fail(400,'Choose what to open: days, roster, salary sheets, people, not on master, or no bank details.');
   if(!(await salary.rolesFor(user))(name).view)throw fail(403,`Salary of ${name} is not given to your login.`);
   const one=siteFacts(await facts(month),name,month),head={site:name,month,monthLabel:monthLabel(month),list};
   if(list==='days'){
    const names=await approval.loginNames();
    return {...head,boxes:dayBoxes(one),registerRead:Boolean(one.registerDays),holders:dayHolders(one).map(({logins,...holder})=>({...holder,names:logins.map(login=>names.get(lower(login))||login)}))};
   }
-  const people=(one.master?.lines||[]).filter(line=>list==='not-on-master'?line.problem:!line.problem&&line.bankProblem);
-  return {...head,people:people.map(line=>({employeeId:line.employeeId,name:line.name,designation:line.designation,department:line.department,...(list==='not-on-master'?{missing:line.problem}:{})}))};
+  // The roster's history: its two final marks, each lock and each unlocking, as the Final Attendance Roster kept them.
+  if(list==='roster')return {...head,locked:Boolean(one.roster?.lockedAt),history:rosterHistory(one.roster)};
+  if(list==='sheets')return {...head,sheets:await sheetsOf(one)};
+  const people=peopleLines(one.master?.lines,list);
+  // The two older lists keep their own columns (what is missing; nothing more for no bank details), with the number a line opens by.
+  if(list==='not-on-master'||list==='no-bank')return {...head,people:people.map(({scheme,onMaster,bank,...line})=>line)};
+  return {...head,listLabel:PEOPLE_LISTS[list],rosterLocked:Boolean(one.roster?.lockedAt),people};
+ }
+ // The live sheets of one site and month with who saved each, how many employees it holds (the count only), its RHR
+ // pass and approval, the holds that stand and its bank file. Named columns only: no line, total or amount is read.
+ async function sheetsOf(one){
+  if(!one.runs.length)return [];
+  const numbers=one.runs.map(run=>run.calcNo),at=[one.siteKey,one.month,numbers];
+  const saved=await rowsOf('SELECT calc_no AS "calcNo",COALESCE(NULLIF(saved_name,\'\'),saved_by) AS "savedBy",saved_at AS "savedAt",jsonb_array_length(lines) AS employees FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[])',at)||[];
+  const trail=await rowsOf('SELECT calc_no AS "calcNo",action,COALESCE(NULLIF(by_name,\'\'),by_login) AS by,at FROM mis_salary_trail WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND action=ANY($4::text[])',[...at,['rhr-passed','approved','sent-back','reopened']])||[];
+  const holds=await rowsOf('SELECT calc_no AS "calcNo" FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND ended_at IS NULL',at)||[];
+  const files=await rowsOf('SELECT calc_no AS "calcNo",file_no AS "fileNo",exported_at AS "exportedAt",COALESCE(NULLIF(exported_name,\'\'),exported_by) AS "exportedBy" FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND kind=\'main\'',at)||[];
+  return sheetLines({site:one.site,month:one.month,liveLock:one.roster?.lockedAt||null,runs:one.runs,saved,trail,holds,files});
+ }
+ // Sr 1 · the people of the roster as it was locked: the stored roster's salary lines (days only, no amount).
+ async function rosterPeopleOf({site:asked,month,user}){
+  month_(month);
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name);
+  const row=(await rowsOf('SELECT locked_at,COALESCE(NULLIF(locked_name,\'\'),locked_by) AS locked_by,snapshot->\'salary\' AS salary FROM mis_final_roster_months WHERE site_key=$1 AND month=$2',[siteKey,month])||[])[0];
+  const head={site:name,siteKey,month,monthLabel:monthLabel(month)};
+  if(!row?.locked_at)return {...head,locked:false,lines:[],total:null};
+  return {...head,locked:true,lockedAt:row.locked_at,lockedBy:row.locked_by||'',...rosterPeople(row.salary)};
+ }
+ // One person of the stored roster, day by day: the mark and the note the roster wrote on each date.
+ async function person({site:asked,month,employee,user}){
+  month_(month);
+  const number=String(employee||'').trim();
+  if(!/^[1-9]\d{0,8}$/.test(number))throw fail(400,'Choose a person.');
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),head={site:name,siteKey,month,monthLabel:monthLabel(month),number,employeeId:'CMPL'+number};
+  const state=(await rowsOf('SELECT locked_at FROM mis_final_roster_months WHERE site_key=$1 AND month=$2',[siteKey,month])||[])[0];
+  if(!state?.locked_at)return {...head,locked:false,found:false,days:[]};
+  const row=(await rowsOf('SELECT p AS person FROM mis_final_roster_months m CROSS JOIN LATERAL jsonb_array_elements(m.snapshot->\'people\') AS p WHERE m.site_key=$1 AND m.month=$2 AND m.locked_at IS NOT NULL AND p->>\'number\'=$3 LIMIT 1',[siteKey,month,number])||[])[0];
+  if(!row?.person)return {...head,locked:true,found:false,days:[]};
+  return {...head,locked:true,found:true,...personHead(row.person),days:personDays(row.person,month)};
+ }
+ // The history of one salary sheet: every step the salary screens kept for it, in their own words. No amount: a
+ // trail entry's details are never read.
+ async function sheet({site:asked,month,calc,user}){
+  month_(month);
+  const calcNo=String(calc||'').trim();
+  if(!/^[A-Za-z0-9-]{1,40}$/.test(calcNo))throw fail(400,'Choose a salary sheet.');
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name);
+  const run=(await rowsOf('SELECT calc_no AS "calcNo",scheme,status,COALESCE(NULLIF(saved_name,\'\'),saved_by) AS "savedBy",saved_at AS "savedAt" FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND calc_no=$3',[siteKey,month,calcNo])||[])[0];
+  if(!run)throw fail(404,'This salary sheet is not of this site and month.');
+  const trail=await rowsOf('SELECT action,role,COALESCE(NULLIF(by_name,\'\'),by_login) AS by,at,employee_number AS "employeeNumber",employee_name AS "employeeName",remark FROM mis_salary_trail WHERE site_key=$1 AND month=$2 AND calc_no=$3 ORDER BY at,id',[siteKey,month,calcNo])||[];
+  return {site:name,siteKey,month,monthLabel:monthLabel(month),calcNo,scheme:SCHEME_SHORT[run.scheme]||run.scheme,history:sheetHistory({run,trail})};
  }
  // A real date of the calendar (31 November is none), from the first date of payroll here.
  const validDate=date=>{
@@ -170,7 +220,9 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   const key=String(employee||'').trim();
   if(!key||key.length>120)throw fail(400,'Choose a person.');
   const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),{answer,lines}=await peopleOf(siteKey,date);
-  const mine=lines.filter(line=>line.open===key);
+  // From a day of the roster the person is known by the employee number ("n:812"), as the roster knows its people.
+  const byNumber=/^n:[1-9]\d{0,8}$/.test(key)?key.slice(2):'';
+  const mine=lines.filter(line=>byNumber?lineNumber({employeeId:line.employeeId})===byNumber:line.open===key);
   if(!mine.length)throw fail(404,'This person has no duty on this date at this site.');
   // A presence line that came from a card (a second operator, a card saved with 0 trips) keeps no card number in the
   // register's answer: its cards are the saved cards of its machine on the date, of its shift where the card says one.
@@ -223,7 +275,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   return {site:name,siteKey,month,monthLabel:monthLabel(month),group,groupLabel:EXCEPTION_GROUPS.find(one=>one.key===group)?.label||'',
    lines:all.lines.filter(line=>line.siteKey===siteKey&&(!group||groupOfKind(line.kind)===group)).map(({siteKey:_,...line})=>line)};
  }
- return {status,site,day,dayPeople,cards,exceptions,exceptionsOf};
+ return {status,site,day,dayPeople,cards,exceptions,exceptionsOf,rosterPeople:rosterPeopleOf,person,sheet};
 }
 
 export function registerPayrollDashboard(app,{dashboard,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -235,6 +287,9 @@ export function registerPayrollDashboard(app,{dashboard,requireSession,isAdminis
  app.get('/api/payroll-dashboard/day',requireSession,wrap(async(req,res)=>{res.json(await dashboard.day({site:text(req.query.site),date:text(req.query.date),user:user(req)}));}));
  app.get('/api/payroll-dashboard/day-people',requireSession,wrap(async(req,res)=>{res.json(await dashboard.dayPeople({site:text(req.query.site),date:text(req.query.date),user:user(req)}));}));
  app.get('/api/payroll-dashboard/cards',requireSession,wrap(async(req,res)=>{res.json(await dashboard.cards({site:text(req.query.site),date:text(req.query.date),employee:text(req.query.employee),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/roster-people',requireSession,wrap(async(req,res)=>{res.json(await dashboard.rosterPeople({site:text(req.query.site),month:text(req.query.month),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/person',requireSession,wrap(async(req,res)=>{res.json(await dashboard.person({site:text(req.query.site),month:text(req.query.month),employee:text(req.query.employee),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/sheet',requireSession,wrap(async(req,res)=>{res.json(await dashboard.sheet({site:text(req.query.site),month:text(req.query.month),calc:text(req.query.calc),user:user(req)}));}));
  app.get('/api/payroll-dashboard/exceptions',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptions({month:text(req.query.month),user:user(req)}));}));
  app.get('/api/payroll-dashboard/exceptions/site',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptionsOf({site:text(req.query.site),month:text(req.query.month),group:text(req.query.group),user:user(req)}));}));
 }

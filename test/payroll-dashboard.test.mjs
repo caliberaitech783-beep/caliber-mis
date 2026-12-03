@@ -228,9 +228,9 @@ test('Sr 1 · Step 2: what is behind a figure, only for a site of the login',asy
  assert.deepEqual([days.site,days.boxes.length,days.boxes[0].label,days.boxes[17].label,days.boxes[20].state],['Majri OC',30,'With Site HR','With Directors','outside']);
  assert.deepEqual(days.holders,[{level:1,label:'Site HR',days:17,names:['Sunita Site HR']},{level:4,label:'Directors',days:3,names:['Director One']}]);
  const missing=await dashboard.site({site:'Majri OC',month:'2026-11',list:'not-on-master',user:office});
- assert.deepEqual(missing.people,[{employeeId:'CMPL9999',name:'New Joiner',designation:'Helper',department:'',missing:'Missing: Scheme'},{employeeId:'CMPL3301',name:'Prakash Rao',designation:'Supervisor',department:'',missing:'Missing: Skill'}]);
+ assert.deepEqual(missing.people,[{number:'9999',employeeId:'CMPL9999',name:'New Joiner',designation:'Helper',department:'',missing:'Missing: Scheme'},{number:'3301',employeeId:'CMPL3301',name:'Prakash Rao',designation:'Supervisor',department:'',missing:'Missing: Skill'}]);
  const noBank=await dashboard.site({site:'Majri OC',month:'2026-11',list:'no-bank',user:office});
- assert.deepEqual(noBank.people,[{employeeId:'CMPL2602',name:'Anita Wankhede',designation:'Store keeper',department:''}]);
+ assert.deepEqual(noBank.people,[{number:'2602',employeeId:'CMPL2602',name:'Anita Wankhede',designation:'Store keeper',department:''}]);
  await refused(dashboard.site({site:'Sasti OC',month:'2026-11',list:'days',user:office}),403,/not given to your login/);
  await refused(dashboard.site({site:'Majri OC',month:'2026-11',list:'bank',user:office}),400,/Choose what to open/);
  await refused(dashboard.site({site:'Nowhere',month:'2026-11',list:'days',user:office}),400,/Choose a site/);

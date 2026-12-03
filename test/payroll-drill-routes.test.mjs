@@ -275,7 +275,7 @@ test('a login sees only its sites at every read, and nothing is written by any o
 
 test('the new reads go through the MIS allow-list as reads only, and the file reaches for nothing that writes',async()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misAccess:pages}});
- const paths=['/api/payroll-dashboard/day','/api/payroll-dashboard/day-people','/api/payroll-dashboard/cards','/api/payroll-dashboard/exceptions','/api/payroll-dashboard/exceptions/site'];
+ const paths=['/api/payroll-dashboard/day','/api/payroll-dashboard/day-people','/api/payroll-dashboard/cards','/api/payroll-dashboard/exceptions','/api/payroll-dashboard/exceptions/site','/api/payroll-dashboard/roster-people','/api/payroll-dashboard/person','/api/payroll-dashboard/sheet'];
  for(const path of paths){
   assert.equal(misRequestAllowed(login(['Reports']),{method:'GET',path}),true,path);
   assert.equal(misRequestAllowed(login(['Reports']),{method:'POST',path}),false,path);
@@ -283,7 +283,7 @@ test('the new reads go through the MIS allow-list as reads only, and the file re
  assert.equal(misRequestAllowed(login(['Reports']),{method:'GET',path:'/api/payroll-dashboard/exceptions/other'}),false);
  const routes=new Map(),app={get:(path,...handlers)=>routes.set(path,handlers)},seen=[];
  const stand=name=>async input=>{seen.push([name,input]);if(name==='cards')throw Object.assign(new Error('Salary of Sasti OC is not given to your login.'),{status:403});return {ok:name};};
- registerPayrollDashboard(app,{dashboard:{status:stand('status'),site:stand('site'),day:stand('day'),dayPeople:stand('dayPeople'),cards:stand('cards'),exceptions:stand('exceptions'),exceptionsOf:stand('exceptionsOf')},requireSession:'guard',isAdministrator:()=>false});
+ registerPayrollDashboard(app,{dashboard:{status:stand('status'),site:stand('site'),day:stand('day'),dayPeople:stand('dayPeople'),cards:stand('cards'),exceptions:stand('exceptions'),exceptionsOf:stand('exceptionsOf'),rosterPeople:stand('rosterPeople'),person:stand('person'),sheet:stand('sheet')},requireSession:'guard',isAdministrator:()=>false});
  const reply=()=>{const res={code:200,headers:{},set(key,value){res.headers[key]=value;return res;},status(code){res.code=code;return res;},json(body){res.body=body;return res;}};return res;};
  for(const path of paths)assert.equal(routes.get(path)[0],'guard',path);
  const first=reply();
@@ -301,5 +301,8 @@ test('the new reads go through the MIS allow-list as reads only, and the file re
  for(const banned of ['masterList','autoBuild','calculate(','readiness(','siteRoster(','INSERT ','UPDATE ','DELETE ','to_pay','account_no','ifsc'])assert.ok(!own.includes(banned),banned);
  const selects=own.match(/SELECT[\s\S]*?FROM/g);
  assert.ok(selects.length>=12);
- for(const sql of selects)assert.doesNotMatch(sql,/\b(lines|totals|details|snapshot)\b|\*/,sql);
+ // Three named readings are allowed and nothing else of those columns: how many lines a sheet holds (the count
+ // only), and the stored roster's day counts and one person's days (no amount is in either).
+ const allowed=text=>text.replaceAll(String.fromCharCode(92)+"'","'").replace("jsonb_array_length(lines) AS employees",'').replace("snapshot->'salary' AS salary",'').replace("jsonb_array_elements(m.snapshot->'people') AS p",'');
+ for(const sql of selects)assert.doesNotMatch(allowed(sql),/\b(lines|totals|details|snapshot)\b|\*/,sql);
 });
