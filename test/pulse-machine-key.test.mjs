@@ -65,5 +65,7 @@ test('report with a Pulse read: a "-" registration or chassis does not match eve
 
 test('the report reads Pulse-II\'s stored copy of the breakdown list first, as the ELB saves do',()=>{
  const route=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
- assert.match(route,/readReportBreakdowns\(\(\)=>readBreakdownRows\(req\.session\.login\|\|req\.session\.name\)/);
+ // Since 3 Dec 2026 the route hands timingReading (server/services/logbook-pieces.mjs) the signed-in person and this read.
+ assert.match(route,/login:req\.session\.login\|\|req\.session\.name\}/);
+ assert.match(route,/readBreakdowns:pulseMasterSync\?\(login,options\)=>readReportBreakdowns\(\(\)=>readBreakdownRows\(login\),options\)/);
 });

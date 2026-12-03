@@ -422,7 +422,8 @@ test('the report reads Pulse breakdowns of the chosen dates and sites only, and 
  const fine=await readReportBreakdowns(async()=>rows,{from:'2026-11-07',to:'2026-11-07'});
  assert.equal(fine.pulseBreakdowns.length,4);
  const route=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
- assert.match(route,/!withScans&&pulseMasterSync\?await readReportBreakdowns\(/);
+ // Since 3 Dec 2026 the log-books-only reading is server/services/logbook-pieces.mjs timingReading; the route hands it this read.
+ assert.match(route,/readBreakdowns:pulseMasterSync\?\(login,options\)=>readReportBreakdowns\(\(\)=>readBreakdownRows\(login\),options\):null/);
  assert.match(route,/chassis:text\(r\.chassisNo\|\|r\.chassis\)/);
  const screen=fs.readFileSync(new URL('../src/loading-machine-report.jsx',import.meta.url),'utf8');
  assert.match(screen,/machineShifts\(records,\{assets,fleet,batches,filters,pulseBreakdowns\}\)/);

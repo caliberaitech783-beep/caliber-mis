@@ -33,8 +33,13 @@ test('the full Operations reading counts trips exactly as before, without linkin
 test('the Operations reading lets the database leave out unread card fields, and links handovers only for Trip Timing',()=>{
  const route=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
  assert.match(route,/SELECT id,book_no,book_type,data - \$3::text\[\] AS data FROM mis_log_books/);
- assert.match(route,/\[from,to,withScans\?OPERATIONS_UNUSED_CARD_FIELDS:TIMING_UNUSED_CARD_FIELDS\]/);
- assert.match(route,/const linked=withScans\?withVlbTripCounts\(vehicleRecords\):await withVlbTripHandovers\(/);
+ // Since 3 Dec 2026 the log-books-only reading (Trip Timing) is timingReading in server/services/logbook-pieces.mjs.
+ const pieces=readFileSync(new URL('../server/services/logbook-pieces.mjs',import.meta.url),'utf8');
+ assert.match(route,/\[from,to,OPERATIONS_UNUSED_CARD_FIELDS\]/);
+ assert.match(route,/const linked=withVlbTripCounts\(vehicleRecords\);/);
+ assert.match(pieces,/SELECT id,book_no,book_type,data - \$3::text\[\] AS data /);
+ assert.match(pieces,/\[from,to,TIMING_UNUSED_CARD_FIELDS\]/);
+ assert.match(pieces,/const linked=await \(deps\.withHandovers\|\|withVlbTripHandovers\)\(/);
  assert.match(route,/registerFleetReconciliation\(app,\{[^}]*breakdownMirror\}\)/);
 });
 
