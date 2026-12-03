@@ -16,7 +16,8 @@ import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/a
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
 import {REPORT_PIECES_SCHEMA} from '../services/report-pieces.mjs';
 import {TIMING_UNUSED_CARD_FIELDS,TIMING_UNUSED_TRIP_FIELDS,logBooksForTiming} from '../rules/timing-card-fields.mjs';
-import {timingReading} from '../services/logbook-pieces.mjs';
+import {timingReading,readingMarks} from '../services/logbook-pieces.mjs';
+import {registerTimingSteps} from './timing-steps-api.mjs';
 import {registerOperationsSteps} from './operations-steps-api.mjs';
 export {assetBookKind} from '../../shared/equipment-kind.mjs';
 import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs';
@@ -484,6 +485,14 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  });
  // The step reading (owner, 18 Nov 2026, second stage): the twelve step reports get only the lines of the steps open.
  registerOperationsSteps(app,{pool,protect,ensure,lane,readMasters:readOperationsMasters,readScanCards:readOperationsScanCards});
+ // 3 Dec 2026: Trip Timing & Gap and Loading (Chart) ask the server for their open steps (timing-steps-api.mjs). The
+ // reading is the same log-books-only reading as /api/reports/operations?parts=logbooks, Pulse read apart per person.
+ // readBreakdownRows is defined further down; it is called only when a report opens, after this function has run.
+ const timingSteps=registerTimingSteps(app,{protect,ensure,lane,
+  readMarks:({from,to,scope})=>readingMarks(pool,{from,to,scope}),
+  readReading:(req,{from,to})=>timingReading(pool,{from,to,scope:req.logBookScope,login:req.session.login||req.session.name},{
+   filterSites:scope=>filterLogBookSites(pool,scope),readMasters:readOperationsMasters,readBreakdowns:null}),
+  readBreakdowns:pulseMasterSync?(login,options)=>readReportBreakdowns(()=>readBreakdownRows(login),options):null});
  // The masters both Operations readings use, inside the caller's sites.
  async function readOperationsMasters(scope){
      const masters=(await pool.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])",[['Equipment master','Shift Master']])).rows;
@@ -848,7 +857,9 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
  return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
   // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).
-  attendanceRead:manpowerReports.attendanceRead};
+  attendanceRead:manpowerReports.attendanceRead,
+  // timingSteps.prime: the 4 a.m. run reads the Trip Timing & Gap reading of the ten days before anyone opens it.
+  timingSteps};
 }
 
 

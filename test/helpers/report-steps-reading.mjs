@@ -46,7 +46,8 @@ export function reading(){
    if(d!==1)elb(4,{openingHmr:0,closingHmr:0,shiftStatus:'no_operator',statusReason:'No operator'});
   }));
  });
- return {records:normalise(records),assets};
+ // `rows`: the cards as the server reads them; `records`: as the browser works with them.
+ return {records:normalise(records),assets,rows:records};
 }
 
 // Plain data only: what JSON can carry without change.

@@ -86,6 +86,39 @@ export async function readLogbookRows(client,{from,to},{useStore=reportPrebuildE
  return done(ordered,stored,stale.length);
 }
 
+// Loading Equipment-wise Report: the stage of every batch in the dates, and the site machines of those batches with no
+// saved ELB (only where the two-stage batch tables exist).
+const BATCHES_SQL="SELECT site,book_date::text AS date,shift,CASE WHEN closed_at IS NOT NULL THEN 'closed' ELSE stage END AS stage FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 ORDER BY book_date,id";
+const FLEET_SQL="SELECT b.site,b.book_date::text AS date,b.shift,f.asset_id::text AS \"assetId\",f.door,f.equipment_name AS name,f.equipment_group AS \"group\" FROM mis_vlb_batch_fleet f JOIN mis_vlb_batches b ON b.id=f.batch_id WHERE b.deleted_at IS NULL AND b.archived_at IS NULL AND f.logbook_id IS NULL AND b.book_date>=$$2026-11-01$$ AND b.book_date BETWEEN $1 AND $2 ORDER BY b.book_date,b.id,f.door";
+
+// The marks a held reading of Trip Timing & Gap or Loading (Chart) is kept by (server/routes/timing-steps-api.mjs). When
+// any of them changes the reading may differ, so the next press reads it again:
+//  pieces   the fingerprint of every site-day of the dates (the cards themselves, as the pieces above);
+//  edges    the vehicle cards with a handover trip on the day before and the day after the dates: their rows can join a
+//           trip of the dates (last night's open trip unloaded on the next morning's card);
+//  batches, fleet  the batches of the dates and their machines with no ELB, site by site, exactly as the reading reads them;
+//  masters  the Equipment and Shift masters.
+// Only the caller's sites count, and every list is sorted, so the marks never depend on the order rows come back in.
+// The queries run one after the other, so a press never takes more than one database connection.
+const EDGE_SQL=`SELECT site,book_date::text AS date,${mark('')} AS mark FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL
+ AND book_date>=$$2026-11-01$$ AND book_date=ANY($1::date[]) AND mis_vlb_has_handover_trip(data) GROUP BY site,book_date`;
+const MASTERS_SQL="SELECT md5(COALESCE(string_agg(id::text||':'||master_name||':'||record_data::text,'|' ORDER BY id),'')) AS mark FROM master_records WHERE master_name=ANY($1::text[])";
+const perSite=sql=>`SELECT site,md5(string_agg(row_to_json(t)::text,'|' ORDER BY row_to_json(t)::text)) AS mark FROM (${sql}) t GROUP BY site`;
+const dayFrom=(date,days)=>new Date(Date.parse(date+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
+
+export async function readingMarks(client,{from,to,scope={sites:null}}){
+ const mine=list=>list.filter(r=>siteAllowed(scope,r.site));
+ const signatures=await logbookDaySignatures(client,{from,to});
+ const edges=(await client.query(EDGE_SQL,[[dayFrom(from,-1),dayFrom(to,1)]])).rows;
+ const masters=(await client.query(MASTERS_SQL,[['Equipment master','Shift Master']])).rows[0]?.mark||'';
+ const staged=(await client.query("SELECT to_regclass('mis_vlb_batch_fleet') AS fleet")).rows[0]?.fleet;
+ const batches=staged?(await client.query(perSite(BATCHES_SQL),[from,to])).rows:[];
+ const fleet=staged?(await client.query(perSite(FLEET_SQL),[from,to])).rows:[];
+ return {pieces:mine([...signatures.values()]).map(d=>d.site+'|'+d.date+'|'+d.fingerprint).sort(),
+  edges:mine(edges).map(r=>r.site+'|'+r.date+'|'+r.mark).sort(),
+  batches:mine(batches).map(r=>r.site+'|'+r.mark).sort(),fleet:mine(fleet).map(r=>r.site+'|'+r.mark).sort(),masters};
+}
+
 // The log-books-only reading of Trip Timing & Gap and Loading (Chart): what /api/reports/operations?parts=logbooks
 // answered before 3 Dec 2026, with the cards from the pieces. deps:
 //  share(task)            runs the part every person with the same dates and site access shares (the report lane);
@@ -103,8 +136,8 @@ export async function timingReading(client,{from,to,scope,login},deps={}){
   const {assets,shifts}=await deps.readMasters(scope);
   // Loading Equipment-wise Report: the stage of every batch in the dates, and the site machines of those batches with no saved ELB.
   const staged=(await client.query("SELECT to_regclass('mis_vlb_batch_fleet') AS fleet")).rows[0]?.fleet;
-  const batches=staged?(await client.query("SELECT site,book_date::text AS date,shift,CASE WHEN closed_at IS NOT NULL THEN 'closed' ELSE stage END AS stage FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 ORDER BY book_date,id",[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
-  const fleet=staged?(await client.query("SELECT b.site,b.book_date::text AS date,b.shift,f.asset_id::text AS \"assetId\",f.door,f.equipment_name AS name,f.equipment_group AS \"group\" FROM mis_vlb_batch_fleet f JOIN mis_vlb_batches b ON b.id=f.batch_id WHERE b.deleted_at IS NULL AND b.archived_at IS NULL AND f.logbook_id IS NULL AND b.book_date>=$$2026-11-01$$ AND b.book_date BETWEEN $1 AND $2 ORDER BY b.book_date,b.id,f.door",[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+  const batches=staged?(await client.query(BATCHES_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+  const fleet=staged?(await client.query(FLEET_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
   return {records,assets,shifts,batches,fleet,stats};
  });
  // Loading Equipment-wise Report: the breakdowns in Pulse now, for each person apart (Pulse reads are per sign-in and
