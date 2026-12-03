@@ -176,17 +176,22 @@ const cardNumbers=value=>text(value).split(';').map(text).filter(Boolean);
 //    reason (its review lines, "exceptions"), not counted.
 // Nothing is judged here. open: what Step 5 asks for (the person, or the card when no person was counted for it).
 export function dutyLines(answer,{siteKey,date}){
- const here=row=>row&&row.date===date&&(row.siteKey||canonicalSiteName(row.site))===siteKey,lines=[],held=new Set();
+ const here=row=>row&&row.date===date&&(row.siteKey||canonicalSiteName(row.site))===siteKey,lines=[],held=new Set(),onCard=new Set();
+ const person=row=>text(row.employeeKey||row.employeeId||row.caliberCode)+'|'+text(row.shift);
  for(const duty of (answer?.otDuties||[]).filter(here)){
-  const books=cardNumbers(duty.books);books.forEach(book=>held.add(book));
+  const books=cardNumbers(duty.books);books.forEach(book=>held.add(book));onCard.add(person(duty));
   lines.push({key:'d|'+duty.id,open:text(duty.employeeKey||duty.employeeId),employeeKey:text(duty.employeeKey),employeeId:text(duty.employeeId||duty.caliberCode),employeeName:text(duty.employeeName),shift:text(duty.shift),
    cameFrom:(text(duty.logBook)||'Trip')+' card',machine:[text(duty.doors),text(duty.makeModel)].filter(Boolean).join(' · '),trips:duty.trips??null,hours:duty.hours??null,entered:ENTERED[duty.source]||text(duty.source),batch:text(duty.batches),
    note:duty.flag&&duty.flag!=='normal'?text(duty.flagLabel):'',counted:true,books});
  }
+ // The register's presence lines hold every counted duty, the card duties too (one line per machine). A person and
+ // shift already listed from the card is not listed again: only presence without a duty line is added (0 trips,
+ // VTC Training, On Duty), as the Final Attendance Roster reads the two lists (driverDay in shared/final-roster.mjs).
  for(const row of (answer?.attendanceEquipment||[]).filter(here)){
-  const label=text(row.flagLabel).replace(/^[A-Z]+ — /,''),card=!label||label==='Normal duty';
+  if(onCard.has(person(row)))continue;
+  const label=text(row.flagLabel).replace(/^[A-Z]+ — /,''),card=false;
   lines.push({key:['p',row.employeeKey,row.shift,row.doors].join('|'),open:text(row.employeeKey||row.employeeId),employeeKey:text(row.employeeKey),employeeId:text(row.employeeId||row.caliberCode),employeeName:text(row.employeeName),shift:text(row.shift),
-   cameFrom:card?'Second operator on a card':label==='Present with 0 trips'?'Present — 0 trips':label,machine:[text(row.doors),text(row.makeModel)].filter(Boolean).join(' · '),trips:row.trips??null,hours:null,
+   cameFrom:label==='Present with 0 trips'?'Present — 0 trips':label&&label!=='Normal duty'?label:text(row.status)||'Present',machine:[text(row.doors),text(row.makeModel)].filter(Boolean).join(' · '),trips:row.trips??null,hours:null,
    entered:card?ENTERED[row.source]||'':'Manual',batch:text(row.batches),note:'',counted:true,books:[]});
  }
  const left=new Map();
