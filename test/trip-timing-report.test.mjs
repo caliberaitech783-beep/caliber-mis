@@ -242,7 +242,8 @@ test('over All sites a driver who worked at two sites is one line per site, with
  const screen=fs.readFileSync(new URL('../src/trip-timing-report.jsx',import.meta.url),'utf8');
  assert.match(screen,/return \[\.\.\.\(manySites&&group!=='site'\?\[column\('site','Site'\)\]:\[\]\),\.\.\.identity\[group\]/);
  assert.match(screen,/column\('shift','Shift'\),\.\.\.\(manySites\?\[column\('site','Site'\)\]:\[\]\),column\('book','Book no\.'\)/);
- assert.match(screen,/categoryEntries\.filter\(e=>groupKey\(item\.group,e,manySites\)===item\.key\)/);
+ // Since 3 Dec 2026 the steps are worked out in shared/trip-timing-steps.mjs.
+ assert.match(fs.readFileSync(new URL('../shared/trip-timing-steps.mjs',import.meta.url),'utf8'),/categoryEntries\.filter\(e=>groupKey\(item\.group,e,manySites\)===item\.key\)/);
 });
 
 test('a trip whose unloading comes after the next trip\'s loading is a misread time, not a 30+ delay',()=>{

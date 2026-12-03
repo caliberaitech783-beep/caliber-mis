@@ -1,8 +1,8 @@
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {StepBackButton,StepHeadingBack} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport,dateLine,siteDateLine} from './date-shift-grid.jsx';
-import {BANDS,BAND_LABELS,IDLE_LIMIT,RED_AFTER,WAIT_LIMIT,STATES,TONE_LABELS,machineShifts,summarise,loadingLines,shiftTimeline,clockTags,shiftsNotWorked,idleText,groupKey,clockAt,breakdownText} from '../shared/loading-machine-report.mjs';
-import {tripEntries} from '../shared/trip-timing-report.mjs';
+import {BANDS,BAND_LABELS,IDLE_LIMIT,RED_AFTER,WAIT_LIMIT,STATES,TONE_LABELS,machineShifts,shiftTimeline,clockTags,idleText,clockAt,breakdownText} from '../shared/loading-machine-report.mjs';
+import {EVERY,canDraw,stripOrder,loadingMatcher,loadingView} from '../shared/loading-machine-steps.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {RequestTimelineContent} from './request-timeline.jsx';
 import BdHoursReport from './bd-hours-report.jsx';
@@ -16,7 +16,6 @@ import './loading-machine-report.css';
 // machines of a category; one machine as an 8-hour strip per shift, one under the other; one shift full width with the
 // clock time of every change of colour and every loading; the full trip card.
 // A report only: it reads the saved log books already loaded by the shared operations screen.
-const EVERY='*';
 // More shifts than this are not drawn one under the other; the list below them still carries every loading.
 const MAX_STRIPS=31;
 const blank=v=>v===null||v===undefined||v==='';
@@ -124,8 +123,6 @@ export function pieceText(p){
 }
 // Wide enough for its text: a share of the strip (single view of one shift, many shifts one under the other).
 const roomy=(t,from,to,share)=>(to-from)/(t.hi-t.lo)>=share;
-// A machine shift is drawn when it has a timed loading, or when Pulse shows it in breakdown during the shift.
-const canDraw=e=>e.lines.length>0||e.bdPeriods.length>0&&e.axis.known;
 const bdLength=m=>m>=120?Math.floor(m/60)+' h '+String(Math.round(m%60)).padStart(2,'0')+' min':Math.round(m)+' min';
 function Strip({entry,label,single,onPick,onOpen,picked=false}){
  const t=shiftTimeline(entry);
@@ -227,7 +224,6 @@ export function MachineCharts({items=[],where='',slotPicked=false,onOpen=()=>{}}
   <p className="lm-tl-foot">One chart per machine, in the order of Step 4 (the fewest hours worked on top), with its Sr. No. Press a chart to open that machine with every loading below.</p>
  </section>;
 }
-const stripOrder=(a,b)=>String(b.date).localeCompare(String(a.date))||a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.door.localeCompare(b.door,undefined,{numeric:true});
 // One strip: the shift full width with its clock times. Many strips (a machine over many shifts, or many machines): one
 // under the other, newest shift on top; pressing a strip opens that shift on its own (`onOpen`).
 export function ShiftTimelines({entries=[],title='',step='',onPick=()=>{},onOpen=null,pickedId=''}){
@@ -259,46 +255,25 @@ export default function LoadingMachineReport({records=[],assets=[],fleet=[],batc
  // Owner, 17 Nov 2026: the tick on Step 4 that draws the chart of every machine of the shift, one under the other.
  const [chartAll,setChartAll]=useState(false);
  const entries=useMemo(()=>machineShifts(records,{assets,fleet,batches,filters,pulseBreakdowns}),[records,assets,fleet,batches,filters,pulseBreakdowns]);
- const visible=useMemo(()=>loading?entries.filter(e=>e.names.includes(loading)||e.door===loading):entries,[entries,loading]);
- const cardRows=useMemo(()=>card?tripEntries(records).filter(e=>e.recordId===card):[],[records,card]),cardHead=cardRows[0];
+ const visible=useMemo(()=>loading?entries.filter(loadingMatcher(loading)):entries,[entries,loading]);
+ // The open steps of the first tab (worked out only while it is shown; hooks stay above the tab returns below).
+ const view=useMemo(()=>mode==='idle'?loadingView(entries,{site,slot,category,item,strip,only,chartAll,bdShift,card,loading},records):null,
+  [mode,entries,records,site,slot,category,item,strip,only,chartAll,bdShift,card,loading]);
  const reset=()=>{setSite('');setSlot(null);setCategory(null);setItem(null);setStrip('');setOnly('');setCard('');setBdShift('');setBdRequest('');};
  // Owner, 17 Nov 2026: two more tabs, the BD hours of every loading machine from Pulse and from the ELB, and their mismatch.
  const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[['idle','Machine working and idle time'],['bd','BD hours (Pulse + ELB)'],['mismatch','BD mismatch'],['rows','All machines list']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);reset();}}>{label}</button>)}</nav>;
  if(mode==='rows')return <div className="tt-report lm-report">{tabs}{rowsView}</div>;
  if(mode==='bd'||mode==='mismatch')return <div className="tt-report lm-report">{tabs}<BdHoursReport key={mode} mode={mode} entries={visible} period={period} ReportSection={ReportSection} dataReady={dataReady} pulseBreakdownsError={pulseBreakdownsError} ShiftTimelines={ShiftTimelines} breakdownDetailColumns={breakdownDetailColumns}/></div>;
- const band=isBand(only)?only:'';
  // Steps stay one below the other. The green chip belongs to the time-line of Step 4 only, so the steps above it read
- // the colour chosen without it.
- const upper=only==='ok'?'':only;
- const sites=summarise(visible,'site');
- const siteEntries=!site?[]:site===EVERY?visible:visible.filter(e=>e.site===site),siteLabel=site===EVERY?'All sites':site;
- const shifts=summarise(siteEntries,'shift'),shiftsListed=upper?shifts.rows.filter(r=>r[upper]>0):shifts.rows;
- // Step 3 sits under the grid as soon as a site is open: every date and shift of the site until a box narrows it to one.
- const slotEntries=!site?[]:!slot?siteEntries:siteEntries.filter(e=>groupKey('shift',e)===slot.key),allShifts=!slot;
- // Step 3 by equipment category; Step 4 the machines of the category opened.
- const categories=summarise(slotEntries,'category'),categoriesListed=upper?categories.rows.filter(r=>r[upper]>0):categories.rows;
- const categoryEntries=!category?[]:category.key===EVERY?slotEntries:slotEntries.filter(e=>groupKey('category',e)===category.key);
- const machines=summarise(categoryEntries,'machine'),machinesListed=upper?machines.rows.filter(r=>r[upper]>0):machines.rows;
- const itemEntries=!item?[]:item.key===EVERY?categoryEntries:categoryEntries.filter(e=>groupKey('machine',e)===item.key);
- // The chart of every machine follows the lines of Step 4 and keeps each line's Sr. No.; only one shift is drawn at a time.
- const chartItems=chartAll&&slot&&category?machinesListed.map((row,i)=>({row,sr:i+1,entries:categoryEntries.filter(e=>groupKey('machine',e)===row.key&&canDraw(e))})).filter(c=>c.entries.length):[];
+ // the colour chosen without it (`upper`). Step 3 sits under the grid as soon as a site is open: every date and shift of
+ // the site until a box narrows it to one; Step 3 by equipment category, Step 4 the machines of the category opened.
  // A machine over many shifts (or many machines) is drawn as one 8-hour strip per shift; pressing a strip opens that
- // shift on its own. With one shift to draw, that shift is open at once.
- const drawable=itemEntries.filter(canDraw).sort(stripOrder),stacked=drawable.length>1;
- const focus=strip?itemEntries.find(e=>e.id===strip)||null:null;
- const shownEntries=focus?[focus]:itemEntries;
- const level=!site?1:!category?2:!item?3:4;
- // The list of loadings follows the strip: one shift, or every shift drawn; a colour chip or a coloured number keeps one colour only.
- // A machine that did not run in the lines opened has no loading to list: only what its ELB says is shown.
- const pick=band||(only==='ok'?'ok':''),ran=shownEntries.some(e=>e.state==='running'),notWorked=focus?[]:shiftsNotWorked(itemEntries);
- const lines=item?loadingLines(shownEntries,pick):[],opened=summarise(shownEntries,'machine').total,manyLines=shownEntries.length>1;
- // Breakdown in Pulse pressed on a shift not worked: that shift's Pulse breakdowns, one line each.
- const bdEntry=bdShift?notWorked.find(e=>e.id===bdShift)||null:null;
- const bdRows=bdEntry?(bdEntry.bdRequests||[]).map((r,i)=>({...r,id:bdEntry.id+'|bd|'+i,site:bdEntry.site,date:bdEntry.date,shift:bdEntry.shift,door:bdEntry.door,machineName:bdEntry.machineName})):[];
+ // shift on its own. The list of loadings follows the strip; a machine that did not run has only what its ELB says.
+ // Since 3 Dec 2026 every step is worked out in shared/loading-machine-steps.mjs, the same on the screen and the server.
+ const {level,band,upper,allShifts,sites,shifts,shiftsListed,categories,categoriesListed,machines,machinesListed,itemEntries,chartItems,stacked,focus,shownEntries,
+  pick,ran,notWorked,lines,opened,manyLines,bdEntry,bdRows,manyDates,bandStops,cardRows}=view;
+ const siteLabel=site===EVERY?'All sites':site,cardHead=cardRows[0];
  const openBd=e=>{setBdShift(bdShift===e.id?'':e.id);setBdRequest('');};
- const manyDates=new Set(shownEntries.map(e=>e.date)).size>1;
- // Step 4 with a band chosen also lists the stops of that band for all its machines, each with the tipper trips delayed in it.
- const bandStops=category&&band?loadingLines(categoryEntries,band):[];
  const openSite=(row,pick='')=>{setSite(row.total?EVERY:row.key);setSlot(null);setCategory(null);setItem(null);setStrip('');setOnly(pick);setCard('');};
  const openSlot=(row,pick=only)=>{setSlot(row.total?null:{key:row.key,label:day(row.date)+' · '+row.shift});setCategory(null);setItem(null);setStrip('');setOnly(pick);setCard('');};
  const openCategory=(row,pick=only)=>{setCategory(row.total?{key:EVERY,label:'All categories'}:{key:row.key,label:row.category});setItem(null);setStrip('');setOnly(pick);setCard('');};

@@ -293,7 +293,9 @@ test('pressing a machine opens its shift time-line: the strip, then every loadin
  assert.match(screen,/columns=\{summaryColumns\('category',openCategory\)\}[^\n]*onRowClick=\{r=>openCategory\(r\)\}/);
  assert.match(screen,/title=\{'Step 4 · Loading machines · '\+where\+filtered\}/);
  // Step 3 is under the grid as soon as a site is open, for every date and shift until a box is pressed.
- assert.match(screen,/const slotEntries=!site\?\[\]:!slot\?siteEntries:/);
+ // Since 3 Dec 2026 the steps are worked out in shared/loading-machine-steps.mjs, the same on the screen and the server.
+ const steps=fs.readFileSync(new URL('../shared/loading-machine-steps.mjs',import.meta.url),'utf8');
+ assert.match(steps,/const slotEntries=!site\?\[\]:!slot\?siteEntries:/);
  assert.match(screen,/onOpenAll=\{\(\)=>openSlot\(shifts\.total\)\}[^\n]*\n[^\n]*allPicked=\{allShifts\}/);
  assert.match(screen,/const openSlot=\(row,pick=only\)=>\{setSlot\(row\.total\?null:/);
  assert.match(screen,/rows=\{lines\} columns=\{tripColumns\(manyLines,manySites\)\}[^\n]*rowClassName=\{l=>lineClass\(l\)[^\n]*onRowClick=\{l=>setCard\(l\.to\.recordId\)\}/);
@@ -472,7 +474,9 @@ test('Step 4 lists the running machines from the fewest hours worked to the most
 test('Step 4 carries the tick that draws the chart of every machine of one shift, in the order of the list',()=>{
  const screen=fs.readFileSync(new URL('../src/loading-machine-report.jsx',import.meta.url),'utf8');
  assert.match(screen,/headingControl=\{<label className="lm-chart-tick"[^\n]*<input type="checkbox" checked=\{chartAll\}[^\n]*Show chart of every machine/);
- assert.match(screen,/const chartItems=chartAll&&slot&&category\?machinesListed\.map\(\(row,i\)=>\(\{row,sr:i\+1,/,'charts follow the lines of Step 4 with their Sr. No.');
+ // Since 3 Dec 2026 the steps are worked out in shared/loading-machine-steps.mjs, the same on the screen and the server.
+ const steps=fs.readFileSync(new URL('../shared/loading-machine-steps.mjs',import.meta.url),'utf8');
+ assert.match(steps,/const chartItems=chartAll&&slot&&category\?machinesListed\.map\(\(row,i\)=>\(\{row,sr:i\+1,/,'charts follow the lines of Step 4 with their Sr. No.');
  assert.match(screen,/\{chartAll&&<MachineCharts items=\{chartItems\}[^\n]*slotPicked=\{Boolean\(slot\)\}/);
  assert.match(screen,/Pick one shift box in Step 2 above to see the chart of every machine of that shift\./,'every date and shift open draws nothing');
  assert.match(screen,/<Strip entry=\{e\} label="" single onPick=\{\(\)=>\{\}\} onOpen=\{\(\)=>onOpen\(row\)\}\/>/,'each chart is the full photo-1 strip and opens its machine');
