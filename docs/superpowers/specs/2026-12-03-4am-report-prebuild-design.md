@@ -102,10 +102,12 @@ He was told the three and that I would go with 1 unless he said otherwise.
 - One rule for every date-range report: To = yesterday (IST), From = 10 days before To. The dashboard already has it
   (`defaultDashboardRange` in `src/log-book-dashboard.jsx`); the Reports menu reports, VLB / ELB Reports, Meter
   Continuity and the MIS attendance pages take it from the same shared function instead of `monthStartDate(today)`.
-- Open question for him (section 10, question 1): the reports that work by salary month (Attendance Month-wise and
-  MIS-HR OT (Payroll) from the menu; the MIS attendance pages Mismatch, Miss punch, Late come / early going, Biometric
-  integration; Meter Continuity; and HR Pulse's Manual Biometric, Rectification, Final Report) — 10 days too, or the 1st
-  of the month to yesterday? The answer sets what the 4 a.m. run builds first (11 days, or up to 31 days per scope).
+- **His answer (3 Dec 2026, "Keep them on month"):** the reports that work by salary month keep the month: Attendance
+  Month-wise and MIS-HR OT (Payroll) from the menu; the MIS attendance pages Mismatch, Miss punch, Late come / early
+  going, Biometric integration; Meter Continuity; and HR Pulse's Manual Biometric, Rectification, Final Report. They
+  open on the 1st of the month to yesterday (today they run to today). The 4 a.m. run makes those days ready for them
+  too (up to 31 days per scope), after the 11 days.
+- My call: on the 1st of a month, when "1st to yesterday" would be empty, they open on the whole previous month.
 - People can still choose any dates. Other dates use the same pieces when they lie in the kept days (8.2), otherwise they
   are read live as today.
 - The OT drivers tally ("Red in month / year", `/api/reports/manpower/ot-drivers`) reads the whole year for one site on
@@ -154,7 +156,8 @@ He was told the three and that I would go with 1 unless he said otherwise.
 - 04:00 IST every day (the existing 04:30 nightly of the Step reports moves to 04:00 too).
 - One run for the whole database: an advisory lock plus a claim row for the date in `app_settings` (survives a restart:
   a run cut by a restart carries on from what is missing; nothing is done twice). Runs on the live slot only.
-- Order: the default 11 days for every family first, newest day first, then the rest of the 45 days.
+- Order: the default 11 days for every family first, newest day first, then the month-to-yesterday days of the salary-month
+  reports, then the rest of the 45 days.
 - Work goes through the existing build workers (`report-build-pool.mjs`), a few mine-days at a time, so the server
   stays responsive. It stops before 07:00 IST if not finished; the rest is done by the day-time catch-up.
 - `/api/health` gets `performance.prebuild`: when the last run started and ended, pieces built per family, failures,
@@ -264,10 +267,10 @@ What HR Pulse is like today (caliber-hr, read 3 Dec 2026):
 Proposed: the same pieces idea for the DAT reads (per site-day, fingerprint of that site-day's punches and the masters
 they use), built at 04:00 by the HR API, used by the four reports above. No stored copy of trip card attendance in HR.
 
-His answers needed:
-1. The reports that work by salary month, in both apps (listed in 8.1): the 10 days too, or the 1st of the month to
-   yesterday (ready at 4 a.m. for that)?
-2. Keep the rule "never add another stored copy of trip card attendance" (my pick: keep it; the Pulse-II side does the
+His answers:
+1. The reports that work by salary month, in both apps (listed in 8.1): **keep the month** (3 Dec 2026), 1st of the month
+   to yesterday, ready at 4 a.m.
+2. Still to confirm: keep the rule "never add another stored copy of trip card attendance" (my pick: keep it; the Pulse-II side does the
    work)?
 
 ## 11. Calls I made (for him to check)
