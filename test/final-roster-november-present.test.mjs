@@ -30,7 +30,7 @@ test('asPresent turns MP, HD, OD and every single punch into P up to the month o
 });
 
 test('a November roster pays MP, HD, OD and decided single punches as whole present days', () => {
- const novPunches=[punch('2026-11-02','08:00',''),punch('2026-11-03','08:00','12:00'),punch('2026-11-04','08:00','17:00'),punch('2026-11-06','','17:00'),punch('2026-11-07','08:00','')];
+ const novPunches=[punch('2026-11-02','08:00',''),punch('2026-11-03','08:00','12:00'),punch('2026-11-04','08:00','17:00'),punch('2026-11-06','17:00',''),punch('2026-11-07','08:00','')];
  const sanctions=[{number:'3417',date:'2026-11-06',decision:'A',by:'hr',name:'HR'},{number:'3417',date:'2026-11-07',decision:'HD',by:'hr',name:'HR'}];
  const r=roster('2026-11',novPunches,{odStaff:[{number:'3417',from:'2026-11-05',to:'2026-11-05'}],sanctions});
  assert.equal(dayOf(r,'2026-11-02').asPresent,'MP');

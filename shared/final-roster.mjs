@@ -171,6 +171,8 @@ export function punchHours(punch){
  if(a===null||b===null)return null;
  return round2(((b>a?b:b+1440)-a)/60);
 }
+// Owner, 3 Dec 2026: an unmatched OUT is P at every site and on every date. An unmatched IN remains MP.
+export const outOnlyPunch=punch=>minutes(punch?.inTime)===null&&minutes(punch?.outTime)!==null;
 // What the punch alone says: P, HD, MP, or '' with no punch.
 export function punchMark(punch,rules=STAFF_RULES){
  if(!punch)return '';
@@ -178,6 +180,7 @@ export function punchMark(punch,rules=STAFF_RULES){
  if(hours!==null)return hours>=rules.fullDayHours?'P':'HD';
  // HR Pulse marked the day present with no times (Manual Biometric): present by HR's word.
  if(punch.presentByHr)return 'P';
+ if(outOnlyPunch(punch))return 'P';
  return minutes(punch.inTime)!==null||minutes(punch.outTime)!==null?'MP':'';
 }
 const punchText=punch=>{
@@ -189,12 +192,12 @@ const punchText=punch=>{
 // od: the day is in an OD Master record of the person; vtc: in a VTC training approved in HR Pulse.
 export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,sanction=null,rules=STAFF_RULES}){
  if(today&&date>today)return {mark:''};
- const raw=punchMark(punch,rules),single=raw==='MP';
+ const raw=punchMark(punch,rules),single=raw==='MP',outOnly=outOnlyPunch(punch);
  const decided=single&&sanction&&SANCTION_DECISIONS.includes(sanction.decision)?sanction.decision:'';
  const base=decided||raw,worked=base==='P'||base==='HD';
- const note=punch?punchText(punch):'No punch';
+ const note=punch?punchText(punch)+(outOnly?' · unmatched OUT punch counted present at every site':''):'No punch';
  const by=decided?` · single punch decided ${decided} by ${text(sanction.name)||text(sanction.by)}`:'';
- const out={punchMark:raw,single,...(punch?{inTime:text(punch.inTime),outTime:text(punch.outTime)}:{}),...(decided?{sanctioned:true,sanction}:{})};
+ const out={punchMark:raw,single,...(outOnly?{outOnly:true}:{}),...(punch?{inTime:text(punch.inTime),outTime:text(punch.outTime)}:{}),...(decided?{sanctioned:true,sanction}:{})};
  if(worked&&holiday)return {...out,mark:'PH-W',note:`${holiday.name}: worked · ${note}${by}`};
  if(worked)return {...out,mark:base,note:note+by};
  if(od)return {...out,mark:'OD',note:'On Duty (OD)'+(punch?' · '+note:'')};
@@ -280,6 +283,13 @@ export function asPresent(day,date,until){
  if(!single&&!AS_PRESENT.has(day.mark))return day;
  const what=single?`single punch${day.mark==='MP'?'':` (HR had decided ${day.mark})`}`:PRESENT_LABEL[day.mark];
  return {...day,mark:'P',asPresent:day.mark,note:`${text(day.note)} · ${what} counted present, up to ${monthLabel(until)}`};
+}
+// HR Pulse's locked Final Attendance normally wins over raw punches. The owner's later unmatched-OUT rule is the
+// exception: an A / MP whose raw day is OUT-only is P in every month, while the HR result stays in asPresent for audit.
+export function outOnlyAsPresent(day,punch){
+ if(!day||!outOnlyPunch(punch)||!['A','MP'].includes(day.mark))return day;
+ return {...day,mark:'P',asPresent:day.asPresent||day.mark,outOnly:true,
+  note:`${text(day.note)} · unmatched OUT punch counted present at every site`};
 }
 // Half day is present, every month (owner, 3 Dec 2026: "MAKE HD TO P FOR EVERY USER ATTENDENCE WHERE U SEE THIS";
 // asked, he chose "P + full day paid"): an HD day of anyone (a short punch, HR's decision on a single punch, or HR
@@ -403,12 +413,14 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    // HR Holiday Master applies to both Driver / Operator and Other Staff. Each roster keeps its existing
    // public-holiday worked and paid calculation.
    const holiday=holidayOn([...driverHolidays,...holidays],site,date);
+   const punch=punchOf.get(number+'|'+date)||null;
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
-    :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
+    :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
    // Owner, 3 Dec 2026 ("Haan, P karo"): a day HR Pulse locked as A over a single punch is a single punch too, so in the
    // months of the rule above it is P like every other single punch. Only the punch is looked at; HR Pulse's mark is kept in asPresent.
-   if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punchOf.get(number+'|'+date)||null,rules)==='MP')day={...day,single:true};
+   if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punch,rules)==='MP')day={...day,single:true};
+   if(category===STAFF)day=outOnlyAsPresent(day,punch);
    day=asPresent(day,date,presentUpTo);
    day=halfDayAsPresent(day,hdPresent);
    if(category===STAFF)day=shortPunchPresent(day,punchOf.get(number+'|'+date)||(day.final?lockedPunchOf.get(number+'|'+date):null)||null,shortLimit);
