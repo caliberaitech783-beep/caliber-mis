@@ -320,6 +320,9 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch:punchOf.get(number+'|'+date)||null,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
+   // Owner, 3 Dec 2026 ("Haan, P karo"): a day HR Pulse locked as A over a single punch is a single punch too, so in the
+   // months of the rule above it is P like every other single punch. Only the punch is looked at; HR Pulse's mark is kept in asPresent.
+   if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punchOf.get(number+'|'+date)||null,rules)==='MP')day={...day,single:true};
    day=asPresent(day,date,presentUpTo);
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;

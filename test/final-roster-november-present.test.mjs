@@ -45,6 +45,18 @@ test('a November roster pays MP, HD, OD and decided single punches as whole pres
  assert.equal(r.summary.missPunch,0);assert.equal(r.summary.roster2Open,0);assert.equal(r.summary.halfDays,0);
 });
 
+test('a single punch HR Pulse locked as A is P in November, and stays A in December', () => {
+ // Owner, 3 Dec 2026 ("Haan, P karo"): Majri OC had 9 such days that stayed A.
+ const nov=roster('2026-11',[punch('2026-11-09','09:00',''),punch('2026-11-10','08:00','17:00'),punch('2026-11-12','','19:00')],
+  {finalAttendance:[{caliberCode:'CMPL3417',date:'2026-11-09',status:'A'},{caliberCode:'CMPL3417',date:'2026-11-11',status:'A'},{caliberCode:'CMPL3417',date:'2026-11-12',status:'P'}]});
+ const d9=dayOf(nov,'2026-11-09');
+ assert.equal(d9.mark,'P');assert.equal(d9.asPresent,'A');assert.equal(d9.final,true);assert.match(d9.note,/single punch/);
+ assert.equal(dayOf(nov,'2026-11-11').mark,'A','an HR Pulse A with no punch stays A');
+ assert.equal(dayOf(nov,'2026-11-12').mark,'P');assert.equal(dayOf(nov,'2026-11-12').asPresent,undefined);
+ const dec=roster('2026-12',[punch('2026-12-09','09:00','')],{finalAttendance:[{caliberCode:'CMPL3417',date:'2026-12-09',status:'A'}]});
+ assert.equal(dayOf(dec,'2026-12-09').mark,'A');assert.equal(dayOf(dec,'2026-12-09').single,undefined);
+});
+
 test('December keeps MP, HD and OD as they are', () => {
  const decPunches=[punch('2026-12-02','08:00',''),punch('2026-12-03','08:00','12:00')];
  const r=roster('2026-12',decPunches,{odStaff:[{number:'3417',from:'2026-12-05',to:'2026-12-05'}]});
