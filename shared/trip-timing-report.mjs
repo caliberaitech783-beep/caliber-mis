@@ -103,7 +103,7 @@ export function tripEntries(records,{assets=[]}={}){
    const loadsEarly=timed&&loadsBeforePreviousUnloading(previous,t,shiftWindow),combined=timed?severalTrips(t.tripCount):0;
    const taken=timed?minutesBetween(t.loadingTime,t.unloadingTime):null,gap=timed&&previous?minutesBetween(previous.unloadingTime,t.loadingTime):null;
    out.push({id:r.id+'-'+i,recordId:String(r.id),book:r.book,date:r.bookDate,site:siteName(r.location),shift:r.shiftName||'',door:text(r.door)||'Not recorded',category,caliberId,driver,
-    driverKey,vehicleKey,span:timed?absoluteSpan(r.bookDate,shiftWindow,t.loadingTime,t.unloadingTime):null,sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
+    driverKey,vehicleKey,span:timed?absoluteSpan(r.bookDate,shiftWindow,t.loadingTime,t.unloadingTime):null,shiftStart:shiftWindow?shiftWindow.start:null,shiftHours:shiftWindow?shiftWindow.hours:null,sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
     loadingTime:clock(t.loadingTime),unloadingTime:clock(t.unloadingTime),previousUnloadingTime:previous?clock(previous.unloadingTime):'',first:i===0,
     clockNote:shiftClockNote(t,r.shiftName,window),...(estimated[i].length?{estimated:estimated[i].map(key=>key==='loadingTime'?'loading':'unloading')}:{}),writtenLoading:t.writtenLoadingTime||'',writtenUnloading:t.writtenUnloadingTime||'',outsideShift:Boolean(t.outsideShift),
     ...(outOfOrder?{nextLoadingTime:clock(next.loadingTime)}:{}),
@@ -224,6 +224,8 @@ function counts(entries,mode){
  // Delays of the same rows in the other timing, so one line shows everything against a driver.
  c.otherOver=entries.filter(e=>{const o=e[OTHER[mode]];return o.counted&&o.band&&o.band!=='ok';}).length;return c;
 }
+// The counts of one list of entries, as one line of summarise counts them, with its distinct drivers (Hourly view).
+export function tripCounts(entries,mode){return {...counts(entries,mode),driverCount:new Set(entries.map(e=>e.driverKey)).size};}
 // One line per site, date and shift, driver, door or loading machine, with the count in each band. `total` is the line for all of them.
 export function summarise(entries,mode,group,bySite=false){
  const groups=new Map(),keyOfEntry=keyFor(group,bySite);
