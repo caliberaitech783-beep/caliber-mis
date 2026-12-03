@@ -38,6 +38,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
  const keep=(key,read)=>{
   const held=kept.get(key);
   if(held&&now()-held.at<keepMs)return held.answer;
+  for(const [old,one] of kept)if(now()-one.at>=keepMs)kept.delete(old);
   const answer=Promise.resolve().then(read);
   kept.set(key,{at:now(),answer});
   answer.catch(()=>{if(kept.get(key)?.answer===answer)kept.delete(key);});
@@ -112,7 +113,8 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
  const validDate=date=>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return false;
   const at=new Date(date+'T00:00:00Z');
-  return !Number.isNaN(at.getTime())&&at.toISOString().slice(0,10)===date&&date>=PAYROLL_FIRST_DATE;
+  // Not a date still to come (a day's margin for IST): nothing can be on duty then, and the register is not asked.
+  return !Number.isNaN(at.getTime())&&at.toISOString().slice(0,10)===date&&date>=PAYROLL_FIRST_DATE&&date<=new Date(now()+2*86400000).toISOString().slice(0,10);
  };
  // The site asked for, by its name here, once the login may see its salary.
  async function siteOf(asked,user){
@@ -160,7 +162,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),{counted,lines}=await peopleOf(siteKey,date);
   const month=date.slice(0,7),box=validMonth(month)?dayBoxes(siteFacts(await facts(month),name,month)).find(line=>line.date===date)||null:null;
   return {site:name,siteKey,date,counted,reason:counted?'':box?.countedLabel&&box.counted!=='yes'?box.countedLabel:'This date is not in the attendance register: it counts a date only when every batch is closed and the closed shifts make the whole day.',
-   lines:lines.map(({books,employeeKey,...line})=>({...line,cards:books.join('; ')})),duties:lines.filter(line=>line.counted).length,people:new Set(lines.filter(line=>line.counted).map(line=>line.open)).size};
+   lines:lines.map(({books,employeeKey,onCard,doors,...line})=>({...line,cards:books.join('; ')})),duties:lines.filter(line=>line.counted).length,people:new Set(lines.filter(line=>line.counted).map(line=>line.open)).size};
  }
  // Sr 1 · Step 5 · the cards of one person on one date: the saved cards behind the register's duties, read only.
  async function cards({site:asked,date,employee,user}){
@@ -170,6 +172,14 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),{answer,lines}=await peopleOf(siteKey,date);
   const mine=lines.filter(line=>line.open===key);
   if(!mine.length)throw fail(404,'This person has no duty on this date at this site.');
+  // A presence line that came from a card (a second operator, a card saved with 0 trips) keeps no card number in the
+  // register's answer: its cards are the saved cards of its machine on the date, of its shift where the card says one.
+  for(const line of mine.filter(one=>one.onCard&&!one.books.length&&one.doors?.length)){
+   const onDate=(await rowsOf('SELECT book_no,site,data FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date ORDER BY book_no',[date])||[])
+    .filter(row=>canonicalSiteName(row.site)===siteKey&&line.doors.includes(String(row.data?.door||row.data?.rigNo||'').trim()));
+   const shiftOf=row=>String(row.data?.manualShift||row.data?.shift||row.data?.shiftPeriod||row.data?.shiftName||'').trim(),sameShift=onDate.filter(row=>shiftOf(row)===line.shift);
+   line.books=(sameShift.length?sameShift:onDate).map(row=>String(row.book_no));
+  }
   const numbers=[...new Set(mine.flatMap(line=>line.books))];
   const saved=numbers.length?(await rowsOf('SELECT book_no,book_type,site,data,created_by,created_at,updated_at,revision FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND book_no=ANY($2::text[]) ORDER BY book_no',[date,numbers])||[]).filter(row=>canonicalSiteName(row.site)===siteKey):[];
   const made=cardLines({duties:mine,saved,reviews:cardReviews(answer,{siteKey,date})}),names=made.cards.some(card=>card.savedBy)?await approval.loginNames():new Map();
@@ -188,7 +198,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
    FROM mis_roster_punch_sanctions WHERE book_date BETWEEN $1::date AND $2::date`,[first,last]));
   const staffOt=none(await rowsOf(`SELECT site_key AS "siteKey",employee_number AS "employeeNumber",employee_name AS "employeeName",ot_days AS "otDays",reason,COALESCE(NULLIF(entered_name,''),entered_by) AS by,entered_at AS at
    FROM mis_roster_staff_ot WHERE month=$1`,[month]));
-  const replacedRuns=none(await rowsOf('SELECT site_key AS "siteKey",calc_no AS "calcNo",scheme,replaced_at AS "replacedAt",replaced_by AS "replacedBy" FROM mis_salary_runs WHERE month=$1 AND replaced_at IS NOT NULL',[month]))
+  const replacedRuns=none(await rowsOf('SELECT site_key AS "siteKey",calc_no AS "calcNo",scheme,replaced_at AS "replacedAt",replaced_by AS "replacedBy" FROM mis_salary_runs WHERE month=$1 AND replaced_at IS NOT NULL AND calc_no IS NOT NULL',[month]))
    .map(row=>({...row,schemeLabel:SCHEME_SHORT[row.scheme]||''}));
   const salaryTrail=none(await rowsOf(`SELECT site_key AS "siteKey",calc_no AS "calcNo",action,COALESCE(NULLIF(by_name,''),by_login) AS by,at,employee_number AS "employeeNumber",employee_name AS "employeeName",remark
    FROM mis_salary_trail WHERE month=$1 AND action=ANY($2::text[])`,[month,[...SALARY_EXCEPTION_ACTIONS]]));

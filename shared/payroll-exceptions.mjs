@@ -189,21 +189,28 @@ export function dutyLines(answer,{siteKey,date}){
  // VTC Training, On Duty), as the Final Attendance Roster reads the two lists (driverDay in shared/final-roster.mjs).
  for(const row of (answer?.attendanceEquipment||[]).filter(here)){
   if(onCard.has(person(row)))continue;
-  const label=text(row.flagLabel).replace(/^[A-Z]+ — /,''),card=false;
-  lines.push({key:['p',row.employeeKey,row.shift,row.doors].join('|'),open:text(row.employeeKey||row.employeeId),employeeKey:text(row.employeeKey),employeeId:text(row.employeeId||row.caliberCode),employeeName:text(row.employeeName),shift:text(row.shift),
-   cameFrom:label==='Present with 0 trips'?'Present — 0 trips':label&&label!=='Normal duty'?label:text(row.status)||'Present',machine:[text(row.doors),text(row.makeModel)].filter(Boolean).join(' · '),trips:row.trips??null,hours:null,
-   entered:card?ENTERED[row.source]||'':'Manual',batch:text(row.batches),note:'',counted:true,books:[]});
+  const label=text(row.flagLabel).replace(/^[A-Z]+ — /,''),bookCodes=(Array.isArray(row.logBooks)?row.logBooks:[]).map(text).filter(Boolean),card=bookCodes.length>0;
+  const what=label==='Present with 0 trips'?'Present — 0 trips':label&&label!=='Normal duty'?label:text(row.status)||'Present';
+  lines.push({key:['p',row.id||lines.length,row.employeeKey,row.shift,row.doors].join('|'),open:text(row.employeeKey||row.employeeId),employeeKey:text(row.employeeKey),employeeId:text(row.employeeId||row.caliberCode),employeeName:text(row.employeeName),shift:text(row.shift),
+   cameFrom:card?bookCodes.join(' + ')+' card'+(what==='Present — 0 trips'?' · 0 trips':''):what,machine:[text(row.doors),text(row.makeModel)].filter(Boolean).join(' · '),trips:row.trips??null,hours:null,
+   entered:card?ENTERED[row.source]||text(row.source):'Manual',batch:text(row.batches),note:card&&row.trips==null?'On the card of this machine with another operator':'',counted:true,books:[],
+   onCard:card,doors:text(row.doors).split(';').map(text).filter(Boolean)});
  }
- const left=new Map();
+ const left=new Map(),punched=new Map();
  for(const row of (answer?.exceptions||[]).filter(here)){
   const book=text(row.book),reason=text(row.reason);
-  if(!book||!reason||held.has(book)&&!/^(Attendance not counted|Counted by bio-punch)/.test(reason))continue;
+  if(!book||!reason)continue;
+  if(held.has(book)){
+   if(/^Counted by bio-punch/.test(reason))punched.set(book,[...new Set([...(punched.get(book)||[]),reason])]);
+   if(!/^Attendance not counted/.test(reason))continue;
+  }
   const made=left.get(book)||{key:'x|'+book,open:'card:'+book,employeeKey:'',employeeId:text(row.employeeId),employeeName:text(row.employeeName),shift:text(row.shift),cameFrom:'Card '+book,machine:text(row.door),trips:null,hours:null,entered:'',
    batch:text(row.batches),reasons:[],counted:false,books:[book]};
   if(!made.reasons.includes(reason))made.reasons.push(reason);
   left.set(book,made);
  }
- for(const {reasons,...made} of left.values())lines.push({...made,note:(held.has(made.books[0])?'':'Not counted: ')+reasons.join(' · ')});
+ for(const line of lines){const said=[...new Set(line.books.flatMap(book=>punched.get(book)||[]))];if(said.length)line.note=[line.note,...said].filter(Boolean).join(' · ');}
+ for(const {reasons,...made} of left.values())lines.push({...made,note:'Not counted: '+reasons.join(' · ')});
  return lines;
 }
 // The register's review lines of one date and site, by card number.

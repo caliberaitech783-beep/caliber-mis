@@ -34,3 +34,23 @@ test('the real register\'s answer: a card duty is one line of People on duty, ho
  }
  assert.deepEqual(counted.flatMap(line=>line.books).sort(),['CARD-1','CARD-2','CARD-3']);
 });
+
+// Found by the review of 3 Dec 2026.
+test('a second operator of a card is a card line, not a manual entry without a card',()=>{
+ const K='majri ob',D='2026-11-08';
+ const [line]=dutyLines({otDuties:[],attendanceEquipment:[{id:'p9',date:D,shift:'Shift A',siteKey:K,employeeKey:'E2',employeeId:'CMPL2',employeeName:'SECOND MAN',doors:'D-1',logBooks:['VLB'],source:'scanned',batches:'Majri Shift A',trips:null,flag:'normal',flagLabel:'Normal duty',status:'Present'}],exceptions:[]},{siteKey:K,date:D});
+ assert.deepEqual([line.cameFrom,line.entered,line.batch,line.onCard,line.doors,line.counted],['VLB card','Scanned','Majri Shift A',true,['D-1'],true]);
+ assert.match(line.note,/another operator/);
+});
+test('a card counted by the bio-punch is one counted line that says so, never a card left out',()=>{
+ const K='majri ob',D='2026-11-08';
+ const lines=dutyLines({otDuties:[{id:'1',date:D,shift:'Shift A',siteKey:K,employeeKey:'E1',employeeId:'CMPL1',employeeName:'ONE MAN',doors:'D-1',logBook:'VLB',books:'VLB-1',source:'scanned',flag:'normal'}],attendanceEquipment:[],
+  exceptions:[{date:D,siteKey:K,shift:'Shift A',book:'VLB-1',employeeId:'CMPL1',reason:'Counted by bio-punch: the card has no time.'},{date:D,siteKey:K,shift:'Shift A',book:'VLB-1',reason:'Equipment master match is missing.'}]},{siteKey:K,date:D});
+ assert.equal(lines.length,1);
+ assert.deepEqual([lines[0].counted,lines[0].note],[true,'Counted by bio-punch: the card has no time.']);
+});
+test('two presence lines of one person with no machine keep their own keys',()=>{
+ const K='majri ob',D='2026-11-08',row=(id,flagLabel)=>({id,date:D,shift:'',siteKey:K,employeeKey:'E5',employeeId:'CMPL5',employeeName:'AWAY MAN',doors:'',flagLabel});
+ const keys=dutyLines({otDuties:[],attendanceEquipment:[row('a','VTC Training'),row('b','On Duty (OD)')],exceptions:[]},{siteKey:K,date:D}).map(line=>line.key);
+ assert.equal(new Set(keys).size,2);
+});

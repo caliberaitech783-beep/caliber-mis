@@ -84,7 +84,7 @@ export default function DaySteps({session,fetcher,ReportSection,site,date,first=
   setDayError('');setPeopleError('');
   let answer=null;
   try{answer=await ask('/api/payroll-dashboard/day?'+where);if(run.current!==mine)return;setDay(answer);}
-  catch(e){if(run.current===mine){setDayError(e.message);setDay(null);setPeople(null);}return;}
+  catch(e){if(run.current===mine){cardRun.current++;setDayError(e.message);setDay(null);setPeople(null);setPerson(null);setCards(null);setCardsError('');}return;}
   if(NO_DAY.has(answer.state||'')){setPeople(null);return;}
   setPeopleReading(true);
   try{const found=await ask('/api/payroll-dashboard/day-people?'+where);if(run.current===mine)setPeople(found);}
