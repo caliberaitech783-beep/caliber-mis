@@ -27,6 +27,14 @@ export async function readPieces(client,{family,scope='*',from,to}){
  return new Map(rows.map(r=>[pieceKey(r.site,r.date),{fingerprint:r.fingerprint,piece:Buffer.from(r.piece)}]));
 }
 
+// The fingerprint of each stored piece of the dates, without the piece itself: the 4 a.m. run (report-prebuild.mjs)
+// compares these with the cards to find what is missing or changed, without reading 45 days of packed pieces.
+export async function readPieceFingerprints(client,{family,scope='*',from,to}){
+ const {rows}=await client.query(`SELECT site,book_date::text AS date,fingerprint FROM mis_report_pieces
+  WHERE family=$1 AND scope=$2 AND book_date BETWEEN $3 AND $4`,[family,scope,from,to]);
+ return new Map(rows.map(r=>[pieceKey(r.site,r.date),r.fingerprint]));
+}
+
 export async function writePieces(client,family,list){
  let written=0,bytes=0;
  for(const {scope='*',site,date,fingerprint,value,rows=0,buildMs=0} of list){

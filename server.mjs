@@ -88,6 +88,7 @@ import {registerTripVerification} from './server/routes/pulse-trip-verification.
 import {registerLogBooks} from './server/routes/log-book.mjs';
 import {attendanceDayStoreEnabled} from './server/services/attendance-day-store.mjs';
 import {operationsDayStoreEnabled} from './server/services/operations-day-store.mjs';
+import {reportPrebuildEnabled} from './server/services/report-pieces.mjs';
 import {accountLedgerQueries} from './server/rules/iboss-account-ledger.mjs';
 import {bdmsChatAnswer,bdmsChatCanRead,bdmsChatFlow,bdmsChatQueryAllowed,bdmsChatIntent} from './shared/telegram-bdms-chatbot.mjs';
 import {bdmsChatConversation} from './server/rules/telegram-bdms-conversation.mjs';
@@ -3694,6 +3695,8 @@ app.post('/api/whatsapp-alert-history',requireSuper,async(req,res,next)=>{
 // Runs on every slot, even with scheduled jobs off; only with MIS_RELEASE_DISPATCH_TOKEN set.
 const releaseWindowTrigger=createReleaseWindowTrigger({pool,token:String(process.env.MIS_RELEASE_DISPATCH_TOKEN||'').trim()});
 
+// The 4 a.m. run's last night and last pass (report-prebuild.mjs); null until the log books are set up further down.
+const prebuildStats=()=>{try{return logBooks.reportPrebuild.stats();}catch{return null;}};
 app.get('/api/health',async(_req,res)=>{
   try{
     const result=await pool.query('SELECT NOW() AS database_time');
@@ -3710,7 +3713,7 @@ app.get('/api/health',async(_req,res)=>{
       crmAdminLockPolicyPaused:ADMIN_LOCK_POLICY_PAUSED,
       oemEmailSchedule:{enabled:scheduledJobsEnabled,mailConfigured:ticketEmailConfiguration().configured,timeZone:'Asia/Kolkata',hour:17},
       cdirRosterRevision,
-      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs},
+      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats()},
     });
   }catch(error){
     databaseReady=false;
@@ -8235,6 +8238,10 @@ if(attendanceDayStoreEnabled())logBooks.attendanceDayStore.start();
 // are new, changed or locked again are stored again, and after 04:30 IST every locked day of the last 45 days is checked.
 // OPERATIONS_DAY_STORE=0 switches it off (the reports then read every day live).
 if(operationsDayStoreEnabled())logBooks.operationsDayStore.start();
+// The 4 a.m. run (owner, 3 Dec 2026: "fetch the data every day at 4 a.m."): from 04:00 IST the log book pieces of the last
+// 45 days are built, the default 11 days first, and every 10 minutes the changed days of those 11 are built again. One
+// server at a time, live slot only. REPORT_PREBUILD=0 switches it off (Trip Timing & Gap and Loading then read live).
+if(reportPrebuildEnabled()&&isLiveSlot())logBooks.reportPrebuild.start();
 // Equipment list check: Equipment Deployment (Pulse-II) against the Pulse equipment list every six
 // hours; a difference raises a pop-up notice and a Telegram message until the lists agree.
 const equipmentMismatchWhatsApp={async send(login,message){

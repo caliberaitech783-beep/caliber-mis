@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
-import {REPORT_PIECES_SCHEMA,reportPrebuildEnabled,readPieces,writePieces,unpackPiece,purgePieces,pieceKey} from '../server/services/report-pieces.mjs';
+import {REPORT_PIECES_SCHEMA,reportPrebuildEnabled,readPieces,writePieces,unpackPiece,purgePieces,pieceKey,readPieceFingerprints} from '../server/services/report-pieces.mjs';
 import {rowSecurityPool,rowSecurityContext,initializeRowSecurity} from '../server/services/row-security.mjs';
 
 async function database(t){
@@ -77,4 +77,14 @@ test('a site login reads only its own sites’ pieces',async t=>{
  assert.deepEqual([...seen.keys()],[pieceKey('Sasti OC','2026-11-25')]);
  const flags=(await db.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid='mis_report_pieces'::regclass")).rows[0];
  assert.deepEqual(flags,{relrowsecurity:true,relforcerowsecurity:true});
+});
+
+// The 4 a.m. run compares fingerprints only; it does not read every packed piece of 45 days to do so.
+test('readPieceFingerprints gives the fingerprint of each stored mine-day of the dates, family and scope, without the piece',async t=>{
+ const client=await database(t);
+ await writePieces(client,'logbooks',[day('Sasti OC','2026-11-24',[1]),day('Sasti OC','2026-11-25',[2]),day('Jayant OC','2026-11-26',[3])]);
+ await writePieces(client,'manpower',[day('Sasti OC','2026-11-25',[5],{fingerprint:'other family'})]);
+ await writePieces(client,'logbooks',[day('Sasti OC','2026-11-25',[6],{scope:'site:sasti ob',fingerprint:'scoped'})]);
+ const found=await readPieceFingerprints(client,{family:'logbooks',from:'2026-11-25',to:'2026-11-26'});
+ assert.deepEqual([...found].sort(),[[pieceKey('Jayant OC','2026-11-26'),'fp-Jayant OC-2026-11-26'],[pieceKey('Sasti OC','2026-11-25'),'fp-Sasti OC-2026-11-25']]);
 });

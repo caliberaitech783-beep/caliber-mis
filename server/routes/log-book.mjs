@@ -14,6 +14,7 @@ import {requireOperationalDate} from '../../shared/operational-start.mjs';
 import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
+import {reportPrebuild} from '../services/report-prebuild.mjs';
 import {REPORT_PIECES_SCHEMA} from '../services/report-pieces.mjs';
 import {TIMING_UNUSED_CARD_FIELDS,TIMING_UNUSED_TRIP_FIELDS,logBooksForTiming} from '../rules/timing-card-fields.mjs';
 import {timingReading,readingMarks} from '../services/logbook-pieces.mjs';
@@ -854,12 +855,15 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // Stored locked days for the attendance register; server.mjs starts the sweep.
  const attendanceDayStore=attendanceDayStoreSweep({pool,ensure});
  const operationsDayStore=operationsDayStoreSweep({pool,ensure});
+ // The 4 a.m. run of the log book pieces and the day-time catch-up (report-prebuild.mjs); server.mjs starts it. The
+ // catch-up waits while people are waiting in the report lane.
+ const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));}});
  // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
  return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
   // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).
   attendanceRead:manpowerReports.attendanceRead,
   // timingSteps.prime: the 4 a.m. run reads the Trip Timing & Gap reading of the ten days before anyone opens it.
-  timingSteps};
+  timingSteps,reportPrebuild:reportPrebuildRun};
 }
 
 
