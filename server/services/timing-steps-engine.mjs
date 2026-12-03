@@ -221,6 +221,9 @@ export function createTimingRunner({createWorker=async()=>{const {Worker}=await 
  let worker=null,starting=null,failures=0,outOfMemory=false,local=null,nextId=1;
  const pending=new Map();
  const here=(op,input)=>new Promise((resolve,reject)=>{try{local||=createTimingEngine();resolve(local[op](input));}catch(error){reject(error);}});
+ // An idle worker never keeps the server process alive; a press waiting for its answer does (PR 726's check on GitHub:
+ // with nothing else open the process ended before the answer came).
+ const hold=which=>{if(pending.size)which?.ref?.();else which?.unref?.();};
  const lost=(which,error)=>{
   if(worker!==which)return;
   worker=null;
@@ -235,7 +238,7 @@ export function createTimingRunner({createWorker=async()=>{const {Worker}=await 
   starting||=(async()=>{
    try{
     const started=await createWorker();
-    started.on('message',({id,result,error,status})=>{const job=pending.get(id);if(!job)return;pending.delete(id);error?job.reject(Object.assign(new Error(error),status?{status}:{})):job.resolve(result);});
+    started.on('message',({id,result,error,status})=>{const job=pending.get(id);if(!job)return;pending.delete(id);hold(started);error?job.reject(Object.assign(new Error(error),status?{status}:{})):job.resolve(result);});
     started.on('error',error=>lost(started,error));
     started.on('exit',code=>lost(started,code?new Error('exit code '+code):null));
     // After the listeners (adding one holds the thread again): the worker never keeps the server process alive.
@@ -254,8 +257,8 @@ export function createTimingRunner({createWorker=async()=>{const {Worker}=await 
     return here(op,input);
    }
    return new Promise((resolve,reject)=>{
-    const id=nextId++;pending.set(id,{op,input,resolve,reject});
-    try{target.postMessage({id,op,input});}catch(error){pending.delete(id);reject(Object.assign(new Error(STOPPED),{status:503}));}
+    const id=nextId++;pending.set(id,{op,input,resolve,reject});hold(target);
+    try{target.postMessage({id,op,input});}catch(error){pending.delete(id);hold(target);reject(Object.assign(new Error(STOPPED),{status:503}));}
    });
   },
   status:()=>({worker:Boolean(worker),failures,outOfMemory,waiting:pending.size}),

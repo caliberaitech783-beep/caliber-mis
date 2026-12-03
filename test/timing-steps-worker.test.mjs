@@ -279,3 +279,22 @@ test('in the worker thread the answer\'s bytes come back whole',async t=>{
  const local=await here.run('loadAnswer',{key:'w',slot:'w',seq:1,partners:'[]',assets,scope:{sites:null},days:full,press:PRESS});
  assert.deepEqual(bodyOf(got),bodyOf(local));
 });
+
+// GitHub's check of PR 726 (4 Dec 2026): the worker never keeps the server process alive, but a press waiting for its
+// answer must; with nothing else open the process ended before the answer came ("unsettled top-level await").
+test('a press waiting for the worker keeps the process alive until it is answered; an idle worker does not',async t=>{
+ const {spawnSync}=await import('node:child_process');
+ const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+ const os=await import('node:os');const path=await import('node:path');
+ const engine=new URL('../server/services/timing-steps-engine.mjs',import.meta.url).href;
+ const dir=await mkdtemp(path.join(os.tmpdir(),'timing-hold-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'press.mjs');
+ await writeFile(file,`import {createTimingRunner} from ${JSON.stringify(engine)};
+const runner=createTimingRunner();
+const held=await runner.run('held',{});
+console.log('answered '+JSON.stringify(held));`);
+ // No close(): once answered, the idle worker must let the process end by itself (else the 30 s timeout).
+ const run=spawnSync(process.execPath,[file],{encoding:'utf8',timeout:30000});
+ assert.equal(run.status,0,run.stderr);
+ assert.match(run.stdout,/answered/);
+});
