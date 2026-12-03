@@ -75,7 +75,7 @@ export default function FinalRoster({session,ReportSection}){
   <header className="cr-head">
    <div><h1>Final Attendance Roster</h1>
     <p>The attendance salary is paid on: one line per employee, one mark per day. Roster 1 is drivers and operators, from the trip cards of the days the Directors locked. Roster 2 is other staff, from the biometric punches.
-     Pay is for present days only: P, PH-W and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
+     Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
    <div className="am-head-tools">
     <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close holidays':'Public holidays'}</button>
@@ -239,7 +239,7 @@ function Holidays({ask,month,list,onChanged}){
     {wide&&<option value="*">All sites</option>}{wide&&REGION_DATA.map(r=><option key={r.code} value={r.code}>Region {r.code}</option>)}{sites.map(s=><option key={s}>{s}</option>)}</select></label>
    <label> <button type="submit" disabled={busy}>{busy?'Saving…':'Add holiday'}</button></label>
   </form>
-  <p className="am-note">A holiday not worked is PH (not paid); a holiday with a trip card or a punch is PH-W, a paid day that also counts for ex-gratia. A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">A holiday with a trip card or a punch is PH-W, a paid day that also counts for ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD or HD) the day before or the day after, else PH (not paid). A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }

@@ -574,6 +574,18 @@ Asked for on 2 December 2026: "keep a track on the November salary site wise ...
 - `hrLeaveOd` supplies HR Pulse Holiday Master dates as `holidays`. They are separate from the legacy MIS holiday calendar and apply only to HPC Driver / Operator lines in Roster 1.
 - On an HR public holiday, trip-card duty has precedence and is shown as `P`; a Driver / Operator without duty is `PH`. Other Staff does not inherit these HR Holiday Master marks.
 
+# A public holiday is paid from the days around it
+
+Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the holiday" (Day 25, Day 26 PH, Day 27); asked what Rule 2 credits: "Haan, 1 din".
+
+- **Rule 1, worked on the PH**: `PH-W`, a paid day, and the holiday worked goes to ex-gratia (2 days in all). Unchanged. (On an HR Holiday Master date a driver's duty is `P`, as in the section above.)
+- **Rule 2, absent on the PH, present the day before or the day after**: `PH-P`, the holiday is paid (1 day), beside the day present. Present for this rule = P, PH-W, OD or HD; a leave day (L / LWP), A, MP and a day not locked are not.
+- **Rule 3, absent on the PH and on both days around it**: `PH`, not paid.
+- Holidays next to each other look past each other to the nearest day that is not a holiday. A day outside the roster's month is not read (a PH on the 1st or the last day looks at one side only).
+- Both rosters, every site, every month built from now: wherever a day comes out `PH` (the MIS holiday calendar, or HR Pulse's Holiday Master for drivers). A roster already locked for salary keeps its snapshot until it is locked again.
+- The day's note says which date made it paid. Salary lines carry `phPaid`; the days are in `payableDays`.
+- `creditHolidays` in `shared/final-roster.mjs`; `test/final-roster.test.mjs` checks it.
+
 # HR Pulse's Working now reads Pulse-II's signed-in logins
 
 Owner, 3 December 2026, on HR Pulse's Dashboard: "also show how many users are working on which site". Asked what to count, he chose the logins signed in right now, in both softwares (HR Pulse and Pulse-II).

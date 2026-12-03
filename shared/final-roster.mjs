@@ -5,7 +5,7 @@
 //   Roster 2 · other staff: the biometric punches, which are final for them.
 //   Common: the Public Holiday calendar and the OD Master.
 // His rulings of 28 Nov 2026, each kept here as a rule:
-//   - "present days only": payable days = P + PH-W + OD + half of HD. Nothing else is paid, except the paid leave of
+//   - "present days only": payable days = P + PH-W + PH-P + OD + half of HD (PH-P from 3 Dec 2026, creditHolidays). Nothing else is paid, except the paid leave of
 //     other staff he added the same day (Leave Master, shared/leave-master.mjs): a paid leave day (L) is a payable day.
 //   - "Weekly off is not applicable in our organization": there is no weekly-off mark; every day is a working day.
 //   - "vtc not to be counted": a VTC day showed as VTC and was not paid. Replaced on 1 Dec 2026 (owner: "put the VTC user
@@ -52,6 +52,7 @@ export const CATEGORY_LABEL={[DRIVER]:'Driver / Operator',[STAFF]:'Other staff'}
 export const MARKS=Object.freeze([
  {mark:'P',label:'Present',paid:1},
  {mark:'PH-W',label:'Public Holiday worked',paid:1},
+ {mark:'PH-P',label:'Public Holiday paid: present the day before or after',paid:1},
  {mark:'OD',label:'On Duty (OD, approved in HR Pulse)',paid:1},
  {mark:'L',show:'PL',label:'PL: paid leave (approved in HR Pulse)',paid:1},
  {mark:'HD',label:'Half day',paid:0.5},
@@ -266,6 +267,25 @@ export function asPresent(day,date,until){
  return {...day,mark:'P',asPresent:day.mark,note:`${text(day.note)} · ${what} counted present, up to ${monthLabel(until)}`};
 }
 
+// ---- Public Holiday credit from the days around it ----
+// Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the holiday" (Day 25, Day 26 PH, Day 27):
+//   Rule 1: worked on the PH → PH-W (a paid day, and the holiday worked goes to ex-gratia: 2 days in all).
+//   Rule 2: absent on the PH, present on the day before OR the day after → PH-P, the holiday is paid (1 day; "Haan, 1 din").
+//   Rule 3: absent on the PH and on both days around it → PH stays, not paid.
+// Holidays next to each other are passed over to the nearest day that is not a holiday. Present for this rule = P,
+// PH-W, OD or HD (a leave day, A, MP and a day not locked are not). A day outside the roster's month is not read.
+const AROUND_PRESENT=new Set(['P','PH-W','OD','HD']);
+export function creditHolidays(marks,days){
+ const out={...marks};
+ const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(day?.mark!=='PH')return {date:days[i],day};}return null;};
+ days.forEach((date,index)=>{
+  const day=marks[date];if(day?.mark!=='PH')return;
+  const found=[neighbour(index,-1),neighbour(index,1)].find(n=>n&&AROUND_PRESENT.has(n.day?.mark));
+  if(found)out[date]={...day,mark:'PH-P',note:`${text(day.note)} · paid: present on ${found.date} (${found.day.mark})`};
+ });
+ return out;
+}
+
 // ---- The roster of one site and month ----
 const countMarks=days=>{const counts={};for(const day of Object.values(days))if(day.mark)counts[day.mark]=(counts[day.mark]||0)+1;return counts;};
 export const payableDays=counts=>round2(MARKS.reduce((sum,m)=>sum+(counts[m.mark]||0)*m.paid,0));
@@ -336,6 +356,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    marks[date]=day;otDays+=day.ot||0;
   }
+  Object.assign(marks,creditHolidays(marks,days));
   const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
@@ -353,7 +374,7 @@ export function rosterSummary(rows,{pendingDates=[],month,today}={}){
  const of=category=>rows.filter(r=>r.category===category),sum=(list,pick)=>round2(list.reduce((total,r)=>total+(pick(r)||0),0));
  const drivers=of(DRIVER),staff=of(STAFF),count=(list,mark)=>sum(list,r=>r.counts[mark]);
  return {drivers:drivers.length,staff:staff.length,people:rows.length,
-  present:count(rows,'P'),phWorked:count(rows,'PH-W'),od:count(rows,'OD'),paidLeave:count(rows,'L'),unpaidLeave:count(rows,'LWP'),halfDays:count(rows,'HD'),holidays:count(rows,'PH'),vtc:count(rows,'VTC'),absent:count(rows,'A'),
+  present:count(rows,'P'),phWorked:count(rows,'PH-W'),phPaid:count(rows,'PH-P'),od:count(rows,'OD'),paidLeave:count(rows,'L'),unpaidLeave:count(rows,'LWP'),halfDays:count(rows,'HD'),holidays:count(rows,'PH'),vtc:count(rows,'VTC'),absent:count(rows,'A'),
   missPunch:count(staff,'MP'),pendingDays:pendingDates.length,
   payableDays:sum(rows,r=>r.payableDays),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
   // What stops each roster from being marked final.
@@ -391,7 +412,7 @@ export function lockRefusal(state,summary){
 
 // What goes to payroll once the roster is locked: one line per employee.
 export const salaryLines=roster=>roster.people.map(p=>({employeeId:p.employeeId,number:p.number,name:p.name,designation:p.designation,category:p.category,
- present:p.counts.P||0,phWorked:p.phWorkedDays,od:p.counts.OD||0,paidLeave:p.counts.L||0,unpaidLeave:p.counts.LWP||0,halfDays:p.counts.HD||0,holidays:p.counts.PH||0,vtc:p.counts.VTC||0,absent:p.counts.A||0,
+ present:p.counts.P||0,phWorked:p.phWorkedDays,phPaid:p.counts['PH-P']||0,od:p.counts.OD||0,paidLeave:p.counts.L||0,unpaidLeave:p.counts.LWP||0,halfDays:p.counts.HD||0,holidays:p.counts.PH||0,vtc:p.counts.VTC||0,absent:p.counts.A||0,
  payableDays:p.payableDays,gatePassMinutes:p.gatePassMinutes||0,gatePassCut:p.gatePassCut||0,otDays:p.otDays,phWorkedDays:p.phWorkedDays}));
 
 // The user-wise report of single-punch decisions, for audit: who sanctioned how many, and every decision under it.

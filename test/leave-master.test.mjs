@@ -88,18 +88,18 @@ test('the roster marks a leave day L or LWP for other staff, and a paid leave da
   holidays:[{date:'2026-11-20',name:'Local fair',scope:'Majri OC'}],leaveRule:OB,
   leaves:[{id:7,number:'2602',from:'2026-11-16',to:'2026-11-21',reason:'Family function'},{id:8,number:'8812',from:'2026-11-16',to:'2026-11-18',reason:'Not for drivers'}]});
  const anita=roster.people.find(p=>p.number==='2602'),ramesh=roster.people.find(p=>p.number==='8812');
- assert.deepEqual(['2026-11-15','2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20','2026-11-21','2026-11-22'].map(d=>anita.days[d].mark),['P','L','L','LWP','P','PH','LWP','A'],
-  '15 days present earn 2 leaves; a day with a punch stays worked, a holiday stays a holiday');
+ assert.deepEqual(['2026-11-15','2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20','2026-11-21','2026-11-22'].map(d=>anita.days[d].mark),['P','L','L','LWP','P','PH-P','LWP','A'],
+  '15 days present earn 2 leaves; a day with a punch stays worked, a holiday stays a holiday (paid PH-P: punched on 19 Nov)');
  assert.match(anita.days['2026-11-16'].note,/Leave: Family function · paid leave 1 of this leave/);
  assert.match(anita.days['2026-11-18'].note,/no whole leave in the balance/);
- assert.deepEqual([anita.counts.P,anita.counts.L,anita.counts.LWP,anita.payableDays],[16,2,2,18]);
+ assert.deepEqual([anita.counts.P,anita.counts.L,anita.counts.LWP,anita.payableDays],[16,2,2,19]);
  assert.equal(payableDays({P:16,L:2,LWP:2,PH:1,A:9}),18);
  assert.deepEqual(anita.leave,{earnedDays:16,earned:2.19,paidTaken:2,balance:0.19,monthPaid:2,monthUnpaid:2,spellPaid:{7:2}});
  assert.equal(ramesh.leave,undefined,'a driver or operator has no leave account');
  assert.ok(!Object.values(ramesh.days).some(d=>d.mark==='L'||d.mark==='LWP'),'and takes no leave here');
  assert.deepEqual([roster.summary.paidLeave,roster.summary.unpaidLeave],[2,2]);
  const line=salaryLines(roster).find(l=>l.number==='2602');
- assert.deepEqual([line.paidLeave,line.unpaidLeave,line.payableDays],[2,2,18]);
+ assert.deepEqual([line.paidLeave,line.unpaidLeave,line.payableDays],[2,2,19]);
  // The next month starts from what November left.
  const december=buildRoster({site:'Majri OC',month:'2026-12',today:'2027-01-02',people:STAFF_PEOPLE,punches:month('2026-12',31).slice(0,10).map(d=>fullPunch('2602',d)),leaveRule:OB,
   leaves:[{id:11,number:'2602',from:'2026-12-11',to:'2026-12-14',reason:'Sister\'s wedding'}],leaveOpening:new Map([['2602',anita.leave]])});

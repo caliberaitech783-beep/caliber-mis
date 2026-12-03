@@ -25,7 +25,7 @@ test('the muster gives no OT day: not for a second shift on a trip card, not for
   staffOt:[{number:'2602',days:2,by:'hr.one',reason:'Stock taking nights'}]});
  const [ramesh,anita]=roster.people;
  assert.deepEqual([ramesh.payableDays,ramesh.otDays,ramesh.phWorkedDays],[2,0,1],'PH worked still counts');
- assert.deepEqual([anita.payableDays,anita.otDays,anita.otEntry],[1,0,undefined],'OT days entered before are kept in the table but not used');
+ assert.deepEqual([anita.payableDays,anita.otDays,anita.otEntry],[2,0,undefined],'OT days entered before are kept in the table but not used (the PH of 3 Nov is PH-P: punched on 2 Nov)');
  assert.equal(roster.summary.otDays,0);
  assert.deepEqual(salaryLines(roster).map(l=>l.otDays),[0,0]);
 });

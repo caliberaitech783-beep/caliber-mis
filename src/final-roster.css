@@ -3,6 +3,7 @@
 .final-roster .fr-mark.fr-none{background:transparent}
 .final-roster .fr-mark.fr-p{background:#dcf5e4;color:#14532d}
 .final-roster .fr-mark.fr-phw{background:#ffd9ec;color:#8a1c55}
+.final-roster .fr-mark.fr-php{background:#e3f4e8;color:#1f6b3a}
 .final-roster .fr-mark.fr-od{background:#d4f3ea;color:#0b5a46}
 .final-roster .fr-mark.fr-hd{background:#fff0c2;color:#6b4e00}
 .final-roster .fr-mark.fr-l{background:#dbeafe;color:#1e3a8a}
@@ -34,6 +35,7 @@
 :root[data-theme="dark"] .final-roster .fr-mark.fr-none{background:transparent}
 :root[data-theme="dark"] .final-roster :is(.fr-mark.fr-p,.fr-state.fr-locked){background:#123d24;color:#c9f2d6}
 :root[data-theme="dark"] .final-roster :is(.fr-mark.fr-phw,.fr-mark.fr-ph){background:#4a1c35;color:#ffd0e6}
+:root[data-theme="dark"] .final-roster .fr-mark.fr-php{background:#1d3b27;color:#bfe9cc}
 :root[data-theme="dark"] .final-roster .fr-mark.fr-od{background:#0d3b30;color:#bff0e0}
 :root[data-theme="dark"] .final-roster :is(.fr-mark.fr-hd,.fr-state.fr-open){background:#4a3a05;color:#ffe9a8}
 :root[data-theme="dark"] .final-roster .fr-mark.fr-l{background:#1e3a5f;color:#cfe3ff}
