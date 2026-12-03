@@ -297,7 +297,7 @@ test('salary master, other income, the sheet from the roster, and the saved calc
  assert.ok(Math.abs(december.tds-assumed.tds)<50,'and the TDS stays close to the assumed one when November was paid in full');
 });
 
-test('only the owner can delete a current adjustment before approval, with advances preserved',async t=>{
+test('an authorized payroll preparer can delete one current adjustment before approval, with advances preserved',async t=>{
  const {db,salary,state,office,admin}=await fixture();
  t.after(()=>db.close());
  const scope={site:'Majri OC',month:'2026-11',user:office};
@@ -309,8 +309,13 @@ test('only the owner can delete a current adjustment before approval, with advan
  const latest=await salary.adjustmentSave({...entry,otherOnly:true,body});
  const remove={...entry,deleteId:latest.deleteId};
  assert.equal((await salary.adjustments(scope)).entries[0].deleteId,latest.deleteId);
- assert.equal((await salary.adjustments({...scope,user:admin})).entries[0].deleteId,undefined);
- await refused(salary.deleteOtherAdjustment({...remove,user:admin}),403,/Only the user/);
+ assert.equal((await salary.adjustments({...scope,user:admin})).entries[0].deleteId,latest.deleteId,'any authorized payroll preparer gets the exact row delete action');
+ await salary.deleteOtherAdjustment({...remove,user:admin});
+ const afterAdminDelete=(await salary.adjustments(scope)).entries[0];
+ assert.deepEqual([afterAdminDelete.otherIncome,afterAdminDelete.otherDeduction,afterAdminDelete.loanAdvance],[0,0,500],'another authorized payroll preparer deletes only the income and deduction, preserving the advance');
+ assert.equal((await db.query('SELECT replaced_by FROM mis_salary_adjustments WHERE id=$1',[latest.deleteId])).rows[0].replaced_by,admin.login);
+ const restored=await salary.adjustmentSave({...entry,otherOnly:true,body});
+ remove.deleteId=restored.deleteId;
  await refused(salary.deleteOtherAdjustment({...remove,deleteId:first.deleteId}),409,/changed/);
  const amounts=async()=>{
   const {lines}=await salary.calculate({...scope,scheme:'HPC'});
@@ -325,7 +330,7 @@ test('only the owner can delete a current adjustment before approval, with advan
  await db.query("UPDATE mis_salary_runs SET status='saved' WHERE calc_no=$1",[saved.calcNo]);
  await salary.deleteOtherAdjustment(remove);
  assert.deepEqual(await amounts(),[0,0,500]);
- assert.equal((await db.query('SELECT replaced_by FROM mis_salary_adjustments WHERE id=$1',[latest.deleteId])).rows[0].replaced_by,office.login);
+ assert.equal((await db.query('SELECT replaced_by FROM mis_salary_adjustments WHERE id=$1',[restored.deleteId])).rows[0].replaced_by,office.login);
  await refused(salary.deleteOtherAdjustment(remove),409,/already been deleted/);
 });
 
