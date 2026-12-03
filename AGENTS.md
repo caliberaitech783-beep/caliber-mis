@@ -622,5 +622,6 @@ Owner, 3 Dec 2026 (Majri OC, 13247: HR Pulse's locked Final Attendance showed A 
 
 - In the Final Attendance Roster, Roster 2 (other staff), at a site whose work type is OB (Leave Master; every site is OB until changed): a day that comes out `A` while the biometric has both In and Out more than 1 hour apart is `P`, a whole payable day. This covers HR Pulse's locked `A`. The day keeps `A` in `asPresent` and its note gives the hours.
 - One hour or less, a single punch, no punch, drivers / operators and Coal sites are not touched.
+- A day HR Pulse locked as A sends no punch, only a correction A (`Locked in HR Pulse as not worked`). HR Pulse puts the In and Out of that date's duty on it (caliber-hr `server/mis-biometric-punches.mjs`); `machineDays` keeps the day out of every biometric check as before and hands its times apart (`lockedWorked`), which only this rule reads (`lockedPunches` in `buildRoster`).
 - A roster already locked for salary keeps its snapshot until it is locked again.
 - The Azure setting `FINAL_ROSTER_SHORT_PUNCH_HOURS=<hours>` moves the limit, `=off` ends it. `shortPunchHours`, `shortPunchPresent` in `shared/final-roster.mjs`; `test/final-roster-short-punch-present.test.mjs` checks it.

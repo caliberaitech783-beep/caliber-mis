@@ -38,3 +38,19 @@ test('drivers and operators are not touched', () => {
   punches:[punch('2026-12-02','09:00','12:00')],locked:new Set(['2026-12-02'])});
  assert.notEqual(day(r,'2026-12-02').shortPunch,3);
 });
+
+// HR Pulse locks such a day as A and sends no punch for it, only a correction A carrying the duty's In and Out
+// (13247, Majri OC, 02 and 09 Nov 2026 still read A after the first build).
+import {machineDays} from '../shared/trip-biometric-check.mjs';
+test('a locked A with In and Out from HR Pulse is no biometric day, but its times reach the roster', () => {
+ const read=machineDays({sites:['Majri OC'],punches:[],corrections:[
+  [0,'2026-12-02','CMPL13247','A','09:00','11:30','Locked in HR Pulse as not worked: absent','hr'],
+  [0,'2026-12-03','CMPL13247','A','','','Locked in HR Pulse as not worked: single punch','hr']]});
+ assert.equal(read.days.length,0);
+ assert.deepEqual(read.lockedWorked.map(d=>[d.caliberCode,d.date,d.inTime,d.outTime]),[['13247','2026-12-02','09:00','11:30']]);
+ const r=roster({finalAttendance:[hrA('2026-12-02'),hrA('2026-12-03')],lockedPunches:read.lockedWorked});
+ assert.equal(day(r,'2026-12-02').mark,'P');assert.match(day(r,'2026-12-02').note,/worked 2.5 h/);
+ assert.equal(day(r,'2026-12-03').mark,'A');
+ const short=machineDays({sites:['Majri OC'],corrections:[[0,'2026-12-02','CMPL13247','A','09:00','09:45','x','hr']]});
+ assert.equal(day(roster({finalAttendance:[hrA('2026-12-02')],lockedPunches:short.lockedWorked}),'2026-12-02').mark,'A');
+});
