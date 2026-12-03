@@ -70,6 +70,7 @@ import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
+import {createWorkingNowHr,registerWorkingNowHr} from './server/routes/working-now-hr.mjs';
 import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
 import {createSalaryNotices} from './server/routes/salary-notices.mjs';
@@ -8207,6 +8208,8 @@ registerSalaryApproval(app,{approval:salaryApproval,requireSession});
 registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)}}),requireSession});
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
+// HR Pulse › Dashboard › Working now (owner, 3 Dec 2026): the logins seen in the last 3 minutes, for HR Pulse's server, with the shared key.
+registerWorkingNowHr(app,{working:createWorkingNowHr({pool})});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
 const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames(),masterPeek:(people,site)=>salary.masterPeek(people,site)});
 registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
