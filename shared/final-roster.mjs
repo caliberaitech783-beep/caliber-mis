@@ -289,16 +289,32 @@ export function asPresent(day,date,until){
 //   Rule 3: absent on the PH and on both days around it → PH stays, not paid.
 // Holidays next to each other are passed over to the nearest day that is not a holiday. Present for this rule = P, L (paid
 // leave, owner 3 Dec 2026: "Paid leave ko bhi present gino"),
-// PH-W, OD or HD (LWP, A, MP and a day not locked are not). A day outside the roster's month is not read.
+// PH-W, OD or HD (LWP, A, MP and a day not locked are not).
+// The month before (owner, 3 Dec 2026: "Pichhle mahine ka din bhi dekho"): a PH at the start of the month looks back into
+// the month before, through `before` ({date,day}: the person's last day there that is not a holiday not worked, from
+// lastDayBefore). The month after is not read: it is not locked when this month's salary is made.
 const AROUND_PRESENT=new Set(['P','PH-W','OD','HD','L']);
-export function creditHolidays(marks,days){
+export function creditHolidays(marks,days,before=null){
  const out={...marks};
- const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(day?.mark!=='PH')return {date:days[i],day};}return null;};
+ const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(day?.mark!=='PH')return {date:days[i],day};}return step<0&&before?.day?before:null;};
  days.forEach((date,index)=>{
   const day=marks[date];if(day?.mark!=='PH')return;
   const found=[neighbour(index,-1),neighbour(index,1)].find(n=>n&&AROUND_PRESENT.has(n.day?.mark));
   if(found)out[date]={...day,mark:'PH-P',note:`${text(day.note)} · paid: present on ${found.date} (${found.day.mark})`};
  });
+ return out;
+}
+const NOT_WORKED_HOLIDAY=new Set(['PH','PH-P']);
+// The month before's roster (a locked snapshot or the live one) → Map number → {date,day}: each person's last day of it
+// that is not a holiday not worked. Only a roster whose last day is the day before `firstDay` is read.
+export function lastDayBefore(roster,firstDay){
+ const out=new Map(),days=roster?.days||[];
+ if(!days.length||!firstDay)return out;
+ const last=days[days.length-1],next=new Date(last+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
+ if(next.toISOString().slice(0,10)!==firstDay)return out;
+ for(const person of roster.people||[]){
+  for(let i=days.length-1;i>=0;i--){const day=person.days?.[days[i]];if(!NOT_WORKED_HOLIDAY.has(day?.mark)){if(day?.mark)out.set(text(person.number),{date:days[i],day});break;}}
+ }
  return out;
 }
 
@@ -325,7 +341,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
- vtcDays=[],gatePasses=[],gatePassRule=null,rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env);
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
@@ -378,7 +394,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    marks[date]=day;otDays+=day.ot||0;
   }
-  Object.assign(marks,creditHolidays(marks,days));
+  Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null));
   const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
