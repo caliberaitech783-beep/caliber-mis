@@ -257,6 +257,21 @@ export function presentUntil(env=process.env){
  const raw=text(env?.FINAL_ROSTER_PRESENT_UNTIL??PRESENT_UNTIL_DEFAULT).toLowerCase();
  return /^\d{4}-\d{2}$/.test(raw)?raw:'';
 }
+// Paid leave is at most 10 days a month (owner, 3 Dec 2026: "PL ... should be 10 days max. If any user has PL more than
+// 10 days, it should consider it A from 11th day"; asked, he chose per month and from November 2026). In each person's
+// month the paid leave days (L, shown PL) are counted in date order; the 11th and every later one is A, not paid, and its
+// note says so. The Azure setting FINAL_ROSTER_PL_MONTH_MAX=<days> moves the limit, =off removes it.
+export const PL_MONTH_MAX_DEFAULT=10;
+export function plMonthMax(env=process.env){
+ const raw=text(env?.FINAL_ROSTER_PL_MONTH_MAX??PL_MONTH_MAX_DEFAULT).toLowerCase();
+ if(raw==='off')return 0;
+ const n=Number(raw);
+ return raw!==''&&Number.isInteger(n)&&n>0?n:PL_MONTH_MAX_DEFAULT;
+}
+export function capPaidLeave(day,taken,max){
+ if(!max||day?.mark!=='L'||taken<max)return day;
+ return {...day,mark:'A',plCapped:true,note:`${text(day.note)} · beyond ${max} days of PL in the month: A, not paid`};
+}
 const PRESENT_LABEL={MP:'miss punch',HD:'half day',OD:'On Duty (OD)'};
 export function asPresent(day,date,until){
  const month=String(date).slice(0,7);
@@ -310,7 +325,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
  vtcDays=[],gatePasses=[],gatePassRule=null,rules=STAFF_RULES,env=process.env}){
- const presentUpTo=presentUntil(env);
+ const presentUpTo=presentUntil(env),plMax=plMonthMax(env);
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
  const inMonth=line=>days.includes(line.date);
@@ -331,7 +346,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const rows=everyone.map(number=>{
   const person=master.get(number),line=onCard.get(number);
   const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
-  const marks={};let otDays=0,gateMinutes=0,gateCut=0;
+  const marks={};let otDays=0,gateMinutes=0,gateCut=0,plTaken=0;
   const account=category===STAFF?leaveAccount(leaveRule,leaveOpening.get(number)):null;
   for(const date of days){
    // HR Holiday Master applies to the HPC Driver / Operator roster only. MIS's legacy holiday calendar remains
@@ -348,8 +363,11 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
      :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
-    account.present(day.mark);
    }
+   day=capPaidLeave(day,plTaken,plMax);
+   if(day.plCapped&&account&&day.leaveId)account.unpay(day.leaveId);
+   if(day.mark==='L')plTaken++;
+   if(account)account.present(day.mark);
    const passes=gateOf.get(number+'|'+date)||[];
    if(passes.length){
     const minutes=passes.filter(personalPass).reduce((sum,g)=>sum+(Number(g.minutes)||0),0),cut=gatePassCut(day.mark,minutes,gatePassRule);

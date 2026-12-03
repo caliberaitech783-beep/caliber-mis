@@ -89,6 +89,8 @@ export function leaveAccount(rule,opening=null){
    spellPaid[id]=already+1;paidTaken++;monthPaid++;
    return {mark:'L',why:`paid leave ${already+1} of this leave; balance after it ${round2(balance())}`};
   },
+  // A day decide() paid that the roster then turned to A (10 PL days a month, shared/final-roster.mjs): not paid after all.
+  unpay(leaveId){const id=String(leaveId);if(spellPaid[id]>0){spellPaid[id]--;paidTaken--;monthPaid--;monthUnpaid++;}},
   present(mark){earnedDays+=earnShare(mark);},
   closing(){return {earnedDays:round2(earnedDays),earned:round2(earnedLeave(earnedDays,rule)),paidTaken,balance:round2(balance()),monthPaid,monthUnpaid,spellPaid};},
  };

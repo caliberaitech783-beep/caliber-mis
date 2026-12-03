@@ -576,6 +576,15 @@ Asked for on 2 December 2026: "keep a track on the November salary site wise ...
 - `hrLeaveOd` supplies HR Pulse Holiday Master dates as `holidays`. They are separate from the legacy MIS holiday calendar and apply only to HPC Driver / Operator lines in Roster 1.
 - On an HR public holiday, trip-card duty has precedence and is shown as `P`; a Driver / Operator without duty is `PH`. Other Staff does not inherit these HR Holiday Master marks.
 
+# Paid leave (PL) is at most 10 days a month
+
+Owner, 3 Dec 2026: "I need to create a new rule for PL (paid leave). It should be 10 days max. If any user has PL more than 10 days, it should consider it A from 11th day." Asked, he chose per month and from November 2026.
+
+- In the Final Attendance Roster, each person's paid leave days of the month (mark `L`, shown PL: HR Pulse leave, HR Pulse's locked PL, Leave Master) are counted in date order; the 11th and every later one is `A`, not paid, with the note "beyond 10 days of PL in the month" (`plCapped`). Two leaves in one month count together. LWP, OD, PH and days worked are not touched.
+- A Leave Master day turned to A goes back to the leave balance (`unpay` in `shared/leave-master.mjs`).
+- Every month from November 2026, every site, both rosters. A roster already locked for salary keeps its snapshot until it is locked again.
+- The Azure setting `FINAL_ROSTER_PL_MONTH_MAX=<days>` moves the limit, `=off` removes it. `plMonthMax`, `capPaidLeave` in `shared/final-roster.mjs`; `test/final-roster-pl-cap.test.mjs` checks it.
+
 # A public holiday is paid from the days around it
 
 Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the holiday" (Day 25, Day 26 PH, Day 27); asked what Rule 2 credits: "Haan, 1 din".
