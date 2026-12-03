@@ -107,7 +107,7 @@ const OTHER_PAGES={
 const ACTIONS_TABLE_PAGES={
   'vlb-create-batch.jsx':2,'vlb-batch-holds.jsx':1,'vlb-batch-deletion.jsx':1,'vlb-batch-governance.jsx':1,'vlb-fleet-stepper.jsx':1,
   'previous-elb-entries.jsx':1,'log-book-form.jsx':1,'log-book-dashboard.jsx':2,'elb-trip-cards.jsx':1,'saved-log-books.jsx':1,
-  'vlb-manual-form.jsx':1,'drill-log-book.jsx':1,'elb-batch-reports.jsx':1,'vlb-batch-report.jsx':2,
+  'vlb-manual-form.jsx':1,'drill-log-book.jsx':1,'vlb-batch-report.jsx':2,
   'scan-card-backup.jsx':1,'backup-administration.jsx':2,'mis-telegram.jsx':2,'automation-centre.jsx':3,'telegram-site-groups.jsx':2,
   'oem-email-delivery-status.jsx':1,'diagnostics-page.jsx':2,'download-history.jsx':1,
   'pulse-master-sync.jsx':1,'pulse-pending.jsx':1,'pulse-trip-verification.jsx':1,'equipment-alias-admin.jsx':1,'organisation-chart.jsx':1,

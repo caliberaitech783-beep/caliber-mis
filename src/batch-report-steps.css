@@ -1,0 +1,13 @@
+/* VLB Reports and ELB Reports, step by step (src/batch-report-steps.mjs). Step 2: a box for every shift batch, with its
+   count and its stage now; the colour is the stage. */
+.batch-report-steps .scan-settings input[type="date"]{min-width:150px}
+.batch-report-steps .brs-stage{display:inline-flex;align-items:baseline;gap:5px;padding:4px 10px;border:1px solid currentColor;border-radius:8px;font:inherit;font-size:15px;font-weight:750;white-space:nowrap;cursor:pointer}
+.batch-report-steps .brs-stage small{font-size:12px;font-weight:650}
+.batch-report-steps .brs-stage-vlb_open{background:#fff0d8;color:#8a4a00}
+.batch-report-steps .brs-stage-lmv_open,.batch-report-steps .brs-stage-dlb_open,.batch-report-steps .brs-stage-elb_open{background:#e4eefc;color:#1d4f91}
+.batch-report-steps .brs-stage-closed{background:#e3f4e6;color:#1f6b33}
+.batch-report-steps .brs-stage:hover{box-shadow:0 0 0 2px rgba(89,51,139,.18)}
+.batch-report-steps .dsg-table button.brs-stage[aria-pressed="true"]{border-color:#59338b;box-shadow:0 0 0 2px rgba(89,51,139,.3)}
+/* The card opened from Step 4 is Step 5: its Back and Close buttons sit under its heading, side by side. */
+.batch-report-steps .vlb-selected-card-details>.step-heading-back{margin-right:8px}
+@media print{.batch-report-steps .brs-stage{border-color:currentColor;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
