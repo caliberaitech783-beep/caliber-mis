@@ -24,16 +24,17 @@ const TABLES=`
  CREATE TABLE mis_final_roster_months(site_key TEXT NOT NULL,month TEXT NOT NULL,site TEXT NOT NULL,roster1 JSONB,roster2 JSONB,locked_at TIMESTAMPTZ,locked_by TEXT,locked_name TEXT,snapshot JSONB,
   trail JSONB NOT NULL DEFAULT '[]'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site_key,month));`;
 
-// Majri OC: every date of the window locked by the Directors. Sasti OC: 17 dates with Site HR, 3 with the Directors.
+// Majri OC: every date of the window locked by the Directors. Sasti OC: 17 dates with Site HR, 3 with the Directors,
+// and the remaining 10 already locked.
 // Every other site: nothing saved yet.
 async function seeded(){
  const db=new PGlite(),asked=[];
  const query=(sql,params)=>{asked.push(sql);return !params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);};
  const pool={query,connect:async()=>({query,release(){}})};
  await db.exec(TABLES);
- for(let day=1;day<=20;day+=1){
+ for(let day=1;day<=30;day+=1){
   await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,locked_at,updated_at) VALUES($1,$2,$3,5,$4,$5,$5)',[MAJRI,date(day),'Majri OC','locked','2026-11-28T06:00:00.000Z']);
-  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,$4,$5,$6)',[SASTI,date(day),'Sasti OC',day<=17?1:4,'pending','2026-11-25T06:00:00.000Z']);
+  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,$4,$5,$6)',[SASTI,date(day),'Sasti OC',day<=17?1:day<=20?4:5,day<=20?'pending':'locked','2026-11-25T06:00:00.000Z']);
  }
  const roster={ensure:async()=>{}};
  const salary=createSalary({pool,roster,now:()=>NOW,hrDetails:async()=>({people:[]}),approvers:async()=>APPROVERS,finance:async()=>[],readIndex:async()=>({byNumber:new Map()})});
@@ -67,13 +68,13 @@ test('the tracker\'s places() are its Step 1 lines, site for site, with no sessi
 // 5 days". Both columns now give the reopened days to the site, from the same saved days.
 test('"Days waiting" and "Waiting with" count the days reopened by OTP the same way, from the same saved days',async()=>{
  const {db,pool,roster,salary,tracker}=await seeded(),DUDHICHUA=canonicalSiteName('Dudhichua OC'),DHOPTALA=canonicalSiteName('Dhoptala OC (2nd)');
- for(let day=1;day<=20;day+=1){
-  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,1,$4,$5)',[DUDHICHUA,date(day),'Dudhichua OC',day<=15?'unlocked':'pending','2026-11-25T06:00:00.000Z']);
-  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,$4,$5,$6)',[DHOPTALA,date(day),'Dhoptala OC (2nd)',day<=17?1:4,day<=8?'unlocked':'pending','2026-11-25T06:00:00.000Z']);
+ for(let day=1;day<=30;day+=1){
+  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,$4,$5,$6)',[DUDHICHUA,date(day),'Dudhichua OC',day<=20?1:5,day<=15?'unlocked':day<=20?'pending':'locked','2026-11-25T06:00:00.000Z']);
+  await db.query('INSERT INTO mis_attendance_days(site_key,book_date,site,level,status,updated_at) VALUES($1,$2,$3,$4,$5,$6)',[DHOPTALA,date(day),'Dhoptala OC (2nd)',day<=17?1:day<=20?4:5,day<=8?'unlocked':day<=20?'pending':'locked','2026-11-25T06:00:00.000Z']);
  }
  // The attendance approval's answer, made of the very rows the tracker reads.
  const saved=(await db.query('SELECT site_key,site,book_date::text AS date,level,status FROM mis_attendance_days')).rows.map(row=>({siteKey:row.site_key,site:row.site,date:row.date,level:row.level,status:row.status,approvers:{}}));
- const approval={overview:async()=>({from:'2026-11-01',until:'2026-11-20',days:saved,noBatch:[]}),loginNames:async()=>new Map()};
+ const approval={overview:async()=>({from:'2026-11-01',until:'2026-11-30',days:saved,noBatch:[]}),loginNames:async()=>new Map()};
  const dashboard=createPayrollDashboard({pool,approval,roster,salary,tracker:{places:asked=>tracker.places(asked)},now:()=>NOW});
  const status=await dashboard.status({month:'2026-11',user:ADMIN}),line=site=>status.sites.find(one=>one.site===site);
  assert.deepEqual([line('Dudhichua OC').daysWaiting,line('Dudhichua OC').waitingWith],['5 at Site HR, 15 reopened by OTP','Site (cards and batches) 15 days · Site HR 5 days']);
@@ -89,7 +90,7 @@ test('"Days waiting" and "Waiting with" count the days reopened by OTP the same 
 test('Sr 1 shows for every site the words Sr 2 · Step 1 shows, to every login that sees the site in Sr 1',async()=>{
  const {pool,roster,salary,tracker}=await seeded();
  // The attendance approval's own answer is a stand-in here; "Waiting with" is not worked out from it.
- const approval={overview:async()=>({from:'2026-11-01',until:'2026-11-20',days:[],noBatch:[]}),loginNames:async()=>new Map()};
+ const approval={overview:async()=>({from:'2026-11-01',until:'2026-11-30',days:[],noBatch:[]}),loginNames:async()=>new Map()};
  const dashboard=createPayrollDashboard({pool,approval,roster,salary,tracker:{places:asked=>tracker.places(asked)},now:()=>NOW});
  const overview=await tracker.overview({month:'2026-11',user:ADMIN}),wordsOf=new Map(overview.sites.map(line=>[line.site,line.waitingWith]));
  const status=await dashboard.status({month:'2026-11',user:ADMIN});

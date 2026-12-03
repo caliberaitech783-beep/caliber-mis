@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {monthLabel,ROSTER_FIRST_MONTH} from '../shared/final-roster.mjs';
 import {monthRange} from '../shared/attendance-masters.mjs';
 import {REMARK_MIN} from '../shared/salary-calc.mjs';
+import SmartSelect from './smart-select.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './salary-adjustments.css';
@@ -121,12 +122,12 @@ function EntryForm({token,site,month,date,setDate}){
   <form className="am-form sa-entry" onSubmit={save}>
    <fieldset disabled={busy||!people||!entries}>
     <div className="am-grid">
-     <label>Department<select value={department} onChange={event=>{setDepartment(event.target.value);select('');}}>
+     <label>Department<SmartSelect searchable aria-label="Search department" value={department} onChange={event=>{setDepartment(event.target.value);select('');}}>
       <option value="">All departments</option>{departments.map(name=><option key={name}>{name}</option>)}
-     </select></label>
-     <label>Employee name<select required value={form.number} onChange={event=>select(event.target.value)}>
+     </SmartSelect></label>
+     <label>Employee name<SmartSelect searchable aria-label="Search employee name or ID" required value={form.number} onChange={event=>select(event.target.value)}>
       <option value="">Choose employee ({options.length})</option>{options.map(person=><option key={person.number} value={person.number}>{person.name} · {person.employeeId}</option>)}
-     </select></label>
+     </SmartSelect></label>
      <label>Salary scheme<input readOnly value={employee?schemeLabel[employee.scheme]||'Scheme not set':''} placeholder="Fetched per employee"/></label>
     </div>
     <h2>New entry</h2>

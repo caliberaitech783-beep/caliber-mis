@@ -76,8 +76,9 @@ export const validMonth=month=>Boolean(monthRange(month))&&String(month)>=ROSTER
 // salary roaster"): trip cards were approved only for 1 to 20 Nov 2026 (the attendance approval window), so the roster of
 // November 2026 closes on 20 Nov: it holds 1 to 20 Nov, its month has ended from 21 Nov, and Roster 1, Roster 2 and Lock
 // for salary open on those 20 days. Salary keeps the calendar month's days (shared/salary-calc.mjs).
+// Ended 3 Dec 2026 (owner: the November muster is the whole month, 1 to 30 Nov): no month closes early by default.
 // The Azure setting FINAL_ROSTER_CLOSE_ON=YYYY-MM-DD closes that date's month on that date; =off gives every month whole.
-export const ROSTER_CLOSE_DEFAULT='2026-11-20';
+export const ROSTER_CLOSE_DEFAULT='';
 export function rosterCloseDay(env=process.env){
  const value=String(env?.FINAL_ROSTER_CLOSE_ON??'').trim();
  if(value.toLowerCase()==='off')return '';
