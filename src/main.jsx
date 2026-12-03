@@ -80,7 +80,7 @@ import SharedActionsTable from "./shared-actions-table.jsx";
 import { useTableLayouts, TableLayoutControls, TableLayoutSelect } from "./table-layouts.jsx";
 import { useColumnPreferences } from "./use-column-preferences.jsx";
 import { twoLineHeading, columnWidthStyle, useColumnWidths } from "./report-column-widths.mjs";
-import { StepBackButton, useStepBack } from "./step-back.jsx";
+import { StepBackButton, StepHeadingBack, useStepBack } from "./step-back.jsx";
 import ReopenBreakdownForm from "./reopen-breakdown-form.jsx";
 import {capturePhotoForInput} from "./camera-upload.mjs";
 import {ComplaintMediaInputs,ComplaintMediaView} from "./complaint-media.jsx";
@@ -7488,7 +7488,7 @@ function ReportSection({ title, description, category = "general", icon: ReportI
   const [searchQuery, setSearchQuery] = useState(query);
   const [tableToolbarTarget, setTableToolbarTarget] = useState(null);
   const visibleColumns = visibleColumnKeys.map((key) => columns.find((column) => column.key === key)).filter(Boolean);
-  const laterStep = Number(/^Step (\d+)/.exec(String(title))?.[1] || 0) > 1;
+  const stepNo = Number(/^Step (\d+)/.exec(String(title))?.[1] || 0), laterStep = stepNo > 1;
   // Owner's rule, 15 Nov 2026: a report step is drawn like the OT Step 1 / 2 / 3 tables, with only its title and Smart Print
   // above it: no search box, record count, Rows or Actions, and every line on screen.
   const stepLook = /^Step \d/.test(String(title));
@@ -7497,7 +7497,7 @@ function ReportSection({ title, description, category = "general", icon: ReportI
   // Owner, 19 Nov 2026: the column headings of a step stay in view under its heading (step-table-heads.js).
   const stepRef = useStepTableHeads(stepLook, laterStep ? showOpenedStep : null);
   return (
-    <div ref={stepLook ? stepRef : undefined} className="reports-section generated-report-section" data-category={category} data-step-look={stepLook ? "true" : undefined}>
+    <div ref={stepLook ? stepRef : undefined} className="reports-section generated-report-section" data-category={category} data-step-look={stepLook ? "true" : undefined} data-step-no={stepNo || undefined}>
       <div className="reports-section-heading">
         <div className="generated-report-title">
           <span className="generated-report-icon"><ReportIcon aria-hidden="true" /></span>
@@ -7507,6 +7507,8 @@ function ReportSection({ title, description, category = "general", icon: ReportI
           </div>
         </div>
         <div className="generated-report-heading-actions">
+          {/* Owner, 3 Dec 2026: every step from Step 2 onwards has Back on its heading; Back on Step 4 goes up to Step 3. */}
+          {laterStep && <StepHeadingBack step={stepNo} />}
           {headingControl}
           <div className="report-heading-table-actions" ref={setTableToolbarTarget} />
           {dataReady && <ExportMenu title={title} columns={exportView?.sourceRows === rows ? exportView.columns : visibleColumns} rows={exportView?.sourceRows === rows ? exportView.rows : rows} smartPrintColumns={exportView?.sourceRows === rows ? exportView.allColumns : columns} smartPrintRows={exportView?.sourceRows === rows ? exportView.rows : rows} className="secondary" label={exportLabel} extraItems={extraExports} />}

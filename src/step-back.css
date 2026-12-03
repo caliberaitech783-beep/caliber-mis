@@ -26,6 +26,16 @@
   box-shadow: 0 8px 18px #6b2fa873, 0 0 0 3px #a855f74d;
   outline: none;
 }
+/* Owner, 3 Dec 2026: Back on every step heading from Step 2 onwards, beside Smart Print (StepHeadingBack). It stays on
+   one line, and the step it goes to lands under the top bar, on a phone as well. */
+.generated-report-heading-actions > .step-heading-back { align-self: center; white-space: nowrap; }
+[data-step-no] { scroll-margin-top: var(--mis-top-stick, 0px); }
+/* On a phone the actions of a report heading are two columns (mobile-phone-optimization.css): Back takes the left one
+   and Smart Print the right, so the empty place kept for Rows and Actions (a step has none) gives way. */
+@media (max-width: 760px) {
+  .generated-report-section[data-step-look] .generated-report-heading-actions > .report-heading-table-actions:empty { display: none; }
+  .generated-report-heading-actions > .step-heading-back { justify-self: start; }
+}
 .generated-report-search > .step-back-button + label { margin-left: 2px; }
 .mp-trail > .step-back-button { margin-right: 6px; }
 @media (prefers-reduced-motion: reduce) { .step-back-button { transition: none; } .step-back-button:hover { transform: none; } }
