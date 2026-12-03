@@ -30,6 +30,7 @@ import {waivedMeters} from '../../shared/meter-fault.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
 import {registerManpowerReports} from './manpower-report-api.mjs';
+import {registerRegisterHolidays} from './register-holidays.mjs';
 import {registerShiftAttendance,SHIFT_ATTENDANCE_SCHEMA} from './shift-attendance.mjs';
 import {HR_ATTENDANCE_CHANGE_SCHEMA} from './hr-attendance-change.mjs';
 import {registerBiometricAttendance} from './biometric-attendance.mjs';
@@ -423,6 +424,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // Check and resolve for OT REVIEW rows (owner, 1 Dec 2026, R6); its routes sit under /api/reports, which Reports access opens.
  registerOtReview(app,{pool,protect});
  const batchEditAccess=(req,res,next)=>req.query?.siteBatchEdit==='1'?next():requireAdministrator(req,res,next);
+ // The public holidays the attendance register marks PH / PH-P (owner, 3 Dec 2026), as the Final Attendance Roster does.
+ registerRegisterHolidays(app,{pool,protect});
  const manpowerReports=registerManpowerReports(app,{pool,protect,ensureBooks:ensure,withHandovers:withVlbTripHandovers,lane});
  registerBiometricAttendance(app,{pool,protect,ensureBooks:ensure});
  registerAttendanceSheetCheck(app,{pool,protect});

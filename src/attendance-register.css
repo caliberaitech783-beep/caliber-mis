@@ -19,6 +19,9 @@
 .ar-register :is(.ar-legend-item,.ar-code).ar-absent{background:#ffe0e0;color:#a31f20}
 .ar-register :is(.ar-legend-item,.ar-code).ar-pending{background:#ececf1;color:#4d4d5c}
 .ar-register :is(.ar-legend-item,.ar-code).ar-away{background:#dcf2f4;color:#0e5e6f}
+/* Public holiday not worked (owner, 3 Dec 2026): PH-P paid in amber, PH not paid in grey-red. */
+.ar-register :is(.ar-legend-item,.ar-code).ar-holiday-paid{background:#fff0cc;color:#8a5a00;font-weight:700}
+.ar-register :is(.ar-legend-item,.ar-code).ar-holiday{background:#f3e3e3;color:#7a2e2e}
 
 /* Step 2 batch-wise: the batch state under each count. */
 .ar-register .dsg-note.ar-state-locked{color:#1f6b33}

@@ -605,6 +605,7 @@ Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the 
 - Both rosters, every site, every month built from now: wherever a day comes out `PH` (the MIS holiday calendar, or HR Pulse's Holiday Master for drivers). A roster already locked for salary keeps its snapshot until it is locked again.
 - The day's note says which date made it paid. Salary lines carry `phPaid`; the days are in `payableDays`.
 - `creditHolidays` in `shared/final-roster.mjs`; `test/final-roster.test.mjs` checks it.
+- **Attendance Month-wise / Batch-wise show it too** (owner, 3 Dec 2026, Majri OC, CMPL21365 ABDUL MAJID: Salary Processing paid 23 days, 22 duties from 9 to 30 Nov and Diwali on 8 Nov by Rule 2, while the register showed "Duties 22"; asked, he chose "23 is right"). The register reads the same holidays (`GET /api/reports/manpower/holidays`, `server/routes/register-holidays.mjs`: Pulse-II's calendar and HR Pulse's Holiday Master, the login's sites; HR not answering leaves only its holidays out and the page says so) and applies `creditHolidays`: a locked holiday with no duty is **PH-P** (paid) or **PH**, a holiday worked stays P1 / P2 / P3. Step 3 has **PH paid** and **Days + PH** (days present + PH-P), the days the salary pays a driver / operator. A day before or after outside the dates shown is not read. `test/register-holidays.test.mjs` checks it.
 
 # HR Pulse's Working now reads Pulse-II's signed-in logins
 

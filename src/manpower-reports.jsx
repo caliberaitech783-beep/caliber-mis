@@ -831,6 +831,15 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
   return()=>controller.abort();
  },[query,attendanceRead,session.token,refresh,valid,sheetCheck]);
  const ready=data?.query===query&&valid&&!busy&&!error,report=ready?data.payload:null;
+ // The public holidays of the register's dates (owner, 3 Dec 2026): PH / PH-P as the Final Attendance Roster pays them.
+ const holidayKey=register&&valid?filters.from+'|'+filters.to:'';
+ const [registerHolidays,setRegisterHolidays]=useState({key:'',holidays:[],hrRead:true,error:''});
+ useEffect(()=>{if(!holidayKey||registerHolidays.key===holidayKey)return;let stale=false;
+  fetch('/api/reports/manpower/holidays?'+new URLSearchParams({from:filters.from,to:filters.to}),{headers:{Authorization:'Bearer '+session.token}})
+   .then(async r=>{const body=await r.json().catch(()=>({}));if(!r.ok)throw Error(body.error||'The public holidays could not be read.');return body;})
+   .then(body=>{if(!stale)setRegisterHolidays({key:holidayKey,holidays:Array.isArray(body.holidays)?body.holidays:[],hrRead:body.hrRead!==false,error:body.error||''});})
+   .catch(e=>{if(!stale)setRegisterHolidays({key:holidayKey,holidays:[],hrRead:false,error:e.message});});
+  return ()=>{stale=true};},[holidayKey,session.token]);
  // The resolutions of the OT dates on screen (R6): only those whose cards are unchanged count.
  const reviewKey=reportId==='ot'&&ready?filters.from+'|'+filters.to+'|'+(reviewRun||0):'';
  useEffect(()=>{if(!reviewKey||reviewRead?.key===reviewKey)return;let stale=false;fetch('/api/reports/ot-review/resolutions?'+new URLSearchParams({from:filters.from,to:filters.to}),{headers:{Authorization:'Bearer '+session.token}}).then(r=>r.ok?r.json():{resolutions:[]}).then(body=>{if(!stale)setReviewRead({key:reviewKey,map:new Map((body.resolutions||[]).filter(row=>row.valid).map(row=>[row.dutyKey,row]))});}).catch(()=>{});return ()=>{stale=true};},[reviewKey]);
@@ -903,7 +912,7 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
   {report&&<>
    <p className="mp-source">{description} · Updated {new Date(report.generatedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>
    {!register&&!misHrOt&&!['attendance','ot','manpower-reconciliation'].includes(reportId)&&<div className="mp-metrics">{[['assets','Distinct assets'],['employees','Distinct employees'],['duties','Employee shift duties'],['exceptions','Review items']].map(([key,label])=><div key={key}><strong>{report.totals[key]}</strong><span>{label}</span></div>)}</div>}
-   {misHrOt?<MisHrOtReport report={report} filters={filters} mode={reportId} ReportSection={ReportSection} sites={otSites} query={query}/>:register?<AttendanceRegister report={report} filters={filters} mode={reportId} ReportSection={ReportSection} sites={otSites} query={query}/>:reportId==='attendance'?<>
+   {misHrOt?<MisHrOtReport report={report} filters={filters} mode={reportId} ReportSection={ReportSection} sites={otSites} query={query}/>:register?<AttendanceRegister report={report} filters={filters} mode={reportId} ReportSection={ReportSection} sites={otSites} query={query} holidays={registerHolidays.key===holidayKey?registerHolidays:null}/>:reportId==='attendance'?<>
     {attendanceOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,pick,setPick,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox})}
    </>:reportId==='ot'?<>
     <div className="mp-book-pick mp-ot-mode" role="group" aria-label="OT sub-tab">{[['','Date by shift'],['shift','Shift-wise OT drivers']].map(([mode,label])=><button key={mode||'dates'} type="button" aria-pressed={otMode===mode} onClick={()=>{setOtMode(mode);setDriverOpen('');}}>{label}</button>)}</div>
