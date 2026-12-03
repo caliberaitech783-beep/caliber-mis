@@ -5,6 +5,11 @@ export function contentDeletionBlocked(method,path){
  const verb=String(method).toUpperCase();let url=String(path).split('?')[0];
  try{url=decodeURIComponent(url).toLowerCase().replace(/\/+$/,'');}catch{return true;}
  if(!url.startsWith('/api/'))return false;
+ // Other Income & Deductions has its own narrow payroll safeguards: Office HR
+ // or administrator scope, salary approval-stage checks, audit logging, and an
+ // exact confirmation phrase for site/month deletion. The owner explicitly
+ // authorized this workflow without WhatsApp OTP; no other deletion is exempt.
+ if(verb==='POST'&&(url==='/api/salary/other-adjustments/delete'||url==='/api/salary/other-adjustments/delete-site'))return false;
  if(verb==='POST'&&/^\/api\/vlb-batch-deletions\/(?:preview|[a-f0-9-]+\/(?:otp|confirm))$/.test(url))return false;
  // The user authorized direct deletion of one unsaved scan card. The handler
  // retains session/site permissions, current-revision and saved-card checks.
