@@ -376,6 +376,8 @@ Set by the owner on 28 November 2026: every employee of Employee Master (Corpora
 
 # Final Attendance Roster, for salary
 
+Owner, 4 December 2026: Roster 1 does not treat a standalone **Present — 0 trips** entry as proof of work. A driver/operator is P only from a saved VLB, ELB or LMV card matched by normalized employee number, or an HR Pulse Present correction approved through its OTP flow. OD, VTC and holidays keep their existing rules. A no-card zero-trip line is A and Step 3 says it was ignored, with the matched employee ID and recorder when available. Card-backed day notes name the log book, shift, book number, batch and employee ID so HR can trace the source.
+
 **Moved to HR (owner, 30 Nov 2026: "i need final attendence roaster and salary processing should move from MIS to HR"; he chose the menu move and "nobody" in Pulse-II):** Final Attendance Roster and Salary Processing are no longer in Pulse-II's Masters sidebar, for any login. They open from HR Pulse › Payroll Management, which links to `?page=final-attendance-roster` / `?page=salary-processing`; the pages, routes, tables and access checks here are unchanged, and the sign-in keeps the page (`rememberReturnPage` / `returnAddress` in `src/mis-shared-signin.jsx`, `test/mis-return-page.test.mjs`). (VTC, OD and Leave Master left Masters the same day, PR 655.) Where the sections below say "Masters › …", read HR Pulse › Payroll Management.
 
 Set by the owner on 28 November 2026, from the payroll steps 1 to 3 and his "Final Attendance Roster" note: "we have 2 categories to go for roaster finalisation, 1 no is trip card attendance and 2nd is non trip card which is through biometric". It is Phase 1 of payroll; salary calculation, its approval and the bank files are the sections below.

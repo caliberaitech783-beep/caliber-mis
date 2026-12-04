@@ -87,7 +87,13 @@ test('Roster 1: a driver or operator day comes from the trip card of a day the D
  assert.equal(driverDay({state:'future'}).mark,'');
  assert.equal(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).mark,'?','nothing counts before the Directors lock the day');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)]}).mark,'P');
- assert.equal(driverDay({state:'locked',presence:[{flag:'zero'}]}).mark,'P','Present — 0 trips is present');
+ const noCard=driverDay({state:'locked',presence:[{flag:'zero',caliberCode:'CMLL6770',recordedBy:'sitehr'}]});
+ assert.equal(noCard.mark,'A','a standalone Present — 0 trips entry is not a saved job/trip/logbook card');
+ assert.match(noCard.note,/standalone Present — 0 trips ignored.*CMLL6770.*sitehr/);
+ assert.equal(driverDay({state:'locked',presence:[{flag:'zero',logBooks:['VLB'],books:'CAL\/VLB\/001',batches:'S1\/B01',caliberCode:'CMLL6770'}]}).mark,'P','a saved zero-trip card is present');
+ const approved=driverDay({state:'locked',presence:[{flag:'zero',reason:'Marked present in HR Pulse',remarks:'OTP from RHR',caliberCode:'CMLL6770'}]});
+ assert.equal(approved.mark,'P','an HR OTP correction is an authorised no-card exception');
+ assert.match(approved.note,/HR attendance correction \(OTP\).*CMLL6770.*OTP from RHR/);
  assert.equal(driverDay({state:'locked',presence:[{flag:'training'}]}).mark,'OD','owner, 1 Dec 2026: a VTC day is OD');
  assert.equal(driverDay({state:'locked',presence:[{flag:'od'}]}).mark,'OD');
  assert.equal(driverDay({state:'locked'}).mark,'A');

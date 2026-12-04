@@ -136,6 +136,18 @@ export const otDaysOf=duties=>Math.max(0,separateDuties((duties||[]).filter(duty
 // How many working duties of the day are a Day / Night card over a Shift A / B / C card (no OT for them).
 const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return work.length-separateDuties(work).length;};
 
+// A roster presence is valid without a duty line only when it is still tied to a saved card (for example a second
+// operator) or HR Pulse made it with the Director/RHR OTP flow. A standalone "Present — 0 trips" entry is not a job,
+// trip or vehicle-logbook card and must not turn a no-card day into P.
+const cardBackedPresence=line=>Array.isArray(line?.logBooks)&&line.logBooks.length>0||Boolean(text(line?.books));
+const hrPresentEntry=line=>text(line?.reason)==='Marked present in HR Pulse';
+const validWorkPresence=line=>cardBackedPresence(line)||hrPresentEntry(line);
+const employeeRef=line=>text(line?.caliberCode||line?.employeeId||line?.employeeKey);
+const sourceOf=line=>{
+ const book=text(line?.logBook)||(Array.isArray(line?.logBooks)?line.logBooks.map(text).filter(Boolean).join(' + '):'')||text(line?.source)||'Card';
+ return [book+(text(line?.shift)?' '+text(line.shift):''),text(line?.books)&&'Book '+text(line.books),text(line?.batches)&&'Batch '+text(line.batches),employeeRef(line)&&'Employee '+employeeRef(line)].filter(Boolean).join(' · ');
+};
+
 // state: 'locked' (the Directors locked the site's day), 'pending' (not yet) or 'future'.
 // duties: the person's duty lines of the date at the site; presence: his presence lines there (Present — 0 trips,
 // VTC Training, OD, a second operator, a Present marked by HR Pulse with an OTP).
@@ -145,12 +157,12 @@ const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return wo
 export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,hrVtc=false}){
  if(state==='future')return {mark:'',ot:0};
  if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':'')};
- const work=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),worked=duties.length>0||work.length>0;
+ const ordinary=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),work=ordinary.filter(validWorkPresence),ignored=ordinary.filter(p=>!validWorkPresence(p)),worked=duties.length>0||work.length>0;
  const od=hrOd||presence.some(p=>p.flag===OD_FLAG),vtc=hrVtc||presence.some(p=>p.flag===TRAINING_FLAG);
  // OT is not calculated for now (shared/ot-switch.mjs): an extra shift of the day gives no OT day.
  const ot=worked&&OT_PAID?otDaysOf(duties):0;
  const shifts=[...new Set(duties.map(d=>text(d.shift)).filter(Boolean))].sort();
- const from=duties.length?duties.map(d=>`${text(d.logBook)||'Card'} ${text(d.shift)}`.trim()).join(', '):work.length?'Present — 0 trips':'';
+ const from=duties.length?duties.map(sourceOf).join(', '):work.map(p=>hrPresentEntry(p)?['HR attendance correction (OTP)',employeeRef(p)&&'Employee '+employeeRef(p),text(p.remarks)].filter(Boolean).join(' · '):sourceOf(p)).join(', ');
  const repeats=repeatsOf(duties),idle=duties.length-1-ot-repeats;
  const extra=duties.length>1&&!OT_PAID?` · ${duties.length} shifts (OT is not calculated for now)`:duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
  if(holiday){
@@ -163,7 +175,7 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  if(worked)return {mark:'P',ot,shifts,note:from+extra};
  if(od)return {mark:'OD',ot:0,note:'On Duty (OD)'};
  if(vtc)return {mark:'OD',ot:0,vtc:true,note:'On Duty (OD): VTC training'};
- return {mark:'A',ot:0,note:'No trip card'};
+ return {mark:'A',ot:0,note:ignored.length?'No saved VLB, ELB or LMV card · standalone Present — 0 trips ignored'+(employeeRef(ignored[0])?' · Employee '+employeeRef(ignored[0]):'')+(text(ignored[0].recordedBy)?' · entered by '+text(ignored[0].recordedBy):''):'No saved VLB, ELB or LMV card'};
 }
 
 // ---- Roster 2 · other staff ----
