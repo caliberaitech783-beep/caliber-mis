@@ -62,7 +62,7 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
  const [registerSort,setRegisterSort]=useState({key:'',direction:'asc'});
  const changeRegisterSort=key=>setRegisterSort(current=>nextSort(current,key));
  const today=todayIst();
- const model=useMemo(()=>buildAttendanceRegister({duties:report.otDuties||[],presence:report.attendanceEquipment||[],shifts:report.attendanceShifts||[],sites,from:filters.from,to:filters.to,today,lockedDays:report.lockedDays,holidays:holidays?.holidays||[],joinings:holidays?.joinings||[],erpJoinings:holidays?.erpJoinings||[]}),[report,sites,filters.from,filters.to,today,holidays]);
+ const model=useMemo(()=>buildAttendanceRegister({duties:report.otDuties||[],presence:report.attendanceEquipment||[],shifts:report.attendanceShifts||[],sites,from:filters.from,to:filters.to,today,lockedDays:report.lockedDays,holidays:holidays?.holidays||[],joinings:holidays?.joinings||[]}),[report,sites,filters.from,filters.to,today,holidays]);
  const month=mode==='attendance-month';
  const allowed=new Set(sites.map(s=>s.siteKey));
  const siteRows=model.siteRows.filter(s=>!sites.length||allowed.has(s.siteKey));

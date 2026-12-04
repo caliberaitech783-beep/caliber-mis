@@ -482,15 +482,16 @@ test('the live roster reads the joining dates HR Pulse sends: a holiday before t
  assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-01'].mark,'PH-P','the driver, with no joining date sent: his duty of 2 Nov pays the holiday, as before');
 });
 
-// Owner, 4 Dec 2026: an Excel-imported person's joining date is the ERP Excel's Date Of Joining, else 1 Nov 2026.
-test('the live roster reads the ERP Excel joining date from Employee Master when HR Pulse holds none; else 1 Nov assumed',async t=>{
+// Owner, 4 Dec 2026: the joining date comes only from HR Pulse; with none, 1 Nov 2026 is assumed. An old ERP Date Of
+// Joining on Pulse-II's own line is never read.
+test("the live roster never reads an old ERP joining date on Pulse-II's line: HR Pulse holds none, so 1 Nov is assumed",async t=>{
  const {db,roster,hrLeave,erpDates}=await fixture();
  t.after(()=>db.close());
  hrLeave.holidays=[{date:'2026-11-01',name:'Holiday',site:'Majri OC'}];
  erpDates.set('2602','02-11-2026');
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  const anita=live.people.find(p=>p.number==='2602'),santosh=live.people.find(p=>p.number==='2711');
- assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn,anita.joinedFrom],['PH','2026-11-02','erp']);
+ assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn,anita.joinedFrom],['PH-P','2026-11-01','assumed']);
  assert.deepEqual([santosh.joinedOn,santosh.joinedFrom],['2026-11-01','assumed']);
  assert.notEqual(santosh.days['2026-11-01'].beforeJoining,true,'joined 1 Nov assumed: the 1 Nov holiday is not before it');
 });

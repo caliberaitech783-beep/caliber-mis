@@ -21,7 +21,6 @@ import {canonicalSiteName} from '../shared/site-location.mjs';
 import {registerErpEmployees} from '../server/routes/erp-employee-source.mjs';
 import {registerEmployeeSiteMoves,siteMoveMessage,applyEmployeeSiteMove} from '../server/routes/employee-site-move.mjs';
 import {registerEmployeeMaster,importEmployees,keepEmployeeSite} from '../server/routes/employee-master.mjs';
-import {planErpEmployees} from '../server/services/erp-employee-sync.mjs';
 import {readHrMasterSheet,planHrMaster} from '../shared/hr-employee-master.mjs';
 import {automationForEventKey} from '../server/services/automation-switches.mjs';
 import {AUTOMATIONS} from '../server/rules/automation-catalogue.mjs';
@@ -241,11 +240,8 @@ test('the hard lock: nothing but an approved move changes a worker\'s site',asyn
   await importEmployees(f.pool,[{caliberId:'CMPL1610',name:'MOVING MAN SR',locationName:'MAJRI OB',currentLocation:MAJRI}]);
   await untouched('Employee Master Report import');
 
-  // 4. The hourly ERP copy.
+  // 4. (The hourly ERP copy is gone: employees come only from HR Pulse, owner 4 Dec 2026.)
   const rows=(await f.db.query("SELECT id,master_name,record_data FROM master_records WHERE master_name='Employee master'")).rows;
-  const erp=planErpEmployees(rows,rows.map(row=>({caliberId:row.record_data.caliberId,employeeCode:'E'+row.id,name:row.record_data.name,locationName:'MAJRI OB',currentDesignationName:'TIPPER DRIVER'})));
-  const copied=erp.updates.find(update=>String(update.id)==='1').data;
-  assert.deepEqual([copied.site,copied.currentLocation,copied.siteMoves.length,copied.siteLockedAt],[SASTI,SASTI,1,locked.siteLockedAt],'the ERP copy');
 
   // 5. HR's master Excel, even with "Also take HR's site" ticked.
   const HEAD=['Serial No','EMPLOYEE ID','NAME','REGION','SITE / OFFICE','DEPARTMENT','DESIGNATION','CATEGORY','REPORTING TO','CONTACT','EMAIL','STATUS'];

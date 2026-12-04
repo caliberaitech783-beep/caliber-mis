@@ -25,7 +25,7 @@ import {REGION_DATA,displaySiteName} from '../../shared/region-scope.mjs';
 import {siteAllowed,requireLogBookSite,logBookSiteScope} from '../../shared/log-book-access.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
-import {preferredPeople,employeeJoinings} from '../../shared/a-form-people.mjs';
+import {preferredPeople} from '../../shared/a-form-people.mjs';
 import {earlierJoinings} from '../../shared/joining-date.mjs';
 import {indiaToday} from '../../shared/vtc-training.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
@@ -249,8 +249,6 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const here=line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   const onCard=new Set([...duties,...presence].map(lineNumber).filter(Boolean));
-  // Employee Master's Date Of Joining (the ERP's Excel) of everyone on the roster, a driver of another site included.
-  const masterJoinings=employeeJoinings(await readIndex(pool),[...numbers,...onCard]);
   const punchNumbers=people.map(p=>p.number).filter(number=>!onCard.has(number));
   const [read,finalRead]=started?await Promise.all([
    punchDays({site,from:range.from,to,numbers:punchNumbers}),
@@ -262,7 +260,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const before=await monthBeforeDays({site,siteKey,month,range,holidayList:[...hr.holidays,...holidayList]});
   const corrections=await liveCorrections(pool,siteKey,range);
   const roster=buildRoster({corrections,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,
-   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings,masterJoinings});
+   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
   return {...roster,biometric,hrLeave:hr.status,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};
