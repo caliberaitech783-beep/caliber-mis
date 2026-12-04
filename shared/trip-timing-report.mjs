@@ -4,6 +4,7 @@
 // Pure rules only; the screen is src/trip-timing-report.jsx.
 import {tripSerialNumber} from './log-book-labels.mjs';
 import {canonicalSiteName} from './site-location.mjs';
+import {normalizeCardShift} from './trip-card-rules.mjs';
 import {equipmentGroupName} from './equipment-group.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
 import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,loadsBeforePreviousUnloading,readOnShiftClock,shiftPosition,SLACK_BEFORE} from './shift-clock.mjs';
@@ -93,6 +94,8 @@ export function tripEntries(records,{assets=[]}={}){
   // A time that is still the 22-minute estimate was never on the card (owner, 30 Nov 2026, Pulse errors 6-10): it is
   // treated as not written, so the trip and the gap that depend on it are not judged and never meet an overlap.
   const timed=r.timeMode!=='without',estimated=(r.trips||[]).map(t=>['loadingTime','unloadingTime'].filter(key=>estimatedTime(t,key))),trips=(r.trips||[]).map(withoutEstimatedTimes);
+  // The card's shift as a code (I, II, III, Day, Night; '' when none), which an approved exception rule is matched on.
+  const shiftCode=normalizeCardShift(r.cardShift)||normalizeCardShift(r.bookShiftCode)||normalizeCardShift(r.shiftName);
   const caliberId=text(r.caliberId),driver=text(r.employeeName),category=categoryOf(r),driverKey=driverKeyOf(caliberId,driver,r.id,r.bookDate);
   // A gap is judged on its own two times: the unloading above and this loading. Until 29 Nov 2026 a wrong unloading time
   // on this row (outside the shift) also left the gap before it not judged.
@@ -102,7 +105,7 @@ export function tripEntries(records,{assets=[]}={}){
    const previous=i>0?trips[i-1]:null,next=trips[i+1]||null,outOfOrder=timed&&unloadsAfterNextLoading(t,next);
    const loadsEarly=timed&&loadsBeforePreviousUnloading(previous,t,shiftWindow),combined=timed?severalTrips(t.tripCount):0;
    const taken=timed?minutesBetween(t.loadingTime,t.unloadingTime):null,gap=timed&&previous?minutesBetween(previous.unloadingTime,t.loadingTime):null;
-   out.push({id:r.id+'-'+i,recordId:String(r.id),book:r.book,date:r.bookDate,site:siteName(r.location),shift:r.shiftName||'',door:text(r.door)||'Not recorded',category,caliberId,driver,
+   out.push({id:r.id+'-'+i,recordId:String(r.id),book:r.book,date:r.bookDate,site:siteName(r.location),shift:r.shiftName||'',shiftCode,door:text(r.door)||'Not recorded',category,caliberId,driver,
     driverKey,vehicleKey,span:timed?absoluteSpan(r.bookDate,shiftWindow,t.loadingTime,t.unloadingTime):null,sr:tripSerialNumber(t,i),machine:text(t.equipmentName)||'Not recorded',trips:t.tripCount??'',
     loadingTime:clock(t.loadingTime),unloadingTime:clock(t.unloadingTime),previousUnloadingTime:previous?clock(previous.unloadingTime):'',first:i===0,
     clockNote:shiftClockNote(t,r.shiftName,window),...(estimated[i].length?{estimated:estimated[i].map(key=>key==='loadingTime'?'loading':'unloading')}:{}),writtenLoading:t.writtenLoadingTime||'',writtenUnloading:t.writtenUnloadingTime||'',outsideShift:Boolean(t.outsideShift),
@@ -255,7 +258,9 @@ export function entryRemark(e){
  if(!e.first&&!e['unload-load'].band)notes.push(e['unload-load'].loadsEarly?'Gap not judged: this loading is before the trip above unloaded':e['unload-load'].outside?'Gap not judged: a time is outside the shift':e['unload-load'].minutes===null?'Gap not judged: a time is not written':'Gap is longer than a shift: check the times');
  const ddmmyy=d=>/^\d{4}-\d{2}-\d{2}/.test(String(d))?d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4):String(d||'');
  for(const o of e.overlaps||[])notes.push(`Overlaps ${o.minutes} min with ${o.book} trip ${o.sr} (${ddmmyy(o.date)} · ${o.shift||'shift not recorded'}, ${o.loadingTime} to ${o.unloadingTime}), ${o.by.length>1?'same driver and vehicle':'same '+o.by[0]}: check both papers`);
- for(const [mode,what] of [['load-unload','loading to unloading'],['unload-load','gap before this loading']]){const m=e[mode];if(m.excepted>0)notes.push(`Exception time: ${m.excepted} of ${m.rawMinutes} min not counted (${what})`);}
+ for(const [mode,what] of [['load-unload','loading to unloading'],['unload-load','gap before this loading']]){const m=e[mode];if(!(m.excepted>0))continue;
+  // One part per approved rule that took minutes: "Blasting 06:00–07:00 (approved by Dhruv): 45 of 55 min not counted (…)".
+  notes.push((m.stops||[]).map(s=>`${s.kind==='breakfast'?`Breakfast ${s.from}–${s.to} (fixed)`:`${s.reason} ${s.from}–${s.to} (approved by ${s.approverName})`}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));}
  return notes.join(' · ');
 }
 
@@ -302,21 +307,35 @@ function minutesInside(start,length,periods){
  for(const [a,b] of parts){if(b<=reach)continue;total+=b-Math.max(a,reach);reach=b;}
  return total;
 }
-// The same entries, judged with the exception periods left out. An entry no period touches is returned as it is.
-// A time longer than a shift stays not judged: it is a wrongly written clock time, not a stop.
+// The same entries, judged with the approved exception rules left out (shared/trip-exception-rules.mjs, rulesFromApproved:
+// {kind 'breakfast'|'stop', site (canonical), shift 'I'|'II'|'III', date (stop) or since/until (breakfast), from, to, reason,
+// approverName}). A rule applies to a trip of its own site, on a card of its own shift, dated its own date (a breakfast: from
+// its `since` date up to, not including, its `until` date). A Day or Night card has no one shift, so it takes the rules of
+// every shift of its site and date. A rule without a usable site, shift, date or time applies to nothing. An entry no rule
+// touches is returned as it is. A time longer than a shift stays not judged: it is a wrongly written clock time, not a stop.
+const ruleApplies=(r,e)=>(r.date?r.date===e.date:r.since<=e.date&&(!r.until||e.date<r.until))&&(e.shiftCode==='Day'||e.shiftCode==='Night'||r.shift===e.shiftCode);
 export function withExceptionTime(entries,rules){
- const periods=cleanExceptionRules(rules).map(r=>({site:r.site,slot:r.slot,start:minuteOfDay(r.from),length:periodLength(r.from,r.to)}));
- if(!periods.length)return entries;
+ const bySite=new Map();
+ for(const r of Array.isArray(rules)?rules:[]){
+  if(!r||typeof r!=='object'||!text(r.site)||!['I','II','III'].includes(r.shift)||!(text(r.date)||text(r.since)))continue;
+  const from=hhmm(r.from),to=hhmm(r.to);if(!from||!to||from===to)continue;
+  if(!bySite.has(r.site))bySite.set(r.site,[]);
+  bySite.get(r.site).push({rule:{...r,date:text(r.date),since:text(r.since),until:text(r.until)},stop:{reason:text(r.reason),from,to,approverName:text(r.approverName),kind:r.kind==='breakfast'?'breakfast':'stop'},start:minuteOfDay(from),length:periodLength(from,to)});
+ }
+ if(!bySite.size)return entries;
  const siteKeys=new Map(),siteKey=name=>{if(!siteKeys.has(name))siteKeys.set(name,canonicalSiteName(name));return siteKeys.get(name);};
  return entries.map(e=>{
-  const site=siteKey(e.site),slot=keyOf.shift(e),mine=periods.filter(p=>(!p.site||p.site===site)&&(!p.slot||p.slot===slot));
+  const mine=(bySite.get(siteKey(e.site))||[]).filter(p=>ruleApplies(p.rule,e));
   if(!mine.length)return e;
   let next=null;
   for(const mode of Object.keys(MODES)){
    const m=e[mode];if(!m.counted||!m.rawBand||m.start===null)continue;
    const out=Math.min(m.rawMinutes,round1(minutesInside(m.start,m.rawMinutes,mine)));if(!(out>0))continue;
+   // Each rule is credited with the minutes it adds to those of the rules before it, so overlapping rules count once.
+   const stops=[];let before=0;
+   mine.forEach((p,i)=>{const upTo=Math.min(m.rawMinutes,round1(minutesInside(m.start,m.rawMinutes,mine.slice(0,i+1)))),added=round1(upTo-before);before=upTo;if(added>0)stops.push({...p.stop,minutes:added});});
    const minutes=round1(m.rawMinutes-out);
-   (next||(next={...e}))[mode]={...m,minutes,band:bandOf(minutes),excepted:out};
+   (next||(next={...e}))[mode]={...m,minutes,band:bandOf(minutes),excepted:out,stops};
   }
   return next||e;
  });

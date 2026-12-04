@@ -9,10 +9,10 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {createTimingEngine} from '../server/services/timing-steps-engine.mjs';
 import {normalise,filterRecords,reportRecords} from '../src/operations-report-model.mjs';
-import {MODES,GROUPS,BANDS,addExceptionRule} from '../shared/trip-timing-report.mjs';
+import {MODES,GROUPS,BANDS,tripEntries} from '../shared/trip-timing-report.mjs';
 import {EVERY} from '../shared/trip-timing-steps.mjs';
 import {askTimingSteps,timingStepsBody} from '../src/timing-steps-client.mjs';
-import {reading,SITES,DATES} from './helpers/report-steps-reading.mjs';
+import {reading,SITES,DATES,approvedStopsFor} from './helpers/report-steps-reading.mjs';
 
 const React=ReactModule.default;
 const NOW=Date.parse('2026-12-01T06:00:00.000Z');
@@ -100,7 +100,7 @@ const fedTiming=(s,personal)=>({...s,personal:personal||{on:false,rules:[]}});
 
 test('Trip Timing drawn from the server is the same page as drawn from the cards, Step 1 to the trip card',async()=>{
  const {TripTimingReport}=await loadScreens();
- const rules=addExceptionRule([],{from:'06:20',to:'06:50',reason:'Blasting',site:'',slot:'',where:'All sites'}).rules;
+ const rules=approvedStopsFor(tripEntries(normalise(rows),{assets}));
  let pages=0;
  for(const filters of [FILTERS,{...FILTERS,loading:'EX1'}])for(const personal of [null,{on:true,rules}])for(const mode of Object.keys(MODES)){
   const walk=async s=>{const state=timingState({mode,...s});pages++;

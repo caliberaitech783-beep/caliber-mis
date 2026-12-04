@@ -8,11 +8,11 @@ import {packJson} from '../server/rules/packed-json.mjs';
 import {linkWithPartners} from '../shared/vlb-trip-handover.mjs';
 import {logBooksForTiming} from '../server/rules/timing-card-fields.mjs';
 import {normalise,filterRecords,reportRecords,buildOperationReport,operationFilterOptions} from '../src/operations-report-model.mjs';
-import {MODES,GROUPS,BANDS,tripEntries,withExceptionTime,addExceptionRule} from '../shared/trip-timing-report.mjs';
+import {MODES,GROUPS,BANDS,tripEntries,withExceptionTime} from '../shared/trip-timing-report.mjs';
 import {BANDS as IDLE_BANDS,machineShifts} from '../shared/loading-machine-report.mjs';
 import {EVERY,timingView,overlapView} from '../shared/trip-timing-steps.mjs';
 import {loadingView,bdView,loadingMatcher} from '../shared/loading-machine-steps.mjs';
-import {reading,SITES,DATES} from './helpers/report-steps-reading.mjs';
+import {reading,SITES,DATES,approvedStopsFor} from './helpers/report-steps-reading.mjs';
 
 const NOW=Date.parse('2026-12-01T06:00:00.000Z');
 const {rows,assets}=reading();
@@ -47,7 +47,7 @@ function engineFor(clock={now:NOW}){
 
 test('every Trip Timing step, with and without the exception time and the filters, is the screen\'s own working',()=>{
  const engine=engineFor();
- const rules=addExceptionRule([],{from:'06:20',to:'06:50',reason:'Blasting',site:'',slot:'',where:'All sites'}).rules;
+ const rules=approvedStopsFor(tripEntries(normalise(rows),{assets}));
  let compared=0;
  const check=(filters,state,extra={})=>{
   const press={key:'k',id:'timing',filters,state,rules:extra.rules||null,options:true,rows:true};

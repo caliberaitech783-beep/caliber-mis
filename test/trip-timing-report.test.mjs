@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {minutesBetween,bandOf,tripEntries,summarise,delayedEntries,entryRemark,BANDS,withExceptionTime,exceptionPeriodProblem,cleanExceptionRules,addExceptionRule,
  exceptionRulesFor,exceptionSiteKey,exceptionStorageKey,readExceptionView,storeExceptionView} from '../shared/trip-timing-report.mjs';
 import {normalise} from '../src/operations-report-model.mjs';
+import {canonicalSiteName} from '../shared/site-location.mjs';
 
 const trip=(equipmentName,loadingTime,unloadingTime,tripCount=1)=>({equipmentName,loadingTime,unloadingTime,tripCount});
 const book=(id,site,driver,door,trips,extra={})=>({id,book_no:'VLB_S'+id,book_type:'vehicle',data:{bookDate:'2026-12-14',location:site,assetId:id,door,employeeId:id,employeeName:driver,caliberId:'CMPL9000'+id,shiftId:1,shiftName:'Shift I',shiftHours:8,timeMode:'with',trips,...extra}});
@@ -122,47 +123,84 @@ const blastEntries=tripEntries(normalise([
 const slotA=JSON.stringify(['2026-12-14','Shift A']);
 const loadMinutes=list=>list.map(e=>[e['load-unload'].minutes,e['load-unload'].band]);
 
-test('exception time: minutes inside the period are not counted and the band is judged on the rest',()=>{
- const all=[{from:'06:00',to:'07:00'}],viewed=withExceptionTime(blastEntries,all);
+// Approved exception time (4 Dec 2026): a rule is {kind, site (canonical), shift 'I'|'II'|'III', date or since/until, from, to, reason, approverName}.
+const SITE_A=canonicalSiteName('Site A'),SITE_B=canonicalSiteName('Site B');
+const stop=(extra={})=>({kind:'stop',site:SITE_A,siteLabel:'Site A',shift:'I',date:'2026-12-14',from:'06:00',to:'07:00',reason:'Blasting',note:'',approverName:'Dhruv',...extra});
+const breakfast=(extra={})=>({kind:'breakfast',site:SITE_A,siteLabel:'Site A',shift:'I',since:'2026-12-14',until:'',from:'06:00',to:'07:00',reason:'Breakfast',note:'',approverName:'Dhruv',...extra});
+const given=rules=>withExceptionTime(blastEntries,rules).filter(e=>e['load-unload'].excepted>0).map(e=>e.driver+' '+e.sr);
+
+test('approved stop: minutes inside are not counted, only at its site, date and shift',()=>{
+ const shiftB=tripEntries(normalise([blast(35,'Site A','Shift B','SAMPLE DRIVER 35',[trip('EX1','05:50','06:45')])]));
+ const all=[...blastEntries,...shiftB],viewed=withExceptionTime(all,[stop()]);
+ assert.deepEqual(blastEntries.map(e=>e.shiftCode),['I','I','I','I','I','Day','I'],'the card shift code is carried to every entry');
  assert.deepEqual(loadMinutes(viewed.slice(0,5)),[[10,'ok'],[30,'b2'],[40,'b3'],[10,'ok'],[0,'ok']]);
  assert.deepEqual(viewed.slice(0,5).map(e=>[e['load-unload'].rawMinutes,e['load-unload'].rawBand,e['load-unload'].excepted]),[[55,'b3',45],[40,'b3',10],[40,'b3',0],[10,'ok',0],[10,'ok',10]]);
- // The gap 06:45 to 06:50 lies inside the blast as well; 07:30 to 08:00 does not.
+ // The gap 06:45 to 06:50 lies inside the stop as well; 07:30 to 08:00 does not.
  assert.deepEqual(viewed.slice(1,3).map(e=>[e['unload-load'].minutes,e['unload-load'].band]),[[0,'ok'],[30,'b2']]);
+ assert.equal(viewed[6],all[6],'Site B is untouched');assert.equal(viewed[7],all[7],'Shift B is untouched');assert.equal(viewed[2],all[2],'a trip no stop touches is the same entry');
  assert.deepEqual(loadMinutes(blastEntries.slice(0,2)),[[55,'b3'],[40,'b3']],'the standard entries are left as they are');
- assert.equal(viewed[2],blastEntries[2],'a trip no period touches is the same entry');
- const standard=summarise(blastEntries,'load-unload','site').total,personal=summarise(viewed,'load-unload','site').total;
- assert.deepEqual([standard.timed,standard.ok,standard.b2,standard.b3,standard.over,standard.given],[7,2,0,5,5,0]);
- assert.deepEqual([personal.timed,personal.ok,personal.b2,personal.b3,personal.over,personal.given],[7,5,1,1,2,4],'same trips timed; four moved to a lower band');
- assert.equal(personal.longest,40);
- assert.deepEqual(delayedEntries(viewed,'load-unload','given').map(e=>[e.driver,e.sr]),[['SAMPLE DRIVER 34',1],['SAMPLE DRIVER 33',1],['SAMPLE DRIVER 31',2],['SAMPLE DRIVER 31',1]]);
- assert.deepEqual(delayedEntries(viewed,'load-unload').map(e=>e['load-unload'].minutes),[40,30],'a trip still late after the exception stays in the delay list');
- assert.match(entryRemark(viewed[0]),/Exception time: 45 of 55 min not counted \(loading to unloading\)/);
+ assert.deepEqual(viewed[0]['load-unload'].stops,[{reason:'Blasting',from:'06:00',to:'07:00',approverName:'Dhruv',kind:'stop',minutes:45}]);
+ assert.match(entryRemark(viewed[0]),/Blasting 06:00–07:00 \(approved by Dhruv\): 45 of 55 min not counted \(loading to unloading\)/);
+ assert.match(entryRemark(viewed[1]),/Blasting 06:00–07:00 \(approved by Dhruv\): 10 of 40 min not counted \(loading to unloading\) · .*Blasting 06:00–07:00 \(approved by Dhruv\): 5 of 5 min not counted \(gap before this loading\)/);
  assert.equal(entryRemark(blastEntries[1]),'');
+ assert.deepEqual(given([stop({site:SITE_B})]),['SAMPLE DRIVER 34 1'],'another site');
+ assert.deepEqual(given([stop({date:'2026-12-15'})]),[],'another date');
+ assert.deepEqual(given([stop({shift:'II'})]),['SAMPLE DRIVER 33 1'],'only the Day card takes the rule of a shift that is not its own');
+ const personal=summarise(viewed.slice(0,7),'load-unload','site').total;
+ assert.deepEqual([personal.timed,personal.over,personal.given],[7,3,3],'same trips timed; three moved to a lower band; Site B (not excepted) still counts its 30+ trip');
+ assert.deepEqual(delayedEntries(viewed,'load-unload','given').map(e=>[e.driver,e.sr]),[['SAMPLE DRIVER 33',1],['SAMPLE DRIVER 31',2],['SAMPLE DRIVER 31',1]]);
 });
 
-test('exception time: a period added for one site or one date and shift touches nothing else',()=>{
- const given=rules=>withExceptionTime(blastEntries,rules).filter(e=>e['load-unload'].excepted>0).map(e=>e.driver+' '+e.sr);
- const siteA=exceptionSiteKey('Site A');
- assert.deepEqual(given([{from:'06:00',to:'07:00',site:siteA}]),['SAMPLE DRIVER 31 1','SAMPLE DRIVER 31 2','SAMPLE DRIVER 32 1','SAMPLE DRIVER 33 1']);
- assert.deepEqual(given([{from:'06:00',to:'07:00',site:siteA,slot:slotA}]),['SAMPLE DRIVER 31 1','SAMPLE DRIVER 31 2','SAMPLE DRIVER 32 1']);
- assert.deepEqual(given([{from:'06:00',to:'07:00',slot:slotA}]),['SAMPLE DRIVER 31 1','SAMPLE DRIVER 31 2','SAMPLE DRIVER 32 1','SAMPLE DRIVER 34 1']);
- assert.equal(exceptionSiteKey('site a'),siteA,'a site is matched whatever its spelling');assert.equal(exceptionSiteKey(''),'');
- const rules=cleanExceptionRules([{from:'06:00',to:'07:00'},{from:'08:00',to:'08:30',site:siteA},{from:'11:00',to:'11:30',site:'site b',slot:slotA}]);
- assert.deepEqual(exceptionRulesFor(rules).map(r=>r.from),['06:00','08:00','11:00'],'all sites on screen: every saved period');
- assert.deepEqual(exceptionRulesFor(rules,siteA).map(r=>r.from),['06:00','08:00']);
- assert.deepEqual(exceptionRulesFor(rules,'site b',JSON.stringify(['2026-12-15','Shift A'])).map(r=>r.from),['06:00']);
+test('breakfast applies from its from date until the next version',()=>{
+ assert.deepEqual(given([breakfast()]),['SAMPLE DRIVER 31 1','SAMPLE DRIVER 31 2','SAMPLE DRIVER 32 1','SAMPLE DRIVER 33 1'],'since the card date');
+ assert.equal(given([breakfast({since:'2026-12-01'})]).length,4,'a later card is inside an older version');
+ assert.deepEqual(given([breakfast({since:'2026-12-15'})]),[],'not before its from date');
+ assert.deepEqual(given([breakfast({until:'2026-12-14'})]),[],'the next version takes over on its own from date');
+ assert.equal(given([breakfast({until:'2026-12-15'})]).length,4,'still in force the day before the next version');
+ assert.match(entryRemark(withExceptionTime(blastEntries,[breakfast()])[0]),/Breakfast 06:00–07:00 \(fixed\): 45 of 55 min not counted \(loading to unloading\)/);
 });
 
-test('exception time: periods through 12 at night, overlapping periods, and times longer than a shift',()=>{
- const night=tripEntries(normalise([blast(41,'Site A','Shift C','SAMPLE DRIVER 41',[trip('EX1','23:50','00:40'),trip('EX1','00:45','01:00'),trip('EX1','05:00','04:30')])]));
- for(const period of [{from:'23:30',to:'00:30'},{from:'23:50',to:'00:30'}])assert.deepEqual(loadMinutes(withExceptionTime(night,[period])).slice(0,2),[[10,'ok'],[15,'ok']],period.from);
- assert.deepEqual(loadMinutes(withExceptionTime(night,[{from:'00:00',to:'01:00'}])).slice(0,2),[[10,'ok'],[0,'ok']]);
- // 06:10 to 07:20 under 06:00 to 07:00 and 06:30 to 07:30: the half hour the two share is taken out once.
+test('shift C after midnight belongs to the date the shift started',()=>{
+ const cards=tripEntries(normalise([
+  book(61,'Site A','SAMPLE DRIVER 61','V9161',[trip('EX1','00:50','01:20')],{shiftName:'Shift C',bookDate:'2026-12-03',caliberId:'CMPL9161'}),
+  // A misdated Shift A card of the next day whose clock overlaps the stop on purpose: it must lose nothing.
+  book(62,'Site A','SAMPLE DRIVER 62','V9162',[trip('EX1','01:00','01:30')],{shiftName:'Shift A',bookDate:'2026-12-04',caliberId:'CMPL9162'})]));
+ assert.deepEqual(cards.map(e=>e.shiftCode),['III','I']);
+ const viewed=withExceptionTime(cards,[stop({shift:'III',date:'2026-12-03',from:'01:00',to:'01:30'})]);
+ assert.deepEqual([viewed[0]['load-unload'].rawMinutes,viewed[0]['load-unload'].excepted,viewed[0]['load-unload'].minutes],[30,20,10]);
+ assert.equal(viewed[1],cards[1],'the 4 Dec Shift A trip loses nothing');
+ assert.equal(viewed[1]['load-unload'].excepted,0);
+});
+
+test('overlapping stops count once, and a Day or Night card takes every shift\'s stops of its date',()=>{
  const twice=tripEntries(normalise([blast(42,'Site A','Shift A','SAMPLE DRIVER 42',[trip('EX1','06:10','07:20'),trip('EX1','07:25','08:05')])]));
- assert.deepEqual(withExceptionTime(twice,[{from:'06:00',to:'07:00'},{from:'06:30',to:'07:30'}]).map(e=>[e['load-unload'].excepted,e['load-unload'].minutes]),[[70,0],[5,35]]);
- const long=withExceptionTime(night,[{from:'05:00',to:'13:00'}])[2]['load-unload'];
+ // 06:10 to 07:20 under 06:00 to 07:00 and 06:30 to 07:30: the half hour the two share is taken out once.
+ const both=withExceptionTime(twice,[stop(),stop({from:'06:30',to:'07:30'})]);
+ assert.deepEqual(both.map(e=>[e['load-unload'].excepted,e['load-unload'].minutes]),[[70,0],[5,35]]);
+ assert.deepEqual(both[0]['load-unload'].stops.map(s=>[s.from,s.minutes]),[['06:00',50],['06:30',20]],'minutes are shared out so they add up to what was taken');
+ const day=tripEntries(normalise([blast(43,'Site A','Shift Day','SAMPLE DRIVER 43',[trip('EX1','12:50','13:40')]),
+  blast(44,'Site A','Shift Night','SAMPLE DRIVER 44',[trip('EX1','12:50','13:40')]),
+  book(45,'Site A','SAMPLE DRIVER 45','V9145',[trip('EX1','12:50','13:40')],{shiftName:'Shift Day',bookDate:'2026-12-15',caliberId:'CMPL9145'}),
+  book(46,'Site B','SAMPLE DRIVER 46','V9146',[trip('EX1','12:50','13:40')],{shiftName:'Shift Day',caliberId:'CMPL9146'})]));
+ assert.deepEqual(day.map(e=>e.shiftCode),['Day','Night','Day','Day']);
+ const viewed=withExceptionTime(day,[stop({shift:'II',from:'13:00',to:'13:30'})]);
+ assert.deepEqual(viewed.slice(0,2).map(e=>[e['load-unload'].excepted,e['load-unload'].minutes]),[[30,20],[30,20]]);
+ assert.equal(viewed[2],day[2],'a Day card of another date');assert.equal(viewed[3],day[3],'a Day card of another site');
+});
+
+test('a time longer than a shift stays not judged, and rules with bad times or no site, date or shift change nothing',()=>{
+ const night=tripEntries(normalise([blast(41,'Site A','Shift C','SAMPLE DRIVER 41',[trip('EX1','23:50','00:40'),trip('EX1','00:45','01:00'),trip('EX1','05:00','04:30')])]));
+ const c=extra=>stop({shift:'III',...extra});
+ for(const period of [{from:'23:30',to:'00:30'},{from:'23:50',to:'00:30'}])assert.deepEqual(loadMinutes(withExceptionTime(night,[c(period)])).slice(0,2),[[10,'ok'],[15,'ok']],period.from);
+ assert.deepEqual(loadMinutes(withExceptionTime(night,[c({from:'00:00',to:'01:00'})])).slice(0,2),[[10,'ok'],[0,'ok']]);
+ const long=withExceptionTime(night,[c({from:'05:00',to:'13:00'})])[2]['load-unload'];
  assert.deepEqual([long.band,long.minutes,long.excepted],[null,1410,0],'a time longer than a shift is a wrong clock time and stays not judged');
- assert.equal(withExceptionTime(night,[]),night);assert.equal(withExceptionTime(night,[{from:'bad',to:'07:00'}]),night);
+ for(const bad of [c({from:'bad'}),c({to:''}),c({from:'06:00',to:'06:00'}),{from:'23:30',to:'00:30'},c({site:''}),c({shift:''}),stop({shift:'III',date:'',since:''}),null,'x'])assert.equal(withExceptionTime(night,[bad]),night,JSON.stringify(bad));
+});
+
+test('standard entries are untouched: no rules give back the same array',()=>{
+ assert.equal(withExceptionTime(blastEntries,[]),blastEntries);
+ assert.equal(withExceptionTime(blastEntries,undefined),blastEntries);
 });
 
 test('exception time: only a sensible period is saved, once, and it is kept per login',()=>{
