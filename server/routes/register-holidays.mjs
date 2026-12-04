@@ -1,7 +1,9 @@
 // Public holidays for Attendance Month-wise and Batch-wise (owner, 3 Dec 2026, Majri OC, CMPL21365 ABDUL MAJID: Salary
 // Processing paid 23 days, 22 duties from 9 to 30 Nov and the PH of 8 Nov by Rule 2, while the month-wise register
 // showed only "Duties 22". Asked, he chose "23 is right": the register must show the PH the salary pays).
-//   GET /api/reports/manpower/holidays?from=&to=   → {holidays:[{date,name,scope}],hrRead,error}
+//   GET /api/reports/manpower/holidays?from=&to=   → {holidays:[{date,name,scope}],joinings,erpJoinings,hrRead,error}
+// joinings / erpJoinings: [{number,date}] of the login's sites, HR Pulse's joining forms and Employee Master's Date Of
+// Joining from the ERP's Excel (shared/joining-date.mjs: HR Pulse first, then the ERP Excel, else 1 Nov 2026 assumed).
 // The same two lists the Final Attendance Roster reads (server/routes/final-roster.mjs): Pulse-II's Public Holiday
 // calendar (mis_public_holidays) and HR Pulse's Holiday Master (the leave-od feed). The register then applies the same
 // rule (creditHolidays in shared/final-roster.mjs). HR Pulse not answering never stops the register: its holidays are
@@ -11,13 +13,15 @@ import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {ALL_SITES} from '../../shared/attendance-approval.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
+import {preferredPeople} from '../../shared/a-form-people.mjs';
+import {readAFormPeople} from '../services/a-form-people-index.mjs';
 
 const DATE=/^\d{4}-\d{2}-\d{2}$/;
 const validDate=value=>DATE.test(value)&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const text=value=>String(value??'').trim();
 const KEEP_MS=5*60_000;
 
-export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,now=()=>Date.now()}){
+export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,now=()=>Date.now()}){
  const kept=new Map();
  async function misHolidays(from,to){
   const exists=(await pool.query(`SELECT to_regclass('mis_public_holidays') IS NOT NULL AS ok`)).rows[0]?.ok;
@@ -34,14 +38,26 @@ export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({poo
    .filter(j=>j.number&&validDate(j.date));
   return {holidays,joinings};
  }
+ // Employee Master's Date Of Joining from the ERP's Excel (owner, 4 Dec 2026), of the people on HR's list, after the first
+ // date only (an earlier one stops no holiday of the dates): [{number,date,site}], one line per site the person is at.
+ async function erpJoinings(from){
+  const index=await readIndex(pool),out=[];
+  for(const [number,everyone] of index?.byNumber||[]){
+   const lines=preferredPeople(everyone.filter(person=>person.listed)),date=lines.map(person=>person.joinedOn).filter(Boolean).sort().at(-1);
+   if(date&&date>from)for(const site of new Set(lines.flatMap(person=>person.siteKeys||[])))out.push({number:String(number),date,site});
+  }
+  return out;
+ }
  // Every holiday of the dates, for every site; the route keeps only the login's. Kept 5 minutes (HR's answer is a month).
  async function read({from,to}){
   const key=from+'|'+to,hit=kept.get(key);
   if(hit&&hit.until>now())return hit.value;
   const mis=await misHolidays(from,to);
-  let hr={holidays:[],joinings:[]},hrRead=true,error='';
+  let hr={holidays:[],joinings:[]},hrRead=true,error='',erp=[];
   try{hr=await hrHolidays(from,to);}catch(failure){hrRead=false;error=text(failure?.message).slice(0,300);}
-  const value={holidays:[...mis,...hr.holidays],joinings:hr.joinings,hrRead,error};
+  // The employee lists not read only leaves the ERP dates out: 1 Nov 2026 is then assumed for whoever HR Pulse holds none.
+  try{erp=await erpJoinings(from);}catch{erp=[];}
+  const value={holidays:[...mis,...hr.holidays],joinings:hr.joinings,erpJoinings:erp,hrRead,error};
   if(hrRead){kept.set(key,{until:now()+KEEP_MS,value});if(kept.size>50)kept.delete(kept.keys().next().value);}
   return value;
  }
@@ -58,7 +74,8 @@ export function registerRegisterHolidays(app,{pool,protect,holidays=createRegist
    const from=text(req.query?.from),to=text(req.query?.to);
    if(!validDate(from)||!validDate(to)||to<from||Date.parse(to)-Date.parse(from)>30*86400000)return res.status(400).json({error:'Choose dates of at most 31 days.'});
    const answer=await holidays.read({from,to});
-   res.set('Cache-Control','private, no-store').json({...answer,holidays:holidaysOfScope(answer.holidays,req.logBookScope),joinings:joiningsOfScope(answer.joinings,req.logBookScope)});
+   res.set('Cache-Control','private, no-store').json({...answer,holidays:holidaysOfScope(answer.holidays,req.logBookScope),joinings:joiningsOfScope(answer.joinings,req.logBookScope),
+    erpJoinings:joiningsOfScope(answer.erpJoinings,req.logBookScope)});
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
 }

@@ -212,16 +212,16 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
+ const erpDates=new Map(),clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
  const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
-  readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
+  readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob'],...(erpDates.has(p.number)?{joinedOn:erpDates.get(p.number)}:{})}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:[...PUNCHES,...extraPunches].map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
   hrFinal:async()=>({attendance:[]}),
   hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule,holidays:hrLeave.holidays,joinings:hrLeave.joinings};},
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,erpDates,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
@@ -469,9 +469,22 @@ test('the live roster reads the joining dates HR Pulse sends: a holiday before t
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  const anita=live.people.find(p=>p.number==='2602');
  assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn],['PH','2026-11-02'],'joined 2 Nov: the 1 Nov holiday is not paid');
- assert.match(anita.days['2026-11-01'].note,/before the first working day 2026-11-02 \(joined 2026-11-02 in HR Pulse\): not paid/);
+ assert.match(anita.days['2026-11-01'].note,/before the first working day 2026-11-02 \(joined 2026-11-02, HR Pulse joining form\): not paid/);
  assert.equal(live.hrLeave.joinings,1,'a person of another site and a date that is not a date are left out');
  assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-01'].mark,'PH-P','the driver, with no joining date sent: his duty of 2 Nov pays the holiday, as before');
+});
+
+// Owner, 4 Dec 2026: an Excel-imported person's joining date is the ERP Excel's Date Of Joining, else 1 Nov 2026.
+test('the live roster reads the ERP Excel joining date from Employee Master when HR Pulse holds none; else 1 Nov assumed',async t=>{
+ const {db,roster,hrLeave,erpDates}=await fixture();
+ t.after(()=>db.close());
+ hrLeave.holidays=[{date:'2026-11-01',name:'Holiday',site:'Majri OC'}];
+ erpDates.set('2602','02-11-2026');
+ const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ const anita=live.people.find(p=>p.number==='2602'),santosh=live.people.find(p=>p.number==='2711');
+ assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn,anita.joinedFrom],['PH','2026-11-02','erp']);
+ assert.deepEqual([santosh.joinedOn,santosh.joinedFrom],['2026-11-01','assumed']);
+ assert.notEqual(santosh.days['2026-11-01'].beforeJoining,true,'joined 1 Nov assumed: the 1 Nov holiday is not before it');
 });
 
 // Owner, 1 Dec 2026 ("Yes, build it"): VTC training and gate passes approved in HR Pulse reach the roster and salary.
