@@ -25,6 +25,7 @@ import {Plus,Save,Trash2,RotateCcw,BookOpen,Search,ChevronsLeft,ChevronsRight,Pe
 import {canonicalSiteName} from '../shared/site-location.mjs';
 
 import './vlb-manual-form.css';
+import {savedCardMessage} from './meter-continuity-warning.mjs';
 
 
 
@@ -152,7 +153,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch}){
 
  const openEntry=async row=>{if(row.data.manualAttachments?.some(file=>!file.data)){setWorking(true);try{const result=await api(`/api/log-books/${kind}/${row.id}/manual-attachments`);row={...row,data:{...row.data,manualAttachments:result.attachments}};}catch(error){setError(error.message);return;}finally{setWorking(false)}}setEditing(false);setSaved(row);setForm({...fresh(),...row.data,assetId:String(row.data.assetId),employeeId:String(row.data.employeeId),shiftId:String(row.data.shiftId),openingKmr:row.data.openingKmr??'',closingKmr:row.data.closingKmr??'',trips:row.data.trips||[]});setSuccess('');setError('');document.querySelector('.logbook-form')?.scrollIntoView({behavior:'smooth',block:'start'});};
 
- const save=async event=>{event.preventDefault();if(Object.keys(meterIssues).length){setError(Object.values(meterIssues).join(' '));return;}setWorking(true);setError('');setSuccess('');try{const result=await api(`/api/log-books/${kind}${saved?'/'+saved.id:''}`,{method:saved?'PUT':'POST',body:JSON.stringify({...form,...(vehicle?{trips:form.trips.filter(row=>!isEmptyTripPlaceholder(row))}:{}),revision:saved?.revision})});setSaved(result);setForm(current=>({...current,manualBreakdownHours:result.data?.manualBreakdownHours??''}));setEditing(false);setSuccess(`${result.book_no} saved successfully.`);await loadRegister();}catch(e){setError(e.message)}finally{setWorking(false)}};
+ const save=async event=>{event.preventDefault();if(Object.keys(meterIssues).length){setError(Object.values(meterIssues).join(' '));return;}setWorking(true);setError('');setSuccess('');try{const result=await api(`/api/log-books/${kind}${saved?'/'+saved.id:''}`,{method:saved?'PUT':'POST',body:JSON.stringify({...form,...(vehicle?{trips:form.trips.filter(row=>!isEmptyTripPlaceholder(row))}:{}),revision:saved?.revision})});setSaved(result);setForm(current=>({...current,manualBreakdownHours:result.data?.manualBreakdownHours??''}));setEditing(false);setSuccess(savedCardMessage(result));await loadRegister();}catch(e){setError(e.message)}finally{setWorking(false)}};
 
  const filtered=records.filter(row=>`${row.book_no} ${row.data.door} ${row.data.employeeName} ${row.data.location} ${row.data.bookDate}`.toLowerCase().includes(query.toLowerCase()));
 

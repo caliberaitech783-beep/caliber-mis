@@ -97,7 +97,7 @@ export function registerCardCorrection(app,{pool,protect}){
    const {next,done}=applyCardCorrection(row.data,body.changes);
    const problems=newCardProblems(row.data,next);
    if(problems.length)fail(problems.join(' '));
-   if(newRulesApply(next)&&done.some(change=>METERS.includes(change.field)))await assertMeterContinuity(client,{...next,assetId:next.assetId},{recordId:row.id});
+   if(newRulesApply(next)&&done.some(change=>METERS.includes(change.field)))await assertMeterContinuity(client,next,{recordId:row.id});
    const at=new Date().toISOString(),by=actor.login;
    next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision}];
    const saved=(await client.query('UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 AND revision=$3 RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[JSON.stringify(next),row.id,row.revision])).rows[0];

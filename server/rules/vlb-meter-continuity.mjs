@@ -13,6 +13,10 @@
 // Owner, 1 Dec 2026 (R2): another card of the same vehicle in the same shift (a relief driver, a late card) is a
 // neighbour too, ordered by its first trip time; a later sheet of the same printed card is the same card, not a
 // neighbour. The vehicle is locked while its card is judged and saved, so two saves at once cannot both pass.
+// 2 Dec 2026 (option B, replaces the R8 "yes" above for November neighbours): November cards were saved before this
+// check existed, so their readings may be wrong (Sasti OC MH34BZ6241: 30 Nov Shift B closed at KMR 396359, the first
+// December card opened at 39704). A gap against a November neighbour is a warning: the card saves and keeps it in
+// data.meterContinuityWarnings for MIS to review. A gap between two December cards still blocks the save.
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {SHIFT_ORDER} from '../../shared/meter-continuity-report.mjs';
 import {newRulesApply} from '../../shared/duty-date-rules.mjs';
@@ -62,30 +66,45 @@ export function meterNeighbours(data,cards){
 }
 
 // The messages for a card whose meters do not join its neighbours. `waived` holds the meters ('Hmr', 'Kmr') of an
-// approved meter fault on this card.
-export function meterContinuityIssues(data,{previous,next},{waived=new Set()}={}){
- const issues=[];
+// approved meter fault on this card. `issues` block the save (a December neighbour); `warnings` do not (a November
+// neighbour, saved before this check existed): {meter, side, bookNo, bookDate, reading, neighbourReading, difference,
+// message}.
+export function meterContinuityCheck(data,{previous,next},{waived=new Set()}={}){
+ const issues=[],warnings=[];
  const meters=[['Hmr','HMR',METER_RULE.hmrHours,'hours'],['Kmr','KMR',METER_RULE.kmrKm,'km']];
  const name=card=>`${card.book_no} (${ddmmyy(card.data.bookDate)}, ${shiftName[vlbRecordShift(card.data)]||'shift not recorded'})`;
  const limit=(allowed,unit)=>allowed?`The difference may be up to ${allowed} ${unit}`:'They must be the same reading';
+ const add=(card,meter,side,reading,neighbourReading,message)=>{
+  if(newRulesApply(card.data)){issues.push(message);return;}
+  warnings.push({meter,side,bookNo:card.book_no,bookDate:card.data.bookDate,reading,neighbourReading,
+   difference:Number(Math.abs(reading-neighbourReading).toFixed(3)),
+   message:`Saved with a warning (November card): ${message.replace(/ If the meter is not working, ask for meter fault approval\.$/,'')}`});
+ };
  for(const [meter,label,allowed,unit] of meters){
   if(waived.has(meter))continue;
   const opening=number(data['opening'+meter]),closing=number(data['closing'+meter]);
   const before=previous?number(previous.data['closing'+meter]):null,after=next?number(next.data['opening'+meter]):null;
   const over=(a,b)=>Math.abs(units(a)-units(b))>units(allowed);
   if(opening!==null&&before!==null&&over(opening,before))
-   issues.push(`Opening ${label} ${fmt(opening)} does not continue from closing ${label} ${fmt(before)} on ${name(previous)}, the vehicle's previous card: a difference of ${fmt(Math.abs(opening-before))} ${unit}. ${limit(allowed,unit)}. Check both cards; if the earlier card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
+   add(previous,meter,'previous',opening,before,`Opening ${label} ${fmt(opening)} does not continue from closing ${label} ${fmt(before)} on ${name(previous)}, the vehicle's previous card: a difference of ${fmt(Math.abs(opening-before))} ${unit}. ${limit(allowed,unit)}. Check both cards; if the earlier card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
   if(closing!==null&&after!==null&&over(closing,after))
-   issues.push(`Closing ${label} ${fmt(closing)} does not meet opening ${label} ${fmt(after)} on ${name(next)}, the vehicle's next card: a difference of ${fmt(Math.abs(after-closing))} ${unit}. ${limit(allowed,unit)}. Check both cards; if the later card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
+   add(next,meter,'next',closing,after,`Closing ${label} ${fmt(closing)} does not meet opening ${label} ${fmt(after)} on ${name(next)}, the vehicle's next card: a difference of ${fmt(Math.abs(after-closing))} ${unit}. ${limit(allowed,unit)}. Check both cards; if the later card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
  }
- return issues;
+ return {issues,warnings};
 }
+// The blocking messages only.
+export function meterContinuityIssues(data,near,options){return meterContinuityCheck(data,near,options).issues;}
 
+// Throws on a gap against a December neighbour. A gap against a November neighbour is recorded on
+// data.meterContinuityWarnings (and returned); the field is removed when there is none, so a re-save clears it.
 export async function assertMeterContinuity(client,data,{recordId=null}={}){
- if(!data||!data.assetId||!/^\d{4}-\d{2}-\d{2}$/.test(String(data.bookDate||'')))return;
- if(!vlbRecordShift(data)||!newRulesApply(data))return;
+ if(data&&typeof data==='object')delete data.meterContinuityWarnings;
+ if(!data||!data.assetId||!/^\d{4}-\d{2}-\d{2}$/.test(String(data.bookDate||'')))return [];
+ if(!vlbRecordShift(data)||!newRulesApply(data))return [];
  await lockVehicleForSave(client,data.assetId);
  const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows;
- const issues=meterContinuityIssues(data,meterNeighbours(data,cards),{waived:waivedMeters(data)});
+ const {issues,warnings}=meterContinuityCheck(data,meterNeighbours(data,cards),{waived:waivedMeters(data)});
  if(issues.length)fail(issues.join(' '));
+ if(warnings.length)data.meterContinuityWarnings=warnings;
+ return warnings;
 }
