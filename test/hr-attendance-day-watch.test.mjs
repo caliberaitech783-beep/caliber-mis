@@ -225,7 +225,7 @@ test('A29 is on the Automation tab with its own switch, and the server starts th
  assert.match(server,/createHrAttendanceDayWatch\(\{pool,hr:hrEmployeeSync,feedDays:range=>logBooks\.hrFeedDays\(range\),ensureBooks:\(\)=>logBooks\.initialize\(\),live:isLiveSlot\(\)/);
  assert.match(server,/process\.env\.HR_DAY_WATCH!=='0'\)hrDayWatch\.startTimer\(\)/);
  assert.match(reports,/readAttendance\(true\)\(\{query:\{from,to,only:'days'\},logBookScope:\{sites:null\}\}/,'the nightly check reads exactly what HR Pulse is sent');
- assert.match(reports,/return \{hrFeedDays(?:,attendanceRead)?(?:,kept:.*)?\};/);
+ assert.match(reports,/return \{hrFeedDays(?:,attendanceRead)?(?:,warm)?(?:,kept:.*)?\};/);
  assert.ok(client.includes("'/api/integrations/mis/trip-card-days/changed'")&&client.includes("read('trip-card-days?'"));
  assert.match(HR_DAY_WATCH_SCHEMA,/mis_hr_day_watch/);
  assert.match(source('AGENTS.md'),/hr-attendance-day-watch\.mjs/);

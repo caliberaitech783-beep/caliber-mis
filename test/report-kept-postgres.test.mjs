@@ -18,6 +18,9 @@ test('a kept piece is seen only by a login that may see every site it was built 
  assert.ok(['localhost','127.0.0.1'].includes(url.hostname),'only a local throwaway database');
  const id=randomUUID().replaceAll('-','').slice(0,12),schema='kept_'+id,role='kept_'+id,database=url.pathname.slice(1);
  const admin=new pg.Pool({connectionString});
+ // The row security schema (mis_security) has one name in the database: the tests that make it for a role of their own
+ // (report-kept-postgres, report-prebuild-postgres) take turns, or one role is refused the other's schema.
+ const turn=await admin.connect();await turn.query("SELECT pg_advisory_lock(hashtext('mis_security_test_turn'))");
  await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD 'pw' NOSUPERUSER NOBYPASSRLS`);
  await admin.query(`CREATE SCHEMA ${schema} AUTHORIZATION ${role}`);
  await admin.query(`GRANT CREATE ON DATABASE ${database} TO ${role}`);
@@ -25,7 +28,8 @@ test('a kept piece is seen only by a login that may see every site it was built 
  const native=new pg.Pool({connectionString:roleUrl.toString(),options:'-c search_path='+schema+',public'});
  t.after(async()=>{
   await native.end();
-  await admin.query(`DROP OWNED BY ${role} CASCADE`);await admin.query(`DROP ROLE ${role}`);await admin.end();
+  await admin.query(`DROP OWNED BY ${role} CASCADE`);await admin.query(`DROP ROLE ${role}`);
+  await turn.query("SELECT pg_advisory_unlock(hashtext('mis_security_test_turn'))");turn.release();await admin.end();
  });
  await native.query(`CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_no TEXT,book_type TEXT NOT NULL,book_date DATE NOT NULL,
   site TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,data JSONB NOT NULL,deleted_at TIMESTAMPTZ,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);

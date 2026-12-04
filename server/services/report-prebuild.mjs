@@ -16,8 +16,18 @@
 // cut by a release or restart carries on from what is missing (what matches is never built again), and once the claim
 // for the date is done the nightly does not run again that day. The staging slot never runs it.
 // REPORT_PREBUILD=0 turns off the run and the catch-up (and the use of pieces at an open).
+//
+// Stage 2 (4 Dec 2026): after the default 11 days and the Trip Timing reading, the nightly opens OT & Multiple Duties,
+// Shift-wise and the attendance register (the dashboard's dates and the month) for every site list used in the last 14
+// days, and the HR feed of the month (report-scopes.mjs warmTasks), then builds the older days. What those reads keep
+// (mis_report_kept) past 45 days is removed with the pieces. In the day, once an hour and only while nobody waits in the
+// report lane, the catch-up opens the dashboard's dates again for the lists used in the last day, so a shift that ended
+// or a card saved since is built before the first open. A warm cut by 07:00 or by people waiting is tried again at the
+// next idle catch-up. The hour is kept per server: each server's memory gets warm, and the database keeps one copy.
 import {LOGBOOK_FAMILY,logbookDaySignatures,buildLogbookPieces} from './logbook-pieces.mjs';
 import {readPieceFingerprints,purgePieces,reportPrebuildEnabled,pieceKey} from './report-pieces.mjs';
+import {purgeKept} from './report-kept.mjs';
+import {warmTasks,runWarm} from './report-scopes.mjs';
 import {isLiveSlot} from './health-report.mjs';
 
 export const PREBUILD_CLAIM_KEY='report_prebuild_nightly';
@@ -53,10 +63,11 @@ const LOGBOOK_STORE={
 
 // runner: {prime({from,to})} (timing-steps-api.mjs). busy(): true while the report lane has people waiting.
 // batch: site-days built per statement; the run yields to other work between batches.
+// scopes: report-scopes.mjs createReportScopes. warmReads: manpower-report-api.mjs warm ({ot,shiftWise,register,hrFeed}).
 export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=console,runner=null,intervalMs=10*60000,
  nightlyMinutes=4*60,stopMinutes=7*60,keepDays=45,defaultDays=11,perPass=40,batch=6,firstRunMs=3*60000,
- isLive=()=>isLiveSlot(),busy=()=>false,env=process.env,store=LOGBOOK_STORE}){
- let running=false,settingsReady=false,lastRun=null,lastClaim=null;
+ isLive=()=>isLiveSlot(),busy=()=>false,env=process.env,store=LOGBOOK_STORE,scopes=null,warmReads=null,warmEveryMs=60*60000}){
+ let running=false,settingsReady=false,lastRun=null,lastClaim=null,lastWarm=null,lastWarmAt=null;
  let interval=null,first=null,nightlyTimer=null;
 
  const readClaim=async client=>(await client.query(READ_CLAIM_SQL,[PREBUILD_CLAIM_KEY])).rows[0]?.setting_value||null;
@@ -85,6 +96,22 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
   }
   return true;
  };
+ // One warm: the site lists, then their reads one at a time. A warm that was cut (07:00, or people waiting) leaves the
+ // hour open, so the next idle catch-up carries on; a failed list read waits the hour like a finished warm.
+ const warm=async(client,mode,date,{shouldStop=()=>false,stopWhenBusy=false,month,sinceMs})=>{
+  if(!scopes||!warmReads)return null;
+  const started=now();
+  try{
+   const lists=await scopes.list({client,...(sinceMs?{sinceMs}:{})});
+   const outcome=await runWarm(warmTasks(date,lists,{month,defaultDays}),warmReads,{shouldStop,busy:stopWhenBusy?busy:()=>false,now,log});
+   if(!outcome.stopped)lastWarmAt=now();
+   return lastWarm={mode,startedAt:iso(started),...outcome,ms:now()-started};
+  }catch(error){
+   lastWarmAt=now();
+   log.warn?.('Report warm: the site lists were not read:',error?.code||error?.message||error);
+   return lastWarm={mode,startedAt:iso(started),error:String(error?.code||error?.message||error)};
+  }
+ };
 
  const runOnce=async()=>{
   if(!reportPrebuildEnabled(env))return {skipped:'off'};
@@ -107,17 +134,30 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
    const result={mode:nightly?'nightly':'catch-up',startedAt:iso(started),built:0,failed:0,bytes:0,stopped:false};
    if(!nightly){
     await buildDays(client,(await staleDays(client,{from,to:yesterday})).slice(0,perPass),result);
+    if((lastWarmAt==null||now()-lastWarmAt>=warmEveryMs)&&!busy()){
+     const warmed=await warm(client,'day',clock.date,{stopWhenBusy:true,month:false,sinceMs:DAY_MS});
+     if(warmed)result.warm=warmed;
+    }
    }else{
     // Tonight's claim: a new one for a new date, or the one a cut run left (it carries on from what is missing).
     claim=claim?.date===clock.date?{...claim,stoppedAt:null}:{date:clock.date,startedAt:iso(started),doneAt:null,stoppedAt:null,built:0,failed:0,bytes:0};
     await saveClaim(client,claim);
     result.purged=await store.purge(client,keepFrom);
+    try{result.purgedKept=await purgeKept(client,keepFrom);}
+    catch(error){log.warn?.('Report pre-build: kept report pieces were not removed:',error?.code||error?.message||error);}
+    if(scopes)await scopes.prune(client).catch(error=>log.warn?.('Report pre-build: old site lists were not dropped:',error?.code||error?.message||error));
     const shouldStop=()=>{const t=istClock(now());return t.date!==clock.date||t.minutes>=stopMinutes;};
     const near=await buildDays(client,await staleDays(client,{from,to:yesterday}),result,{shouldStop,claim});
     if(near){
      try{await runner?.prime?.({from,to:yesterday});result.primed=true;}
      catch(error){result.primed=false;log.warn?.('Report pre-build: the Trip Timing reading was not read ahead:',error?.message||error);}
-     await buildDays(client,await staleDays(client,{from:keepFrom,to:dayFrom(from,-1)}),result,{shouldStop,claim});
+     const warmed=await warm(client,'nightly',clock.date,{shouldStop,month:true});
+     if(warmed){
+      result.warm=warmed;claim.warm=warmed.counts??null;
+      if(warmed.stopped)result.stopped=true;
+      await saveClaim(client,claim);
+     }
+     if(!result.stopped)await buildDays(client,await staleDays(client,{from:keepFrom,to:dayFrom(from,-1)}),result,{shouldStop,claim});
     }
     if(result.stopped)claim.stoppedAt=iso(now());else claim.doneAt=iso(now());
     await saveClaim(client,claim);
@@ -144,7 +184,7 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
    return true;
   },
   stop(){clearInterval(interval);clearTimeout(first);clearTimeout(nightlyTimer);interval=first=nightlyTimer=null;},
-  // /api/health performance.prebuild: tonight's claim as this server last saw it, and the last pass it made.
-  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun}),
+  // /api/health performance.prebuild: tonight's claim as this server last saw it, the last pass it made and its last warm.
+  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm}),
  };
 }

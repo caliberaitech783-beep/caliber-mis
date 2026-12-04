@@ -13,7 +13,7 @@ const TODAY='2026-12-20',YESTERDAY='2026-12-19',FROM11='2026-12-09',KEEP_FROM='2
 
 // Saved cards per site-day (their mark) and the stored pieces (their fingerprint), as the real store keeps them.
 function fakeDatabase({from='2026-11-01',to=TODAY}={}){
- const db={cards:new Map(),pieces:new Map(),settings:new Map(),lockedBy:null,built:[],purged:[],connects:0,gate:null};
+ const db={cards:new Map(),pieces:new Map(),settings:new Map(),lockedBy:null,built:[],purged:[],keptPurged:[],connects:0,gate:null};
  for(let date=from;date<=to;date=addDays(date,1))for(const site of SITES)db.cards.set(site+'|'+date,'m1');
  db.pool={connect:async()=>{
   db.connects++;const client={released:false};
@@ -26,6 +26,7 @@ function fakeDatabase({from='2026-11-01',to=TODAY}={}){
    if(/SELECT setting_value FROM app_settings WHERE setting_key=\$1/.test(sql)){
     const value=db.settings.get(params[0]);return {rows:value?[{setting_value:structuredClone(value)}]:[]};}
    if(/INSERT INTO app_settings/.test(sql)){db.settings.set(params[0],JSON.parse(params[1]));return {rows:[]};}
+   if(/^DELETE FROM mis_report_kept WHERE book_date<\$1$/.test(sql)){db.keptPurged.push(params[0]);return {rows:[],rowCount:0};}
    throw new Error('Unexpected SQL in the fake database: '+sql);
   };
   return client;
@@ -190,6 +191,78 @@ test('a failed batch is counted and the run goes on',async()=>{
  assert.equal(run.stats().lastRun.failed,6);
 });
 
+// Stage 2 (4 Dec 2026): after the default 11 days the nightly warms OT, Shift-wise and the attendance register of every site
+// list in use (server/services/report-scopes.mjs), then the month, then the HR feed; and removes kept pieces past 45 days.
+const HOUR=3600000;
+function warmFakes({lists=[{sites:null},{sites:['sasti ob']}],onRead=()=>{}}={}){
+ const reads=[],asked=[],pruned=[];
+ const read=family=>async task=>{reads.push({family,...task});onRead(family,task);};
+ return {reads,asked,pruned,scopes:{list:async(options={})=>{asked.push(options.sinceMs??'14 days');return lists;},prune:async()=>{pruned.push(true);return 0;}},
+  warmReads:{ot:read('ot'),shiftWise:read('shift-wise'),register:read('register'),hrFeed:read('hr-feed')}};
+}
+test('the nightly warms every site list in use after the default 11 days and before the older days, and keeps the counts',async()=>{
+ const db=fakeDatabase(),order=[];
+ db.onBuild=days=>order.push('build '+days[0].date);
+ const fakes=warmFakes({onRead:family=>order.push('warm '+family)});
+ const {run,clock}=runner(db,{overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads}});
+ const night=await run.runOnce();
+ assert.equal(night.mode,'nightly');
+ const firstWarm=order.findIndex(step=>step.startsWith('warm')),lastWarm=order.findLastIndex(step=>step.startsWith('warm'));
+ assert.ok(order.slice(0,firstWarm).every(step=>step.slice(6)>=FROM11),'the default 11 days are built first');
+ assert.ok(order.slice(lastWarm+1).length>0&&order.slice(lastWarm+1).every(step=>step.startsWith('build ')&&step.slice(6)<FROM11),'the older days after the warm');
+ assert.deepEqual(fakes.asked,['14 days'],'the site lists seen in the last 14 days');
+ const dashboard={from:FROM11,to:YESTERDAY},month={from:'2026-12-01',to:YESTERDAY};
+ assert.deepEqual(fakes.reads,[{family:'ot',sites:null,...dashboard},{family:'shift-wise',sites:null,...dashboard},{family:'register',sites:null,...dashboard},
+  {family:'ot',sites:['sasti ob'],...dashboard},{family:'shift-wise',sites:['sasti ob'],...dashboard},{family:'register',sites:['sasti ob'],...dashboard},
+  {family:'register',sites:null,...month},{family:'register',sites:['sasti ob'],...month},{family:'hr-feed',sites:null,...month}]);
+ const claim=db.settings.get(PREBUILD_CLAIM_KEY);
+ assert.deepEqual(Object.fromEntries(Object.entries(claim.warm).map(([family,c])=>[family,[c.done,c.failed]])),{ot:[2,0],'shift-wise':[2,0],register:[2,0],'register-month':[2,0],'hr-feed':[1,0]});
+ assert.ok(claim.doneAt);assert.equal(run.stats().warm.mode,'nightly');
+ assert.deepEqual(db.keptPurged,[KEEP_FROM],'kept report pieces older than 45 days are removed');assert.equal(fakes.pruned.length,1,'site lists not seen for 14 days are dropped');
+ // The catch-up within the hour after the warm does not warm again; at 05:05 it warms the dashboard dates of the last day's lists.
+ clock.now=at(TODAY,'04:30');await run.runOnce();assert.equal(fakes.reads.length,9);
+ clock.now=at(TODAY,'05:05');const day=await run.runOnce();
+ assert.equal(day.mode,'catch-up');assert.deepEqual(fakes.reads.slice(9).map(r=>r.family),['ot','shift-wise','register','ot','shift-wise','register']);
+ assert.deepEqual(fakes.asked.slice(1),[24*HOUR],'the day-time warm takes the site lists seen in the last day');
+});
+
+test('the warm stops at 07:00 IST with the nightly, and a failed warm read is counted while the rest go on',async()=>{
+ const db=fakeDatabase();
+ for(const key of keysOf(KEEP_FROM,YESTERDAY))db.pieces.set(key,'fp:m1');
+ let clockRef;
+ const fakes=warmFakes({onRead:family=>{clockRef.now+=6*60000;if(family==='ot')throw new Error('too large');}});
+ const {run,clock}=runner(db,{now:at(TODAY,'06:50'),overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads}});
+ clockRef=clock;
+ const result=await run.runOnce();
+ assert.equal(result.mode,'nightly');assert.equal(result.stopped,true);
+ assert.deepEqual(fakes.reads.map(r=>r.family),['ot','shift-wise'],'06:50 and 06:56 start; nothing starts at 07:02');
+ const claim=db.settings.get(PREBUILD_CLAIM_KEY);
+ assert.equal(claim.doneAt,null);assert.ok(claim.stoppedAt);
+ assert.deepEqual(claim.warm.ot,{done:0,failed:1,ms:6*60000});assert.equal(claim.warm['shift-wise'].done,1);
+});
+
+test('the day-time warm runs once an hour, only while nobody waits in the report lane, with the dashboard dates only',async()=>{
+ const db=fakeDatabase();
+ for(const key of keysOf(KEEP_FROM,YESTERDAY))db.pieces.set(key,'fp:m1');
+ db.settings.set(PREBUILD_CLAIM_KEY,{date:TODAY,startedAt:'x',doneAt:'y',built:0,failed:0,bytes:0});
+ let busy=false;
+ const fakes=warmFakes({lists:[{sites:['sasti ob']}],onRead:family=>{if(family==='ot'&&clock.now>=at(TODAY,'12:00')&&clock.now<at(TODAY,'12:30'))busy=true;}});
+ const {run,clock}=runner(db,{now:at(TODAY,'10:00'),overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads,busy:()=>busy}});
+ assert.equal((await run.runOnce()).warm.ran,3);
+ assert.deepEqual(fakes.reads.map(r=>[r.family,r.from,r.to]),[['ot',FROM11,YESTERDAY],['shift-wise',FROM11,YESTERDAY],['register',FROM11,YESTERDAY]]);
+ clock.now=at(TODAY,'10:50');assert.equal((await run.runOnce()).warm,undefined,'not again within the hour');
+ clock.now=at(TODAY,'11:00');busy=true;assert.deepEqual(await run.runOnce(),{skipped:'report lane busy'});
+ busy=false;clock.now=at(TODAY,'11:10');assert.equal((await run.runOnce()).warm.ran,3);
+ // Someone opens a report while the warm runs: it stops before the next read.
+ clock.now=at(TODAY,'12:20');const cut=await run.runOnce();
+ assert.equal(cut.warm.ran,1);assert.equal(cut.warm.stopped,true);
+ assert.equal(fakes.reads.length,7);
+ // The cut warm does not wait the hour: the next idle catch-up carries it on.
+ busy=false;clock.now=at(TODAY,'12:30');assert.equal((await run.runOnce()).warm.ran,3,'carried on at the next idle catch-up');
+ clock.now=at(TODAY,'12:40');assert.equal((await run.runOnce()).warm,undefined,'then not again within the hour');
+ assert.equal(fakes.reads.length,10);
+});
+
 test('the next 04:00 IST is worked out on the Indian clock',()=>{
  assert.equal(nextNightlyDelay(at(TODAY,'03:59'),240),60000+5000);
  assert.equal(nextNightlyDelay(at(TODAY,'04:00'),240),24*3600000+5000);
@@ -201,5 +274,8 @@ test('the server starts the run on the live slot and /api/health shows performan
  assert.match(server,/if\(reportPrebuildEnabled\(\)&&isLiveSlot\(\)\)logBooks\.reportPrebuild\.start\(\);/);
  assert.match(server,/performance:\{[^\n]*prebuild:prebuildStats\(\)/);
  const books=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
- assert.match(books,/const reportPrebuildRun=reportPrebuild\(\{pool,ensure,runner:timingSteps,busy:\(\)=>\{const s=lane\.stats\?\.\(\);return Boolean\(s&&\(s\.waiting>0\|\|s\.active>=s\.slots\)\);\}\}\);/);
+ assert.match(books,/const reportPrebuildRun=reportPrebuild\(\{pool,ensure,runner:timingSteps,busy:\(\)=>\{const s=lane\.stats\?\.\(\);return Boolean\(s&&\(s\.waiting>0\|\|s\.active>=s\.slots\)\);\},scopes:reportScopes,warmReads:manpowerReports\.warm\}\);/);
+ // Stage 2: the Manpower reads note their site lists in the same list the run warms.
+ assert.match(books,/const reportScopes=createReportScopes\(\{pool\}\);/);
+ assert.match(books,/registerManpowerReports\(app,\{[^\n]*scopes:reportScopes[^\n]*\}\);/);
 });

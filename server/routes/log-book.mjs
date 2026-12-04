@@ -15,6 +15,7 @@ import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle,NO_TRIP_VEHICLE_ME
 import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
 import {reportPrebuild} from '../services/report-prebuild.mjs';
+import {createReportScopes} from '../services/report-scopes.mjs';
 import {REPORT_PIECES_SCHEMA} from '../services/report-pieces.mjs';
 import {REPORT_KEPT_SCHEMA} from '../services/report-kept.mjs';
 import {TIMING_UNUSED_CARD_FIELDS,TIMING_UNUSED_TRIP_FIELDS,logBooksForTiming} from '../rules/timing-card-fields.mjs';
@@ -420,7 +421,9 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  const batchEditAccess=(req,res,next)=>req.query?.siteBatchEdit==='1'?next():requireAdministrator(req,res,next);
  // The public holidays the attendance register marks PH / PH-P (owner, 3 Dec 2026), as the Final Attendance Roster does.
  registerRegisterHolidays(app,{pool,protect});
- const manpowerReports=registerManpowerReports(app,{pool,protect,ensureBooks:ensure,withHandovers:withVlbTripHandovers,lane});
+ // The site lists OT, Shift-wise, the register and the HR feed are opened with; the 4 a.m. run warms those reads for each.
+ const reportScopes=createReportScopes({pool});
+ const manpowerReports=registerManpowerReports(app,{pool,protect,ensureBooks:ensure,withHandovers:withVlbTripHandovers,lane,scopes:reportScopes});
  registerBiometricAttendance(app,{pool,protect,ensureBooks:ensure});
  registerAttendanceSheetCheck(app,{pool,protect});
  const attendanceAccess=(req,res,next)=>{
@@ -862,8 +865,9 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  const attendanceDayStore=attendanceDayStoreSweep({pool,ensure});
  const operationsDayStore=operationsDayStoreSweep({pool,ensure});
  // The 4 a.m. run of the log book pieces and the day-time catch-up (report-prebuild.mjs); server.mjs starts it. The
- // catch-up waits while people are waiting in the report lane.
- const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));}});
+ // catch-up waits while people are waiting in the report lane. After the default days it warms the Manpower reads of
+ // every site list in use (Stage 2), and again once an hour in the day while the lane is idle.
+ const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));},scopes:reportScopes,warmReads:manpowerReports.warm});
  // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
  return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
   // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).

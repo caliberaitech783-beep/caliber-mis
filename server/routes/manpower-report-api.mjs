@@ -201,7 +201,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,otDates=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches}),
  // keep: the database tier of the stores below (mis_report_kept; REPORT_PREBUILD=0 turns it off). clock: the time of a read.
  // viewWeeks: the store of the four Manpower views' weeks (Stage 2, 4 Dec 2026).
- keep=reportPrebuildEnabled(),clock=Date.now,viewWeeks=answerCache}){
+ // scopes: where each open notes the site list it was made with (server/services/report-scopes.mjs), for the 4 a.m. warm.
+ keep=reportPrebuildEnabled(),clock=Date.now,viewWeeks=answerCache,scopes=null}){
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
  // The dates of the HR feed being built now, by piece key: a second read that needs one waits for it instead of building it too.
@@ -222,6 +223,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const filters=manpowerFilters(req.query);
    if(filters.site)requireLogBookSite(req.logBookScope,filters.site);
    await ensureBooks();
+   if(req.query.view==='ot'||Object.hasOwn(MANPOWER_VIEWS,req.query.view))scopes?.note(req.logBookScope?.sites??null);
    // The Category card list is one day's cards, read when a date is opened; a longer list is the old 38 MB read.
    if(req.query.view==='category-cards'&&filters.from!==filters.to)return res.status(400).json({error:'The saved card list is read one day at a time. Open a date first.'});
    if(req.query.view==='ot'){
@@ -277,7 +279,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // Every saved card counts, as before; open batches are not left out here. Trip counts come from each card's own trip rows.
  // OT & Multiple Duties: read with ATTENDANCE_CARD_FIELDS and kept date by date (see OT_DATE_KEEP_MS above).
  // timing gets the Server-Timing header of the read that built the answer.
- const readOtWeeks=(req,filters,timing={})=>lane.run(reportKey('manpower-ot',req),async()=>{
+ // piecesOnly (the 4 a.m. warm): builds and keeps the dates that are missing and puts no answer together; its own lane key,
+ // so it never hands its result to a person's read or takes theirs.
+ const readOtWeeks=(req,filters,timing={},{piecesOnly=false}={})=>lane.run(reportKey(piecesOnly?'manpower-ot-pieces':'manpower-ot',req),async()=>{
   let client;const builds=[];
   const watch=otTimes.start(),about={days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1};
   try{
@@ -358,6 +362,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    client.release();client=null;
    await Promise.all(builds);
    watch.mark('build');
+   if(piecesOnly)return {dates:plans.length,built:missing.length};
    const text=await buildInWorker('manpower-ot-answer',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope});
    watch.mark('answer');
    const steps=watch.done({...about,from:missing.length?'build':'kept dates',dates:plans.length,datesKept:plans.length-missing.length,datesBuilt:missing.length,builds:runs.length,
@@ -373,7 +378,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // each site by them), the fingerprint of every site-day's cards and of their batch links, the zero-trip entries, HR's
  // changes, and the clock mark of the week's dates (a shift that ends changes which shifts are missing their batch). A
  // repeat open builds no week; a saved card or a locked batch builds only its week again. The weeks are joined on a worker.
- const readWeeks=(req,filters,view)=>lane.run(reportKey('manpower-'+view,req),async()=>{
+ // piecesOnly (the 4 a.m. warm): builds and keeps the missing weeks and puts no answer together, on its own lane key.
+ const readWeeks=(req,filters,view,{piecesOnly=false}={})=>lane.run(reportKey('manpower-'+view+(piecesOnly?'-pieces':''),req),async()=>{
   let client;const keptView=keptViews?.get(view)??null;
   try{
    client=await pool.connect();
@@ -407,10 +413,11 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     return plan;
    });
    if(keptView)await keptView.load(client,plans.map(plan=>plan.key));
-   const weeks=[];
+   const weeks=[];let built=0;
    for(const plan of plans){
     const kept=keptView?keptView.get(plan.key):null;
     if(kept){weeks.push({window:plan.window,json:kept});continue;}
+    built+=1;
     const rowsJson=await slimCards(client,plan.range,sites,REPORT_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
     // The week is built on a worker thread (buildManpowerWeek), so card saving is not frozen while a month is read;
     // the cards and masters go over as JSON text, the cheapest hand-over for the main thread.
@@ -420,6 +427,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    }
    await client.query('COMMIT');
    client.release();client=null;
+   if(piecesOnly)return {weeks:plans.length,built};
    // The weeks are joined, the Category counts of every card worked out (about 1.3 s for a month of every site) and the
    // answer cut to the login's sites on the worker too.
    return await buildInWorker('manpower-view-answer',{weeks,filters,view,scope});
@@ -441,6 +449,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    // locked day before the dates to the register answer (server/rules/attendance-read.mjs attendanceAnswer otPay).
    const otPay=!hr&&req.query.with==='ot-pay';
    await ensureBooks();
+   // The register's site list is noted for the 4 a.m. warm; the warm's own reads (req.warm) and HR Pulse's are not.
+   if(!hr&&!req.warm)scopes?.note(req.logBookScope?.sites??null);
    // steps: where this read's time went (server/services/attendance-read-times.mjs); none when another read's answer is shared.
    let steps=null;
    const body=await lane.run(reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
@@ -649,12 +659,24 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // The register's own answer (the same as GET /api/reports/manpower/attendance) for a read the server makes itself: the Final
  // Attendance Roster reads one site's month through it (server/routes/final-roster.mjs), so both always count the same duties.
  // scope: the site access of the read ({sites:[canonical site names]} or {sites:null}); at most 31 days.
- const attendanceRead=({from,to,scope})=>new Promise((resolve,reject)=>{
+ // warm (the 4 a.m. warm): the answer is made and kept as for a person, but not read back here, and no site list is noted.
+ const attendanceRead=({from,to,scope,warm=false})=>new Promise((resolve,reject)=>{
   const refused=(status,body)=>reject(Object.assign(new Error(body?.error||'The attendance could not be read.'),{status}));
   const res={set(){return res;},type(){return res;},status(code){return {json:body=>refused(code,body)};},
-   send(body){try{resolve(JSON.parse(body));}catch(error){reject(error);}}};
-  void readAttendance(false)({query:{from,to},logBookScope:{sites:scope?.sites??null}},res,reject).catch(reject);
+   send(body){if(warm)return resolve(true);try{resolve(JSON.parse(body));}catch(error){reject(error);}}};
+  void readAttendance(false)({query:{from,to},logBookScope:{sites:scope?.sites??null},warm},res,reject).catch(reject);
  });
+ // The 4 a.m. warm (server/services/report-scopes.mjs): the reads people make, for a site list (null: every site), as the
+ // dashboard's Sr 3 OT & Multiple Duties, Sr 6 Attendance Shift-wise (the Equipment Wise view) and Sr 5 / the menu's
+ // attendance register make them, and the HR feed as HR Pulse reads it. What is missing is built and kept under the same
+ // keys; OT and Shift-wise put no answer together, the register keeps its answer in memory for the first open here.
+ const warmRequest=sites=>({query:{},logBookScope:{sites},warm:true});
+ const warm={
+  ot:({from,to,sites=null})=>readOtWeeks(warmRequest(sites),manpowerFilters({from,to}),{},{piecesOnly:true}),
+  shiftWise:({from,to,sites=null})=>readWeeks(warmRequest(sites),manpowerFilters({from,to}),'equipment',{piecesOnly:true}),
+  register:({from,to,sites=null})=>attendanceRead({from,to,scope:{sites},warm:true}),
+  hrFeed:({from,to})=>hrFeedDays({from,to}).then(days=>days.length),
+ };
  // Earlier red / orange repeats per driver, read only when someone asks for them.
  // Only the card fields that decide a duty are read, one week at a time, from all three log books.
  app.get('/api/reports/manpower/ot-history',...protect,async(req,res,next)=>{
@@ -716,5 +738,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // kept: the database tier of the stores (flush: every write queued so far made; stats: per store).
- return {hrFeedDays,attendanceRead,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats())}};
+ return {hrFeedDays,attendanceRead,warm,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats())}};
 }
