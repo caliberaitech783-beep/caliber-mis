@@ -1,13 +1,16 @@
 // The No-PH list and the Mess exemption list of a site (owner, 4 Dec 2026; rule: shared/pay-lists.mjs; routes:
 // server/routes/pay-lists.mjs). An Excel of Employee ID and Name is the site's whole list; the screen shows who it adds and
 // who it removes, and nothing changes until the OTP is entered (No-PH: the site's RHR; Mess exemption: Mohit Chadda only).
+// Every change sanctioned with the OTP has its PDF: sent to Mohit Chadda on Telegram, and here under "Sanctioned changes"
+// (owner, 5 Dec 2026: "a PDF ... for every such OTP passed").
 import React,{useEffect,useState} from 'react';
+import {downloadBlob} from './download-history.mjs';
 import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_HEADINGS,PAY_LIST_OTP_MINUTES,readPayListSheet,payListChange} from '../shared/pay-lists.mjs';
 
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const people=count=>`${count} ${count===1?'person':'people'}`;
 
-export default function PayLists({ask,sites=[],site:openSite=''}){
+export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
  const [site,setSite]=useState(openSite&&sites.includes(openSite)?openSite:sites.length===1?sites[0]:''),[kind,setKind]=useState(PAY_LIST_KINDS[0]);
  const [data,setData]=useState(null),[sheet,setSheet]=useState(null),[otps,setOtps]=useState({}),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const load=async where=>{setData(null);if(!where)return;setData(await ask('/api/final-roster/pay-lists?site='+encodeURIComponent(where)));};
@@ -32,8 +35,13 @@ export default function PayLists({ask,sites=[],site:openSite=''}){
  });
  const verify=w=>run('verify',async()=>{
   const answer=await ask('/api/final-roster/pay-lists/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})});
-  setNotice(`${answer.label} of ${answer.site}: ${people(answer.total)} now (${answer.added} added, ${answer.removed} removed).`);await load(site);
+  setNotice(`${answer.label} of ${answer.site}: ${people(answer.total)} now (${answer.added} added, ${answer.removed} removed). ${answer.pdfSentTo?.length?'Its PDF went to Mohit Chadda on Telegram.':'Its PDF is under Sanctioned changes below.'}`);await load(site);
  });
+ const pdf=d=>run('pdf:'+d.id,async()=>{
+  const name=`${d.label}-${site}-${String(d.at||'').slice(0,10)}.pdf`.replace(/[^A-Za-z0-9.-]+/g,'-');
+  downloadBlob(await askFile('/api/final-roster/pay-lists/pdf?id='+encodeURIComponent(d.id)),name,{title:`${d.label} of ${site}, sanctioned ${stamp(d.at)}`});
+ });
+ const done=(data?.done||[]).filter(d=>d.kind===kind);
  const same=sheet&&!sheet.change.added.length&&!sheet.change.removed.length;
  return <div className="am-form fr-ph fr-paylists">
   <h2>No-PH list and Mess exemption list</h2>
@@ -59,6 +67,12 @@ export default function PayLists({ask,sites=[],site:openSite=''}){
    {now.length?<table className="fr-many-table"><thead><tr><th>Sr</th><th>Employee ID</th><th>Name</th><th>Added on</th><th>Asked by</th><th>Sanctioned by</th></tr></thead>
     <tbody>{now.map((p,i)=><tr key={p.number}><td>{i+1}</td><td>{p.employeeId}</td><td>{p.name}</td><td>{stamp(p.at)}</td><td>{p.by}</td><td>{p.sanctionedBy}</td></tr>)}</tbody></table>
     :<p className="am-note">Nobody is on this list at {site}.</p>}
+   {done.length>0&&<>
+    <h3>Sanctioned changes · {list.label} of {site}</h3>
+    <table className="fr-many-table"><thead><tr><th>Sanctioned on</th><th>People after</th><th>Added</th><th>Removed</th><th>Asked by</th><th>Sanctioned by</th><th>PDF</th></tr></thead>
+     <tbody>{done.map(d=><tr key={d.id}><td>{stamp(d.at)}</td><td>{d.total}</td><td>{d.added}</td><td>{d.removed}</td><td>{d.by}</td><td>{d.sanctionedBy}</td>
+      <td><button type="button" disabled={Boolean(busy)} onClick={()=>void pdf(d)}>{busy==='pdf:'+d.id?'Making…':'PDF'}</button></td></tr>)}</tbody></table>
+   </>}
    <h3>Upload the new list</h3>
    <p className="am-note">First row: {PAY_LIST_HEADINGS.join(' · ')}. One person a row; the name is taken from Employee Master. Every person must be on the Employee Master list of {site}.</p>
    <label className="fr-many-file">Excel file (.xlsx)<input type="file" accept=".xlsx" disabled={Boolean(busy)} onChange={readFile}/></label>
