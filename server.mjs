@@ -8140,7 +8140,7 @@ pulseBreakdownMirror=String(process.env.PULSE_BREAKDOWN_MIRROR||'').trim().toLow
 // A closed batch is told to HR Pulse for its approval on Telegram (server/services/hr-batch-outbox.mjs). Like the site-move
 // outbox it is made further down, with the HR connection; it is read only when a batch is closed or reopened.
 let hrBatchOutbox=null;
-const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},batchEvents:()=>hrBatchOutbox});
+const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},tripExceptionOtp:{deliver:request=>tripExceptionOtpDelivery.send(request)},batchEvents:()=>hrBatchOutbox});
 // PM approvals by OTP for express site transfers and new equipment raised from a VLB/ELB batch.
 // Telegram first, WhatsApp fallback. Pulse is the only Equipment master: vehicle transfers are
 // completed in Pulse through its MIS bridge (switch on the Pulse Master Sync page); new assets are
@@ -8165,6 +8165,8 @@ app.put('/api/pulse-transfer-write',requireSession,requireAdministrator,async(re
     changedFields:[{field:'Send vehicle transfers to Pulse',before:before.on?'ON':'OFF',after:saved.on?'ON':'OFF'}]};
   res.json({...saved,mode:await pulseMasterWriter.transferMode(),waiting:await transferPulseQueue.waiting()});
 }catch(error){next(error)}});
+// Trip Timing exception codes (owner, spec 2026-12-03): Telegram only, no WhatsApp.
+const tripExceptionOtpDelivery=createOtpDelivery({pool,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)})});
 const expressOtpDeps={pool,requireSession,accessContext:vehicleTransferAccessContext,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),pulseWriter:pulseMasterWriter,ensureSchema:()=>logBooks.initialize()};
 // Fetch from Pulse-II with OTP: the one way a worker's site changes (owner, 22 Nov 2026). The OTP goes to the
 // Project Manager of the site the worker is leaving, by the same delivery as a vehicle transfer.

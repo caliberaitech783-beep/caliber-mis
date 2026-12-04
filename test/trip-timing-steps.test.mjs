@@ -2,9 +2,9 @@
 // and the screen shows them. They must be exactly what the screen worked out inline before, step by step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BANDS,EXCEPTION_KEY,GROUPS,MODES,tripEntries,summarise,delayedEntries,groupKey,overlapPairs,summariseOverlaps,overlapSlotKey,withExceptionTime,addExceptionRule} from '../shared/trip-timing-report.mjs';
+import {BANDS,EXCEPTION_KEY,GROUPS,MODES,tripEntries,summarise,delayedEntries,groupKey,overlapPairs,summariseOverlaps,overlapSlotKey,withExceptionTime} from '../shared/trip-timing-report.mjs';
 import {EVERY,timingView,overlapView} from '../shared/trip-timing-steps.mjs';
-import {reading,assertPlain} from './helpers/report-steps-reading.mjs';
+import {reading,assertPlain,approvedStopsFor} from './helpers/report-steps-reading.mjs';
 
 // Today's inline code of TripTimingReport (src/trip-timing-report.jsx before 3 Dec 2026), kept here as the reference.
 function inlineTiming(entries,{mode,site,slot,category,group,item,band,card,loading}){
@@ -41,7 +41,7 @@ function inlineOverlap(entries,{matches,site,slot,box,pairId}){
 
 const {records,assets}=reading();
 const raw=tripEntries(records,{assets});
-const ruled=withExceptionTime(raw,addExceptionRule([],{from:'06:20',to:'06:50',reason:'Blasting',site:'',slot:'',where:'All sites'}).rules);
+const ruled=withExceptionTime(raw,approvedStopsFor(raw));
 
 test('the made-up reading has every case the steps must carry',()=>{
  assert.ok(raw.length>200);

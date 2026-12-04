@@ -178,6 +178,11 @@ export const AUTOMATIONS=[
   format:'Site-wise: cards and batches still on Day, Night or 12 Hrs (VLB and ELB apart), the total, and how to correct a card',controlledIn:'This page; live server only',
   telegram:context=>state(context.shiftRuleReminder?.live&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-rule-pending']},
   why:context=>[need(context.shiftRuleReminder?.live,'this is not the live server'),misBotWhy(context)]},
+ // Owner, 4 Dec 2026 (Trip Timing exception time): breakfast times and daily stops, approved by a Telegram code. Not a channel line: a channel copy would carry the code.
+ {code:'A32',key:'trip-exception-otp',name:'Trip exception time approval code',category:'Approvals',rule:'A site sends its breakfast times or a day\'s stop times (blasting, strike, other) for Trip Timing',
+  trigger:'At once, on request',people:'Dhruv and Mohit',format:'6-digit code with the site, date and stop times',controlledIn:'This page',
+  telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['trip-exception-otp']},
+  why:context=>[misBotWhy(context)],offWarning:CODE_WARNING},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 

@@ -7,6 +7,9 @@ import BatchStatusReport from './batch-status-report.jsx';
 import SavedReportSteps,{CLOSED_STEPS} from './saved-report-steps.jsx';
 import {hasReportSteps} from './saved-report-steps-model.mjs';
 import TripTimingReport from './trip-timing-report.jsx';
+import {canAskTripException} from '../shared/mis-application-access.mjs';
+// The same 900 px line the menu uses (main.jsx responsiveMobile), so the link and the menu agree on a phone.
+const misView=()=>typeof window!=='undefined'&&window.matchMedia?.('(max-width: 900px)').matches?'mobile':'desktop';
 import LoadingMachineReport from './loading-machine-report.jsx';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useTimingSteps,servedLoadText,stepKind} from './timing-steps-client.mjs';
@@ -133,11 +136,11 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  const step=useStepReading({id,filters,monthly,open,token:session.token,reload,enabled:stepped&&valid});
  // Trip Timing & Gap and Loading (Chart): the screen says what it has open (onScreenState) and the server answers it.
  const served=SERVED_STEPS.has(id);
- const [lifted,setLifted]=useState({id:'',state:null,rules:null});
- const screenState=lifted.id===id?lifted:{state:null,rules:null};
- const onScreenState=useCallback(({state,rules})=>setLifted(previous=>{const next={id,state,rules:rules||null};return JSON.stringify(previous)===JSON.stringify(next)?previous:next;}),[id]);
- const timing=useTimingSteps({id,filters,state:screenState.state,rules:screenState.rules,token:session.token,reload,enabled:served&&valid});
- const servedReady=served&&timing.current&&!timing.busy&&!timing.error&&JSON.stringify(timing.answered)===JSON.stringify(screenState.state);
+ const [lifted,setLifted]=useState({id:'',state:null,view:'approved'});
+ const screenState=lifted.id===id?lifted:{state:null,view:'approved'};
+ const onScreenState=useCallback(({state,view})=>setLifted(previous=>{const next={id,state,view:view==='standard'?'standard':'approved'};return JSON.stringify(previous)===JSON.stringify(next)?previous:next;}),[id]);
+ const timing=useTimingSteps({id,filters,state:screenState.state,view:screenState.view,token:session.token,reload,enabled:served&&valid});
+ const servedReady=served&&timing.current&&!timing.busy&&!timing.error&&JSON.stringify(timing.answered)===JSON.stringify(screenState.state)&&timing.answeredView===screenState.view;
  useEffect(()=>{let stopped=false;setError('');if(!valid||stepped||served){setBusy(false);return;}
    // The commercial reports have no data source yet: they show what they need without reading any card.
    if(requirements[id]){setBusy(false);setData({records:[],cards:[],assets:[],shifts:[],reportRange:filters.from+'|'+filters.to});return;}
@@ -171,7 +174,7 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
   {stepped&&valid&&!step.error&&step.result&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{step.result.totals.logbooks}</b> logbooks</span><span><b>{step.result.totals.assets}</b> assets</span><span><b>{step.result.totals.trips}</b> trips</span><span><b>{step.result.totals.reportRows}</b> report rows</span></div>{step.result.note&&<p className="op-notice">{step.result.note}</p>}{id==='scans'&&step.result.scanConnected===false&&<p role="status">Scan data source is not available.</p>}
    <SavedReportSteps key={id} id={id} title={definition.title} period={filters.from+' to '+filters.to} levels={step.result.levels} answered={step.answered} open={open} onOpen={setOpen} busy={step.busy} ReportSection={ReportSection} dataReady={step.current&&!step.busy} recordDateFilter={recordDateFilter}/></>}
   {served&&valid&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p>{timing.totals&&<div className="op-totals"><span><b>{timing.totals.logbooks}</b> logbooks</span><span><b>{timing.totals.assets}</b> assets</span><span><b>{timing.totals.trips}</b> trips</span><span><b>{timing.totals.reportRows}</b> report rows</span></div>}
-   {id==='timing'?<TripTimingReport key={id} served={timing} onState={onScreenState} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>
+   {id==='timing'?<TripTimingReport key={id} served={timing} onState={onScreenState} canAskException={canAskTripException(session,misView())} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>
     :<LoadingMachineReport key={id} served={timing} onState={onScreenState} pulseBreakdownsError={timing.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={table}/>}</>}
   {!stepped&&!served&&data&&valid&&!error&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{selected.length}</b> logbooks</span><span><b>{new Set(selected.map(r=>r.assetId)).size}</b> assets</span><span><b>{selected.reduce((s,r)=>s+r.tripsTotal,0)}</b> trips</span><span><b>{report.rows.length}</b> report rows</span></div>{requirements[id]&&<p className="op-notice"><b>Additional data required:</b> {requirements[id]}.</p>}{report.note&&id!=='timing'&&<p className="op-notice">{report.note}</p>}{id==='scans'&&data.scanConnected===false&&<p role="status">Scan data source is not available.</p>}{id==='timing'?<TripTimingReport records={selected} assets={data.assets} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>:id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={table}/>:table}</>}
  </section>;

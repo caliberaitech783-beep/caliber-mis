@@ -4,12 +4,24 @@
 // loading machines running, in breakdown (on the ELB and in Pulse), part-time in breakdown and with no ELB.
 import assert from 'node:assert/strict';
 import {normalise} from '../../src/operations-report-model.mjs';
+import {canonicalSiteName} from '../../shared/site-location.mjs';
 
 export const SITES=['Sasti OC','Jayant OC','Nigahi OC'],DATES=['2026-11-28','2026-11-29','2026-11-30'];
 const SHIFTS=[{shiftName:'Shift A',masterShiftStart:'06:00:00',cardShift:'I',bookShiftCode:'S1'},{shiftName:'Shift B',masterShiftStart:'14:00:00',cardShift:'II',bookShiftCode:'S2'}];
 const clock=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 // The IST clock time of a date as a UTC instant.
 const at=(date,minutes)=>new Date(Date.parse(date+'T00:00:00.000Z')+(minutes-330)*60000).toISOString();
+
+// Approved stops of 06:20 to 06:50 for every site, date and shift of these entries (the same rule shape as shared/trip-exception-rules.mjs).
+export function approvedStopsFor(entries,{from='06:20',to='06:50'}={}){
+ const rules=new Map();
+ for(const e of entries){
+  if(!['I','II','III'].includes(e.shiftCode))continue;
+  const key=JSON.stringify([e.site,e.shiftCode,e.date]);
+  if(!rules.has(key))rules.set(key,{kind:'stop',site:canonicalSiteName(e.site),siteLabel:e.site,shift:e.shiftCode,date:e.date,from,to,reason:'Blasting',note:'',approverName:'Dhruv'});
+ }
+ return [...rules.values()];
+}
 
 export function reading(){
  const records=[],assets=[];let id=0;
