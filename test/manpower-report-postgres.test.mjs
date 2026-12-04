@@ -284,4 +284,18 @@ test('the masters key moves only with the fields the reports read, the lines and
   const data=(await pool.query('SELECT record_data FROM master_records WHERE id=$1',[door])).rows[0].record_data;
   await pool.query('DELETE FROM master_records WHERE id=$1',[door]);await add('Equipment master',data);
  });
+ // The kept masters use the hashes: HR's copy keeps the text and the key; a name edit reads again under a new key.
+ const {createKeptMasters}=await import('../server/routes/manpower-report-api.mjs');
+ const keep=createKeptMasters(),first=await keep(pool);
+ await edit(driver,{hrCopiedAt:'2026-12-04T11:00:00Z',employeeMasterRevision:8});
+ const copied=await keep(pool);
+ assert.deepEqual([copied.kept,copied.changed],[true,[]]);
+ assert.equal(copied.mastersKey,first.mastersKey);assert.equal(copied.mastersJson,first.mastersJson);
+ await edit(driver,{name:'Edited Again'});
+ const renamed=await keep(pool);
+ assert.deepEqual([renamed.kept,renamed.changed],[false,['Employee master']]);assert.notEqual(renamed.mastersKey,first.mastersKey);
+ assert.ok(JSON.parse(renamed.mastersJson).employees.some(e=>e.name==='Edited Again'));
+ // A fresh server makes the same key from the same lines.
+ assert.equal((await createKeptMasters()(pool)).mastersKey,renamed.mastersKey);
+ assert.deepEqual(keep.stats().sameKey,1);
 });

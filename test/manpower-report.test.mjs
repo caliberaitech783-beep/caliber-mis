@@ -876,9 +876,13 @@ test('the register read the server makes itself gives the same answer as the rou
 // 21 s the first time, 3 to 5 s when the answer was already kept, and the store of kept texts full (190 of 200 MB, 24
 // texts) with 6 hits against 73 misses.
 test('the master lists are read again only when one of them has changed',async()=>{
- const {createKeptMasters,MASTERS_MARK_SQL}=await import('../server/routes/manpower-report-api.mjs');
- let answer={n:3,mark:'m1'},reads=0;
- const client={async query(sql,args){assert.equal(sql,MASTERS_MARK_SQL);assert.ok(args[0].includes('Employee master')&&args[0].includes('Shift Master'));return {rows:answer?[answer]:[]};}};
+ const {createKeptMasters,MASTERS_MARK_SQL,MASTERS_KEY_SQL}=await import('../server/routes/manpower-report-api.mjs');
+ let answer={n:3,mark:'m1'},reads=0,hashRun=0;
+ // Every mark that moves here comes with a new hash of the Employee master: a field the reports read changed.
+ const client={async query(sql,args){
+  assert.ok(args[0].includes('Employee master')&&args[0].includes('Shift Master'));
+  if(sql===MASTERS_KEY_SQL)return {rows:[{master_name:'Employee master',hash:String(++hashRun).padStart(32,'0')}]};
+  assert.equal(sql,MASTERS_MARK_SQL);return {rows:answer?[answer]:[]};}};
  const keep=createKeptMasters({read:async()=>{reads++;return {shifts:[{id:'31'}],mastersJson:'{"employees":['+reads+']}'};}});
  const first=await keep(client),again=await keep(client);
  assert.equal(reads,1,'the same count and mark: the lists are not read again');
@@ -892,6 +896,46 @@ test('the master lists are read again only when one of them has changed',async()
  // A database that does not answer the question: the lists are read every time, as before.
  answer=null;const none=await keep(client);await keep(client);
  assert.deepEqual([reads,none.kept],[5,false]);
+});
+
+// 4 Dec 2026, live after Stage 2: OT asked 176 kept dates and found 0. HR Pulse's minute copy writes hrCopiedAt and a new
+// employeeMasterRevision on every person it copies; the reports read neither, but the whole-text key moved with them.
+test('a master edit outside the report fields keeps the text and the key, and one inside them reads again',async()=>{
+ const {createKeptMasters,MASTERS_MARK_SQL,MASTERS_KEY_SQL}=await import('../server/routes/manpower-report-api.mjs');
+ const {fingerprint}=await import('../server/services/attendance-answer-cache.mjs');
+ const hash=c=>c.repeat(32);
+ let mark={n:3,mark:'m1'},lists=[{master_name:'Employee master',hash:hash('a')},{master_name:'Shift Master',hash:hash('b')}],reads=0;
+ const asked=[];
+ const client={async query(sql){asked.push(sql===MASTERS_MARK_SQL?'mark':sql===MASTERS_KEY_SQL?'key':'other');
+  return {rows:sql===MASTERS_MARK_SQL?[mark]:sql===MASTERS_KEY_SQL?lists:[]};}};
+ const keep=createKeptMasters({read:async()=>{reads++;return {shifts:[{id:'31',read:reads}],mastersJson:'{"employees":['+reads+']}'};}});
+ const first=await keep(client);
+ assert.deepEqual([first.kept,reads],[false,1]);assert.match(first.mastersKey,/^[0-9a-f]{64}$/);
+ assert.notEqual(first.mastersKey,fingerprint(first.mastersJson),'the key comes from the list hashes, not the text');
+ // HR's copy wrote a person: a new mark, the same hashes. The text is not read; the held text, shifts and key come back.
+ mark={n:3,mark:'m2'};asked.length=0;
+ const copied=await keep(client);
+ assert.deepEqual(asked,['mark','key'],'the hashes are asked only because the mark moved');
+ assert.deepEqual([copied.kept,reads,copied.changed],[true,1,[]]);
+ assert.equal(copied.mastersJson,first.mastersJson);assert.deepEqual(copied.shifts,first.shifts);assert.equal(copied.mastersKey,first.mastersKey);
+ asked.length=0;assert.equal((await keep(client)).kept,true);assert.deepEqual(asked,['mark'],'the same mark again: no hash question');
+ assert.deepEqual(keep.stats(),{marks:2,sameKey:1,reads:1,lastChange:null});
+ // A name edited: the Employee master's hash moves, the text is read again, and the change names the list.
+ mark={n:3,mark:'m3'};lists=[{master_name:'Employee master',hash:hash('c')},{master_name:'Shift Master',hash:hash('b')}];
+ const renamed=await keep(client);
+ assert.deepEqual([renamed.kept,reads,renamed.changed],[false,2,['Employee master']]);
+ assert.notEqual(renamed.mastersKey,first.mastersKey);assert.equal(renamed.mastersJson,'{"employees":[2]}');
+ const stats=keep.stats();
+ assert.deepEqual([stats.marks,stats.sameKey,stats.reads,stats.lastChange.lists],[3,1,2,['Employee master']]);assert.match(stats.lastChange.at,/^\d{4}-\d\d-\d\dT/);
+ // A list gone (its last line removed) is a change too.
+ mark={n:2,mark:'m4'};lists=[{master_name:'Employee master',hash:hash('c')}];
+ const gone=await keep(client);assert.deepEqual([gone.kept,gone.changed],[false,['Shift Master']]);
+ // A database that gives no hashes (or none while the mark counts lines): the key is the text's fingerprint, as before.
+ mark={n:2,mark:'m5'};lists=[];
+ const none=await keep(client);
+ assert.deepEqual([none.kept,reads],[false,4]);assert.equal(none.mastersKey,fingerprint(none.mastersJson));
+ mark={n:2,mark:'m6'};
+ assert.equal((await keep(client)).kept,false,'without hashes a new mark always reads again');
 });
 
 // Owner, 28 Nov 2026: "Yes, build it" (neighbouring days of the HR feed share built work). The roster asks one day at a

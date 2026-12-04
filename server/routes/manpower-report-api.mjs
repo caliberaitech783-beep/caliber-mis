@@ -121,17 +121,37 @@ export const hrDayKey=({sites,range,mastersKey,siteNames,batches,signed,entries,
 // read's own snapshot, so the text always matches what that read would have read itself.
 export const MASTERS_MARK_SQL=`SELECT count(*)::int AS n,md5(COALESCE(string_agg(id::text||':'||xmin::text,',' ORDER BY id),'')) AS mark
  FROM master_records WHERE master_name=ANY($1::text[])`;
+// 4 Dec 2026: when the mark moves, the list hashes (MASTERS_KEY_SQL) are asked next, in the same snapshot. If they are the
+// same, only fields the reports do not read changed (HR's copy marks, contacts, passwords): the held text, shifts and key are
+// used, and the text is not read. If they moved, the text is read again and the key is made from the hashes, so it stays the
+// same across servers and restarts while the read fields are unchanged. A database that gives no hashes keys by the text.
+// changed: the lists whose hash moved ([] when kept). stats(): marks moved, of them with the same key, text reads, last change.
+const listHashes=(rows,lines)=>{
+ if(!Array.isArray(rows)||!rows.every(r=>typeof r?.master_name==='string'&&/^[0-9a-f]{32}$/.test(r?.hash??'')))return null;
+ // A database that answers the mark but not the hash question gives no rows although the mark counts lines.
+ return rows.length||!lines?Object.fromEntries(rows.map(r=>[r.master_name,r.hash])):null;
+};
 export function createKeptMasters({read=reportMastersText}={}){
  let held=null;
- return async client=>{
+ const stats={marks:0,sameKey:0,reads:0,lastChange:null};
+ const keep=async client=>{
   const row=(await client.query(MASTERS_MARK_SQL,[MASTER_NAMES])).rows[0];
   // No mark (a database that does not answer the question): read every time, as before.
   const mark=row&&typeof row.mark==='string'&&row.mark?row.n+':'+row.mark:'';
-  if(mark&&held?.mark===mark)return {...held.value,kept:true};
-  const {shifts,mastersJson}=await read(client),value={shifts,mastersJson,mastersKey:fingerprint(mastersJson)};
-  held=mark?{mark,value}:null;
-  return {...value,kept:false};
+  if(mark&&held?.mark===mark)return {...held.value,kept:true,changed:[]};
+  if(mark)stats.marks++;
+  const hashes=mark?listHashes((await client.query(MASTERS_KEY_SQL,[MASTER_NAMES])).rows,Number(row.n)>0):null;
+  const hashKey=hashes?fingerprint('masters',Object.entries(hashes).sort(([a],[b])=>a<b?-1:a>b?1:0)):null;
+  if(hashKey&&held?.hashKey===hashKey){stats.sameKey++;held.mark=mark;return {...held.value,kept:true,changed:[]};}
+  const {shifts,mastersJson}=await read(client),value={shifts,mastersJson,mastersKey:hashKey??fingerprint(mastersJson)};
+  stats.reads++;
+  const changed=held?.hashes&&hashes?[...new Set([...Object.keys(held.hashes),...Object.keys(hashes)])].filter(name=>held.hashes[name]!==hashes[name]).sort():[];
+  if(changed.length)stats.lastChange={at:new Date().toISOString(),lists:changed};
+  held=mark?{mark,hashKey,hashes,value}:null;
+  return {...value,kept:false,changed};
  };
+ keep.stats=()=>({...stats});
+ return keep;
 }
 
 // OT & Multiple Duties kept date by date (29 Nov 2026).
