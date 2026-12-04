@@ -47,6 +47,12 @@ export default function FinalRoster({session,ReportSection}){
   if(!response.ok)throw new Error(answer.error||'The Final Attendance Roster is unavailable.');
   return answer;
  };
+ // A file (the PDF of a sanctioned list change) rather than an answer.
+ const askFile=async url=>{
+  const response=await fetch(url,{headers});
+  if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error||'The file could not be made.');
+  return response.blob();
+ };
  const loadSites=async()=>{
   const mine=++run.current;setBusy(true);setError('');
   try{const answer=await ask('/api/final-roster?month='+month);if(run.current===mine)setList(answer);}
@@ -107,7 +113,7 @@ export default function FinalRoster({session,ReportSection}){
   {notice&&<p className="am-notice" role="status">{notice}</p>}
   <div className="am-legend fr-legend">{MARKS.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{showMark(m.mark)}</span> {m.label}</span>)}</div>
   {panel==='holidays'&&<Holidays ask={ask} month={month} list={list} onChanged={message=>void reload(message)}/>}
-  {panel==='paylists'&&<PayLists ask={ask} sites={(list?.sites||[]).map(s=>s.site)} site={site}/>}
+  {panel==='paylists'&&<PayLists ask={ask} askFile={askFile} sites={(list?.sites||[]).map(s=>s.site)} site={site}/>}
   {panel==='audit'&&<SanctionAudit ask={ask} month={month} site={site} ReportSection={ReportSection}/>}
   {panel==='changes'&&<CorrectionAudit ask={ask} month={month} site={site} ReportSection={ReportSection}/>}
   <ReportSection key="fr-sites" reportKey="Final Attendance Roster sites" title={`Step 1 · Sites · ${monthLabel(month)}`} category="final-roster-sites" dataReady={!busy} recordDateFilter={false}

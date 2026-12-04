@@ -29,6 +29,8 @@ export const MIS_TELEGRAM_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_telegram_outbox(id BIGSERIAL PRIMARY KEY,event_key TEXT UNIQUE NOT NULL,chat_id TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),lease_until TIMESTAMPTZ,last_error TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  ALTER TABLE mis_telegram_outbox ADD COLUMN IF NOT EXISTS parse_mode TEXT NOT NULL DEFAULT '';
  ALTER TABLE mis_telegram_outbox ADD COLUMN IF NOT EXISTS photo JSONB;
+ ALTER TABLE mis_telegram_outbox ADD COLUMN IF NOT EXISTS document BYTEA;
+ ALTER TABLE mis_telegram_outbox ADD COLUMN IF NOT EXISTS document_name TEXT;
 `;
 export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=telegramFetch,onCallback=null,onText=null,sendReleaseApprovalSample=null}){
  const hideAudit=(req,res,next)=>{req.audit=false;next()};
@@ -200,8 +202,23 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
   const response=await fetchImpl(`https://api.telegram.org/bot${config.botToken}/sendPhoto`,{method:'POST',headers:{'Content-Type':encoded.headers.get('content-type')},body,signal:AbortSignal.timeout(30000)});
   const data=await response.json().catch(()=>null);if(!response.ok||data?.ok!==true)throw Error('Telegram refused the photo');
  };
+ // A row with a PDF (a sanctioned No-PH / Mess exemption list, 5 Dec 2026) goes as a Telegram document with the message as
+ // its caption. The PDF is the point of the row, so a refused document is tried again later rather than sent as text.
+ const sendDocument=async(config,fields,pdf,filename)=>{
+  const form=new FormData();for(const [k,v] of Object.entries(fields))if(v)form.append(k,String(v));
+  form.append('document',new Blob([pdf],{type:'application/pdf'}),filename||'Pulse-II.pdf');
+  const encoded=new Response(form);
+  const body=Buffer.from(await encoded.arrayBuffer());
+  const response=await fetchImpl(`https://api.telegram.org/bot${config.botToken}/sendDocument`,{method:'POST',headers:{'Content-Type':encoded.headers.get('content-type')},body,signal:AbortSignal.timeout(60000)});
+  const data=await response.json().catch(()=>null);if(!response.ok||data?.ok!==true)throw Error('Telegram refused the document');
+ };
  async function deliverRow(config,row){
   const parse_mode=row.parse_mode||undefined;
+  if(row.document){
+   const fits=String(row.message).length<=1024;
+   await sendDocument(config,{chat_id:row.chat_id,...(fits?{caption:row.message,parse_mode}:{})},Buffer.from(row.document),row.document_name);
+   if(fits)return;
+  }
   if(row.photo){
    const photo=(()=>{try{return typeof row.photo==='string'?JSON.parse(row.photo):row.photo;}catch{return null;}})();
    // The whole report as one picture with a short caption (owner, 16 Nov 2026); the full text only if it fails.

@@ -30,7 +30,8 @@ export function createOtpDelivery({pool,telegram=null,whatsapp=null}={}){
 export function telegramOutboxSender(pool,{drain=()=>{},inChannel=async()=>false}={}){
  return {
   // html: the message is Telegram HTML (for a bold line). photo {site,kind}: a site picture is sent with the message as its caption.
-  async send(login,message,eventKey,{html=false,photo=null}={}){
+  // document {buffer,filename}: a PDF sent as a Telegram document with the message as its caption (a sanctioned pay list, 5 Dec 2026).
+  async send(login,message,eventKey,{html=false,photo=null,document=null}={}){
    if(!await automationOnForEventKey(eventKey))return false;
    // The automation's Telegram channel, when one is linked, gets the message once per event, even
    // when this person has not connected Telegram. Approval codes never have a channel.
@@ -46,8 +47,9 @@ export function telegramOutboxSender(pool,{drain=()=>{},inChannel=async()=>false
     try{const linked=await automationChannelFor(pool,automationForEventKey(eventKey));member=Boolean(linked&&await inChannel(linked.chatId,rows[0].chat_id));}catch{member=false;}
     if(member){void Promise.resolve().then(()=>drain()).catch(()=>{});return true;}
    }
-   await pool.query('INSERT INTO mis_telegram_outbox(event_key,chat_id,message,parse_mode,photo) VALUES($1,$2,$3,$4,$5) ON CONFLICT(event_key) DO NOTHING',
-    [eventKey||`otp:${login}:${Date.now()}`,rows[0].chat_id,String(message).slice(0,4000),html?'HTML':'',photo?JSON.stringify(photo):null]);
+   await pool.query('INSERT INTO mis_telegram_outbox(event_key,chat_id,message,parse_mode,photo,document,document_name) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(event_key) DO NOTHING',
+    [eventKey||`otp:${login}:${Date.now()}`,rows[0].chat_id,String(message).slice(0,4000),html?'HTML':'',photo?JSON.stringify(photo):null,
+     document?Buffer.from(document.buffer):null,document?String(document.filename||'Pulse-II.pdf').replace(/[\\/:*?"<>|]+/g,'-').slice(0,120):null]);
    void Promise.resolve().then(()=>drain()).catch(()=>{});
    return true;
   },

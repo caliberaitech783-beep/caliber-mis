@@ -1,15 +1,17 @@
 // The two site-wise pay lists (owner, 4 Dec 2026, points 2 and 3 of "PH MASTER MODULE"):
-//   no-ph        "PH exclusion": the people of a site who get no public holiday. Sanctioned by the OTP of the site's RHR.
+//   no-ph        "PH exclusion": the people of a site who get no public holiday. Sanctioned by the OTP of the site's RHR; since
+//                5 Dec 2026 the same OTP goes to Mohit Chadda too (owner: "send me the OTP", the Majri OC list), either may give it.
 //                No PH at all: a holiday not worked is not paid (on duty 9 Nov, Diwali on 8 Nov: paid only for 9 Nov), and a
 //                holiday worked is paid as the day worked, with no ex-gratia. The same as Site Staff (salaryLine, phPaid false).
 //   mess-exempt  "Mess exemption": the people of a site who pay no mess in salary. Sanctioned only by Mohit Chadda's OTP.
 // A list is uploaded as an Excel of Employee ID and Name and is the site's WHOLE list: who is new is added, who is not in
 // the file is removed. Nothing changes until the OTP is entered; every OTP is valid 60 minutes.
 // Server: server/routes/pay-lists.mjs. Applied in the salary sheet: server/routes/salary.mjs → salaryLine.
-import {PH_OTP_NAME,PH_OTP_MINUTES} from './ph-master.mjs';
+import {PH_OTP_NAME,PH_OTP_MINUTES,PH_OTP_LOGINS} from './ph-master.mjs';
+import {formatDisplayDateTime} from './date-time-format.mjs';
 
 export const PAY_LISTS=Object.freeze({
- 'no-ph':Object.freeze({label:'No-PH list',effect:'no public holiday is paid',otp:'rhr',otpName:'the RHR of the site'}),
+ 'no-ph':Object.freeze({label:'No-PH list',effect:'no public holiday is paid',otp:'rhr',otpName:`the RHR of the site and ${PH_OTP_NAME}`}),
  'mess-exempt':Object.freeze({label:'Mess exemption list',effect:'no mess is deducted',otp:'owner',otpName:PH_OTP_NAME}),
 });
 export const PAY_LIST_KINDS=Object.freeze(Object.keys(PAY_LISTS));
@@ -57,4 +59,41 @@ export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=
  return [`Pulse-II ${list.label}`,`${site} · ${total} ${total===1?'person':'people'} after this change`,`For these people ${list.effect}.`,`Asked by: ${requestedBy}`,'',
   `Added: ${added.length}`,...named(added,'+'),`Removed: ${removed.length}`,...named(removed,'−'),'',
   `OTP: ${otp}`,`Valid ${PAY_LIST_OTP_MINUTES} minutes, single use. Give it only if the list above is right.`].join('\n');
+}
+
+// A PDF for every list OTP that passes (owner, 5 Dec 2026, after the Mess exemption list of Majri OC was sanctioned: "also
+// give me a PDF of 403 and like wise for every such OTP passed"). It goes on Telegram to Mohit Chadda for both lists, whoever
+// sanctioned it, and stays downloadable from the panel. Built in server/services/pay-list-pdf.mjs.
+export const PAY_LIST_PDF_LOGINS=PH_OTP_LOGINS;
+const byNumber=(a,b)=>Number(a.number)-Number(b.number)||String(a.number).localeCompare(String(b.number));
+// Who sanctions: Mess exemption, Mohit Chadda; No-PH, the RHR the OTP went to, and Mohit Chadda when it went to him too
+// ("RHR (viratsingh) / Mohit Chadda"). sentTo: the logins the OTP was sent to.
+export function payListSanctionedBy(kind,sentTo=[]){
+ if(PAY_LISTS[kind]?.otp==='owner')return PH_OTP_NAME;
+ const owner=new Set([...PH_OTP_LOGINS].map(login=>text(login).toLowerCase())),all=(sentTo||[]).map(text),rhr=all.filter(login=>!owner.has(login.toLowerCase()));
+ return [...(rhr.length?[`RHR (${rhr.join(', ')})`]:[]),...(rhr.length<all.length?[PH_OTP_NAME]:[])].join(' / ')||'RHR';
+}
+const sanctionedName=row=>payListSanctionedBy(row.kind,row.sent_to);
+// row: a request of mis_pay_list_requests whose OTP was entered. applied: who that OTP really added (numbers) and removed
+// ([{number,name}]), as mis_pay_list_people keeps them (added_request / removed_request).
+export function payListRecord(row,{added=[],removed=[]}={}){
+ if(!row||row.status!=='used')throw new Error('This list change was not sanctioned with the OTP.');
+ const list=PAY_LISTS[row.kind],addedSet=new Set(added.map(text));
+ const people=(row.people||[]).map(p=>({number:text(p.number),employeeId:'CMPL'+text(p.number),name:text(p.name),change:addedSet.has(text(p.number))?'Added':'Already on the list'})).sort(byNumber);
+ const gone=removed.map(p=>({number:text(p.number),employeeId:'CMPL'+text(p.number),name:text(p.name)})).sort(byNumber);
+ return {requestId:row.id,kind:row.kind,label:list?.label||row.kind,effect:list?.effect||'',site:row.site,total:people.length,people,removed:gone,
+  addedCount:people.filter(p=>p.change==='Added').length,removedCount:gone.length,askedBy:row.requested_name||row.requested_by,askedLogin:row.requested_by,askedAt:row.requested_at,
+  sentTo:[...(row.sent_to||[])],enteredBy:row.used_by||'',sanctionedAt:row.used_at,sanctionedBy:sanctionedName(row)};
+}
+// Mess-exemption-list-Majri-OC-2026-12-05-0055.pdf: the list, the site and the India time of the sanction.
+export function payListPdfName(record){
+ const at=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(record.sanctionedAt));
+ const part=type=>at.find(p=>p.type===type)?.value||'';
+ return `${record.label}-${record.site}`.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'')+`-${part('year')}-${part('month')}-${part('day')}-${part('hour')}${part('minute')}.pdf`;
+}
+export function payListPdfCaption(record){
+ const sanctioned=record.sanctionedBy===PH_OTP_NAME?`${PH_OTP_NAME}'s OTP`:`the OTP of the ${record.sanctionedBy}`;
+ return [`Pulse-II ${record.label} · ${record.site}`,`Sanctioned by ${sanctioned} on ${formatDisplayDateTime(record.sanctionedAt)}`,
+  `${record.total} ${record.total===1?'person':'people'} on the list · ${record.addedCount} added, ${record.removedCount} removed`,`Asked by ${record.askedBy}`,
+  `For these people ${record.effect}.`].join('\n').slice(0,1024);
 }

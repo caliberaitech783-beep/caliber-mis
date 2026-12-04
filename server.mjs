@@ -8191,7 +8191,10 @@ const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(pl
  salaryApproved:place=>salaryApproval.approvedFor(place)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
-const payLists=createPayLists({pool,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+// The PDF of every list change sanctioned with its OTP goes to Mohit Chadda through the MIS bot (owner, 5 Dec 2026).
+const payListTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
+const payLists=createPayLists({pool,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),
+ sendPdf:async({logins,buffer,filename,caption,eventKey})=>{const sent=[];for(const login of logins)if(await payListTelegram.send(login,caption,`${eventKey}:${login}`,{document:{buffer,filename}}))sent.push(login);return sent;}});
 registerPayLists(app,{lists:payLists,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Salary processing, payroll steps 5 to 8 (owner, 28 Nov 2026): salary master, other income and deductions, the salary sheet from the
 // locked roster, saved calculations and the PF / TDS reports, for the site's Office HR, RHR and Directors (shared/salary-calc.mjs).
