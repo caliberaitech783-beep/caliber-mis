@@ -229,3 +229,59 @@ test('the mark of the master lists moves with every insert, edit and delete, and
  }finally{client.release();}
  const after=await keep(pool);assert.equal(after.kept,false);assert.deepEqual(names(after.mastersJson),['Changed Meanwhile']);
 });
+
+// 4 Dec 2026: HR Pulse's minute copy writes every changed person (hrCopiedAt, employeeMasterRevision), and a key made of the
+// whole master text then threw away every kept OT and register piece. The key is now a hash per list of only the fields the
+// reports read, the line ids and their order. This is the real database saying what moves a list's hash and what does not.
+test('the masters key moves only with the fields the reports read, the lines and their order',{skip:!connectionString},async t=>{
+ const target=new URL(connectionString);assert.ok(['localhost','127.0.0.1'].includes(target.hostname)&&target.pathname==='/caliber_mis');
+ const {default:pg}=await import('pg');
+ const {MASTERS_KEY_SQL,MASTER_NAMES}=await import('../server/routes/manpower-report-api.mjs');
+ const schema='masterskey_'+randomUUID().replaceAll('-',''),bootstrap=new pg.Client({connectionString});await bootstrap.connect();await bootstrap.query('CREATE SCHEMA '+schema);
+ const pool=new pg.Pool({connectionString,options:'-c search_path='+schema});
+ t.after(async()=>{await pool.end();await bootstrap.query('DROP SCHEMA '+schema+' CASCADE');await bootstrap.end();});
+ await pool.query('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
+ const add=(name,data)=>pool.query('INSERT INTO master_records(master_name,record_data) VALUES($1,$2) RETURNING id',[name,data]).then(r=>r.rows[0].id);
+ const edit=(id,patch)=>pool.query('UPDATE master_records SET record_data=record_data||$2::jsonb WHERE id=$1',[id,JSON.stringify(patch)]);
+ const hashes=async()=>Object.fromEntries((await pool.query(MASTERS_KEY_SQL,[MASTER_NAMES])).rows.map(r=>[r.master_name,r.hash]));
+ const door=await add('Equipment master',{door:'V1',category:'Tipper',site:'Sasti OC'});
+ const driver=await add('Employee master',{caliberId:'101',name:'Example Driver',designation:'Driver',site:'Sasti OC'});
+ const user=await add('Users & employees',{login:'example',name:'Example User',passwordHash:'one'});
+ const erp=await add('ERP Employee master',{caliberId:'102',name:'ERP Driver'});
+ const shift=await add('Shift Master',{site:'Sasti OC',shiftCode:'A',startTime:'05:00',endTime:'13:00'});
+ let before=await hashes();
+ assert.deepEqual(Object.keys(before),['ERP Employee master','Employee master','Equipment master','Shift Master','Users & employees'],'one row per list present, in a fixed order');
+ for(const hash of Object.values(before))assert.match(hash,/^[0-9a-f]{32}$/);
+ const same=async(label,change)=>{await change();assert.deepEqual(await hashes(),before,label);};
+ const moves=async(label,lists,change)=>{
+  await change();const now=await hashes();
+  assert.deepEqual(Object.keys({...before,...now}).filter(name=>before[name]!==now[name]).sort(),[...lists].sort(),label);
+  before=now;
+ };
+ // What HR's copy and the sync write, and what the reports never read, moves nothing.
+ await same('HR copy marks',()=>edit(driver,{hrCopiedAt:'2026-12-04T10:00:00Z',employeeMasterRevision:7}));
+ await same('HR contact',()=>edit(driver,{hrContact:'9999999999'}));
+ await same('an employee line\'s site',()=>edit(driver,{site:'Jayant OC'}));
+ await same('a password',()=>edit(user,{passwordHash:'two'}));
+ await same('an equipment field outside the list',()=>edit(door,{pulseSyncedAt:'2026-12-04T10:00:00Z'}));
+ await same('a list the reports do not read',()=>add('Vehicle transfers',{door:'V1'}));
+ // What the reports read moves the hash of that list only.
+ await moves('a name',['Employee master'],()=>edit(driver,{name:'Renamed Driver'}));
+ await moves('a designation',['Employee master'],()=>edit(driver,{designation:'Operator'}));
+ await moves('a Caliber ID',['Employee master'],()=>edit(driver,{caliberId:'111'}));
+ await moves('a field set to null',['Employee master'],()=>edit(driver,{employeeCode:null}));
+ await moves('a door',['Equipment master'],()=>edit(door,{door:'V2'}));
+ await moves('a category',['Equipment master'],()=>edit(door,{category:'Dozer'}));
+ await moves('any Shift Master field',['Shift Master'],()=>edit(shift,{note:'changed'}));
+ await moves('a login',['Users & employees'],()=>edit(user,{login:'renamed'}));
+ const third=await add('Employee master',{caliberId:'103',name:'Third Driver'});
+ before=await hashes();
+ await moves('a delete',['Employee master'],()=>pool.query('DELETE FROM master_records WHERE id=$1',[third]));
+ await moves('an insert',['Employee master'],()=>add('Employee master',{caliberId:'103',name:'Third Driver'}));
+ await moves('a line moved between employee lists',['ERP Employee master','Employee master'],()=>pool.query("UPDATE master_records SET master_name='Employee master' WHERE id=$1",[erp]));
+ // The same lines under new ids are a new order: the hash holds the ids.
+ await moves('the same line under a new id',['Equipment master'],async()=>{
+  const data=(await pool.query('SELECT record_data FROM master_records WHERE id=$1',[door])).rows[0].record_data;
+  await pool.query('DELETE FROM master_records WHERE id=$1',[door]);await add('Equipment master',data);
+ });
+});

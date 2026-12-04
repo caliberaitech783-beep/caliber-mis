@@ -43,7 +43,33 @@ export async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{w
 }
 // The full report also shows a card's remark (Manpower by Category list).
 const REPORT_CARD_FIELDS=[...ATTENDANCE_CARD_FIELDS,'remark'];
-const MASTER_NAMES=['Equipment master','Shift Master','Employee master','ERP Employee master','C-Dir Employee master','Users & employees'];
+export const MASTER_NAMES=['Equipment master','Shift Master','Employee master','ERP Employee master','C-Dir Employee master','Users & employees'];
+// The master fields the report builds read (traced 4 Dec 2026 through server/rules/manpower-report.mjs identityIndex,
+// shared/employee-identity.mjs, shared/equipment-door.mjs, shared/equipment-kind.mjs, shared/surface-miner-hmr.mjs and
+// fleetAssetKind / assetIdentity in server/rules/fleet-reconciliation.mjs). A line's id and its list (sourceMaster) come from
+// the row itself. The Shift Master is read whole. A field a build starts to read must be added here, or a change in it
+// would keep an old piece (the test "a master field outside the report lists changes no answer" scrambles all the others).
+export const REPORT_EMPLOYEE_FIELDS=['caliberId','employeeId','caliberCode','empId','employeeCode','idNo','erpEmployeeCode','empCode','code',
+ 'name','employee','login','currentDesignationName','designationName','designation'];
+export const REPORT_ASSET_FIELDS=['door','doorNo','lmvDoor','reg','registration','registrationNumber','chassisNo','chassis','manufacturerSerialNo','engineNo',
+ 'equipmentName','equipment','name','model','modelNo','modelName','itemName','group','equipmentGroup','category','equipmentCategory','kind','lmv',
+ 'make','makeName','currentLocation','site','location','sourceMissing'];
+// One hash per list (4 Dec 2026). HR Pulse's minute copy (hr-employee-minute-copy.mjs) writes hrCopiedAt and a new
+// employeeMasterRevision on every person it copies, so a key made of the whole text changed with every HR edit and no kept
+// OT or register piece was found again. Each line here is its row id and only the fields above, as canonical jsonb text
+// (Shift Master: the whole line), joined in id order. Param: [MASTER_NAMES]; rows {master_name, hash} in a fixed order.
+// Each field is its jsonb text, or '' when the line lacks it (no jsonb text is empty, so a missing field and a null differ),
+// separated by chr(31), which jsonb text always writes escaped. Measured on 21,000 generated employee lines: 88 ms, where
+// picking the fields with jsonb_each took 270 ms and the whole text read about 240 ms on the same machine.
+const fieldTexts=fields=>fields.map(field=>{
+ if(!/^[A-Za-z]+$/.test(field))throw new Error('master field name '+field+' cannot go into the key query');
+ return `COALESCE((record_data->'${field}')::text,'')`;
+}).join('||chr(31)||');
+export const MASTERS_KEY_SQL=`SELECT master_name,md5(string_agg(id::text||':'||CASE
+  WHEN master_name='Shift Master' OR jsonb_typeof(record_data) IS DISTINCT FROM 'object' THEN COALESCE(record_data::text,'null')
+  WHEN master_name='Equipment master' THEN ${fieldTexts(REPORT_ASSET_FIELDS)}
+  ELSE ${fieldTexts(REPORT_EMPLOYEE_FIELDS)} END,E'\\n' ORDER BY id)) AS hash
+ FROM master_records WHERE master_name=ANY($1::text[]) GROUP BY master_name ORDER BY master_name COLLATE "C"`;
 export async function reportMasters(client){
  const masters=(await client.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[]) ORDER BY id",[MASTER_NAMES])).rows;
  const fromMaster=names=>masters.filter(r=>names.includes(r.master_name)).map(r=>({...r.record_data,id:String(r.id)}));
