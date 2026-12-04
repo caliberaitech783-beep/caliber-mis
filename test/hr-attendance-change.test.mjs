@@ -154,6 +154,7 @@ test('absent: the OTP goes to the RHR of the region, and only the right OTP make
 
  // "As the trip card says" takes it back.
  const back=await ask({mark:'card',reason:'Marked absent by mistake'});
+ assert.deepEqual([asked.sentTo,back.sentTo],[['rhr.wcl'],['mohitchadda']],'marking absent stays with RHR; taking the absent back is Absent to Present');
  await changes.verify({id:back.id,otp:otps.at(-1).otp,scope:all,actor:'meena.hr'});
  assert.deepEqual(await readHrAbsences(pool,{from:date,to:date}),[]);
  const listed=await changes.list({from:date,to:date,scope:all});
@@ -167,9 +168,13 @@ test('present: a Present entry is made in Pulse-II, and "as the trip card says" 
  await changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'});
  const rows=(await db.query("SELECT book_date::text AS date,site,shift,employee_id::text AS id,kind,reason,remarks,recorded_by FROM mis_shift_attendance")).rows;
  assert.deepEqual(rows.map(r=>[r.date,r.site,r.shift,r.id,r.kind,r.reason,r.recorded_by]),[[date,'sasti ob','S2','22',HR_PRESENT_KIND,HR_PRESENT_REASON,'hr-pulse:meena.hr']]);
- assert.match(rows[0].remarks,/HR Pulse · Meena · OTP from rhr\.wcl · Punched, card not made/);
+ // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): to him only, 60 minutes.
+ assert.deepEqual([otps[0].logins,asked.sentTo,Date.parse(asked.expiresAt)-Date.parse(asked.requestedAt)],[['mohitchadda'],['mohitchadda'],60*60000]);
+ assert.match(otps[0].message,/valid 60 minutes/);
+ assert.match(rows[0].remarks,/HR Pulse · Meena · OTP from mohitchadda · Punched, card not made/);
  await assert.rejects(ask({mark:'present',employeeId:'102',shift:'S2',reason:'Punched, card not made'}),refused(409,/already has a Present entry/));
  const back=await ask({mark:'card',employeeId:'102',shift:'S2',reason:'Present marked by mistake'});
+ assert.deepEqual(back.sentTo,['rhr.wcl'],'Present to Absent stays with RHR');
  await changes.verify({id:back.id,otp:otps.at(-1).otp,scope:all,actor:'meena.hr'});
  assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_shift_attendance')).rows[0].n,0);
 });

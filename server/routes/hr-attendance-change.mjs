@@ -16,6 +16,7 @@ import {HR_PRESENT_KIND,HR_PRESENT_REASON,HR_TIME_MARKS,marksOfTrack,hrChangeInp
 import {ATTENDANCE_LOCKED_SQLSTATE,approversFor,siteKey,siteLabel,siteRegion} from '../../shared/attendance-approval.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt} from '../../shared/roster-correction.mjs';
 
 export const HR_ATTENDANCE_CHANGE_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_hr_attendance_changes(id UUID PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,book_date DATE NOT NULL,shift TEXT NOT NULL,
@@ -127,20 +128,24 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   await ensure();
   const person=await personOf(pool,change);
   if(await dayLocked(pool,change))throw lockedError(change);
-  refuse(change,person,await held(pool,change,person));
-  const label=siteLabel(change.site),rhr=approversFor(await approvers(),label,3);
+  const state=await held(pool,change,person);
+  refuse(change,person,state);
+  // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): a Present entry, or taking back an
+  // absent mark, goes to him only, 60 minutes. Every other change stays with the RHR of the region, 10 minutes.
+  const toPresent=change.mark==='present'||(change.mark==='card'&&state.live?.mark==='absent');
+  const label=siteLabel(change.site),rhr=toPresent?[...CORRECTION_OTP_LOGINS]:approversFor(await approvers(),label,3),otpFrom=toPresent?CORRECTION_OTP_NAME:'RHR',minutes=toPresent?CORRECTION_OTP_MINUTES:OTP_TTL_MINUTES;
   if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.');
   // A request still waiting for its OTP on the same track (present / absent, or times) is replaced by this one.
   const waiting=(await pool.query(`SELECT id,requested_at FROM mis_hr_attendance_changes WHERE ${DUTY} AND status='sent' AND mark=ANY($5::text[]) ORDER BY requested_at DESC LIMIT 1`,[...dutyArgs(change),marksOfTrack(change.mark)])).rows[0];
-  if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,'An OTP was sent to RHR less than a minute ago. Wait before asking again.');
+  if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${otpFrom} less than a minute ago. Wait before asking again.`);
   const id=randomUUID(),otp=generateOtp(),by=lower(actor)||'hr-pulse',requestedName=clean(actorName,80)||by;
-  const message=hrChangeOtpMessage({site:label,region:siteRegion(label),date:change.date,shift:change.shift,employeeId:person.employeeId,employeeName:person.name,mark:change.mark,start:change.start,end:change.end,requestedBy:requestedName,reason:change.reason,otp,minutes:OTP_TTL_MINUTES});
+  const message=hrChangeOtpMessage({site:label,region:siteRegion(label),date:change.date,shift:change.shift,employeeId:person.employeeId,employeeName:person.name,mark:change.mark,start:change.start,end:change.end,requestedBy:requestedName,reason:change.reason,otp,minutes});
   const delivery=await deliverOtp({logins:rhr,message,otp,eventKey:'hr-attendance-change-otp:'+id});
-  if(!delivery?.sentTo?.length)throw fail(409,('RHR of '+label+' has no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
+  if(!delivery?.sentTo?.length)throw fail(409,((toPresent?CORRECTION_OTP_NAME:'RHR of '+label)+' has no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
   if(waiting)await pool.query("UPDATE mis_hr_attendance_changes SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
   const saved=(await pool.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,employee_name,employee_record,mark,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,start_time,end_time)
    VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *,book_date::text AS date`,
-   [id,change.siteKey,label,change.date,change.shift,change.person,person.employeeId,person.name,person.record,change.mark,change.reason,by,requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),iso(),change.start||null,change.end||null])).rows[0];
+   [id,change.siteKey,label,change.date,change.shift,change.person,person.employeeId,person.name,person.record,change.mark,change.reason,by,requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),toPresent?correctionExpiresAt(now()):otpExpiresAt(now()),iso(),change.start||null,change.end||null])).rows[0];
   return publicChange(saved);
  }
 

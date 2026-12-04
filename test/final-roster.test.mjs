@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
+import {CORRECTION_REASONS} from '../shared/roster-correction.mjs';
 import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {gatePassCut,paidShare,personalPass,creditHolidays,lastDayBefore} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
@@ -212,21 +213,21 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
+ const erpDates=new Map(),clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
  const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
-  readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
+  readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob'],...(erpDates.has(p.number)?{joinedOn:erpDates.get(p.number)}:{})}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:[...PUNCHES,...extraPunches].map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
   hrFinal:async()=>({attendance:[]}),
-  hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule};},
+  hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule,holidays:hrLeave.holidays,joinings:hrLeave.joinings};},
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,erpDates,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
 test('a site and month is read live, decided, marked final, locked for salary and kept as locked',async t=>{
- const {db,roster,clock,reads,machine,hrLeave,hr}=await fixture();
+ const {db,roster,clock,reads,machine,hrLeave,hr,otps}=await fixture();
  t.after(()=>db.close());
  const live=await roster.siteRoster({site:'majri ob',month:'2026-11'});
  assert.deepEqual([live.site,live.locked,live.people.length],['Majri OC',false,4]);
@@ -243,12 +244,16 @@ test('a site and month is read live, decided, marked final, locked for salary an
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-02',number:'2602',decision:'P',reason:'Forgot to punch out',...hr}),409,/no single punch/);
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'8812',decision:'P',reason:'Forgot to punch out',...hr}),409,/judged by the trip card/);
  assert.deepEqual(await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'CMPL2602',decision:'A',reason:'Left without telling anyone',...hr}),{site:'Majri OC',date:'2026-11-04',number:'2602',name:'Anita Wankhede',decision:'A',before:'MP'});
- const second=await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'});
- assert.equal(second.before,'A');
+ // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): not by deciding the punch again.
+ await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs Mohit Chadda's OTP/);
+ await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'HD',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs Mohit Chadda's OTP/);
+ const present=await roster.correct({site:'Majri OC',date:'2026-11-04',number:'2602',to:'P',reason:CORRECTION_REASONS.P[2],remark:'Machine was down at closing time',login:'hr.two',name:'HR Two'});
+ assert.deepEqual(otps.at(-1).logins,['mohitchadda']);
+ await roster.verifyCorrection({id:present.correction.id,otp:otps.at(-1).otp,login:'hr.two'});
  const audit=await roster.sanctions({month:'2026-11',scope:{sites:null}});
- assert.equal(audit.decisions,2);
- assert.deepEqual(audit.users.map(u=>[u.login,u.decisions,u.present,u.absent,u.replaced]),[['hr.one',1,0,1,1],['hr.two',1,1,0,0]]);
- assert.deepEqual([audit.users[1].lines[0].employeeId,audit.users[1].lines[0].inTime,audit.users[1].lines[0].reason],['CMPL2602','09:00','Machine was down at closing time']);
+ assert.equal(audit.decisions,1);
+ assert.deepEqual(audit.users.map(u=>[u.login,u.decisions,u.present,u.absent,u.replaced]),[['hr.one',1,0,1,0]]);
+ assert.deepEqual([audit.users[0].lines[0].employeeId,audit.users[0].lines[0].inTime,audit.users[0].lines[0].reason],['CMPL2602','09:00','Left without telling anyone']);
  assert.equal((await roster.sanctions({month:'2026-11',scope:{sites:['sasti ob']}})).decisions,0,'only the sites of the login');
  // OT days of other staff are entered by HR; a driver's come from the cards.
  await refused(roster.staffOt({site:'Majri OC',month:'2026-11',number:'8812',days:2,reason:'Extra night work',...hr}),409,/only for other staff/);
@@ -370,8 +375,8 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  assert.equal(misPageAllowed(login(['Vehicle Log Book']),'Final Attendance Roster','desktop'),true);
  assert.equal(misPageAllowed(login(['Reports']),'Final Attendance Roster','desktop'),false);
  const allowed=(method,path,pages=['Employee master'])=>misRequestAllowed({...login(pages),permissions:{...login(pages).permissions,misAccess:pages}},{method,path});
- for(const path of ['/api/final-roster','/api/final-roster/site','/api/final-roster/sanctions','/api/final-roster/salary','/api/final-roster/holidays'])assert.equal(allowed('GET',path),true,path);
- for(const path of ['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/holidays'])assert.equal(allowed('POST',path),true,path);
+ for(const path of ['/api/final-roster','/api/final-roster/site','/api/final-roster/sanctions','/api/final-roster/corrections','/api/final-roster/salary','/api/final-roster/holidays'])assert.equal(allowed('GET',path),true,path);
+ for(const path of ['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/correction','/api/final-roster/correction/many','/api/final-roster/correction/verify','/api/final-roster/holidays'])assert.equal(allowed('POST',path),true,path);
  assert.equal(allowed('PUT','/api/final-roster/staff-ot'),true);
  assert.equal(allowed('DELETE','/api/final-roster/holidays/12'),true);
  assert.equal(allowed('DELETE','/api/final-roster/site'),false);
@@ -382,8 +387,8 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  const add=method=>(path,...steps)=>{routes[method+' '+path]=steps;};
  const requireSession=()=>{},requireAdministrator=()=>{};
  registerFinalRoster({get:add('GET'),post:add('POST'),put:add('PUT'),delete:add('DELETE')},{roster:{siteRoster:async({site,month})=>({site,month})},requireSession,requireAdministrator,getSiteScope:async()=>({sites:['majri ob']})});
- assert.deepEqual(Object.keys(routes).sort(),['DELETE /api/final-roster/holidays/:id','GET /api/final-roster','GET /api/final-roster/holidays','GET /api/final-roster/salary','GET /api/final-roster/sanctions','GET /api/final-roster/site',
-  'POST /api/final-roster/final','POST /api/final-roster/holidays','POST /api/final-roster/lock','POST /api/final-roster/sanction','POST /api/final-roster/unlock','POST /api/final-roster/unlock/verify','PUT /api/final-roster/staff-ot']);
+ assert.deepEqual(Object.keys(routes).sort(),['DELETE /api/final-roster/holidays/:id','GET /api/final-roster','GET /api/final-roster/corrections','GET /api/final-roster/holidays','GET /api/final-roster/salary','GET /api/final-roster/sanctions','GET /api/final-roster/site',
+  'POST /api/final-roster/correction','POST /api/final-roster/correction/many','POST /api/final-roster/correction/verify','POST /api/final-roster/final','POST /api/final-roster/holidays','POST /api/final-roster/lock','POST /api/final-roster/sanction','POST /api/final-roster/unlock','POST /api/final-roster/unlock/verify','PUT /api/final-roster/staff-ot']);
  for(const steps of Object.values(routes))assert.deepEqual(steps.slice(0,2),[requireSession,requireAdministrator]);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'hr.one'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
  assert.deepEqual((await call('GET /api/final-roster/site',{query:{site:'Majri OB',month:'2026-11'}})).body,{site:'Majri OC',month:'2026-11'});
@@ -451,12 +456,40 @@ test("the live roster reads HR Pulse leave and OD for the site's people only, by
  const santosh=live.people.find(p=>p.number==='2711'),anita=live.people.find(p=>p.number==='2602');
  assert.deepEqual(['2026-11-16','2026-11-17','2026-11-20','2026-11-05'].map(d=>santosh.days[d].mark),['L','L','OD','OD'],'HR Pulse leave and OD, and the OD Master records saved before');
  assert.equal(anita.days['2026-11-21'].mark,'OD','an OD sent with the code alone is matched by the code');
- assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass or holiday gives none');
+ assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0,joinings:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass, holiday or joining date gives none');
  hrLeave.fail='HR did not answer. Existing data retained.';
  const unread=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  assert.deepEqual([unread.hrLeave.read,unread.people.find(p=>p.number==='2711').days['2026-11-16'].mark],[false,'A']);
  assert.match(unread.refusals.roster2,/leave and OD approved in HR Pulse could not be read just now/);
  assert.match(unread.refusals.lock,/leave and OD approved in HR Pulse could not be read just now/);
+});
+
+test('the live roster reads the joining dates HR Pulse sends: a holiday before the first working day is not paid (owner, 4 Dec 2026)',async t=>{
+ const {db,roster,hrLeave}=await fixture();
+ t.after(()=>db.close());
+ hrLeave.holidays=[{date:'2026-11-01',name:'Holiday',site:'Majri OC'}];
+ const before=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ assert.equal(before.people.find(p=>p.number==='2602').days['2026-11-01'].mark,'PH-P','no joining date sent: present on 2 Nov pays the 1 Nov holiday');
+ hrLeave.joinings=[{employeeCode:'CMPL2602',number:'2602',date:'2026-11-02'},{employeeCode:'CMPL4444',number:'4444',date:'2026-11-09'},{number:'2711',date:'bad'}];
+ const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ const anita=live.people.find(p=>p.number==='2602');
+ assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn],['PH','2026-11-02'],'joined 2 Nov: the 1 Nov holiday is not paid');
+ assert.match(anita.days['2026-11-01'].note,/before the first working day 2026-11-02 \(joined 2026-11-02, HR Pulse joining form\): not paid/);
+ assert.equal(live.hrLeave.joinings,1,'a person of another site and a date that is not a date are left out');
+ assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-01'].mark,'PH-P','the driver, with no joining date sent: his duty of 2 Nov pays the holiday, as before');
+});
+
+// Owner, 4 Dec 2026: an Excel-imported person's joining date is the ERP Excel's Date Of Joining, else 1 Nov 2026.
+test('the live roster reads the ERP Excel joining date from Employee Master when HR Pulse holds none; else 1 Nov assumed',async t=>{
+ const {db,roster,hrLeave,erpDates}=await fixture();
+ t.after(()=>db.close());
+ hrLeave.holidays=[{date:'2026-11-01',name:'Holiday',site:'Majri OC'}];
+ erpDates.set('2602','02-11-2026');
+ const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ const anita=live.people.find(p=>p.number==='2602'),santosh=live.people.find(p=>p.number==='2711');
+ assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn,anita.joinedFrom],['PH','2026-11-02','erp']);
+ assert.deepEqual([santosh.joinedOn,santosh.joinedFrom],['2026-11-01','assumed']);
+ assert.notEqual(santosh.days['2026-11-01'].beforeJoining,true,'joined 1 Nov assumed: the 1 Nov holiday is not before it');
 });
 
 // Owner, 1 Dec 2026 ("Yes, build it"): VTC training and gate passes approved in HR Pulse reach the roster and salary.

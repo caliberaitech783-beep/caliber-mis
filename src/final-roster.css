@@ -78,3 +78,8 @@
 :root[data-theme="dark"] .salary-processing :is(.sp-drill){background:#14264a;border-color:#3b5a99}
 :root[data-theme="dark"] .salary-processing .sp-chip{background:#0f1a30;color:#cfe0ff;border-color:#cfe0ff}
 :root[data-theme="dark"] .salary-processing :is(.sp-link,.sp-figure){color:#8db7ff}
+
+.final-roster .fr-correct-days{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line,#e5e9f1);border-radius:8px}
+.final-roster .fr-correct-days legend{font-size:12px;font-weight:700;padding:0 4px}
+.final-roster .fr-correct-days legend button{margin-left:8px;font-size:11px;padding:2px 8px}
+.final-roster .fr-correct-days label{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;white-space:nowrap}

@@ -5,13 +5,17 @@
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
+import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,correctionTarget} from '../shared/roster-correction.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
+import {JOINED_FROM} from '../shared/joining-date.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
 
 const count=value=>Number(value||0).toLocaleString('en-IN');
 const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
+const fullDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(0,4):'';
+const JOINED_SHORT={hr:'HR Pulse',erp:'ERP Excel',assumed:'Assumed'};
 const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const markClass=mark=>'fr-mark fr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
@@ -69,6 +73,8 @@ export default function FinalRoster({session,ReportSection}){
  const holidayDates=new Set((roster?.holidays||[]).map(h=>h.date));
  const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
+  // Joining date (owner, 4 Dec 2026): HR Pulse's, else the ERP Excel's, else 1 Nov 2026 assumed (shared/joining-date.mjs).
+  {key:'joined',label:'Joined',value:r=>r.joinedOn||'',render:r=>r.joinedOn?<span>{fullDate(r.joinedOn)}<span className="cr-sub">{JOINED_SHORT[r.joinedFrom]||''}</span></span>:''},
   ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
   ...DAY_COLUMNS,...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
@@ -123,7 +129,7 @@ export default function FinalRoster({session,ReportSection}){
     stepSearch stepColumnFilters
     description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day or to decide a single punch."
     rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>openPerson(r.number)} emptyMessage="No one at this site in the month."/>
-   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
+   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} requests={roster.correctionRequests||[]} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
    <ReportSection key={'fr-salary-'+site} reportKey="Final Attendance Roster salary" title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} category="final-roster-salary" dataReady={!reading} recordDateFilter={false}
     description={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
     rows={totalLine?[...people,totalLine]:[]} columns={salaryColumns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="No one at this site in the month."/>
@@ -183,7 +189,7 @@ function FinalAndLock({ask,roster,site,month,onChanged,showOpen=false,onShowOpen
 }
 
 // Step 3: one person's days with the rule behind each. A single punch is decided here; OT days of other staff are entered here.
-function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startDate=''}){
+function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onChanged,startDate=''}){
  const staff=person.category===STAFF;
  const single=Object.entries(person.days).filter(([,day])=>day.single).map(([date])=>date);
  const [date,setDate]=useState(single.includes(startDate)?startDate:single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
@@ -199,7 +205,7 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startD
  return <>
   <span id="fr-step3"/>
   <ReportSection key={'fr-person-'+person.number} reportKey="Final Attendance Roster person" title={`Step 3 · ${person.employeeId} ${person.name} · ${monthLabel(month)}`} category="final-roster-person" recordDateFilter={false}
-   description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''} · ${person.payableDays} payable days${OT_PAID?` · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}`:''}.`}
+   description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''}${person.joinedOn?` · joined ${fullDate(person.joinedOn)} (${JOINED_FROM[person.joinedFrom]||''})`:''} · ${person.payableDays} payable days${OT_PAID?` · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}`:''}.`}
    rows={rows} columns={columns} rowKey={r=>r.date} rowClassName={r=>r.mark==='MP'||r.mark==='?'?'fr-has-open':''} emptyMessage="No day of the month has arrived."/>
   {staff&&!locked&&single.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('sanction','/api/final-roster/sanction','POST',{date,number:person.number,decision,reason},`Single punch of ${person.name} on ${shortDate(date)} decided: ${decision}.`);}}>
    <h2>Decide a single punch</h2>
@@ -220,7 +226,60 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startD
    <p className="am-note">A punch carries no trips or hours, so OT days of other staff are entered by HR. A driver's or operator's OT days come from the trip cards: every extra shift of a day that has trips (VLB) or working hours (ELB, LMV).</p>
    <button type="submit" disabled={Boolean(busy)}>{busy==='ot'?'Saving…':'Save OT days'}</button>
   </form>}
+  <CorrectDay ask={ask} person={person} site={site} locked={locked} requests={requests} onChanged={onChanged}/>
   {!staff&&<p className="am-note">A driver or operator is judged by the trip card of a day the Directors locked. A full punch for staff is {STAFF_RULES.fullDayHours} hours or more; this person's punches are not read.</p>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+ </>;
+}
+
+// Present ↔ Absent (owner, 4 Dec 2026): a Present or Half day is made Absent at once; an Absent day is made Present only
+// with Mohit Chadda's OTP (60 minutes). Many days are ticked together: the Present to Absent days are saved at once and
+// all the Absent to Present days go under ONE OTP. A reason of the list and a remark are kept. shared/roster-correction.mjs.
+function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
+ const days=Object.entries(person.days).filter(([,day])=>correctionTarget(day.mark)).map(([date])=>date);
+ const mine=requests.filter(r=>r.number===person.number);
+ const waitingOf=list=>list.length?{id:list[0].batch||list[0].id,expiresAt:list[0].expiresAt,channels:list[0].channels,items:list.filter(r=>(r.batch||r.id)===(list[0].batch||list[0].id))}:null;
+ const [picked,setPicked]=useState([]),[reasonA,setReasonA]=useState(''),[reasonP,setReasonP]=useState(''),[remark,setRemark]=useState(''),[otp,setOtp]=useState(''),[asked,setAsked]=useState(()=>waitingOf(mine));
+ const [busy,setBusy]=useState(''),[error,setError]=useState('');
+ if(locked)return <p className="am-note">This roster is locked for salary. A Director unlocks it with an OTP first; then a Present day can be made Absent, or an Absent day Present.</p>;
+ if(!days.length&&!asked)return null;
+ const chosen=picked.filter(d=>days.includes(d)),toA=chosen.filter(d=>correctionTarget(person.days[d].mark)==='A'),toP=chosen.filter(d=>correctionTarget(person.days[d].mark)==='P');
+ const tick=(list,on)=>setPicked(on?[...new Set([...picked,...list])]:picked.filter(d=>!list.includes(d)));
+ const run=async(what,fn)=>{setBusy(what);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy('');}};
+ const submit=()=>run('save',async()=>{
+  const items=[...toA.map(date=>({date,number:person.number,to:'A',reason:reasonA,remark})),...toP.map(date=>({date,number:person.number,to:'P',reason:reasonP,remark}))];
+  const answer=await ask('/api/final-roster/correction/many',{method:'POST',body:JSON.stringify({site,items})});
+  setPicked([]);setRemark('');setOtp('');
+  if(answer.waiting)setAsked(answer.waiting);
+  if(answer.saved.length||!answer.waiting)onChanged(`${answer.saved.length} day${answer.saved.length===1?'':'s'} of ${person.name} made Absent.${answer.waiting?` ${answer.waiting.count} day${answer.waiting.count===1?'':'s'} wait for ${CORRECTION_OTP_NAME}'s OTP.`:''}`);
+ });
+ const verify=()=>run('verify',async()=>{
+  const answer=await ask('/api/final-roster/correction/verify',{method:'POST',body:JSON.stringify({id:asked.id,otp})});
+  setAsked(null);setOtp('');onChanged(`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} of ${person.name} made Present with ${CORRECTION_OTP_NAME}'s OTP.`);
+ });
+ const group=(title,list)=>list.length>0&&<fieldset className="fr-correct-days"><legend>{title} <button type="button" onClick={()=>tick(list,!list.every(d=>picked.includes(d)))}>{list.every(d=>picked.includes(d))?'Clear all':'Tick all'}</button></legend>
+  {list.map(d=><label key={d}><input type="checkbox" checked={picked.includes(d)} onChange={e=>tick([d],e.target.checked)}/> {shortDate(d)} · {showMark(person.days[d].mark)}</label>)}</fieldset>;
+ const ready=chosen.length>0&&(!toA.length||reasonA)&&(!toP.length||reasonP);
+ return <>
+  {days.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void submit();}}>
+   <h2>Change Present to Absent, or Absent to Present</h2>
+   <p className="am-note">Tick one day or many. Present to Absent is saved at once, without an OTP. All the Absent to Present days you tick go under one OTP, sent only to {CORRECTION_OTP_NAME} and valid {CORRECTION_OTP_MINUTES} minutes.</p>
+   {group('Present or Half day: make Absent',days.filter(d=>correctionTarget(person.days[d].mark)==='A'))}
+   {group(`Absent: make Present (${CORRECTION_OTP_NAME}'s OTP)`,days.filter(d=>correctionTarget(person.days[d].mark)==='P'))}
+   <div className="am-grid">
+    {toA.length>0&&<label>Reason, Present to Absent ({toA.length})<select required value={reasonA} onChange={e=>setReasonA(e.target.value)}><option value="">Choose the reason</option>{CORRECTION_REASONS.A.map((r,i)=><option key={r} value={r}>{i+1}. {r}</option>)}</select></label>}
+    {toP.length>0&&<label>Reason, Absent to Present ({toP.length})<select required value={reasonP} onChange={e=>setReasonP(e.target.value)}><option value="">Choose the reason</option>{CORRECTION_REASONS.P.map((r,i)=><option key={r} value={r}>{i+1}. {r}</option>)}</select></label>}
+    <label>Remark (kept for audit)<input required minLength={CORRECTION_REMARK_MIN} maxLength={500} value={remark} onChange={e=>setRemark(e.target.value)} placeholder="Who verified it, and what happened"/></label>
+   </div>
+   <p className="am-note">The trip card and the punches are not changed; your name, the time, the reason and the remark are kept with every day.</p>
+   <button type="submit" disabled={Boolean(busy)||!ready}>{busy==='save'?'Saving…':!chosen.length?'Tick the days':toP.length?`${toA.length?`Make ${toA.length} Absent and s`:'S'}end one OTP for ${toP.length} day${toP.length===1?'':'s'}`:`Make ${toA.length} day${toA.length===1?'':'s'} Absent`}</button>
+  </form>}
+  {asked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void verify();}}>
+   <h2>Enter {CORRECTION_OTP_NAME}'s OTP · {asked.items.length} day{asked.items.length===1?'':'s'} Absent to Present</h2>
+   <p className="am-note">One OTP was sent to {CORRECTION_OTP_NAME} only ({(asked.channels||[]).join(', ')||'Telegram'}) for: {asked.items.map(item=>shortDate(item.date)).join(', ')}. It is valid {CORRECTION_OTP_MINUTES} minutes{asked.expiresAt?`, until ${new Date(asked.expiresAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} IST`:''}. Nothing changes until it is entered.</p>
+   <div className="am-grid"><label>OTP (6 digits)<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label></div>
+   <button type="submit" disabled={Boolean(busy)||otp.length!==6}>{busy==='verify'?'Checking…':`Make ${asked.items.length} day${asked.items.length===1?'':'s'} Present`}</button>
+  </form>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </>;
 }
@@ -249,7 +308,7 @@ function Holidays({ask,month,list,onChanged}){
     {wide&&<option value="*">All sites</option>}{wide&&REGION_DATA.map(r=><option key={r.code} value={r.code}>Region {r.code}</option>)}{sites.map(s=><option key={s}>{s}</option>)}</select></label>
    <label> <button type="submit" disabled={busy}>{busy?'Saving…':'Add holiday'}</button></label>
   </form>
-  <p className="am-note">A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }

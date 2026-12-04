@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildAttendanceRegister} from '../src/attendance-register-model.mjs';
-import {createRegisterHolidays,holidaysOfScope,registerRegisterHolidays} from '../server/routes/register-holidays.mjs';
+import {createRegisterHolidays,holidaysOfScope,joiningsOfScope,registerRegisterHolidays} from '../server/routes/register-holidays.mjs';
 
 const MAJRI='majri ob';
 const duty=(who,date,shift='S1')=>({id:[who,date,shift].join('|'),date,shift,site:'Majri OC',siteKey:MAJRI,employeeKey:'CMLL'+who,employeeId:'CMLL'+who,caliberCode:'CMLL'+who,
@@ -22,6 +22,26 @@ test('Rule 2: absent before, PH not worked, present after → PH-P, the register
  assert.equal(codes(p),'A A PH-P P1 P1');
  assert.equal(p.present,2);assert.equal(p.phPaid,1);assert.equal(p.payable,3);assert.equal(p.absent,2,'the holiday is no longer an absent day');
  assert.match(p.cells[2].paidBy,/2026-11-09/);
+});
+
+test('joined 9 Nov (owner, 4 Dec 2026): the 8 Nov holiday is before the first working day, PH not paid, as the salary pays it',()=>{
+ const rows=buildAttendanceRegister({duties:[duty('21365','2026-11-09'),duty('21365','2026-11-10')],sites,from:dates[0],to:dates.at(-1),today:'2026-12-03',
+  lockedDays:dates.map(d=>MAJRI+'|'+d),holidays:diwali,joinings:[{number:'21365',date:'2026-11-09'}]}).register(MAJRI);
+ const p=person(rows,'21365');
+ assert.equal(codes(p),'A A PH P1 P1');assert.equal(p.phPaid,0);assert.equal(p.payable,2);
+ const other=buildAttendanceRegister({duties:[duty('7','2026-11-09')],sites,from:dates[0],to:dates.at(-1),today:'2026-12-03',
+  lockedDays:dates.map(d=>MAJRI+'|'+d),holidays:diwali,joinings:[{number:'21365',date:'2026-11-09'}]}).register(MAJRI);
+ assert.equal(codes(person(other,'7')),'A A PH-P P1 A','another person\'s joining date changes nothing');
+});
+
+test('the joining dates: HR Pulse\'s are read with the holidays and only the login\'s sites are sent',async()=>{
+ const pool={query:async sql=>/to_regclass/.test(sql)?{rows:[{ok:false}]}:{rows:[]}};
+ const reader=createRegisterHolidays({pool,hrLeaveOd:async()=>({holidays:[],joinings:[{employeeCode:'CMPL21365',number:'21365',date:'2026-11-09',site:'Majri OC'},
+  {number:'4444',date:'2026-11-10',site:'Jayant OC'},{number:'',date:'2026-11-10',site:'Majri OC'},{number:'5',date:'9 Nov',site:'Majri OC'}]})});
+ const answer=await reader.read({from:'2026-11-01',to:'2026-11-30'});
+ assert.deepEqual(answer.joinings.map(j=>j.number),['21365','4444']);
+ assert.deepEqual(joiningsOfScope(answer.joinings,{sites:['majri ob']}),[{number:'21365',date:'2026-11-09'}]);
+ assert.deepEqual(joiningsOfScope([{number:'1',date:'2026-11-09',site:''}],{sites:null}),[],'a joining date with no site is not sent');
 });
 
 test('Rule 2 the other way: present the day before only → PH-P',()=>{
