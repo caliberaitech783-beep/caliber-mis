@@ -139,7 +139,7 @@ test('approved stop: minutes inside are not counted, only at its site, date and 
  assert.deepEqual(viewed.slice(1,3).map(e=>[e['unload-load'].minutes,e['unload-load'].band]),[[0,'ok'],[30,'b2']]);
  assert.equal(viewed[6],all[6],'Site B is untouched');assert.equal(viewed[7],all[7],'Shift B is untouched');assert.equal(viewed[2],all[2],'a trip no stop touches is the same entry');
  assert.deepEqual(loadMinutes(blastEntries.slice(0,2)),[[55,'b3'],[40,'b3']],'the standard entries are left as they are');
- assert.deepEqual(viewed[0]['load-unload'].stops,[{reason:'Blasting',from:'06:00',to:'07:00',approverName:'Dhruv',kind:'stop',minutes:45}]);
+ assert.deepEqual(viewed[0]['load-unload'].stops,[{reason:'Blasting',note:'',from:'06:00',to:'07:00',approverName:'Dhruv',kind:'stop',minutes:45}]);
  assert.match(entryRemark(viewed[0]),/Blasting 06:00–07:00 \(approved by Dhruv\): 45 of 55 min not counted \(loading to unloading\)/);
  assert.match(entryRemark(viewed[1]),/Blasting 06:00–07:00 \(approved by Dhruv\): 10 of 40 min not counted \(loading to unloading\) · .*Blasting 06:00–07:00 \(approved by Dhruv\): 5 of 5 min not counted \(gap before this loading\)/);
  assert.equal(entryRemark(blastEntries[1]),'');
@@ -435,4 +435,16 @@ test('two cards that put one driver or one vehicle on two trips at once are a pa
  assert.equal(overlapPairs(misread).length,0);
  // Filtered to one card, the pair has no partner and is not listed.
  assert.equal(overlapPairs(rows.filter(e=>e.recordId==='101')).length,0);
+});
+
+test('the note of an approved stop reaches the trip remark and the panel line; two stops join with " + " (M4)',()=>{
+ const rules=[stop({reason:'Other',note:'pump check',from:'06:00',to:'06:20'}),stop({reason:'Blasting',note:'',from:'06:20',to:'06:40'}),stop({reason:'Strike',note:'gate closed',from:'06:40',to:'06:45'})];
+ const viewed=withExceptionTime(blastEntries,rules);
+ const remark=entryRemark(viewed[0]);
+ assert.match(remark,/Other \(pump check\) 06:00–06:20 \(approved by Dhruv\): \d+ of 55 min not counted \(loading to unloading\) \+ Blasting 06:20–06:40 \(approved by Dhruv\): .* \+ Strike \(gate closed\) 06:40–06:45 \(approved by Dhruv\)/);
+ assert.ok(!/Blasting \(/.test(remark),'no empty brackets without a note');
+ assert.equal(exceptionStopText(rules[0]),'Other (pump check) 06:00–06:20 · approved by Dhruv');
+ assert.equal(exceptionStopText(rules[1]),'Blasting 06:20–06:40 · approved by Dhruv');
+ assert.equal(exceptionStopText(rules[2]),'Strike (gate closed) 06:40–06:45 · approved by Dhruv');
+ assert.equal(exceptionStopText(breakfast({note:'ignored'})),'Breakfast 06:00–07:00 · approved by Dhruv');
 });

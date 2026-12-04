@@ -260,7 +260,7 @@ export function entryRemark(e){
  for(const o of e.overlaps||[])notes.push(`Overlaps ${o.minutes} min with ${o.book} trip ${o.sr} (${ddmmyy(o.date)} · ${o.shift||'shift not recorded'}, ${o.loadingTime} to ${o.unloadingTime}), ${o.by.length>1?'same driver and vehicle':'same '+o.by[0]}: check both papers`);
  for(const [mode,what] of [['load-unload','loading to unloading'],['unload-load','gap before this loading']]){const m=e[mode];if(!(m.excepted>0))continue;
   // One part per approved rule that took minutes: "Blasting 06:00–07:00 (approved by Dhruv): 45 of 55 min not counted (…)".
-  notes.push((m.stops||[]).map(s=>`${s.kind==='breakfast'?`Breakfast ${s.from}–${s.to} (fixed)`:`${s.reason} ${s.from}–${s.to} (approved by ${s.approverName})`}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));}
+  notes.push((m.stops||[]).map(s=>`${s.kind==='breakfast'?`Breakfast ${s.from}–${s.to} (fixed)`:`${reasonText(s)} ${s.from}–${s.to} (approved by ${s.approverName})`}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));}
  return notes.join(' · ');
 }
 
@@ -292,7 +292,7 @@ export function withExceptionTime(entries,rules){
   if(!r||typeof r!=='object'||!text(r.site)||!['I','II','III'].includes(r.shift)||!(text(r.date)||text(r.since)))continue;
   const from=hhmm(r.from),to=hhmm(r.to);if(!from||!to||from===to)continue;
   if(!bySite.has(r.site))bySite.set(r.site,[]);
-  bySite.get(r.site).push({rule:{...r,date:text(r.date),since:text(r.since),until:text(r.until)},stop:{reason:text(r.reason),from,to,approverName:text(r.approverName),kind:r.kind==='breakfast'?'breakfast':'stop'},start:minuteOfDay(from),length:periodLength(from,to)});
+  bySite.get(r.site).push({rule:{...r,date:text(r.date),since:text(r.since),until:text(r.until)},stop:{reason:text(r.reason),note:text(r.note),from,to,approverName:text(r.approverName),kind:r.kind==='breakfast'?'breakfast':'stop'},start:minuteOfDay(from),length:periodLength(from,to)});
  }
  if(!bySite.size)return entries;
  const siteKeys=new Map(),siteKey=name=>{if(!siteKeys.has(name))siteKeys.set(name,canonicalSiteName(name));return siteKeys.get(name);};
@@ -329,8 +329,10 @@ export function exceptionsTouching(rules,{site='',slot=null}={}){
   return r.kind==='breakfast'?sameShift&&r.since<=date&&(!r.until||date<r.until):r.date===date&&sameShift;
  });
 }
+// The reason with the site's note after it when there is one: "Other (pump check)". A breakfast is just "Breakfast".
+function reasonText(r){const note=r.kind==='breakfast'?'':text(r.note);return (r.kind==='breakfast'?'Breakfast':text(r.reason))+(note?` (${note})`:'');}
 // "Blasting 13:10–13:40 · approved by Dhruv"; a breakfast reads "Breakfast 09:00–09:30 · approved by Mohit".
-export const exceptionStopText=r=>`${r.kind==='breakfast'?'Breakfast':text(r.reason)} ${hhmm(r.from)}–${hhmm(r.to)} · approved by ${text(r.approverName)}`;
+export const exceptionStopText=r=>`${reasonText(r)} ${hhmm(r.from)}–${hhmm(r.to)} · approved by ${text(r.approverName)}`;
 const SHIFT_LABEL={I:'Shift A',II:'Shift B',III:'Shift C'};
 const shortDate=d=>/^\d{4}-\d{2}-\d{2}/.test(String(d))?d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4):text(d);
 // Where it applies and when it was approved (IST), for the second half of a panel line.
