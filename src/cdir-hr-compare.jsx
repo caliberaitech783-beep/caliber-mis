@@ -34,7 +34,7 @@ export default function CdirHrCompare({session}){
   {busy&&<p role="status">Reading…</p>}
   {s&&<>
    <button type="button" onClick={()=>void load()} disabled={busy}>Refresh</button>
-   <p><strong>C-Dir:</strong> {n(s.cdirLines)} lines · {n(s.cdirPeople)} working people · {n(s.vacant)} vacant posts · {n(s.resigned)} marked resigned{s.repeatedIds?` · ${n(s.repeatedIds)} Emp IDs on more than one line`:''}. <strong>HR Pulse:</strong> {n(s.hrPeople)} working people.</p>
+   <p><strong>C-Dir:</strong> {n(s.cdirLines)} lines · {n(s.cdirPeople)} working people · {n(s.vacant)} vacant post{s.vacant===1?'':'s'} · {n(s.resigned)} marked resigned{s.repeatedIds?` · ${n(s.repeatedIds)} Emp IDs on more than one line`:''}. <strong>HR Pulse:</strong> {n(s.hrPeople)} working people.</p>
    <div className="employee-site-moves-table"><table><thead><tr><th>Site</th>{CDIR_HR_GROUPS.map(([key,label])=><th key={key}>{label}</th>)}</tr></thead>
     <tbody>{data.sites.map(line=><tr key={line.site}><td>{line.site}</td>{CDIR_HR_GROUPS.map(([key])=><td key={key}>{n(line[key])}</td>)}</tr>)}
      <tr><td><strong>All</strong></td>{CDIR_HR_GROUPS.map(([key])=><td key={key}><strong>{n(s[key])}</strong></td>)}</tr></tbody></table></div>
