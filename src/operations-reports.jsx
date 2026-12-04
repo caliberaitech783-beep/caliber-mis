@@ -137,7 +137,7 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  const screenState=lifted.id===id?lifted:{state:null,view:'approved'};
  const onScreenState=useCallback(({state,view})=>setLifted(previous=>{const next={id,state,view:view==='standard'?'standard':'approved'};return JSON.stringify(previous)===JSON.stringify(next)?previous:next;}),[id]);
  const timing=useTimingSteps({id,filters,state:screenState.state,view:screenState.view,token:session.token,reload,enabled:served&&valid});
- const servedReady=served&&timing.current&&!timing.busy&&!timing.error&&JSON.stringify(timing.answered)===JSON.stringify(screenState.state);
+ const servedReady=served&&timing.current&&!timing.busy&&!timing.error&&JSON.stringify(timing.answered)===JSON.stringify(screenState.state)&&timing.answeredView===screenState.view;
  useEffect(()=>{let stopped=false;setError('');if(!valid||stepped||served){setBusy(false);return;}
    // The commercial reports have no data source yet: they show what they need without reading any card.
    if(requirements[id]){setBusy(false);setData({records:[],cards:[],assets:[],shifts:[],reportRange:filters.from+'|'+filters.to});return;}

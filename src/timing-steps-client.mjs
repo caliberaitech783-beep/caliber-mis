@@ -36,7 +36,7 @@ export async function fetchTimingRows({id,filters,token,signal,fetchImpl=callFet
  return answer.rows||{columns:[],rows:[],note:''};
 }
 
-const EMPTY={view:null,answered:null,answeredFilters:'',totals:null,options:null,rows:null,stats:null,exceptions:[],pulseBreakdownsError:'',busy:false,error:'',startedAt:0,loadMs:0};
+const EMPTY={view:null,answered:null,answeredView:'approved',answeredFilters:'',totals:null,options:null,rows:null,stats:null,exceptions:[],pulseBreakdownsError:'',busy:false,error:'',startedAt:0,loadMs:0};
 
 // The presses without React: press() stops the press before it; only the newest press's answer or error is kept.
 // Resolves true when its answer was kept.
@@ -52,7 +52,7 @@ export function createStepsAsker({ask=askTimingSteps,onChange=()=>{},now=()=>Dat
    return ask(body,{token,signal:mine.signal}).then(answer=>{
     if(mine!==controller)return false;
     controller=null;
-    set({view:restoreView(answer.view??null),answered:asked,answeredFilters:filtersKey,totals:answer.totals||null,options:answer.options||state.options,
+    set({view:restoreView(answer.view??null),answered:asked,answeredView:body?.view==='standard'?'standard':'approved',answeredFilters:filtersKey,totals:answer.totals||null,options:answer.options||state.options,
      rows:answer.rows||null,stats:answer.stats||null,exceptions:Array.isArray(answer.exceptions)?answer.exceptions:[],pulseBreakdownsError:answer.pulseBreakdownsError||'',busy:false,
      // The time of opening the report (the press that asks for the filter choices), not of each step after it.
      loadMs:body?.options||!state.loadMs?now()-startedAt:state.loadMs});

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {minutesBetween,bandOf,tripEntries,summarise,delayedEntries,entryRemark,BANDS,withExceptionTime,exceptionPeriodProblem,cleanExceptionRules,addExceptionRule,
- exceptionRulesFor,exceptionSiteKey,exceptionStorageKey,readExceptionView,storeExceptionView} from '../shared/trip-timing-report.mjs';
+import {minutesBetween,bandOf,tripEntries,summarise,delayedEntries,entryRemark,BANDS,withExceptionTime,EXCEPTION_LABEL,
+ exceptionsTouching,exceptionStopText,exceptionStopWhere,forgetOldExceptionTimes} from '../shared/trip-timing-report.mjs';
+import * as report from '../shared/trip-timing-report.mjs';
 import {normalise} from '../src/operations-report-model.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 
@@ -120,7 +121,6 @@ const blastEntries=tripEntries(normalise([
  // times as written (an 8-hour Shift B card would read 05:50 as 17:50 on its own clock).
  blast(33,'Site A','Shift Day','SAMPLE DRIVER 33',[trip('EX1','05:50','06:45')]),
  blast(34,'Site B','Shift A','SAMPLE DRIVER 34',[trip('EX1','05:50','06:45')])]));
-const slotA=JSON.stringify(['2026-12-14','Shift A']);
 const loadMinutes=list=>list.map(e=>[e['load-unload'].minutes,e['load-unload'].band]);
 
 // Approved exception time (4 Dec 2026): a rule is {kind, site (canonical), shift 'I'|'II'|'III', date or since/until, from, to, reason, approverName}.
@@ -205,38 +205,53 @@ test('standard entries are untouched: no rules give back the same array',()=>{
  assert.equal(withExceptionTime(blastEntries,undefined),blastEntries);
 });
 
-test('exception time: only a sensible period is saved, once, and it is kept per login',()=>{
- assert.equal(exceptionPeriodProblem('06:00','07:00'),'');assert.equal(exceptionPeriodProblem('23:30','00:30'),'');assert.equal(exceptionPeriodProblem('05:00','13:00'),'','a whole shift is allowed');
- assert.match(exceptionPeriodProblem('','07:00'),/Enter both times/);assert.match(exceptionPeriodProblem('06:00','06:00'),/same time/);
- assert.match(exceptionPeriodProblem('07:00','06:00'),/8 hours at most/,'From and To the wrong way round would excuse 23 hours');
- const first=addExceptionRule([],{from:'06:00',to:'07:00',reason:'  Blasting  ',site:'site a',slot:slotA,where:'Site A · 14-12-26 · Shift A'});
- assert.equal(first.problem,'');assert.deepEqual(first.rules.map(r=>[r.from,r.to,r.reason,r.site,r.slot,r.where]),[['06:00','07:00','Blasting','site a',slotA,'Site A · 14-12-26 · Shift A']]);
- const again=addExceptionRule(first.rules,{from:'06:00',to:'07:00',site:'site a',slot:slotA});assert.match(again.problem,/already saved/);assert.equal(again.rules.length,1);
- const second=addExceptionRule(first.rules,{from:'06:00',to:'07:00'});assert.equal(second.problem,'');assert.equal(second.rules.length,2,'the same time for all sites is another period');
- assert.match(addExceptionRule(first.rules,{from:'07:00',to:'06:00'}).problem,/8 hours/);
- assert.deepEqual(cleanExceptionRules([null,'x',{from:'06:00'},{from:'6:00',to:'7:05:30',reason:'x'.repeat(90)}]).map(r=>[r.from,r.to,r.reason.length]),[['06:00','07:05',40]]);
- assert.equal(cleanExceptionRules('nothing').length,0);
- const kept=new Map(),storage={getItem:key=>kept.has(key)?kept.get(key):null,setItem:(key,value)=>kept.set(key,String(value)),removeItem:key=>kept.delete(key)};
- const mine=exceptionStorageKey(' Sample.User '),other=exceptionStorageKey('other.user');
- assert.notEqual(mine,other);assert.equal(mine,exceptionStorageKey('sample.user'));assert.equal(exceptionStorageKey(''),'');
- assert.deepEqual(readExceptionView(storage,mine),{on:false,rules:[]});
- assert.equal(storeExceptionView(storage,mine,{on:true,rules:second.rules}),true);
- const back=readExceptionView(storage,mine);assert.equal(back.on,true);assert.deepEqual(back.rules,second.rules);
- assert.deepEqual(readExceptionView(storage,other),{on:false,rules:[]},'another login on the same device sees the standard report');
- storeExceptionView(storage,mine,{on:true,rules:[]});assert.equal(kept.has(mine),false,'nothing is kept once the last period is removed');
- kept.set(mine,'{broken');assert.deepEqual(readExceptionView(storage,mine),{on:false,rules:[]});
- kept.set(mine,JSON.stringify({on:true,rules:[{from:'07:00',to:'06:00'}]}));assert.deepEqual(readExceptionView(storage,mine),{on:false,rules:[]},'the view cannot be on without a usable period');
+test('the personal exception box is gone from the shared report: no browser periods, no storage, one label',()=>{
+ for(const name of ['exceptionPeriodProblem','cleanExceptionRules','addExceptionRule','exceptionRulesFor','exceptionSiteKey','exceptionStorageKey','readExceptionView','storeExceptionView','EXCEPTION_MAX_MINUTES','EXCEPTION_MAX_RULES'])
+  assert.equal(name in report,false,name+' was a PR 210 browser helper');
+ assert.equal(EXCEPTION_LABEL,'Approved exception');
 });
 
-test('the screen offers the exception time and the two views, and the standard view is the one a user starts in',()=>{
+test('the panel lists the approved stops that touch the open step, by site, then by date and shift',()=>{
+ const B=canonicalSiteName('Majri'),dec3=JSON.stringify(['2026-12-03','Shift B']);
+ const blasting=stop({site:B,siteLabel:'Majri',shift:'II',date:'2026-12-03',from:'13:10',to:'13:40',approvedAt:'2026-12-03T07:30:00.000Z'});
+ const morning=breakfast({site:B,siteLabel:'Majri',shift:'I',since:'2026-12-01',from:'09:00',to:'09:30',approverName:'Mohit'});
+ const other=stop({site:SITE_A,siteLabel:'Site A',shift:'II',date:'2026-12-03'});
+ const rules=[blasting,morning,other];
+ assert.deepEqual(exceptionsTouching(rules,{}),rules,'nothing open: every approved stop');
+ assert.deepEqual(exceptionsTouching(rules,{site:'Majri'}),[blasting,morning],'one site');
+ assert.deepEqual(exceptionsTouching(rules,{site:'Majri',slot:{key:'*',label:'All dates and shifts'}}),[blasting,morning],'All dates and shifts is the whole site');
+ assert.deepEqual(exceptionsTouching(rules,{site:'Majri',slot:{key:dec3,label:'03-12-26 · Shift B'}}),[blasting],'Shift B of 3 Dec: not the Shift A breakfast');
+ assert.deepEqual(exceptionsTouching(rules,{site:'Majri',slot:{key:JSON.stringify(['2026-12-03','Shift A']),label:'x'}}),[morning],'the Shift A breakfast runs from 1 Dec');
+ assert.deepEqual(exceptionsTouching([{...morning,until:'2026-12-03'}],{site:'Majri',slot:{key:JSON.stringify(['2026-12-03','Shift A']),label:'x'}}),[],'the next version takes over on its own date');
+ assert.deepEqual(exceptionsTouching(rules,{site:'Majri',slot:{key:JSON.stringify(['2026-12-02','Shift B']),label:'x'}}),[],'no stop that day');
+ assert.deepEqual(exceptionsTouching(null,{site:'Majri'}),[]);
+ assert.match(exceptionStopText(blasting),/^Blasting 13:10–13:40 · approved by Dhruv$/);
+ assert.match(exceptionStopText(morning),/^Breakfast 09:00–09:30 · approved by Mohit$/);
+ assert.equal(exceptionStopWhere(blasting),'Majri · 03-12-26 · Shift B · approved 03-12-26 13:00','IST approval time');
+ assert.equal(exceptionStopWhere(morning),'Majri · from 01-12-26 · Shift A');
+});
+
+test('the old browser-only exception boxes are forgotten, for every login on the device, and nothing else is touched',()=>{
+ const kept=new Map([['caliber:trip-timing-exception:v1:dhruv','{"on":true}'],['caliber:trip-timing-exception:v1:other','{}'],['caliber:table-layout:x','keep'],['plain','keep']]);
+ const storage={get length(){return kept.size;},key:i=>[...kept.keys()][i]??null,getItem:k=>kept.has(k)?kept.get(k):null,setItem:(k,v)=>kept.set(k,String(v)),removeItem:k=>kept.delete(k)};
+ assert.equal(forgetOldExceptionTimes(storage),2);
+ assert.deepEqual([...kept.keys()],['caliber:table-layout:x','plain']);
+ assert.equal(forgetOldExceptionTimes(storage),0);
+ assert.equal(forgetOldExceptionTimes(null),0);
+ assert.equal(forgetOldExceptionTimes({get length(){throw new Error('blocked');}}),0,'a blocked storage is not an error');
+});
+
+test('the screen opens with approved exceptions, offers Standard view, and keeps nothing in the browser',()=>{
  const view=fs.readFileSync(new URL('../src/trip-timing-report.jsx',import.meta.url),'utf8');
- for(const text of ['Add exception time','Standard view','Personalised view · exception time left out','{exceptionPanel}','In exception time (min)','Counted (min)','Band without exception'])assert.ok(view.includes(text),text);
- assert.match(view,/const entries=useMemo\(\(\)=>exception&&!remote\?withExceptionTime\(rawEntries,personal\.rules\):rawEntries/,'the standard figures are untouched until the personalised view is opened');
- // Since 3 Dec 2026 the server works the steps out: the exception time goes with a press only while the view is open.
- assert.match(view,/rules=exception\?personal\.rules:null;/);
- assert.match(view,/exceptionStorageKey\(tableLayoutAccount\(\)\)/,'kept for the signed-in login');
+ for(const text of ['With approved exceptions','Standard view · as written','Ask for an exception time','?page=trip-exception-time','No approved exception time yet for these dates.','In exception time (min)','Counted (min)','Band without exception','{exceptionPanel}'])assert.ok(view.includes(text),text);
+ assert.match(view,/useState\('approved'\)/,'it opens with the approved exceptions');
+ assert.match(view,/onState\(\{state:/);assert.match(view,/view\}\);\},/,'the view goes to the server with what is open');
+ assert.match(view,/withExceptionTime\(rawEntries,approvedRules\)/,'the tests\' local path takes the approved rules as a prop');
+ assert.match(view,/forgetOldExceptionTimes\(localStorage\)/,'the PR 210 key is removed on load');
+ for(const gone of ['Add exception time','Personalised view','localStorage.setItem','storeExceptionView','readExceptionView','exceptionStorageKey','addExceptionRule','Remove exception time'])assert.equal(view.includes(gone),false,gone+' must be gone');
  const css=fs.readFileSync(new URL('../src/trip-timing-report.css',import.meta.url),'utf8');
- for(const name of ['.tt-exception','.tt-exception-form','.tt-exception-list','.tt-view','.tt-given'])assert.ok(css.includes(name),name);
+ for(const name of ['.tt-exception','.tt-exception-list','.tt-view','.tt-given'])assert.ok(css.includes(name),name);
+ for(const gone of ['.tt-exception-form','.tt-exception-problem'])assert.equal(css.includes(gone),false,gone+' belonged to the personal form');
 });
 
 // Owner, 16 Nov 2026: the minutes of each colour are written above it in Step 2, and Step 2 stays in view while it scrolls.
@@ -264,6 +279,7 @@ test('Step 2 writes the minutes of each colour above it and keeps every colour i
  assert.ok(!plain.includes('dsg-box-gap')&&plain.includes('Trips timed · colours'),'reports without ranges draw as before');
  assert.match(view,/range:b\.key===EXCEPTION_KEY\?'Exception':bandRange\(b\)/);
  assert.match(view,/<div className="tt-report" ref=\{step2InView\}>/);
+ assert.equal(view.split('localStorage').length-1,1,'the only touch of browser storage is the one clean-up');
  const css=fs.readFileSync(new URL('../src/trip-timing-report.css',import.meta.url),'utf8');
  assert.match(css,/\[data-category="operations-timing-shifts"\]>\.reports-section-heading\{position:sticky;top:var\(--tt-stick,0px\)/);
  assert.match(css,/\.dsg\[data-tt-fits\] thead th\{position:sticky;top:calc\(var\(--tt-stick,0px\) \+ var\(--tt-head,0px\)\)/);

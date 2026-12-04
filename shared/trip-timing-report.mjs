@@ -23,9 +23,9 @@ export const MODES={
  'unload-load':{label:'Unloading → next Loading',unit:'Gaps timed',noun:'gap'}
 };
 export const GROUPS={driver:'Driver-wise',door:'Door no.-wise',machine:'Loading machine-wise'};
-// Count of trips that an exception time (see the end of this file) moved to a lower band; 0 in the standard view.
+// Count of trips that an approved exception time (withExceptionTime below) moved to a lower band; 0 in the Standard view.
 export const EXCEPTION_KEY='given';
-export const EXCEPTION_LABEL='Exception given';
+export const EXCEPTION_LABEL='Approved exception';
 
 const seconds=value=>{const m=String(value||'').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return m&&Number(m[1])<24&&Number(m[2])<60&&Number(m[3]||0)<60?Number(m[1])*3600+Number(m[2])*60+Number(m[3]||0):null;};
 // Minutes from one clock time to the next, counting forward through midnight.
@@ -264,41 +264,13 @@ export function entryRemark(e){
  return notes.join(' · ');
 }
 
-// Exception time (owner, 13 Nov 2026). During blasting or breakfast every vehicle stands, and each of those trips showed
-// as 30+ min. A user enters the clock period of the stop for what is on the screen (all sites, one site, or one date and
-// shift). The minutes of a trip or gap that fall inside the period are not counted, and the band is judged on the minutes
-// left. It is the user's own view: the standard figures stay as they are for everyone else.
-export const EXCEPTION_MAX_MINUTES=480;
-export const EXCEPTION_MAX_RULES=200;
+// Approved exception time (owner, 13 Nov 2026; replaced the browser-only box on 4 Dec 2026). During blasting or breakfast
+// every vehicle stands, and each of those trips showed as 30+ min. A site sets breakfast times and daily stops, and Dhruv or
+// Mohit approve them by a Telegram OTP (shared/trip-exception-rules.mjs, server/routes/trip-exception*.mjs). The minutes of a
+// trip or gap that fall inside an approved stop are not counted, and the band is judged on the minutes left. The report opens
+// with them for everyone; the Standard view shows every trip as written. Nothing is kept in the browser.
 const hhmm=value=>{const s=seconds(value);return s===null?'':String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0');};
 const periodLength=(from,to)=>(minuteOfDay(to)-minuteOfDay(from)+1440)%1440;
-// Why a period cannot be saved, or '' when it can. A period runs forward from `from`, through 12 at night if need be.
-export function exceptionPeriodProblem(from,to){
- if(minuteOfDay(from)===null||minuteOfDay(to)===null)return 'Enter both times: From and To.';
- if(hhmm(from)===hhmm(to))return 'From and To are the same time. Enter the start and the end of the stop.';
- if(periodLength(hhmm(from),hhmm(to))>EXCEPTION_MAX_MINUTES)return 'An exception time can be 8 hours at most (one shift). Check From and To.';
- return '';
-}
-// `site` is the site key ('' = all sites), `slot` the date and shift key ('' = every date and shift).
-export const exceptionSiteKey=site=>text(site)?canonicalSiteName(site):'';
-const ruleId=r=>JSON.stringify([r.site,r.slot,r.from,r.to]);
-// Saved periods come back from the browser's storage, so every field is checked again before it is used.
-export function cleanExceptionRules(list){
- const seen=new Set();
- return (Array.isArray(list)?list:[]).flatMap(r=>{
-  if(!r||typeof r!=='object'||exceptionPeriodProblem(r.from,r.to))return [];
-  const rule={from:hhmm(r.from),to:hhmm(r.to),site:text(r.site),slot:text(r.slot),where:text(r.where).slice(0,160),reason:text(r.reason).replace(/\s+/g,' ').slice(0,40)};
-  rule.id=ruleId(rule);if(seen.has(rule.id))return [];seen.add(rule.id);return [rule];
- }).slice(-EXCEPTION_MAX_RULES);
-}
-export function addExceptionRule(rules,{from,to,reason='',site='',slot='',where=''}={}){
- const saved=cleanExceptionRules(rules),problem=exceptionPeriodProblem(from,to);
- if(problem)return {problem,rules:saved};
- const next=cleanExceptionRules([...saved,{from,to,reason,site,slot,where}]);
- return next.length===saved.length&&saved.length<EXCEPTION_MAX_RULES?{problem:'This exception time is already saved here.',rules:saved}:{problem:'',rules:next};
-}
-// The saved periods that touch what is on the screen: one site ('' = all) and one date and shift ('' = all).
-export const exceptionRulesFor=(rules,site='',slot='')=>rules.filter(r=>(!site||!r.site||r.site===site)&&(!slot||!r.slot||r.slot===slot));
 // Minutes of [start, start+length] that fall inside any of the periods, on a 24-hour clock; overlapping periods count once.
 function minutesInside(start,length,periods){
  const end=start+length,parts=[];
@@ -340,11 +312,41 @@ export function withExceptionTime(entries,rules){
   return next||e;
  });
 }
-// The user's own view, kept on the device for each login: {on, rules}. `on` is false until the user opens the view.
-export const exceptionStorageKey=account=>text(account)?'caliber:trip-timing-exception:v1:'+text(account).toLowerCase():'';
-export function readExceptionView(storage,key){
- try{const saved=JSON.parse(storage.getItem(key)||'null'),rules=cleanExceptionRules(saved?.rules);return {on:saved?.on===true&&rules.length>0,rules};}catch{return {on:false,rules:[]};}
+
+// The panel under the Step headings: the approved stops that touch what is open. `rules` are the ones the answer applied;
+// `site` is the site on screen ('' or the all-sites mark: every site), `slot` the date and shift line opened ({key} is
+// JSON [date, shift name]; anything else, as All dates and shifts, is every date and shift). A breakfast touches a date from its
+// `since` date up to, not including, its `until` date. A Day or Night card has no one shift, so it takes every shift of that date.
+export function exceptionsTouching(rules,{site='',slot=null}={}){
+ const wantSite=text(site)&&site!=='*'?canonicalSiteName(site):'';
+ let date='',shift='';
+ try{const [d,s]=JSON.parse(slot?.key);date=text(d);shift=normalizeCardShift(s);}catch{date='';}
+ return (Array.isArray(rules)?rules:[]).filter(r=>{
+  if(!r||typeof r!=='object')return false;
+  if(wantSite&&r.site!==wantSite)return false;
+  if(!date)return true;
+  const sameShift=!shift||shift==='Day'||shift==='Night'||r.shift===shift;
+  return r.kind==='breakfast'?sameShift&&r.since<=date&&(!r.until||date<r.until):r.date===date&&sameShift;
+ });
 }
-export function storeExceptionView(storage,key,view){
- try{if(view.rules.length)storage.setItem(key,JSON.stringify({on:Boolean(view.on),rules:view.rules.map(({id,...rule})=>rule)}));else storage.removeItem(key);return true;}catch{return false;}
+// "Blasting 13:10–13:40 · approved by Dhruv"; a breakfast reads "Breakfast 09:00–09:30 · approved by Mohit".
+export const exceptionStopText=r=>`${r.kind==='breakfast'?'Breakfast':text(r.reason)} ${hhmm(r.from)}–${hhmm(r.to)} · approved by ${text(r.approverName)}`;
+const SHIFT_LABEL={I:'Shift A',II:'Shift B',III:'Shift C'};
+const shortDate=d=>/^\d{4}-\d{2}-\d{2}/.test(String(d))?d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4):text(d);
+// Where it applies and when it was approved (IST), for the second half of a panel line.
+export function exceptionStopWhere(r){
+ const at=Date.parse(r.approvedAt),stamp=Number.isFinite(at)?new Date(at+330*60000).toISOString():'';
+ return [text(r.siteLabel)||text(r.site),r.kind==='breakfast'?'from '+shortDate(r.since)+(r.until?' to '+shortDate(r.until):''):shortDate(r.date),SHIFT_LABEL[r.shift]||text(r.shift),
+  stamp?'approved '+shortDate(stamp)+' '+stamp.slice(11,16):''].filter(Boolean).join(' · ');
+}
+// PR 210 kept each login's own exception times in the browser under this key (and removed the key with its last period).
+// They are gone: the report no longer reads them, so each browser forgets them once, whoever was signed in. Returns how many.
+export const OLD_EXCEPTION_KEY='caliber:trip-timing-exception:v1:';
+export function forgetOldExceptionTimes(storage){
+ try{
+  const old=[];
+  for(let i=0;i<storage.length;i++){const key=storage.key(i);if(typeof key==='string'&&key.startsWith(OLD_EXCEPTION_KEY))old.push(key);}
+  for(const key of old)storage.removeItem(key);
+  return old.length;
+ }catch{return 0;}
 }

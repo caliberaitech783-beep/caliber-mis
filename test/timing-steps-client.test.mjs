@@ -62,6 +62,25 @@ test('the asker keeps the exception rules the server applied',async()=>{
  assert.deepEqual(asker.state.exceptions,[],'the standard view applied none');
 });
 
+test('the asker records the view each kept answer was built for, so a title never names the button just pressed',async()=>{
+ const {calls,fetchImpl}=fakeFetch();
+ const asker=createStepsAsker({ask:(b,o)=>askTimingSteps(b,{...o,fetchImpl})});
+ const state={mode:'load-unload'};
+ assert.equal(asker.state.answeredView,'approved','before any answer the default view');
+ const first=asker.press({filtersKey:'f',state,body:timingStepsBody({id:'timing',filters:FILTERS,state}),token:'T'});
+ await tick();calls[0].answer(200,{view:{level:1}});await first;
+ assert.equal(asker.state.answeredView,'approved');
+ const second=asker.press({filtersKey:'f',state,body:timingStepsBody({id:'timing',filters:FILTERS,state,view:'standard'}),token:'T'});
+ await tick();
+ assert.deepEqual([asker.state.busy,asker.state.answeredView],[true,'approved'],'while the Standard answer is on its way the old answer still says approved');
+ calls[1].answer(200,{view:{level:1}});await second;
+ assert.equal(asker.state.answeredView,'standard');
+ // An answer that fails keeps the last answer and its view.
+ const third=asker.press({filtersKey:'f',state,body:timingStepsBody({id:'timing',filters:FILTERS,state}),token:'T'});
+ await tick();calls[2].answer(500,{error:'down'});await third;
+ assert.equal(asker.state.answeredView,'standard');
+});
+
 test('a new press stops the one before; the last view stays on screen until the next answer; an error shows the server\'s words',async()=>{
  const {calls,fetchImpl}=fakeFetch(),seen=[];
  let clock=1000;
