@@ -50,12 +50,14 @@ export function shiftWindowFor(shiftRows,site,shift,date){
   const wantSite=canonicalSiteName(site);
   const wantShift=normalizeCardShift(shift);
   if(!wantSite||!SHIFT_ORDER.includes(wantShift))return null;
-  for(const row of Array.isArray(shiftRows)?shiftRows:[]){
-    if(!row||canonicalSiteName(row.site||row.siteName)!==wantSite)continue;
+  const matches=(Array.isArray(shiftRows)?shiftRows:[]).filter((row)=>{
+    if(!row||row.sourceMissing||canonicalSiteName(row.site||row.siteName)!==wantSite)return false;
     const status=String(row.status||'').trim().toLowerCase();
-    if(status&&status!=='active')continue;
-    if(date&&((row.effectiveFrom&&row.effectiveFrom>date)||(row.effectiveTo&&row.effectiveTo<date)))continue;
-    if(normalizeCardShift(row.shiftCode||row.shiftName)!==wantShift)continue;
+    if(status&&status!=='active')return false;
+    if(date&&((row.effectiveFrom&&row.effectiveFrom>date)||(row.effectiveTo&&row.effectiveTo<date)))return false;
+    return [row.shiftCode,row.shiftName,row.name].some((value)=>normalizeCardShift(value)===wantShift);
+  }).sort((a,b)=>String(b.effectiveFrom||'').localeCompare(String(a.effectiveFrom||'')));
+  for(const row of matches){
     const start=parseClock(row.startTime||row.start);
     const end=parseClock(row.endTime||row.end);
     if(start===null||end===null)continue;

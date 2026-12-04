@@ -41,6 +41,19 @@ test('inside the shift',()=>{
   assert.equal(problem(day([stop('A','05:00','13:00')])),'');
 });
 
+test('shift master row choice follows the rest of the app',()=>{
+  const gap=`${majri} has no Shift Master time for Shift C. Ask the MIS administrator to add it.`;
+  const request=day([stop('C','22:00','22:30')]);
+  assert.equal(problem(request,[...shiftRows.slice(0,2),{site:'Majri',shiftCode:'C',startTime:'21:00',endTime:'05:00',sourceMissing:true}]),gap);
+  const two=[
+    {site:'Majri',shiftCode:'B',startTime:'13:00',endTime:'21:00',effectiveFrom:'2026-11-01'},
+    {site:'Majri',shiftCode:'B',startTime:'14:00',endTime:'22:00',effectiveFrom:'2026-12-01'}
+  ];
+  assert.deepEqual(shiftWindowFor(two,'Majri','B','2026-12-03'),{start:'14:00',end:'22:00',minutes:480});
+  assert.deepEqual(shiftWindowFor(two,'Majri','B','2026-11-20'),{start:'13:00',end:'21:00',minutes:480});
+  assert.deepEqual(shiftWindowFor([{site:'Majri',shiftCode:'X',shiftName:'Shift B',startTime:'13:00',endTime:'21:00'}],'Majri','B','2026-12-03'),{start:'13:00',end:'21:00',minutes:480});
+});
+
 test('shift master gaps',()=>{
   const gap=`${majri} has no Shift Master time for Shift C. Ask the MIS administrator to add it.`;
   const request=day([stop('C','22:00','22:30')]);
