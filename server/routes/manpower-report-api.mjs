@@ -799,5 +799,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // kept: the database tier of the stores (flush: every write queued so far made; stats: per store).
- return {hrFeedDays,attendanceRead,warm,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats())}};
+ return {hrFeedDays,attendanceRead,warm,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null}};
 }

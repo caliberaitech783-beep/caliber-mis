@@ -368,6 +368,9 @@ test('a read with a shift, batch, employee or asset filter keeps its pieces in m
  for(const filter of [{shift:'S1'},{employee:'22'}])for(const view of ['ot','equipment'])
   assert.equal((await h.run({...range,view,...filter})).status,200);
  assert.equal(await sent(),0,'nothing of a filtered read goes to the database');
+ // The kept handle also gives the masters' figures for /api/health (this test's database answers no mark: read each time).
+ const masters=h.kept.masters();
+ assert.deepEqual([masters.marks,masters.sameKey,masters.lastChange],[0,0,null]);assert.ok(masters.reads>=4,'each read read the lists');
  await h.run({...range,view:'ot'});
  assert.ok(await sent()>0,'a plain read keeps its pieces in the database');
 });
