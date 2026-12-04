@@ -3,10 +3,11 @@
 // server/routes/manpower-report-api.mjs), joined once on the OT step thread and answered press by press
 // (server/routes/ot-steps-api.mjs). The steps must be those of one build of every saved card (spec §8.9).
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {buildManpowerReport,manpowerFilters} from '../server/rules/manpower-report.mjs';
 import {registerManpowerReports} from '../server/routes/manpower-report-api.mjs';
-import {registerOtSteps} from '../server/routes/ot-steps-api.mjs';
+import {registerOtSteps,otWarmReads} from '../server/routes/ot-steps-api.mjs';
 import {createOtStepsRunner} from '../server/services/ot-steps-engine.mjs';
 import {createTextCache} from '../server/services/attendance-answer-cache.mjs';
 import {createReportLane} from '../server/services/report-lane.mjs';
@@ -72,14 +73,14 @@ function response(){
 async function call(handler,body,scope={sites:null}){const {res,read}=response();await handler({body,logBookScope:scope,session:{login:'test'}},res,error=>{throw error;});return read();}
 function register(options){
  const routes={};
- registerOtSteps({post(path,...steps){routes[path]=steps.at(-1);}},{protect:[],ensure:async()=>{},readResolutions:async()=>[],noteScope:()=>{},runner:createOtStepsRunner({useWorker:false}),...options});
- return routes['/api/reports/manpower/ot-steps'];
+ const api=registerOtSteps({post(path,...steps){routes[path]=steps.at(-1);}},{protect:[],ensure:async()=>{},readResolutions:async()=>[],noteScope:()=>{},runner:createOtStepsRunner({useWorker:false}),...options});
+ return Object.assign(routes['/api/reports/manpower/ot-steps'],{api});
 }
 function harness({scope={sites:null},cards=monthCards(),lane,resolutions=[],runner=createOtStepsRunner({useWorker:false})}={}){
  const client=database(cards,batches),noted=[],resolutionReads=[];
  const reports=registerManpowerReports({get(){}},{pool:{connect:async()=>client},protect:[],ensureBooks:async()=>{},withHandovers:async(_,rows)=>rows,today:()=>'2026-11-30',answerCache:createTextCache(),keep:false,...(lane?{lane}:{})});
  const handler=register({readReading:reports.otReading,readResolutions:async input=>{resolutionReads.push(input);return resolutions;},noteScope:sites=>noted.push(sites),runner});
- return {client,noted,resolutionReads,press:body=>call(handler,body,scope),plans:()=>client.calls.filter(c=>c.sql.startsWith('BEGIN')).length,joins:async()=>(await runner.run('stats')).joins};
+ return {client,noted,resolutionReads,api:handler.api,press:body=>call(handler,body,scope),plans:()=>client.calls.filter(c=>c.sql.startsWith('BEGIN')).length,engine:()=>runner.run('stats'),joins:async()=>(await runner.run('stats')).joins};
 }
 const press=(extra={})=>({...range,filters:{},mode:'dates',logBook:'',pick:noOtPick,...extra});
 
@@ -177,6 +178,64 @@ test('the press notes the site list for the 4 a.m. warm',async()=>{
  const all=harness(),one=harness({scope:{sites:['sasti ob']}});
  await all.press(press());await one.press(press());
  assert.deepEqual(all.noted,[null]);assert.deepEqual(one.noted,[['sasti ob']]);
+});
+
+// Stage 2b, Task 5: the 4 a.m. run (report-prebuild.mjs, the warm of report-scopes.mjs) joins the all-sites reading of
+// the dashboard's dates on the step thread after it has built that reading's pieces, so the first press of the morning
+// is answered from a held reading.
+test('the 4 a.m. warm primes the all-sites OT reading, so the first press is held',async()=>{
+ const h=harness(),warmed=[];
+ const reads=otWarmReads({ot:async input=>{warmed.push(input);return {dates:16,built:16};},register:async()=>'register'},h.api);
+ assert.deepEqual(await reads.ot({...range,sites:null}),{dates:16,built:16},'the warm counts the pieces read');
+ assert.deepEqual(warmed,[{...range,sites:null}]);
+ assert.equal(await reads.register({...range,sites:null}),'register','the other reads are passed on');
+ const engine=await h.engine();
+ assert.equal(engine.joins,1,'the reading is joined at 4 a.m.');assert.equal(engine.answers,0,'and nothing is answered');
+ assert.deepEqual(h.noted,[],'the warm notes no site list');
+ const first=await h.press(press());
+ assert.equal(first.status,200,J(first.result));assert.equal(first.result.stats.held,true,'the first press of the morning is held');
+ assert.equal(await h.joins(),1,'and joins nothing again');
+ const books=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
+ assert.match(books,/warmReads:otWarmReads\(manpowerReports\.warm,otSteps\)/,'the 4 a.m. run warms through otWarmReads');
+});
+
+test('a site list warm primes nothing',async()=>{
+ let primed=0;
+ const reads=otWarmReads({ot:async()=>({dates:16,built:0})},{prime:async()=>{primed+=1;}});
+ assert.deepEqual(await reads.ot({...range,sites:['sasti ob']}),{dates:16,built:0});
+ assert.equal(primed,0);
+ await reads.ot({...range,sites:null});
+ assert.equal(primed,1,'the all-sites warm primes');
+});
+
+test('a prime that fails is logged and the OT warm still counts as read',async()=>{
+ const warned=[];
+ const reads=otWarmReads({ot:async()=>({dates:16,built:0})},{prime:async()=>{throw new Error('The report thread stopped.');}},{log:{warn:(...args)=>warned.push(args.join(' '))}});
+ assert.deepEqual(await reads.ot({...range,sites:null}),{dates:16,built:0});
+ assert.equal(warned.length,1);assert.match(warned[0],/OT step reading was not primed: The report thread stopped\./);
+});
+
+test('health shows the OT step reading',async()=>{
+ const h=harness();
+ assert.deepEqual(h.api.stats(),{held:0,worker:false,waiting:0,loads:0,lastLoadMs:0,failures:0});
+ await h.press(press());
+ const after=h.api.stats();
+ assert.equal(after.held,1);assert.equal(after.loads,1);assert.equal(after.failures,0);assert.equal(after.worker,false);assert.equal(after.waiting,0);
+ assert.ok(Number.isFinite(after.lastLoadMs)&&after.lastLoadMs>=0);
+ await h.press(press({mode:'shift',pick:noOsPick}));
+ assert.equal(h.api.stats().loads,1,'a held press loads nothing');
+ await h.api.prime(range);
+ assert.equal(h.api.stats().loads,2,'a prime is a load');assert.equal(h.api.stats().held,1,'of the reading already held');
+ const filters=manpowerFilters(range);
+ const stopped=register({readReading:async()=>({key:'k',slot:'s',seq:1,days:[],filters,scope:{sites:null}}),
+  runner:{run:async op=>{if(op==='respond')return {missing:true};throw Object.assign(new Error('The report thread stopped. Press Refresh.'),{status:503});},status:()=>({worker:true,failures:3,outOfMemory:false,waiting:2})}});
+ assert.equal((await call(stopped,press())).status,503);
+ assert.deepEqual(stopped.api.stats(),{held:0,worker:true,waiting:2,loads:0,lastLoadMs:0,failures:1});
+ const server=fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ assert.match(server,/const otStepsStats=\(\)=>\{try\{return logBooks\.otSteps\.stats\(\);\}catch\{return null;\}\};/);
+ assert.match(server,/performance:\{[^\n]*prebuild:prebuildStats\(\),otSteps:otStepsStats\(\)/);
+ const books=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
+ assert.match(books,/timingSteps,otSteps,reportPrebuild:reportPrebuildRun\}/,'the log books hand the OT steps to the health page');
 });
 
 test('misRequestAllowed lets a Reports login POST /api/reports/manpower/ot-steps and refuses one without Reports',()=>{

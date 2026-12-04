@@ -34,16 +34,28 @@ const notKept=()=>Object.assign(new Error('The report reading could not be kept.
 export function registerOtSteps(app,{protect,ensure=async()=>{},readReading,readResolutions=async()=>[],noteScope=()=>{},now=()=>Date.now(),runner=createOtStepsRunner()}){
  // Readings being joined now, by key: a press that misses the same reading meanwhile waits for it, then is answered from it.
  const loading=new Map();
- async function answer(reading,press,fresh){
-  if(!fresh){const held=await runner.run('respond',press);if(!held.missing)return {result:held,held:true};}
-  const waiting=loading.get(reading.key);
-  if(waiting){await waiting;const held=await runner.run('respond',press);if(!held.missing)return {result:held,held:true};}
-  const job=runner.run('loadAnswer',{key:reading.key,slot:reading.slot,seq:reading.seq,days:reading.days,filters:reading.filters,scope:reading.scope,stats:reading.stats,press});
+ // The health page (performance.otSteps): held, the readings the step thread held at its last reply; loads, the joins asked
+ // of it (a press that missed, or the 4 a.m. prime) and lastLoadMs the time of the last; failures, the joins that failed.
+ let heldNow=0,loads=0,lastLoadMs=0,failures=0;
+ const noteHeld=result=>{const held=result?.meta?.held??result?.held;if(Number.isInteger(held))heldNow=held;return result;};
+ const respond=press=>runner.run('respond',press).then(noteHeld);
+ // op loadAnswer: join the reading (or take it as held) and answer the press; op load: join it and answer nothing.
+ async function join(reading,op,press){
+  const started=now();
+  const job=runner.run(op,{key:reading.key,slot:reading.slot,seq:reading.seq,days:reading.days,filters:reading.filters,scope:reading.scope,stats:reading.stats,...(press?{press}:{})});
   const settled=job.then(()=>{},()=>{});
   loading.set(reading.key,settled);
-  try{return {result:await job,held:false};}
+  try{const result=noteHeld(await job);loads+=1;lastLoadMs=now()-started;return result;}
+  catch(error){failures+=1;throw error;}
   finally{if(loading.get(reading.key)===settled)loading.delete(reading.key);}
  }
+ async function answer(reading,press,fresh){
+  if(!fresh){const held=await respond(press);if(!held.missing)return {result:held,held:true};}
+  const waiting=loading.get(reading.key);
+  if(waiting){await waiting;const held=await respond(press);if(!held.missing)return {result:held,held:true};}
+  return {result:await join(reading,'loadAnswer',press),held:false};
+ }
+ const readable=reading=>Boolean(reading?.key)&&Array.isArray(reading.days)&&!reading.days.some(day=>!day?.json);
  app.post('/api/reports/manpower/ot-steps',...protect,async(req,res,next)=>{
   try{
    const b=plain(req.body)?req.body:{},given=plain(b.filters)?b.filters:{},logBook=b.logBook??'';
@@ -55,7 +67,7 @@ export function registerOtSteps(app,{protect,ensure=async()=>{},readReading,read
    noteScope(req.logBookScope?.sites??null);
    const started=now(),fresh=b.fresh===true;
    const reading=await readReading(req,filters,{fresh});
-   if(!reading?.key||!Array.isArray(reading.days)||reading.days.some(day=>!day?.json))throw notKept();
+   if(!readable(reading))throw notKept();
    const resolved=b.mode==='dates'?(await readResolutions({from:filters.from,to:filters.to,scope:req.logBookScope})).filter(row=>row.valid).map(row=>[row.dutyKey,row]):null;
    const press={key:reading.key,mode:b.mode,from:filters.from,to:filters.to,site:filters.site,logBook,pick:b.pick||{},options:b.options===true,
     exceptions:b.exceptions===true,dayFile:b.dayFile===true,linked:typeof b.linked==='string'?b.linked.slice(0,400):'',...(resolved?{resolved}:{})};
@@ -66,5 +78,29 @@ export function registerOtSteps(app,{protect,ensure=async()=>{},readReading,read
     dates:stats.dates??0,datesBuilt:stats.datesBuilt??0,joinMs:stats.joinMs??0,stepMs:stats.stepMs??0}},result.body);
   }catch(error){if(error.status&&!res.headersSent)return res.status(error.status).json({error:error.message});next(error);}
  });
- return {runner};
+ // The 4 a.m. run (report-prebuild.mjs, through otWarmReads): joins the every-site reading of the dates on the step thread
+ // and answers nothing, so the first press of the morning with the default filters is held. The plan is read as a press
+ // reads it; a reading being joined for a press meanwhile is waited for, then only kept.
+ async function prime({from,to}){
+  const reading=await readReading({query:{},logBookScope:{sites:null},session:{login:''},warm:true},manpowerFilters({from,to}),{fresh:false});
+  if(!readable(reading))throw notKept();
+  const waiting=loading.get(reading.key);
+  if(waiting)await waiting;
+  await join(reading,'load');
+  return {key:reading.key,held:heldNow};
+ }
+ const stats=()=>{const thread=runner.status?.()||{};return {held:heldNow,worker:Boolean(thread.worker),waiting:thread.waiting??0,loads,lastLoadMs,failures};};
+ return {runner,prime,stats};
+}
+
+// The 4 a.m. warm's reads (report-scopes.mjs runWarm; manpower-report-api.mjs warm) with the OT step reading primed: once
+// the every-site OT pieces of the dates are built, that reading is joined on the step thread (otSteps.prime). A site
+// list's warm primes nothing: the thread keeps few readings (ot-steps-engine.mjs), and every-site is the one most opened.
+// A prime that fails is logged; the pieces are built, so the warm read still counts as made.
+export function otWarmReads(reads,otSteps,{log=console}={}){
+ return {...reads,ot:async input=>{
+  const result=await reads.ot(input);
+  if(input.sites==null)await otSteps.prime({from:input.from,to:input.to}).catch(error=>log.warn?.('Report warm: the OT step reading was not primed: '+(error?.message||error)));
+  return result;
+ }};
 }

@@ -61,16 +61,17 @@ export function createOtStepsEngine({now=()=>Date.now(),limits={},join=otAnswerO
   prune();
   const held=readings.get(input.key);
   if(held)touch(input.key,held);else place(input);
-  return {loaded:true,thread:threadId};
+  return {loaded:true,thread:threadId,held:readings.size};
  }
  function answerFrom(reading,press){
   const started=performance.now(),{report}=reading;
   const steps=otStepsAnswer(report,press);answers++;
   return {...steps,generatedAt:report.generatedAt,notes:report.notes||[],...(press.options?{options:report.options}:{}),
-   stats:{...reading.stats,stepMs:Math.round(performance.now()-started)},readySince:reading.readySince,thread:threadId};
+   stats:{...reading.stats,stepMs:Math.round(performance.now()-started)},readySince:reading.readySince,thread:threadId,held:readings.size};
  }
- function serialise({stats,readySince,thread,...body}){
-  return {meta:{stats,readySince,thread},body:new TextEncoder().encode(JSON.stringify(body))};
+ // held: the readings this thread holds after the answer (the health page's performance.otSteps).
+ function serialise({stats,readySince,thread,held,...body}){
+  return {meta:{stats,readySince,thread,held},body:new TextEncoder().encode(JSON.stringify(body))};
  }
  // The answer to one press. A reading not held (never loaded, let go, or the thread restarted) answers {missing:true}:
  // the route reads the pieces and asks again with loadAnswer.

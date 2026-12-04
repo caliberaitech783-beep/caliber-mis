@@ -83,7 +83,7 @@ test('readings are let go oldest-unused first beyond 3 or beyond the bytes allow
 
 test('load keeps a reading without answering (the 4 a.m. run), and the reading answers the first press',()=>{
  const {engine:e,joins}=engine();
- assert.deepEqual(e.load({key:'k1',slot:'s1',seq:1,days:days(),filters:{},scope:{sites:null}}),{loaded:true,thread:0});
+ assert.deepEqual(e.load({key:'k1',slot:'s1',seq:1,days:days(),filters:{},scope:{sites:null}}),{loaded:true,thread:0,held:1});
  assert.equal(bodyOf(e.respond(press())).view.siteKey,'jayant ob');
  assert.equal(joins.length,1);
 });

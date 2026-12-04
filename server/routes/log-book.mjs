@@ -34,7 +34,7 @@ import {registerMeterFault,attachMeterFaultApproval} from './vlb-meter-fault.mjs
 import {registerTripExceptions,approvedExceptionRules} from './trip-exceptions.mjs';
 import {registerCardCorrection} from './vlb-card-correction.mjs';
 import {registerOtReview,validResolutions} from './ot-review.mjs';
-import {registerOtSteps} from './ot-steps-api.mjs';
+import {registerOtSteps,otWarmReads} from './ot-steps-api.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
@@ -874,14 +874,16 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  const operationsDayStore=operationsDayStoreSweep({pool,ensure});
  // The 4 a.m. run of the log book pieces and the day-time catch-up (report-prebuild.mjs); server.mjs starts it. The
  // catch-up waits while people are waiting in the report lane. After the default days it warms the Manpower reads of
- // every site list in use (Stage 2), and again once an hour in the day while the lane is idle.
- const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));},scopes:reportScopes,warmReads:manpowerReports.warm,kept:manpowerReports.kept});
+ // every site list in use (Stage 2), and again once an hour in the day while the lane is idle. After the every-site OT warm
+ // the OT step thread joins that reading (otWarmReads, Stage 2b), so the first OT press of the morning is held.
+ const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));},scopes:reportScopes,warmReads:otWarmReads(manpowerReports.warm,otSteps),kept:manpowerReports.kept});
  // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
  return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
   // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).
   attendanceRead:manpowerReports.attendanceRead,
   // timingSteps.prime: the 4 a.m. run reads the Trip Timing & Gap reading of the ten days before anyone opens it.
-  timingSteps,reportPrebuild:reportPrebuildRun};
+  // otSteps.stats: the OT step reading on the health page (performance.otSteps).
+  timingSteps,otSteps,reportPrebuild:reportPrebuildRun};
 }
 
 
