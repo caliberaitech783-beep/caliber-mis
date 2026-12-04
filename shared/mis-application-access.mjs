@@ -6,9 +6,10 @@ export const ATTENDANCE_PAGE_NAMES=['Biometric integration','Mismatch attendance
 export const TRIP_EXCEPTION_RIGHTS=['Vehicle Log Book','Trip Card Bulk Scan','Reports'];
 // The Trip Timing screen shows its "Ask for an exception time" link only to a login that may open the page: a site MIS login
 // by its rights, a Pulse administrator (the routes are administrator routes) by role.
-export function canAskTripException(session){
+// The menu, the link and the page share this one rule; `view` is the screen the login is on ('desktop' or 'mobile').
+export function canAskTripException(session,view){
  if(!session)return false;
- if(session.permissions?.separateMisCredentials)return misPageAllowed(session,'Trip Exception Time');
+ if(session.permissions?.separateMisCredentials)return misPageAllowed(session,'Trip Exception Time',view);
  return session.role==='super'&&['admin','super admin'].includes(String(session.permissions?.adminLevel||'').trim().toLowerCase());
 }
 export function misPageAllowed(session,page,view){

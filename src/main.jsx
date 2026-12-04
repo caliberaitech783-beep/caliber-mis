@@ -17,7 +17,7 @@ import {FleetPopulationReport} from './fleet-population.jsx';
 import {ATTENDANCE_PAGES,AttendanceComparison,BiometricIntegration} from './attendance-management.jsx';
 import {operationReports} from './operations-report-model.mjs';
 import EquipmentAliasAdminPanel,{EquipmentAliasCell,EquipmentAliasRevokeDialog,useEquipmentAliases} from './equipment-alias-admin.jsx';
-import {misPageAllowed} from '../shared/mis-application-access.mjs';
+import {misPageAllowed,canAskTripException} from '../shared/mis-application-access.mjs';
 import {useMisSharedSignIn,MisSharedLogin} from './mis-shared-signin.jsx';
 import {isCaliberOneSignOut} from './caliber-one-sign-out.mjs';
 import {useAccountSecurity,AccountSecurityGate} from './account-security.jsx';
@@ -11732,8 +11732,8 @@ function App() {
     if(name==='Machine Category Re-check')return canOpenAdminPage('Caliber ID Re-check');
     // Machine Roster: the site-wise machine list, for the same people, read only.
     if(name==='Machine Roster')return canOpenAdminPage('Caliber ID Re-check');
-    // Trip Exception Time (spec 2026-12-03, 5.7): Vehicle Log Book, Trip Card Bulk Scan or Reports rights, for the login's sites.
-    if(name==='Trip Exception Time')return ['Vehicle Log Book','Trip Card Bulk Scan','Reports'].some(canOpenAdminPage);
+    // Trip Exception Time (spec 2026-12-03, 5.7): Vehicle Log Book, Trip Card Bulk Scan or Reports rights (a site MIS login) or a Pulse administrator, as the link and the routes (shared canAskTripException).
+    if(name==='Trip Exception Time')return canAskTripException(session,responsiveMobile?'mobile':'desktop');
     // Final Attendance Roster, for salary (owner, 28 Nov 2026): the same people, each for the sites of their login.
     if(name==='Final Attendance Roster')return canOpenAdminPage('Caliber ID Re-check');
     // Attendance approval (owner, 27 Nov 2026): every login; the page lists only the sites and levels given to it.

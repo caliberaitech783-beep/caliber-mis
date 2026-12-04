@@ -45,6 +45,9 @@ export function waitingText(waiting,note=''){
 }
 // Seconds before Send again is offered (the server holds the same 60 s).
 export const sendAgainLeft=(sentAt,now)=>sentAt?Math.max(0,Math.min(SEND_AGAIN_SECONDS,Math.ceil((sentAt+SEND_AGAIN_SECONDS*1000-now)/1000))):0;
+// When a waiting request was sent, read from its expiry (the code lives OTP_MINUTES): known after a reload or a date / site
+// switch too, so Send again is held for 60 s whoever sent the request (the server's hold is per requester).
+export const waitingSentAt=waiting=>{const expires=Date.parse(waiting?.expiresAt);return Number.isNaN(expires)?0:expires-OTP_MINUTES*60000;};
 export const statusName=status=>STATUS_NAMES[status]||String(status||'');
 export function historyRows(history){
  return (history||[]).map(row=>{
@@ -69,8 +72,8 @@ export const verifyCode=({fetchFn=fetch,token,id,otp})=>ask(fetchFn,token,BASE+'
 // ---- the code box -----------------------------------------------------------
 function CodeBox({waiting,note,sentAt,token,onApproved,onSendAgain,busy}){
  const [otp,setOtp]=useState(''),[checking,setChecking]=useState(false),[problem,setProblem]=useState(''),[now,setNow]=useState(Date.now());
- const left=sendAgainLeft(sentAt,now);
- useEffect(()=>{if(!left)return undefined;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[left>0,sentAt]);
+ const since=sentAt||waitingSentAt(waiting),left=sendAgainLeft(since,now);
+ useEffect(()=>{if(!left)return undefined;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[left>0,since]);
  const approve=async()=>{
   setChecking(true);setProblem('');
   try{const done=await verifyCode({token,id:waiting.id,otp});setOtp('');await onApproved(done.approved);}
@@ -177,7 +180,7 @@ export default function TripExceptionTime({session,ReportSection}){
     </div>}/>
    <ReportSection key="te-day" reportKey="Trip exception daily stops" title={'Step 2 · Daily stops · '+siteLabel+' · '+dayText(date)} category="trip-exception-day" dataReady={!busy} recordDateFilter={false}
     description={data?.day?.approved?'Approved by '+data.day.approved.approverName+'. Send OTP sends the whole sheet again and replaces it once approved.':'No approved stops for this date. Send OTP sends the whole sheet.'}
-    controls={<label className="te-date">Date <select value={date} onChange={e=>setDate(e.target.value)}>{dateChoices(today).map(d=><option key={d} value={d}>{dayText(d)}</option>)}</select></label>}>
+    controls={<div className="te-date"><label>Date <select value={date} onChange={e=>setDate(e.target.value)}>{dateChoices(today).map(d=><option key={d} value={d}>{dayText(d)}</option>)}</select></label></div>}>
     <div className="te-form">
      <table className="te-stops"><thead><tr><th>Shift</th><th>From</th><th>To</th><th>Reason</th><th>Note</th><th><span className="te-sr">Remove</span></th></tr></thead>
       <tbody>{rows.map((row,i)=><tr key={i}>

@@ -3,18 +3,20 @@
 .trip-exception-time .te-head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between}
 .trip-exception-time .te-head h1{margin:0 0 4px}
 .trip-exception-time .te-head p{margin:0;max-width:760px;color:#4b5563}
-.trip-exception-time label{display:inline-flex;gap:6px;align-items:center;font-weight:700}
-.trip-exception-time select,.trip-exception-time input{font:inherit;padding:5px 8px;border:1px solid #c9ced6;border-radius:6px;background:#fff}
-.trip-exception-time input[type=time]{min-width:110px}
+/* Only the page's own fields and buttons are styled, by the class of the box they sit in: nothing inside a ReportSection's table,
+   heading or Smart Print (sort headings, Back to Step) is restyled by this file. */
+.trip-exception-time :is(.te-head,.te-form,.te-code,.te-date) label{display:inline-flex;gap:6px;align-items:center;font-weight:700}
+.trip-exception-time :is(.te-head,.te-form,.te-code,.te-date) :is(select,input){font:inherit;padding:5px 8px;border:1px solid #c9ced6;border-radius:6px;background:#fff}
+.trip-exception-time .te-form input[type=time]{min-width:110px}
 .trip-exception-time .te-form{display:grid;gap:10px;padding:10px 0}
 .trip-exception-time .te-fields{display:grid;gap:8px;border:1px solid #d9dde3;border-radius:8px;padding:10px 12px}
 .trip-exception-time .te-fields legend{font-weight:700;padding:0 6px}
 .trip-exception-time .te-line{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .trip-exception-time .te-line b{min-width:210px}
 .trip-exception-time .te-actions{display:flex;flex-wrap:wrap;gap:8px}
-.trip-exception-time button{font:inherit;font-weight:700;padding:6px 14px;border-radius:6px;border:1px solid #51317d;background:#51317d;color:#fff;cursor:pointer}
-.trip-exception-time button.te-quiet{background:#fff;color:#51317d}
-.trip-exception-time button:disabled{opacity:.5;cursor:not-allowed}
+.trip-exception-time :is(.te-form,.te-code,.te-actions) button{font:inherit;font-weight:700;padding:6px 14px;border-radius:6px;border:1px solid #51317d;background:#51317d;color:#fff;cursor:pointer}
+.trip-exception-time :is(.te-form,.te-code,.te-actions) button.te-quiet{background:#fff;color:#51317d}
+.trip-exception-time :is(.te-form,.te-code,.te-actions) button:disabled{opacity:.5;cursor:not-allowed}
 .trip-exception-time .te-stops{border-collapse:collapse;width:100%}
 .trip-exception-time .te-stops th{position:sticky;top:0;background:#f3f1f7;text-align:left;font-weight:800;padding:6px 8px}
 .trip-exception-time .te-stops td{padding:4px 8px;border-top:1px solid #e5e7eb}

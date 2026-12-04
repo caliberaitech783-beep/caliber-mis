@@ -37,7 +37,7 @@ async function loadPage(){
  if(page)return page;
  const shared=async path=>import(new URL(path,import.meta.url));
  page=await load('trip-exception-time.jsx',{react:stubReact,'../shared/trip-exception-rules.mjs':await shared('../shared/trip-exception-rules.mjs'),'../shared/region-scope.mjs':await shared('../shared/region-scope.mjs')},
-  ['default:TripExceptionTime','dateChoices','dayText','blankStop','breakfastRows','sheetRows','dayBody','breakfastBody','waitingText','sendRequest','verifyCode','sendAgainLeft','statusName','historyRows','windowText']);
+  ['default:TripExceptionTime','dateChoices','dayText','blankStop','breakfastRows','sheetRows','dayBody','breakfastBody','waitingText','sendRequest','verifyCode','sendAgainLeft','statusName','historyRows','windowText','waitingSentAt']);
  return page;
 }
 const answerOf=(status,body)=>({ok:status<400,status,json:async()=>body});
@@ -48,7 +48,7 @@ test('who opens the page: Vehicle Log Book, Trip Card Bulk Scan or Reports, not 
  assert.equal(misPageAllowed(session([]),'Trip Exception Time'),false);
  assert.equal(misPageAllowed({permissions:{}},'Trip Exception Time'),false);
  const main=read('../src/main.jsx');
- assert.match(main,/name==='Trip Exception Time'\)return \['Vehicle Log Book','Trip Card Bulk Scan','Reports'\]\.some\(canOpenAdminPage\)/,'canOpenAdminPage has the same rule');
+ assert.match(main,/name==='Trip Exception Time'\)return canAskTripException\(/,'canOpenAdminPage has the same rule');
  assert.match(main,/createLazyFeature\(\(\)=>import\("\.\/trip-exception-time\.jsx"\)/,'the lazy import');
  assert.match(main,/renderedActive==='Trip Exception Time' \? \(<TripExceptionTime session=\{session\} ReportSection=\{ReportSection\}\/>\)/,'the render branch');
  assert.match(main,/\{label:'Trip Exception Time',page:'Trip Exception Time'\}/,'the MIS menu entry');
@@ -64,8 +64,19 @@ test('the Trip Timing link follows the same rule as the page',()=>{
  assert.equal(canAskTripException({role:'super',permissions:{adminLevel:'Admin'}}),true);
  assert.equal(canAskTripException({role:'super',permissions:{adminLevel:'Manager'}}),false);
  assert.equal(canAskTripException({role:'user',permissions:{adminLevel:'Admin'}}),false);
+ // Pulse logins without separate MIS credentials: a Manager and an HR User get neither the page nor the link (every call would be a 403).
+ const pulse=(role,adminLevel,assignedRole)=>({role,assignedRole,permissions:{adminLevel}});
+ for(const [name,login] of [['Manager',pulse('super','Manager')],['HR User',pulse('user','Admin','HR User')],['HR Manager',pulse('super','Manager','HR Manager')]]){
+  assert.equal(canAskTripException(login),false,name+' link');assert.equal(canAskTripException(login,'desktop'),false,name+' page');assert.equal(misPageAllowed(login,'Trip Exception Time'),false,name);
+ }
+ assert.equal(canAskTripException(pulse('super','Super Admin'),'mobile'),true,'a Pulse Super Admin');
+ // One rule for the menu, the link and the page, on the view the login is on: desktop-only rights do not open the page on a phone.
+ const desktopOnly={role:'user',permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misMobileAccess:[]}};
+ assert.equal(canAskTripException(desktopOnly,'desktop'),true);assert.equal(canAskTripException(desktopOnly,'mobile'),false);
+ const main=read('../src/main.jsx');
+ assert.match(main,/name==='Trip Exception Time'\)return canAskTripException\(session,responsiveMobile\?'mobile':'desktop'\)/,'the menu uses the shared rule on the current view');
  const reports=read('../src/operations-reports.jsx');
- assert.match(reports,/canAskException=\{canAskTripException\(session\)\}/,'the reports screen hands the Trip Timing screen one boolean');
+ assert.match(reports,/canAskException=\{canAskTripException\(session,misView\(\)\)\}/,'the reports screen hands the Trip Timing screen one boolean, for the current view');
  const timing=read('../src/trip-timing-report.jsx');
  assert.match(timing,/canAskException=false/,'the link is off unless the login may use the page');
  assert.match(timing,/\{canAskException&&<a className="tt-exception-link"/);
@@ -115,7 +126,7 @@ test('the code box posts to /verify; the server\'s words come back as they are',
 });
 
 test('the waiting status says who was asked, when, and the note when one approver was skipped',async()=>{
- const {waitingText,sendAgainLeft}=await loadPage();
+ const {waitingText,sendAgainLeft,waitingSentAt}=await loadPage();
  const waiting={id:'abc',sentTo:['Dhruv','Mohit'],expiresAt:'2026-12-04T08:40:00.000Z'};
  assert.equal(waitingText(waiting),'Waiting for OTP — sent to Dhruv, Mohit at 14:00 (valid till 14:10)','times on the IST clock');
  assert.equal(waitingText({...waiting,sentTo:['Mohit']},'OTP sent to Mohit only (Dhruv has not connected Telegram)'),
@@ -123,7 +134,13 @@ test('the waiting status says who was asked, when, and the note when one approve
  assert.equal(sendAgainLeft(1000,1000),60);
  assert.equal(sendAgainLeft(1000,31000),30);
  assert.equal(sendAgainLeft(1000,61000),0);
- assert.equal(sendAgainLeft(0,10**9),0);
+ assert.equal(sendAgainLeft(0,10**9),0,'nothing sent by this page: the hold comes from the waiting request');
+ // A request seen after a reload or a date switch: its sent time is read from its expiry, so Send again stays held for 60 s.
+ const sent=Date.parse('2026-12-04T08:30:00.000Z'),waitingAt=at=>({id:'w',sentTo:['Dhruv'],expiresAt:new Date(at+10*60000).toISOString()});
+ assert.equal(waitingSentAt(waitingAt(sent)),sent);
+ assert.equal(sendAgainLeft(waitingSentAt(waitingAt(sent)),sent+20000),40,'sent 20 s ago, known only from expiresAt: 40 s left');
+ assert.equal(sendAgainLeft(waitingSentAt(waitingAt(sent)),sent+61000),0);
+ assert.equal(waitingSentAt({expiresAt:'nonsense'}),0);assert.equal(waitingSentAt(null),0);
 });
 
 test('each shift shows its Shift Master window, and a shift without one says so',async()=>{
@@ -180,4 +197,13 @@ test('source: errors shown as worded, Send again is held for 60 s, history is so
  assert.match(view,/displaySiteName/,'sites by OC name');
  assert.equal(/localStorage|sessionStorage/.test(view),false,'nothing kept in the browser');
  assert.equal(/\bOTP\b[^\n]*(console\.|JSON\.stringify\(otp)/.test(view),false);
+ assert.match(view,/waitingSentAt\(waiting\)/,'Send again reads its hold from the waiting request too');
+});
+
+test('the page\'s CSS styles only its own boxes: no bare button, label, select or input under the page',()=>{
+ const css=read('../src/trip-exception-time.css').replace(/\/\*[\s\S]*?\*\//g,'');
+ for(const rule of css.split('}').map(part=>part.split('{')[0].trim()).filter(Boolean))for(const selector of rule.split(',')){
+  assert.equal(/^\.trip-exception-time\s+(button|label|select|input)\b/.test(selector.trim()),false,'bare element selector: '+selector.trim());
+ }
+ assert.match(css,/:is\(\.te-form,\.te-code,\.te-actions\) button/,'the buttons are scoped to the page\'s own boxes');
 });
