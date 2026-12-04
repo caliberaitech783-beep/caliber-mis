@@ -76,8 +76,9 @@ export const HR_BUILD_DAYS=3,HR_AHEAD_MAX_ASK=7;
 // The tests used a made-up database that always answers in one order, which is why they did not see it; the test of this
 // function and the route test with a database that answers in a changing order are there for that now.
 const inOrder=list=>list.map(item=>typeof item==='string'?item:JSON.stringify(item)).sort();
-export const hrDayKey=({sites,range,mastersKey,siteNames,batches,signed,entries,punched,changes})=>
- fingerprint('attendance-day',sites??null,range,mastersKey,inOrder(siteNames),inOrder(batches),inOrder(signed.map(d=>[d.site,d.date,d.signature])),inOrder(entries),inOrder(punched),inOrder(changes));
+// clock: the date's clock mark (clockMark), so a piece of yesterday or today is used only until one of its shifts ends.
+export const hrDayKey=({sites,range,mastersKey,siteNames,batches,signed,entries,punched,changes,clock=[]})=>
+ fingerprint('attendance-day',sites??null,range,mastersKey,inOrder(siteNames),inOrder(batches),inOrder(signed.map(d=>[d.site,d.date,d.signature])),inOrder(entries),inOrder(punched),inOrder(changes),clock);
 // The master lists kept until one of them changes (28 Nov 2026, owner: "plz make the MIS read faster also").
 // Every Attendance read asked the database to write all six lists out again (the Employee master alone is about 21,000
 // lines), also when the answer was already kept: measured on live, 3 to 5 seconds went before a kept answer was sent.
@@ -208,7 +209,10 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // The OT dates and the site-days' cards, kept in the database behind the memory stores (Stage 2, 4 Dec 2026).
  const keptOt=otDates?createKeptPieces({pool,memory:otDates,family:'ot',keepMs:OT_DATE_KEEP_MS,enabled:keep}):null;
  const keptOtCards=otDays?createKeptPieces({pool,memory:otDays,family:'ot-cards',keepMs:OT_DAY_KEEP_MS,enabled:keep}):null;
- const keptStores=[keptOt,keptOtCards].filter(Boolean);
+ // The register's weeks and the HR feed's days, the same way.
+ const keptWeeks=answerCache?createKeptPieces({pool,memory:answerCache,family:'attendance-week',keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep}):null;
+ const keptDays=dayPieces?createKeptPieces({pool,memory:dayPieces,family:'attendance-day',keepMs:ATTENDANCE_DAY_KEEP_MS,enabled:keep}):null;
+ const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays].filter(Boolean);
  const otSeen=new Map(),rememberOt=(slot,parts)=>{otSeen.delete(slot);otSeen.set(slot,parts);if(otSeen.size>4000)otSeen.delete(otSeen.keys().next().value);};
  app.get('/api/reports/manpower',...protect,async(req,res,next)=>{
   try{
@@ -423,6 +427,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    watch.mark('punches');
    client=await pool.connect();
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   const now=clock();
    const sites=await filterLogBookSites(client,req.logBookScope);
    const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
     FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
@@ -450,8 +455,10 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    // 24 Nov 2026: the cards come as JSON text and each week is built on a report worker (server/rules/attendance-read.mjs)
    // while the next week is read; the main thread no longer unpacks or builds anything.
    // Repeat opens (server/services/attendance-answer-cache.mjs): each week gets a key from everything it is built from,
-   // and the answer a key from its weeks. An unchanged answer is sent at once; an unchanged week that ended at least two
-   // days ago is not read or built again.
+   // and the answer a key from its weeks. An unchanged answer is sent at once; an unchanged week is not read or built again.
+   // 4 Dec 2026 (Stage 2): weeks and dates of yesterday and today are kept too: their keys hold their dates' clock marks, so
+   // they are built again when one of their shifts ends; and they are kept in the database (mis_report_kept), so a fresh
+   // server finds them. keepBefore now only decides how long a finished answer stays in memory.
    const siteNames=[...new Set(batches.map(b=>b.site))],keepBefore=nextReportDate(today(),-1);
    if(hr){
     // The HR feed: one piece per date (see the note at HR_BUILD_DAYS above).
@@ -459,8 +466,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     // A date's key: everything its lines come from. data: what was read for the dates (or for the wider dates built ahead).
     const dayPlan=(date,data)=>{
      const range=manpowerFilters({from:date,to:date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
-     return {date,kept:Boolean(dayPieces)&&date<keepBefore,key:hrDayKey({sites:scope.sites,range,mastersKey,siteNames:data.siteNames,batches:data.batches.filter(b=>near(b.report_date)),
-      signed:lockedSignedDays(data.signatures,{from:range.contextFrom,to:range.contextTo},data.locked),entries:data.present.filter(r=>r.date===date),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),changes:data.hrAbsent.filter(c=>near(c.date))})};
+     return {date,kept:Boolean(dayPieces),slot:fingerprint('attendance-day-slot',scope.sites??null,range),key:hrDayKey({sites:scope.sites,range,mastersKey,siteNames:data.siteNames,batches:data.batches.filter(b=>near(b.report_date)),
+      signed:lockedSignedDays(data.signatures,{from:range.contextFrom,to:range.contextTo},data.locked),entries:data.present.filter(r=>r.date===date),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),changes:data.hrAbsent.filter(c=>near(c.date)),clock:clockMark(shifts,[date],now)})};
     };
     let data={present,batches,hrAbsent,signatures,locked,siteNames};
     const plans=dates.map(date=>dayPlan(date,data));
@@ -468,10 +475,12 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     watch.mark('keys');
     const ready=readyAnswers?.get(answerKey);
     if(ready){await client.query('COMMIT');client.release();client=null;steps=watch.done({...about,from:'kept answer',mastersKept});return ready;}
-    // Each date: kept, being built by another read right now, or missing. A piece is the date's JSON, packed.
+    // Each date: kept (in memory, or in the database), being built by another read right now, or missing. A piece is the
+    // date's JSON, packed.
+    if(keptDays)await keptDays.load(client,plans.map(plan=>plan.key));
     const pieces=new Map(),missing=[];
     for(const plan of plans){
-     const packed=plan.kept?dayPieces.get(plan.key):null,running=packed?null:buildingDays.get(plan.key);
+     const packed=plan.kept?keptDays.get(plan.key):null,running=packed?null:buildingDays.get(plan.key);
      if(packed)pieces.set(plan.date,Promise.resolve(packed));else if(running)pieces.set(plan.date,running);else missing.push(plan);
     }
     // The missing dates are claimed here, before anything more is read, so a read that arrives meanwhile waits for them
@@ -487,11 +496,11 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     for(const taken of claims)pieces.set(taken.plan.date,taken.piece);
     let ahead=0;
     if(missing.length){
-     // Building ahead: only when the dates missing are the last of a short read, only dates old enough to be kept, and
-     // only while the sites are the same (a wider site list would change the lines of the dates asked).
+     // Building ahead: only when the dates missing are the last of a short read, never past today, and only while the
+     // sites are the same (a wider site list would change the lines of the dates asked).
      let tail=0;for(let i=plans.length-1;i>=0&&missing.includes(plans[i]);i--)tail++;
      const more=[];
-     if(dayPieces&&dates.length<=HR_AHEAD_MAX_ASK&&tail>0)for(let date=nextReportDate(filters.to);tail+more.length<HR_BUILD_DAYS&&date<keepBefore;date=nextReportDate(date))more.push(date);
+     if(dayPieces&&dates.length<=HR_AHEAD_MAX_ASK&&tail>0)for(let date=nextReportDate(filters.to);tail+more.length<HR_BUILD_DAYS&&date<=today();date=nextReportDate(date))more.push(date);
      let wider=null;
      if(more.length)try{wider=manpowerFilters({from:filters.from,to:more.at(-1)});}catch{wider=null;}
      if(wider){
@@ -507,7 +516,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
         signatures:await cardSignatures(client,{from:wider.contextFrom,to:wider.contextTo},sites,wideBatches)};
        const next=[];
        // A date already kept or being built ends the run: nothing beyond it is built from here.
-       for(const date of more){const plan=dayPlan(date,data);if((plan.kept&&dayPieces.get(plan.key))||buildingDays.has(plan.key))break;next.push(claim(plan));}
+       const aheadPlans=more.map(date=>dayPlan(date,data));
+       if(keptDays)await keptDays.load(client,aheadPlans.map(plan=>plan.key));
+       for(const plan of aheadPlans){if((plan.kept&&keptDays.get(plan.key))||buildingDays.has(plan.key))break;next.push(claim(plan));}
        claims.push(...next);ahead=next.length;
       }
       watch.mark('signatures');
@@ -522,14 +533,14 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
       if(building)await building;
       watch.mark('build');
       const whole=building=buildInWorker('attendance-days',{cardsJson:read.cardsJson,linksJson:null,mastersJson,attendance:data.present.filter(r=>r.date>=range.from&&r.date<=range.to),batches:data.batches,filters:range,hr:true,scope,
-       punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),hrChanges:data.hrAbsent.filter(c=>near(c.date)),days:run.map(taken=>taken.plan.date)});
+       punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),hrChanges:data.hrAbsent.filter(c=>near(c.date)),days:run.map(taken=>taken.plan.date),now});
       // Each date's piece is kept (when it is old enough) and handed to every read waiting for it; a failed build gives
       // its dates up, and the read that awaits one reports it.
       void whole.then(built=>{
        for(const {plan,done,fail} of run){
         const packed=built?.[plan.date];
         if(!(packed instanceof Uint8Array)){fail(new Error('The attendance build left out '+plan.date+'.'));continue;}
-        if(plan.kept)dayPieces.set(plan.key,packed,ATTENDANCE_DAY_KEEP_MS);
+        if(plan.kept)keptDays.set(plan.key,packed,ATTENDANCE_DAY_KEEP_MS,{slot:plan.slot,date:plan.date,sites:scope.sites});
         done(packed);
        }
       },error=>{for(const taken of run)taken.fail(error);});
@@ -541,33 +552,36 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     building=null;
     watch.mark('build');
     const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr:true,scope,locked:[...locked],only,otPay:false,site:cutSite,hrTimes});
-    readyAnswers?.set(answerKey,text,plans.every(p=>p.kept)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
+    readyAnswers?.set(answerKey,text,plans.every(p=>p.date<keepBefore)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
     watch.mark('answer');
     steps=watch.done({...about,from:missing.length?'build':'kept days',dates:plans.length,datesFound:plans.length-missing.length,datesBuilt:claims.length,ahead,mastersKept});
     return text;
    }
    const plans=attendanceWindows(filters.from,filters.to).map(window=>{const range=manpowerFilters(window);
-    return {window,range,days:lockedSignedDays(signatures,{from:range.contextFrom,to:range.contextTo},locked),attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo),kept:Boolean(answerCache)&&window.to<keepBefore};});
+    return {window,range,days:lockedSignedDays(signatures,{from:range.contextFrom,to:range.contextTo},locked),attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo),kept:Boolean(answerCache),old:window.to<keepBefore};});
    for(const plan of plans){
     plan.linksJson=hr?null:await dayCardBatchesText(client,plan.days);
     const weekBatches=batches.filter(b=>b.report_date>=plan.range.contextFrom&&b.report_date<=plan.range.contextTo).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
-    plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,siteNames,weekBatches,plan.days.map(d=>[d.site,d.date,d.signature]),plan.linksJson,plan.attendance,plan.punched,plan.hrChanges);
+    const weekDates=[];for(let date=plan.window.from;date<=plan.window.to;date=nextReportDate(date))weekDates.push(date);
+    plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,siteNames,weekBatches,plan.days.map(d=>[d.site,d.date,d.signature]),plan.linksJson,plan.attendance,plan.punched,plan.hrChanges,clockMark(shifts,weekDates,now));
+    plan.slot=fingerprint('attendance-week-slot',hr,scope.sites??null,plan.range);
    }
    const answerKey=fingerprint(otPay?'attendance-answer-ot-pay':'attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes);
    watch.mark('keys');
    const ready=readyAnswers?.get(answerKey);
    if(ready){await client.query('COMMIT');client.release();client=null;steps=watch.done({...about,from:'kept answer',mastersKept});return ready;}
+   if(keptWeeks)await keptWeeks.load(client,plans.filter(plan=>plan.kept).map(plan=>plan.key));
    const weeks=[];let weeksKept=0;
    for(const plan of plans){
-    const kept=plan.kept?answerCache.get(plan.key):null;
+    const kept=plan.kept?keptWeeks.get(plan.key):null;
     if(kept){weeksKept++;weeks.push(Promise.resolve({window:plan.window,json:kept}));continue;}
     const read=await lockedDayCards(client,{from:plan.range.contextFrom,to:plan.range.contextTo},{sites,locked,signatures,useStore:useDayStore,asText:true});
     watch.mark('cards');
     // One week is built at a time, so a month of cards is never held at once.
     if(building)await building;
     watch.mark('build');
-    building=buildInWorker('attendance-week',{cardsJson:read.cardsJson,linksJson:plan.linksJson,mastersJson,attendance:plan.attendance,batches,filters:plan.range,hr,scope,punched:plan.punched,hrChanges:plan.hrChanges})
-     .then(json=>{if(plan.kept)answerCache.set(plan.key,json,ATTENDANCE_WEEK_KEEP_MS);return {window:plan.window,json};});
+    building=buildInWorker('attendance-week',{cardsJson:read.cardsJson,linksJson:plan.linksJson,mastersJson,attendance:plan.attendance,batches,filters:plan.range,hr,scope,punched:plan.punched,hrChanges:plan.hrChanges,now})
+     .then(json=>{if(plan.kept)keptWeeks.set(plan.key,json,ATTENDANCE_WEEK_KEEP_MS,{slot:plan.slot,date:plan.window.to,sites:scope.sites});return {window:plan.window,json};});
     // A build that fails while the next week is read is reported when it is awaited, not as an unhandled error.
     building.catch(()=>{});
     weeks.push(building);
@@ -579,7 +593,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    watch.mark('build');
    // The weeks are joined and the answer written as JSON text on the worker too; it is sent as it is.
    const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,otPay,site:cutSite,hrTimes});
-   readyAnswers?.set(answerKey,text,plans.every(p=>p.kept)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
+   readyAnswers?.set(answerKey,text,plans.every(p=>p.old)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
    watch.mark('answer');
    steps=watch.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept});
    return text;

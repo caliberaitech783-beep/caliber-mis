@@ -17,7 +17,7 @@ async function booksFixture(t,prefix){
  await pool.query(`CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);
   CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,deleted_at TIMESTAMPTZ,revision INTEGER NOT NULL DEFAULT 1);
   CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY,name TEXT,site TEXT,book_date DATE,closed_at TIMESTAMPTZ,archived_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,shift TEXT,stage TEXT,closure_revision INTEGER NOT NULL DEFAULT 0);
-  CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id BIGINT);`+SHIFT_ATTENDANCE_SCHEMA+VLB_TRIP_HANDOVER_SCHEMA+REPORT_KEPT_SCHEMA);
+  CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id BIGINT);CREATE TABLE mis_dlb_batch_entries(batch_id UUID,logbook_id BIGINT,snapshot JSONB);`+SHIFT_ATTENDANCE_SCHEMA+VLB_TRIP_HANDOVER_SCHEMA+REPORT_KEPT_SCHEMA);
  for(const [id,master_name,record_data] of [[1,'Equipment master',{door:'V1',site:'Sasti OC',category:'Vehicle',group:'Tipper',make:'Volvo',model:'FMX'}],[21,'Employee master',{caliberId:'101',caliberCode:'CMLL101',name:'Example Driver'}],[31,'Shift Master',{site:'Sasti OC',shiftCode:'A',startTime:'05:00',endTime:'13:00'}],[32,'Shift Master',{site:'Sasti OC',shiftCode:'B',startTime:'13:00',endTime:'21:00'}]])await pool.query('INSERT INTO master_records VALUES($1,$2,$3)',[id,master_name,record_data]);
  const batchId=randomUUID();await pool.query("INSERT INTO mis_vlb_batches VALUES($1,'TEST BATCH','Sasti OC','2026-11-10',NOW(),NULL,NULL,'S1','closed')",[batchId]);
  for(const [id,shift,site,deleted] of [[1,1,'Sasti OC',null],[2,2,'Sasti OC',null],[3,1,'Jayant OC',null],[4,1,'Sasti OC','2026-11-11']]){
@@ -100,6 +100,48 @@ test('OT dates kept in the database are found by a fresh server, and today is bu
  clock=Date.parse('2026-11-10T13:30:00+05:30');
  await first.read();assert.deepEqual(first.builds.slice(3),['manpower-ot-days','manpower-ot-answer']);
  assert.equal((await pool.query("SELECT count(*)::int AS n FROM mis_report_kept WHERE family='ot'")).rows[0].n,1,'one row per slot');
+});
+
+// The attendance register keeps its weeks and the HR feed its days the same way (Stage 2, 4 Dec 2026).
+test('attendance weeks and HR feed days kept in the database are found by a fresh server, and built again when a shift ends',{skip:!connectionString},async t=>{
+ const {default:express}=await import('express');
+ const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
+ const {createTextCache}=await import('../server/services/attendance-answer-cache.mjs');
+ const {buildReportInWorker}=await import('../server/services/report-build-pool.mjs');
+ const {pool}=await booksFixture(t,'attkept');
+ // Shift B locked too, so the day is locked and the register counts it.
+ await pool.query("INSERT INTO mis_vlb_batches VALUES($1,'B BATCH','Sasti OC','2026-11-10',NOW(),NULL,NULL,'S2','closed')",[randomUUID()]);
+ let clock=Date.parse('2026-11-10T12:00:00+05:30');
+ const serve=async()=>{
+  const builds=[],app=express(),memory=createTextCache();
+  const api=registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,answerCache:memory,readyAnswers:createTextCache(),dayPieces:createTextCache(),otDays:createTextCache(),
+   clock:()=>clock,today:()=>'2026-11-10',useDayStore:false,readPunches:async()=>[],
+   buildInWorker:(task,input)=>{builds.push(task);return buildReportInWorker(task,input);},protect:[(req,res,next)=>{req.logBookScope={sites:['sasti ob']};next();}]});
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
+  const register=async()=>{
+   const response=await fetch(`http://127.0.0.1:${server.address().port}/api/reports/manpower/attendance?from=2026-11-10&to=2026-11-10`),body=await response.json();
+   assert.equal(response.status,200,JSON.stringify(body));await api.kept.flush();return {...body,generatedAt:''};
+  };
+  const feed=async()=>{const days=await api.hrFeedDays({from:'2026-11-10',to:'2026-11-10'});await api.kept.flush();return days;};
+  return {builds,register,feed};
+ };
+ const built=(list,task)=>list.filter(name=>name===task).length;
+ // 12:00 on 10 Nov (today): the register's week and the feed's date are built and kept in the database.
+ const first=await serve(),week=await first.register(),days=await first.feed();
+ assert.equal(built(first.builds,'attendance-week'),1);assert.equal(built(first.builds,'attendance-days'),1);
+ assert.ok(week.otDuties.length>0,'the register lists the locked shift');
+ const families=(await pool.query('SELECT family,count(*)::int AS n FROM mis_report_kept GROUP BY family ORDER BY family')).rows;
+ assert.deepEqual(families,[{family:'attendance-day',n:1},{family:'attendance-week',n:1}]);
+ // 12:30: a fresh server finds both and builds neither; the answers are the same.
+ clock=Date.parse('2026-11-10T12:30:00+05:30');
+ const second=await serve();
+ assert.deepEqual(await second.register(),week);assert.deepEqual(await second.feed(),days);
+ assert.equal(built(second.builds,'attendance-week'),0,'no week built');assert.equal(built(second.builds,'attendance-days'),0,'no date built');
+ // 13:30: Shift A ended at 13:00; both are built again, and each slot still holds one row.
+ clock=Date.parse('2026-11-10T13:30:00+05:30');
+ await second.register();await second.feed();
+ assert.equal(built(second.builds,'attendance-week'),1);assert.equal(built(second.builds,'attendance-days'),1);
+ assert.deepEqual((await pool.query('SELECT family,count(*)::int AS n FROM mis_report_kept GROUP BY family ORDER BY family')).rows,families);
 });
 
 // 28 Nov 2026 (owner: "plz make the MIS read faster also"): the master lists are read again only when their mark moves.

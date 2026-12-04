@@ -706,15 +706,19 @@ test('a repeat open of the same attendance dates is answered at once, and a chan
  const siteRead=await site.run(range,'/api/reports/manpower/attendance');
  assert.equal(site.builds.at(-1),'attendance-answer','built for its own sites');assert.deepEqual(siteRead.result.otDuties,[]);
 });
-test('an answer with recent days is kept five minutes; finished weeks stay',async()=>{
- let time=Date.parse('2026-11-12T06:00:00Z');
+test('an answer with recent days is kept five minutes; weeks stay until one of their shifts ends',async()=>{
+ // 12:50 on the 12th; Shift A of the 12th ends at 13:00.
+ let time=Date.parse('2026-11-12T12:50:00+05:30');
  const builds=[],answerCache=createTextCache({now:()=>time}),range={from:'2026-11-01',to:'2026-11-16'};
- const h=apiHarness({sites:null},monthCards(),{batches:lockedBatches(),answerCache,today:'2026-11-12',builds});
+ const h=apiHarness({sites:null},monthCards(),{batches:lockedBatches(),answerCache,today:'2026-11-12',builds,more:{clock:()=>time}});
  await h.run(range,'/api/reports/manpower/attendance');assert.equal(builds.length,4);
  time+=4*60_000;await h.run(range,'/api/reports/manpower/attendance');assert.equal(builds.length,4,'within five minutes: the answer is kept');
  time+=2*60_000;await h.run(range,'/api/reports/manpower/attendance');
- // 1-7 Nov ended more than two days before the 12th and is kept; 8-14 and 15-16 can still change with the clock.
- assert.deepEqual(builds.slice(4),['attendance-week','attendance-week','attendance-answer']);
+ // 4 Dec 2026 (Stage 2): the weeks are kept, the recent ones too; only the answer is written again.
+ assert.deepEqual(builds.slice(4),['attendance-answer']);
+ // 13:05 on the 12th: Shift A of the 12th has ended, so 8-14 Nov is built again; 1-7 and 15-16 Nov stay.
+ time=Date.parse('2026-11-12T13:05:00+05:30');await h.run(range,'/api/reports/manpower/attendance');
+ assert.deepEqual(builds.slice(5),['attendance-week','attendance-answer']);
 });
 
 // Owner, 28 Nov 2026: HR Pulse's roster shows one site. With cut=site the HR feed holds that site only (shared/hr-site-cut.mjs).
@@ -859,7 +863,7 @@ test('two reads that need the same date at the same moment share one build',asyn
  assert.deepEqual(feedResult(b),await directFeed(cards,'2026-11-05','2026-11-07',{site:'Sasti'}));
 });
 
-test('a date that changes is built again, alone; recent dates are never kept; a failed build gives its dates up',async()=>{
+test('a date that changes is built again, alone; yesterday and today are kept until a shift ends; a failed build gives its dates up',async()=>{
  const cards=feedCards(),kept=createTextCache(),builds=[];
  const h=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:kept,today:'2026-11-30',builds});
  const path='/api/integrations/hr/attendance',cardReads=()=>h.calls.filter(c=>c.sql.includes('json_agg(c ORDER BY')).map(c=>[c.args[2],c.args[3]]);
@@ -875,13 +879,18 @@ test('a date that changes is built again, alone; recent dates are never kept; a 
  const reads=cardReads().length;
  await h.run({...day5,site:'Jayant OC'},path);
  assert.equal(cardReads().length,reads,'nothing is read again for 4 to 6 Nov');
- // Yesterday and today can still change with the clock: they are built every time and never built ahead.
- const recent=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:createTextCache(),today:'2026-11-13',builds:[]});
+ // Yesterday and today are kept too (4 Dec 2026, Stage 2), until one of their shifts ends; nothing is built past today.
+ let now=Date.parse('2026-11-13T12:00:00+05:30');
+ const recent=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:createTextCache(),today:'2026-11-13',builds:[],more:{clock:()=>now}});
  const recentReads=()=>recent.calls.filter(c=>c.sql.includes('json_agg(c ORDER BY')).map(c=>[c.args[2],c.args[3]]);
- await recent.run({from:'2026-11-10',to:'2026-11-12',site:'Sasti',cut:'site'},path);
- assert.deepEqual(recentReads(),[['2026-11-09','2026-11-13']]);
- await recent.run({from:'2026-11-10',to:'2026-11-12',site:'Jayant OC',cut:'site'},path);
- assert.deepEqual(recentReads().slice(1),[['2026-11-11','2026-11-13']],'10 and 11 Nov are kept; 12 Nov (yesterday) is built again');
+ await recent.run({from:'2026-11-12',to:'2026-11-13',site:'Sasti',cut:'site'},path);
+ assert.deepEqual(recentReads(),[['2026-11-11','2026-11-14']],'12 and 13 Nov, nothing built past today');
+ await recent.run({from:'2026-11-12',to:'2026-11-13',site:'Jayant OC',cut:'site'},path);
+ assert.equal(recentReads().length,1,'yesterday and today are kept');
+ now=Date.parse('2026-11-13T13:05:00+05:30');
+ const later=await recent.run({from:'2026-11-12',to:'2026-11-13',site:'Jayant OC',cut:'site'},path);
+ assert.deepEqual(recentReads().slice(1),[['2026-11-12','2026-11-14']],'Shift A of 13 Nov ended: 13 Nov alone is built again');
+ assert.equal(later.status,200);
  // A build that fails: the read fails, and the next read builds the dates itself (it does not wait for a build that is gone).
  let fail=true;
  const handlers={},client={query:h.client.query,release(){}};
