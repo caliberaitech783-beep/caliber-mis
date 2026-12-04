@@ -6,15 +6,12 @@
 import React,{useEffect,useState} from 'react';
 import CardCorrectionDialog from './card-correction-dialog.jsx';
 import {loadSourceScanPages,openSourceScanPages} from './source-scan-pages.mjs';
+// The duties linked to a REVIEW row (the same driver, a day either side, every colour) are worked out with the OT steps
+// (shared/ot-steps.mjs, Stage 2b): the server sends them for the row, the dialog takes them as they come.
+import {linkedDuties,linkedBooks} from '../shared/ot-steps.mjs';
 
-const dayNumber=date=>Date.parse(String(date)+'T00:00:00Z')/86400000;
+export {linkedDuties,linkedBooks};
 const shiftWord={S1:'Shift A',S2:'Shift B',S3:'Shift C',D:'Day',N:'Night'};
-// The duties linked to a REVIEW row: the same driver, a day either side, every colour (normal ones too).
-export function linkedDuties(row,lines){
- return (lines||[]).filter(line=>line.employeeKey===row.employeeKey&&Math.abs(dayNumber(line.date)-dayNumber(row.date))<=1)
-  .sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.shift).localeCompare(String(b.shift)));
-}
-export const linkedBooks=duties=>[...new Set(duties.flatMap(line=>String(line.books||'').split(/;\s*/)).map(book=>book.trim()).filter(Boolean))];
 const newKey=()=>globalThis.crypto?.randomUUID?.()||String(Date.now())+Math.random().toString(16).slice(2);
 
 export default function OtReviewDialog({session,row,lines,onClose,onResolved}){
