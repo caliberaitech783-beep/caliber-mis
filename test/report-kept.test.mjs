@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
-import {REPORT_KEPT_SCHEMA,createKeptPieces,keptSites,purgeKept} from '../server/services/report-kept.mjs';
+import {REPORT_KEPT_SCHEMA,createKeptPieces,keptSites,purgeKept,keptSize} from '../server/services/report-kept.mjs';
 import {createTextCache} from '../server/services/attendance-answer-cache.mjs';
 import {packJson,unpackJson} from '../server/rules/packed-json.mjs';
 
@@ -123,6 +123,20 @@ test('pieces older than the days kept are removed',async t=>{
  await kept.flush();
  assert.equal(await purgeKept(pool,'2026-10-19'),1);
  assert.deepEqual((await rowsOf(pool)).map(r=>r.key),['new']);
+});
+
+// Review, 4 Dec 2026: slots follow the dates and site lists people open, so the nightly also removes the pieces that were
+// not built again for 14 days, and reports the table's size.
+test('the nightly also removes pieces not built again for 14 days, and the table size can be read',async t=>{
+ const pool=await database(t),kept=store(pool);
+ for(const [key,date] of [['used','2026-11-30'],['unused','2026-11-30'],['old','2026-10-01']])
+  kept.set(key,packJson('['+JSON.stringify(key)+']'),60_000,{slot:key,date,sites:null});
+ await kept.flush();
+ await pool.query("UPDATE mis_report_kept SET built_at='2026-11-15T00:00:00Z' WHERE key='unused'");
+ await pool.query("UPDATE mis_report_kept SET built_at='2026-12-03T00:00:00Z' WHERE key IN ('used','old')");
+ assert.ok(await keptSize(pool)>0);
+ assert.equal(await purgeKept(pool,'2026-10-21','2026-11-20T00:00:00Z'),2);
+ assert.deepEqual((await rowsOf(pool)).map(r=>r.key),['used']);
 });
 
 test('the sites of a scope are written once each, canonical and sorted; all sites is null',()=>{

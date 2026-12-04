@@ -26,7 +26,8 @@ function fakeDatabase({from='2026-11-01',to=TODAY}={}){
    if(/SELECT setting_value FROM app_settings WHERE setting_key=\$1/.test(sql)){
     const value=db.settings.get(params[0]);return {rows:value?[{setting_value:structuredClone(value)}]:[]};}
    if(/INSERT INTO app_settings/.test(sql)){db.settings.set(params[0],JSON.parse(params[1]));return {rows:[]};}
-   if(/^DELETE FROM mis_report_kept WHERE book_date<\$1$/.test(sql)){db.keptPurged.push(params[0]);return {rows:[],rowCount:0};}
+   if(/^DELETE FROM mis_report_kept WHERE book_date<\$1 OR built_at<\$2$/.test(sql)){db.keptPurged.push(params);return {rows:[],rowCount:0};}
+   if(/^SELECT pg_total_relation_size\('mis_report_kept'\)::bigint AS bytes$/.test(sql))return {rows:[{bytes:'52428800'}]};
    throw new Error('Unexpected SQL in the fake database: '+sql);
   };
   return client;
@@ -204,9 +205,12 @@ test('the nightly warms every site list in use after the default 11 days and bef
  const db=fakeDatabase(),order=[];
  db.onBuild=days=>order.push('build '+days[0].date);
  const fakes=warmFakes({onRead:family=>order.push('warm '+family)});
- const {run,clock}=runner(db,{overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads}});
+ const keptStats=[{family:'ot',written:2,failed:0}];
+ const {run,clock}=runner(db,{overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads,kept:{stats:()=>keptStats}}});
  const night=await run.runOnce();
  assert.equal(night.mode,'nightly');
+ assert.deepEqual(run.stats().kept,keptStats,'/api/health shows the kept pieces of each store');
+ assert.equal(db.settings.get(PREBUILD_CLAIM_KEY).keptMegabytes,50,'and the size of their table, measured each night');
  const firstWarm=order.findIndex(step=>step.startsWith('warm')),lastWarm=order.findLastIndex(step=>step.startsWith('warm'));
  assert.ok(order.slice(0,firstWarm).every(step=>step.slice(6)>=FROM11),'the default 11 days are built first');
  assert.ok(order.slice(lastWarm+1).length>0&&order.slice(lastWarm+1).every(step=>step.startsWith('build ')&&step.slice(6)<FROM11),'the older days after the warm');
@@ -218,7 +222,7 @@ test('the nightly warms every site list in use after the default 11 days and bef
  const claim=db.settings.get(PREBUILD_CLAIM_KEY);
  assert.deepEqual(Object.fromEntries(Object.entries(claim.warm).map(([family,c])=>[family,[c.done,c.failed]])),{ot:[2,0],'shift-wise':[2,0],register:[2,0],'register-month':[2,0],'hr-feed':[1,0]});
  assert.ok(claim.doneAt);assert.equal(run.stats().warm.mode,'nightly');
- assert.deepEqual(db.keptPurged,[KEEP_FROM],'kept report pieces older than 45 days are removed');assert.equal(fakes.pruned.length,1,'site lists not seen for 14 days are dropped');
+ assert.deepEqual(db.keptPurged,[[KEEP_FROM,new Date(at(TODAY,'04:00')-14*86400000).toISOString()]],'kept pieces older than 45 days, or not built again for 14 days, are removed');assert.equal(fakes.pruned.length,1,'site lists not seen for 14 days are dropped');
  // The catch-up within the hour after the warm does not warm again; at 05:05 it warms the dashboard dates of the last day's lists.
  clock.now=at(TODAY,'04:30');await run.runOnce();assert.equal(fakes.reads.length,9);
  clock.now=at(TODAY,'05:05');const day=await run.runOnce();
@@ -274,7 +278,7 @@ test('the server starts the run on the live slot and /api/health shows performan
  assert.match(server,/if\(reportPrebuildEnabled\(\)&&isLiveSlot\(\)\)logBooks\.reportPrebuild\.start\(\);/);
  assert.match(server,/performance:\{[^\n]*prebuild:prebuildStats\(\)/);
  const books=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
- assert.match(books,/const reportPrebuildRun=reportPrebuild\(\{pool,ensure,runner:timingSteps,busy:\(\)=>\{const s=lane\.stats\?\.\(\);return Boolean\(s&&\(s\.waiting>0\|\|s\.active>=s\.slots\)\);\},scopes:reportScopes,warmReads:manpowerReports\.warm\}\);/);
+ assert.match(books,/const reportPrebuildRun=reportPrebuild\(\{pool,ensure,runner:timingSteps,busy:\(\)=>\{const s=lane\.stats\?\.\(\);return Boolean\(s&&\(s\.waiting>0\|\|s\.active>=s\.slots\)\);\},scopes:reportScopes,warmReads:manpowerReports\.warm,kept:manpowerReports\.kept\}\);/);
  // Stage 2: the Manpower reads note their site lists in the same list the run warms.
  assert.match(books,/const reportScopes=createReportScopes\(\{pool\}\);/);
  assert.match(books,/registerManpowerReports\(app,\{[^\n]*scopes:reportScopes[^\n]*\}\);/);

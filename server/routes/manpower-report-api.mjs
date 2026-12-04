@@ -213,6 +213,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  prebuild=reportPrebuildEnabled(),keep=prebuild,clock=Date.now,viewWeeks=prebuild?answerCache:null,scopes=null,rulesVersion=MANPOWER_RULES.version}){
  // A date (or a week ending on it) kept in memory: every date with Stage 2 on; with it off, only those before yesterday.
  const keepsDate=date=>prebuild||date<nextReportDate(today(),-1);
+ // The database keeps the plain reads (dates and site lists). A read narrowed by shift, batch, employee or asset keeps its
+ // pieces in memory only (review, 4 Dec 2026): each filter tried would add a piece per date to mis_report_kept.
+ const toDatabase=(filters,meta)=>filters?.shift||filters?.batch||filters?.employee||filters?.asset?undefined:meta;
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
  // The dates of the HR feed being built now, by piece key: a second read that needs one waits for it instead of building it too.
@@ -360,7 +363,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     const building=buildInWorker('manpower-ot-days',input).then(built=>{for(const plan of run){
      const packed=built?.[plan.date];
      if(!(packed instanceof Uint8Array))throw new Error('The OT build left out '+plan.date+'.');
-     if(plan.kept)keptOt.set(plan.key,packed,OT_DATE_KEEP_MS,{slot:plan.slot,date:plan.date,sites:scope.sites});
+     if(plan.kept)keptOt.set(plan.key,packed,OT_DATE_KEEP_MS,toDatabase(filters,{slot:plan.slot,date:plan.date,sites:scope.sites}));
      pieces.set(plan.date,packed);
     }});
     // A build that fails while the next run is read is reported when it is awaited, not as an unhandled error.
@@ -432,7 +435,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     // The week is built on a worker thread (buildManpowerWeek), so card saving is not frozen while a month is read;
     // the cards and masters go over as JSON text, the cheapest hand-over for the main thread.
     const packed=await buildInWorker('manpower-view-week',{...plan.input,rowsJson});
-    if(keptView)keptView.set(plan.key,packed,ATTENDANCE_WEEK_KEEP_MS,{slot:plan.slot,date:plan.window.to,sites:scope.sites});
+    if(keptView)keptView.set(plan.key,packed,ATTENDANCE_WEEK_KEEP_MS,toDatabase(filters,{slot:plan.slot,date:plan.window.to,sites:scope.sites}));
     weeks.push({window:plan.window,json:packed});
    }
    await client.query('COMMIT');

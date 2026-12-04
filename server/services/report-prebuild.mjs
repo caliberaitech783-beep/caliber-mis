@@ -26,7 +26,7 @@
 // next idle catch-up. The hour is kept per server: each server's memory gets warm, and the database keeps one copy.
 import {LOGBOOK_FAMILY,logbookDaySignatures,buildLogbookPieces} from './logbook-pieces.mjs';
 import {readPieceFingerprints,purgePieces,reportPrebuildEnabled,pieceKey} from './report-pieces.mjs';
-import {purgeKept} from './report-kept.mjs';
+import {purgeKept,keptSize} from './report-kept.mjs';
 import {warmTasks,runWarm} from './report-scopes.mjs';
 import {isLiveSlot} from './health-report.mjs';
 
@@ -66,7 +66,7 @@ const LOGBOOK_STORE={
 // scopes: report-scopes.mjs createReportScopes. warmReads: manpower-report-api.mjs warm ({ot,shiftWise,register,hrFeed}).
 export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=console,runner=null,intervalMs=10*60000,
  nightlyMinutes=4*60,stopMinutes=7*60,keepDays=45,defaultDays=11,perPass=40,batch=6,firstRunMs=3*60000,
- isLive=()=>isLiveSlot(),busy=()=>false,env=process.env,store=LOGBOOK_STORE,scopes=null,warmReads=null,warmEveryMs=60*60000}){
+ isLive=()=>isLiveSlot(),busy=()=>false,env=process.env,store=LOGBOOK_STORE,scopes=null,warmReads=null,warmEveryMs=60*60000,unusedDays=14,kept=null}){
  let running=false,settingsReady=false,lastRun=null,lastClaim=null,lastWarm=null,lastWarmAt=null;
  let interval=null,first=null,nightlyTimer=null;
 
@@ -143,8 +143,10 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
     claim=claim?.date===clock.date?{...claim,stoppedAt:null}:{date:clock.date,startedAt:iso(started),doneAt:null,stoppedAt:null,built:0,failed:0,bytes:0};
     await saveClaim(client,claim);
     result.purged=await store.purge(client,keepFrom);
-    try{result.purgedKept=await purgeKept(client,keepFrom);}
-    catch(error){log.warn?.('Report pre-build: kept report pieces were not removed:',error?.code||error?.message||error);}
+    try{
+     result.purgedKept=await purgeKept(client,keepFrom,iso(now()-unusedDays*DAY_MS));
+     claim.keptMegabytes=result.keptMegabytes=Math.round(await keptSize(client)/104857.6)/10;
+    }catch(error){log.warn?.('Report pre-build: kept report pieces were not removed:',error?.code||error?.message||error);}
     if(scopes)await scopes.prune(client).catch(error=>log.warn?.('Report pre-build: old site lists were not dropped:',error?.code||error?.message||error));
     const shouldStop=()=>{const t=istClock(now());return t.date!==clock.date||t.minutes>=stopMinutes;};
     const near=await buildDays(client,await staleDays(client,{from,to:yesterday}),result,{shouldStop,claim});
@@ -185,6 +187,7 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
   },
   stop(){clearInterval(interval);clearTimeout(first);clearTimeout(nightlyTimer);interval=first=nightlyTimer=null;},
   // /api/health performance.prebuild: tonight's claim as this server last saw it, the last pass it made and its last warm.
-  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm}),
+  // kept: the kept stores' figures (asked, found, written, failed, megabytes per family); the table's size is in nightly.
+  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm,kept:kept?.stats?.()??null}),
  };
 }

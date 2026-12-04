@@ -90,7 +90,15 @@ export function createKeptPieces({pool,memory,family,keepMs,enabled=reportPrebui
  };
 }
 
-export async function purgeKept(client,before){
- const result=await client.query('DELETE FROM mis_report_kept WHERE book_date<$1',[before]);
+// The nightly removes pieces of dates before `before` (45 days) and, with unusedBefore, pieces not built again since then
+// (14 days): slots follow the dates and site lists people open, so a slot nobody opens again goes (review, 4 Dec 2026).
+export async function purgeKept(client,before,unusedBefore=null){
+ const result=unusedBefore==null?await client.query('DELETE FROM mis_report_kept WHERE book_date<$1',[before])
+  :await client.query('DELETE FROM mis_report_kept WHERE book_date<$1 OR built_at<$2',[before,unusedBefore]);
  return result.rowCount??result.affectedRows??0;
+}
+// The table's size on disk in bytes, for /api/health (spec: a few hundred MB expected, a look at 1 GB).
+export async function keptSize(client){
+ const {rows:[row]}=await client.query("SELECT pg_total_relation_size('mis_report_kept')::bigint AS bytes");
+ return Number(row?.bytes||0);
 }
