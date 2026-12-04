@@ -79,6 +79,17 @@ test('HPC: wage rate × payable days; Basic on up to 26 days, the rest is Other 
  assert.deepEqual([none.gross,none.deductions,none.net],[0,0,0],'nobody goes negative on a month with no payable day');
 });
 
+test('SITE_STAFF (HR Pulse): Non-HPC with no public holiday paid, worked or not',()=>{
+ const master={scheme:'FIX',skill:'',fixedSalary:31000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true};
+ // 26 payable days: 23 P + 1 PH-W + 2 PH-P (holiday paid for being present around it).
+ const roster={payableDays:26,phPaid:2,phWorkedDays:1,otDays:0};
+ const non=salaryLine({month:'2026-12',master,roster,otPaid:false});
+ const site=salaryLine({month:'2026-12',master,roster,otPaid:false,phPaid:false});
+ assert.deepEqual([non.payableDays,non.earning,non.exGratia],[26,26000,1000],'Non-HPC: PH-P paid, PH worked earns ex-gratia');
+ assert.deepEqual([site.payableDays,site.earning,site.exGratia,site.phWorkedDays,site.siteStaff,site.phNotPaid],[24,24000,0,0,true,2],'SITE_STAFF: PH-P out of payable days, no ex-gratia');
+ assert.equal(non.siteStaff,undefined);
+});
+
 test('a salary above the HPC daily rate: Basic stays on the HPC rate, the difference is Other allowance',()=>{
  const above=salaryLine({month:'2026-11',master:fixed('C',50000),roster:{payableDays:20}});
  assert.deepEqual([above.perDay,above.earning,above.unitDays,above.basicDays,above.basic,above.otherAllowance],[1666.67,33333,null,20,28180,5153],'the same formula as HPC: Basic for the 20 payable days; 50,000 × 20 ÷ 30 rounded once');
