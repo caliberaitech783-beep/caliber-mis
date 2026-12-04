@@ -35,14 +35,17 @@ export function createReportLane({slots=3,cacheMs=15_000,maxCached=200,now=()=>D
  };
  // cache:false: the result is never kept (the Trip Timing steps keep their reading themselves, 3 Dec 2026: a kept "loaded"
  // answered for a reading the step thread had already let go, and the press failed).
- async function run(key,compute,{signal,cache=true}={}){
-  const hit=cache&&results.get(key);
+ // refresh: read again now, neither taking the kept result nor joining a read already running, and keep this result in
+ // their place (OT & Multiple Duties, Stage 2b, 4 Dec 2026: the step presses after a Refresh use the plan it read). A read
+ // that a newer one replaced still answers its own caller, but never puts its older result back.
+ async function run(key,compute,{signal,cache=true,refresh=false}={}){
+  const hit=cache&&!refresh&&results.get(key);
   if(hit&&hit.until>now()){cached++;return hit.value;}
-  const running=inflight.get(key);
+  const running=!refresh&&inflight.get(key);
   if(running){shared++;return running;}
   const job=(async()=>{
    await acquire(signal);
-   try{const value=await compute();served++;if(cache)remember(key,value);return value;}
+   try{const value=await compute();served++;if(cache&&inflight.get(key)===job)remember(key,value);return value;}
    finally{release();}
   })();
   inflight.set(key,job);

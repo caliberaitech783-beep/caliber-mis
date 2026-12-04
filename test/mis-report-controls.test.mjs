@@ -21,6 +21,8 @@ import * as otUnits from '../src/ot-duty-units.mjs';
 import {servedLoadText,stepKind} from '../src/timing-steps-client.mjs';
 // The Trip Timing tab shows the link to Trip Exception Time only to logins that may use that page.
 import {canAskTripException} from '../shared/mis-application-access.mjs';
+// OT & Multiple Duties asks the server for the steps on screen (4 Dec 2026); the stub answers from the data slot's reading.
+import {otStepsStub} from './helpers/ot-steps-stub.mjs';
 
 const ReportSection=()=>null;
 const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);visit(node.props.rowsView)};visit(tree);return found};
@@ -44,7 +46,7 @@ async function component(file,name,scope={},initial=[]){
   const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
   const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),file,{jsx:{runtime:'classic'}});
   const slots=[...initial];let cursor=0;
-  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useTimingSteps,servedLoadText,stepKind,canAskTripException,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
+  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useTimingSteps,useOtSteps:otStepsStub(()=>slots[1]?.payload),servedLoadText,stepKind,canAskTripException,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
   const render=new Function(...Object.keys(environment),code+';return '+name)(...Object.values(environment));
   const draw=props=>{cursor=0;return render({...props,ReportSection})};
   draw.slots=slots;
@@ -322,7 +324,10 @@ test('manpower reports export complete selected data, separate shift hours, and 
  // Cards to correct: one line on the OT and attendance pages, the full list on Manpower by Category.
  {const flawed={...payload,exceptions:[{id:'x',date:filters.from,site:'Sasti OC',siteKey:'sasti ob',shift:'S1',logBook:'VLB',reason:'Equipment master match is missing.'}],attendanceEquipment:[],attendanceSites:[],attendanceShifts:[]};
   const page=async reportId=>(await component('manpower-reports.jsx','ManpowerReports',{OPERATIONAL_START:'2026-11-01'},[filters,{query:reportId==='ot'?otQuery:viewQuery({attendance:'equipment',manpower:'category-counts'}[reportId]),payload:flawed},'',false,0,{}]))({session:{token:'test'},reportId,onSelect:()=>{}});
-  for(const reportId of ['ot','attendance']){const tree=await page(reportId),line=nodes(tree,'details').find(n=>n.props.className==='mp-notes mp-review');assert.equal(nodes(line,'summary')[0].props.children.join(''),'1 saved card needs correction (list for the MIS team)',reportId);assert.deepEqual(nodes(line,ReportSection).map(n=>[n.props.category,n.props.rows.length,n.props.recordDateFilter]),[['manpower-review',1,false]]);}
+  // OT & Multiple Duties asks the server for the list when it is opened (4 Dec 2026), so its line is opened first.
+  const opened=async reportId=>{const view=await component('manpower-reports.jsx','ManpowerReports',{OPERATIONAL_START:'2026-11-01'},[filters,{query:reportId==='ot'?otQuery:viewQuery({attendance:'equipment',manpower:'category-counts'}[reportId]),payload:flawed},'',false,0,{}]);
+   const find=()=>nodes(view({session:{token:'test'},reportId,onSelect:()=>{}}),'details').find(n=>n.props.className==='mp-notes mp-review');if(reportId==='ot')find().props.onToggle({currentTarget:{open:true}});return find();};
+  for(const reportId of ['ot','attendance']){const line=await opened(reportId);assert.equal(nodes(line,'summary')[0].props.children.join(''),'1 saved card needs correction (list for the MIS team)',reportId);assert.deepEqual(nodes(line,ReportSection).map(n=>[n.props.category,n.props.rows.length,n.props.recordDateFilter]),[['manpower-review',1,false]]);}
   const full=await page('manpower');assert.equal(nodes(full,'details').filter(n=>n.props.className==='mp-notes mp-review').length,0);assert.equal(nodes(full,ReportSection).at(-1).props.category,'manpower-review');
   assert.equal(nodes((await ot())(),'details').filter(n=>n.props.className==='mp-notes mp-review').length,0,'no line when nothing needs correction');}
  const tree=render({session:{token:'test'},reportId:'manpower',onSelect:()=>{}});assert.ok(nodes(tree,ReportSection).length>0);nodes(tree,'input').find(n=>n.props.type==='date').props.onChange({target:{value:'2026-11-09'}});

@@ -295,7 +295,7 @@ test('the server starts the run on the live slot and /api/health shows performan
  assert.match(server,/if\(reportPrebuildEnabled\(\)&&isLiveSlot\(\)\)logBooks\.reportPrebuild\.start\(\);/);
  assert.match(server,/performance:\{[^\n]*prebuild:prebuildStats\(\)/);
  const books=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
- assert.match(books,/const reportPrebuildRun=reportPrebuild\(\{pool,ensure,runner:timingSteps,busy:\(\)=>\{const s=lane\.stats\?\.\(\);return Boolean\(s&&\(s\.waiting>0\|\|s\.active>=s\.slots\)\);\},scopes:reportScopes,warmReads:manpowerReports\.warm,kept:manpowerReports\.kept\}\);/);
+ assert.match(books,/const reportPrebuildRun=reportPrebuild\(\{pool,ensure,runner:timingSteps,busy:\(\)=>\{const s=lane\.stats\?\.\(\);return Boolean\(s&&\(s\.waiting>0\|\|s\.active>=s\.slots\)\);\},scopes:reportScopes,warmReads:otWarmReads\(manpowerReports\.warm,otSteps\),kept:manpowerReports\.kept\}\);/);
  // Stage 2: the Manpower reads note their site lists in the same list the run warms.
  assert.match(books,/const reportScopes=createReportScopes\(\{pool\}\);/);
  assert.match(books,/registerManpowerReports\(app,\{[^\n]*scopes:reportScopes[^\n]*\}\);/);

@@ -14,6 +14,8 @@ import {canonicalSiteName} from '../shared/site-location.mjs';
 import * as filterOptions from '../shared/report-filter-options.mjs';
 // OT & Multiple Duties counts duty rows, people and REVIEW rows apart (owner, 1 Dec 2026, E3).
 import * as otUnits from '../src/ot-duty-units.mjs';
+// Since 4 Dec 2026 the screen asks the server for the steps on screen; the stub answers from the data slot's reading.
+import {otStepsStub} from './helpers/ot-steps-stub.mjs';
 
 const ReportSection=()=>null;
 const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);};visit(tree);return found;};
@@ -21,7 +23,7 @@ async function component(initial){
  const source=readFileSync(new URL('../src/manpower-reports.jsx',import.meta.url),'utf8');
  const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),'manpower-reports.jsx',{jsx:{runtime:'classic'}});
  const slots=[...initial];let cursor=0;
- const environment={...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,compactLogBookLabel,canonicalSiteName,OPERATIONAL_START:'2026-11-01',monthStartDate:d=>d.slice(0,8)+'01',React,
+ const environment={...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,compactLogBookLabel,canonicalSiteName,OPERATIONAL_START:'2026-11-01',monthStartDate:d=>d.slice(0,8)+'01',React,useOtSteps:otStepsStub(()=>slots[1]?.payload),
   useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value];}};
  const render=new Function(...Object.keys(environment),code+';return ManpowerReports')(...Object.values(environment));
  return ()=>{cursor=0;return render({session:{token:'test'},reportId:'ot',onSelect:()=>{},ReportSection});};
