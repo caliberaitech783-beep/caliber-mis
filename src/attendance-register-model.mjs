@@ -23,7 +23,8 @@
 // A 12-hour Day / Night card over a Shift A / B / C card of the date is the same work (shared/duty-overlap.mjs), so PD+1 and
 // PN+3 are not double; PD+1+2 (A and B) still is. The day's code keeps every card as saved.
 import {separateDuties} from '../shared/duty-overlap.mjs';
-import {holidayOn,creditHolidays} from '../shared/final-roster.mjs';
+import {holidayOn,creditHolidays,lineNumber} from '../shared/final-roster.mjs';
+import {joiningOf,latestJoinings} from '../shared/joining-date.mjs';
 
 export const REGISTER_VIEWS=['attendance-batch','attendance-month'];
 const DIGITS={S1:'1',S2:'2',S3:'3'};
@@ -51,7 +52,11 @@ const batchState=state=>state==='closed'?'locked':/_open$/.test(String(state))?'
 // is not a duty line (a zero-trip entry without a card, or the second operator of a split card) also counts as present.
 // `shifts`: the server's batch list per site, date and shift. `today` (YYYY-MM-DD, IST) blanks later dates.
 // `lockedDays`: the server's locked site-days ("siteKey|date"); when given, it alone decides whether a day is locked.
-export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null,holidays=[]}){
+// joinings: the joining dates HR Pulse sends ([{number,date}]); erpJoinings: Employee Master's Date Of Joining from the ERP's
+// Excel, read when HR Pulse holds none; with neither, 1 Nov 2026 is assumed (shared/joining-date.mjs). A holiday before the
+// first working day stays PH, not paid (owner, 4 Dec 2026), as in the Final Attendance Roster.
+export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null,holidays=[],joinings=[],erpJoinings=[]}){
+ const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(erpJoinings,lineNumber);
  const lines=duties.map(d=>({...d,source:'card'})),held=new Set(lines.map(dutyKey));
  for(const p of presence){
   if(!p.actual||!p.employeeKey||!p.shift)continue;const k=dutyKey(p);if(held.has(k))continue;held.add(k);
@@ -85,7 +90,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
  };
  // A person's cells at a site with the Final Attendance Roster's holiday rule: a locked holiday with no duty anywhere is PH,
  // then PH-P when the nearest day before or after that is not a holiday is a duty here (creditHolidays).
- const holidayCells=(cells,site)=>{
+ const holidayCells=(cells,site,person)=>{
   if(!holidays.length)return cells;
   const marked=cells.map(c=>{
    const holiday=(c.kind==='absent'||c.kind==='present')&&holidayOn(holidays,site,c.date);
@@ -93,7 +98,8 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
    return c.kind==='absent'?{...c,code:'PH',kind:'holiday',holiday:holiday.name}:{...c,holidayWorked:holiday.name};
   });
   const marks=Object.fromEntries(marked.map(c=>[c.date,{mark:c.kind==='holiday'?'PH':c.kind==='present'?'P':c.code}]));
-  const credited=creditHolidays(marks,days);
+  const number=lineNumber(person),joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number)});
+  const credited=creditHolidays(marks,days,null,joining.date,joining.label);
   return marked.map(c=>c.kind==='holiday'&&credited[c.date]?.mark==='PH-P'?{...c,code:'PH-P',kind:'holiday-paid',paidBy:String(credited[c.date].note||'').split(' · paid: ').pop()}:c);
  };
  const shiftCodes=[...new Set(['S1','S2','S3',...lines.map(l=>l.shift)])].sort(byText);
@@ -102,7 +108,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
   const people=[...new Map(here.map(l=>[l.employeeKey,l])).values()].map(l=>{
    const latest=here.filter(x=>x.employeeKey===l.employeeKey).sort((a,b)=>byText(b.date,a.date))[0];
    const person={employeeKey:l.employeeKey,employeeId:latest.employeeId,caliberCode:latest.caliberCode||latest.employeeId,employeeName:latest.employeeName,category:here.find(x=>x.employeeKey===l.employeeKey&&x.category)?.category||''};
-   const cells=holidayCells(days.map(date=>dayOf(person,siteKey,date)),siteName),mine=cells.flatMap(c=>c.kind==='present'?c.lines:[]);
+   const cells=holidayCells(days.map(date=>dayOf(person,siteKey,date)),siteName,person),mine=cells.flatMap(c=>c.kind==='present'?c.lines:[]);
    const count=kind=>cells.filter(c=>c.kind===kind).length,present=count('present'),absent=count('absent'),phPaid=count('holiday-paid');
    return {...person,id:siteKey+'|'+l.employeeKey,cells,duties:mine.length,shiftCounts:Object.fromEntries(shiftCodes.map(s=>[s,mine.filter(m=>m.shift===s).length])),
     double:cells.filter(c=>c.kind==='present'&&c.double).length,present,absent,pending:count('pending'),away:count('away'),

@@ -7,12 +7,15 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,correctionTarget} from '../shared/roster-correction.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
+import {JOINED_FROM} from '../shared/joining-date.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
 
 const count=value=>Number(value||0).toLocaleString('en-IN');
 const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
+const fullDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(0,4):'';
+const JOINED_SHORT={hr:'HR Pulse',erp:'ERP Excel',assumed:'Assumed'};
 const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const markClass=mark=>'fr-mark fr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
@@ -70,6 +73,8 @@ export default function FinalRoster({session,ReportSection}){
  const holidayDates=new Set((roster?.holidays||[]).map(h=>h.date));
  const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
+  // Joining date (owner, 4 Dec 2026): HR Pulse's, else the ERP Excel's, else 1 Nov 2026 assumed (shared/joining-date.mjs).
+  {key:'joined',label:'Joined',value:r=>r.joinedOn||'',render:r=>r.joinedOn?<span>{fullDate(r.joinedOn)}<span className="cr-sub">{JOINED_SHORT[r.joinedFrom]||''}</span></span>:''},
   ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
   ...DAY_COLUMNS,...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
@@ -200,7 +205,7 @@ function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onCh
  return <>
   <span id="fr-step3"/>
   <ReportSection key={'fr-person-'+person.number} reportKey="Final Attendance Roster person" title={`Step 3 · ${person.employeeId} ${person.name} · ${monthLabel(month)}`} category="final-roster-person" recordDateFilter={false}
-   description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''} · ${person.payableDays} payable days${OT_PAID?` · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}`:''}.`}
+   description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''}${person.joinedOn?` · joined ${fullDate(person.joinedOn)} (${JOINED_FROM[person.joinedFrom]||''})`:''} · ${person.payableDays} payable days${OT_PAID?` · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}`:''}.`}
    rows={rows} columns={columns} rowKey={r=>r.date} rowClassName={r=>r.mark==='MP'||r.mark==='?'?'fr-has-open':''} emptyMessage="No day of the month has arrived."/>
   {staff&&!locked&&single.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('sanction','/api/final-roster/sanction','POST',{date,number:person.number,decision,reason},`Single punch of ${person.name} on ${shortDate(date)} decided: ${decision}.`);}}>
    <h2>Decide a single punch</h2>
@@ -303,7 +308,7 @@ function Holidays({ask,month,list,onChanged}){
     {wide&&<option value="*">All sites</option>}{wide&&REGION_DATA.map(r=><option key={r.code} value={r.code}>Region {r.code}</option>)}{sites.map(s=><option key={s}>{s}</option>)}</select></label>
    <label> <button type="submit" disabled={busy}>{busy?'Saving…':'Add holiday'}</button></label>
   </form>
-  <p className="am-note">A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }
