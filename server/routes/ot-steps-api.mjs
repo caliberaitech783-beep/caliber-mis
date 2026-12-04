@@ -69,7 +69,8 @@ export function registerOtSteps(app,{protect,ensure=async()=>{},readReading,read
    const reading=await readReading(req,filters,{fresh});
    if(!readable(reading))throw notKept();
    const resolved=b.mode==='dates'?(await readResolutions({from:filters.from,to:filters.to,scope:req.logBookScope})).filter(row=>row.valid).map(row=>[row.dutyKey,row]):null;
-   const press={key:reading.key,mode:b.mode,from:filters.from,to:filters.to,site:filters.site,logBook,pick:b.pick||{},options:b.options===true,
+   // stay: a press that does not open the report (no choices asked, not Refresh) keeps to the reading held for its slot.
+   const press={key:reading.key,slot:reading.slot,stay:b.options!==true&&!fresh,mode:b.mode,from:filters.from,to:filters.to,site:filters.site,logBook,pick:b.pick||{},options:b.options===true,
     exceptions:b.exceptions===true,dayFile:b.dayFile===true,linked:typeof b.linked==='string'?b.linked.slice(0,400):'',...(resolved?{resolved}:{})};
    const {result,held}=await answer(reading,press,fresh);
    const {stats={},readySince,thread}=result.meta||{};

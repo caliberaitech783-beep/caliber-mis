@@ -450,10 +450,12 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await Promise.allSettled(builds);throw error;}
   finally{client?.release();}
  },reading?{refresh:fresh}:{});
- // The plan of the OT dates for the step presses (see readOtWeeks), within the caller's sites.
+ // The plan of the OT dates for the step presses (see readOtWeeks), within the caller's sites. It is read for every site of
+ // the caller, as the OT screen read the report (site ''): a site chosen narrows the steps (shared/ot-steps.mjs), so a
+ // driver's duty at another site still makes his two-site case and shows in Step 3, Step 6, the review dialog and Dhruv-2.
  const otReading=(req,filters,{fresh=false}={})=>{
   if(filters.site)requireLogBookSite(req.logBookScope,filters.site);
-  return readOtWeeks(req,filters,{},{reading:true,fresh});
+  return readOtWeeks(req,{...filters,site:''},{},{reading:true,fresh});
  };
  // 4 Dec 2026 (Stage 2): each week of a view is kept (in memory, and in the database for a fresh server) by a key made of
  // everything it is built from: the view, the login's sites and the sites read, the week's dates and filters, the masters,

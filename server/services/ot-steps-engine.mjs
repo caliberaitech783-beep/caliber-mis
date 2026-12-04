@@ -75,11 +75,15 @@ export function createOtStepsEngine({now=()=>Date.now(),limits={},join=otAnswerO
  }
  // The answer to one press. A reading not held (never loaded, let go, or the thread restarted) answers {missing:true}:
  // the route reads the pieces and asks again with loadAnswer.
+ // press.stay (a step press of an open, review of Stage 2b, 5 Dec 2026): while the reading of its key is not held, the one
+ // held for its slot (the caller's sites and filters) answers it. A card saved anywhere today gives a new key, and the
+ // screen used to keep what it opened until Refresh; the next open (the press that asks the choices) or Refresh joins it.
  function respond(press){
   prune();
-  const reading=readings.get(press.key);
+  let key=press.key,reading=readings.get(key);
+  if(!reading&&press.stay&&press.slot)for(const [held,other] of readings)if(other.slot===press.slot){key=held;reading=other;break;}
   if(!reading)return {missing:true};
-  touch(press.key,reading);
+  touch(key,reading);
   return serialise(answerFrom(reading,press));
  }
  // Joins (or takes as held) the reading of input.key and answers input.press from it in the same step.

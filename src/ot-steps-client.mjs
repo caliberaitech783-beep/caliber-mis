@@ -67,7 +67,10 @@ export function createOtAsker({ask=askOtSteps,onChange=()=>{},now=()=>Date.now()
     return false;
    });
   },
-  stop(){const c=controller;controller=null;c?.abort();if(state.busy)set({busy:false});}
+  stop(){const c=controller;controller=null;c?.abort();if(state.busy)set({busy:false});},
+  // The OT tab was left: the next press opens the report again (asks the choices), so the server reads the cards saved
+  // meanwhile; a step press stays on the reading of its open (review of Stage 2b, 5 Dec 2026).
+  forget(){optionsFor='';}
  };
 }
 
@@ -80,7 +83,7 @@ export function useOtSteps({filters,mode,logBook='',pick={},token,reload=0,again
  if(!asker.current)asker.current=createOtAsker({onChange:setState});
  const filtersKey=otFiltersKey(filters),pickKey=JSON.stringify(pick||{});
  useEffect(()=>{
-  if(!enabled)return undefined;
+  if(!enabled){asker.current.forget();return undefined;}
   asker.current.press({filters,mode,logBook,pick,exceptions,reload,token});
   return ()=>asker.current.stop();
  },[enabled,filtersKey,mode,logBook,pickKey,token,reload,again,exceptions]);

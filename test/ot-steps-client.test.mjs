@@ -70,6 +70,24 @@ test('the body carries the dates, filters, mode, log book and pick, and asks opt
  assert.deepEqual([await stopped,await next],[false,true]);
 });
 
+// Review of Stage 2b (5 Dec 2026): a step press stays on the reading of its open (the press that asks the choices); a
+// person who leaves the OT tab and comes back opens it again, so the cards saved meanwhile show, as before.
+test('leaving the OT tab and coming back opens the reading again',async()=>{
+ const {calls,fetchImpl}=fakeFetch();
+ const asker=createOtAsker({ask:(b,o)=>askOtSteps(b,{...o,fetchImpl})});
+ const at=async(i,press)=>{const kept=asker.press({token:'T',filters:F,mode:'dates',reload:0,...press});await tick();calls[i].answer(200,{view:{},options:{}});return kept;};
+ await at(0,{pick:{}});
+ await at(1,{pick:{siteKey:'jayant ob'}});
+ assert.deepEqual([calls[0].body.options,calls[1].body.options],[true,undefined]);
+ asker.forget();
+ await at(2,{pick:{siteKey:'jayant ob'}});
+ assert.equal(calls[2].body.options,true,'the press after coming back opens the reading again');
+ await at(3,{pick:{}});
+ assert.equal(calls[3].body.options,undefined);
+ const hook=readFileSync(new URL('../src/ot-steps-client.mjs',import.meta.url),'utf8');
+ assert.match(hook,/if\(!enabled\)\{asker\.current\.forget\(\);return undefined;\}/,'the hook forgets the open when the OT tab is left');
+});
+
 test('a newer press aborts the older; the older answer is never kept',async()=>{
  // The server may answer a press that was stopped: its answer still arrives, in either order.
  const pending=[];

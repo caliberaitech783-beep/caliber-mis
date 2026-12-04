@@ -81,6 +81,15 @@ test('readings are let go oldest-unused first beyond 3 or beyond the bytes allow
  assert.equal(otWorkerOptions({OT_STEPS_WORKER_MB:'2048'}).resourceLimits.maxOldGenerationSizeMb,2048);
 });
 
+test('a step press that stays is answered from the reading of its slot; without stay, or for another slot, it is missing',()=>{
+ const {engine:e}=engine();
+ e.load({key:'k1',slot:'s1',seq:1,days:days(),filters:{},scope:{sites:null}});
+ assert.deepEqual(e.respond(press({key:'k2',slot:'s1'})),{missing:true},'a new key without stay');
+ assert.equal(bodyOf(e.respond(press({key:'k2',slot:'s1',stay:true}))).view.siteKey,'jayant ob','stays on the reading of slot s1');
+ assert.deepEqual(e.respond(press({key:'k2',slot:'s2',stay:true})),{missing:true},'another slot');
+ assert.deepEqual(e.respond(press({key:'k2',stay:true})),{missing:true},'no slot');
+});
+
 test('load keeps a reading without answering (the 4 a.m. run), and the reading answers the first press',()=>{
  const {engine:e,joins}=engine();
  assert.deepEqual(e.load({key:'k1',slot:'s1',seq:1,days:days(),filters:{},scope:{sites:null}}),{loaded:true,thread:0,held:1});

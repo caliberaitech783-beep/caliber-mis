@@ -174,6 +174,54 @@ test('bad dates, mode or log book answer 400; a reading that cannot be kept answ
  assert.equal((await call(stopped,press())).status,503);
 });
 
+// Review of Stage 2b (5 Dec 2026): the screen read OT with site '' and narrowed the sites on screen, so a driver's duty at
+// another site still made his two-site case and showed in Step 3, Step 6, the review dialog and Dhruv-2.
+test('a site chosen on the OT tab narrows the steps, not the reading: a two-site case keeps its other site',async()=>{
+ const cards=monthCards(),all=oneBuild(cards),h=harness({cards});
+ const presses=[
+  {filters:{site:'Sasti OC'},pick:{...noOtPick,siteKey:'sasti ob'},dayFile:true,exceptions:true,options:true},
+  {filters:{site:'Sasti OC'},pick:{...noOtPick,siteKey:'sasti ob',date:'2026-11-07',shift:'S3'}},
+  {filters:{site:'Sasti OC'},mode:'shift',pick:{...noOsPick,siteKey:'sasti ob'},exceptions:true}];
+ for(const extra of presses){
+  const body=press(extra),r=await h.press(body);
+  assert.equal(r.status,200,J(r.result));
+  assert.deepEqual(stepsOf(r.result),expected(all,body),J(extra));
+ }
+ const narrowed=press(presses[0]);
+ assert.notDeepEqual(expected(all,narrowed),expected(oneBuild(cards,{sites:['sasti ob']}),narrowed),'the Jayant duties change the Sasti steps');
+ await h.press(press());
+ assert.equal(await h.joins(),1,'one site and every site share one reading');
+});
+
+// Review of Stage 2b: each date's key holds the cards of the day on either side, so a card saved today gives a new
+// reading. The screen used to keep the answer it downloaded until Refresh; a step press now stays on the reading of
+// its open (the press that asked the filter choices) instead of joining the dates again.
+test('a step press stays on the reading of its open; the next open and Refresh show the cards saved since',async()=>{
+ let time=Date.parse('2026-11-30T10:00:00Z');
+ const cards=monthCards(),h=harness({cards,lane:createReportLane({now:()=>time})});
+ const open=press({options:true}),step=press({pick:{...noOtPick,siteKey:'sasti ob'}}),before=oneBuild(cards);
+ await h.press(open);
+ cards[2]={...cards[2],revision:2,data:{...cards[2].data,employeeId:22,caliberId:'102'}};
+ const moved=oneBuild(cards);
+ assert.notDeepEqual(expected(moved,step),expected(before,step),'the edit changes the step');
+ time+=20000;
+ const stayed=await h.press(step);
+ assert.equal(h.plans(),2,'the plan is read again');assert.equal(stayed.result.stats.held,true,'the step is answered from a held reading');
+ assert.deepEqual(stepsOf(stayed.result),expected(before,step),'the reading of the open');
+ assert.equal(await h.joins(),1,'nothing is joined again');
+ time+=1000;
+ const reopened=await h.press(open);
+ assert.equal(await h.joins(),2,'the next open joins the cards saved since');
+ assert.deepEqual(stepsOf(reopened.result),expected(moved,open));
+ assert.deepEqual(stepsOf((await h.press(step)).result),expected(moved,step),'and the steps after it show them');
+ cards[3]={...cards[3],revision:2,data:{...cards[3].data,employeeId:22,caliberId:'102'}};
+ const refreshed=await h.press({...step,fresh:true});
+ assert.equal(await h.joins(),3,'Refresh joins the cards saved since');
+ assert.deepEqual(stepsOf(refreshed.result),expected(oneBuild(cards),step));
+ const one=harness({cards,scope:{sites:['sasti ob']},lane:createReportLane({now:()=>time})});
+ assert.equal((await one.press(step)).result.stats.held,false,'another site list never stays on this reading');
+});
+
 test('the press notes the site list for the 4 a.m. warm',async()=>{
  const all=harness(),one=harness({scope:{sites:['sasti ob']}});
  await all.press(press());await one.press(press());
