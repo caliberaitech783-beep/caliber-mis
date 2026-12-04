@@ -78,7 +78,8 @@ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(v
 const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),monthlyOtherIncome:Number(row.monthly_other_income)||0,ptState:row.pt_state,messUnit:row.mess_unit,messAmount:Number(row.mess_amount),
  pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
 // The counts of a salary master list: one rule for its screen and for the Payroll Dashboard, so the two cannot differ.
-const masterTally=lines=>({schemes:Object.fromEntries([...SCHEMES,'NONE'].map(scheme=>[scheme,lines.filter(line=>line.scheme===scheme).length])),missing:lines.filter(line=>line.problem).length,noBank:lines.filter(line=>!line.problem&&line.bankProblem).length});
+// siteStaff: the Non-HPC (Fixed) people HR Pulse names SITE_STAFF (no public holiday paid; owner, 4 Dec 2026).
+const masterTally=lines=>({schemes:Object.fromEntries([...SCHEMES,'NONE'].map(scheme=>[scheme,lines.filter(line=>line.scheme===scheme).length])),siteStaff:lines.filter(line=>line.siteStaff).length,missing:lines.filter(line=>line.problem).length,noBank:lines.filter(line=>!line.problem&&line.bankProblem).length});
 const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at});
 // HR Pulse's salary details are read at most every 10 minutes; a failed read keeps the last answer.
 const HR_DETAILS_KEEP_MS=10*60_000;
@@ -303,7 +304,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const people=await sitePeople(at.siteKey),build=await autoBuild([...people.values()],at.site),masters=await readMasters(pool,[...people.keys()]);
-  const lines=[...people.values()].map(person=>{const master=build.partial.get(String(person.number))||masters.get(person.number)||null;return {...person,master,scheme:personScheme(master),problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
+  const lines=[...people.values()].map(person=>{const master=build.partial.get(String(person.number))||masters.get(person.number)||null;const scheme=personScheme(master);return {...person,master,scheme,siteStaff:scheme==='FIX'&&build.hr?.people?.get(String(person.number))?.phPaid===false,problem:masterProblem(master),bankProblem:master?bankProblem(master):''};}).sort((a,b)=>a.name.localeCompare(b.name));
   return {site:at.site,people:lines,...masterTally(lines),
    built:build.built,hrWarning:build.hrWarning,hrConnected:build.hrConnected,origins:Object.fromEntries(['rule','hr','manual'].map(o=>[o,lines.filter(l=>l.master?.origin===o).length]))};
  }
@@ -318,7 +319,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    const siteKey=canonicalSiteName(site),people=[...peopleOf(index,siteKey).values()],plan=await planBuild(people,site,{hr}),planned=new Map(plan.writes.map(write=>[write.number,write.line]));
    const lines=people.map(person=>{
     const master=plan.partial.get(person.number)||planned.get(person.number)||plan.masters.get(person.number)||null;
-    return {...person,scheme:personScheme(master),problem:masterProblem(master),bankProblem:master?bankProblem(master):''};
+    const scheme=personScheme(master);
+    return {...person,scheme,siteStaff:scheme==='FIX'&&hr.people?.get(String(person.number))?.phPaid===false,problem:masterProblem(master),bankProblem:master?bankProblem(master):''};
    }).sort((a,b)=>a.name.localeCompare(b.name));
    sites.push({site,siteKey,lines,...masterTally(lines)});
   }

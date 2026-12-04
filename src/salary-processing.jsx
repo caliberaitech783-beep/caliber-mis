@@ -135,6 +135,7 @@ export default function SalaryProcessing({session,ReportSection}){
      return <button type="button" key={key} role="radio" aria-checked={chosen===key} className={'sp-scheme '+tone+(chosen===key?' sp-scheme-on':'')}
       onClick={()=>{setScheme(key);setNotice('');if(status?.state==='ready')setTab('sheet');}}>
       <strong>{status?.state==='ready'?'✓ ':key==='NONE'&&count>0||status?.state==='blocked'?'⚠ ':''}{label}{count!==undefined&&key!=='ALL'?` · ${count}`:''}</strong><span className="sp-scheme-state">{line}</span>
+      {key==='FIX'&&people?.siteStaff!==undefined&&<span className="sp-scheme-state sp-site-staff">Site Staff (no PH) · {people.siteStaff.toLocaleString('en-IN')}</span>}
      </button>;})}
    </div>
    {chosen==='NONE'&&people?.schemes?.NONE>0&&<p className="sp-excluded-note" role="status"><strong>Salary is not processed for these {people.schemes.NONE.toLocaleString('en-IN')} {people.schemes.NONE===1?'person':'people'}</strong>{ready?.noScheme?.withDays?` (${ready.noScheme.withDays} of them have payable days in ${monthLabel(month)})`:''}. They are in neither the HPC nor the Non-HPC calculation until they get a scheme: choose HPC or Non-HPC (Fixed) on each line below and save.</p>}

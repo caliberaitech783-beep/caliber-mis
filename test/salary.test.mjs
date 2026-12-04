@@ -623,3 +623,19 @@ test('readiness by scheme (owner, 1 Dec 2026): a scheme that is all right proces
  assert.match(page,/\/api\/salary\/readiness\?site=/);
  assert.match(page,/Salary is not processed for these/);
 });
+
+test('Salary Processing counts the Site Staff (no PH) people of Non-HPC (Fixed) and pays them no public holiday',async t=>{
+ const {db,salary,office}=await fixture({hrDetails:async()=>({people:[
+  {number:'8812',scheme:'FIX',fixedSalary:31000,salaryScheme:'SITE_STAFF',phPaid:false},
+  {number:'2602',scheme:'FIX',fixedSalary:30000},
+ ]})});
+ t.after(()=>db.close());
+ const list=await salary.masterList({site:'Majri OC',user:office});
+ assert.equal(list.siteStaff,1);
+ assert.deepEqual(list.people.filter(p=>p.siteStaff).map(p=>p.number),['8812']);
+ const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'FIX',user:office});
+ const site=sheet.lines.find(l=>l.number==='8812'),non=sheet.lines.find(l=>l.number==='2602');
+ assert.equal(site?.schemeLabel,'Site Staff (Non-HPC, no PH)');
+ assert.equal(site?.phWorkedDays,0,'no PH ex-gratia');assert.equal(site?.siteStaff,true);
+ if(non)assert.notEqual(non.schemeLabel,'Site Staff (Non-HPC, no PH)');
+});
