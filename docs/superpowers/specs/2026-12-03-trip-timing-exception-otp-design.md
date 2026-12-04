@@ -1,7 +1,8 @@
 # Trip Timing exception time, approved by OTP — design
 
-Date: 3 Dec 2026. Status: written for the owner's approval; nothing built.
-Replaces the browser-only Exception time of PR 210 (live since 14 Nov 2026).
+Date: 3 Dec 2026, updated 4 Dec 2026 for PR 726. Status: written for the owner's approval; nothing built.
+Replaces the browser-only Exception time of PR 210 (live since 14 Nov 2026). Based on main 5fb6f96c, after PR 726
+(live 4 Dec 01:52 IST), which moved Trip Timing's steps to a server worker (see 4 and 5.5).
 
 ## 1. Why
 
@@ -29,7 +30,8 @@ Owner's answers (3 Dec 2026, in order):
 | Who enters the daily times? | **Site staff (A).** Dhruv or Mohit approve. |
 | OTP code or an Approve button in Telegram? | **OTP code.** (I recommended the button; he chose the code. Do not switch.) |
 | What does Trip Timing show first? | **Exceptions applied (A).** Standard view (as written) is one press away. |
-| Build approach | **Way 1**: approved times kept on the server; the report applies them in the browser with today's rule. |
+| Build approach | **Way 1**: approved times kept on the server; the report applies them with today's rule. (Since PR 726 the report's steps are worked out by the server's step worker, so "the report applies them" now happens there; see 5.5.) |
+| WhatsApp? (4 Dec) | "no whatsapp, only telegram and if some one doesnot have telegram then skip him". |
 
 My proposals, put to him in the discussion and not objected to (he answered the question that followed each set
 without changing them). They are mine, not his words; the builder treats them as decided unless he changes them:
@@ -55,9 +57,10 @@ without changing them). They are mine, not his words; the builder treats them as
 17. Ship switched off; turn on once Dhruv has Telegram and sites have entered breakfast. **Changed after the builder
     check (my call, told to the owner at hand-over):** with the switch off no code could go out, so no breakfast could
     ever be approved. The switch now ships ON like every Automation Centre line and only stops new codes; see 5.3 and 7.
-18. Codes go by Telegram only (added after the builder check, from the owner's "over telegram"): the WhatsApp fallback of
-    the existing OTP delivery sends only the bare code on the password-reset template (`server.mjs` around line 8145),
-    so an approver reached that way would not see what they approve.
+18. Codes go by Telegram only; an approver without Telegram is skipped. Owner's words, 4 Dec 2026: "no whatsapp, only
+    telegram and if some one doesnot have telegram then skip him". (The builder check had also found that the WhatsApp
+    fallback of the existing OTP delivery sends only the bare code on the password-reset template, `server.mjs` around
+    line 8145, so an approver reached that way would not see what they approve.)
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -82,14 +85,19 @@ Anti-goals (it would be a failure even if it worked)
 
 ## 4. Approaches considered
 
-1. **Server keeps the approved times; the report applies them in the browser (chosen).** New tables and routes; Trip
-   Timing fetches the approved times for its dates and runs the existing subtraction (`withExceptionTime` in
-   `shared/trip-timing-report.mjs`). Smallest change to a live report; reuses the meter-fault OTP parts; Dashboard Sr 2
-   gets it for free. Trade-off: each screen does the subtraction, so a future report that wants it must fetch and apply
-   the same list.
-2. **Server subtracts the minutes before sending trips.** One place does the sum for every consumer, but it reworks the
-   Trip Timing read cut to about 6 s in PR 257/280, Standard view then needs raw times as well, and it puts more risk on
-   a report in daily use. Not chosen.
+1. **Server keeps the approved times; the report applies them with the existing subtraction (chosen).** New tables and
+   routes; the existing subtraction (`withExceptionTime` in `shared/trip-timing-report.mjs`) does the sum. Smallest
+   change to a live report; reuses the meter-fault OTP parts; Dashboard Sr 2 gets it for free.
+   *Update 4 Dec:* when this was chosen (3 Dec) the report worked its steps out in the browser. PR 726 (live 4 Dec
+   01:52 IST) moved them to the server: `POST /api/reports/timing/steps` (`server/routes/timing-steps-api.mjs`) answers
+   each press from a worker (`server/services/timing-steps-engine.mjs`), which already runs `withExceptionTime` on the
+   `rules` the screen sends. So the approved times are now read and applied on the server, inside that route, and the
+   screen no longer sends any times of its own. This keeps the chosen approach (same tables, same OTP, same
+   subtraction, no rework of the trip reading) and removes its one trade-off: every screen gets the same figures from
+   one place, and nobody can send their own times.
+2. **Server subtracts the minutes while reading the trips.** Was: one place does the sum, but it reworks the trip
+   reading and Standard view needs raw times too. Not chosen; after PR 726 approach 1 gives the same single place
+   without touching the reading.
 3. **Keep the times in the existing master lists (`master_records`).** Rejected: no place for code hashes, tries,
    expiry and history without bolting them on.
 
@@ -225,11 +233,26 @@ History (this site, last 60 days)
 
 ### 5.5 Trip Timing changes
 
-`src/trip-timing-report.jsx` and `shared/trip-timing-report.mjs`.
+`src/trip-timing-report.jsx`, `src/timing-steps-client.mjs`, `server/routes/timing-steps-api.mjs`,
+`server/services/timing-steps-engine.mjs` and `shared/trip-timing-report.mjs`.
 
-- `TripTimingReport` gets the dates and the token from `src/operations-reports.jsx` (it already passes `period`;
-  `LoadingMachineReport` already receives `token` and `filters`). It reads the approved exceptions for the dates on
-  screen (5.8) and turns them into rules for `withExceptionTime`.
+How PR 726 works today: the screen tells the server what is open (`onState({state, rules})` →
+`useTimingSteps` → `timingStepsBody`), and `POST /api/reports/timing/steps` passes `press.rules` to the worker, where
+`tripsOf` runs `withExceptionTime(raw.entries, rules)` and keeps the result per rules set (`'rules|'+JSON.stringify`).
+
+- **The screen sends a view, not times.** `TripTimingReport` sends `view: 'approved'` (default) or `'standard'`
+  instead of `rules`; `timingStepsBody` sends that field. The route **ignores any `rules` in the body** (an old browser
+  tab still sending PR 210 periods gets the approved view, not its own times).
+- **The route reads the approved times.** For `id:'timing'` and view `approved`, the route reads the approved
+  breakfast versions and day sheets for `from`..`to` and the caller's sites (`req.logBookScope`), turns them into rules
+  and puts them in `press.rules`. One small indexed query per press; the builder may hold the answer until the next
+  approval (a mark such as the latest `verified_at`). View `standard` sends `press.rules = null`. The worker's per-rules
+  cache key already changes when approvals change, so the trip reading itself is not read again.
+- **The 4 a.m. run** (`prime` in `timing-steps-api.mjs`) is unchanged: it primes the trip reading, not a view.
+- **The tests' local path** (no `onState`: the screen works the steps out from `records`) takes the approved rules as a
+  prop, so the shared tests and the screen tests can still run without a server.
+- The answer carries the approved stops that touch the open step (site, or date + shift) with reason, time, approver and
+  approval time, for the panel below; the builder decides whether they ride in the steps answer or a separate read.
 - Matching changes from the PR 210 "slot" (date + shift label text) to **site + book date + shift code**: each entry
   gets a `shiftCode` (`normalizeCardShift` of the card's shift) so "Shift A", "I" and "A" match one rule. Breakfast
   rules match by site + shift code for every date ≥ the set's from date (and before the next version).
@@ -246,7 +269,11 @@ History (this site, last 60 days)
 - The "Exception given" column and chip keep their meaning (trips moved to a lower band), now named "Approved exception".
 - The manual lines at the bottom of the screen (around line 323) are rewritten to the new rule.
 - The 8-hour `EXCEPTION_MAX_MINUTES` check and `EXCEPTION_MAX_RULES` (browser limits) go; the server rules in 5.2 apply.
+  `cleanExceptionRules` must not drop a valid approved stop: a Shift C or Strike stop can be longer than 8 hours only if
+  the Shift Master shift is, so the cap moves to "inside the shift" (5.2).
 - The Dashboard Sr 2 panel mounts the same screen through `OperationsReports reportId="timing"`, so it follows.
+- Speed: PR 726 measured the press path; the approved-times read must not add a noticeable wait. The builder times a
+  press with and without approved stops on a local copy and states the numbers in the PR.
 
 ### 5.6 Day / Night cards
 
@@ -271,8 +298,8 @@ New route file `server/routes/trip-exceptions.mjs`, registered from `server/rout
 `registerMeterFault`, with the same `protect` and the same `deliver`. Lazily created schema (`ensure()`), as meter-fault.
 
 Routes (names are the builder's call; these are mine):
-- `GET  /api/log-books/trip-exceptions?from=YYYY-MM-DD&to=YYYY-MM-DD` — approved breakfast versions in force in the
-  range and approved day sheets in the range, for the login's sites. Used by Trip Timing. No codes, no hashes.
+- (No separate read for the report: `POST /api/reports/timing/steps` reads the approved times itself, 5.5. A shared
+  function such as `approvedExceptionRules(pool, {from, to, sites})` serves it, and the page below.)
 - `GET  /api/log-books/trip-exceptions/site?site=&date=` — for the page: the site's breakfast versions, the date's
   current approved day sheet, any waiting request, Shift Master windows for the date, and history (60 days).
 - `POST /api/log-books/trip-exceptions` — send a request (kind `breakfast` or `day`), make and deliver codes.
@@ -305,8 +332,8 @@ passed, and shown on the page for a waiting request past its time.
 Audit: each send and each approval writes an audit event (`req.audit`, as other routes) with site, date, kind, item
 count and approver; never the code.
 
-Speed: the report read is one small indexed query for the date range; it must not slow Trip Timing (today 6.2 s first
-read). Do not add columns to the session read (memory rule from sign-in location capture).
+Speed: the approved-times read is one small indexed query for the date range and sites; it must not slow the Trip
+Timing press (5.5). Do not add columns to the session read (memory rule from sign-in location capture).
 
 ## 6. Testing
 
@@ -317,6 +344,8 @@ read). Do not add columns to the session read (memory rule from sign-in location
 - Server (embedded Postgres, port 55440, as other route tests): send → two hashes stored, no code stored; right code
   from either approver approves and records that approver; wrong code ×5 cancels; expired; send again cancels the
   waiting one; replacement on approval; site scope refused for another site; switch OFF refuses.
+- Steps route: `rules` in the body are ignored; view `approved` passes the approved rules for the caller's sites only;
+  view `standard` passes none; a new approval changes the next press's answer without re-reading the trips.
 - Access: every new route present in `misRequestAllowed` (the existing allow-list test pattern).
 - Delivery: the message text for a day sheet, a breakfast set and an empty day sheet; no code in the audit details;
   an approver without Telegram is "not reached" (no WhatsApp try); one approver reached gives the "sent to X only" text.
