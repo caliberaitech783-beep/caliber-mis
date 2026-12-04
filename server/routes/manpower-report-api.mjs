@@ -205,10 +205,14 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // dayPieces: the store of the HR feed's built days, packed (29 Nov 2026: its own, so a month read for the roster cannot
  // push out the weeks the attendance screens keep). The same rule for a test that gives one store.
  dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,otDates=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches}),
- // keep: the database tier of the stores below (mis_report_kept; REPORT_PREBUILD=0 turns it off). clock: the time of a read.
+ // prebuild: Stage 2 on (REPORT_PREBUILD, default on). Off, the reads are those of before Stage 2: the database tier is off,
+ // yesterday and today are built at every open and the views keep no week (the way back if a key ever misses something).
+ // keep: the database tier of the stores below (mis_report_kept). clock: the time of a read.
  // viewWeeks: the store of the four Manpower views' weeks (Stage 2, 4 Dec 2026).
  // scopes: where each open notes the site list it was made with (server/services/report-scopes.mjs), for the 4 a.m. warm.
- keep=reportPrebuildEnabled(),clock=Date.now,viewWeeks=answerCache,scopes=null,rulesVersion=MANPOWER_RULES.version}){
+ prebuild=reportPrebuildEnabled(),keep=prebuild,clock=Date.now,viewWeeks=prebuild?answerCache:null,scopes=null,rulesVersion=MANPOWER_RULES.version}){
+ // A date (or a week ending on it) kept in memory: every date with Stage 2 on; with it off, only those before yesterday.
+ const keepsDate=date=>prebuild||date<nextReportDate(today(),-1);
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
  // The dates of the HR feed being built now, by piece key: a second read that needs one waits for it instead of building it too.
@@ -316,7 +320,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const dates=[];for(let date=filters.from;date<=filters.to;date=nextReportDate(date))dates.push(date);
    const signedDays=[...signatures.values()];
    const plans=dates.map(date=>{
-    const plan={date,kept:Boolean(otDates)};
+    const plan={date,kept:Boolean(otDates)&&keepsDate(date)};
     if(plan.kept){
      const range=manpowerFilters({...filters,from:date,to:date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
      const parts={mastersKey,batches:batches.filter(b=>near(b.report_date)),entries:present.filter(r=>r.date===date),changes:hrAbsent.filter(c=>near(c.date)),
@@ -510,7 +514,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     // A date's key: everything its lines come from. data: what was read for the dates (or for the wider dates built ahead).
     const dayPlan=(date,data)=>{
      const range=manpowerFilters({from:date,to:date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
-     return {date,kept:Boolean(dayPieces),slot:fingerprint('attendance-day-slot',scope.sites??null,range),key:hrDayKey({sites:scope.sites,range,mastersKey,siteNames:data.siteNames,batches:data.batches.filter(b=>near(b.report_date)),
+     return {date,kept:Boolean(dayPieces)&&keepsDate(date),slot:fingerprint('attendance-day-slot',scope.sites??null,range),key:hrDayKey({sites:scope.sites,range,mastersKey,siteNames:data.siteNames,batches:data.batches.filter(b=>near(b.report_date)),
       signed:lockedSignedDays(data.signatures,{from:range.contextFrom,to:range.contextTo},data.locked),entries:data.present.filter(r=>r.date===date),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),changes:data.hrAbsent.filter(c=>near(c.date)),clock:clockMark(shifts,[date],now)})};
     };
     let data={present,batches,hrAbsent,signatures,locked,siteNames};
@@ -544,7 +548,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
      // sites are the same (a wider site list would change the lines of the dates asked).
      let tail=0;for(let i=plans.length-1;i>=0&&missing.includes(plans[i]);i--)tail++;
      const more=[];
-     if(dayPieces&&dates.length<=HR_AHEAD_MAX_ASK&&tail>0)for(let date=nextReportDate(filters.to);tail+more.length<HR_BUILD_DAYS&&date<=today();date=nextReportDate(date))more.push(date);
+     if(dayPieces&&dates.length<=HR_AHEAD_MAX_ASK&&tail>0)for(let date=nextReportDate(filters.to);tail+more.length<HR_BUILD_DAYS&&date<=today()&&keepsDate(date);date=nextReportDate(date))more.push(date);
      let wider=null;
      if(more.length)try{wider=manpowerFilters({from:filters.from,to:more.at(-1)});}catch{wider=null;}
      if(wider){
@@ -602,7 +606,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     return text;
    }
    const plans=attendanceWindows(filters.from,filters.to).map(window=>{const range=manpowerFilters(window);
-    return {window,range,days:lockedSignedDays(signatures,{from:range.contextFrom,to:range.contextTo},locked),attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo),kept:Boolean(answerCache),old:window.to<keepBefore};});
+    return {window,range,days:lockedSignedDays(signatures,{from:range.contextFrom,to:range.contextTo},locked),attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo),kept:Boolean(answerCache)&&keepsDate(window.to),old:window.to<keepBefore};});
    for(const plan of plans){
     plan.linksJson=hr?null:await dayCardBatchesText(client,plan.days);
     const weekBatches=batches.filter(b=>b.report_date>=plan.range.contextFrom&&b.report_date<=plan.range.contextTo).sort((a,b)=>String(a.id).localeCompare(String(b.id)));

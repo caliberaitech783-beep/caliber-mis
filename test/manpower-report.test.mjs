@@ -353,6 +353,32 @@ test('the Manpower views keep their weeks: a repeat open builds none, a changed 
  // Another view never uses these weeks.
  await h.run({...range,view:'performance'});assert.equal(weekBuilds(),8);
 });
+// Review, 4 Dec 2026: REPORT_PREBUILD=0 is the way back if a key ever misses something. It gives the reads of before
+// Stage 2: yesterday and today are built at every open (OT dates, HR feed days, register weeks), and the views keep no week.
+test('REPORT_PREBUILD=0 gives the reads of before Stage 2: yesterday and today are built at every open, the views keep no week',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const fresh=()=>[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
+ const now=Date.parse('2026-11-16T14:00:00+05:30');
+ const harness=(cards,batches)=>{
+  const builds=[],h=apiHarness({sites:null},cards,{batches,builds,today:'2026-11-16',more:{clock:()=>now,prebuild:false}}),plain=h.client.query;
+  h.client.query=async(sql,args)=>sql.includes('string_agg(e.logbook_id')?{rows:[]}:plain.call(h.client,sql,args);
+  return {h,count:task=>builds.filter(t=>t===task).length};
+ };
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:''};
+ // OT: 1 to 14 Nov stay kept; 15 and 16 Nov (yesterday and today) are built at every open, in one build.
+ const ot=harness(fresh(),lockedBatches([site+'|2026-11-08|S1']));
+ assert.equal((await ot.h.run({...range,view:'ot'})).status,200);assert.equal(ot.count('manpower-ot-days'),3);
+ await ot.h.run({...range,view:'ot'});assert.equal(ot.count('manpower-ot-days'),4,'yesterday and today built again');
+ // The views: every week is built at every open.
+ const views=harness(fresh(),lockedBatches());
+ assert.equal((await views.h.run({...range,view:'equipment'})).status,200);assert.equal(views.count('manpower-view-week'),3);
+ await views.h.run({...range,view:'equipment'});assert.equal(views.count('manpower-view-week'),6,'no week is kept');
+ // The register: a card of 2 Nov edited; its week is built again, and so is the week of yesterday and today.
+ const cards=fresh(),register=harness(cards,lockedBatches()),path='/api/reports/manpower/attendance';
+ assert.equal((await register.h.run({from:range.from,to:range.to,view:'attendance'},path)).status,200);assert.equal(register.count('attendance-week'),3);
+ cards[0]={...cards[0],revision:2,data:{...cards[0].data,closingHmr:109}};
+ await register.h.run({from:range.from,to:range.to,view:'attendance'},path);assert.equal(register.count('attendance-week'),5,'the edited week and the recent week');
+});
 // The 4 a.m. warm (server/services/report-scopes.mjs) makes the reads people make for a site list. Each open notes its site
 // list; a warm notes none, so a list nobody opens drops out after 14 days.
 test('the 4 a.m. warm builds what the first opens need, notes no site list, and OT and Shift-wise stop at their pieces',async()=>{
