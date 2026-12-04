@@ -361,7 +361,7 @@ export function shortPunchPresent(day,punch,limit){
 // person's first working day is never paid, whatever days are around it. See firstWorkingDay.
 const AROUND_PRESENT=new Set(['P','PH-W','OD','HD','L']);
 const DAY=/^\d{4}-\d{2}-\d{2}$/;
-// The first working day: the joining date (joinedOn, YYYY-MM-DD; HR Pulse's, else the ERP Excel's, else 1 Nov 2026 assumed,
+// The first working day: the joining date (joinedOn, YYYY-MM-DD; HR Pulse's, else 1 Nov 2026 assumed,
 // shared/joining-date.mjs), or an earlier day the person worked
 // (a working day of `days`, or `before` of the month before), so a late or wrong joining date never takes away a holiday
 // the person earned by working before it. No joining date known: '' (no stop, Rule 2 as before).
@@ -427,11 +427,10 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 // joinings: joining dates HR Pulse holds: [{number,date}] (and {number,date,earlier:true}: HR Pulse's date is on or before
 //           that date); the latest of a number is read (a rejoin). A holiday before the
-//           first working day is not paid (creditHolidays).
-// masterJoinings: Employee Master's Date Of Joining from the ERP's Excel ([{number,date}]), read when HR Pulse holds none;
-//           with neither, 1 Nov 2026 is assumed (owner, 4 Dec 2026; shared/joining-date.mjs). Every line says its date and source.
+//           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
+//           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
- vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],masterJoinings=[],rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
@@ -452,7 +451,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const vtcOf=(number,date)=>vtcDays.some(v=>text(v.number)===number&&v.from<=date&&date<=v.to);
  const gateOf=group(gatePasses.filter(inMonth),g=>{const n=text(g.number);return n&&n+'|'+g.date;});
  const leaveOf=(number,date)=>leaves.find(l=>text(l.number)===number&&l.from<=date&&date<=l.to)||null;
- const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(masterJoinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
+ const joinedOf=latestJoinings(joinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
  const master=new Map(people.map(p=>[text(p.number),p]));
  const everyone=[...new Set([...master.keys(),...onCard.keys()])];
  const rows=everyone.map(number=>{
@@ -495,7 +494,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    marks[date]=day;otDays+=day.ot||0;
   }
-  const joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number),earlier:earlierOf.has(number)});
+  const joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
   Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label));
   const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;

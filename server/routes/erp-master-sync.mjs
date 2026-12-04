@@ -1,8 +1,10 @@
 import {MASTER_SYNC_INTERVAL_MS} from '../rules/master-sync-schedule.mjs';
 import {validateAttachment} from '../rules/attachment-validation.mjs';
 import {readErpSnapshot} from '../services/erp-master-source.mjs';
-export const ERP_EMPLOYEE_MASTER='Employee master';
-export const EMPLOYEE_MASTER_NOT_SYNCED='Employee Master is kept in Pulse-II. It is not copied from Oracle / ERP.';
+// Owner, 4 Dec 2026: HR Pulse is the only employee master; Pulse-II synchronises two ways with it and with nothing else.
+// The Oracle / ERP connection copies only the masters in ERP_MASTER_FIELDS (Work Order, Financial Year, Company);
+// any other name, an employee list included, is refused before Oracle is read.
+export const ERP_ONLY_MASTERS='Only Work Order, Financial Year and Company masters come from Oracle. Employees come only from HR Pulse.';
 import {ERP_MASTER_FIELDS,WORK_BASIC_FIELDS} from '../../shared/erp-master-fields.mjs';
 import {randomUUID} from 'node:crypto';
 export const ERP_MASTER_SCHEMA=`CREATE TABLE IF NOT EXISTS erp_master_links(master_name TEXT NOT NULL,source_key TEXT NOT NULL,local_id BIGINT NOT NULL REFERENCES master_records(id) ON DELETE CASCADE,PRIMARY KEY(master_name,source_key),UNIQUE(local_id));CREATE TABLE IF NOT EXISTS erp_master_sync_state(id INTEGER PRIMARY KEY CHECK(id=1),last_success TIMESTAMPTZ,counts JSONB,error TEXT);CREATE TABLE IF NOT EXISTS erp_master_attachments(id BIGSERIAL PRIMARY KEY,master_id BIGINT NOT NULL REFERENCES master_records(id) ON DELETE CASCADE,attribute TEXT NOT NULL,filename TEXT NOT NULL,content BYTEA NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`;
@@ -12,13 +14,8 @@ export async function applyErpSnapshot(pool,groups,master){validateSnapshot(grou
 export function registerErpMasters(app,{pool,config,requireSession,requireAdministrator,readSource=readErpSnapshot}){
  let busy=false,timer,initialized=false;const protect=[requireSession,requireAdministrator];
  const initialize=async()=>{await pool.query(ERP_MASTER_SCHEMA);await pool.query(MASTER_SYNC_STATE_SCHEMA);initialized=true;};
- // Owner, 23 Nov 2026: Employee Master is kept in Pulse-II (HR's master Excel and the Employee Master page).
- // Nothing is copied into it from Oracle / the ERP any more: not by the hourly run, not by a restart, not by
- // Sync all masters. The ERP is not even read. The old copy (server/services/erp-employee-sync.mjs) is called
- // from nowhere; test/employee-master-no-erp-sync.test.mjs checks that it stays so.
- const syncEmployees=async()=>({skipped:true,reason:EMPLOYEE_MASTER_NOT_SYNCED});
  const status=async()=>({configured:Boolean(typeof config==='function'?await config():config),busy,intervalSeconds:MASTER_SYNC_INTERVAL_MS/1000,...(await pool.query('SELECT last_success,counts,error FROM erp_master_sync_state WHERE id=1')).rows[0]});
- const sync=async(master)=>{if(master===ERP_EMPLOYEE_MASTER)return syncEmployees();const activeConfig=typeof config==='function'?await config():config;if(!activeConfig)throw Object.assign(new Error('ERP connection is not configured.'),{status:503});if(busy)throw Object.assign(new Error('ERP sync is already running.'),{status:409});busy=true;try{return await applyErpSnapshot(pool,await readSource(activeConfig),master);}catch(e){await pool.query('INSERT INTO erp_master_sync_state(id,error) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET error=EXCLUDED.error',[e.code?`ERP sync failed (${e.code}). The last good copy is available.`:e.message]);throw e;}finally{busy=false;}};
+ const sync=async(master)=>{if(master&&!ERP_MASTER_FIELDS[master])throw Object.assign(new Error(ERP_ONLY_MASTERS),{status:400});const activeConfig=typeof config==='function'?await config():config;if(!activeConfig)throw Object.assign(new Error('ERP connection is not configured.'),{status:503});if(busy)throw Object.assign(new Error('ERP sync is already running.'),{status:409});busy=true;try{return await applyErpSnapshot(pool,await readSource(activeConfig),master);}catch(e){await pool.query('INSERT INTO erp_master_sync_state(id,error) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET error=EXCLUDED.error',[e.code?`ERP sync failed (${e.code}). The last good copy is available.`:e.message]);throw e;}finally{busy=false;}};
  app.get('/api/erp-masters/status',...protect,async(req,res,next)=>{try{res.set('Cache-Control','no-store').json(await status());}catch(e){next(e)}});
  app.post('/api/erp-masters/sync',...protect,async(req,res)=>{try{await sync();res.json(await status());}catch(e){res.status(e.status||502).json({error:e.code?`ERP sync failed (${e.code}). Please retry.`:e.message})}});
  app.get('/api/erp-masters/:name',...protect,async(req,res,next)=>{try{if(!ERP_MASTER_FIELDS[req.params.name])return res.status(400).json({error:'Invalid ERP master.'});const rows=(await pool.query('SELECT id,record_data FROM master_records WHERE master_name=$1 ORDER BY id',[req.params.name])).rows;const files=(await pool.query('SELECT id,master_id,attribute,filename,octet_length(content) AS bytes FROM erp_master_attachments WHERE master_id=ANY($1::bigint[])',[rows.map(r=>r.id)])).rows;res.set('Cache-Control','no-store').json({records:rows.map(r=>({...r.record_data,id:String(r.id),localAttachments:files.filter(f=>String(f.master_id)===String(r.id)).map(f=>({...f,local:true}))})),status:await status()});}catch(e){next(e)}});
@@ -29,5 +26,5 @@ export function registerErpMasters(app,{pool,config,requireSession,requireAdmini
  app.use('/api/masters/:master',(req,res,next)=>ERP_MASTER_FIELDS[req.params.master]&&!['GET','HEAD'].includes(req.method)?res.status(409).json({error:'Use the ERP master page. Synced records are maintained in the ERP source.'}):next());
  // Each timed run copies the ERP masters (work contracts, financial years, companies). Employee Master is not one of them.
  const syncAll=async()=>{await sync().catch(()=>{});};
- return {sync,syncEmployees,status,async start(){if(!initialized)await initialize();if(config&&!timer){void syncAll();timer=setInterval(()=>{if(!busy)void syncAll()},MASTER_SYNC_INTERVAL_MS);timer.unref?.();}},initialize,stop(){clearInterval(timer);timer=undefined}};
+ return {sync,status,async start(){if(!initialized)await initialize();if(config&&!timer){void syncAll();timer=setInterval(()=>{if(!busy)void syncAll()},MASTER_SYNC_INTERVAL_MS);timer.unref?.();}},initialize,stop(){clearInterval(timer);timer=undefined}};
 }

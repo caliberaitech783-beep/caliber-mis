@@ -10,7 +10,6 @@ import {displaySiteSelection} from './region-scope.mjs';
 import {employeeOnHrList} from './log-book-access.mjs';
 import {employeeNumber,recordNumber} from './hr-employee-master.mjs';
 import {aFormLinks} from './a-form-master.mjs';
-import {readJoiningDate} from './joining-date.mjs';
 
 export const EMPLOYEE_LISTS=['Employee master','ERP Employee master','C-Dir Employee master'];
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -28,25 +27,14 @@ export function buildAFormPeople(rows=[]){
    siteLabel:sites.join(', '),siteKeys:sites.map(site=>canonicalSiteName(site)).filter(Boolean),listed:employeeOnHrList(record),left:record.hrLeft===true,
    // Professional Tax of Maharashtra has its own slab for women (owner, 30 Nov 2026); the salary reads it from here.
    gender:text(record.gender),department:text(record.currentDepartmentName||record.departmentName||record.department||record.dept)};
-  // Date Of Joining from the ERP's Excel / ERP copy (owner, 4 Dec 2026), for the public holiday rule (shared/joining-date.mjs).
-  const joined=readJoiningDate(record.dateOfJoining);if(joined)person.joinedOn=joined;
+  // No joining date here: the Date Of Joining on Pulse-II's own lines is the old ERP's; the joining date is read only
+  // from HR Pulse (owner, 4 Dec 2026; shared/joining-date.mjs).
   const held=byNumber.get(number);if(held)held.push(person);else byNumber.set(number,[person]);
  }
  return {byNumber,links:aFormLinks(rows)};
 }
 // Employee Master's line for a number when it has one, the other lists only when it has none.
 export const preferredPeople=people=>{const main=people.filter(person=>person.master==='Employee master');return main.length?main:people;};
-// The ERP joining dates of these numbers ([{number,date}], only numbers that have one): Employee Master's lines first, the
-// other lists when those hold no date; the latest when lines differ (a rejoin).
-export function employeeJoinings(people,numbers=[]){
- const out=[];
- for(const number of new Set([...numbers].map(String))){
-  const everyone=people?.byNumber?.get(number)||[],dated=line=>line.joinedOn;
-  const dates=(preferredPeople(everyone).filter(dated).length?preferredPeople(everyone):everyone).map(dated).filter(Boolean).sort();
-  if(dates.length)out.push({number,date:dates.at(-1)});
- }
- return out;
-}
 // What Employee Master says about a CMLL number: `working` is the person on HR's list; `known` is that person or,
 // failing that, whoever holds the number although HR marks him LEFT or does not list him. A person HR marks LEFT
 // is in Employee Master, so a line for him must say "HR marks LEFT" and not "Not in Employee Master".
