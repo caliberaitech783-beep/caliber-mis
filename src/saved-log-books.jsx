@@ -2,6 +2,7 @@ import './log-book-readability.css';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {meterCorrectionReport} from '../shared/scan-meter-history.mjs';
 import {machineSummary} from '../shared/trip-card-rules.mjs';
+import {secondOperatorFields} from '../shared/one-elb-card-per-person.mjs';
 import './meter-correction-report.css';
 import SmartSelect from './smart-select.jsx';
 import PulseTripVerification from './pulse-trip-verification.jsx';
@@ -55,7 +56,9 @@ export function SavedLogBookDetails({record,kind,imageUrl='',imageError='',scanP
   const data=record.data||{},pageCount=scanPages.length,pageId=sheet=>'saved-scan-page-'+record.id+'-'+sheet,vehicle=kind==='vehicle',correction=meterCorrectionReport(data),machines=Array.isArray(data.trips)?machineSummary(data.trips):data.machineSummary||[];
   const fields=[['Book number',record.book_no],['Book date',bookDate(data.bookDate)],['Location',data.location],
     [vehicle?'Door number':'Equipment / Door number',data.door],['Equipment name',data.assetName],['Employee ID / Caliber ID',data.caliberId],
-    [vehicle?'Driver':'Operator',data.employeeName],['Work order / Contract',data.workOrderContract],['Shift hours',data.shiftHours],['Shift',data.shiftName],
+    [vehicle?'Driver':'Operator',data.employeeName],
+    // One person, one ELB card (owner, 4 Dec 2026): an old card that holds a second operator shows him here.
+    ...secondOperatorFields(data),['Work order / Contract',data.workOrderContract],['Shift hours',data.shiftHours],['Shift',data.shiftName],
     [vehicle?'A Form / Trip Card number':'Job Card number',vehicle?data.aFormNo:data.jobCardNo],
     ...(vehicle?[['Opening KMR',data.openingKmr],['Closing KMR',data.closingKmr],['Total running KMR',data.totalRunningKmr]]:[]),
     ['Opening HMR',data.openingHmr],['Closing HMR',data.closingHmr],['Total working HMR',data.totalWorkingHmr],

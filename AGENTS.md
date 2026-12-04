@@ -151,6 +151,16 @@ Set by the owner on 24 November 2026: "attendance should mark whether any proces
 - Caliber ID Re-check also lists every card (VLB, ELB, LMV, scanned or manual) that marks no attendance although its driver stands: no driver on a card that shows work, an Employee ID and Caliber ID naming different people (both fixed by Submit), or no shift / two shifts (fixed by **Save shift** on the line, `POST /api/caliber-recheck/shift`, which writes every shift label to agree and keeps the old ones in `shiftCorrection`). Rule: `attendanceGap` in `shared/caliber-recheck.mjs`.
 - Do not remove these rules; `test/duty-shift.test.mjs` and `test/caliber-recheck.test.mjs` check them.
 
+# One person, one ELB card
+
+Set by the owner on 4 December 2026. An operator showed Present on SM1 at Sasti OC in Shift A of 6 Nov 2026 although the shift's only ELB (CAL/ELB/06-11-26/034) was another operator's: he had been picked in that card's "Second operator (optional)" field, and neither Step 4 ELB entries nor Saved ELB values showed that field. Offered one card per person (the relief card) or keeping the field and showing it, he answered "One card per person".
+
+- **Entry.** ELB Manual machine entry offers no second operator. In its place it says to save the ELB for the first operator up to the handover HMR, then press **Add relief card** for the second operator: his own card, from the handover HMR to the closing HMR, as `docs/PROJECT_WORKFLOW.md` already told sites. The server refuses a second operator on a new card, on a saved card that has none, on a relief card, and a change to another person (`secondOperatorEntryIssue`).
+- **Old cards are not changed.** A card saved with a second operator (the field ran from 5 Nov to 4 Dec 2026) keeps him when it is saved again; his handover reading may be corrected, or he may be taken off by choosing Single operator. He stays Present for that shift, so no saved attendance or salary changes by itself.
+- **Old cards are shown.** Saved ELB values lists "Second operator (old entry)", the handover HMR and each person's hours; the Operator column of ELB Reports Step 4 names both (`FIRST + SECOND (second operator)`); in Shift Attendance Equipment Wise the Duty note of his line names the card and its first operator ("Second operator on <book> (first operator <name>)").
+- **Not built yet:** turning each old card into the first operator's card plus a relief card for the second. It changes saved cards, so the list of such cards goes to the owner first.
+- `shared/one-elb-card-per-person.mjs` holds the rule; `test/one-elb-card-per-person.test.mjs`, `test/elb-pulse-working.test.mjs`, `test/vlb-two-stage-ui.test.mjs`, `test/saved-log-books-ui.test.mjs`, `test/elb-batch-reports.test.mjs` and `test/manpower-report.test.mjs` check it.
+
 # Day / Night is for LMV only
 
 Set by the owner on 2 December 2026: "we had given rule for day and night duty in lmv only not in vlb and elb". He then asked "if remove day/night from vlb and elb, will it hurt my current salary cycle", was told the two guards below, and answered "Yes, build it".

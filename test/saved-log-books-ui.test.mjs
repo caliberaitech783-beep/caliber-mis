@@ -1,6 +1,7 @@
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {meterCorrectionReport} from '../shared/scan-meter-history.mjs';
 import {machineSummary} from '../shared/trip-card-rules.mjs';
+import {secondOperatorFields,cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -15,7 +16,7 @@ const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').repl
 function harness(){
   const slots=[];let cursor=0;
   const useState=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return [slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value}]};
-  const scope={ActionsTable,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect: "select",React,useState,useRef:value=>useState(()=>({current:value}))[0],useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
+  const scope={ActionsTable,secondOperatorFields,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect: "select",React,useState,useRef:value=>useState(()=>({current:value}))[0],useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
   const components=new Function(...Object.keys(scope),code+';return {SavedLogBooks,SavedLogBookDetails,savedLogBookQuery}')(...Object.values(scope));
   return {...components,slots,render(kind='vehicle'){cursor=0;return components.SavedLogBooks({kind,session:{token:'test'}})}};
 }
@@ -74,3 +75,14 @@ test('saved list sorts the loaded books by a clicked heading, blanks last, serve
 });
 
 
+
+// One person, one ELB card (owner, 4 Dec 2026): an old card that holds a second operator shows him on its saved values.
+test('an old ELB with a second operator shows him, the handover HMR and each person\'s hours',()=>{
+  const {SavedLogBookDetails}=harness();
+  const record={id:2,book_no:'CAL/ELB/06-11-26/034',data:{caliberId:'CMPL6734',employeeName:'MONU KUMAR',openingHmr:4430.7,closingHmr:4436,totalWorkingHmr:5.3,
+   operatorSplit:{secondOperatorId:8,secondOperatorName:'RUDAL KUMAR',secondOperatorCaliberId:'CMPL6770',handoverHmr:4433,firstHours:2.3,secondHours:3,totalHours:5.3}}};
+  const html=renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record,kind:'equipment'}));
+  assert.match(html,/RUDAL KUMAR · CMPL6770/);assert.match(html,/<dd>4433<\/dd>/);assert.match(html,/First operator 2.30 h · Second operator 3.00 h/);
+  const single=renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record:{...record,data:{...record.data,operatorSplit:undefined}},kind:'equipment'}));
+  assert.doesNotMatch(single,/RUDAL|4433/);
+});

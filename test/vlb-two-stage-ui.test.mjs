@@ -17,6 +17,7 @@ import {employeeAtLocation} from '../shared/log-book-access.mjs';
 import {vlbRecordSource,vlbRecordEntryType,vlbRecordTrips} from '../shared/vlb-batch-format.mjs';
 import {matchesSmartSearch} from '../shared/smart-search.mjs';
 import {splitEquipmentOperatorHmr} from '../shared/surface-miner-hmr.mjs';
+import {RELIEF_CARD_HINT,secondOperatorOf} from '../shared/one-elb-card-per-person.mjs';
 import {defaultDurationSort} from '../src/duration-sort.mjs';
 import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 const SmartSearchReport=()=>null;
@@ -26,7 +27,7 @@ const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??'
 async function compile(file,scope,names){
  scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,...scope};
- scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,...scope};
+ scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,RELIEF_CARD_HINT,secondOperatorOf,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
  return new Function(...Object.keys(scope),code+';return {'+names.join(',')+'}')(...Object.values(scope));
@@ -84,16 +85,31 @@ test('ELB has Working and Breakdown details tabs and fetches Pulse for each mach
  cleanup?.();
 });
 
+// One person, one ELB card (owner, 4 Dec 2026: "One card per person"): a new ELB offers no second operator and points to
+// the relief card; an old card that holds one still shows it, marked as an old entry.
+test('a new ELB offers no second operator and points to Add relief card',async()=>{
+ const h=hooks();
+ const {VlbFleetStepper}=await compile('vlb-fleet-stepper.jsx',{React,SmartSelect:'select',useState:h.useState,useEffect:()=>{}},['VlbFleetStepper']);
+ const batch={id:'batch1',site:'Sasti OC',fleet:[fleet[0]],canEditSavedFleet:true};
+ const tree=VlbFleetStepper({session:{token:'t'},batch,options:{employees:[{id:8,name:'RUDAL KUMAR',caliberId:'CMPL6770'}]},embedded:true});
+ const html=renderToStaticMarkup(tree);
+ assert.equal(nodes(tree,node=>node.props['data-elb-entry']==='second-operator').length,0);
+ assert.doesNotMatch(html,/Second operator \(optional\)/);
+ assert.match(html,/Two operators in this shift\?/);
+});
+
 test('Excavator ELB shows the saved operator split and its combined HMR',async()=>{
  const h=hooks();
  const {VlbFleetStepper}=await compile('vlb-fleet-stepper.jsx',{React,SmartSelect:'select',useState:h.useState,useEffect:()=>{}},['VlbFleetStepper']);
  const machine={...fleet[0],saved_at:'now',logbook:{
-  employeeId:7,openingHmr:100,closingHmr:108,operatorSplit:{secondOperatorId:8,handoverHmr:104},
+  employeeId:7,openingHmr:100,closingHmr:108,operatorSplit:{secondOperatorId:8,secondOperatorName:'Operator B',handoverHmr:104},
  }};
  const batch={id:'batch1',site:'Sasti OC',fleet:[machine],canEditSavedFleet:true};
- const tree=VlbFleetStepper({session:{token:'t'},batch,options:{employees:[]},embedded:true});
+ const tree=VlbFleetStepper({session:{token:'t'},batch,options:{employees:[{id:8,name:'Operator B'},{id:9,name:'Operator C'}]},embedded:true});
  const html=renderToStaticMarkup(tree);
- assert.match(html,/Second operator \(optional\)/);
+ assert.match(html,/Second operator \(old entry\)/);
+ const choices=nodes(tree,node=>node.props['data-elb-entry']==='second-operator')[0].props.children.flat().map(option=>option.props.value);
+ assert.deepEqual(choices,['','8'],"only Single operator or the card's own second operator, never another person");
  assert.equal(nodes(tree,node=>node.props['data-elb-entry']==='handover-hmr')[0].props.value,'104');
  assert.match(html,/First operator 4.00 h · Second operator 4.00 h · Combined HMR 8.00 h/);
 });
