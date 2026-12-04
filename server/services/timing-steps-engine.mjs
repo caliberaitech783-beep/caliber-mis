@@ -134,7 +134,7 @@ export function createTimingEngine({now=()=>Date.now(),limits={}}={}){
     totals:{logbooks:selected.length,assets:new Set(selected.map(r=>r.assetId)).size,trips:selected.reduce((s,r)=>s+r.tripsTotal,0),reportRows:report.rows.length}};
   },MAX_BASES);
  }
- // Trip Timing: every trip of the cards, with the person's own exception time when that view is on.
+ // Trip Timing: every trip of the cards, with the approved exception times (the rules the route read) unless the Standard view is asked.
  function tripsOf(reading,base,rules){
   const raw=remember(base.variants,'trips',()=>({entries:tripEntries(base.selected,{assets:reading.assets}),pairs:new Map()}),MAX_VARIANTS+1);
   if(!rules)return raw;

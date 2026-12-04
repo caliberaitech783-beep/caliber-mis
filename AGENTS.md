@@ -24,6 +24,14 @@ Set by the owner on 14 November 2026; scheduled releases start on 15 November 20
   From a Claude session, only when the user asks for a named PR to be merged and made live now: `gh workflow run merge-and-release.yml --ref main -f pr=<number> -f brief="<point 1> | <point 2>" -f requested_by="Claude Code session for <user's name>" -f computer="$COMPUTERNAME" -f ip="$(curl -s https://api.ipify.org)"`, then tell the user to tap Approve on Telegram. Never type an OTP or an approval on the user's behalf.
   A pull request that lists no check is refused, and so is one that lists `build` alone (owner, 2 Dec 2026, after PR 692 went for approval reading "checks passed (0)": GitHub had started no check on it). `logbook-layout` appears in the list only once `build` has ended. A validation run started by hand on the branch does not show in the pull request's list; when GitHub starts no check by itself, push a commit to the pull request so that it does.
 
+# SITE_STAFF: Non-HPC with no public holiday (HR Pulse scheme)
+
+Owner, 4 December 2026, in HR Pulse: a new salary scheme SITE_STAFF, "as similar to NON-HPC salary ... the PH (public holiday) should not be calculated"; asked, he chose PH not paid at all, in HR Pulse and Pulse-II.
+
+- HR Pulse's salary-details feed sends such a person with scheme `FIX`, `salaryScheme: 'SITE_STAFF'` and `phPaid: false`. The salary master stays FIX (no third scheme, no third run).
+- Salary Processing (`calculate` in `server/routes/salary.mjs`) passes `phPaid:false` to `salaryLine` for a FIX line whose HR Pulse details say so: the roster's PH-P days leave the payable days and PH worked earns no ex-gratia (it is paid as the day worked). The line shows "Site Staff (Non-HPC, no PH)". A saved sheet keeps its figures.
+- `test/salary.test.mjs` checks it.
+
 # HR Pulse's loans and salary advances in Salary Processing
 
 Owner, 1 December 2026: "add loan deduction to Pulse-II salary processing". The loans are kept in HR Pulse › Payroll Management › Loan and Advances (caliber-hr `server/loans.mjs`, `server/mis-loan-dues.mjs`). Asked, he chose:

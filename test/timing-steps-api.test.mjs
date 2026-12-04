@@ -13,7 +13,10 @@ import {VLB_TRIP_HANDOVER_SCHEMA} from '../server/rules/vlb-trip-handover-schema
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {EVERY} from '../shared/trip-timing-steps.mjs';
 import {restoreView} from '../shared/timing-view-pack.mjs';
-import {reading,SITES,DATES} from './helpers/report-steps-reading.mjs';
+import {reading,SITES,DATES,approvedStopsFor} from './helpers/report-steps-reading.mjs';
+import {tripEntries} from '../shared/trip-timing-report.mjs';
+import {normalise} from '../src/operations-report-model.mjs';
+import {canonicalSiteName} from '../shared/site-location.mjs';
 
 const {rows,assets}=reading();
 
@@ -23,7 +26,7 @@ for(const row of rows){const key=row.data.location+'|'+row.data.bookDate;if(!byD
 const dayList=(from,to)=>[...byDay.values()].filter(d=>d.date>=from&&d.date<=to).map(({key,site,date})=>({key,site,date,fingerprint:'f1'}));
 const dayRows=days=>({days:days.map(d=>({key:d.key,date:d.date,fingerprint:d.fingerprint,rows:byDay.get(d.key).rows})),stats:{stored:days.length,built:0}});
 
-async function setup(t,{scope={sites:null},pulse=null}={}){
+async function setup(t,{scope={sites:null},pulse=null,approvedRules}={}){
  let reads=0,pulseReads=0,marks={pieces:['Sasti OC|2026-11-28|1'],edges:[],batches:[],fleet:[],masters:'m1'};
  const app=express();app.use(express.json());
  const steps=registerTimingSteps(app,{protect:[(req,res,next)=>{req.logBookScope=scope;req.session={login:req.get('x-login')||'tester'};next();}],
@@ -33,6 +36,7 @@ async function setup(t,{scope={sites:null},pulse=null}={}){
   readDayList:async(req,{from,to})=>{reads++;await new Promise(r=>setTimeout(r,20));
    return {days:dayList(from,to),partners:[],assets,shifts:[],batches:[],fleet:[],stats:{listMs:20}};},
   readDays:async(req,{days})=>dayRows(days),
+  ...(approvedRules?{approvedRules}:{}),
   readBreakdowns:async()=>{pulseReads++;return pulse||{pulseBreakdowns:null,pulseBreakdownsError:'Pulse did not answer in time.'};}});
  app.use((err,req,res,next)=>res.status(500).json({error:err.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
@@ -171,6 +175,53 @@ test('a breakdown read from Pulse now is drawn in the loading steps',async t=>{
  const read=await (await setup(t,{pulse})).post({id:'loading',options:true,state:{mode:'bd'}});
  assert.equal(read.body.pulseBreakdownsError,'');
  assert.notDeepEqual(read.body.view.sites.total,plain.body.view.sites.total,'the Pulse breakdown changes the BD hours');
+});
+
+// One approved stop for a fixture site, date and shift (the rule shape of shared/trip-exception-rules.mjs).
+const oneStop=()=>approvedStopsFor(tripEntries(normalise(rows),{assets})).filter(r=>r.site===canonicalSiteName(SITES[0])&&r.date===DATES[0]).slice(0,1);
+const DELAY={mode:'load-unload',site:EVERY};
+
+test('body rules are ignored and the approved rules are applied; the standard view applies none',async t=>{
+ const stop=oneStop();
+ assert.equal(stop.length,1);
+ const {post}=await setup(t,{approvedRules:async()=>stop});
+ const plain=await post({state:DELAY});
+ const sent=await post({state:DELAY,rules:[{kind:'stop',from:'00:00',to:'23:59'}]});
+ assert.equal(sent.status,200,JSON.stringify(sent.body));
+ assert.deepEqual(sent.body.view,plain.body.view,'what the browser sends changes nothing');
+ assert.deepEqual(sent.body.exceptions,stop);
+ const standard=await post({state:DELAY,view:'standard'});
+ assert.deepEqual(standard.body.exceptions,[]);
+ assert.notDeepEqual(standard.body.view,plain.body.view,'the approved stop changes the counts');
+ const bare=await setup(t);
+ assert.deepEqual((await bare.post({state:DELAY})).body.view,standard.body.view,'no approved rules gives the standard counts');
+ assert.deepEqual((await bare.post({state:DELAY})).body.exceptions,[]);
+});
+
+test('approved rules are asked for the press\'s own dates and the caller\'s own scope',async t=>{
+ const asked=[];
+ for(const scope of [{sites:['majri ob']},{sites:null}]){
+  const {post}=await setup(t,{scope,approvedRules:async args=>{asked.push(args);return [];}});
+  assert.equal((await post({state:DELAY})).status,200);
+ }
+ assert.deepEqual(asked.map(a=>[a.from,a.to,a.scope]),[[DATES[0],DATES[2],{sites:['majri ob']}],[DATES[0],DATES[2],{sites:null}]]);
+ const {post}=await setup(t,{approvedRules:async args=>{asked.push(args);return [];}});
+ asked.length=0;
+ await post({id:'loading',state:{mode:'idle'}});await post({state:DELAY,view:'standard'});
+ assert.equal(asked.length,0,'Loading and the standard view ask for none');
+});
+
+test('a new approval changes the next press without reading the dates again',async t=>{
+ const stop=oneStop();let current=[];
+ const {post,reads}=await setup(t,{approvedRules:async()=>current});
+ const before=await post({state:DELAY});
+ assert.equal(before.body.exceptions.length,0);
+ current=stop;
+ const after=await post({state:DELAY});
+ assert.equal(after.body.exceptions.length,1);
+ assert.notDeepEqual(after.body.view,before.body.view);
+ assert.equal(after.body.stats.held,true);
+ assert.equal(reads(),1);
 });
 
 test('a site MIS login with the Reports page may ask for the steps; without it, not',()=>{

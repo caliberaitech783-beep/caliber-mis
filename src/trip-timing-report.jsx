@@ -1,10 +1,9 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {StepBackButton} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport} from './date-shift-grid.jsx';
-import {tableLayoutAccount} from './table-layouts.mjs';
 import {BANDS,BAND_LABELS,MODES,GROUPS,DELAY_LIMIT,EXCEPTION_KEY,EXCEPTION_LABEL,tripEntries,entryRemark,
  overlapPairs,OVERLAP_MATCHES,OUTSIDE_FILTER,
- withExceptionTime,addExceptionRule,exceptionRulesFor,exceptionSiteKey,exceptionStorageKey,readExceptionView,storeExceptionView} from '../shared/trip-timing-report.mjs';
+ withExceptionTime,exceptionsTouching,exceptionStopText,exceptionStopWhere,forgetOldExceptionTimes} from '../shared/trip-timing-report.mjs';
 import {EVERY,timingView,overlapView,overlapMatcher} from '../shared/trip-timing-steps.mjs';
 import {stepKind,agreedLevel} from './timing-steps-client.mjs';
 import './trip-timing-report.css';
@@ -26,9 +25,9 @@ export const writtenOnCard=e=>[e.writtenLoading&&'Loading '+e.writtenLoading,e.w
 // The clock minutes as written on the card; they differ from the counted minutes only where an exception time took some out.
 const written=(e,mode)=>blank(e[mode].rawMinutes)?'—':e[mode].rawMinutes;
 const LABELS={...BAND_LABELS,[EXCEPTION_KEY]:EXCEPTION_LABEL};
-const NO_VIEW={on:false,rules:[]};
-const browserStorage=()=>typeof localStorage==='undefined'?null:localStorage;
 
+// No approved exception times: the local path's default (the tests); a screen served by the report gets them from the server.
+const NO_RULES=[];
 const identity={
  site:[column('site','Site'),column('driversLate','Drivers with a delay')],
  shift:[column('date','Date',r=>r.total?'ALL DATES':day(r.date)),column('shift','Shift'),column('driversLate','Drivers with a delay')],
@@ -37,7 +36,7 @@ const identity={
  door:[column('door','Door no.'),column('driverCount','Drivers on it')],
  machine:[column('machine','Loading machine'),column('vehicleCount','Vehicles loaded')]
 };
-// `exception`: the personalised view is on, so one more column counts the trips its exception time moved to a lower band.
+// `exception`: the view is With approved exceptions, so one more column counts the trips an approved exception time moved to a lower band.
 // `manySites`: the list was opened from All sites, so each line names its site.
 export function summaryColumns(group,mode,onBand,exception=false,manySites=false){
  const number=band=>column(band,LABELS[band],null,r=>r[band]>0?(onBand?<button type="button" className={'tt-band tt-'+band} title={'Show only '+LABELS[band]} onClick={e=>{e.stopPropagation();onBand(r,band);}}>{r[band]}</button>:pill(band,r[band])):r[band]);
@@ -46,7 +45,7 @@ export function summaryColumns(group,mode,onBand,exception=false,manySites=false
   // The same driver's (or shift's) delays in the other timing, so that everything against a name is on one line.
   column('otherOver','Also over '+DELAY_LIMIT+' min in '+MODES[OTHER[mode]].label),column('notJudged','Not judged')];
 }
-// `exception`: the personalised view is on, so the minutes as written, the minutes inside the exception time and the
+// `exception`: the view is With approved exceptions, so the minutes as written, the minutes inside the exception time and the
 // minutes counted are three columns.
 export function delayedColumns(mode,withDriver,exception=false,manySites=false){
  const who=withDriver?[column('caliberId','Caliber ID'),column('driver','Driver')]:[];
@@ -129,12 +128,12 @@ export function overlapPairColumns(manySites=false){
   ...card(1,p=>p.first,p=>p.firstInFilter),...card(2,p=>p.second,p=>p.secondInFilter)];
 }
 // `entries`: every trip, so a pair is found with both its trips; `loading`: the loading machine filter on screen, or '';
-// `filterLabel` names it. `served` and `onState`: as on TripTimingReport below; `rules` the exception time sent with them.
-function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady,period,served=null,onState=null,rules=null}){
+// `filterLabel` names it. `served` and `onState`: as on TripTimingReport below; `view` the view asked for ('approved' or 'standard').
+function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady,period,served=null,onState=null,view='approved'}){
  const [site,setSite]=useState(''),[slot,setSlot]=useState(null),[box,setBox]=useState(''),[pairId,setPairId]=useState('');
  const remote=Boolean(onState);
  const pairs=useMemo(()=>remote?null:overlapPairs(entries,{matches:overlapMatcher(loading)}),[remote,entries,loading]),filtered=Boolean(loading);
- useEffect(()=>{if(remote)onState({state:{mode:'overlaps',site,slot,box,pairId},rules});},[remote,site,slot,box,pairId,JSON.stringify(rules)]);
+ useEffect(()=>{if(remote)onState({state:{mode:'overlaps',site,slot,box,pairId},view});},[remote,site,slot,box,pairId,view]);
  const answered=served?.answered;
  const shown=remote?(stepKind('timing',answered)==='overlaps'?served.view:null):overlapView(entries,{loading,site,slot,box,pairId,pairs});
  if(!shown)return null;
@@ -190,27 +189,29 @@ function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady
 // Since 3 Dec 2026 the report asks the server for the steps that are open: `served` is its last answer ({view, answered:
 // the steps that answer is for}) and `onState` tells the report what is open now (src/timing-steps-client.mjs). Without
 // them (the tests) the steps are worked out here from `records`, as before; both are drawn by the same lines below.
-export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null,served=null,onState=null}){
+export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null,served=null,onState=null,approvedRules=NO_RULES,canAskException=false}){
  const step2InView=useStep2InView();
  const [mode,setMode]=useState('load-unload'),[group,setGroup]=useState('driver'),[site,setSite]=useState(''),[item,setItem]=useState(null),[band,setBand]=useState(''),[card,setCard]=useState(''),[slot,setSlot]=useState(null);
- // Exception time: the signed-in user's own periods (blasting, breakfast) and whether his personalised view is open.
- // Kept on this device for each login, as the table layouts are; nobody else's report changes.
- const viewKey=useMemo(()=>{try{return exceptionStorageKey(tableLayoutAccount());}catch{return '';}},[]);
- const [personal,setPersonal]=useState(()=>viewKey&&browserStorage()?readExceptionView(browserStorage(),viewKey):NO_VIEW);
- const [draft,setDraft]=useState({from:'',to:'',reason:''}),[problem,setProblem]=useState('');
+ // The view (4 Dec 2026): the report opens With approved exceptions for everyone, and Standard view shows every trip as written.
+ // The approved times come from the server with each answer (the tests' local path takes them as `approvedRules`); nothing is
+ // kept in the browser, and the boxes PR 210 kept there are forgotten once.
+ const [view,setView]=useState('approved');
  // Step 3: the equipment category opened ({key,label}); kept after the other state.
  const [category,setCategory]=useState(null);
- const savePersonal=next=>{setPersonal(next);if(viewKey&&browserStorage())storeExceptionView(browserStorage(),viewKey,next);};
- const exception=personal.on,remote=Boolean(onState),rules=exception?personal.rules:null;
+ useEffect(()=>{try{forgetOldExceptionTimes(localStorage);}catch{/* no browser storage to clear */}},[]);
+ const remote=Boolean(onState);
+ // Titles, columns and the panel name the view the shown answer was built for, not the button just pressed: until the
+ // new answer comes, the old one stays on screen under its own label.
+ const shownView=remote&&served?.answeredView!==undefined?(served.answeredView==='standard'?'standard':'approved'):view,exception=shownView==='approved';
  const rawEntries=useMemo(()=>remote?[]:tripEntries(records,{assets}),[remote,records,assets]);
- const entries=useMemo(()=>exception&&!remote?withExceptionTime(rawEntries,personal.rules):rawEntries,[remote,rawEntries,exception,personal.rules]);
+ const entries=useMemo(()=>exception&&!remote?withExceptionTime(rawEntries,approvedRules):rawEntries,[remote,rawEntries,exception,approvedRules]);
  // What is open, for the server (Overlaps says it from its own steps).
- useEffect(()=>{if(remote&&mode!=='overlaps')onState(mode==='rows'?{state:{mode},rules:null}:{state:{mode,site,slot,category,group,item,band,card},rules});},
-  [remote,mode,site,slot,category,group,item,band,card,JSON.stringify(rules)]);
+ useEffect(()=>{if(remote&&mode!=='overlaps')onState({state:mode==='rows'?{mode}:{mode,site,slot,category,group,item,band,card},view});},
+  [remote,mode,site,slot,category,group,item,band,card,view]);
  // The loading machine filter keeps the trips loaded by that machine (timingView). Overlaps are found among all trips (R5).
  const tabs=<nav className="production-tabs tt-tabs" aria-label="Report view">{[...Object.entries(MODES).map(([key,m])=>[key,m.label]),['overlaps','Overlaps'],['rows','All trip rows']].map(([key,label])=><button key={key} type="button" aria-current={mode===key?'page':undefined} onClick={()=>{setMode(key);setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}}>{label}</button>)}</nav>;
  if(mode==='rows')return <div className="tt-report">{tabs}{rowsView}</div>;
- if(mode==='overlaps')return <div className="tt-report">{tabs}<OverlapSteps entries={entries} loading={loading} filterLabel={loading?'loading machine '+loading:''} ReportSection={ReportSection} dataReady={dataReady} period={period} served={served} onState={onState} rules={rules}/></div>;
+ if(mode==='overlaps')return <div className="tt-report">{tabs}<OverlapSteps entries={entries} loading={loading} filterLabel={loading?'loading machine '+loading:''} ReportSection={ReportSection} dataReady={dataReady} period={period} served={served} onState={onState} view={view}/></div>;
  const m=MODES[mode],what=mode==='load-unload'?'from loading to unloading':'from unloading to the next loading';
  // Step 1 all sites; Step 2 one site by date and shift; Step 3 that shift by equipment category; Step 4 the drivers (doors,
  // machines) of the category; Step 5 the delayed trips of one line; Step 6 the full card.
@@ -229,7 +230,7 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  const crumbs=[['All sites',()=>{setSite('');setSlot(null);setCategory(null);setItem(null);setBand('');setCard('');}],...(site?[[siteLabel,()=>{setSlot(null);setCategory(null);setItem(null);setCard('');}]]:[]),...(slot?[[slot.label,()=>{setCategory(null);setItem(null);setCard('');}]]:[]),
   ...(category?[[category.label,()=>{setItem(null);setCard('');}]]:[]),...(item?[[item.label,()=>setCard('')]]:[]),...(card?[[cardHead?.book||'Trip card',null]]:[])];
  const chips=(total,count)=><nav className="tt-chips" aria-label="Delay band">{[['','All over '+DELAY_LIMIT+' min',total],...BANDS.map(b=>[b.key,b.label,count(b.key)]),...(exception?[[EXCEPTION_KEY,EXCEPTION_LABEL,count(EXCEPTION_KEY)]]:[])].map(([key,label,n])=><button key={key||'all'} type="button" className={key?'tt-'+key:''} aria-current={band===key?'page':undefined} onClick={()=>setBand(key)}>{label} · {n}</button>)}</nav>;
- const exceptionLine=t=>!exception?'':t[EXCEPTION_KEY]?` Personalised view: your exception time moved ${t[EXCEPTION_KEY]} ${m.noun}${t[EXCEPTION_KEY]===1?'':'s'} to a lower band.`:` Personalised view: no ${m.noun} here falls in your exception time.`;
+ const exceptionLine=t=>!exception?'':t[EXCEPTION_KEY]?` With approved exceptions: an approved stop moved ${t[EXCEPTION_KEY]} ${m.noun}${t[EXCEPTION_KEY]===1?'':'s'} to a lower band.`:` With approved exceptions: no ${m.noun} here falls in an approved stop.`;
  const summaryLine=t=>(t.timed?`${t.over} of ${t.timed} timed ${m.noun}s (${t.percent}%) took more than ${DELAY_LIMIT} minutes ${what}: ${BANDS.map(b=>t[b.key]+' in '+b.label).join(', ')}.${t.notJudged?' '+t.notJudged+' could not be judged'+(t.combined?` (${t.combined} of them ${t.combined===1?'is a row':'are rows'} with several trips written on one line, ${t.combinedTrips} trips in all)`:'')+'.':''}${t.overlapping?` ${t.overlapping} timed trip row${t.overlapping===1?'':'s'} overlap${t.overlapping===1?'s':''} a trip of the same driver or vehicle on another card, in ${t.overlapPairs} overlapping pair${t.overlapPairs===1?'':'s'}${loading?' (the other trip may be outside the loading machine filter)':''}: see Overlaps.`:''}`:`No ${m.noun} with both times written in these dates and filters.`)+exceptionLine(t);
  const withTotal=(rows,total)=>rows.length?[...rows,total]:[];
  // Step 2 is the date by shift table of the OT report: a colour chosen above it keeps only that colour in the boxes.
@@ -242,39 +243,23 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  // Steps stay one below the other; the line that opened the step below it is marked.
  const picked=(r,key)=>key&&(r.total?key===EVERY:r.key===key)?' report-row-picked':'';
  const slotWhere=siteLabel+(slot?' · '+slot.label:''),where=slotWhere+(category?' · '+category.label:'');
- // An exception time is saved for what is on the screen: all sites, one site, or one date and shift.
- const scopeSite=site&&site!==EVERY?exceptionSiteKey(site):'',scopeSlot=slot&&slot.key!==EVERY?slot.key:'';
- const scopeLabel=(scopeSite?site:'All sites')+' · '+(scopeSlot?slot.label:'every date and shift');
- const rulesHere=exceptionRulesFor(personal.rules,scopeSite,scopeSlot);
- const ruleText=r=>r.from+' to '+r.to+(r.reason?' ('+r.reason+')':'');
- const viewTitle=exception?' · Personalised view':'';
- const viewNote=exception?' Personalised view: minutes inside your exception time'+(rulesHere.length?' ('+rulesHere.map(ruleText).join(', ')+')':'')+' are not counted.':'';
- const showView=on=>{savePersonal({...personal,on:on&&personal.rules.length>0});if(!on&&band===EXCEPTION_KEY)setBand('');};
- const addException=event=>{
-  event.preventDefault();
-  const result=addExceptionRule(personal.rules,{...draft,site:scopeSite,slot:scopeSlot,where:scopeLabel});
-  setProblem(result.problem);if(result.problem)return;
-  setDraft({from:'',to:'',reason:''});savePersonal({on:true,rules:result.rules});
- };
- const removeException=id=>{const rules=personal.rules.filter(r=>r.id!==id),on=personal.on&&rules.length>0;savePersonal({on,rules});if(!on&&band===EXCEPTION_KEY)setBand('');};
+ // The approved stops that touch what is open: the site, and the date and shift once one is opened (exceptionsTouching).
+ // They are the ones the answer applied; the Standard view applies none and says so.
+ const rulesHere=exception?exceptionsTouching(remote?served?.exceptions:approvedRules,{site,slot}):[];
+ const viewTitle=' · '+(exception?'With approved exceptions':'Standard view');
+ const viewNote=exception?' With approved exceptions: minutes inside an approved stop'+(rulesHere.length?' ('+rulesHere.length+' touch this step)':'')+' are not counted.':' Standard view: every trip as written.';
+ const showView=next=>{setView(next);if(next==='standard'&&band===EXCEPTION_KEY)setBand('');};
  const exceptionPanel=<section className="tt-exception" aria-label="Exception time">
-  <form className="tt-exception-form" onSubmit={addException}>
-   <strong title="Blasting, breakfast or any other stop. Minutes of a trip that fall inside this time are not counted as delay. This is your own view; the standard report stays as it is for everyone.">Exception time</strong>
-   <label>From<input type="time" value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})}/></label>
-   <label>To<input type="time" value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/></label>
-   <label>Reason<input type="text" maxLength={40} placeholder="Blasting, breakfast" value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})}/></label>
-   <button type="submit">Add exception time</button>
-   <span className="tt-exception-scope">For: <b>{scopeLabel}</b></span>
-  </form>
-  {problem&&<p className="tt-exception-problem" role="alert">{problem}</p>}
   <div className="tt-exception-foot">
    <div className="tt-view" role="group" aria-label="View">
-    <button type="button" aria-pressed={!exception} onClick={()=>showView(false)}>Standard view</button>
-    <button type="button" aria-pressed={exception} disabled={!personal.rules.length} title={personal.rules.length?'Count the trips with your exception time left out':'Add an exception time first'} onClick={()=>showView(true)}>Personalised view · exception time left out</button>
+    <button type="button" aria-pressed={view==='approved'} title="Leave out the minutes inside the exception times Dhruv or Mohit approved" onClick={()=>showView('approved')}>With approved exceptions</button>
+    <button type="button" aria-pressed={view==='standard'} title="Every trip as written on the card, whatever was approved" onClick={()=>showView('standard')}>Standard view · as written</button>
    </div>
-   {rulesHere.length>0&&<ul className="tt-exception-list" aria-label="Saved exception times">{rulesHere.map(r=><li key={r.id}><span><b>{r.from} to {r.to}</b>{r.reason?' · '+r.reason:''} · {r.where}</span><button type="button" title="Remove this exception time" aria-label={'Remove exception time '+r.from+' to '+r.to+', '+r.where} onClick={()=>removeException(r.id)}>Remove</button></li>)}</ul>}
-   <span className="tt-exception-hint">{exception?'Minutes inside your exception time are not counted. Only you see this view.':personal.rules.length?'Showing every trip as written. Press Personalised view to leave your exception time out.':'Enter the time of blasting, breakfast or any stop, so those trips do not show as delays.'}</span>
+   {canAskException&&<a className="tt-exception-link" href="?page=trip-exception-time">Ask for an exception time</a>}
   </div>
+  {!exception?<p className="tt-exception-hint">Standard view · trips as written.</p>
+   :rulesHere.length?<ul className="tt-exception-list" aria-label="Approved exception times">{rulesHere.map((r,i)=><li key={i}><b>{exceptionStopText(r)}</b><span>{exceptionStopWhere(r)}</span></li>)}</ul>
+   :<p className="tt-exception-hint">No approved exception time yet for these dates.</p>}
  </section>;
  // One step back: the step before the one on screen, as in the line of steps above the table.
  const back=level>1?crumbs[level-2][1]:null,backTo=level>1?'Back to '+crumbs[level-2][0]:'';
@@ -310,7 +295,7 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
   </>}
   {level>=5&&<>
    {chips(delayedCounts.all,key=>delayedCounts[key])}
-   <ReportSection key={'tt-delayed-'+mode+item.group+item.key+slot.key+category.key+band+exception} reportKey={'Trip timing delayed '+mode+(item.group==='driver'&&item.key!==EVERY?'':' with driver')} dataReady={dataReady} title={'Step 5 · '+m.label+' · '+item.label+' · '+where+(band?' · '+LABELS[band]:'')+viewTitle} category="operations-timing-delayed" description={(band===EXCEPTION_KEY?'Every '+m.noun+' your exception time moved to a lower band, newest first.':'Every '+m.noun+' over '+DELAY_LIMIT+' minutes, newest first.')+' Press a line to see the full trip card.'+viewNote}
+   <ReportSection key={'tt-delayed-'+mode+item.group+item.key+slot.key+category.key+band+exception} reportKey={'Trip timing delayed '+mode+(item.group==='driver'&&item.key!==EVERY?'':' with driver')} dataReady={dataReady} title={'Step 5 · '+m.label+' · '+item.label+' · '+where+(band?' · '+LABELS[band]:'')+viewTitle} category="operations-timing-delayed" description={(band===EXCEPTION_KEY?'Every '+m.noun+' an approved exception time moved to a lower band, newest first.':'Every '+m.noun+' over '+DELAY_LIMIT+' minutes, newest first.')+' Press a line to see the full trip card.'+viewNote}
     rows={delayed} columns={delayedColumns(mode,item.group!=='driver'||item.key===EVERY,exception,manySites)} rowKey={e=>e.id} rowClassName={e=>card&&e.recordId===card?'report-row-picked':''} onRowClick={e=>setCard(e.recordId)} emptyMessage={'No '+m.noun+' in this band.'}/>
   </>}
   {level>=6&&cardHead&&<ReportSection key={'tt-card-'+card+exception} reportKey="Trip timing card" dataReady={dataReady} showSearch={false} title={'Step 6 · Trip card '+cardHead.book+viewTitle} category="operations-timing-card" description={`${cardHead.site} · ${day(cardHead.date)} · ${cardHead.shift} · Door ${cardHead.door} · ${cardHead.driver||'Name not recorded'} · ${cardHead.caliberId||'ID not recorded'} · every trip row of this card with both timings`}
@@ -323,8 +308,8 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
    <li>Not judged: a time is not written, the card was saved without times, or the time works out longer than a shift, or a trip's unloading time comes after the next trip's loading time on the same card, or a trip's loading time comes before the trip above it unloaded (a misread or wrongly written time: check the card). These are never counted as delays.</li>
    <li>A row that carries several trips on one line (Trips more than 1) is not timed: its loading and unloading times are the span of all its trips with the gaps between them, and the time of each trip is not known. It is counted under Not judged, and the line above the table says how many such rows there are. The gaps before and after it are judged as usual.</li>
    <li>Times that cross 12 at night are counted forward. Tea and meal breaks are not removed in the Standard view.</li>
-   <li>Exception time (Personalised view): enter the time of blasting, breakfast or any other stop. The minutes of a trip or gap that fall inside that time are not counted, and the band is judged on the minutes left. Example: exception time 06:00 to 07:00; a trip loaded at 05:50 and unloaded at 06:45 is 55 minutes as written, 45 of them inside the exception time, so it counts as 10 minutes. “Exception given” is the number of {m.noun}s that moved to a lower band this way.</li>
-   <li>An exception time applies to what was on the screen when it was added: all sites, one site, or one date and shift. It is kept for your login on this device. Other users, and the Standard view, always show every trip as written.</li>
+   <li>Approved exception time (With approved exceptions, the view this report opens with): a site sets its breakfast times and its stops of the day (blasting, strike or another reason), and Dhruv or Mohit approve them with a code sent on Telegram. The minutes of a trip or gap that fall inside an approved stop are not counted, and the band is judged on the minutes left. Example: an approved stop from 06:00 to 07:00; a trip loaded at 05:50 and unloaded at 06:45 is 55 minutes as written, 45 of them inside the stop, so it counts as 10 minutes. “Approved exception” is the number of {m.noun}s that moved to a lower band this way.</li>
+   <li>An approved stop applies to its own site, its own date and its own shift; a breakfast time applies to its shift on every date from the day it starts until the next one replaces it. The panel above the steps lists the approved stops that touch the step on screen. Standard view shows every trip as written, and each step title and print says which view it is. Nobody changes an exception time on this screen: use “Ask for an exception time”.</li>
    <li>A delay is counted against the driver named on the card and the loading machine written on the row being loaded. A driver is counted once by the number of the Employee ID (CMPL, CMLL and the bare number are one person), even when the name is spelt differently on two cards; a shared dummy ID (CMLL, CMPL or the bare number, e.g. 8856) and a card with no ID are counted by ID and name, and such a card with no name is a driver of its own, so different temporary drivers are never joined.</li>
    <li>Equipment category is the group of the card's vehicle in the Equipment master (the same names as OT & Multiple Duties). A vehicle not found in the master is counted under “Group missing in master”.</li>
   </ul></details>

@@ -20,6 +20,7 @@ import {OT_PAID} from './ot-switch.mjs';
 
 export const SCHEMES=Object.freeze(['HPC','FIX']);
 export const SCHEME_LABEL={HPC:'HPC Rate',FIX:'Non-HPC (Fixed salary)'};
+export const SITE_STAFF_LABEL='Site Staff (Non-HPC, no PH)';
 // Salary is processed scheme by scheme (owner, 1 Dec 2026: "if i need to create the salary for HPC than user should select
 // the hpc ... and the salary should process only for those users"): one saved calculation per site, month and scheme, each
 // with its own RHR review, Director approval and bank file. 'ALL' is a calculation saved before the split, both schemes in
@@ -149,9 +150,13 @@ export function readMasterSheet(rows){
 // gender: the person's gender in Employee Master, for Maharashtra's slab for women (professionalTax).
 // otPaid: whether OT days are paid (shared/ot-switch.mjs). Off, the roster's OT days are not paid, also from a roster
 // locked before OT was switched off; an arrear revises a month as it was paid.
-export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID}){
+// phPaid: false for HR Pulse's SITE_STAFF scheme (owner, 4 Dec 2026: "as similar to NON-HPC salary ... the PH (public
+// holiday) should not be calculated"; asked, he chose "PH not paid at all"): a public holiday not worked that the roster
+// pays (PH-P) is taken out of the payable days, and a public holiday worked is paid as the day worked, with no ex-gratia.
+export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,phPaid=true}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
- const paid=Math.max(0,Math.min(Number(roster.payableDays)||0,monthDays));
+ const phNotPaid=phPaid?0:Math.max(0,Number(roster.phPaid)||0);
+ const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phNotPaid,monthDays));
  // Owner, 30 Nov 2026: "roundup should not be ... keep the actual. I need the round up only for final month, not for per day".
  // The per-day salary of a fixed salary is kept exact; only the month's amounts are rounded to the rupee
  // (33,000 × 25 ÷ 31 = 26,612.90 → 26,613, as the ERP). Before this the per-day salary was rounded first (1,065 × 25 = 26,625).
@@ -171,8 +176,9 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  const pfWage=master.pfApplicable===false?0:basic,pfFixed=pfWage>PAY.pfCeiling;
  const epf=(pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate))+(master.pfApplicable===false?0:arrearEpf),esic=0;
  const pt=professionalTax(master.ptState,gross,month,gender);
- const mess=!paid?0:master.messUnit==='day'?money(master.messAmount*paid):master.messUnit==='month'?money(master.messAmount):0;
- const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=Number(roster.phWorkedDays)||0,exGratia=money((otDays+phWorkedDays)*exactDay);
+ // Mess to the paisa (owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103"); caliber-hr payroll does the same.
+ const mess=!paid?0:master.messUnit==='day'?round2(master.messAmount*paid):master.messUnit==='month'?round2(master.messAmount):0;
+ const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=phPaid?Number(roster.phWorkedDays)||0:0,exGratia=money((otDays+phWorkedDays)*exactDay);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
  const fy=financialYear(month),expected=(hpc?rate*PAY.basicDays:master.fixedSalary)+monthlyOtherIncome;
  const known=Math.min(Number(prior.months)||0,fy.before),missing=fy.before-known;
@@ -181,10 +187,11 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  const deducted=money(prior.tds)+Math.round(newRegimeTax(Math.max(0,expected*12-PAY.stdDeduction))/12*missing);
  const tds=Math.max(0,Math.round((yearTax-deducted)/(fy.after+1)));
  const salaryAdvance=money(adjust.salaryAdvance),loanAdvance=money(adjust.loanAdvance),otherDeduction=money(adjust.otherDeduction);
- const deductions=epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction,net=gross-deductions;
+ const deductions=round2(epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction),net=round2(gross-deductions);
  return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
-  pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phWorkedDays,exGratia,toPay:net+exGratia,
+  pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phWorkedDays,exGratia,toPay:round2(net+exGratia),
+  ...(phPaid?{}:{siteStaff:true,phNotPaid}),
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }
 // ---- Arrears (the ERP salary screen's Prepare Arrear, owner 30 Nov 2026) ----

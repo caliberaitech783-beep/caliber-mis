@@ -9,10 +9,11 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {createTimingEngine} from '../server/services/timing-steps-engine.mjs';
 import {normalise,filterRecords,reportRecords} from '../src/operations-report-model.mjs';
-import {MODES,GROUPS,BANDS,addExceptionRule} from '../shared/trip-timing-report.mjs';
+import {MODES,GROUPS,BANDS,tripEntries} from '../shared/trip-timing-report.mjs';
 import {EVERY} from '../shared/trip-timing-steps.mjs';
+import {canonicalSiteName} from '../shared/site-location.mjs';
 import {askTimingSteps,timingStepsBody} from '../src/timing-steps-client.mjs';
-import {reading,SITES,DATES} from './helpers/report-steps-reading.mjs';
+import {reading,SITES,DATES,approvedStopsFor} from './helpers/report-steps-reading.mjs';
 
 const React=ReactModule.default;
 const NOW=Date.parse('2026-12-01T06:00:00.000Z');
@@ -68,43 +69,50 @@ async function loadScreens(){
 // The server: the engine holding the reading of the dates, reached through fetch as the screens reach it.
 function server(){
  const engine=createTimingEngine({now:()=>NOW});
+ // The rules the server would read from the approved requests (the body carries none: only the screen's view).
+ let approved=null;
  engine.load({key:'k',slot:'s',records:rows,assets,shifts:[],batches:[],fleet:[],scope:{sites:null},stats:{stored:9,built:0,readMs:4}});
  const fetchImpl=async(url,init)=>{
   const b=JSON.parse(init.body);
-  const answer=engine.answer({key:'k',id:b.id,filters:{from:b.from,to:b.to,...b.filters},state:b.state,rules:b.rules||null,
+  const answer=engine.answer({key:'k',id:b.id,filters:{from:b.from,to:b.to,...b.filters},state:b.state,rules:approved,
    pulse:b.id==='loading'?{pulseBreakdowns:PULSE,pulseBreakdownsError:''}:null,pulseMark:'pulse',options:b.options===true,rows:b.rows===true});
   return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(answer))};
  };
- return state=>({id,filters,rules=null})=>askTimingSteps(timingStepsBody({id,filters,state,rules}),{token:'T',fetchImpl});
+ // `view` is what the screen asks for; the Standard view gets no rules, as the route sends none.
+ return state=>({id,filters,rules=null,view='approved'})=>{approved=view==='standard'?null:rules;
+  return askTimingSteps(timingStepsBody({id,filters,state,view}),{token:'T',fetchImpl}).then(answer=>({...answer,exceptions:approved||[]}));};
 }
 
 const titles=html=>[...html.matchAll(/data-title="([^"]+)"/g)].map(m=>m[1]);
 const selectedOf=(id,filters)=>reportRecords(id,filterRecords(normalise(rows),filters));
 
 // Draws one screen for one set of open steps from the cards and from the server, and checks the two pages are the same.
-async function same(Screen,{id,filters,state,lifted,rules=null,extra={}}){
+// `view` 'approved' or 'standard' is fed to the screen's own state; `rules` are the approved stops the server would read, and
+// the screen's local path gets the same ones as its `approvedRules` (it must ignore them in the Standard view).
+async function same(Screen,{id,filters,state,lifted,rules=null,view='approved',extra={}}){
  const ask=server();
- const answer=await ask(lifted)({id,filters,rules});
+ const answer=await ask(lifted)({id,filters,rules,view});
  const common={loading:filters.loading,period:'28-11-26 to 30-11-26',ReportSection,dataReady:true,rowsView:null,...extra};
  fed=state;
  const local=renderToStaticMarkup(React.createElement(Screen,{...common,records:selectedOf(id,filters),assets,
+  ...(id==='timing'?{approvedRules:rules||[]}:{}),
   ...(id==='loading'?{fleet:[],batches:[],pulseBreakdowns:PULSE,filters}:{})}));
  fed=state;
- const served=renderToStaticMarkup(React.createElement(Screen,{...common,served:{view:answer.view,answered:lifted},onState:()=>{}}));
+ const served=renderToStaticMarkup(React.createElement(Screen,{...common,served:{view:answer.view,answered:lifted,answeredView:view,exceptions:answer.exceptions},onState:()=>{}}));
  assert.equal(served,local,JSON.stringify(lifted));
  return {html:served,view:answer.view};
 }
 
 const timingState=s=>({mode:'load-unload',site:'',slot:null,category:null,group:'driver',item:null,band:'',card:'',...s});
-const fedTiming=(s,personal)=>({...s,personal:personal||{on:false,rules:[]}});
+const fedTiming=(s,view='approved')=>({...s,view});
 
 test('Trip Timing drawn from the server is the same page as drawn from the cards, Step 1 to the trip card',async()=>{
  const {TripTimingReport}=await loadScreens();
- const rules=addExceptionRule([],{from:'06:20',to:'06:50',reason:'Blasting',site:'',slot:'',where:'All sites'}).rules;
+ const rules=approvedStopsFor(tripEntries(normalise(rows),{assets}));
  let pages=0;
- for(const filters of [FILTERS,{...FILTERS,loading:'EX1'}])for(const personal of [null,{on:true,rules}])for(const mode of Object.keys(MODES)){
+ for(const filters of [FILTERS,{...FILTERS,loading:'EX1'}])for(const view of ['approved','standard'])for(const mode of Object.keys(MODES)){
   const walk=async s=>{const state=timingState({mode,...s});pages++;
-   return (await same(TripTimingReport,{id:'timing',filters,state:fedTiming(state,personal),lifted:state,rules:personal?rules:null})).view;};
+   return (await same(TripTimingReport,{id:'timing',filters,state:fedTiming(state,view),lifted:state,rules,view})).view;};
   const one=await walk({});
   for(const site of [EVERY,one.sites.rows[0].key]){
    const two=await walk({site});
@@ -212,8 +220,65 @@ test('while the next answer is on its way the steps already answered stay and no
 test('the report screen asks the server for Trip Timing and Loading (Chart) and no longer reads their cards',()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
  assert.match(source,/const SERVED_STEPS=new Set\(\['timing','loading'\]\);/);
- assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,rules:screenState\.rules,token:session\.token,reload,enabled:served&&valid\}\)/);
+ assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,view:screenState\.view,token:session\.token,reload,enabled:served&&valid\}\)/);
  assert.match(source,/if\(!valid\|\|stepped\|\|served\)\{setBusy\(false\);return;\}/,'no reading of every card for them');
  assert.match(source,/servedLoadText\(timing\.stats,timing\.loadMs\)/,'the header says loaded in N s and ready since or mine-days updated');
  assert.match(source,/<StepClock startedAt=\{timing\.startedAt\}\/>/,'"Loading the report… N s" while the answer is awaited');
+ assert.match(source,/timing\.answeredView===screenState\.view;/,'ready only when the answer was built for the view pressed (R8)');
+});
+
+// The panel under the Step headings (4 Dec 2026): the approved stops that touch the open step, and the two views.
+test('the panel lists the approved stops touching the open step, and says so when there are none',async()=>{
+ const {TripTimingReport}=await loadScreens();
+ const ask=server(),site=SITES[0],siteKey=canonicalSiteName(site);
+ const base=timingState({site});
+ const two=(await ask(base)({id:'timing',filters:FILTERS})).view;
+ const row=two.shiftsListed.find(r=>r.shift==='Shift B');
+ assert.ok(row,'the made-up reading has a Shift B');
+ const open=timingState({site,slot:{key:row.key,label:row.date+' · '+row.shift}});
+ const blasting={kind:'stop',site:siteKey,siteLabel:site,shift:'II',date:row.date,from:'13:10',to:'13:40',reason:'Blasting',note:'',approvedBy:'dhruv',approverName:'Dhruv',approvedAt:'2026-11-28T07:30:00.000Z'};
+ const morning={kind:'breakfast',site:siteKey,siteLabel:site,shift:'I',since:'2026-11-01',until:'',from:'09:00',to:'09:30',reason:'Breakfast',note:'',approvedBy:'mohitchadda',approverName:'Mohit',approvedAt:'2026-11-01T05:00:00.000Z'};
+ const draw=(view,served)=>{fed={...open,view};return renderToStaticMarkup(React.createElement(TripTimingReport,{loading:'',period:'p',ReportSection,dataReady:true,rowsView:null,served:{answered:open,...served},onState:()=>{},canAskException:true}));};
+ const answer=(await ask(open)({id:'timing',filters:FILTERS})).view;
+ const html=draw('approved',{view:answer,answeredView:'approved',exceptions:[blasting,morning]});
+ // The link is for logins that may open the page only (spec 5.5): the reports screen hands the screen one boolean.
+ fed={...open,view:'approved'};
+ const without=renderToStaticMarkup(React.createElement(TripTimingReport,{loading:'',period:'p',ReportSection,dataReady:true,rowsView:null,served:{answered:open,view:answer,answeredView:'approved',exceptions:[blasting,morning]},onState:()=>{}}));
+ assert.equal(without.includes('tt-exception-link')||without.includes('href="?page=trip-exception-time"'),false,'no link for a login without the rights');
+ assert.match(without,/Blasting 13:10–13:40 · approved by Dhruv/,'the approved stops still show');
+ assert.match(html,/Blasting 13:10–13:40 · approved by Dhruv/);
+ assert.equal(html.includes('Breakfast 09:00'),false,'the Shift A breakfast does not touch Shift B');
+ assert.match(html,/<a [^>]*href="\?page=trip-exception-time"[^>]*>Ask for an exception time<\/a>/);
+ // Shift A of the same date: the breakfast shows, the Shift B stop does not.
+ const shiftA=two.shiftsListed.find(r=>r.shift==='Shift A'&&r.date===row.date);
+ fed={...timingState({site,slot:{key:shiftA.key,label:'a'}}),view:'approved'};
+ const aHtml=renderToStaticMarkup(React.createElement(TripTimingReport,{loading:'',period:'p',ReportSection,dataReady:true,rowsView:null,served:{answered:fed,view:answer,answeredView:'approved',exceptions:[blasting,morning]},onState:()=>{}}));
+ assert.match(aHtml,/Breakfast 09:00–09:30 · approved by Mohit/);assert.equal(aHtml.includes('Blasting 13:10'),false);
+ // No approved stop: the words the spec fixes; only in the approved view.
+ assert.match(draw('approved',{view:answer,answeredView:'approved',exceptions:[]}),/No approved exception time yet for these dates\./);
+ const standard=draw('standard',{view:answer,answeredView:'standard',exceptions:[]});
+ assert.equal(standard.includes('No approved exception time yet'),false,'Standard view does not claim a lack of approvals');
+ assert.match(standard,/Standard view · trips as written/);
+ for(const label of ['With approved exceptions','Standard view · as written'])assert.ok(html.includes(label),label);
+});
+
+test('step titles name the view the shown answer was built for, not the button just pressed',async()=>{
+ const {TripTimingReport}=await loadScreens();
+ const ask=server(),state=timingState({site:EVERY});
+ const answer=(await ask(state)({id:'timing',filters:FILTERS})).view;
+ const draw=(pressed,answeredView)=>{fed={...state,view:pressed};return titles(renderToStaticMarkup(React.createElement(TripTimingReport,{loading:'',period:'p',ReportSection,dataReady:false,rowsView:null,served:{view:answer,answered:state,answeredView,exceptions:[]},onState:()=>{}})));};
+ // Standard was pressed, but the answer on screen is still the approved one: its titles say so until the new answer comes.
+ assert.ok(draw('standard','approved').every(t=>t.endsWith(' · With approved exceptions')));
+ assert.ok(draw('approved','standard').every(t=>t.endsWith(' · Standard view')));
+ assert.ok(draw('approved','approved').every(t=>t.endsWith(' · With approved exceptions')));
+});
+
+test('the same screen with approved stops differs from the Standard view only where a stop takes minutes',async()=>{
+ const {TripTimingReport}=await loadScreens();
+ const rules=approvedStopsFor(tripEntries(normalise(rows),{assets})),state=timingState({site:EVERY});
+ const approved=await same(TripTimingReport,{id:'timing',filters:FILTERS,state:fedTiming(state,'approved'),lifted:state,rules,view:'approved'});
+ const standard=await same(TripTimingReport,{id:'timing',filters:FILTERS,state:fedTiming(state,'standard'),lifted:state,rules,view:'standard'});
+ assert.match(approved.html,/Approved exception · [0-9]/);assert.equal(standard.html.includes('Approved exception · '),false,'no extra column or chip in the Standard view');
+ assert.ok(approved.view.sites.total.given>0,'the made-up stops move trips to a lower band');
+ assert.equal(standard.view.sites.total.given,0);
 });

@@ -14,11 +14,12 @@ export const TIMING_FILTER_KEYS=['site','shift','asset','employee','workOrder','
 const STEPS_URL='/api/reports/timing/steps';
 const callFetch=(...args)=>fetch(...args);
 
-// The body of one press. Trip Timing's exception time goes only when the personalised view is on; the "All rows" tab
-// asks for the rows, and only that tab does.
-export function timingStepsBody({id,filters,state,rules=null,options=false,fresh=false}){
+// The body of one press. The server applies Trip Timing's approved exception times itself; the screen only says which
+// view it wants, and only the standard view is sent ('approved' is the default). The "All rows" tab asks for the rows,
+// and only that tab does.
+export function timingStepsBody({id,filters,state,view='approved',options=false,fresh=false}){
  return {id,from:filters.from,to:filters.to,filters:Object.fromEntries(TIMING_FILTER_KEYS.map(k=>[k,String(filters[k]||'')])),state,
-  ...(id==='timing'&&Array.isArray(rules)&&rules.length?{rules}:{}),...(state?.mode==='rows'?{rows:true}:{}),
+  ...(id==='timing'&&view==='standard'?{view:'standard'}:{}),...(state?.mode==='rows'?{rows:true}:{}),
   ...(options?{options:true}:{}),...(fresh?{fresh:true}:{})};
 }
 
@@ -35,7 +36,7 @@ export async function fetchTimingRows({id,filters,token,signal,fetchImpl=callFet
  return answer.rows||{columns:[],rows:[],note:''};
 }
 
-const EMPTY={view:null,answered:null,answeredFilters:'',totals:null,options:null,rows:null,stats:null,pulseBreakdownsError:'',busy:false,error:'',startedAt:0,loadMs:0};
+const EMPTY={view:null,answered:null,answeredView:'approved',answeredFilters:'',totals:null,options:null,rows:null,stats:null,exceptions:[],pulseBreakdownsError:'',busy:false,error:'',startedAt:0,loadMs:0};
 
 // The presses without React: press() stops the press before it; only the newest press's answer or error is kept.
 // Resolves true when its answer was kept.
@@ -51,8 +52,8 @@ export function createStepsAsker({ask=askTimingSteps,onChange=()=>{},now=()=>Dat
    return ask(body,{token,signal:mine.signal}).then(answer=>{
     if(mine!==controller)return false;
     controller=null;
-    set({view:restoreView(answer.view??null),answered:asked,answeredFilters:filtersKey,totals:answer.totals||null,options:answer.options||state.options,
-     rows:answer.rows||null,stats:answer.stats||null,pulseBreakdownsError:answer.pulseBreakdownsError||'',busy:false,
+    set({view:restoreView(answer.view??null),answered:asked,answeredView:body?.view==='standard'?'standard':'approved',answeredFilters:filtersKey,totals:answer.totals||null,options:answer.options||state.options,
+     rows:answer.rows||null,stats:answer.stats||null,exceptions:Array.isArray(answer.exceptions)?answer.exceptions:[],pulseBreakdownsError:answer.pulseBreakdownsError||'',busy:false,
      // The time of opening the report (the press that asks for the filter choices), not of each step after it.
      loadMs:body?.options||!state.loadMs?now()-startedAt:state.loadMs});
     return true;
@@ -106,23 +107,23 @@ export function agreedLevel(levels){
  return level;
 }
 
-// useTimingSteps: the presses of one report screen. `state` is what the screen has open (null until it says), `rules`
-// Trip Timing's exception time when its personalised view is on. The filter choices are asked when the dates or filters
+// useTimingSteps: the presses of one report screen. `state` is what the screen has open (null until it says), `view`
+// 'approved' (default) or 'standard' for Trip Timing's exception times. The filter choices are asked when the dates or filters
 // change or Refresh is pressed; Refresh also asks the server to read the dates again.
-export function useTimingSteps({id,filters,state,rules=null,token,reload=0,enabled=true}){
+export function useTimingSteps({id,filters,state,view='approved',token,reload=0,enabled=true}){
  const [answer,setAnswer]=useState(EMPTY);
  const asker=useRef(null);
  if(!asker.current)asker.current=createStepsAsker({onChange:setAnswer});
  const optionsFor=useRef(''),lastReload=useRef(reload),freshPending=useRef(false);
  const filtersKey=JSON.stringify([id,filters.from,filters.to,...TIMING_FILTER_KEYS.map(k=>filters[k]||'')]);
- const stateKey=JSON.stringify(state??null),rulesKey=JSON.stringify(id==='timing'&&rules?.length?rules:null);
+ const stateKey=JSON.stringify(state??null),viewKey=id==='timing'&&view==='standard'?'standard':'approved';
  useEffect(()=>{
   if(!enabled||!state)return undefined;
   if(lastReload.current!==reload){lastReload.current=reload;freshPending.current=true;}
   const fresh=freshPending.current,optionsKey=filtersKey+'|'+reload,options=optionsFor.current!==optionsKey;
-  asker.current.press({filtersKey,state,body:timingStepsBody({id,filters,state,rules,options,fresh}),token})
+  asker.current.press({filtersKey,state,body:timingStepsBody({id,filters,state,view,options,fresh}),token})
    .then(kept=>{if(!kept)return;if(options)optionsFor.current=optionsKey;if(fresh)freshPending.current=false;});
   return ()=>asker.current.stop();
- },[enabled,filtersKey,stateKey,rulesKey,token,reload]);
+ },[enabled,filtersKey,stateKey,viewKey,token,reload]);
  return {...answer,current:answer.answeredFilters===filtersKey};
 }

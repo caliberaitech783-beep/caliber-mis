@@ -3,8 +3,8 @@
 // card of the dates and working the steps out in the browser.
 //
 // Body: {id:'timing'|'loading', from, to, filters:{site,shift,asset,employee,workOrder,loading}, state:{the open steps},
-//  rules (Trip Timing's exception time, when the person's personalised view is on: kept on their device, never stored
-//  here), options (send the filter choices), rows (send the "All rows" table), fresh (Refresh: read again)}.
+//  view ('standard' for Trip Timing without the approved exception times; anything else is the approved view; the
+//  exception times themselves are read here from the approved requests, never taken from the body), options (send the filter choices), rows (send the "All rows" table), fresh (Refresh: read again)}.
 //
 // The reading of the dates is held per site access and kept by its marks (readingMarks in logbook-pieces.mjs: the cards
 // of the dates, the handover cards either side, the batches, the fleet and the masters). Each press reads the marks
@@ -38,7 +38,9 @@ const notKept=()=>Object.assign(new Error('The report reading could not be kept.
 //                                   cards, masters, batches and fleet (timingDayList);
 // readDays(req,{days,live})         those site-days' cards, stored piece or text (timingDays);
 // readBreakdowns(login,{from,to,siteAllowed})  Pulse's breakdowns for that person, or null when Pulse is not connected.
-export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directLane,readMarks,readDayList,readDays,readBreakdowns=null,now=()=>Date.now(),runner=createTimingRunner()}){
+// approvedRules({from,to,scope})    the approved exception rules (stops and breakfast versions) of the dates for that scope; read
+//                                   only for the approved view of the timing report, at every press (not part of the held reading).
+export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directLane,readMarks,readDayList,readDays,readBreakdowns=null,approvedRules=async()=>[],now=()=>Date.now(),runner=createTimingRunner()}){
  // Reads in progress, so that people asking for the same reading at once share one database read.
  const reading=new Map(),pulseHeld=new Map();
  let seq=0,laneSeq=0;
@@ -98,13 +100,17 @@ export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directL
    const filters={from,to,...Object.fromEntries(FILTER_KEYS.map(k=>[k,String(b.filters?.[k]||'')]))};
    const pulse=id==='loading'?await pulseFor(req,{from,to,sites,scope,refresh:fresh||options}):null;
    const state=b.state&&typeof b.state==='object'&&!Array.isArray(b.state)?b.state:{};
-   const press={key,id,filters,state,rules:id==='timing'&&Array.isArray(b.rules)?b.rules:null,pulse:pulse?.pulse||null,pulseMark:pulse?.mark||'',options,rows:b.rows===true};
+   // Trip Timing's exception time is the approved one, read here for the caller's sites and never taken from the body;
+   // read at every press (not part of the held reading), so a new approval shows on the next press.
+   const view=b.view==='standard'?'standard':'approved';
+   const rules=id==='timing'&&view==='approved'?await approvedRules({from,to,scope:req.logBookScope}):null;
+   const press={key,id,filters,state,rules:rules?.length?rules:null,pulse:pulse?.pulse||null,pulseMark:pulse?.mark||'',options,rows:b.rows===true};
    let held=!fresh,result=fresh?{missing:true}:await runner.run('respond',press);
    // Not held (first opening, a card changed, Refresh, or a restarted thread): read and answer in one step.
    if(result.missing){held=false;result=await loadAnswer(req,{key,slot,from,to,rebuild:fresh},press);}
    const {stats={},readySince,thread}=result.meta||{};
    res.set('Cache-Control','no-store');
-   await sendJsonWithBody(res,{id,range:from+'|'+to,pulseBreakdownsError:pulse?.pulse?.pulseBreakdownsError||'',
+   await sendJsonWithBody(res,{id,range:from+'|'+to,exceptions:press.rules||[],pulseBreakdownsError:pulse?.pulse?.pulseBreakdownsError||'',
     stats:{stored:stats.stored??0,built:stats.built??0,cached:stats.cached??0,readMs:stats.listMs??0,buildMs:stats.buildMs??0,ms:now()-started,held,readySince,worker:thread!==0}},result.body);
   }catch(error){if(error.status&&!res.headersSent)return res.status(error.status).json({error:error.message});next(error);}
  });

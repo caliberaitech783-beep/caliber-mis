@@ -55,8 +55,12 @@ test('every figure of the owner\'s salary sheet prototype is reproduced: 16 empl
    assert.ok(Math.abs(line.earning-r.earn)<=Math.ceil(r.paid/2),`${label} ${r.id}: only the per-day rounding differs from the prototype`);
    assert.deepEqual([line.net,line.toPay],[line.gross-line.deductions,line.net+line.exGratia]);
    fixedLines++;
-  }else assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
-   [r.perDay,r.earn,r.basic,r.gross,r.epf,r.pt_,r.mess,r.tds,r.ded,r.net,r.exg,r.total],`${label} ${r.id}`);
+  }else{
+   // Owner, 4 Dec 2026: the mess is kept to the paisa (the prototype rounded ₹102.50 × 25 = ₹2,562.50 to ₹2,563).
+   const mess=r.mu==='day'?Math.round(r.ma*r.paidUsed*100)/100:r.mess,diff=mess-r.mess;
+   assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
+   [r.perDay,r.earn,r.basic,r.gross,r.epf,r.pt_,mess,r.tds,r.ded+diff,r.net-diff,r.exg,r.total-diff],`${label} ${r.id}`);
+  }
   lines++;
  }
  assert.deepEqual([lines,fixedLines>0],[48,true]);
@@ -73,6 +77,17 @@ test('HPC: wage rate × payable days; Basic on up to 26 days, the rest is Other 
  assert.equal(salaryLine({month:'2026-11',master:hpc('C'),roster:{payableDays:40}}).payableDays,30,'never more than the days of the month');
  const none=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'month',messAmount:500}),roster:{payableDays:0}});
  assert.deepEqual([none.gross,none.deductions,none.net],[0,0,0],'nobody goes negative on a month with no payable day');
+});
+
+test('SITE_STAFF (HR Pulse): Non-HPC with no public holiday paid, worked or not',()=>{
+ const master={scheme:'FIX',skill:'',fixedSalary:31000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true};
+ // 26 payable days: 23 P + 1 PH-W + 2 PH-P (holiday paid for being present around it).
+ const roster={payableDays:26,phPaid:2,phWorkedDays:1,otDays:0};
+ const non=salaryLine({month:'2026-12',master,roster,otPaid:false});
+ const site=salaryLine({month:'2026-12',master,roster,otPaid:false,phPaid:false});
+ assert.deepEqual([non.payableDays,non.earning,non.exGratia],[26,26000,1000],'Non-HPC: PH-P paid, PH worked earns ex-gratia');
+ assert.deepEqual([site.payableDays,site.earning,site.exGratia,site.phWorkedDays,site.siteStaff,site.phNotPaid],[24,24000,0,0,true,2],'SITE_STAFF: PH-P out of payable days, no ex-gratia');
+ assert.equal(non.siteStaff,undefined);
 });
 
 test('a salary above the HPC daily rate: Basic stays on the HPC rate, the difference is Other allowance',()=>{
@@ -93,6 +108,9 @@ test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered
  assert.deepEqual([professionalTax('Maharashtra',7000,'2026-11'),professionalTax('Maharashtra',9000,'2026-11'),professionalTax('Maharashtra',30000,'2026-11'),professionalTax('Maharashtra',30000,'2027-02'),professionalTax('None',90000,'2026-11')],[0,175,200,300,0]);
  const mess=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:150}),roster:{payableDays:28}});
  assert.equal(mess.mess,4200);
+ // Owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103": the mess is kept to the paisa.
+ const paisa=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:1}}),paisa27=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:27}});
+ assert.deepEqual([paisa.mess,paisa27.mess,paisa27.net],[102.5,2767.5,Math.round((paisa27.gross-paisa27.deductions)*100)/100]);
  const entered=salaryLine({month:'2026-11',master:hpc('C'),roster:{payableDays:28},adjust:{otherIncome:1000,otherDeduction:500,salaryAdvance:2000,loanAdvance:5000}});
  assert.deepEqual([entered.gross,entered.deductions,entered.net],[40452,3000+200+500+2000+5000,40452-10700]);
  // TDS: nil up to ₹12 lakh of income; above it the year's tax is spread over the months left.
