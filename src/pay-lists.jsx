@@ -1,0 +1,76 @@
+// The No-PH list and the Mess exemption list of a site (owner, 4 Dec 2026; rule: shared/pay-lists.mjs; routes:
+// server/routes/pay-lists.mjs). An Excel of Employee ID and Name is the site's whole list; the screen shows who it adds and
+// who it removes, and nothing changes until the OTP is entered (No-PH: the site's RHR; Mess exemption: Mohit Chadda only).
+import React,{useEffect,useState} from 'react';
+import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_HEADINGS,PAY_LIST_OTP_MINUTES,readPayListSheet,payListChange} from '../shared/pay-lists.mjs';
+
+const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+const people=count=>`${count} ${count===1?'person':'people'}`;
+
+export default function PayLists({ask,sites=[],site:openSite=''}){
+ const [site,setSite]=useState(openSite&&sites.includes(openSite)?openSite:sites.length===1?sites[0]:''),[kind,setKind]=useState(PAY_LIST_KINDS[0]);
+ const [data,setData]=useState(null),[sheet,setSheet]=useState(null),[otps,setOtps]=useState({}),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const load=async where=>{setData(null);if(!where)return;setData(await ask('/api/final-roster/pay-lists?site='+encodeURIComponent(where)));};
+ useEffect(()=>{let live=true;setSheet(null);setError('');setNotice('');
+  if(site)ask('/api/final-roster/pay-lists?site='+encodeURIComponent(site)).then(answer=>{if(live)setData(answer);}).catch(e=>{if(live)setError(e.message);});else setData(null);
+  return()=>{live=false;};},[site]);
+ useEffect(()=>{setSheet(null);},[kind]);
+ const run=async(what,work)=>{setBusy(what);setError('');setNotice('');try{await work();}catch(e){setError(e.message);}finally{setBusy('');}};
+ const list=PAY_LISTS[kind],now=data?.lists?.[kind]||[],waiting=(data?.waiting||[]).filter(w=>w.kind===kind);
+ const readFile=event=>{
+  const file=event.target.files?.[0];event.target.value='';if(!file)return;
+  void run('read',async()=>{
+   const {default:readXlsxFile}=await import('read-excel-file');
+   const result=readPayListSheet(await readXlsxFile(file));
+   if(!result.found)throw new Error(`No heading row was found. The first row must have: ${PAY_LIST_HEADINGS.join(' · ')}.`);
+   setSheet({...result,file:file.name,change:payListChange(now,result.people)});
+  });
+ };
+ const send=()=>run('send',async()=>{
+  const response=await ask('/api/final-roster/pay-lists',{method:'POST',body:JSON.stringify({kind,site,people:sheet.people.map(p=>({number:p.number}))})});
+  setSheet(null);setNotice(`OTP sent to ${list.otp==='owner'?list.otpName:'the RHR ('+(response.waiting.sentTo||[]).join(', ')+')'}. The list changes only after the OTP is entered below.`);await load(site);
+ });
+ const verify=w=>run('verify',async()=>{
+  const answer=await ask('/api/final-roster/pay-lists/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})});
+  setNotice(`${answer.label} of ${answer.site}: ${people(answer.total)} now (${answer.added} added, ${answer.removed} removed).`);await load(site);
+ });
+ const same=sheet&&!sheet.change.added.length&&!sheet.change.removed.length;
+ return <div className="am-form fr-ph fr-paylists">
+  <h2>No-PH list and Mess exemption list</h2>
+  <div className="am-grid">
+   <label>Site<select value={site} onChange={e=>setSite(e.target.value)}><option value="">Choose…</option>{sites.map(s=><option key={s}>{s}</option>)}</select></label>
+   <label>List<span className="fr-many-mode">{PAY_LIST_KINDS.map(k=><button key={k} type="button" className={k===kind?'active':''} aria-pressed={k===kind} onClick={()=>setKind(k)}>{PAY_LISTS[k].label}</button>)}</span></label>
+  </div>
+  <p className="am-note">{kind==='no-ph'
+   ?`A person on the No-PH list of a site gets no public holiday at all: a holiday not worked is not paid (on duty 9 Nov, the site's Diwali on 8 Nov: paid only for 9 Nov), and a holiday worked is paid as the day worked, with no ex-gratia. The list is sanctioned by the OTP of the site's RHR, valid ${PAY_LIST_OTP_MINUTES} minutes.`
+   :`A person on the Mess exemption list of a site pays no mess in salary. The list is sanctioned only by ${list.otpName}'s OTP, valid ${PAY_LIST_OTP_MINUTES} minutes.`}
+   {' '}The Excel is the site's whole list: a person not in the file is removed. It applies to every salary sheet worked out after the OTP; a sheet already saved keeps its figures until it is calculated again.</p>
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+  {notice&&<p className="am-notice" role="status">{notice}</p>}
+  {!site?<p className="am-note">Choose a site.</p>:!data?(!error&&<p className="am-note">Reading…</p>):<>
+   {waiting.map(w=><form key={w.id} className="fr-ph-waiting fr-ph-otp" onSubmit={e=>{e.preventDefault();void verify(w);}}>
+    <p><strong>Waiting for the OTP: {w.label} of {w.site}</strong> · {people(w.total)} after the change · {w.added.length} added, {w.removed.length} removed · asked by {w.by} on {stamp(w.at)} · sent to {(w.sentTo||[]).join(', ')} · valid till {stamp(w.expiresAt)}</p>
+    {w.added.length>0&&<p>Added: {w.added.map(p=>`CMPL${p.number} ${p.name}`).join(', ')}</p>}
+    {w.removed.length>0&&<p>Removed: {w.removed.map(p=>`CMPL${p.number} ${p.name}`).join(', ')}</p>}
+    <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={otps[w.id]||''} onChange={e=>setOtps(o=>({...o,[w.id]:e.target.value.replace(/\D/g,'')}))}/></label>
+    <button type="submit" disabled={Boolean(busy)||(otps[w.id]||'').length!==6}>{busy==='verify'?'Checking…':'Enter OTP and change the list'}</button>
+   </form>)}
+   <h3>{list.label} of {site} · {people(now.length)}</h3>
+   {now.length?<table className="fr-many-table"><thead><tr><th>Sr</th><th>Employee ID</th><th>Name</th><th>Added on</th><th>Asked by</th><th>Sanctioned by</th></tr></thead>
+    <tbody>{now.map((p,i)=><tr key={p.number}><td>{i+1}</td><td>{p.employeeId}</td><td>{p.name}</td><td>{stamp(p.at)}</td><td>{p.by}</td><td>{p.sanctionedBy}</td></tr>)}</tbody></table>
+    :<p className="am-note">Nobody is on this list at {site}.</p>}
+   <h3>Upload the new list</h3>
+   <p className="am-note">First row: {PAY_LIST_HEADINGS.join(' · ')}. One person a row; the name is taken from Employee Master. Every person must be on the Employee Master list of {site}.</p>
+   <label className="fr-many-file">Excel file (.xlsx)<input type="file" accept=".xlsx" disabled={Boolean(busy)} onChange={readFile}/></label>
+   {sheet&&<div className="fr-paylists-preview">
+    <p><strong>{sheet.file}</strong>: {people(sheet.people.length)} · {sheet.change.added.length} added · {sheet.change.removed.length} removed · {sheet.change.kept.length} stay{sheet.problems.length?` · ${sheet.problems.length} line${sheet.problems.length===1?'':'s'} not understood`:''}</p>
+    {sheet.problems.length>0&&<table className="fr-many-table"><thead><tr><th>Row</th><th>Employee ID</th><th>Not taken because</th></tr></thead><tbody>{sheet.problems.map((p,i)=><tr key={i}><td>{p.row||''}</td><td>{p.employeeId}</td><td>{p.why}</td></tr>)}</tbody></table>}
+    {sheet.change.added.length>0&&<p>Added: {sheet.change.added.map(p=>`${p.employeeId}${p.name?' '+p.name:''}`).join(', ')}</p>}
+    {sheet.change.removed.length>0&&<p>Removed: {sheet.change.removed.map(p=>`${p.employeeId} ${p.name}`).join(', ')}</p>}
+    {sheet.people.length===0&&!sheet.problems.length&&<p className="cr-error">The file has no people: everybody is removed from the list.</p>}
+    {same?<p className="am-note">The list is already the same as this file.</p>
+     :<button type="button" disabled={Boolean(busy)||sheet.problems.length>0} onClick={()=>void send()}>{busy==='send'?'Sending…':sheet.problems.length?'Correct the file first':`Send OTP to ${list.otpName}`}</button>}
+   </div>}
+  </>}
+ </div>;
+}

@@ -9,6 +9,7 @@ import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS} from '../shared/roster-correction-sheet.mjs';
 import {PH_OTP_NAME,PH_OTP_MINUTES,holidayScopeLabel} from '../shared/ph-master.mjs';
 import {JOINED_FROM} from '../shared/joining-date.mjs';
+import PayLists from './pay-lists.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -96,6 +97,7 @@ export default function FinalRoster({session,ReportSection}){
    <div className="am-head-tools">
     <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close PH Master':`PH Master (public holidays)${(list?.holidayRequests||[]).length?` · ${list.holidayRequests.length} waiting for the OTP`:''}`}</button>
+    <button type="button" onClick={()=>setPanel(panel==='paylists'?'':'paylists')}>{panel==='paylists'?'Close lists':'No-PH list · Mess exemption list'}</button>
     <button type="button" onClick={()=>setPanel(panel==='audit'?'':'audit')}>{panel==='audit'?'Close audit':'Single punch audit'}</button>
     <button type="button" onClick={()=>setPanel(panel==='changes'?'':'changes')}>{panel==='changes'?'Close changes':'Present / Absent changes'}</button>
     <button type="button" disabled={busy||reading} onClick={()=>void reload('')}>{busy||reading?'Reading…':'Refresh'}</button>
@@ -105,6 +107,7 @@ export default function FinalRoster({session,ReportSection}){
   {notice&&<p className="am-notice" role="status">{notice}</p>}
   <div className="am-legend fr-legend">{MARKS.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{showMark(m.mark)}</span> {m.label}</span>)}</div>
   {panel==='holidays'&&<Holidays ask={ask} month={month} list={list} onChanged={message=>void reload(message)}/>}
+  {panel==='paylists'&&<PayLists ask={ask} sites={(list?.sites||[]).map(s=>s.site)} site={site}/>}
   {panel==='audit'&&<SanctionAudit ask={ask} month={month} site={site} ReportSection={ReportSection}/>}
   {panel==='changes'&&<CorrectionAudit ask={ask} month={month} site={site} ReportSection={ReportSection}/>}
   <ReportSection key="fr-sites" reportKey="Final Attendance Roster sites" title={`Step 1 · Sites · ${monthLabel(month)}`} category="final-roster-sites" dataReady={!busy} recordDateFilter={false}
