@@ -18,15 +18,20 @@ import {monthRange,daySpan} from './attendance-masters.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
 import {OT_PAID} from './ot-switch.mjs';
 
-export const SCHEMES=Object.freeze(['HPC','FIX']);
-export const SCHEME_LABEL={HPC:'HPC Rate',FIX:'Non-HPC (Fixed salary)'};
-export const SITE_STAFF_LABEL='Site Staff (Non-HPC, no PH)';
+// SITE: Site Staff (owner, 4 Dec 2026, HR Pulse's SITE_STAFF: "as similar to NON-HPC salary ... the PH (public holiday)
+// should not be calculated", then "I need the tab for salary scheme for Site_staff to generate the salary differently").
+// A fixed salary as Non-HPC in every rule, with no public holiday: a PH not worked is not a payable day and a PH worked is
+// paid as the day worked, with no ex-gratia. Its own tab, sheet, RHR review, Director approval and bank file.
+export const SCHEMES=Object.freeze(['HPC','FIX','SITE']);
+export const SCHEME_LABEL={HPC:'HPC Rate',FIX:'Non-HPC (Fixed salary)',SITE:'Site Staff (Fixed salary, no PH)'};
+/** FIX and SITE are both a fixed monthly salary. */
+export const fixedScheme=scheme=>scheme==='FIX'||scheme==='SITE';
 // Salary is processed scheme by scheme (owner, 1 Dec 2026: "if i need to create the salary for HPC than user should select
 // the hpc ... and the salary should process only for those users"): one saved calculation per site, month and scheme, each
 // with its own RHR review, Director approval and bank file. 'ALL' is a calculation saved before the split, both schemes in
 // one; it is still reviewed, approved, paid or deleted as it is, but no new one is saved.
-export const RUN_SCHEMES=Object.freeze(['HPC','FIX','ALL']);
-export const RUN_SCHEME_LABEL={HPC:'HPC',FIX:'Non-HPC (Fixed)',ALL:'HPC + Non-HPC (saved before the split by scheme)'};
+export const RUN_SCHEMES=Object.freeze(['HPC','FIX','SITE','ALL']);
+export const RUN_SCHEME_LABEL={HPC:'HPC',FIX:'Non-HPC (Fixed)',SITE:'Site Staff',ALL:'HPC + Non-HPC (saved before the split by scheme)'};
 export const runScheme=value=>{const s=String(value??'').trim().toUpperCase();return RUN_SCHEMES.includes(s)?s:'';};
 // The scheme a salary master line puts the person in: 'NONE' while the scheme is not chosen.
 export const personScheme=master=>SCHEMES.includes(master?.scheme)?master.scheme:'NONE';
@@ -99,16 +104,16 @@ const heading=value=>text(value).toLowerCase().replace(/[^a-z0-9/.]+/g,' ').trim
 const yes=value=>!/^(n|no|0|false|not applicable|na)$/i.test(text(value));
 // One master line as entered or imported: {error} or the clean line. Sensitive numbers are kept as text, never rounded.
 export function checkMasterLine(row={}){
- const number=employeeNumber(row.employeeId??row.number),scheme=text(row.scheme).toUpperCase().replace(/^NON[- ]?HPC.*$|^FIXED.*$/,'FIX').replace(/^HPC.*$/,'HPC');
+ const number=employeeNumber(row.employeeId??row.number),scheme=text(row.scheme).toUpperCase().replace(/^SITE[ _-]?STAFF.*$/,'SITE').replace(/^NON[- ]?HPC.*$|^FIXED.*$/,'FIX').replace(/^HPC.*$/,'HPC');
  const skill=text(row.skill).toUpperCase(),fixedSalary=Number(String(row.fixedSalary??'').replace(/[,₹\s]/g,''))||0;
  const state=PT_STATES.find(s=>s.toLowerCase()===text(row.ptState).toLowerCase())||(/^mp$/i.test(text(row.ptState))?'Madhya Pradesh':/^mh$/i.test(text(row.ptState))?'Maharashtra':text(row.ptState)?'':'None');
  const messUnit=MESS_UNITS.find(u=>u===text(row.messUnit).toLowerCase())||(text(row.messUnit)?'':'none'),messAmount=Number(String(row.messAmount??'').replace(/[,₹\s]/g,''))||0;
  const monthlyOtherIncome=Number(String(row.monthlyOtherIncome??'').replace(/[,₹\s]/g,''))||0;
  const pan=text(row.pan).toUpperCase().replace(/\s+/g,''),uan=text(row.uan).replace(/\D/g,''),ifsc=text(row.ifsc).toUpperCase().replace(/\s+/g,''),accountNo=text(row.accountNo).replace(/[\s']/g,''),aadhaar=text(row.aadhaar).replace(/\D/g,'');
  if(!number)return {error:'No usable Employee ID. Write the CMPL number.'};
- if(!SCHEMES.includes(scheme))return {error:'Scheme must be HPC or FIX (Non-HPC, fixed salary).'};
+ if(!SCHEMES.includes(scheme))return {error:'Scheme must be HPC or FIX (Non-HPC, fixed salary), or SITE (Site Staff, fixed salary, no PH).'};
  if(scheme==='HPC'&&!SKILLS.includes(skill))return {error:'Skill category must be A, B, C or D: it decides the HPC rate Basic is worked on.'};
- if(scheme==='FIX'&&!(fixedSalary>0))return {error:'A fixed-salary employee needs the fixed monthly salary.'};
+ if(fixedScheme(scheme)&&!(fixedSalary>0))return {error:'A fixed-salary employee needs the fixed monthly salary.'};
  if(fixedSalary<0||fixedSalary>10000000)return {error:'The fixed monthly salary is not a sensible amount.'};
  if(monthlyOtherIncome<0||monthlyOtherIncome>1000000)return {error:'The monthly other income is not a sensible amount.'};
  if(state==='')return {error:'PT state must be Madhya Pradesh, Maharashtra or None.'};
@@ -120,7 +125,7 @@ export function checkMasterLine(row={}){
  if(ifsc&&!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc))return {error:'IFSC must be 11 characters, like SBIN0010455.'};
  if(accountNo&&!/^[0-9A-Z]{6,20}$/i.test(accountNo))return {error:'Account no. must be 6 to 20 letters or digits.'};
  if(aadhaar&&aadhaar.length!==12&&aadhaar.length!==4)return {error:'Aadhaar must be 12 digits (only the last 4 are kept).'};
- return {number,scheme,skill:scheme==='HPC'?skill:'',fixedSalary:scheme==='FIX'?fixedSalary:0,monthlyOtherIncome:Math.round(monthlyOtherIncome),ptState:state,messUnit,messAmount:messUnit==='none'?0:messAmount,pfApplicable:yes(row.pfApplicable??'yes'),
+ return {number,scheme,skill:scheme==='HPC'?skill:'',fixedSalary:fixedScheme(scheme)?fixedSalary:0,monthlyOtherIncome:Math.round(monthlyOtherIncome),ptState:state,messUnit,messAmount:messUnit==='none'?0:messAmount,pfApplicable:yes(row.pfApplicable??'yes'),
   pan,uan,bankName:text(row.bankName).slice(0,80),accountNo,ifsc,aadhaarLast4:aadhaar.slice(-4)};
 }
 // The rows of an Excel sheet (the first rows may be titles). Every line is a master line or a problem; a file with a
@@ -150,10 +155,13 @@ export function readMasterSheet(rows){
 // gender: the person's gender in Employee Master, for Maharashtra's slab for women (professionalTax).
 // otPaid: whether OT days are paid (shared/ot-switch.mjs). Off, the roster's OT days are not paid, also from a roster
 // locked before OT was switched off; an arrear revises a month as it was paid.
-// phPaid: false for HR Pulse's SITE_STAFF scheme (owner, 4 Dec 2026: "as similar to NON-HPC salary ... the PH (public
-// holiday) should not be calculated"; asked, he chose "PH not paid at all"): a public holiday not worked that the roster
-// pays (PH-P) is taken out of the payable days, and a public holiday worked is paid as the day worked, with no ex-gratia.
-export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,phPaid=true}){
+// Site Staff (scheme SITE; owner, 4 Dec 2026, "PH not paid at all"): a public holiday not worked that the roster pays (PH-P)
+// is taken out of the payable days, and a public holiday worked is paid as the day worked, with no ex-gratia.
+// The PH days (owner, 4 Dec 2026: "if user works 26 days and ph was in 8, so ph will be reflected in the working days and
+// if user works in ph it should show in other column as 1 days ... 26 days including ph and 1 days worked on ph = 27 days
+// (ph working will be in ex-gratia)"): phDays = the public holidays inside the payable days (PH-P and PH-W), phWorkedDays =
+// the PH worked paid again as ex-gratia, totalDays = payable days + PH worked (+ OT days while OT is paid).
+export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,phPaid=master?.scheme!=='SITE'}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
  const phNotPaid=phPaid?0:Math.max(0,Number(roster.phPaid)||0);
  const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phNotPaid,monthDays));
@@ -179,6 +187,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  // Mess to the paisa (owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103"); caliber-hr payroll does the same.
  const mess=!paid?0:master.messUnit==='day'?round2(master.messAmount*paid):master.messUnit==='month'?round2(master.messAmount):0;
  const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=phPaid?Number(roster.phWorkedDays)||0:0,exGratia=money((otDays+phWorkedDays)*exactDay);
+ const phDays=phPaid?Math.max(0,Number(roster.phPaid)||0)+(Number(roster.phWorkedDays)||0):0,totalDays=round2(paid+phWorkedDays+otDays);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
  const fy=financialYear(month),expected=(hpc?rate*PAY.basicDays:master.fixedSalary)+monthlyOtherIncome;
  const known=Math.min(Number(prior.months)||0,fy.before),missing=fy.before-known;
@@ -190,8 +199,8 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  const deductions=round2(epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction),net=round2(gross-deductions);
  return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
-  pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phWorkedDays,exGratia,toPay:round2(net+exGratia),
-  ...(phPaid?{}:{siteStaff:true,phNotPaid}),
+  pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phDays,phWorkedDays,totalDays,exGratia,toPay:round2(net+exGratia),
+  ...(phPaid?{}:{phNotPaid}),
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }
 // ---- Arrears (the ERP salary screen's Prepare Arrear, owner 30 Nov 2026) ----
@@ -270,7 +279,7 @@ export const SUM_FIELDS=Object.freeze(['earning','basic','otherAllowance','earne
 export function salaryTotals(lines){
  const totals=Object.fromEntries(SUM_FIELDS.map(field=>[field,0]));
  for(const line of lines)for(const field of SUM_FIELDS)totals[field]+=Number(line[field])||0;
- return {...totals,employees:lines.length,hpc:lines.filter(l=>l.scheme==='HPC').length,fixed:lines.filter(l=>l.scheme==='FIX').length};
+ return {...totals,employees:lines.length,hpc:lines.filter(l=>l.scheme==='HPC').length,fixed:lines.filter(l=>l.scheme==='FIX').length,siteStaff:lines.filter(l=>l.scheme==='SITE').length};
 }
 // Salary master by dropdown (owner, 30 Nov 2026: "For salary scheme it should have option to drop down to select it"):
 // Office HR picks scheme, skill category, PT state and the fixed salary on each line of the salary master and saves the
@@ -280,7 +289,7 @@ export function salaryTotals(lines){
 export function quickMasterLine(person,pick={},ptState='None'){
  const old=person?.master||{},value=(key,fallback='')=>pick[key]!==undefined?pick[key]:old[key]??fallback;
  const scheme=value('scheme');
- return {employeeId:person?.employeeId||'',scheme,skill:scheme==='FIX'?'':value('skill'),fixedSalary:value('fixedSalary'),monthlyOtherIncome:value('monthlyOtherIncome'),ptState:value('ptState',ptState),
+ return {employeeId:person?.employeeId||'',scheme,skill:fixedScheme(scheme)?'':value('skill'),fixedSalary:value('fixedSalary'),monthlyOtherIncome:value('monthlyOtherIncome'),ptState:value('ptState',ptState),
   messUnit:old.messUnit||'none',messAmount:old.messAmount||'',pfApplicable:old.pfApplicable===false?'No':'Yes',
   pan:old.pan||'',uan:old.uan||'',bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||'',aadhaar:''};
 }
@@ -307,12 +316,12 @@ export function checkRule(row={}){
  if(!key)return {error:'Write the designation.'};
  const scheme=text(row.scheme).toUpperCase();
  if(!scheme)return {designation,key,remove:true};
- if(!SCHEMES.includes(scheme))return {error:`${designation}: scheme must be HPC or FIX (Non-HPC, fixed salary).`};
+ if(!SCHEMES.includes(scheme))return {error:`${designation}: scheme must be HPC, FIX (Non-HPC, fixed salary) or SITE (Site Staff).`};
  const skill=text(row.skill).toUpperCase();
  if(scheme==='HPC'&&!SKILLS.includes(skill))return {error:`${designation}: choose the skill category A, B, C or D.`};
  const fixedSalary=Number(String(row.fixedSalary??'').replace(/[,₹\s]/g,''))||0;
- if(scheme==='FIX'&&!(fixedSalary>0&&fixedSalary<=10000000))return {error:`${designation}: a Non-HPC rule needs the fixed monthly salary.`};
- return {designation,key,scheme,skill:scheme==='HPC'?skill:'',fixedSalary:scheme==='FIX'?Math.round(fixedSalary):0};
+ if(fixedScheme(scheme)&&!(fixedSalary>0&&fixedSalary<=10000000))return {error:`${designation}: a fixed-salary rule needs the fixed monthly salary.`};
+ return {designation,key,scheme,skill:scheme==='HPC'?skill:'',fixedSalary:fixedScheme(scheme)?Math.round(fixedSalary):0};
 }
 const BUILT_FIELDS=['scheme','skill','fixedSalary','monthlyOtherIncome','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','origin'];
 export const sameMaster=(a,b)=>Boolean(a&&b)&&BUILT_FIELDS.every(key=>String(a[key]??'')===String(b[key]??''));
@@ -335,15 +344,18 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
   if(!existing.pan&&h.pan)fill.pan=h.pan;
   if(!existing.uan&&h.uan)fill.uan=h.uan;
   if(mess)Object.assign(fill,mess);
+  // Non-HPC or Site Staff on a fixed salary: HR Pulse's Salary Type decides which (SITE_STAFF sends phPaid false).
+  if(hr&&h.scheme==='FIX'&&fixedScheme(existing.scheme))fill.scheme=h.phPaid===false?'SITE':'FIX';
   return fill;
  }
- const hrScheme=SCHEMES.includes(h.scheme)?h.scheme:'';
+ // HR Pulse sends its SITE_STAFF as FIX with phPaid false (caliber-hr mis-salary-details.mjs): Site Staff here.
+ const hrScheme=h.scheme==='FIX'&&h.phPaid===false?'SITE':SCHEMES.includes(h.scheme)?h.scheme:'';
  const hrSkill=SKILLS.includes(h.skill)?h.skill:'';
  const scheme=hrScheme||rule?.scheme||'';
  const matchingRule=rule?.scheme===scheme?rule:null;
  const skill=scheme==='HPC'?(hrSkill||matchingRule?.skill||''):'';
  const hrFixed=Number(h.fixedSalary);
- const fixedSalary=scheme==='FIX'?(hrScheme!=='HPC'&&hrFixed>0&&hrFixed<=10000000?hrFixed:Number(matchingRule?.fixedSalary)||0):0;
+ const fixedSalary=fixedScheme(scheme)?(hrScheme!=='HPC'&&hrFixed>0&&hrFixed<=10000000?hrFixed:Number(fixedScheme(rule?.scheme)?rule.fixedSalary:matchingRule?.fixedSalary)||0):0;
  if(!scheme&&!skill)return null;
  const pay={scheme,skill,fixedSalary,origin:hrScheme||hrSkill?'hr':'rule'};
  const old=existing||{};
@@ -356,7 +368,7 @@ export function masterProblem(master){
  const missing=[];
  if(!SCHEMES.includes(master?.scheme))missing.push('Scheme');
  if(master?.scheme==='HPC'&&!SKILLS.includes(master?.skill))missing.push('Skill');
- if(master?.scheme==='FIX'&&!(master.fixedSalary>0))missing.push('Fixed Salary (Non-HPC)');
+ if(fixedScheme(master?.scheme)&&!(master.fixedSalary>0))missing.push(master.scheme==='SITE'?'Fixed Salary (Site Staff)':'Fixed Salary (Non-HPC)');
  return missing.length?'Missing: '+missing.join(', '):'';
 }
 // Bank details are not needed to calculate, but the bank file cannot pay without them.

@@ -142,7 +142,7 @@ test('the salary master is counted as its screen would show it, and nothing is w
  const glance=await salary.masterGlance(),majri=glance.sites.find(one=>one.siteKey===MAJRI);
  assert.equal(glance.hrWarning,'');
  // 8812 and 2602 can be built; 3301 has a scheme but no skill; 9999 is not in HR Pulse. Only 2602 lacks a bank account.
- assert.deepEqual([majri.lines.length,majri.schemes,majri.missing,majri.noBank],[4,{HPC:2,FIX:1,NONE:1},2,1]);
+ assert.deepEqual([majri.lines.length,majri.schemes,majri.missing,majri.noBank],[4,{HPC:2,FIX:1,SITE:0,NONE:1},2,1]);
  assert.deepEqual([await count('mis_salary_master'),await count('mis_salary_master_log'),calls.hr],[0,0,1],'nothing saved by the dashboard\'s read');
  assert.ok(!JSON.stringify(glance).includes('38200114567')&&!JSON.stringify(glance).includes('SBIN0010455'),'no bank detail in the answer');
  // The Salary master screen's own read, for the same people: the same counts (and it saves what it built).
