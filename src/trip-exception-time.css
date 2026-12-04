@@ -18,15 +18,27 @@
 .trip-exception-time :is(.te-form,.te-code,.te-actions) button.te-quiet{background:#fff;color:#51317d}
 .trip-exception-time :is(.te-form,.te-code,.te-actions) button:disabled{opacity:.5;cursor:not-allowed}
 .trip-exception-time .te-stops{border-collapse:collapse;width:100%}
-.trip-exception-time .te-stops th{position:sticky;top:0;background:#f3f1f7;text-align:left;font-weight:800;padding:6px 8px}
+.trip-exception-time .te-stops th{position:sticky;top:calc(var(--mis-top-stick,0px) + var(--step-head,0px));z-index:6;background:#f3f1f7;text-align:left;font-weight:800;padding:6px 8px}
 .trip-exception-time .te-stops td{padding:4px 8px;border-top:1px solid #e5e7eb}
 .trip-exception-time .te-stops td input[aria-label=Note]{width:100%;min-width:180px}
 .trip-exception-time .te-code{display:grid;gap:6px;padding:8px 12px;border-left:4px solid #51317d;background:#f7f5fb}
 .trip-exception-time .te-code-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.trip-exception-time .te-code input{width:9ch;letter-spacing:.2em;text-align:center}
+.trip-exception-time .te-code input{width:12ch;letter-spacing:.2em;text-align:center}
+.trip-exception-time .te-code input::placeholder{letter-spacing:normal}
+.trip-exception-time .te-form>button{justify-self:start}
 .trip-exception-time .te-status,.trip-exception-time .te-hint{margin:0}
 .trip-exception-time .te-hint{color:#4b5563;font-size:13px}
 .trip-exception-time .te-error{margin:0;padding:8px 12px;border-radius:6px;background:#fdecea;color:#8a1c14;font-weight:700}
 .trip-exception-time .te-notice{margin:0;padding:8px 12px;border-radius:6px;background:#e8f5ec;color:#1d5f33;font-weight:700}
 .trip-exception-time .te-empty{color:#4b5563}
 .trip-exception-time .te-sr{position:absolute;left:-9999px}
+/* Night: the page's own boxes, fields and notes (the Step headings and tables are ReportSection's and follow the theme). */
+:root[data-theme="dark"] .trip-exception-time .te-head p,:root[data-theme="dark"] .trip-exception-time .te-hint,:root[data-theme="dark"] .trip-exception-time .te-empty{color:#c9c2d6}
+:root[data-theme="dark"] .trip-exception-time :is(.te-head,.te-form,.te-code,.te-date) :is(select,input){background:#1d1a26;color:#f3eff8;border-color:#5b5470}
+:root[data-theme="dark"] .trip-exception-time .te-fields{border-color:#5b5470}
+:root[data-theme="dark"] .trip-exception-time .te-stops th{background:#2a2438;color:#f3eff8}
+:root[data-theme="dark"] .trip-exception-time .te-stops td{border-top-color:#3b3450}
+:root[data-theme="dark"] .trip-exception-time .te-code{background:#2a2438;color:#f3eff8;border-left-color:#b79be0}
+:root[data-theme="dark"] .trip-exception-time :is(.te-form,.te-code,.te-actions) button.te-quiet{background:#1d1a26;color:#e6d9f7;border-color:#b79be0}
+:root[data-theme="dark"] .trip-exception-time .te-error{background:#4a1d1a;color:#ffd5d0}
+:root[data-theme="dark"] .trip-exception-time .te-notice{background:#17381f;color:#c9f0d4}
