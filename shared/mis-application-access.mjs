@@ -213,8 +213,8 @@ export function misRequestAllowed(session,req){
  if(route==='/api/log-books/meter-fault/approvers')return read&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
  if(route==='/api/log-books/meter-fault'||/^\/api\/log-books\/meter-fault\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
  // Trip Timing exception time (spec 2026-12-03): asked, read and verified from the Trip Timing report page.
- if(route==='/api/log-books/trip-exceptions/site'||route==='/api/log-books/trip-exceptions/sites')return read&&['Vehicle Log Book','Trip Card Bulk Scan','Reports'].some(allowed);
- if(route==='/api/log-books/trip-exceptions'||/^\/api\/log-books\/trip-exceptions\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan','Reports'].some(allowed);
+ if(route==='/api/log-books/trip-exceptions/site'||route==='/api/log-books/trip-exceptions/sites')return read&&TRIP_EXCEPTION_RIGHTS.some(allowed);
+ if(route==='/api/log-books/trip-exceptions'||/^\/api\/log-books\/trip-exceptions\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&TRIP_EXCEPTION_RIGHTS.some(allowed);
  if(route.startsWith('/api/log-books/vehicle'))return allowed('Vehicle Log Book');
  if(/^\/api\/log-books\/lmv(?:\/|$)/.test(route))return allowed('Vehicle Log Book');
  // VTC Training (shared/vtc-training.mjs) is saved beside Present — 0 trips, by the same people.

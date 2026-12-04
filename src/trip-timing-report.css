@@ -46,7 +46,6 @@
 .tt-report .tt-exception-list li span{color:#3d6a4b}
 .tt-report .tt-exception-hint{margin:0;font-size:13px}
 .tt-report .tt-given,.tt-report .tt-chips button.tt-given{background:#e3f4e8;color:#17502a}
-/* The bar keeps its light colours at night, as the summary line above the table does. */
 /* Step 2 stays in view while its dates scroll (owner, 16 Nov 2026): the heading under the app's top bar, then the line with
    the shifts and the minutes of each colour under the heading, as long as the table fits the width (data-tt-fits). Both
    heights are measured by the report (--tt-stick, --tt-head). */

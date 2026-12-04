@@ -38,6 +38,8 @@ const notKept=()=>Object.assign(new Error('The report reading could not be kept.
 //                                   cards, masters, batches and fleet (timingDayList);
 // readDays(req,{days,live})         those site-days' cards, stored piece or text (timingDays);
 // readBreakdowns(login,{from,to,siteAllowed})  Pulse's breakdowns for that person, or null when Pulse is not connected.
+// approvedRules({from,to,scope})    the approved exception rules (stops and breakfast versions) of the dates for that scope; read
+//                                   only for the approved view of the timing report, at every press (not part of the held reading).
 export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directLane,readMarks,readDayList,readDays,readBreakdowns=null,approvedRules=async()=>[],now=()=>Date.now(),runner=createTimingRunner()}){
  // Reads in progress, so that people asking for the same reading at once share one database read.
  const reading=new Map(),pulseHeld=new Map();
