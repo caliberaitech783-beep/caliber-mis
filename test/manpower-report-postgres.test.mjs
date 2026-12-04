@@ -144,6 +144,42 @@ test('attendance weeks and HR feed days kept in the database are found by a fres
  assert.deepEqual((await pool.query('SELECT family,count(*)::int AS n FROM mis_report_kept GROUP BY family ORDER BY family')).rows,families);
 });
 
+// The four Manpower views keep their weeks the same way (Stage 2, 4 Dec 2026).
+test('Manpower view weeks kept in the database are found by a fresh server, and a saved card builds its week again',{skip:!connectionString},async t=>{
+ const {default:express}=await import('express');
+ const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
+ const {createTextCache}=await import('../server/services/attendance-answer-cache.mjs');
+ const {buildReportInWorker}=await import('../server/services/report-build-pool.mjs');
+ const {pool}=await booksFixture(t,'viewkept');
+ const clock=Date.parse('2026-11-10T12:00:00+05:30');
+ const serve=async()=>{
+  const builds=[],app=express();
+  const api=registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,answerCache:createTextCache(),otDays:createTextCache(),clock:()=>clock,
+   buildInWorker:(task,input)=>{builds.push(task);return buildReportInWorker(task,input);},protect:[(req,res,next)=>{req.logBookScope={sites:['sasti ob']};next();}]});
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
+  const read=async view=>{
+   const response=await fetch(`http://127.0.0.1:${server.address().port}/api/reports/manpower?from=2026-11-10&to=2026-11-10&view=${view}`),body=await response.json();
+   assert.equal(response.status,200,JSON.stringify(body));await api.kept.flush();return {...body,generatedAt:''};
+  };
+  return {builds,read};
+ };
+ const weeksBuilt=list=>list.filter(name=>name==='manpower-view-week').length;
+ const rows=async()=>(await pool.query("SELECT count(*)::int AS n FROM mis_report_kept WHERE family IN ('manpower-equipment','manpower-performance')")).rows[0].n;
+ // Each view's week is built once and kept in the database.
+ const first=await serve(),equipment=await first.read('equipment'),performance=await first.read('performance');
+ assert.equal(weeksBuilt(first.builds),2);assert.equal(await rows(),2);
+ assert.deepEqual(performance.performance.map(p=>[p.shift,p.hours]),[['S1',8],['S2',7]]);
+ // A fresh server finds both weeks and builds neither; the answers are the same.
+ const second=await serve();
+ assert.deepEqual(await second.read('equipment'),equipment);assert.deepEqual(await second.read('performance'),performance);
+ assert.equal(weeksBuilt(second.builds),0,'no week built');
+ // Shift B's card corrected: its week is built again with the new hours; the newer piece replaces the older one.
+ await pool.query("UPDATE mis_log_books SET data=jsonb_set(data,'{closingHmr}','106'),revision=revision+1 WHERE id=2");
+ const corrected=await second.read('performance');
+ assert.equal(weeksBuilt(second.builds),1);assert.deepEqual(corrected.performance.map(p=>[p.shift,p.hours]),[['S1',8],['S2',6]]);
+ assert.equal(await rows(),2,'one row per slot');
+});
+
 // 28 Nov 2026 (owner: "plz make the MIS read faster also"): the master lists are read again only when their mark moves.
 // The mark is made of every line's id and the number of the change that last wrote it (xmin); this is the real database
 // saying that it moves with every insert, edit and delete, that nothing else moves it, and that it belongs to the read's

@@ -1,7 +1,7 @@
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
-import {manpowerFilters,buildManpowerReport,attendanceWindows,joinManpowerReports,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS,clockMark} from '../rules/manpower-report.mjs';
+import {manpowerFilters,buildManpowerReport,attendanceWindows,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS,clockMark} from '../rules/manpower-report.mjs';
 import {createKeptPieces} from '../services/report-kept.mjs';
 import {reportPrebuildEnabled} from '../services/report-pieces.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
@@ -200,7 +200,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // push out the weeks the attendance screens keep). The same rule for a test that gives one store.
  dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,otDates=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches}),
  // keep: the database tier of the stores below (mis_report_kept; REPORT_PREBUILD=0 turns it off). clock: the time of a read.
- keep=reportPrebuildEnabled(),clock=Date.now}){
+ // viewWeeks: the store of the four Manpower views' weeks (Stage 2, 4 Dec 2026).
+ keep=reportPrebuildEnabled(),clock=Date.now,viewWeeks=answerCache}){
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
  // The dates of the HR feed being built now, by piece key: a second read that needs one waits for it instead of building it too.
@@ -212,7 +213,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // The register's weeks and the HR feed's days, the same way.
  const keptWeeks=answerCache?createKeptPieces({pool,memory:answerCache,family:'attendance-week',keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep}):null;
  const keptDays=dayPieces?createKeptPieces({pool,memory:dayPieces,family:'attendance-day',keepMs:ATTENDANCE_DAY_KEEP_MS,enabled:keep}):null;
- const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays].filter(Boolean);
+ // The Manpower views' weeks (see readWeeks), one family per view (manpower-category, manpower-performance, ...).
+ const keptViews=viewWeeks?new Map(Object.keys(MANPOWER_VIEWS).map(view=>[view,createKeptPieces({pool,memory:viewWeeks,family:'manpower-'+view,keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep})])):null;
+ const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays,...(keptViews?keptViews.values():[])].filter(Boolean);
  const otSeen=new Map(),rememberOt=(slot,parts)=>{otSeen.delete(slot);otSeen.set(slot,parts);if(otSeen.size>4000)otSeen.delete(otSeen.keys().next().value);};
  app.get('/api/reports/manpower',...protect,async(req,res,next)=>{
   try{
@@ -226,7 +229,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     if(timing.header)res.set('Server-Timing',timing.header);
     return res.set('Cache-Control','private, no-store').type('application/json').send(body);
    }
-   if(Object.hasOwn(MANPOWER_VIEWS,req.query.view))return res.set('Cache-Control','private, no-store').json(await readWeeks(req,filters,req.query.view));
+   if(Object.hasOwn(MANPOWER_VIEWS,req.query.view))return res.set('Cache-Control','private, no-store').type('application/json').send(await readWeeks(req,filters,req.query.view));
    const body=await lane.run(reportKey('manpower',req),async()=>{
    let client;
    try{
@@ -364,11 +367,18 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await Promise.allSettled(builds);throw error;}
   finally{client?.release();}
  });
+ // 4 Dec 2026 (Stage 2): each week of a view is kept (in memory, and in the database for a fresh server) by a key made of
+ // everything it is built from: the view, the login's sites and the sites read, the week's dates and filters, the masters,
+ // the batches of the week and the day on either side, the site names of every batch of the dates asked (the build names
+ // each site by them), the fingerprint of every site-day's cards and of their batch links, the zero-trip entries, HR's
+ // changes, and the clock mark of the week's dates (a shift that ends changes which shifts are missing their batch). A
+ // repeat open builds no week; a saved card or a locked batch builds only its week again. The weeks are joined on a worker.
  const readWeeks=(req,filters,view)=>lane.run(reportKey('manpower-'+view,req),async()=>{
-  let client;
+  let client;const keptView=keptViews?.get(view)??null;
   try{
    client=await pool.connect();
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   const now=clock();
    let sites=await filterLogBookSites(client,req.logBookScope);
    if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
    const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
@@ -376,25 +386,43 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
    [filters.from,filters.to,filters.site?[canonicalSiteName(filters.site)]:req.logBookScope.sites]);
    if(attendance.length>50000)throw Object.assign(new Error('This range contains too many attendance entries. Select a shorter date range.'),{status:400});
-   const {mastersJson}=await keptMasters(client);
+   const {shifts,mastersJson,mastersKey}=await keptMasters(client);
    const hrAbsent=(await readHrAbsences(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey));
    const batches=(await client.query(`SELECT id,name,site,book_date::text AS report_date,closed_at,shift,stage FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.from,filters.to])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
-   const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),parts=[];
-   for(const window of attendanceWindows(filters.from,filters.to)){
-    const range=manpowerFilters({...filters,...window}),rowsJson=await slimCards(client,range,sites,REPORT_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
+   const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites??null};
+   const signedDays=keptView?[...(await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,[])).values()]:[];
+   const marks=new Map(keptView?(await client.query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
+   const batchSites=[...new Set(batches.map(b=>String(b.site??'')))].sort();
+   const plans=attendanceWindows(filters.from,filters.to).map(window=>{
+    const range=manpowerFilters({...filters,...window}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
+    // Every week is still given the batches of all the dates asked, as before.
+    const plan={window,range,input:{scope,attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),mastersJson,batches,filters:range,view,hrChanges:hrAbsent.filter(c=>near(c.date)),now}};
+    if(keptView){
+     const weekDates=[];for(let date=window.from;date<=window.to;date=nextReportDate(date))weekDates.push(date);
+     plan.key=fingerprint('manpower-view-week',view,sortedSites(scope.sites),sortedSites(sites),range,mastersKey,inOrder(batches.filter(b=>near(b.report_date))),batchSites,
+      inOrder(signedDays.filter(d=>near(d.date)).map(d=>[d.site,d.date,d.signature,marks.get(d.site+'\u0000'+d.date)||''])),inOrder(plan.input.attendance),inOrder(plan.input.hrChanges),clockMark(shifts,weekDates,now));
+     plan.slot=fingerprint('manpower-view-slot',view,sortedSites(scope.sites),sortedSites(sites),range);
+    }
+    return plan;
+   });
+   if(keptView)await keptView.load(client,plans.map(plan=>plan.key));
+   const weeks=[];
+   for(const plan of plans){
+    const kept=keptView?keptView.get(plan.key):null;
+    if(kept){weeks.push({window:plan.window,json:kept});continue;}
+    const rowsJson=await slimCards(client,plan.range,sites,REPORT_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
     // The week is built on a worker thread (buildManpowerWeek), so card saving is not frozen while a month is read;
     // the cards and masters go over as JSON text, the cheapest hand-over for the main thread.
-    parts.push({window,report:await buildInWorker('manpower-week',{rowsJson,scope:{sites:req.logBookScope?.sites??null},attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),mastersJson,batches,filters:range,view,hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo)})});
+    const packed=await buildInWorker('manpower-view-week',{...plan.input,rowsJson});
+    if(keptView)keptView.set(plan.key,packed,ATTENDANCE_WEEK_KEEP_MS,{slot:plan.slot,date:plan.window.to,sites:scope.sites});
+    weeks.push({window:plan.window,json:packed});
    }
    await client.query('COMMIT');
    client.release();client=null;
-   // The Category counts of every card are worked out on the worker too (about 1.3 s for a month of every site).
-   const cells=MANPOWER_VIEWS[view].includes('cells')?await buildInWorker('manpower-cells',JSON.stringify(parts.flatMap(({report})=>report.details))):undefined;
-   const report=joinManpowerReports(parts,filters,view,{cells}),fleetSites=new Set(report.otSites.filter(s=>siteAllowed(req.logBookScope,s.site)).map(s=>s.siteKey));
-   return {...report,...(report.fleet?{fleet:report.fleet.filter(m=>fleetSites.has(m.siteKey)),fleetWork:report.fleetWork.filter(w=>fleetSites.has(w.siteKey))}:{}),
-    ...(report.attendanceShifts?{attendanceShifts:report.attendanceShifts.filter(s=>siteAllowed(req.logBookScope,s.siteKey))}:{}),
-    otSites:report.otSites.filter(s=>siteAllowed(req.logBookScope,s.site)),attendanceSites:report.attendanceSites.filter(s=>siteAllowed(req.logBookScope,s.site)),generatedAt:new Date().toISOString()};
+   // The weeks are joined, the Category counts of every card worked out (about 1.3 s for a month of every site) and the
+   // answer cut to the login's sites on the worker too.
+   return await buildInWorker('manpower-view-answer',{weeks,filters,view,scope});
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client?.release();}
  });

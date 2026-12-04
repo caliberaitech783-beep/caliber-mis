@@ -3,7 +3,7 @@
 // so a month of every site does not freeze card saving on the server's main thread; the result is the same either way.
 // The cards and the masters may come as JSON text (rowsJson, mastersJson): handing one string to a worker costs the main
 // thread about a third of copying 30,000 card objects (17 Nov 2026 measurement: 140 ms against 420 ms a week).
-import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells,joinOtDays,nextReportDate} from './manpower-report.mjs';
+import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells,joinOtDays,joinManpowerReports,MANPOWER_VIEWS,nextReportDate} from './manpower-report.mjs';
 import {sliceAttendanceDay} from './attendance-read.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
@@ -56,3 +56,16 @@ export function otAnswerJson({days,filters,scope,generatedAt=new Date().toISOStr
 }
 // The Manpower by Category counts of a month's card keys (JSON text of the joined weeks' details lines).
 export const manpowerCellsOf=detailsJson=>manpowerCategoryCells(typeof detailsJson==='string'?JSON.parse(detailsJson):detailsJson);
+// The four Manpower views kept a week at a time (Stage 2 of "every report ready at 4 a.m.", 4 Dec 2026): a week is built
+// for its key (server/routes/manpower-report-api.mjs readWeeks) and kept as its JSON text, packed.
+export const manpowerViewWeekPacked=input=>packJson(JSON.stringify(buildManpowerWeek(input)));
+// The answer of a view, joined from its weeks (packed or plain JSON text) on the worker, with the Category counts when the
+// view shows them, cut to the login's sites, as the JSON text that is sent.
+export function manpowerViewsAnswerJson({weeks,filters,view,scope,generatedAt=new Date().toISOString()}){
+ const parts=weeks.map(({window,json})=>({window,report:JSON.parse(unpackJson(json))})),allowed=site=>siteAllowed(scope,site);
+ const cells=MANPOWER_VIEWS[view].includes('cells')?manpowerCategoryCells(parts.flatMap(({report})=>report.details||[])):undefined;
+ const report=joinManpowerReports(parts,filters,view,{cells}),fleetSites=new Set(report.otSites.filter(s=>allowed(s.site)).map(s=>s.siteKey));
+ return JSON.stringify({...report,...(report.fleet?{fleet:report.fleet.filter(m=>fleetSites.has(m.siteKey)),fleetWork:report.fleetWork.filter(w=>fleetSites.has(w.siteKey))}:{}),
+  ...(report.attendanceShifts?{attendanceShifts:report.attendanceShifts.filter(s=>allowed(s.siteKey))}:{}),
+  otSites:report.otSites.filter(s=>allowed(s.site)),attendanceSites:report.attendanceSites.filter(s=>allowed(s.site)),generatedAt});
+}

@@ -327,6 +327,32 @@ test('a date built again says what changed in its key',()=>{
  assert.deepEqual(otKeyChange(parts(),parts({mastersKey:'n',entries:[{id:1}],changes:[{id:'c'}]})),['a master changed','zero-trip entries changed','HR Pulse absences changed']);
  assert.ok(!JSON.stringify(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','9:9:9|',''])))).includes('Sasti'),'no site name');
 });
+// Stage 2 of "every report ready at 4 a.m." (4 Dec 2026): the four Manpower views keep their weeks by a key made of
+// everything a week is built from, as the attendance register does.
+test('the Manpower views keep their weeks: a repeat open builds none, a changed card or a shift end builds only its week again',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'equipment'};
+ // Shift B and C of 16 Nov at Sasti have no batch yet: whether they are due depends on the clock.
+ const batches=lockedBatches().filter(b=>!(b.report_date==='2026-11-16'&&b.site===site&&b.shift!=='S1'));
+ let now=Date.parse('2026-11-16T14:00:00+05:30');
+ const direct=()=>buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches,now});
+ const builds=[],h=apiHarness({sites:null},cards,{batches,builds,more:{clock:()=>now}});
+ const weekBuilds=()=>builds.filter(t=>t==='manpower-view-week').length;
+ const same=r=>{const one=direct();assert.deepEqual(r.attendanceEquipment,one.attendanceEquipment);assert.deepEqual(r.attendanceShifts,one.attendanceShifts);assert.deepEqual(r.totals,one.totals);};
+ const first=await h.run(range);assert.equal(first.status,200,JSON.stringify(first.result));same(first.result);assert.equal(weekBuilds(),3);
+ const again=await h.run(range);assert.equal(weekBuilds(),3,'a repeat open builds no week');
+ assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
+ // A card of 2 Nov edited: only the first week (1 to 7 Nov, with 31 Oct and 8 Nov beside it) has it.
+ cards[0]={...cards[0],revision:2,data:{...cards[0].data,closingHmr:109}};
+ same((await h.run(range)).result);assert.equal(weekBuilds(),4,'only the week of 2 Nov is built again');
+ // 21:30 on 16 Nov: Shift B of the 16th has ended with no batch. Only the last week is built again, and shows it missing.
+ now=Date.parse('2026-11-16T21:30:00+05:30');
+ const late=await h.run(range);assert.equal(weekBuilds(),5,'only the week of today');same(late.result);
+ assert.ok(late.result.attendanceShifts.some(s=>s.date==='2026-11-16'&&s.shift==='S2'&&s.state==='none'));
+ // Another view never uses these weeks.
+ await h.run({...range,view:'performance'});assert.equal(weekBuilds(),8);
+});
 test('Manpower by Category, Reconciliation, Shift Performance and Equipment Wise over a month are read a week at a time and match one build',async()=>{
  // 17 Nov 2026: the four other Manpower tabs read a month of every site in one go and stopped at 50,000 cards, as OT did.
  const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
