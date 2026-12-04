@@ -4,25 +4,32 @@ import {randomUUID} from 'node:crypto';
 import {registerManpowerReports} from '../server/routes/manpower-report-api.mjs';
 import {SHIFT_ATTENDANCE_SCHEMA} from '../server/routes/shift-attendance.mjs';
 import {VLB_TRIP_HANDOVER_SCHEMA} from '../server/rules/vlb-trip-handover-schema.mjs';
+import {REPORT_KEPT_SCHEMA} from '../server/services/report-kept.mjs';
 
 const connectionString=process.env.DELETION_TEST_DATABASE_URL;
-test('manpower HTTP report reads scoped saved books and batches from PostgreSQL',{skip:!connectionString},async t=>{
+// The saved books of one day (10 Nov 2026): Shift A and B cards of one driver at Sasti, one at Jayant, one deleted.
+async function booksFixture(t,prefix){
  const target=new URL(connectionString);assert.ok(['localhost','127.0.0.1'].includes(target.hostname)&&target.pathname==='/caliber_mis');
- const {default:pg}=await import('pg'),{default:express}=await import('express');
- const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
- const schema='manpower_'+randomUUID().replaceAll('-',''),bootstrap=new pg.Client({connectionString});await bootstrap.connect();await bootstrap.query('CREATE SCHEMA '+schema);
+ const {default:pg}=await import('pg');
+ const schema=prefix+'_'+randomUUID().replaceAll('-',''),bootstrap=new pg.Client({connectionString});await bootstrap.connect();await bootstrap.query('CREATE SCHEMA '+schema);
  const pool=new pg.Pool({connectionString,options:'-c search_path='+schema});
  t.after(async()=>{await pool.end();await bootstrap.query('DROP SCHEMA '+schema+' CASCADE');await bootstrap.end();});
  await pool.query(`CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);
   CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,deleted_at TIMESTAMPTZ,revision INTEGER NOT NULL DEFAULT 1);
   CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY,name TEXT,site TEXT,book_date DATE,closed_at TIMESTAMPTZ,archived_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,shift TEXT,stage TEXT,closure_revision INTEGER NOT NULL DEFAULT 0);
-  CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id BIGINT);`+SHIFT_ATTENDANCE_SCHEMA+VLB_TRIP_HANDOVER_SCHEMA);
+  CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id BIGINT);`+SHIFT_ATTENDANCE_SCHEMA+VLB_TRIP_HANDOVER_SCHEMA+REPORT_KEPT_SCHEMA);
  for(const [id,master_name,record_data] of [[1,'Equipment master',{door:'V1',site:'Sasti OC',category:'Vehicle',group:'Tipper',make:'Volvo',model:'FMX'}],[21,'Employee master',{caliberId:'101',caliberCode:'CMLL101',name:'Example Driver'}],[31,'Shift Master',{site:'Sasti OC',shiftCode:'A',startTime:'05:00',endTime:'13:00'}],[32,'Shift Master',{site:'Sasti OC',shiftCode:'B',startTime:'13:00',endTime:'21:00'}]])await pool.query('INSERT INTO master_records VALUES($1,$2,$3)',[id,master_name,record_data]);
  const batchId=randomUUID();await pool.query("INSERT INTO mis_vlb_batches VALUES($1,'TEST BATCH','Sasti OC','2026-11-10',NOW(),NULL,NULL,'S1','closed')",[batchId]);
  for(const [id,shift,site,deleted] of [[1,1,'Sasti OC',null],[2,2,'Sasti OC',null],[3,1,'Jayant OC',null],[4,1,'Sasti OC','2026-11-11']]){
   const data={bookDate:'2026-11-10',location:site,door:'V1',assetId:1,employeeId:21,caliberId:'101',shiftId:30+shift,bookShiftCode:'S'+shift,shiftName:'Shift '+(shift===1?'A':'B'),masterShiftStart:shift===1?'05:00':'13:00',openingHmr:100,closingHmr:shift===1?108:107,openingKmr:100,closingKmr:140,trips:[{equipmentName:'E1',tripCount:5}],timeMode:'without'};
   await pool.query("INSERT INTO mis_log_books VALUES($1,$2,'vehicle','2026-11-10',$3,1,$4,$5)",[id,'CARD-'+id,site,data,deleted]);if(id===1)await pool.query('INSERT INTO mis_vlb_batch_entries VALUES($1,$2)',[batchId,id]);
  }
+ return {pool,batchId};
+}
+test('manpower HTTP report reads scoped saved books and batches from PostgreSQL',{skip:!connectionString},async t=>{
+ const {default:express}=await import('express');
+ const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
+ const {pool,batchId}=await booksFixture(t,'manpower');
  const app=express();registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,protect:[(req,res,next)=>{if(req.headers.authorization!=='Bearer fixture')return res.status(401).json({error:'Sign in'});req.logBookScope={sites:['sasti ob']};next();}]});app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
  const url=`http://127.0.0.1:${server.address().port}/api/reports/manpower?from=2026-11-10&to=2026-11-10`;
@@ -55,6 +62,44 @@ test('manpower HTTP report reads scoped saved books and batches from PostgreSQL'
  const counts=await (await fetch(url+'&view=category-counts',{headers:{Authorization:'Bearer fixture'}})).json();
  assert.deepEqual(counts.cells,manpowerCategoryCells(payload.details));assert.deepEqual(counts.summary,payload.summary);assert.deepEqual(counts.totals,payload.totals);assert.equal(counts.details,undefined);
  const cards=await (await fetch(url+'&view=category-cards',{headers:{Authorization:'Bearer fixture'}})).json();assert.deepEqual(cards.details,payload.details);
+});
+
+// Stage 2 of "every report ready at 4 a.m." (4 Dec 2026): OT dates are kept in the database as well, so a fresh server
+// (a release, the other instance) finds them and builds none; and today and yesterday are kept too, until a shift ends.
+test('OT dates kept in the database are found by a fresh server, and today is built again only when a shift ends',{skip:!connectionString},async t=>{
+ const {default:express}=await import('express');
+ const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
+ const {createTextCache}=await import('../server/services/attendance-answer-cache.mjs');
+ const {buildReportInWorker}=await import('../server/services/report-build-pool.mjs');
+ const {keptSites}=await import('../server/services/report-kept.mjs');
+ const {pool}=await booksFixture(t,'otkept');
+ let clock=Date.parse('2026-11-10T12:00:00+05:30');
+ const serve=async()=>{
+  const builds=[],app=express();
+  const api=registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,answerCache:createTextCache(),otDays:createTextCache(),clock:()=>clock,
+   buildInWorker:(task,input)=>{builds.push(task);return buildReportInWorker(task,input);},protect:[(req,res,next)=>{req.logBookScope={sites:['sasti ob']};next();}]});
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
+  const read=async()=>{
+   const response=await fetch(`http://127.0.0.1:${server.address().port}/api/reports/manpower?from=2026-11-10&to=2026-11-10&view=ot`),body=await response.json();
+   assert.equal(response.status,200,JSON.stringify(body));await api.kept.flush();return {...body,generatedAt:''};
+  };
+  return {builds,read};
+ };
+ // 12:00 on 10 Nov: the date is today. It is built once and kept, with its cards, in the database.
+ const first=await serve(),answer=await first.read();
+ assert.deepEqual(first.builds,['manpower-ot-days','manpower-ot-answer']);assert.equal(answer.ot[0].severity,'red');
+ const kept=(await pool.query('SELECT family,book_date::text AS date,sites FROM mis_report_kept ORDER BY family')).rows;
+ assert.deepEqual(kept.map(r=>[r.family,r.date]),[['ot','2026-11-10'],['ot-cards','2026-11-10']]);
+ assert.deepEqual(kept[0].sites,keptSites(['sasti ob']),'the piece names the login\'s sites');
+ // 12:30: no shift has ended since. A fresh server finds the date and its cards in the database and builds none.
+ clock=Date.parse('2026-11-10T12:30:00+05:30');
+ const second=await serve();
+ assert.deepEqual(await second.read(),answer);assert.deepEqual(second.builds,['manpower-ot-answer'],'the fresh server builds no date');
+ assert.deepEqual(await first.read(),answer);assert.deepEqual(first.builds.slice(2),['manpower-ot-answer'],'today is kept while no shift ends');
+ // 13:30: Shift A ended at 13:00, so today is built again (its cards are found); the newer piece replaces the older one.
+ clock=Date.parse('2026-11-10T13:30:00+05:30');
+ await first.read();assert.deepEqual(first.builds.slice(3),['manpower-ot-days','manpower-ot-answer']);
+ assert.equal((await pool.query("SELECT count(*)::int AS n FROM mis_report_kept WHERE family='ot'")).rows[0].n,1,'one row per slot');
 });
 
 // 28 Nov 2026 (owner: "plz make the MIS read faster also"): the master lists are read again only when their mark moves.

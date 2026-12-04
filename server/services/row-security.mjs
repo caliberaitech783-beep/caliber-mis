@@ -67,7 +67,8 @@ export async function initializeRowSecurity(pool,{enabled=false}={}){
    WHEN current_setting('mis.request_scope',true)::jsonb->>'mode'='all' THEN true
    WHEN input IS NULL THEN false
    ELSE NOT EXISTS (SELECT 1 FROM unnest(input) AS listed(site) WHERE NOT mis_security.site_allowed(listed.site)) END $scope$`);
- await client.query(REPORT_KEPT_SCHEMA);
+ // One statement at a time: a database that prepares every query (PGlite) takes one command per query.
+ for(const statement of REPORT_KEPT_SCHEMA.split(';').map(text=>text.trim()).filter(Boolean))await client.query(statement);
  await client.query('DROP POLICY IF EXISTS mis_report_kept_site_scope ON mis_report_kept');
  await client.query('DROP POLICY IF EXISTS mis_report_kept_backend ON mis_report_kept');
  await client.query(`CREATE POLICY mis_report_kept_backend ON mis_report_kept AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
