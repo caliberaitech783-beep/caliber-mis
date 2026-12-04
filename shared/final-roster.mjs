@@ -153,7 +153,9 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  const extra=duties.length>1&&!OT_PAID?` · ${duties.length} shifts (OT is not calculated for now)`:duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
  if(holiday){
   if(worked)return {mark:'PH-W',ot,shifts,note:`${holiday.name}: worked · ${from}${extra}`};
-  if(od||vtc)return {mark:'OD',ot:0,note:`${holiday.name} · On Duty (OD)${od?'':': VTC training'}`};
+  // OD or VTC on a PH (owner, 4 Dec 2026: "If any employee's OD or VTC is mentioned on PH day, it should consider od as
+  // 1 present"; asked, he chose like PH worked): a working day and the PH day, as PH-W.
+  if(od||vtc)return {mark:'PH-W',ot:0,onDuty:true,...(od?{}:{vtc:true}),note:`${holiday.name}: worked · On Duty (OD)${od?'':': VTC training'} on the PH`};
   return {mark:'PH',ot:0,note:holiday.name+': not worked'};
  }
  if(worked)return {mark:'P',ot,shifts,note:from+extra};
@@ -200,6 +202,8 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,
  const out={punchMark:raw,single,...(outOnly?{outOnly:true}:{}),...(punch?{inTime:text(punch.inTime),outTime:text(punch.outTime)}:{}),...(decided?{sanctioned:true,sanction}:{})};
  if(worked&&holiday)return {...out,mark:'PH-W',note:`${holiday.name}: worked · ${note}${by}`};
  if(worked)return {...out,mark:base,note:note+by};
+ // OD or VTC on a PH counts as the PH worked (owner, 4 Dec 2026, see driverDay).
+ if(holiday&&(od||vtc))return {...out,mark:'PH-W',onDuty:true,...(od?{}:{vtc:true}),note:`${holiday.name}: worked · On Duty (OD)${od?'':': VTC training'} on the PH`+(punch?' · '+note:'')};
  if(od)return {...out,mark:'OD',note:'On Duty (OD)'+(punch?' · '+note:'')};
  if(vtc)return {...out,mark:'OD',vtc:true,note:'On Duty (OD): VTC training approved in HR Pulse'+(punch?' · '+note:'')};
  if(base==='MP')return {...out,mark:'MP',note:note+' · only one punch: HR decides Present, Half day or Absent'};
@@ -209,9 +213,13 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,
 
 // A locked day from HR Pulse's Final Attendance is already judged there. Only marks the MIS roster already supports
 // are accepted here; calendar marks retain their existing MIS rules until HR has locked them under a supported mark.
-export function finalStaffDay({date,today,attendance=null}){
+// On a public holiday of the site a day HR Pulse locked as worked or on duty (P, P*, HD, OD, VTC) is PH-W: the working day
+// and the PH day are shown apart (owner, 4 Dec 2026).
+const FINAL_WORKED=new Set(['P','HD','OD']);
+export function finalStaffDay({date,today,attendance=null,holiday=null}){
  if(today&&date>today)return {mark:''};
- const source=text(attendance?.status).toUpperCase(),mark=['P','HD','A','OD','PH','L','LWP'].includes(source)?source:source==='CO'||source==='PL'?'L':source==='VTC'?'OD':'';
+ const source=text(attendance?.status).toUpperCase().replace(/\*$/,''),mark=['P','HD','A','OD','PH','L','LWP'].includes(source)?source:source==='CO'||source==='PL'?'L':source==='VTC'?'OD':'';
+ if(mark&&holiday&&FINAL_WORKED.has(mark))return {mark:'PH-W',final:true,hrMark:source,note:`${holiday.name}: worked · Final Attendance from HR Pulse: ${source}`};
  return mark?{mark,final:true,hrMark:source,note:`Final Attendance from HR Pulse: ${source}`} : null;
 }
 
@@ -362,6 +370,11 @@ export function lastDayBefore(roster,firstDay){
 // ---- The roster of one site and month ----
 const countMarks=days=>{const counts={};for(const day of Object.values(days))if(day.mark)counts[day.mark]=(counts[day.mark]||0)+1;return counts;};
 export const payableDays=counts=>round2(MARKS.reduce((sum,m)=>sum+(counts[m.mark]||0)*m.paid,0));
+// The roster's day columns (owner, 4 Dec 2026: "PH ... should be seen in seperate coloum as ph day ... and it should not
+// count in normal attendence ... working days 26 and PH day 1 .. total working is 27"): working days are the payable days
+// (a PH worked, PH-W, is one working day in them, paid by the wage); PH days are the holidays worked (PH-W), paid again as
+// ex-gratia by Salary Processing; total days = working days + PH days. Salary is unchanged by these columns.
+export const dayTotals=(payable,phWorked)=>({workingDays:round2(payable),phDays:phWorked||0,totalDays:round2(payable+(phWorked||0))});
 const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.mark]||0),0);
 
 // people:   Employee Master's people of the site: [{number,name,designation}]
@@ -416,7 +429,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    const punch=punchOf.get(number+'|'+date)||null;
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
-    :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null})||staffDay({date,today,punch,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
+    :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null,holiday})||staffDay({date,today,punch,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
    // Owner, 3 Dec 2026 ("Haan, P karo"): a day HR Pulse locked as A over a single punch is a single punch too, so in the
    // months of the rule above it is P like every other single punch. Only the punch is looked at; HR Pulse's mark is kept in asPresent.
    if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punch,rules)==='MP')day={...day,single:true};
@@ -447,6 +460,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
    listed:Boolean(person),days:marks,counts,payableDays:Math.max(0,round2(payableDays(counts)-gateCut)),gatePassMinutes:gateMinutes,gatePassCut:gateCut,otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),
+   ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0),
    ...(account?{leave:account.closing()}:{}),
    ...(entered?{otEntry:{by:text(entered.name)||text(entered.by),reason:text(entered.reason),at:entered.at||null}}:{})};
  }).sort((a,b)=>(a.category===b.category?0:a.category===DRIVER?-1:1)||a.name.localeCompare(b.name)||a.number.localeCompare(b.number,undefined,{numeric:true}));
@@ -462,7 +476,7 @@ export function rosterSummary(rows,{pendingDates=[],month,today}={}){
  return {drivers:drivers.length,staff:staff.length,people:rows.length,
   present:count(rows,'P'),phWorked:count(rows,'PH-W'),phPaid:count(rows,'PH-P'),od:count(rows,'OD'),paidLeave:count(rows,'L'),unpaidLeave:count(rows,'LWP'),halfDays:count(rows,'HD'),holidays:count(rows,'PH'),vtc:count(rows,'VTC'),absent:count(rows,'A'),
   missPunch:count(staff,'MP'),pendingDays:pendingDates.length,
-  payableDays:sum(rows,r=>r.payableDays),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
+  payableDays:sum(rows,r=>r.payableDays),...dayTotals(sum(rows,r=>r.payableDays),count(rows,'PH-W')),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
   // What stops each roster from being marked final.
   roster1Open:pendingDates.length,roster2Open:count(staff,'MP'),monthEnded:month&&today?monthEnded(month,today):false};
 }

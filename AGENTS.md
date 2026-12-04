@@ -629,6 +629,16 @@ Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the 
 - `creditHolidays` in `shared/final-roster.mjs`; `test/final-roster.test.mjs` checks it.
 - **Attendance Month-wise / Batch-wise show it too** (owner, 3 Dec 2026, Majri OC, CMPL21365 ABDUL MAJID: Salary Processing paid 23 days, 22 duties from 9 to 30 Nov and Diwali on 8 Nov by Rule 2, while the register showed "Duties 22"; asked, he chose "23 is right"). The register reads the same holidays (`GET /api/reports/manpower/holidays`, `server/routes/register-holidays.mjs`: Pulse-II's calendar and HR Pulse's Holiday Master, the login's sites; HR not answering leaves only its holidays out and the page says so) and applies `creditHolidays`: a locked holiday with no duty is **PH-P** (paid) or **PH**, a holiday worked stays P1 / P2 / P3. Step 3 has **PH paid** and **Days + PH** (days present + PH-P), the days the salary pays a driver / operator. A day before or after outside the dates shown is not read. `test/register-holidays.test.mjs` checks it.
 
+# Final Attendance Roster: the PH day in a column of its own
+
+Owner, 4 Dec 2026: "ph is added in total attendence ... it should be seen in seperate coloum as ph day ... and it should not count in normal attendence ... if employee works on 8th as PH day and his working days are 26 including PH, than it should count as working days 26 and PH day 1 .. total working is 27 ... it should highlight in roaster. If any employee's OD or VTC is mentioned on PH day, it should consider od as 1 present". Asked, he chose OD / VTC on a PH **like the PH worked**.
+
+- Step 2 and Step 4 show **Working days** (the payable days; a PH worked, `PH-W`, is one working day in them), **PH day** (the holidays worked, highlighted) and **Total days (working + PH)**; the summary shows the same three. 25 P + the PH worked = 26 working days, 1 PH day, 27 total. `dayTotals` gives `workingDays`, `phDays`, `totalDays` on each person and the summary; a roster locked before has only `payableDays` and `phWorkedDays`, so the screen works them out from those. The `PH-W` mark is outlined in the day grid.
+- Salary is unchanged: Salary Processing pays the payable (working) days and the PH day once more as ex-gratia (`phWorkedDays`), so 26 + 1 is paid as before.
+- **OD or VTC on a PH** (HR Pulse's OD / VTC, or an OD / training presence line) is `PH-W` (`onDuty: true`), for drivers and other staff: a working day and the PH day. It was `OD` (one day, no PH day). A driver's such day opens no trip card in Payroll steps (`personDays`).
+- **A day HR Pulse locked** (`finalStaffDay`) as P, P*, HD, OD or VTC on a PH of the site is `PH-W` too; it used to stay P and the PH day was lost. Leave, A and PH stay as locked.
+- `shared/final-roster.mjs`, `src/final-roster.jsx`, `src/final-roster.css`; `test/final-roster-ph-day.test.mjs` and `test/final-roster.test.mjs` check it.
+
 # HR Pulse's Working now reads Pulse-II's signed-in logins
 
 Owner, 3 December 2026, on HR Pulse's Dashboard: "also show how many users are working on which site". Asked what to count, he chose the logins signed in right now, in both softwares (HR Pulse and Pulse-II).

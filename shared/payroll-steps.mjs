@@ -43,7 +43,7 @@ export function personDays(person,month){
  const driver=person?.category===DRIVER,days=person?.days||{};
  return monthDays(month).map(date=>{
   const day=days[date]||{},mark=text(day.mark),info=markInfo(mark);
-  return {date,weekday:weekdayOf(date),mark:mark?info?.show||mark:'',markLabel:info?.label||'',note:text(day.note),opens:driver&&CARD_MARKS.has(mark)};
+  return {date,weekday:weekdayOf(date),mark:mark?info?.show||mark:'',markLabel:info?.label||'',note:text(day.note),opens:driver&&CARD_MARKS.has(mark)&&!day.onDuty};
  });
 }
 export const personHead=person=>({number:text(person?.number),employeeId:text(person?.employeeId),name:text(person?.name),designation:text(person?.designation),
