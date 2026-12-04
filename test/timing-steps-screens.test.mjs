@@ -238,9 +238,14 @@ test('the panel lists the approved stops touching the open step, and says so whe
  const open=timingState({site,slot:{key:row.key,label:row.date+' · '+row.shift}});
  const blasting={kind:'stop',site:siteKey,siteLabel:site,shift:'II',date:row.date,from:'13:10',to:'13:40',reason:'Blasting',note:'',approvedBy:'dhruv',approverName:'Dhruv',approvedAt:'2026-11-28T07:30:00.000Z'};
  const morning={kind:'breakfast',site:siteKey,siteLabel:site,shift:'I',since:'2026-11-01',until:'',from:'09:00',to:'09:30',reason:'Breakfast',note:'',approvedBy:'mohitchadda',approverName:'Mohit',approvedAt:'2026-11-01T05:00:00.000Z'};
- const draw=(view,served)=>{fed={...open,view};return renderToStaticMarkup(React.createElement(TripTimingReport,{loading:'',period:'p',ReportSection,dataReady:true,rowsView:null,served:{answered:open,...served},onState:()=>{}}));};
+ const draw=(view,served)=>{fed={...open,view};return renderToStaticMarkup(React.createElement(TripTimingReport,{loading:'',period:'p',ReportSection,dataReady:true,rowsView:null,served:{answered:open,...served},onState:()=>{},canAskException:true}));};
  const answer=(await ask(open)({id:'timing',filters:FILTERS})).view;
  const html=draw('approved',{view:answer,answeredView:'approved',exceptions:[blasting,morning]});
+ // The link is for logins that may open the page only (spec 5.5): the reports screen hands the screen one boolean.
+ fed={...open,view:'approved'};
+ const without=renderToStaticMarkup(React.createElement(TripTimingReport,{loading:'',period:'p',ReportSection,dataReady:true,rowsView:null,served:{answered:open,view:answer,answeredView:'approved',exceptions:[blasting,morning]},onState:()=>{}}));
+ assert.equal(without.includes('tt-exception-link')||without.includes('href="?page=trip-exception-time"'),false,'no link for a login without the rights');
+ assert.match(without,/Blasting 13:10–13:40 · approved by Dhruv/,'the approved stops still show');
  assert.match(html,/Blasting 13:10–13:40 · approved by Dhruv/);
  assert.equal(html.includes('Breakfast 09:00'),false,'the Shift A breakfast does not touch Shift B');
  assert.match(html,/<a [^>]*href="\?page=trip-exception-time"[^>]*>Ask for an exception time<\/a>/);

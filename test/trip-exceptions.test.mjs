@@ -269,6 +269,20 @@ test('a breakfast send cancels the same site\'s waiting breakfast whatever its f
  assert.equal(tooSoon.status,429,'the 60 s wait is per site for breakfast');
 });
 
+// The page's site picker (Task 7): the login's own sites, by OC name, read from the Region master.
+test('the site list gives each login only its own sites, by OC name',async t=>{
+ const {db,ctx,call}=await harness(t);
+ await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Region master',$1)",[JSON.stringify({region:'East',sites:['Sasti OC','Majri OC']})]);
+ const all=await call('/api/log-books/trip-exceptions/sites');
+ assert.equal(all.status,200);
+ assert.deepEqual(all.data.sites,['Majri OC','Sasti OC']);
+ ctx.scope={sites:[canonicalSiteName('Majri OC')]};
+ assert.deepEqual((await call('/api/log-books/trip-exceptions/sites')).data.sites,['Majri OC']);
+ const session=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
+ assert.equal(misRequestAllowed(session(['Reports']),{method:'GET',path:'/api/log-books/trip-exceptions/sites'}),true);
+ assert.equal(misRequestAllowed(session(['Equipment Log Book']),{method:'GET',path:'/api/log-books/trip-exceptions/sites'}),false);
+});
+
 // Wiring (Task 4): allow-list, Automation Centre line A32, Telegram only.
 test('site MIS logins reach the trip exception routes with VLB, Trip Card Bulk Scan or Reports',()=>{
  const session=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});

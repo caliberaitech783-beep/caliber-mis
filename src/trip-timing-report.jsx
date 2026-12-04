@@ -189,7 +189,7 @@ function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady
 // Since 3 Dec 2026 the report asks the server for the steps that are open: `served` is its last answer ({view, answered:
 // the steps that answer is for}) and `onState` tells the report what is open now (src/timing-steps-client.mjs). Without
 // them (the tests) the steps are worked out here from `records`, as before; both are drawn by the same lines below.
-export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null,served=null,onState=null,approvedRules=NO_RULES}){
+export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null,served=null,onState=null,approvedRules=NO_RULES,canAskException=false}){
  const step2InView=useStep2InView();
  const [mode,setMode]=useState('load-unload'),[group,setGroup]=useState('driver'),[site,setSite]=useState(''),[item,setItem]=useState(null),[band,setBand]=useState(''),[card,setCard]=useState(''),[slot,setSlot]=useState(null);
  // The view (4 Dec 2026): the report opens With approved exceptions for everyone, and Standard view shows every trip as written.
@@ -255,7 +255,7 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
     <button type="button" aria-pressed={view==='approved'} title="Leave out the minutes inside the exception times Dhruv or Mohit approved" onClick={()=>showView('approved')}>With approved exceptions</button>
     <button type="button" aria-pressed={view==='standard'} title="Every trip as written on the card, whatever was approved" onClick={()=>showView('standard')}>Standard view · as written</button>
    </div>
-   <a className="tt-exception-link" href="?page=trip-exception-time">Ask for an exception time</a>
+   {canAskException&&<a className="tt-exception-link" href="?page=trip-exception-time">Ask for an exception time</a>}
   </div>
   {!exception?<p className="tt-exception-hint">Standard view · trips as written.</p>
    :rulesHere.length?<ul className="tt-exception-list" aria-label="Approved exception times">{rulesHere.map((r,i)=><li key={i}><b>{exceptionStopText(r)}</b><span>{exceptionStopWhere(r)}</span></li>)}</ul>

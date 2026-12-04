@@ -3,6 +3,14 @@ import {isMisAdministrator,MIS_ADMIN_PAGES} from './mis-admin-access.mjs';
 import {normalizedMisSelection,MIS_PERMISSION_OPTIONS} from './mis-permissions.mjs';
 // Attendance Management and Attendance Regularization pages (src/attendance-management.jsx) follow the Reports right.
 export const ATTENDANCE_PAGE_NAMES=['Biometric integration','Mismatch attendance','Late come / early going','Miss punch'];
+export const TRIP_EXCEPTION_RIGHTS=['Vehicle Log Book','Trip Card Bulk Scan','Reports'];
+// The Trip Timing screen shows its "Ask for an exception time" link only to a login that may open the page: a site MIS login
+// by its rights, a Pulse administrator (the routes are administrator routes) by role.
+export function canAskTripException(session){
+ if(!session)return false;
+ if(session.permissions?.separateMisCredentials)return misPageAllowed(session,'Trip Exception Time');
+ return session.role==='super'&&['admin','super admin'].includes(String(session.permissions?.adminLevel||'').trim().toLowerCase());
+}
 export function misPageAllowed(session,page,view){
  if(!session?.permissions?.separateMisCredentials)return false;
  if(page==='Drill Log Book')return misPageAllowed(session,'Equipment Log Book',view);
@@ -18,6 +26,8 @@ export function misPageAllowed(session,page,view){
  if(page==='Machine Category Re-check')return misPageAllowed(session,'Caliber ID Re-check',view);
  // Machine Roster (owner, 25 Nov 2026): the site-wise machine list, for the same people, read only.
  if(page==='Machine Roster')return misPageAllowed(session,'Caliber ID Re-check',view);
+ // Trip Exception Time (spec 2026-12-03, 5.7): the people who make or scan the cards, and whoever reads reports; the rights of its routes.
+ if(page==='Trip Exception Time')return TRIP_EXCEPTION_RIGHTS.some(name=>misPageAllowed(session,name,view));
  // VTC Master and OD Master (owner, 28 Nov 2026): HR (whoever keeps Employee Master) and the card makers, as Caliber ID
  // Re-check, each for the sites of their login (server/routes/attendance-masters.mjs).
  if(page==='VTC Master'||page==='OD Master')return misPageAllowed(session,'Caliber ID Re-check',view);
@@ -202,7 +212,7 @@ export function misRequestAllowed(session,req){
  if(route==='/api/log-books/meter-fault/approvers')return read&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
  if(route==='/api/log-books/meter-fault'||/^\/api\/log-books\/meter-fault\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
  // Trip Timing exception time (spec 2026-12-03): asked, read and verified from the Trip Timing report page.
- if(route==='/api/log-books/trip-exceptions/site')return read&&['Vehicle Log Book','Trip Card Bulk Scan','Reports'].some(allowed);
+ if(route==='/api/log-books/trip-exceptions/site'||route==='/api/log-books/trip-exceptions/sites')return read&&['Vehicle Log Book','Trip Card Bulk Scan','Reports'].some(allowed);
  if(route==='/api/log-books/trip-exceptions'||/^\/api\/log-books\/trip-exceptions\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan','Reports'].some(allowed);
  if(route.startsWith('/api/log-books/vehicle'))return allowed('Vehicle Log Book');
  if(/^\/api\/log-books\/lmv(?:\/|$)/.test(route))return allowed('Vehicle Log Book');

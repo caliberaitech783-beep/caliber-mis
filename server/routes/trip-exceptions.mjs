@@ -9,7 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpMatches,otpExpiresAt,checkOtpAttempt,resendTooSoon,validOtpInput,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {requireLogBookSite,siteAllowed} from '../../shared/log-book-access.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
-import {displaySiteName} from '../../shared/region-scope.mjs';
+import {displaySiteName,displaySiteSelection} from '../../shared/region-scope.mjs';
 import {systemBookDate} from '../../shared/trip-card-rules.mjs';
 import {automationOnForEventKey} from '../services/automation-switches.mjs';
 import {TRIP_EXCEPTION_APPROVERS,TRIP_EXCEPTION_EVENT,HISTORY_DAYS,shiftWindowFor,cleanItems,requestProblem,rulesFromApproved,exceptionOtpMessage} from '../../shared/trip-exception-rules.mjs';
@@ -58,6 +58,16 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
  const wrap=fn=>async(req,res,next)=>{try{await ensure();await fn(req,res);}catch(error){next(error);}};
  const shiftRows=async()=>(await pool.query("SELECT record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>row.record_data||{});
  const expireWaiting=(db,where,params)=>db.query(`UPDATE mis_trip_exception_requests SET status='expired' WHERE status='sent' AND expires_at<=$1 AND ${where}`,[new Date(now()).toISOString(),...params]);
+
+ // The page's site picker: the login's own sites by OC name (Region master sites, as the batch picker reads them; an administrator's scope is every site).
+ app.get('/api/log-books/trip-exceptions/sites',...protect,wrap(async(req,res)=>{
+  const regions=(await pool.query("SELECT record_data FROM master_records WHERE master_name='Region master'")).rows;
+  const named=displaySiteSelection(regions.flatMap(row=>displaySiteSelection(row.record_data?.sites)));
+  const scoped=Array.isArray(req.logBookScope?.sites)?displaySiteSelection(req.logBookScope.sites.map(displaySiteName)):[];
+  const seen=new Set(),sites=[];
+  for(const site of [...named,...scoped])if(siteAllowed(req.logBookScope,site)&&!seen.has(canonicalSiteName(site))){seen.add(canonicalSiteName(site));sites.push(site);}
+  res.set('Cache-Control','no-store').json({sites:sites.sort()});
+ }));
 
  app.get('/api/log-books/trip-exceptions/site',...protect,wrap(async(req,res)=>{
   const site=clean(req.query.site,200),date=clean(req.query.date,10);
