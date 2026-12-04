@@ -34,6 +34,7 @@ import {REGION_DATA} from './region-scope.mjs';
 import {leaveAccount} from './leave-master.mjs';
 import {separateDuties} from './duty-overlap.mjs';
 import {OT_PAID} from './ot-switch.mjs';
+import {correctedDay} from './roster-correction.mjs';
 export {OT_PAID};
 
 export const ROSTER_FIRST_MONTH='2026-11';
@@ -383,6 +384,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // punches:  biometric days of the month: [{caliberCode,date,inTime,outTime,site,presentByHr,corrected}]
 // holidays: the Public Holiday calendar; odStaff: OD Master records of staff, and the OD approved in HR Pulse of
 //           anyone, drivers and operators too: [{number,from,to}]
+// corrections: the live Present ↔ Absent corrections: [{number,date,to,reason,remark,by,name,at}] (shared/roster-correction.mjs)
 // sanctions: the live single-punch decisions: [{number,date,decision,by,name,at,reason}]
 // staffOt:  OT days HR entered for staff: [{number,days,by,name,reason}]
 // leaves:   Leave Master entries of other staff: [{id,number,from,to,reason}]; leaveRule: {perYear,maxAtOnce} or null (no
@@ -394,7 +396,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
-export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
+export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
  vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
@@ -409,6 +411,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  // In and Out of a day HR Pulse locked as A (machineDays' lockedWorked): read only by the OB staff rule below.
  const lockedPunchOf=new Map(lockedPunches.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const finalOf=new Map(finalAttendance.map(p=>[lineNumber(p)+'|'+p.date,p]));
+ const correctionOf=new Map(corrections.map(c=>[text(c.number)+'|'+c.date,c]));
  const sanctionOf=new Map(sanctions.map(s=>[text(s.number)+'|'+s.date,s]));
  const otOf=new Map(staffOt.map(o=>[text(o.number),o]));
  const odOf=(number,date)=>odStaff.some(o=>text(o.number)===number&&o.from<=date&&date<=o.to);
@@ -437,6 +440,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    day=asPresent(day,date,presentUpTo);
    day=halfDayAsPresent(day,hdPresent);
    if(category===STAFF)day=shortPunchPresent(day,punchOf.get(number+'|'+date)||(day.final?lockedPunchOf.get(number+'|'+date):null)||null,shortLimit);
+   // A live Present ↔ Absent correction (owner, 4 Dec 2026; shared/roster-correction.mjs), before leave and the counts.
+   day=correctedDay(day,correctionOf.get(number+'|'+date));
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}

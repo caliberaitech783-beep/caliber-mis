@@ -5,6 +5,7 @@
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
+import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,correctionTarget} from '../shared/roster-correction.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
@@ -123,7 +124,7 @@ export default function FinalRoster({session,ReportSection}){
     stepSearch stepColumnFilters
     description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day or to decide a single punch."
     rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>openPerson(r.number)} emptyMessage="No one at this site in the month."/>
-   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
+   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} requests={roster.correctionRequests||[]} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
    <ReportSection key={'fr-salary-'+site} reportKey="Final Attendance Roster salary" title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} category="final-roster-salary" dataReady={!reading} recordDateFilter={false}
     description={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
     rows={totalLine?[...people,totalLine]:[]} columns={salaryColumns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="No one at this site in the month."/>
@@ -183,7 +184,7 @@ function FinalAndLock({ask,roster,site,month,onChanged,showOpen=false,onShowOpen
 }
 
 // Step 3: one person's days with the rule behind each. A single punch is decided here; OT days of other staff are entered here.
-function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startDate=''}){
+function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onChanged,startDate=''}){
  const staff=person.category===STAFF;
  const single=Object.entries(person.days).filter(([,day])=>day.single).map(([date])=>date);
  const [date,setDate]=useState(single.includes(startDate)?startDate:single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
@@ -220,7 +221,50 @@ function PersonDays({ask,person,site,month,locked,ReportSection,onChanged,startD
    <p className="am-note">A punch carries no trips or hours, so OT days of other staff are entered by HR. A driver's or operator's OT days come from the trip cards: every extra shift of a day that has trips (VLB) or working hours (ELB, LMV).</p>
    <button type="submit" disabled={Boolean(busy)}>{busy==='ot'?'Saving…':'Save OT days'}</button>
   </form>}
+  <CorrectDay ask={ask} person={person} site={site} locked={locked} requests={requests} onChanged={onChanged}/>
   {!staff&&<p className="am-note">A driver or operator is judged by the trip card of a day the Directors locked. A full punch for staff is {STAFF_RULES.fullDayHours} hours or more; this person's punches are not read.</p>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+ </>;
+}
+
+// Present ↔ Absent (owner, 4 Dec 2026): a Present or Half day is made Absent at once; an Absent day is made Present only
+// with Mohit Chadda's OTP (60 minutes). A reason of the list and a remark are kept. shared/roster-correction.mjs.
+function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
+ const days=Object.entries(person.days).filter(([,day])=>correctionTarget(day.mark)).map(([date])=>date);
+ const waiting=requests.filter(r=>r.number===person.number);
+ const [date,setDate]=useState(days[0]||''),[reason,setReason]=useState(''),[remark,setRemark]=useState(''),[otp,setOtp]=useState(''),[asked,setAsked]=useState(waiting[0]||null);
+ const [busy,setBusy]=useState(''),[error,setError]=useState('');
+ const mark=person.days[date]?.mark||'',to=correctionTarget(mark);
+ useEffect(()=>{setReason('');},[to]);
+ if(locked)return <p className="am-note">This roster is locked for salary. A Director unlocks it with an OTP first; then a Present day can be made Absent, or an Absent day Present.</p>;
+ if(!days.length&&!asked)return null;
+ const run=async(what,fn)=>{setBusy(what);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy('');}};
+ const submit=()=>run('save',async()=>{
+  const answer=await ask('/api/final-roster/correction',{method:'POST',body:JSON.stringify({site,date,number:person.number,to,reason,remark})});
+  if(answer.done)onChanged(`${shortDate(date)} of ${person.name} made Absent.`);
+  else{setAsked(answer.correction);setOtp('');setRemark('');}
+ });
+ const verify=()=>run('verify',async()=>{
+  const answer=await ask('/api/final-roster/correction/verify',{method:'POST',body:JSON.stringify({id:asked.id,otp})});
+  setAsked(null);setOtp('');onChanged(`${shortDate(answer.correction.date)} of ${person.name} made Present with ${CORRECTION_OTP_NAME}'s OTP.`);
+ });
+ return <>
+  {days.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void submit();}}>
+   <h2>Change Present to Absent, or Absent to Present</h2>
+   <div className="am-grid">
+    <label>Date<select required value={date} onChange={e=>setDate(e.target.value)}>{days.map(d=><option key={d} value={d}>{shortDate(d)} · now {showMark(person.days[d].mark)} · make it {correctionTarget(person.days[d].mark)==='A'?'Absent':'Present'}</option>)}</select></label>
+    <label>Reason<select required value={reason} onChange={e=>setReason(e.target.value)}><option value="">Choose the reason</option>{(CORRECTION_REASONS[to]||[]).map((r,i)=><option key={r} value={r}>{i+1}. {r}</option>)}</select></label>
+    <label>Remark (kept for audit)<input required minLength={CORRECTION_REMARK_MIN} maxLength={500} value={remark} onChange={e=>setRemark(e.target.value)} placeholder="Who verified it, and what happened"/></label>
+   </div>
+   <p className="am-note">{to==='A'?'Present to Absent is saved at once, without an OTP. Making it Present again needs '+CORRECTION_OTP_NAME+'\'s OTP.':`Absent to Present needs an OTP. It goes only to ${CORRECTION_OTP_NAME} and is valid ${CORRECTION_OTP_MINUTES} minutes.`} The trip card and the punches are not changed; your name, the time, the reason and the remark are kept.</p>
+   <button type="submit" disabled={Boolean(busy)||!reason}>{busy==='save'?'Saving…':to==='A'?'Make this day Absent':`Send OTP to ${CORRECTION_OTP_NAME}`}</button>
+  </form>}
+  {asked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void verify();}}>
+   <h2>Enter {CORRECTION_OTP_NAME}'s OTP · {shortDate(asked.date)} Absent to Present</h2>
+   <p className="am-note">The OTP was sent to {CORRECTION_OTP_NAME} only ({(asked.channels||[]).join(', ')||'Telegram'}). It is valid {CORRECTION_OTP_MINUTES} minutes{asked.expiresAt?`, until ${new Date(asked.expiresAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} IST`:''}. Reason: {asked.reason} Remark: {asked.remark}</p>
+   <div className="am-grid"><label>OTP (6 digits)<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label></div>
+   <button type="submit" disabled={Boolean(busy)||otp.length!==6}>{busy==='verify'?'Checking…':'Make this day Present'}</button>
+  </form>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </>;
 }
