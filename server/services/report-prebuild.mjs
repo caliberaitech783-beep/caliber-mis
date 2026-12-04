@@ -20,10 +20,12 @@
 // Stage 2 (4 Dec 2026): after the default 11 days and the Trip Timing reading, the nightly opens OT & Multiple Duties,
 // Shift-wise and the attendance register (the dashboard's dates and the month) for every site list used in the last 14
 // days, and the HR feed of the month (report-scopes.mjs warmTasks), then builds the older days. What those reads keep
-// (mis_report_kept) past 45 days is removed with the pieces. In the day, once an hour and only while nobody waits in the
-// report lane, the catch-up opens the dashboard's dates again for the lists used in the last day, so a shift that ended
-// or a card saved since is built before the first open. A warm cut by 07:00 or by people waiting is tried again at the
-// next idle catch-up. The hour is kept per server: each server's memory gets warm, and the database keeps one copy.
+// (mis_report_kept) past 45 days is removed with the pieces. In the day, once in each clock hour (IST) and only while
+// nobody waits in the report lane, the catch-up opens the dashboard's dates again for the lists used in the last day, so
+// a shift that ended or a card saved since is built before the first open: the first idle catch-up after 06:00 warms the
+// end of Shift C at once (review, 4 Dec 2026). A warm cut by 07:00 or by people waiting is carried on at the next idle
+// catch-up with the reads not made this hour. The hour is kept per server: each server's memory gets warm, and the
+// database keeps one copy.
 import {LOGBOOK_FAMILY,logbookDaySignatures,buildLogbookPieces} from './logbook-pieces.mjs';
 import {readPieceFingerprints,purgePieces,reportPrebuildEnabled,pieceKey} from './report-pieces.mjs';
 import {purgeKept,keptSize} from './report-kept.mjs';
@@ -41,6 +43,9 @@ const SAVE_CLAIM_SQL=`INSERT INTO app_settings (setting_key,setting_value,update
 const DAY_MS=86400000,IST_MS=330*60000;
 // India keeps one clock all year (UTC+05:30), so the date and minute of the day are worked out from a fixed offset.
 const istClock=ms=>{const shifted=new Date(ms+IST_MS);return {date:shifted.toISOString().slice(0,10),minutes:shifted.getUTCHours()*60+shifted.getUTCMinutes()};};
+// The clock hour (IST) a moment falls in, e.g. 2026-12-04T06: the day-time warm runs once in each.
+const hourOf=ms=>{const {date,minutes}=istClock(ms);return date+'T'+String(Math.floor(minutes/60)).padStart(2,'0');};
+const warmKey=task=>[task.family,task.from,task.to,JSON.stringify(task.sites??null)].join('|');
 const dayFrom=(date,days)=>new Date(Date.parse(date+'T00:00:00Z')+days*DAY_MS).toISOString().slice(0,10);
 const iso=ms=>new Date(ms).toISOString();
 const nextTurn=()=>new Promise(resolve=>setImmediate(resolve));
@@ -66,8 +71,9 @@ const LOGBOOK_STORE={
 // scopes: report-scopes.mjs createReportScopes. warmReads: manpower-report-api.mjs warm ({ot,shiftWise,register,hrFeed}).
 export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=console,runner=null,intervalMs=10*60000,
  nightlyMinutes=4*60,stopMinutes=7*60,keepDays=45,defaultDays=11,perPass=40,batch=6,firstRunMs=3*60000,
- isLive=()=>isLiveSlot(),busy=()=>false,env=process.env,store=LOGBOOK_STORE,scopes=null,warmReads=null,warmEveryMs=60*60000,unusedDays=14,kept=null}){
- let running=false,settingsReady=false,lastRun=null,lastClaim=null,lastWarm=null,lastWarmAt=null;
+ isLive=()=>isLiveSlot(),busy=()=>false,env=process.env,store=LOGBOOK_STORE,scopes=null,warmReads=null,unusedDays=14,kept=null}){
+ // warmHour: the clock hour whose warm is finished. tried: the reads made (or failed) in the current hour's warm.
+ let running=false,settingsReady=false,lastRun=null,lastClaim=null,lastWarm=null,warmHour=null,tried={hour:null,keys:new Set()};
  let interval=null,first=null,nightlyTimer=null;
 
  const readClaim=async client=>(await client.query(READ_CLAIM_SQL,[PREBUILD_CLAIM_KEY])).rows[0]?.setting_value||null;
@@ -96,18 +102,22 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
   }
   return true;
  };
- // One warm: the site lists, then their reads one at a time. A warm that was cut (07:00, or people waiting) leaves the
- // hour open, so the next idle catch-up carries on; a failed list read waits the hour like a finished warm.
+ // One warm: the site lists, then their reads one at a time, leaving out the reads already made this hour. A warm that was
+ // cut (07:00, or people waiting) leaves the hour open, so the next idle catch-up carries on with the reads not made; a
+ // failed list read waits the hour like a finished warm.
  const warm=async(client,mode,date,{shouldStop=()=>false,stopWhenBusy=false,month,sinceMs})=>{
   if(!scopes||!warmReads)return null;
-  const started=now();
+  const started=now(),hour=hourOf(started);
+  if(tried.hour!==hour)tried={hour,keys:new Set()};
   try{
    const lists=await scopes.list({client,...(sinceMs?{sinceMs}:{})});
-   const outcome=await runWarm(warmTasks(date,lists,{month,defaultDays}),warmReads,{shouldStop,busy:stopWhenBusy?busy:()=>false,now,log});
-   if(!outcome.stopped)lastWarmAt=now();
-   return lastWarm={mode,startedAt:iso(started),...outcome,ms:now()-started};
+   const tasks=warmTasks(date,lists,{month,defaultDays}),todo=tasks.filter(task=>!tried.keys.has(warmKey(task)));
+   const outcome=await runWarm(todo,warmReads,{shouldStop,busy:stopWhenBusy?busy:()=>false,now,log});
+   for(const task of todo.slice(0,outcome.ran))tried.keys.add(warmKey(task));
+   if(!outcome.stopped)warmHour=hour;
+   return lastWarm={mode,startedAt:iso(started),...outcome,madeThisHour:tasks.length-todo.length,ms:now()-started};
   }catch(error){
-   lastWarmAt=now();
+   warmHour=hour;
    log.warn?.('Report warm: the site lists were not read:',error?.code||error?.message||error);
    return lastWarm={mode,startedAt:iso(started),error:String(error?.code||error?.message||error)};
   }
@@ -134,7 +144,7 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
    const result={mode:nightly?'nightly':'catch-up',startedAt:iso(started),built:0,failed:0,bytes:0,stopped:false};
    if(!nightly){
     await buildDays(client,(await staleDays(client,{from,to:yesterday})).slice(0,perPass),result);
-    if((lastWarmAt==null||now()-lastWarmAt>=warmEveryMs)&&!busy()){
+    if(warmHour!==hourOf(now())&&!busy()){
      const warmed=await warm(client,'day',clock.date,{stopWhenBusy:true,month:false,sinceMs:DAY_MS});
      if(warmed)result.warm=warmed;
     }

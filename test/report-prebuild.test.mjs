@@ -245,6 +245,18 @@ test('the warm stops at 07:00 IST with the nightly, and a failed warm read is co
  assert.deepEqual(claim.warm.ot,{done:0,failed:1,ms:6*60000});assert.equal(claim.warm['shift-wise'].done,1);
 });
 
+test('the day-time warm runs right after each clock hour, so the 06:00 end of Shift C is warmed at once',async()=>{
+ const db=fakeDatabase();
+ for(const key of keysOf(KEEP_FROM,YESTERDAY))db.pieces.set(key,'fp:m1');
+ db.settings.set(PREBUILD_CLAIM_KEY,{date:TODAY,startedAt:'x',doneAt:'y',built:0,failed:0,bytes:0});
+ const fakes=warmFakes({lists:[{sites:['sasti ob']}]});
+ const {run,clock}=runner(db,{now:at(TODAY,'05:50'),overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads}});
+ assert.equal((await run.runOnce()).warm.ran,3);
+ clock.now=at(TODAY,'06:03');assert.equal((await run.runOnce()).warm?.ran,3,'a new hour: warmed again 13 minutes later');
+ clock.now=at(TODAY,'06:40');assert.equal((await run.runOnce()).warm,undefined,'not again within the hour');
+ assert.equal(fakes.reads.length,6);
+});
+
 test('the day-time warm runs once an hour, only while nobody waits in the report lane, with the dashboard dates only',async()=>{
  const db=fakeDatabase();
  for(const key of keysOf(KEEP_FROM,YESTERDAY))db.pieces.set(key,'fp:m1');
@@ -261,10 +273,13 @@ test('the day-time warm runs once an hour, only while nobody waits in the report
  clock.now=at(TODAY,'12:20');const cut=await run.runOnce();
  assert.equal(cut.warm.ran,1);assert.equal(cut.warm.stopped,true);
  assert.equal(fakes.reads.length,7);
- // The cut warm does not wait the hour: the next idle catch-up carries it on.
- busy=false;clock.now=at(TODAY,'12:30');assert.equal((await run.runOnce()).warm.ran,3,'carried on at the next idle catch-up');
+ // The cut warm does not wait the hour: the next idle catch-up carries it on with the reads not made this hour.
+ busy=false;clock.now=at(TODAY,'12:30');const carried=await run.runOnce();
+ assert.equal(carried.warm.ran,2,'carried on at the next idle catch-up');
+ assert.deepEqual(fakes.reads.slice(7).map(r=>r.family),['shift-wise','register'],'the OT read made at 12:20 is not made again');
  clock.now=at(TODAY,'12:40');assert.equal((await run.runOnce()).warm,undefined,'then not again within the hour');
- assert.equal(fakes.reads.length,10);
+ clock.now=at(TODAY,'13:01');assert.equal((await run.runOnce()).warm.ran,3,'the next hour makes every read again');
+ assert.equal(fakes.reads.length,12);
 });
 
 test('the next 04:00 IST is worked out on the Indian clock',()=>{
