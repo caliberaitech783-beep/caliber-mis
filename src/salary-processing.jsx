@@ -23,7 +23,8 @@ import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
 
-const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
+// Paise only when an amount has some (the mess to the paisa: ₹102.50 stays ₹102.50).
+const inr=value=>{if(value===''||value===null||value===undefined)return '';const v=Math.round((Number(value)||0)*100)/100;return '₹'+(Number.isInteger(v)?v.toLocaleString('en-IN'):v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}));};
 const shortDate=date=>date?String(date).slice(8,10)+'-'+String(date).slice(5,7)+'-'+String(date).slice(0,4):'';
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());

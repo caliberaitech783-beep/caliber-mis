@@ -55,8 +55,12 @@ test('every figure of the owner\'s salary sheet prototype is reproduced: 16 empl
    assert.ok(Math.abs(line.earning-r.earn)<=Math.ceil(r.paid/2),`${label} ${r.id}: only the per-day rounding differs from the prototype`);
    assert.deepEqual([line.net,line.toPay],[line.gross-line.deductions,line.net+line.exGratia]);
    fixedLines++;
-  }else assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
-   [r.perDay,r.earn,r.basic,r.gross,r.epf,r.pt_,r.mess,r.tds,r.ded,r.net,r.exg,r.total],`${label} ${r.id}`);
+  }else{
+   // Owner, 4 Dec 2026: the mess is kept to the paisa (the prototype rounded ₹102.50 × 25 = ₹2,562.50 to ₹2,563).
+   const mess=r.mu==='day'?Math.round(r.ma*r.paidUsed*100)/100:r.mess,diff=mess-r.mess;
+   assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
+   [r.perDay,r.earn,r.basic,r.gross,r.epf,r.pt_,mess,r.tds,r.ded+diff,r.net-diff,r.exg,r.total-diff],`${label} ${r.id}`);
+  }
   lines++;
  }
  assert.deepEqual([lines,fixedLines>0],[48,true]);
@@ -93,6 +97,9 @@ test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered
  assert.deepEqual([professionalTax('Maharashtra',7000,'2026-11'),professionalTax('Maharashtra',9000,'2026-11'),professionalTax('Maharashtra',30000,'2026-11'),professionalTax('Maharashtra',30000,'2027-02'),professionalTax('None',90000,'2026-11')],[0,175,200,300,0]);
  const mess=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:150}),roster:{payableDays:28}});
  assert.equal(mess.mess,4200);
+ // Owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103": the mess is kept to the paisa.
+ const paisa=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:1}}),paisa27=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:27}});
+ assert.deepEqual([paisa.mess,paisa27.mess,paisa27.net],[102.5,2767.5,Math.round((paisa27.gross-paisa27.deductions)*100)/100]);
  const entered=salaryLine({month:'2026-11',master:hpc('C'),roster:{payableDays:28},adjust:{otherIncome:1000,otherDeduction:500,salaryAdvance:2000,loanAdvance:5000}});
  assert.deepEqual([entered.gross,entered.deductions,entered.net],[40452,3000+200+500+2000+5000,40452-10700]);
  // TDS: nil up to ₹12 lakh of income; above it the year's tax is spread over the months left.
