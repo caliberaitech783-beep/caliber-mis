@@ -83,3 +83,19 @@
 .final-roster .fr-correct-days legend{font-size:12px;font-weight:700;padding:0 4px}
 .final-roster .fr-correct-days legend button{margin-left:8px;font-size:11px;padding:2px 8px}
 .final-roster .fr-correct-days label{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;white-space:nowrap}
+
+/* Change many people (one date, or an Excel) and the Present / Absent changes list. */
+.final-roster .fr-many-open{margin:8px 0;font-weight:700}
+.final-roster .fr-many-mode{display:flex;gap:6px;flex-wrap:wrap}
+.final-roster .fr-many-mode button{font-size:12px;padding:5px 12px;border-radius:999px}
+.final-roster .fr-many-mode button.active{background:#1f3a68;color:#fff;border-color:#1f3a68}
+.final-roster .fr-many form{display:grid;gap:10px}
+.final-roster .fr-many-people{max-height:260px;overflow:auto;align-content:flex-start}
+.final-roster .fr-many-list{margin:0;padding-left:18px;font-size:12px;columns:2 260px;max-height:180px;overflow:auto}
+.final-roster .fr-many-reasons{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;font-size:12px}
+.final-roster .fr-many-reasons ol{margin:4px 0 0;padding-left:18px}
+.final-roster .fr-many-file{display:grid;gap:4px;font-size:12px;font-weight:600;max-width:420px}
+.final-roster .fr-many-table{width:100%;border-collapse:collapse;font-size:12px}
+.final-roster .fr-many-table th,.final-roster .fr-many-table td{border:1px solid var(--line,#e5e9f1);padding:4px 6px;text-align:left;vertical-align:top}
+.final-roster .fr-many-table th{background:#f3f6fb;font-weight:700}
+:root[data-theme="dark"] .final-roster .fr-many-table th{background:#252d3d}
