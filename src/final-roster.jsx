@@ -7,7 +7,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget} from '../shared/roster-correction.mjs';
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS} from '../shared/roster-correction-sheet.mjs';
-import {REGION_DATA} from '../shared/region-scope.mjs';
+import {PH_OTP_NAME,PH_OTP_MINUTES,holidayScopeLabel} from '../shared/ph-master.mjs';
 import {JOINED_FROM} from '../shared/joining-date.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
@@ -95,7 +95,7 @@ export default function FinalRoster({session,ReportSection}){
      Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. A public holiday worked (PH-W, also OD or VTC on the holiday) is one working day, and its PH day is shown apart in the PH day column: Total days = working days + PH days (worked 26 days with the PH = 26 working days + 1 PH day = 27). Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
    <div className="am-head-tools">
     <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
-    <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close holidays':'Public holidays'}</button>
+    <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close PH Master':`PH Master (public holidays)${(list?.holidayRequests||[]).length?` · ${list.holidayRequests.length} waiting for the OTP`:''}`}</button>
     <button type="button" onClick={()=>setPanel(panel==='audit'?'':'audit')}>{panel==='audit'?'Close audit':'Single punch audit'}</button>
     <button type="button" onClick={()=>setPanel(panel==='changes'?'':'changes')}>{panel==='changes'?'Close changes':'Present / Absent changes'}</button>
     <button type="button" disabled={busy||reading} onClick={()=>void reload('')}>{busy||reading?'Reading…':'Refresh'}</button>
@@ -411,31 +411,48 @@ function CorrectionAudit({ask,month,site,ReportSection}){
  </>;
 }
 
-// The Public Holiday calendar: a date and a name for one site, a region or all sites. Common to both rosters.
+// PH Master (owner, 4 Dec 2026): the holiday's name, the sites ticked, a date for each ticked site. Nothing enters the
+// calendar and nothing leaves it without Mohit Chadda's OTP (60 minutes); one OTP sanctions every site of the request.
 function Holidays({ask,month,list,onChanged}){
- const sites=(list?.sites||[]).map(s=>s.site),wide=Boolean(list?.administrator);
- const [date,setDate]=useState(''),[name,setName]=useState(''),[scope,setScope]=useState(sites.length===1?sites[0]:''),[removing,setRemoving]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const holidays=list?.holidays||[];
+ const sites=(list?.sites||[]).map(s=>s.site),holidays=list?.holidays||[],waiting=list?.holidayRequests||[];
+ const [name,setName]=useState(''),[picked,setPicked]=useState({}),[fill,setFill]=useState(''),[removing,setRemoving]=useState(''),[reason,setReason]=useState('');
+ const [otps,setOtps]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const ticked=sites.filter(site=>site in picked),ready=ticked.length>0&&ticked.every(site=>picked[site]);
+ const tick=site=>setPicked(now=>{const next={...now};if(site in next)delete next[site];else next[site]=fill;return next;});
  const send=async(url,options,message)=>{
   setBusy(true);setError('');
-  try{await ask(url,options);setDate('');setName('');setRemoving('');setReason('');onChanged(message);}
+  try{const answer=await ask(url,options);setName('');setPicked({});setRemoving('');setReason('');onChanged(typeof message==='function'?message(answer):message);}
   catch(e){setError(e.message);}finally{setBusy(false);}
  };
- return <div className="am-form">
-  <h2>Public holidays · {monthLabel(month)}</h2>
-  {holidays.length?<ul className="fr-holidays">{holidays.map(h=><li key={h.id}><strong>{shortDate(h.date)} · {weekday(h.date)}</strong> {h.name} · {h.scope==='*'?'All sites':REGION_DATA.some(r=>r.code===h.scope)?'Region '+h.scope:h.scope} · entered by {h.by}
+ const sentTo=`The OTP is sent only to ${PH_OTP_NAME} and is valid ${PH_OTP_MINUTES} minutes.`;
+ return <div className="am-form fr-ph">
+  <h2>PH Master · public holidays · {monthLabel(month)}</h2>
+  {holidays.length?<ul className="fr-holidays">{holidays.map(h=><li key={h.id}><strong>{shortDate(h.date)} · {weekday(h.date)}</strong> {h.name} · {holidayScopeLabel(h.scope)} · {h.sanctionedBy?`asked by ${h.by}, sanctioned with ${h.sanctionedBy}'s OTP`:`entered by ${h.by}`}
    {' '}<button type="button" onClick={()=>{setRemoving(removing===h.id?'':h.id);setReason('');}}>{removing===h.id?'Cancel':'Remove'}</button>
    {removing===h.id&&<span className="fr-remove"><input value={reason} maxLength={500} placeholder={`Why (at least ${REASON_MIN} letters)`} onChange={e=>setReason(e.target.value)}/>
-    <button type="button" disabled={busy||reason.trim().length<REASON_MIN} onClick={()=>void send('/api/final-roster/holidays/'+h.id,{method:'DELETE',body:JSON.stringify({reason})},`Holiday of ${shortDate(h.date)} removed.`)}>Remove holiday</button></span>}</li>)}</ul>
+    <button type="button" disabled={busy||reason.trim().length<REASON_MIN} onClick={()=>void send('/api/final-roster/holidays/'+h.id,{method:'DELETE',body:JSON.stringify({reason})},`OTP sent to ${PH_OTP_NAME}. The holiday of ${shortDate(h.date)} stays until the OTP is entered.`)}>Send OTP to remove</button></span>}</li>)}</ul>
    :<p className="am-note">No public holiday in this month yet.</p>}
-  <form className="am-grid" onSubmit={e=>{e.preventDefault();void send('/api/final-roster/holidays',{method:'POST',body:JSON.stringify({date,name,scope})},`Holiday added: ${name} on ${shortDate(date)}.`);}}>
-   <label>Date<input type="date" required min="2026-11-01" value={date} onChange={e=>setDate(e.target.value)}/></label>
-   <label>Name of the holiday<input required minLength={3} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
-   <label>For<select required value={scope} onChange={e=>setScope(e.target.value)}><option value="">Choose…</option>
-    {wide&&<option value="*">All sites</option>}{wide&&REGION_DATA.map(r=><option key={r.code} value={r.code}>Region {r.code}</option>)}{sites.map(s=><option key={s}>{s}</option>)}</select></label>
-   <label> <button type="submit" disabled={busy}>{busy?'Saving…':'Add holiday'}</button></label>
+  {waiting.length>0&&<div className="fr-ph-waiting"><h3>Waiting for {PH_OTP_NAME}'s OTP</h3>
+   {waiting.map(w=><form key={w.id} className="fr-ph-otp" onSubmit={e=>{e.preventDefault();void send('/api/final-roster/holidays/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})},answer=>answer.action==='remove'?`Holiday removed: ${answer.name}.`:`Holiday sanctioned: ${answer.name} for ${answer.holidays.length} site${answer.holidays.length===1?'':'s'}.`);}}>
+    <p><strong>{w.action==='remove'?'Remove':'New holiday'}: {w.name}</strong> · asked by {w.by} on {stamp(w.at)} · OTP valid till {stamp(w.expiresAt)}{w.reason?` · Reason: ${w.reason}`:''}</p>
+    <ul className="fr-many-list">{w.items.map(item=><li key={item.scope+item.date}>{holidayScopeLabel(item.scope)} · {fullDate(item.date)} · {weekday(item.date)}</li>)}</ul>
+    <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={otps[w.id]||''} onChange={e=>setOtps(now=>({...now,[w.id]:e.target.value.replace(/\D/g,'')}))}/></label>
+    <button type="submit" disabled={busy||(otps[w.id]||'').length!==6}>{busy?'Checking…':w.action==='remove'?'Enter OTP and remove':'Enter OTP and sanction'}</button>
+   </form>)}</div>}
+  <form className="fr-ph-new" onSubmit={e=>{e.preventDefault();void send('/api/final-roster/holidays',{method:'POST',body:JSON.stringify({name,items:ticked.map(site=>({scope:site,date:picked[site]}))})},`OTP sent to ${PH_OTP_NAME} for ${name}: ${ticked.length} site${ticked.length===1?'':'s'}. Nothing is in the calendar until the OTP is entered below.`);}}>
+   <h3>New holiday</h3>
+   <div className="am-grid">
+    <label>Name of the holiday<input required minLength={3} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
+    <label>Date to fill for a site when it is ticked<input type="date" min="2026-11-01" value={fill} onChange={e=>setFill(e.target.value)}/></label>
+    <label> <span className="fr-ph-all"><button type="button" onClick={()=>setPicked(Object.fromEntries(sites.map(site=>[site,picked[site]||fill])))}>Tick all sites</button>
+     <button type="button" onClick={()=>setPicked({})}>Clear</button></span></label>
+   </div>
+   <table className="fr-many-table fr-ph-sites"><thead><tr><th>Tick</th><th>Site</th><th>Date of the holiday at this site</th></tr></thead>
+    <tbody>{sites.map(site=><tr key={site}><td><input type="checkbox" aria-label={'Holiday at '+site} checked={site in picked} onChange={()=>tick(site)}/></td><td>{site}</td>
+     <td>{site in picked?<input type="date" required min="2026-11-01" aria-label={'Date at '+site} value={picked[site]} onChange={e=>setPicked(now=>({...now,[site]:e.target.value}))}/>:<span className="am-note">not ticked</span>}</td></tr>)}</tbody></table>
+   <button type="submit" disabled={busy||!ready||name.trim().length<3}>{busy?'Sending…':`Send one OTP to ${PH_OTP_NAME} for ${ticked.length} site${ticked.length===1?'':'s'}`}</button>
   </form>
-  <p className="am-note">A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">{sentTo} A holiday is added, and removed, only with that OTP; to change a date, remove the holiday and add it again. The person who asked, or {PH_OTP_NAME}, enters the OTP here. A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. Nothing changes in a month that is locked for salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }

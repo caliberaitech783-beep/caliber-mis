@@ -99,3 +99,14 @@
 .final-roster .fr-many-table th,.final-roster .fr-many-table td{border:1px solid var(--line,#e5e9f1);padding:4px 6px;text-align:left;vertical-align:top}
 .final-roster .fr-many-table th{background:#f3f6fb;font-weight:700}
 :root[data-theme="dark"] .final-roster .fr-many-table th{background:#252d3d}
+
+/* PH Master: sites ticked with a date each, and the requests waiting for the OTP. */
+.final-roster .fr-ph h3{margin:10px 0 4px;font-size:14px}
+.final-roster .fr-ph-new{display:grid;gap:10px;margin-top:10px}
+.final-roster .fr-ph-sites{max-width:640px}
+.final-roster .fr-ph-all{display:flex;gap:6px;flex-wrap:wrap}
+.final-roster .fr-ph-waiting{border:1px solid var(--line,#e5e9f1);border-left:4px solid #b7791f;border-radius:8px;padding:8px 12px;margin:10px 0;background:#fffaf0}
+:root[data-theme="dark"] .final-roster .fr-ph-waiting{background:#2b2618}
+.final-roster .fr-ph-otp{display:grid;gap:6px;padding:6px 0;max-width:640px}
+.final-roster .fr-ph-otp p{margin:0;font-size:13px}
+.final-roster .fr-ph-otp label{display:grid;gap:4px;font-size:12px;font-weight:600;max-width:200px}
