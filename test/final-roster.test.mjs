@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
+import {CORRECTION_REASONS} from '../shared/roster-correction.mjs';
 import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {gatePassCut,paidShare,personalPass,creditHolidays,lastDayBefore} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
@@ -226,7 +227,7 @@ const fixture=async()=>{
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
 test('a site and month is read live, decided, marked final, locked for salary and kept as locked',async t=>{
- const {db,roster,clock,reads,machine,hrLeave,hr}=await fixture();
+ const {db,roster,clock,reads,machine,hrLeave,hr,otps}=await fixture();
  t.after(()=>db.close());
  const live=await roster.siteRoster({site:'majri ob',month:'2026-11'});
  assert.deepEqual([live.site,live.locked,live.people.length],['Majri OC',false,4]);
@@ -243,12 +244,16 @@ test('a site and month is read live, decided, marked final, locked for salary an
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-02',number:'2602',decision:'P',reason:'Forgot to punch out',...hr}),409,/no single punch/);
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'8812',decision:'P',reason:'Forgot to punch out',...hr}),409,/judged by the trip card/);
  assert.deepEqual(await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'CMPL2602',decision:'A',reason:'Left without telling anyone',...hr}),{site:'Majri OC',date:'2026-11-04',number:'2602',name:'Anita Wankhede',decision:'A',before:'MP'});
- const second=await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'});
- assert.equal(second.before,'A');
+ // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): not by deciding the punch again.
+ await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs Mohit Chadda's OTP/);
+ await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'HD',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs Mohit Chadda's OTP/);
+ const present=await roster.correct({site:'Majri OC',date:'2026-11-04',number:'2602',to:'P',reason:CORRECTION_REASONS.P[2],remark:'Machine was down at closing time',login:'hr.two',name:'HR Two'});
+ assert.deepEqual(otps.at(-1).logins,['mohitchadda']);
+ await roster.verifyCorrection({id:present.correction.id,otp:otps.at(-1).otp,login:'hr.two'});
  const audit=await roster.sanctions({month:'2026-11',scope:{sites:null}});
- assert.equal(audit.decisions,2);
- assert.deepEqual(audit.users.map(u=>[u.login,u.decisions,u.present,u.absent,u.replaced]),[['hr.one',1,0,1,1],['hr.two',1,1,0,0]]);
- assert.deepEqual([audit.users[1].lines[0].employeeId,audit.users[1].lines[0].inTime,audit.users[1].lines[0].reason],['CMPL2602','09:00','Machine was down at closing time']);
+ assert.equal(audit.decisions,1);
+ assert.deepEqual(audit.users.map(u=>[u.login,u.decisions,u.present,u.absent,u.replaced]),[['hr.one',1,0,1,0]]);
+ assert.deepEqual([audit.users[0].lines[0].employeeId,audit.users[0].lines[0].inTime,audit.users[0].lines[0].reason],['CMPL2602','09:00','Left without telling anyone']);
  assert.equal((await roster.sanctions({month:'2026-11',scope:{sites:['sasti ob']}})).decisions,0,'only the sites of the login');
  // OT days of other staff are entered by HR; a driver's come from the cards.
  await refused(roster.staffOt({site:'Majri OC',month:'2026-11',number:'8812',days:2,reason:'Extra night work',...hr}),409,/only for other staff/);

@@ -290,6 +290,9 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const roster=await liveRoster(at),line=roster.people.find(p=>p.number===no),day=line?.days[date];
   if(!line||line.category!==STAFF)throw fail(409,'This person is not other staff of the site. A driver or operator is judged by the trip card.');
   if(!day?.single)throw fail(409,'This day has no single punch to decide (only In or only Out).');
+  // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): a single punch decided Absent is not
+  // decided again as Present or Half day here; it is made Present with the OTP (correct, below).
+  if(day.mark==='A'&&decision!=='A')throw fail(409,`This single punch is Absent now. Absent to Present needs ${CORRECTION_OTP_NAME}'s OTP: use "Change Present to Absent, or Absent to Present" on this page.`);
   return transaction(async client=>{
    await refuseLocked(client,at.siteKey,at.month);
    await client.query('UPDATE mis_roster_punch_sanctions SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,date,no,iso(),who]);
