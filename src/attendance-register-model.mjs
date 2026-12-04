@@ -24,7 +24,7 @@
 // PN+3 are not double; PD+1+2 (A and B) still is. The day's code keeps every card as saved.
 import {separateDuties} from '../shared/duty-overlap.mjs';
 import {holidayOn,creditHolidays,lineNumber} from '../shared/final-roster.mjs';
-import {joiningOf,latestJoinings} from '../shared/joining-date.mjs';
+import {joiningOf,latestJoinings,earlierJoined} from '../shared/joining-date.mjs';
 
 export const REGISTER_VIEWS=['attendance-batch','attendance-month'];
 const DIGITS={S1:'1',S2:'2',S3:'3'};
@@ -56,7 +56,7 @@ const batchState=state=>state==='closed'?'locked':/_open$/.test(String(state))?'
 // Excel, read when HR Pulse holds none; with neither, 1 Nov 2026 is assumed (shared/joining-date.mjs). A holiday before the
 // first working day stays PH, not paid (owner, 4 Dec 2026), as in the Final Attendance Roster.
 export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null,holidays=[],joinings=[],erpJoinings=[]}){
- const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(erpJoinings,lineNumber);
+ const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(erpJoinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
  const lines=duties.map(d=>({...d,source:'card'})),held=new Set(lines.map(dutyKey));
  for(const p of presence){
   if(!p.actual||!p.employeeKey||!p.shift)continue;const k=dutyKey(p);if(held.has(k))continue;held.add(k);
@@ -98,7 +98,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
    return c.kind==='absent'?{...c,code:'PH',kind:'holiday',holiday:holiday.name}:{...c,holidayWorked:holiday.name};
   });
   const marks=Object.fromEntries(marked.map(c=>[c.date,{mark:c.kind==='holiday'?'PH':c.kind==='present'?'P':c.code}]));
-  const number=lineNumber(person),joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number)});
+  const number=lineNumber(person),joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number),earlier:earlierOf.has(number)});
   const credited=creditHolidays(marks,days,null,joining.date,joining.label);
   return marked.map(c=>c.kind==='holiday'&&credited[c.date]?.mark==='PH-P'?{...c,code:'PH-P',kind:'holiday-paid',paidBy:String(credited[c.date].note||'').split(' · paid: ').pop()}:c);
  };

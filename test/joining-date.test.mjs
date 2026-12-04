@@ -3,7 +3,7 @@
 // Employee Master's Date Of Joining (the ERP's Excel), else 1 Nov 2026 assumed (shared/joining-date.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ASSUMED_JOINING,JOINED_FROM,readJoiningDate,joiningOf,latestJoinings} from '../shared/joining-date.mjs';
+import {ASSUMED_JOINING,JOINED_FROM,readJoiningDate,joiningOf,latestJoinings,earlierJoinings} from '../shared/joining-date.mjs';
 import {buildAFormPeople,employeeJoinings} from '../shared/a-form-people.mjs';
 import {buildRoster} from '../shared/final-roster.mjs';
 import {buildAttendanceRegister} from '../src/attendance-register-model.mjs';
@@ -87,4 +87,15 @@ test('the register\'s read sends the ERP Excel dates after the first date, of pe
  assert.deepEqual(joiningsOfScope(answer.erpJoinings,{sites:['majri ob']}),[{number:'21365',date:'2026-11-09'}]);
  const broken=createRegisterHolidays({pool,hrLeaveOd:async()=>({holidays:[],joinings:[]}),readIndex:async()=>{throw new Error('lists not read');}});
  assert.deepEqual((await broken.read({from:'2026-11-01',to:'2026-11-30'})).erpJoinings,[],'the lists not read only leaves the ERP dates out');
+});
+
+// Owner, 4 Dec 2026: "since the employee master is in HR, we will upload there and then MIS will autofetch it from HR".
+test('HR Pulse holds an earlier joining date (joinedEarlier): the later date of the ERP Excel is not used, Diwali is paid',()=>{
+ assert.deepEqual(earlierJoinings(['CMPL21365','21365','',null],'2026-11-01',value=>String(value??'').replace(/\D/g,'')),[{number:'21365',date:'2026-11-01',earlier:true}]);
+ assert.deepEqual(earlierJoinings(['21365'],'bad'),[]);
+ assert.deepEqual(joiningOf({hr:'2026-11-01',erp:'2026-11-09',earlier:true}),{date:'2026-11-01',from:'earlier',label:JOINED_FROM.earlier});
+ assert.equal(joiningOf({hr:'',erp:'2026-11-09',earlier:true}).from,'erp','the flag alone, with no date, changes nothing');
+ const p=staff({joinings:[{number:'21365',date:'2026-11-01',earlier:true}],masterJoinings:[{number:'21365',date:'2026-11-09'}]});
+ assert.deepEqual([p.days['2026-11-08'].mark,p.payableDays,p.joinedOn,p.joinedFrom],['PH-P',23,'2026-11-01','earlier']);
+ assert.deepEqual(joiningsOfScope([{number:'21365',date:'2026-11-01',earlier:true},{number:'1',date:'2026-11-09',site:''}],{sites:['majri ob']}),[{number:'21365',date:'2026-11-01',earlier:true}]);
 });

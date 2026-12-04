@@ -35,7 +35,7 @@ import {leaveAccount} from './leave-master.mjs';
 import {separateDuties} from './duty-overlap.mjs';
 import {OT_PAID} from './ot-switch.mjs';
 import {correctedDay} from './roster-correction.mjs';
-import {joiningOf,latestJoinings,JOINED_FROM} from './joining-date.mjs';
+import {joiningOf,latestJoinings,earlierJoined,JOINED_FROM} from './joining-date.mjs';
 export {OT_PAID};
 
 export const ROSTER_FIRST_MONTH='2026-11';
@@ -413,7 +413,8 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
-// joinings: joining dates HR Pulse holds: [{number,date}]; the latest of a number is read (a rejoin). A holiday before the
+// joinings: joining dates HR Pulse holds: [{number,date}] (and {number,date,earlier:true}: HR Pulse's date is on or before
+//           that date); the latest of a number is read (a rejoin). A holiday before the
 //           first working day is not paid (creditHolidays).
 // masterJoinings: Employee Master's Date Of Joining from the ERP's Excel ([{number,date}]), read when HR Pulse holds none;
 //           with neither, 1 Nov 2026 is assumed (owner, 4 Dec 2026; shared/joining-date.mjs). Every line says its date and source.
@@ -439,7 +440,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const vtcOf=(number,date)=>vtcDays.some(v=>text(v.number)===number&&v.from<=date&&date<=v.to);
  const gateOf=group(gatePasses.filter(inMonth),g=>{const n=text(g.number);return n&&n+'|'+g.date;});
  const leaveOf=(number,date)=>leaves.find(l=>text(l.number)===number&&l.from<=date&&date<=l.to)||null;
- const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(masterJoinings,lineNumber);
+ const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(masterJoinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
  const master=new Map(people.map(p=>[text(p.number),p]));
  const everyone=[...new Set([...master.keys(),...onCard.keys()])];
  const rows=everyone.map(number=>{
@@ -482,7 +483,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    marks[date]=day;otDays+=day.ot||0;
   }
-  const joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number)});
+  const joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number),earlier:earlierOf.has(number)});
   Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label));
   const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;

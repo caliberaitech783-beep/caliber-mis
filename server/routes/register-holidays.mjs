@@ -14,6 +14,7 @@ import {ALL_SITES} from '../../shared/attendance-approval.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
 import {preferredPeople} from '../../shared/a-form-people.mjs';
+import {earlierJoinings} from '../../shared/joining-date.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 
 const DATE=/^\d{4}-\d{2}-\d{2}$/;
@@ -36,6 +37,8 @@ export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({poo
    .map(h=>({date:text(h.date),name:text(h.name).slice(0,120)||'Public Holiday',scope:text(h.site),hr:true}));
   const joinings=(Array.isArray(answer?.joinings)?answer.joinings:[]).map(j=>({number:employeeNumber(j?.number||j?.employeeCode),date:text(j?.date),site:text(j?.site)}))
    .filter(j=>j.number&&validDate(j.date));
+  // Numbers whose HR Pulse joining date is on or before `from` (shared/joining-date.mjs); they carry no site.
+  joinings.push(...earlierJoinings(answer?.joinedEarlier,from,employeeNumber));
   return {holidays,joinings};
  }
  // Employee Master's Date Of Joining from the ERP's Excel (owner, 4 Dec 2026), of the people on HR's list, after the first
@@ -66,7 +69,7 @@ export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({poo
 
 export const holidaysOfScope=(holidays,scope)=>holidays.filter(h=>h.scope===ALL_SITES||REGION_DATA.some(r=>r.code===h.scope)||siteAllowed(scope,h.scope));
 // The joining dates of the login's sites only (the site HR Pulse holds for the person); a line with no site is not sent.
-export const joiningsOfScope=(joinings=[],scope)=>joinings.filter(j=>j.site&&siteAllowed(scope,hrSiteName(j.site)||j.site)).map(({number,date})=>({number,date}));
+export const joiningsOfScope=(joinings=[],scope)=>joinings.filter(j=>j.earlier===true||j.site&&siteAllowed(scope,hrSiteName(j.site)||j.site)).map(({number,date,earlier})=>earlier===true?{number,date,earlier:true}:{number,date});
 
 export function registerRegisterHolidays(app,{pool,protect,holidays=createRegisterHolidays({pool})}){
  app.get('/api/reports/manpower/holidays',...protect,async(req,res,next)=>{

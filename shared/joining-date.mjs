@@ -2,13 +2,17 @@
 // never paid; creditHolidays in shared/final-roster.mjs).
 // Owner, 4 Dec 2026: "we have to assume that people who have been imported from Excel, show their joining date as 1st Nov,
 // if there is no joining date in the Excel imported from the ERP software". The joining date, in this order:
-//   1. hr:       the joining form in HR Pulse (a person who joined through HR Pulse; the leave-od feed's `joinings`);
+//   1. hr:       HR Pulse: the joining form, else Employee Master there (an Edit, the Joining Date of Update from Excel,
+//                or the site workbooks' date). Owner, 4 Dec 2026: "since the employee master is in HR, we will upload there
+//                and then MIS will autofetch it from HR". The leave-od feed's `joinings` holds the dates after the first
+//                date asked. Its `joinedEarlier` holds the numbers whose HR Pulse date is on or before it: for them the
+//                first date asked stands in (source `earlier`), so the older ERP copy below is never used against HR Pulse;
 //   2. erp:      Employee Master's Date Of Joining, from the ERP's Excel (uploaded 21 Oct 2026) and the ERP copy that
 //                followed it (YYYY-MM-DD);
 //   3. assumed:  1 Nov 2026 (ASSUMED_JOINING), when neither holds a date. November 2026 is the first month of the Final
 //                Attendance Roster and of the holiday lists, so the assumed date takes no holiday away.
 export const ASSUMED_JOINING='2026-11-01';
-export const JOINED_FROM=Object.freeze({hr:'HR Pulse joining form',erp:'ERP Excel (Employee Master)',assumed:'assumed: no joining date in HR Pulse or the ERP Excel'});
+export const JOINED_FROM=Object.freeze({hr:'HR Pulse',earlier:'HR Pulse: joined on or before this date',erp:'ERP Excel (Employee Master)',assumed:'assumed: no joining date in HR Pulse or the ERP Excel'});
 
 const MONTHS={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const pad=n=>String(n).padStart(2,'0');
@@ -36,9 +40,16 @@ export function latestJoinings(list=[],numberOf=line=>String(line?.number??'').t
  return out;
 }
 
-// One person's joining date and where it came from: {date, from: 'hr'|'erp'|'assumed', label}.
-export function joiningOf({hr='',erp=''}={}){
+// The feed's `joinedEarlier` numbers as joinings lines: {number, date: the first date asked, earlier: true}.
+export const earlierJoinings=(numbers,from,numberOf=value=>String(value??'').trim())=>readJoiningDate(from)
+ ?[...new Set((Array.isArray(numbers)?numbers:[]).map(numberOf).filter(Boolean))].map(number=>({number,date:readJoiningDate(from),earlier:true})):[];
+// The numbers of the `earlier` lines in a joinings list.
+export const earlierJoined=(list=[],numberOf=line=>String(line?.number??'').trim())=>new Set(list.filter(line=>line?.earlier===true).map(numberOf).filter(Boolean));
+
+// One person's joining date and where it came from: {date, from: 'hr'|'earlier'|'erp'|'assumed', label}.
+// earlier: HR Pulse holds a date on or before `hr` (the first date asked); see the order above.
+export function joiningOf({hr='',erp='',earlier=false}={}){
  const fromHr=readJoiningDate(hr),fromErp=readJoiningDate(erp);
- const from=fromHr?'hr':fromErp?'erp':'assumed';
+ const from=fromHr?(earlier?'earlier':'hr'):fromErp?'erp':'assumed';
  return {date:fromHr||fromErp||ASSUMED_JOINING,from,label:JOINED_FROM[from]};
 }

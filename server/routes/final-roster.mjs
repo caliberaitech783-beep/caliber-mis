@@ -25,6 +25,7 @@ import {siteAllowed,requireLogBookSite,logBookSiteScope} from '../../shared/log-
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
 import {preferredPeople,employeeJoinings} from '../../shared/a-form-people.mjs';
+import {earlierJoinings} from '../../shared/joining-date.mjs';
 import {indiaToday} from '../../shared/vtc-training.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {approversFor,scopeCovers,siteKey as approvalSiteKey,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
@@ -206,7 +207,9 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const holidays=(Array.isArray(answer?.holidays)?answer.holidays:[]).filter(h=>validDate(text(h.date))&&text(h.site))
    .map(h=>({date:text(h.date),name:clean(h.name,120)||'Public Holiday',scope:text(h.site),hr:true}));
   // Joining dates (owner, 4 Dec 2026): a holiday before the first working day is never paid (creditHolidays).
-  const joinings=(Array.isArray(answer?.joinings)?answer.joinings:[]).filter(mine).map(j=>({number:employeeNumber(j.number||j.employeeCode),date:text(j.date)})).filter(j=>validDate(j.date));
+  // joinedEarlier: numbers whose HR Pulse joining date is on or before the first date asked (shared/joining-date.mjs).
+  const joinings=[...(Array.isArray(answer?.joinings)?answer.joinings:[]).filter(mine).map(j=>({number:employeeNumber(j.number||j.employeeCode),date:text(j.date)})).filter(j=>validDate(j.date)),
+   ...earlierJoinings(answer?.joinedEarlier,range.from,employeeNumber).filter(j=>numbers.has(j.number))];
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
   return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,joinings,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length,joinings:joinings.length}};
  }
