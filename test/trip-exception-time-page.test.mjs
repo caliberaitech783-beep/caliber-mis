@@ -37,7 +37,7 @@ async function loadPage(){
  if(page)return page;
  const shared=async path=>import(new URL(path,import.meta.url));
  page=await load('trip-exception-time.jsx',{react:stubReact,'../shared/trip-exception-rules.mjs':await shared('../shared/trip-exception-rules.mjs'),'../shared/region-scope.mjs':await shared('../shared/region-scope.mjs')},
-  ['default:TripExceptionTime','dateChoices','dayText','blankStop','breakfastRows','sheetRows','dayBody','breakfastBody','waitingText','sendRequest','verifyCode','sendAgainLeft','statusName','historyRows','windowText','waitingSentAt']);
+  ['default:TripExceptionTime','dateChoices','dayText','blankStop','breakfastRows','sheetRows','dayBody','breakfastBody','waitingText','sendRequest','verifyCode','sendAgainLeft','statusName','historyRows','windowText','waitingSentAt','sendAgainBody','daySheetRows']);
  return page;
 }
 const answerOf=(status,body)=>({ok:status<400,status,json:async()=>body});
@@ -160,7 +160,7 @@ test('history rows: the spec\'s columns and the five statuses',async()=>{
   {id:'1',kind:'day',date:'2026-12-03',items:[{},{}],status:'approved',requestedName:'Site MIS',approverName:'Dhruv',verifiedAt:'2026-12-03T08:32:00.000Z'},
   {id:'2',kind:'breakfast',date:'2026-12-01',items:[{}],status:'sent',requestedName:'Site MIS',approverName:'',verifiedAt:null},
   {id:'3',kind:'day',date:'2026-12-02',items:[{}],status:'replaced',requestedName:'Site MIS',approverName:'Mohit',verifiedAt:'2026-12-02T08:00:00.000Z'}]);
- assert.deepEqual(rows[0],{id:'1',date:'2026-12-03',dateText:'03-12-26',what:'Day sheet (2 stops)',status:'Approved',askedBy:'Site MIS',approvedBy:'Dhruv',when:'03-12-26 14:02'});
+ assert.deepEqual(rows[0],{id:'1',date:'2026-12-03',dateText:'03-12-26',what:'Day sheet (2 stops)',status:'Approved',askedBy:'Site MIS',approvedBy:'Dhruv',when:'03-12-26 14:02',whenIso:'2026-12-03 14:02'});
  assert.equal(rows[1].what,'Breakfast from 01-12-26');assert.equal(rows[1].status,'Waiting');assert.equal(rows[1].approvedBy,'—');assert.equal(rows[1].when,'—');
  assert.equal(rows[2].what,'Day sheet (1 stop)');
 });
@@ -206,4 +206,56 @@ test('the page\'s CSS styles only its own boxes: no bare button, label, select o
   assert.equal(/^\.trip-exception-time\s+(button|label|select|input)\b/.test(selector.trim()),false,'bare element selector: '+selector.trim());
  }
  assert.match(css,/:is\(\.te-form,\.te-code,\.te-actions\) button/,'the buttons are scoped to the page\'s own boxes');
+});
+
+test('Send again posts the waiting request\'s own content, not the editor (I2)',async()=>{
+ const {sendAgainBody}=await loadPage();
+ const waitingDay={id:'w',sentTo:['Dhruv'],expiresAt:'2026-12-04T08:40:00.000Z',items:[{shift:'II',from:'16:00',to:'16:30',reason:'Blasting',note:''}]};
+ assert.deepEqual(sendAgainBody('day',{site:'Majri OC',date:'2026-12-03',waiting:waitingDay}),{kind:'day',site:'Majri OC',date:'2026-12-03',items:waitingDay.items});
+ const waitingBreakfast={id:'b',sentTo:['Mohit'],expiresAt:'2026-12-04T08:40:00.000Z',effectiveFrom:'2026-11-20',items:[{shift:'I',from:'09:00',to:'09:30',reason:'Breakfast',note:''}]};
+ assert.deepEqual(sendAgainBody('breakfast',{site:'Majri OC',date:'2026-12-03',waiting:waitingBreakfast}),{kind:'breakfast',site:'Majri OC',effectiveFrom:'2026-11-20',items:waitingBreakfast.items},'the waiting from date, not today');
+ const view=read('../src/trip-exception-time.jsx');
+ assert.match(view,/send\('day',\{again:true\}\)/);assert.match(view,/send\('breakfast',\{again:true\}\)/);
+ assert.match(view,/again\?sendAgainBody\(/,'Send again builds its body from waiting');
+});
+
+test('a Step 2 date change does not wipe an unsent breakfast form (I2)',()=>{
+ const view=read('../src/trip-exception-time.jsx');
+ assert.match(view,/mode!=='day'\|\|!bfOpenRef\.current/,'the day load leaves open breakfast lines alone');
+ assert.match(view,/void load\(siteChanged\?'site':'day'\)/);
+ assert.match(view,/if\(siteChanged\)\{setBfNote\(''\);setBfSentAt\(0\);setBfOpen\(false\);setBfFrom\(today\)/,'only a site switch resets breakfast');
+});
+
+test('history When sorts on the ISO value and shows the asked time for a row that was not approved (M10)',async()=>{
+ const {historyRows}=await loadPage();
+ const rows=historyRows([
+  {id:'1',kind:'day',date:'2026-12-03',items:[{}],status:'approved',requestedName:'S',approverName:'Dhruv',verifiedAt:'2026-12-03T08:32:00.000Z',requestedAt:'2026-12-03T08:20:00.000Z'},
+  {id:'2',kind:'day',date:'2026-12-02',items:[{}],status:'expired',requestedName:'S',approverName:'',verifiedAt:null,requestedAt:'2026-12-02T04:00:00.000Z'},
+  {id:'3',kind:'day',date:'2026-11-30',items:[{}],status:'sent',requestedName:'S',approverName:'',verifiedAt:null,requestedAt:'2026-11-30T04:00:00.000Z'}]);
+ assert.equal(rows[1].when,'02-12-26 09:30');assert.equal(rows[1].whenIso,'2026-12-02 09:30');
+ assert.deepEqual([...rows].sort((a,b)=>a.whenIso.localeCompare(b.whenIso)).map(r=>r.id),['3','2','1'],'dd-mm-yy text would sort 02-12 before 30-11');
+ const view=read('../src/trip-exception-time.jsx');
+ assert.match(view,/\{key:'when',label:'When',value:r=>r\.whenIso,render:r=>r\.when\}/);
+});
+
+test('Step 2 prints the approved day sheet (M8) and a refusal shows in the section that acted (M7)',async()=>{
+ const {daySheetRows,default:Page}=await loadPage();
+ assert.deepEqual(daySheetRows({approverName:'Dhruv',items:[{shift:'II',from:'13:10',to:'13:40',reason:'Other',note:'pump'}]},'Majri OC'),
+  [{id:0,site:'Majri OC',shift:'Shift B',from:'13:10',to:'13:40',reason:'Other',note:'pump',approvedBy:'Dhruv'}]);
+ const view=read('../src/trip-exception-time.jsx');
+ assert.match(view,/rows=\{daySheet\} columns=\{daySheetColumns\}/,'Step 2 hands its rows to Smart Print');
+ const data={site:'majri oc',siteLabel:'Majri OC',date:'2026-12-03',windows:{I:null,II:null,III:null},breakfast:{current:null,versions:[],waiting:null},day:{approved:null,waiting:null},history:[]};
+ const base={sites:['Majri OC'],sitesLoading:false,site:'Majri OC',date:'2026-12-03',data,rows:[]};
+ const where=html=>{const sections=html.split('<section data-title=').slice(1);return sections.map(part=>/role="alert"/.test(part)?part.slice(1,12):'').filter(Boolean);};
+ fed={...base,errors:{day:'Shift A: 25:00 is wrong'}};
+ let html=renderToStaticMarkup(React.createElement(Page,{session:{token:'T'},ReportSection}));
+ assert.ok(html.includes('Shift A: 25:00 is wrong'));assert.deepEqual(where(html),['Step 2 · Da']);
+ fed={...base,errors:{breakfast:'Enter at least one breakfast time.'}};
+ html=renderToStaticMarkup(React.createElement(Page,{session:{token:'T'},ReportSection}));
+ assert.deepEqual(where(html),['Step 1 · Br']);
+ fed={...base,errors:{page:'The server could not be reached. Try again.'}};
+ html=renderToStaticMarkup(React.createElement(Page,{session:{token:'T'},ReportSection}));
+ assert.ok(html.includes('The server could not be reached'));assert.deepEqual(where(html),[]);
+ assert.match(view,/last '\+HISTORY_DAYS\+' days'\}/);
+ assert.equal(view.includes('in the last 60 days'),false,'the empty history text uses HISTORY_DAYS');
 });

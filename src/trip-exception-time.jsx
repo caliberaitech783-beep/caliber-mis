@@ -37,6 +37,13 @@ export const breakfastRows=current=>SHIFTS.map(({code})=>{const one=(current?.it
 export const dayBody=({site,date,items})=>({kind:'day',site,date,items:items.filter(typed).map(row=>({shift:row.shift,from:row.from,to:row.to,reason:row.reason,note:row.note||''}))});
 export const breakfastBody=({site,effectiveFrom,items})=>({kind:'breakfast',site,effectiveFrom,
  items:items.filter(row=>String(row.from||'').trim()||String(row.to||'').trim()).map(row=>({shift:row.shift,from:row.from,to:row.to,reason:'Breakfast',note:''}))});
+// Send again re-sends what is waiting (its own site, date or from date, and items), never what the page holds now: after a reload,
+// a date or site switch the editor holds the approved sheet, not the request the approvers were asked about.
+export const sendAgainBody=(kind,{site,date,waiting})=>kind==='breakfast'
+ ?{kind:'breakfast',site,effectiveFrom:waiting?.effectiveFrom||date,items:waiting?.items||[]}
+ :{kind:'day',site,date,items:waiting?.items||[]};
+// The approved day sheet as printable rows for Step 2's Smart Print (the sheet itself is edited in the form above them).
+export const daySheetRows=(approved,siteLabel='')=>(approved?.items||[]).map((item,index)=>({id:index,site:siteLabel,shift:'Shift '+shiftLetter(item.shift),from:item.from,to:item.to,reason:item.reason,note:item.note||'',approvedBy:approved.approverName||''}));
 // "Waiting for OTP — sent to Dhruv, Mohit at 14:00 (valid till 14:10)"; the send's note is added when one approver was skipped.
 export function waitingText(waiting,note=''){
  const expires=istParts(waiting?.expiresAt),sent=expires?istParts(new Date(waiting.expiresAt).getTime()-OTP_MINUTES*60000):null;
@@ -51,10 +58,11 @@ export const waitingSentAt=waiting=>{const expires=Date.parse(waiting?.expiresAt
 export const statusName=status=>STATUS_NAMES[status]||String(status||'');
 export function historyRows(history){
  return (history||[]).map(row=>{
-  const count=Array.isArray(row.items)?row.items.length:0,stamp=row.verifiedAt?istParts(row.verifiedAt):null;
+  // When: the approval time, or the time it was asked for a row that was not approved. whenIso sorts; `when` is shown as dd-mm-yy.
+  const count=Array.isArray(row.items)?row.items.length:0,stamp=row.verifiedAt?istParts(row.verifiedAt):(row.requestedAt?istParts(row.requestedAt):null);
   return {id:row.id,date:row.date,dateText:dayText(row.date),
    what:row.kind==='breakfast'?'Breakfast from '+dayText(row.date):'Day sheet ('+count+' stop'+(count===1?'':'s')+')',
-   status:statusName(row.status),askedBy:row.requestedName||'—',approvedBy:row.approverName||'—',when:stamp?dayText(stamp.date)+' '+stamp.time:'—'};
+   status:statusName(row.status),askedBy:row.requestedName||'—',approvedBy:row.approverName||'—',when:stamp?dayText(stamp.date)+' '+stamp.time:'—',whenIso:stamp?stamp.date+' '+stamp.time:''};
  });
 }
 // One call to the server; the server's own words come back as the error.
@@ -96,57 +104,77 @@ export default function TripExceptionTime({session,ReportSection}){
  const token=session?.token||'';
  const [today]=useState(istToday);
  const [sites,setSites]=useState([]),[sitesLoading,setSitesLoading]=useState(true),[site,setSite]=useState(''),[date,setDate]=useState(today);
- const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [data,setData]=useState(null),[busy,setBusy]=useState(false),[errors,setErrors]=useState({}),[notice,setNotice]=useState('');
  const [rows,setRows]=useState([]),[bfOpen,setBfOpen]=useState(false),[bfFrom,setBfFrom]=useState(today),[bfRows,setBfRows]=useState(()=>breakfastRows(null));
  const [dayNote,setDayNote]=useState(''),[bfNote,setBfNote]=useState(''),[daySentAt,setDaySentAt]=useState(0),[bfSentAt,setBfSentAt]=useState(0);
- const run=useRef(0);
+ const run=useRef(0),bfOpenRef=useRef(false),viewed=useRef({site:'',token:''});
+ bfOpenRef.current=bfOpen;
+ // A refusal shows in the part of the page that asked (page, breakfast, day), so it is seen where the person is looking.
+ const error=errors.page||'';
+ const problem=(where,message)=>setErrors(message?{[where]:message}:{});
 
  useEffect(()=>{
   let stale=false;
-  ask(fetch,token,BASE+'/sites').then(answer=>{if(stale)return;const list=answer.sites||[];setSites(list);setSite(list[0]||'');}).catch(e=>{if(!stale)setError(e.message);}).finally(()=>{if(!stale)setSitesLoading(false);});
+  ask(fetch,token,BASE+'/sites').then(answer=>{if(stale)return;const list=answer.sites||[];setSites(list);setSite(list[0]||'');}).catch(e=>{if(!stale)problem('page',e.message);}).finally(()=>{if(!stale)setSitesLoading(false);});
   return()=>{stale=true;};
  },[token]);
 
- // Reads the site and date; the sheet is made ready to change only when the site or date changed, not after a send.
- const load=async(fresh)=>{
+ // Reads the site and date. mode 'site': everything is made ready to change; 'all': the sheet and the breakfast lines; 'day': the sheet,
+ // and the breakfast lines only while their form is closed (a date switch must not wipe breakfast times being typed); false: nothing (after a send).
+ const load=async(mode)=>{
   if(!site||!date)return;
   const mine=++run.current;setBusy(true);
   try{
    const answer=await ask(fetch,token,BASE+'/site?site='+encodeURIComponent(site)+'&date='+encodeURIComponent(date));
    if(run.current!==mine)return;
-   setData(answer);setError('');
-   if(fresh){setRows(sheetRows(answer.day.approved));setBfRows(breakfastRows(answer.breakfast.current));}
-  }catch(e){if(run.current===mine)setError(e.message);}
+   setData(answer);problem('page','');
+   if(mode){setRows(sheetRows(answer.day.approved));if(mode!=='day'||!bfOpenRef.current)setBfRows(breakfastRows(answer.breakfast.current));}
+  }catch(e){if(run.current===mine)problem('page',e.message);}
   finally{if(run.current===mine)setBusy(false);}
  };
- useEffect(()=>{setNotice('');setDayNote('');setBfNote('');setDaySentAt(0);setBfSentAt(0);setBfOpen(false);void load(true);return()=>{run.current++;};},[site,date,token]);
+ useEffect(()=>{
+  const siteChanged=viewed.current.site!==site||viewed.current.token!==token;viewed.current={site,token};
+  setNotice('');setDayNote('');setDaySentAt(0);
+  if(siteChanged){setBfNote('');setBfSentAt(0);setBfOpen(false);setBfFrom(today);}
+  void load(siteChanged?'site':'day');return()=>{run.current++;};
+ },[site,date,token]);
 
  const windows=data?.windows||{};
  const changeRow=(index,change)=>setRows(rows.map((row,i)=>i===index?{...row,...change}:row));
  const changeBreakfast=(shift,change)=>setBfRows(bfRows.map(row=>row.shift===shift?{...row,...change}:row));
- const send=async(kind)=>{
-  setBusy(true);setError('');setNotice('');
+ const send=async(kind,{again=false}={})=>{
+  setBusy(true);setErrors({});setNotice('');
   try{
-   const body=kind==='day'?dayBody({site,date,items:rows}):breakfastBody({site,effectiveFrom:bfFrom,items:bfRows});
+   const waiting=kind==='day'?data?.day?.waiting:data?.breakfast?.waiting;
+   const body=again?sendAgainBody(kind,{site,date,waiting}):kind==='day'?dayBody({site,date,items:rows}):breakfastBody({site,effectiveFrom:bfFrom,items:bfRows});
    const sent=await sendRequest({token,body});
    if(kind==='day'){setDaySentAt(Date.now());setDayNote(sent.note||'');}else{setBfSentAt(Date.now());setBfNote(sent.note||'');}
    await load(false);
-  }catch(e){setError(e.message);}
+  }catch(e){problem(kind==='day'?'day':'breakfast',e.message);}
   finally{setBusy(false);}
  };
- const approved=async result=>{setNotice('Approved by '+result.approverName+'. It counts in Trip Timing from now.');await load(true);};
+ const approved=async result=>{setNotice('Approved by '+result.approverName+'. It counts in Trip Timing from now.');await load('all');};
 
  const siteLabel=data?.siteLabel||displaySiteName(site);
  const current=data?.breakfast?.current;
  const breakfastTable=breakfastRows(current).map(row=>({...row,window:windows[row.shift]||null}));
  const history=historyRows(data?.history);
+ const daySheet=daySheetRows(data?.day?.approved,siteLabel);
+ const daySheetColumns=[
+  {key:'site',label:'Site',value:r=>r.site},
+  {key:'shift',label:'Shift',value:r=>r.shift},
+  {key:'from',label:'From',value:r=>r.from},
+  {key:'to',label:'To',value:r=>r.to},
+  {key:'reason',label:'Reason',value:r=>r.reason},
+  {key:'note',label:'Note',value:r=>r.note||'—'},
+  {key:'approvedBy',label:'Approved by',value:r=>r.approvedBy||'—'}];
  const historyColumns=[
   {key:'date',label:'Date',value:r=>r.date,render:r=>r.dateText},
   {key:'what',label:'What',value:r=>r.what},
   {key:'status',label:'Status',value:r=>r.status},
   {key:'askedBy',label:'Asked by',value:r=>r.askedBy},
   {key:'approvedBy',label:'Approved by',value:r=>r.approvedBy},
-  {key:'when',label:'When',value:r=>r.when}];
+  {key:'when',label:'When',value:r=>r.whenIso,render:r=>r.when}];
  const breakfastColumns=[
   {key:'shift',label:'Shift (Shift Master time)',value:r=>windowText(r.shift,r.window)},
   {key:'from',label:'Breakfast from',value:r=>r.from||'—'},
@@ -176,10 +204,12 @@ export default function TripExceptionTime({session,ReportSection}){
         <label>To <input type="time" value={row.to} onChange={e=>changeBreakfast(code,{to:e.target.value})}/></label></div>;})}
       <div className="te-actions"><button type="button" onClick={()=>void send('breakfast')}>Send OTP</button><button type="button" className="te-quiet" onClick={()=>setBfOpen(false)}>Close</button></div>
      </fieldset>}
-     {data?.breakfast?.waiting&&<CodeBox key={data.breakfast.waiting.id} waiting={data.breakfast.waiting} note={bfNote} sentAt={bfSentAt} token={token} busy={busy} onApproved={approved} onSendAgain={()=>send('breakfast')}/>}
+     {errors.breakfast&&<p className="te-error" role="alert">{errors.breakfast}</p>}
+     {data?.breakfast?.waiting&&<CodeBox key={data.breakfast.waiting.id} waiting={data.breakfast.waiting} note={bfNote} sentAt={bfSentAt} token={token} busy={busy} onApproved={approved} onSendAgain={()=>send('breakfast',{again:true})}/>}
     </div>}/>
    <ReportSection key="te-day" reportKey="Trip exception daily stops" title={'Step 2 · Daily stops · '+siteLabel+' · '+dayText(date)} category="trip-exception-day" dataReady={!busy} recordDateFilter={false}
     description={data?.day?.approved?'Approved by '+data.day.approved.approverName+'. Send OTP sends the whole sheet again and replaces it once approved.':'No approved stops for this date. Send OTP sends the whole sheet.'}
+    rows={daySheet} columns={daySheetColumns} rowKey={r=>r.id} emptyMessage="No approved stops for this date."
     controls={<div className="te-date"><label>Date <select value={date} onChange={e=>setDate(e.target.value)}>{dateChoices(today).map(d=><option key={d} value={d}>{dayText(d)}</option>)}</select></label></div>}>
     <div className="te-form">
      <table className="te-stops"><thead><tr><th>Shift</th><th>From</th><th>To</th><th>Reason</th><th>Note</th><th><span className="te-sr">Remove</span></th></tr></thead>
@@ -194,12 +224,13 @@ export default function TripExceptionTime({session,ReportSection}){
      <div className="te-actions"><button type="button" onClick={()=>setRows([...rows,blankStop('I')])}>+ Add stop</button>
       <button type="button" disabled={busy} onClick={()=>void send('day')}>Send OTP</button></div>
      <p className="te-hint">Up to {MAX_STOPS_PER_SHIFT} stops a shift. Each stop must lie inside that shift's Shift Master time. Times are 24-hour; a Shift C stop after midnight belongs to the date it started on.</p>
-     {data?.day?.waiting&&<CodeBox key={data.day.waiting.id} waiting={data.day.waiting} note={dayNote} sentAt={daySentAt} token={token} busy={busy} onApproved={approved} onSendAgain={()=>send('day')}/>}
+     {errors.day&&<p className="te-error" role="alert">{errors.day}</p>}
+     {data?.day?.waiting&&<CodeBox key={data.day.waiting.id} waiting={data.day.waiting} note={dayNote} sentAt={daySentAt} token={token} busy={busy} onApproved={approved} onSendAgain={()=>send('day',{again:true})}/>}
     </div>
    </ReportSection>
    <ReportSection key="te-history" reportKey="Trip exception history" title={'Step 3 · History · '+siteLabel+' · last '+HISTORY_DAYS+' days'} category="trip-exception-history" dataReady={!busy} recordDateFilter={false}
     description="Every request for this site: breakfast sets and day sheets, with who asked and who approved."
-    rows={history} columns={historyColumns} rowKey={r=>r.id} emptyMessage="No request for this site in the last 60 days."/>
+    rows={history} columns={historyColumns} rowKey={r=>r.id} emptyMessage={'No request for this site in the last '+HISTORY_DAYS+' days.'}/>
   </>}
  </section>;
 }
