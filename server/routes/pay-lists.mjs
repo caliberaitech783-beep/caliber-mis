@@ -1,0 +1,151 @@
+// The no-PH list and the mess exemption list (owner, 4 Dec 2026; rule and wording: shared/pay-lists.mjs).
+//  GET  /api/final-roster/pay-lists?site=          the two lists of the site and the requests waiting for an OTP
+//  POST /api/final-roster/pay-lists                {kind,site,people:[{number}]}: the site's whole new list → an OTP
+//                                                  (no-ph: the site's RHR; mess-exempt: Mohit Chadda only), 60 minutes
+//  POST /api/final-roster/pay-lists/verify         {id,otp}: the list is as uploaded
+// Every person of an upload must be on the site's Employee Master list (the A Form people index). Nothing changes until
+// the OTP is entered. Salary reads the lists through forSite().
+import {randomUUID} from 'node:crypto';
+import {canonicalSiteName} from '../../shared/site-location.mjs';
+import {REGION_DATA} from '../../shared/region-scope.mjs';
+import {requireLogBookSite,logBookSiteScope} from '../../shared/log-book-access.mjs';
+import {approversFor} from '../../shared/attendance-approval.mjs';
+import {generateOtp,hashOtp,checkOtpAttempt,resendTooSoon} from '../../shared/otp-approval.mjs';
+import {PH_OTP_LOGINS,PH_OTP_NAME} from '../../shared/ph-master.mjs';
+import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_MAX,payListExpiresAt,payListNumber,payListChange,payListOtpText} from '../../shared/pay-lists.mjs';
+import {preferredPeople} from '../../shared/a-form-people.mjs';
+import {readAFormPeople} from '../services/a-form-people-index.mjs';
+
+export const PAY_LISTS_SCHEMA=`
+ CREATE TABLE IF NOT EXISTS mis_pay_list_people(id BIGSERIAL PRIMARY KEY,kind TEXT NOT NULL,site_key TEXT NOT NULL,site TEXT NOT NULL,employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',
+  added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),added_by TEXT NOT NULL,added_name TEXT NOT NULL DEFAULT '',added_request UUID,sanctioned_by TEXT NOT NULL DEFAULT '',
+  removed_at TIMESTAMPTZ,removed_by TEXT,removed_request UUID);
+ CREATE UNIQUE INDEX IF NOT EXISTS mis_pay_list_people_live ON mis_pay_list_people(kind,site_key,employee_number) WHERE removed_at IS NULL;
+ CREATE TABLE IF NOT EXISTS mis_pay_list_requests(id UUID PRIMARY KEY,kind TEXT NOT NULL,site_key TEXT NOT NULL,site TEXT NOT NULL,people JSONB NOT NULL,added JSONB NOT NULL,removed JSONB NOT NULL,
+  requested_by TEXT NOT NULL,requested_name TEXT,requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),sent_to TEXT[] NOT NULL DEFAULT '{}',channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',used_at TIMESTAMPTZ,used_by TEXT);
+ CREATE INDEX IF NOT EXISTS mis_pay_list_requests_open ON mis_pay_list_requests(status,site_key,requested_at DESC);`;
+
+const SITES=REGION_DATA.flatMap(region=>region.sites);
+const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
+const fail=(status,message,extra={})=>Object.assign(new Error(message),{status,...extra});
+const lower=value=>String(value||'').trim().toLowerCase();
+const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
+
+// approvers(): the attendance approvers ([{level,scope,login}]); Level 3 is the RHR of the site's region.
+// deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}.
+export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()=>[],deliverOtp=null,now=()=>Date.now()}){
+ let schema=null;
+ const ensure=()=>schema??=pool.query(PAY_LISTS_SCHEMA).catch(error=>{schema=null;throw error;});
+ const iso=()=>new Date(now()).toISOString();
+ const place=site=>{const name=knownSite(site);if(!name)throw fail(400,'Choose a site.');return {site:name,siteKey:canonicalSiteName(name)};};
+ const kindOf=kind=>{if(!PAY_LIST_KINDS.includes(kind))throw fail(400,'Choose the No-PH list or the Mess exemption list.');return kind;};
+ const live=async(db,kind,siteKey)=>(await db.query('SELECT employee_number AS number,employee_name AS name,added_at,added_name,added_by,sanctioned_by FROM mis_pay_list_people WHERE kind=$1 AND site_key=$2 AND removed_at IS NULL ORDER BY employee_number',[kind,siteKey])).rows
+  .map(r=>({number:r.number,employeeId:'CMPL'+r.number,name:r.name,at:r.added_at,by:r.added_name||r.added_by,sanctionedBy:r.sanctioned_by}));
+ const publicRequest=row=>row&&({id:row.id,kind:row.kind,label:PAY_LISTS[row.kind]?.label||row.kind,site:row.site,total:(row.people||[]).length,added:row.added||[],removed:row.removed||[],by:row.requested_name||row.requested_by,login:row.requested_by,
+  at:row.requested_at,sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,status:row.status});
+ // Who gets the OTP: the RHR of the site's region for the no-PH list; Mohit Chadda only for the mess exemption list.
+ async function otpLogins(kind,site){
+  if(PAY_LISTS[kind].otp==='owner')return [...PH_OTP_LOGINS];
+  const logins=approversFor(await approvers(),site,3);
+  if(!logins.length)throw fail(409,`No RHR is set for ${site} on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.`);
+  return logins;
+ }
+ const waitingOf=async siteKey=>(await pool.query("SELECT * FROM mis_pay_list_requests WHERE status='sent' AND expires_at>$1 AND ($2::text IS NULL OR site_key=$2) ORDER BY requested_at DESC LIMIT 50",[iso(),siteKey])).rows;
+
+ async function read({site}){
+  const at=place(site);
+  await ensure();
+  const lists={};
+  for(const kind of PAY_LIST_KINDS)lists[kind]=await live(pool,kind,at.siteKey);
+  return {site:at.site,lists,waiting:(await waitingOf(at.siteKey)).map(publicRequest)};
+ }
+ // The site's whole new list. Every person must be on the site's Employee Master list; one who is not stops the upload.
+ async function request({kind,site,people,login,name}){
+  const at=place(site),which=kindOf(kind),who=lower(login),requestedName=clean(name,80)||who;
+  if(!Array.isArray(people))throw fail(400,'Upload the list.');
+  if(people.length>PAY_LIST_MAX)throw fail(400,`A list holds at most ${PAY_LIST_MAX} people.`);
+  await ensure();
+  const index=await readIndex(pool),next=[],problems=[],seen=new Set();
+  for(const line of people){
+   const number=payListNumber(line?.number??line?.employeeId);
+   if(!number){problems.push({employeeId:clean(line?.employeeId??line?.number,40),why:'Employee ID not understood.'});continue;}
+   if(seen.has(number))continue;
+   seen.add(number);
+   const everyone=(index?.byNumber?.get(number)||index?.byNumber?.get(Number(number))||[]).filter(person=>person.listed);
+   const here=preferredPeople(everyone.filter(person=>(person.siteKeys||[]).includes(at.siteKey)))[0];
+   if(!here){problems.push({employeeId:'CMPL'+number,why:everyone.length?`Not at ${at.site} in Employee Master.`:'Not in Employee Master.'});continue;}
+   next.push({number,name:clean(here.name,120)});
+  }
+  if(problems.length)throw fail(400,`${problems.length} ${problems.length===1?'line is':'lines are'} not on the Employee Master list of ${at.site}: ${problems.slice(0,15).map(p=>`${p.employeeId||'?'} (${p.why})`).join(', ')}${problems.length>15?' …':''} Nothing was sent.`,{problems});
+  const change=payListChange(await live(pool,which,at.siteKey),next);
+  if(!change.added.length&&!change.removed.length)throw fail(409,`The ${PAY_LISTS[which].label} of ${at.site} is already the same as this file.`);
+  if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+  const logins=await otpLogins(which,at.site);
+  const last=(await pool.query("SELECT requested_at FROM mis_pay_list_requests WHERE requested_by=$1 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[who])).rows[0];
+  if(last&&resendTooSoon(last.requested_at,{now:now()}))throw fail(429,'An OTP was sent less than a minute ago. Wait before asking again.');
+  const id=randomUUID(),otp=generateOtp(),brief=list=>list.map(p=>({number:p.number,name:p.name}));
+  const delivery=await deliverOtp({logins,message:payListOtpText({kind:which,site:at.site,requestedBy:requestedName,added:change.added,removed:change.removed,total:next.length,otp}),otp,eventKey:'pay-list-otp:'+id});
+  if(!delivery?.sentTo?.length)throw fail(409,(`${PAY_LISTS[which].otp==='owner'?PH_OTP_NAME:'The RHR'} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+  // An earlier request for the same list of the site is replaced: only the latest file can be sanctioned.
+  await pool.query("UPDATE mis_pay_list_requests SET status='cancelled' WHERE status='sent' AND kind=$1 AND site_key=$2",[which,at.siteKey]);
+  const saved=(await pool.query(`INSERT INTO mis_pay_list_requests(id,kind,site_key,site,people,added,removed,requested_by,requested_name,requested_at,sent_to,channels,otp_hash,expires_at)
+   VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+   [id,which,at.siteKey,at.site,JSON.stringify(next),JSON.stringify(brief(change.added)),JSON.stringify(brief(change.removed)),who,requestedName,iso(),delivery.sentTo,delivery.channels||[],hashOtp(id,otp),payListExpiresAt(now())])).rows[0];
+  return {waiting:publicRequest(saved)};
+ }
+ // The OTP, entered by the person who asked or by one it was sent to. Right: the list is exactly the uploaded one.
+ async function verify({id,otp,login,name}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const who=lower(login),at_=iso();
+  const client=await pool.connect();
+  try{
+   await client.query('BEGIN');
+   const row=(await client.query('SELECT * FROM mis_pay_list_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(row&&who!==row.requested_by&&!(row.sent_to||[]).includes(who))throw fail(403,'Only the person who asked, or the person the OTP was sent to, can enter this OTP.');
+   const check=checkOtpAttempt(row,otp,{now:now()});
+   if(!check.ok){
+    if(row&&check.status!=='missing'&&(check.status!==row.status||(check.attempts??row.attempts)!==row.attempts))await client.query('UPDATE mis_pay_list_requests SET status=$2,attempts=$3 WHERE id=$1',[row.id,check.status,check.attempts??row.attempts]);
+    await client.query('COMMIT');
+    throw fail(400,check.message);
+   }
+   const sanctioned=PAY_LISTS[row.kind].otp==='owner'?PH_OTP_NAME:'RHR ('+(row.sent_to||[]).join(', ')+')';
+   const change=payListChange(await live(client,row.kind,row.site_key),row.people||[]);
+   for(const person of change.removed)await client.query('UPDATE mis_pay_list_people SET removed_at=$4,removed_by=$5,removed_request=$6 WHERE kind=$1 AND site_key=$2 AND employee_number=$3 AND removed_at IS NULL',[row.kind,row.site_key,person.number,at_,row.requested_by,row.id]);
+   for(const person of change.added)await client.query('INSERT INTO mis_pay_list_people(kind,site_key,site,employee_number,employee_name,added_at,added_by,added_name,added_request,sanctioned_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [row.kind,row.site_key,row.site,person.number,person.name||'',at_,row.requested_by,row.requested_name||row.requested_by,row.id,sanctioned]);
+   await client.query("UPDATE mis_pay_list_requests SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at_,who,check.attempts]);
+   await client.query('COMMIT');
+   return {done:true,kind:row.kind,label:PAY_LISTS[row.kind].label,site:row.site,total:(row.people||[]).length,added:change.added.length,removed:change.removed.length,askedBy:row.requested_name||row.requested_by,enteredBy:clean(name,80)||who};
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+  finally{client.release();}
+ }
+ // For the salary sheet of a site: the employee numbers on each list.
+ async function forSite(site){
+  const at=place(site);
+  await ensure();
+  const {rows}=await pool.query('SELECT kind,employee_number AS number FROM mis_pay_list_people WHERE site_key=$1 AND removed_at IS NULL',[at.siteKey]);
+  return {noPh:new Set(rows.filter(r=>r.kind==='no-ph').map(r=>r.number)),messExempt:new Set(rows.filter(r=>r.kind==='mess-exempt').map(r=>r.number))};
+ }
+ return {ensure,read,request,verify,forSite};
+}
+
+export function registerPayLists(app,{lists,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session)}){
+ const protect=[requireSession,requireAdministrator];
+ const wrap=fn=>async(req,res,next)=>{try{res.set('Cache-Control','no-store');req.logBookScope=await getSiteScope(req.session);await fn(req,res);}catch(error){if(error.status)return res.status(error.status).json({error:error.message,...(error.problems?{problems:error.problems}:{})});next(error);}};
+ const who=req=>({login:lower(req.session?.login||req.session?.name),name:String(req.session?.name||req.session?.login||'').trim()});
+ const mine=(req,site)=>{const name=knownSite(site);if(!name)throw fail(400,'Choose a site.');requireLogBookSite(req.logBookScope,name);return name;};
+ const audit=(req,action,reference,details)=>{req.audit={eventType:'Attendance',module:'Final Attendance Roster',action,targetType:'Site list',targetReference:reference,details};};
+ app.get('/api/final-roster/pay-lists',...protect,wrap(async(req,res)=>{res.json(await lists.read({site:mine(req,req.query.site)}));}));
+ app.post('/api/final-roster/pay-lists',...protect,wrap(async(req,res)=>{
+  const body=req.body||{},site=mine(req,body.site),result=await lists.request({kind:body.kind,site,people:body.people,...who(req)}),w=result.waiting;
+  audit(req,`Ask for the OTP to change the ${w.label}`,`${site} ${w.label}`,{total:w.total,added:w.added.map(p=>'CMPL'+p.number),removed:w.removed.map(p=>'CMPL'+p.number),sentTo:w.sentTo});
+  res.status(202).json(result);
+ }));
+ app.post('/api/final-roster/pay-lists/verify',...protect,wrap(async(req,res)=>{
+  const result=await lists.verify({id:req.body?.id,otp:req.body?.otp,...who(req)});
+  audit(req,`Change the ${result.label} with the OTP`,`${result.site} ${result.label}`,{total:result.total,added:result.added,removed:result.removed,askedBy:result.askedBy});
+  res.json(result);
+ }));
+}

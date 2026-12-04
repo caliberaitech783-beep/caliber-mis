@@ -224,6 +224,9 @@ const fixture=async()=>{
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,erpDates,hr:{login:'hr.one',name:'HR One'}};
 };
+// PH Master (owner, 4 Dec 2026): a holiday enters the calendar only with the OTP sent to Mohit Chadda.
+const oneHoliday=body=>({name:body.name,items:[{scope:body.scope,date:body.date}]});
+const sanctionHoliday=async(roster,otps,args)=>{const {waiting}=await roster.requestHolidays({...args,body:oneHoliday(args.body)});return (await roster.verifyHoliday({id:waiting.id,otp:otps.at(-1).otp,login:args.login,name:args.name})).holidays[0];};
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
 test('a site and month is read live, decided, marked final, locked for salary and kept as locked',async t=>{
@@ -260,10 +263,10 @@ test('a site and month is read live, decided, marked final, locked for salary an
  await refused(roster.staffOt({site:'Majri OC',month:'2026-11',number:'2602',days:1.5,reason:'Extra night work',...hr}),400,/whole number/);
  assert.equal((await roster.staffOt({site:'Majri OC',month:'2026-11',number:'2602',days:2,reason:'Stock taking nights',...hr})).days,2);
  // The Public Holiday calendar.
- await refused(roster.addHoliday({body:{date:'2026-11-09',name:'Guru Nanak Jayanti',scope:'*'},...hr,scope:{sites:['majri ob']},administrator:false}),403,/MIS administrator/);
- await refused(roster.addHoliday({body:{date:'2026-11-24',name:'Local fair',scope:'Sasti OC'},...hr,scope:{sites:['majri ob']},administrator:false}),403);
- const holiday=await roster.addHoliday({body:{date:'2026-11-09',name:'Guru Nanak Jayanti',scope:'*'},...hr,scope:{sites:null},administrator:true});
- await refused(roster.addHoliday({body:{date:'2026-11-09',name:'Again',scope:'*'},...hr,scope:{sites:null},administrator:true}),409,/already has a holiday/);
+ await refused(roster.requestHolidays({body:oneHoliday({date:'2026-11-09',name:'Guru Nanak Jayanti',scope:'*'}),...hr,scope:{sites:['majri ob']},administrator:false}),403,/MIS administrator/);
+ await refused(roster.requestHolidays({body:oneHoliday({date:'2026-11-24',name:'Local fair',scope:'Sasti OC'}),...hr,scope:{sites:['majri ob']},administrator:false}),403);
+ const holiday=await sanctionHoliday(roster,otps,{body:{date:'2026-11-09',name:'Guru Nanak Jayanti',scope:'*'},...hr,scope:{sites:null},administrator:true});
+ await refused(roster.requestHolidays({body:oneHoliday({date:'2026-11-09',name:'Again',scope:'*'}),...hr,scope:{sites:null},administrator:true}),409,/already has a holiday/);
  const decided=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  const anita=decided.people.find(p=>p.number==='2602');
  assert.deepEqual([anita.days['2026-11-04'].mark,anita.days['2026-11-09'].mark,anita.otDays,anita.payableDays],['P','PH-W',2,3.5]);
@@ -296,8 +299,8 @@ test('a site and month is read live, decided, marked final, locked for salary an
  assert.deepEqual(salary.employees.find(e=>e.number==='2602'),{employeeId:'CMPL2602',number:'2602',name:'Anita Wankhede',designation:'Store keeper',category:'staff',present:2,phWorked:1,phPaid:0,od:0,paidLeave:0,unpaidLeave:0,halfDays:1,holidays:0,vtc:0,absent:26,payableDays:3.5,gatePassMinutes:0,gatePassCut:0,otDays:2,phWorkedDays:1});
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'A',reason:'Changed my mind later',...hr}),423,/locked for salary/);
  await refused(roster.staffOt({site:'Majri OC',month:'2026-11',number:'2602',days:5,reason:'Changed my mind later',...hr}),423);
- await refused(roster.removeHoliday({id:holiday.id,reason:'Entered by mistake',...hr,scope:{sites:null},administrator:true}),423,/Majri OC .* locked for salary/);
- await refused(roster.addHoliday({body:{date:'2026-11-24',name:'Local fair',scope:'Majri OC'},...hr,scope:{sites:null},administrator:true}),423);
+ await refused(roster.requestHolidayRemoval({id:holiday.id,reason:'Entered by mistake',...hr,scope:{sites:null},administrator:true}),423,/Majri OC .* locked for salary/);
+ await refused(roster.requestHolidays({body:oneHoliday({date:'2026-11-24',name:'Local fair',scope:'Majri OC'}),...hr,scope:{sites:null},administrator:true}),423);
  await refused(roster.markFinal({site:'Majri OC',month:'2026-11',roster:1,final:false,reason:'Trying to take it back',...hr}),423);
  await refused(roster.lock({site:'Majri OC',month:'2026-11',...hr}),409,/already locked/);
  assert.match(await roster.salaryLocked({site:'MAJRI OB',date:'2026-11-18'}),/locked for salary\. A Director unlocks the roster first/);
@@ -376,7 +379,7 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  assert.equal(misPageAllowed(login(['Reports']),'Final Attendance Roster','desktop'),false);
  const allowed=(method,path,pages=['Employee master'])=>misRequestAllowed({...login(pages),permissions:{...login(pages).permissions,misAccess:pages}},{method,path});
  for(const path of ['/api/final-roster','/api/final-roster/site','/api/final-roster/sanctions','/api/final-roster/corrections','/api/final-roster/salary','/api/final-roster/holidays'])assert.equal(allowed('GET',path),true,path);
- for(const path of ['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/correction','/api/final-roster/correction/many','/api/final-roster/correction/verify','/api/final-roster/holidays'])assert.equal(allowed('POST',path),true,path);
+ for(const path of ['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/correction','/api/final-roster/correction/many','/api/final-roster/correction/verify','/api/final-roster/holidays','/api/final-roster/holidays/verify'])assert.equal(allowed('POST',path),true,path);
  assert.equal(allowed('PUT','/api/final-roster/staff-ot'),true);
  assert.equal(allowed('DELETE','/api/final-roster/holidays/12'),true);
  assert.equal(allowed('DELETE','/api/final-roster/site'),false);
@@ -388,7 +391,7 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  const requireSession=()=>{},requireAdministrator=()=>{};
  registerFinalRoster({get:add('GET'),post:add('POST'),put:add('PUT'),delete:add('DELETE')},{roster:{siteRoster:async({site,month})=>({site,month})},requireSession,requireAdministrator,getSiteScope:async()=>({sites:['majri ob']})});
  assert.deepEqual(Object.keys(routes).sort(),['DELETE /api/final-roster/holidays/:id','GET /api/final-roster','GET /api/final-roster/corrections','GET /api/final-roster/holidays','GET /api/final-roster/salary','GET /api/final-roster/sanctions','GET /api/final-roster/site',
-  'POST /api/final-roster/correction','POST /api/final-roster/correction/many','POST /api/final-roster/correction/verify','POST /api/final-roster/final','POST /api/final-roster/holidays','POST /api/final-roster/lock','POST /api/final-roster/sanction','POST /api/final-roster/unlock','POST /api/final-roster/unlock/verify','PUT /api/final-roster/staff-ot']);
+  'POST /api/final-roster/correction','POST /api/final-roster/correction/many','POST /api/final-roster/correction/verify','POST /api/final-roster/final','POST /api/final-roster/holidays','POST /api/final-roster/holidays/verify','POST /api/final-roster/lock','POST /api/final-roster/sanction','POST /api/final-roster/unlock','POST /api/final-roster/unlock/verify','PUT /api/final-roster/staff-ot']);
  for(const steps of Object.values(routes))assert.deepEqual(steps.slice(0,2),[requireSession,requireAdministrator]);
  const call=async(key,req)=>{const out={};const res={set(){return res;},status(code){out.status=code;return res;},json(body){out.body=body;return res;}};await routes[key].at(-1)({session:{login:'hr.one'},query:{},body:{},...req},res,error=>{out.error=error;});return out;};
  assert.deepEqual((await call('GET /api/final-roster/site',{query:{site:'Majri OB',month:'2026-11'}})).body,{site:'Majri OC',month:'2026-11'});
@@ -598,13 +601,13 @@ test('a PH on the 1st looks back into the month before (owner, 3 Dec 2026: "Pich
 });
 
 test('the live roster of December reads 30 November for a PH on 1 December, and only then',async t=>{
- const {db,roster,clock,extraPunches,reads,hr}=await fixture();
+ const {db,roster,clock,extraPunches,reads,hr,otps}=await fixture();
  t.after(()=>db.close());
  clock.now=Date.parse('2026-12-03T06:00:00Z');
  extraPunches.push({caliberCode:'2602',date:'2026-11-30',inTime:'09:00',outTime:'18:00'});
  await roster.siteRoster({site:'Majri OC',month:'2026-12'});
  assert.ok(!reads.some(r=>r.from==='2026-11-01'),'no holiday on 1 Dec: November is not read');
- await roster.addHoliday({body:{date:'2026-12-01',name:'Test holiday',scope:'*'},...hr,scope:{sites:null},administrator:true});
+ await sanctionHoliday(roster,otps,{body:{date:'2026-12-01',name:'Test holiday',scope:'*'},...hr,scope:{sites:null},administrator:true});
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-12'});
  assert.ok(reads.some(r=>r.from==='2026-11-01'),'November is read, live while it is not locked');
  const mark=number=>live.people.find(p=>p.number===number).days['2026-12-01'].mark;
