@@ -3698,6 +3698,8 @@ const releaseWindowTrigger=createReleaseWindowTrigger({pool,token:String(process
 
 // The 4 a.m. run's last night and last pass (report-prebuild.mjs); null until the log books are set up further down.
 const prebuildStats=()=>{try{return logBooks.reportPrebuild.stats();}catch{return null;}};
+// The OT step reading (Stage 2b, ot-steps-api.mjs): readings held, the step thread, joins asked and failed.
+const otStepsStats=()=>{try{return logBooks.otSteps.stats();}catch{return null;}};
 app.get('/api/health',async(_req,res)=>{
   try{
     const result=await pool.query('SELECT NOW() AS database_time');
@@ -3714,7 +3716,7 @@ app.get('/api/health',async(_req,res)=>{
       crmAdminLockPolicyPaused:ADMIN_LOCK_POLICY_PAUSED,
       oemEmailSchedule:{enabled:scheduledJobsEnabled,mailConfigured:ticketEmailConfiguration().configured,timeZone:'Asia/Kolkata',hour:17},
       cdirRosterRevision,
-      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats()},
+      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats(),otSteps:otStepsStats()},
     });
   }catch(error){
     databaseReady=false;

@@ -49,11 +49,13 @@ export const otDaysJson=({days,...input})=>{
  return Object.fromEntries(days.map(date=>[date,JSON.stringify(sliceOtDay(report,date))]));
 };
 export const otDaysPacked=input=>Object.fromEntries(Object.entries(otDaysJson(input)).map(([date,text])=>[date,packJson(text)]));
-// The answer, joined from the pieces on the worker too, with the login's sites, as the JSON text that is sent.
-export function otAnswerJson({days,filters,scope,generatedAt=new Date().toISOString()}){
+// The answer, joined from the pieces on the worker too, with the login's sites: the object (the OT step thread keeps it,
+// server/services/ot-steps-engine.mjs) and the JSON text that is sent whole (MIS-HR OT (Live)).
+export function otAnswerOf({days,filters,scope,generatedAt=new Date().toISOString()}){
  const report=joinOtDays(days.map(({date,json})=>({window:{from:date,to:date},report:JSON.parse(unpackJson(json))})),filters),allowed=site=>siteAllowed(scope,site);
- return JSON.stringify({...report,otSites:report.otSites.filter(s=>allowed(s.site)),attendanceSites:report.attendanceSites.filter(s=>allowed(s.site)),attendanceShifts:report.attendanceShifts.filter(s=>allowed(s.siteKey)),generatedAt});
+ return {...report,otSites:report.otSites.filter(s=>allowed(s.site)),attendanceSites:report.attendanceSites.filter(s=>allowed(s.site)),attendanceShifts:report.attendanceShifts.filter(s=>allowed(s.siteKey)),generatedAt};
 }
+export const otAnswerJson=input=>JSON.stringify(otAnswerOf(input));
 // The Manpower by Category counts of a month's card keys (JSON text of the joined weeks' details lines).
 export const manpowerCellsOf=detailsJson=>manpowerCategoryCells(typeof detailsJson==='string'?JSON.parse(detailsJson):detailsJson);
 // The four Manpower views kept a week at a time (Stage 2 of "every report ready at 4 a.m.", 4 Dec 2026): a week is built

@@ -73,6 +73,23 @@ async function linkedCards(client,{books,scope}){
  return rows;
 }
 
+// The resolutions of the duties dated from … to, for the caller's sites (scope): a resolution with a card at another site
+// is left out; `valid` is true while every card it checked is unchanged. The OT steps (server/routes/ot-steps-api.mjs) read
+// the same list for Date by shift.
+export async function validResolutions(pool,{from,to,scope}){
+ const rows=(await pool.query('SELECT duty_key,duty_date::text AS duty_date,site_key,cards,outcome,reason,evidence,resolved_by,resolved_at FROM mis_ot_review_resolutions WHERE duty_date BETWEEN $1::date AND $2::date',[from,to])).rows;
+ const ids=[...new Set(rows.flatMap(row=>(row.cards||[]).map(card=>card.id)))];
+ const now=new Map(ids.length?(await pool.query('SELECT id::text AS id,revision,site FROM mis_log_books WHERE id=ANY($1::bigint[]) AND deleted_at IS NULL',[ids])).rows.map(row=>[row.id,row]):[]);
+ const out=[];
+ for(const row of rows){
+  const cards=row.cards||[];
+  if(cards.some(card=>{const live=now.get(String(card.id));return live&&!siteAllowed(scope,live.site);}))continue;
+  const valid=cards.length>0&&cards.every(card=>now.get(String(card.id))?.revision===card.revision);
+  out.push({dutyKey:row.duty_key,date:row.duty_date,valid,outcome:row.outcome,reason:row.reason,evidence:row.evidence,by:row.resolved_by,at:row.resolved_at});
+ }
+ return out;
+}
+
 export function registerOtReview(app,{pool,protect}){
  let ready=null;
  const ensure=()=>ready??=pool.query(OT_REVIEW_SCHEMA).catch(error=>{ready=null;throw error;});
@@ -116,17 +133,7 @@ export function registerOtReview(app,{pool,protect}){
  app.get('/api/reports/ot-review/resolutions',...protect,wrap(async(req,res)=>{
   const from=clean(req.query.from,10),to=clean(req.query.to,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to))fail('Choose the report dates.');
-  const rows=(await pool.query('SELECT duty_key,duty_date::text AS duty_date,site_key,cards,outcome,reason,evidence,resolved_by,resolved_at FROM mis_ot_review_resolutions WHERE duty_date BETWEEN $1::date AND $2::date',[from,to])).rows;
-  const ids=[...new Set(rows.flatMap(row=>(row.cards||[]).map(card=>card.id)))];
-  const now=new Map(ids.length?(await pool.query('SELECT id::text AS id,revision,site FROM mis_log_books WHERE id=ANY($1::bigint[]) AND deleted_at IS NULL',[ids])).rows.map(row=>[row.id,row]):[]);
-  const out=[];
-  for(const row of rows){
-   const cards=row.cards||[];
-   if(cards.some(card=>{const live=now.get(String(card.id));return live&&!siteAllowed(req.logBookScope,live.site);}))continue;
-   const valid=cards.length>0&&cards.every(card=>now.get(String(card.id))?.revision===card.revision);
-   out.push({dutyKey:row.duty_key,date:row.duty_date,valid,outcome:row.outcome,reason:row.reason,evidence:row.evidence,by:row.resolved_by,at:row.resolved_at});
-  }
-  res.set('Cache-Control','no-store').json({resolutions:out});
+  res.set('Cache-Control','no-store').json({resolutions:await validResolutions(pool,{from,to,scope:req.logBookScope})});
  }));
  return {ensure};
 }

@@ -217,10 +217,12 @@ const WORKER_URL=new URL('./timing-steps-worker.mjs',import.meta.url);
 export const timingWorkerOptions=(env=process.env)=>({resourceLimits:{maxOldGenerationSizeMb:Number(env.TIMING_STEPS_WORKER_MB)>0?Number(env.TIMING_STEPS_WORKER_MB):2048}});
 const TOO_LARGE='This report needed more memory than it may use. Choose fewer dates or one site, then press Refresh.';
 const STOPPED='The report thread stopped. Press Refresh.';
-export function createTimingRunner({createWorker=async()=>{const {Worker}=await import('node:worker_threads');return new Worker(WORKER_URL,timingWorkerOptions());},useWorker=process.env.TIMING_STEPS_WORKER!=='0',log=console}={}){
+// `engine` and `name` let another step thread use the same runner (OT & Multiple Duties, ot-steps-engine.mjs).
+export function createTimingRunner({createWorker=async()=>{const {Worker}=await import('node:worker_threads');return new Worker(WORKER_URL,timingWorkerOptions());},useWorker=process.env.TIMING_STEPS_WORKER!=='0',log=console,
+ engine=createTimingEngine,name='Timing'}={}){
  let worker=null,starting=null,failures=0,outOfMemory=false,local=null,nextId=1;
  const pending=new Map();
- const here=(op,input)=>new Promise((resolve,reject)=>{try{local||=createTimingEngine();resolve(local[op](input));}catch(error){reject(error);}});
+ const here=(op,input)=>new Promise((resolve,reject)=>{try{local||=engine();resolve(local[op](input));}catch(error){reject(error);}});
  // An idle worker never keeps the server process alive; a press waiting for its answer does (PR 726's check on GitHub:
  // with nothing else open the process ended before the answer came).
  const hold=which=>{if(pending.size)which?.ref?.();else which?.unref?.();};
@@ -229,7 +231,7 @@ export function createTimingRunner({createWorker=async()=>{const {Worker}=await 
   worker=null;
   const memory=error?.code==='ERR_WORKER_OUT_OF_MEMORY';
   if(memory)outOfMemory=true;else failures++;
-  if(error)log.error?.('Timing step worker stopped:',error?.message||String(error));
+  if(error)log.error?.(name+' step worker stopped:',error?.message||String(error));
   for(const [id,job] of pending){pending.delete(id);job.reject(Object.assign(new Error(memory?TOO_LARGE:STOPPED),{status:503}));}
  };
  const ready=async()=>{
@@ -244,7 +246,7 @@ export function createTimingRunner({createWorker=async()=>{const {Worker}=await 
     // After the listeners (adding one holds the thread again): the worker never keeps the server process alive.
     started.unref?.();
     worker=started;return started;
-   }catch(error){failures=3;log.error?.('Timing step worker could not start; working on the main thread:',error?.message||String(error));return null;}
+   }catch(error){failures=3;log.error?.(name+' step worker could not start; working on the main thread:',error?.message||String(error));return null;}
    finally{starting=null;}
   })();
   return starting;
