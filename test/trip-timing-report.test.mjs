@@ -163,13 +163,15 @@ test('breakfast applies from its from date until the next version',()=>{
 test('shift C after midnight belongs to the date the shift started',()=>{
  const cards=tripEntries(normalise([
   book(61,'Site A','SAMPLE DRIVER 61','V9161',[trip('EX1','00:50','01:20')],{shiftName:'Shift C',bookDate:'2026-12-03',caliberId:'CMPL9161'}),
-  // A misdated Shift A card of the next day whose clock overlaps the stop on purpose: it must lose nothing.
-  book(62,'Site A','SAMPLE DRIVER 62','V9162',[trip('EX1','01:00','01:30')],{shiftName:'Shift A',bookDate:'2026-12-04',caliberId:'CMPL9162'})]));
- assert.deepEqual(cards.map(e=>e.shiftCode),['III','I']);
+  // The same Shift C trip on the next date, on the same clock: only its date keeps the rule of 3 Dec from taking minutes.
+  book(62,'Site A','SAMPLE DRIVER 62','V9162',[trip('EX1','00:50','01:20')],{shiftName:'Shift C',bookDate:'2026-12-04',caliberId:'CMPL9162'})]));
+ assert.deepEqual(cards.map(e=>e.shiftCode),['III','III']);
  const viewed=withExceptionTime(cards,[stop({shift:'III',date:'2026-12-03',from:'01:00',to:'01:30'})]);
  assert.deepEqual([viewed[0]['load-unload'].rawMinutes,viewed[0]['load-unload'].excepted,viewed[0]['load-unload'].minutes],[30,20,10]);
- assert.equal(viewed[1],cards[1],'the 4 Dec Shift A trip loses nothing');
+ assert.equal(viewed[1],cards[1],'the 4 Dec Shift C trip loses nothing');
  assert.equal(viewed[1]['load-unload'].excepted,0);
+ // Proof the zero means something: a rule for the 4 Dec card's own date and shift does take 20 from it.
+ assert.equal(withExceptionTime(cards,[stop({shift:'III',date:'2026-12-04',from:'01:00',to:'01:30'})])[1]['load-unload'].excepted,20);
 });
 
 test('overlapping stops count once, and a Day or Night card takes every shift\'s stops of its date',()=>{
