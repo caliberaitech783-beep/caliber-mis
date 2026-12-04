@@ -47,8 +47,9 @@ export const MASTER_NAMES=['Equipment master','Shift Master','Employee master','
 // The master fields the report builds read (traced 4 Dec 2026 through server/rules/manpower-report.mjs identityIndex,
 // shared/employee-identity.mjs, shared/equipment-door.mjs, shared/equipment-kind.mjs, shared/surface-miner-hmr.mjs and
 // fleetAssetKind / assetIdentity in server/rules/fleet-reconciliation.mjs). A line's id and its list (sourceMaster) come from
-// the row itself. The Shift Master is read whole. A field a build starts to read must be added here, or a change in it
-// would keep an old piece (the test "a master field outside the report lists changes no answer" scrambles all the others).
+// the row itself. The Shift Master is read whole. A field a build starts to read must be added here: otherwise, after an edit
+// of other fields only, every read would build from the text read before that edit, and a kept piece would stay. The test
+// "a master field outside the report lists changes no answer" scrambles all the others. REPORT_PREBUILD=0 reads every edit.
 export const REPORT_EMPLOYEE_FIELDS=['caliberId','employeeId','caliberCode','empId','employeeCode','idNo','erpEmployeeCode','empCode','code',
  'name','employee','login','currentDesignationName','designationName','designation'];
 export const REPORT_ASSET_FIELDS=['door','doorNo','lmvDoor','reg','registration','registrationNumber','chassisNo','chassis','manufacturerSerialNo','engineNo',
@@ -59,17 +60,22 @@ export const REPORT_ASSET_FIELDS=['door','doorNo','lmvDoor','reg','registration'
 // OT or register piece was found again. Each line here is its row id and only the fields above, as canonical jsonb text
 // (Shift Master: the whole line), joined in id order. Param: [MASTER_NAMES]; rows {master_name, hash} in a fixed order.
 // Each field is its jsonb text, or '' when the line lacks it (no jsonb text is empty, so a missing field and a null differ),
-// separated by chr(31), which jsonb text always writes escaped. Measured on 21,000 generated employee lines: 88 ms, where
-// picking the fields with jsonb_each took 270 ms and the whole text read about 240 ms on the same machine.
+// separated by chr(31), which jsonb text always writes escaped.
+// Each line is fetched once: a line over about 2 KB is stored apart from its row (TOAST), and every record_data->'field'
+// fetched it again (16 times an employee line). record_data||'{}' hands back one fetched copy (OFFSET 0 keeps it a step of
+// its own), and the fields are picked from that. Measured on 21,000 generated employee lines of about 2.5 KB, as on live:
+// 670 ms, against 1,400 ms picking from the stored line and 1,130 ms for the whole text read on the same machine
+// (live adds sending that text, 3 to 10 s). On lines of 900 bytes: 100 ms.
 const fieldTexts=fields=>fields.map(field=>{
  if(!/^[A-Za-z]+$/.test(field))throw new Error('master field name '+field+' cannot go into the key query');
- return `COALESCE((record_data->'${field}')::text,'')`;
+ return `COALESCE((line->'${field}')::text,'')`;
 }).join('||chr(31)||');
 export const MASTERS_KEY_SQL=`SELECT master_name,md5(string_agg(id::text||':'||CASE
-  WHEN master_name='Shift Master' OR jsonb_typeof(record_data) IS DISTINCT FROM 'object' THEN COALESCE(record_data::text,'null')
+  WHEN master_name='Shift Master' OR jsonb_typeof(line) IS DISTINCT FROM 'object' THEN COALESCE(line::text,'null')
   WHEN master_name='Equipment master' THEN ${fieldTexts(REPORT_ASSET_FIELDS)}
   ELSE ${fieldTexts(REPORT_EMPLOYEE_FIELDS)} END,E'\\n' ORDER BY id)) AS hash
- FROM master_records WHERE master_name=ANY($1::text[]) GROUP BY master_name ORDER BY master_name COLLATE "C"`;
+ FROM (SELECT id,master_name,record_data||'{}'::jsonb AS line FROM master_records WHERE master_name=ANY($1::text[]) OFFSET 0) lines
+ GROUP BY master_name ORDER BY master_name COLLATE "C"`;
 export async function reportMasters(client){
  const masters=(await client.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[]) ORDER BY id",[MASTER_NAMES])).rows;
  const fromMaster=names=>masters.filter(r=>names.includes(r.master_name)).map(r=>({...r.record_data,id:String(r.id)}));
@@ -126,12 +132,14 @@ export const MASTERS_MARK_SQL=`SELECT count(*)::int AS n,md5(COALESCE(string_agg
 // used, and the text is not read. If they moved, the text is read again and the key is made from the hashes, so it stays the
 // same across servers and restarts while the read fields are unchanged. A database that gives no hashes keys by the text.
 // changed: the lists whose hash moved ([] when kept). stats(): marks moved, of them with the same key, text reads, last change.
+// narrow:false (REPORT_PREBUILD=0, the way back if a list ever misses a field the reports read): the hashes are not asked,
+// every mark move reads the text again and the key is the text's fingerprint, as before 4 Dec 2026.
 const listHashes=(rows,lines)=>{
  if(!Array.isArray(rows)||!rows.every(r=>typeof r?.master_name==='string'&&/^[0-9a-f]{32}$/.test(r?.hash??'')))return null;
  // A database that answers the mark but not the hash question gives no rows although the mark counts lines.
  return rows.length||!lines?Object.fromEntries(rows.map(r=>[r.master_name,r.hash])):null;
 };
-export function createKeptMasters({read=reportMastersText}={}){
+export function createKeptMasters({read=reportMastersText,narrow=true}={}){
  let held=null;
  const stats={marks:0,sameKey:0,reads:0,lastChange:null};
  const keep=async client=>{
@@ -140,7 +148,7 @@ export function createKeptMasters({read=reportMastersText}={}){
   const mark=row&&typeof row.mark==='string'&&row.mark?row.n+':'+row.mark:'';
   if(mark&&held?.mark===mark)return {...held.value,kept:true,changed:[]};
   if(mark)stats.marks++;
-  const hashes=mark?listHashes((await client.query(MASTERS_KEY_SQL,[MASTER_NAMES])).rows,Number(row.n)>0):null;
+  const hashes=mark&&narrow?listHashes((await client.query(MASTERS_KEY_SQL,[MASTER_NAMES])).rows,Number(row.n)>0):null;
   const hashKey=hashes?fingerprint('masters',Object.entries(hashes).sort(([a],[b])=>a<b?-1:a>b?1:0)):null;
   if(hashKey&&held?.hashKey===hashKey){stats.sameKey++;held.mark=mark;return {...held.value,kept:true,changed:[]};}
   const {shifts,mastersJson}=await read(client),value={shifts,mastersJson,mastersKey:hashKey??fingerprint(mastersJson)};
@@ -250,13 +258,15 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  readyAnswers=answerCache===attendanceAnswerCache?attendanceReadyAnswers:answerCache,
  // dayPieces: the store of the HR feed's built days, packed (29 Nov 2026: its own, so a month read for the roster cannot
  // push out the weeks the attendance screens keep). The same rule for a test that gives one store.
- dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=createKeptMasters(),readTimes=attendanceReadTimes,otDates=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches}),
+ dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=null,readTimes=attendanceReadTimes,otDates=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches}),
  // prebuild: Stage 2 on (REPORT_PREBUILD, default on). Off, the reads are those of before Stage 2: the database tier is off,
  // yesterday and today are built at every open and the views keep no week (the way back if a key ever misses something).
  // keep: the database tier of the stores below (mis_report_kept). clock: the time of a read.
  // viewWeeks: the store of the four Manpower views' weeks (Stage 2, 4 Dec 2026).
  // scopes: where each open notes the site list it was made with (server/services/report-scopes.mjs), for the 4 a.m. warm.
  prebuild=reportPrebuildEnabled(),keep=prebuild,clock=Date.now,viewWeeks=prebuild?answerCache:null,scopes=null,rulesVersion=MANPOWER_RULES.version}){
+ // The master lists, narrowed to the fields the reports read only while Stage 2 is on (createKeptMasters).
+ keptMasters??=createKeptMasters({narrow:prebuild});
  // A date (or a week ending on it) kept in memory: every date with Stage 2 on; with it off, only those before yesterday.
  const keepsDate=date=>prebuild||date<nextReportDate(today(),-1);
  // The database keeps the plain reads (dates and site lists). A read narrowed by shift, batch, employee or asset keeps its

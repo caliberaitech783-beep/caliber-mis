@@ -939,6 +939,29 @@ test('a master edit outside the report fields keeps the text and the key, and on
  assert.deepEqual([none.kept,reads],[false,4]);assert.equal(none.mastersKey,fingerprint(none.mastersJson));
  mark={n:2,mark:'m6'};
  assert.equal((await keep(client)).kept,false,'without hashes a new mark always reads again');
+ // narrow:false (REPORT_PREBUILD=0, the way back): no hash question; every mark move reads the text, keyed by the text.
+ const wide=createKeptMasters({narrow:false,read:async()=>{reads++;return {shifts:[],mastersJson:'{"employees":['+reads+']}'};}});
+ lists=[{master_name:'Employee master',hash:hash('d')}];asked.length=0;
+ mark={n:2,mark:'w1'};const one=await wide(client);mark={n:2,mark:'w2'};const two=await wide(client);
+ assert.deepEqual(asked,['mark','mark']);assert.deepEqual([one.kept,two.kept],[false,false]);
+ assert.equal(two.mastersKey,fingerprint(two.mastersJson));assert.equal(wide.stats().sameKey,0);
+});
+
+// Review, 4 Dec 2026: REPORT_PREBUILD=0 is the way back if a key ever misses something, so with it off the master lists are
+// read again at every mark move and keyed by their whole text, as before the masters key.
+test('with REPORT_PREBUILD off the master lists are read again at every mark move',async()=>{
+ const {MASTERS_MARK_SQL,MASTERS_KEY_SQL}=await import('../server/routes/manpower-report-api.mjs');
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'};
+ for(const prebuild of [true,false]){
+  const h=apiHarness({sites:null},[card()],{batches:lockedBatches(),today:'2026-11-16',more:{prebuild}}),plain=h.client.query;
+  let mark=0,hashAsked=0;
+  h.client.query=async(sql,args)=>sql===MASTERS_MARK_SQL?{rows:[{n:3,mark:'m'+(++mark)}]}
+   :sql===MASTERS_KEY_SQL?(hashAsked++,{rows:[{master_name:'Employee master',hash:'a'.repeat(32)}]}):plain.call(h.client,sql,args);
+  for(let i=0;i<3;i++)assert.equal((await h.run(range)).status,200);
+  const m=h.kept.masters();
+  if(prebuild){assert.ok(m.sameKey>=2&&hashAsked>=3,'on: a mark move with the same hashes keeps the text');assert.equal(m.reads,1);}
+  else{assert.equal(hashAsked,0,'off: the hashes are never asked');assert.deepEqual([m.sameKey,m.reads],[0,m.marks]);assert.ok(m.reads>=3);}
+ }
 });
 
 // 4 Dec 2026: the masters key holds only REPORT_EMPLOYEE_FIELDS and REPORT_ASSET_FIELDS (with the line ids, lists and order),

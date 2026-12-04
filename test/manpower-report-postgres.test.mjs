@@ -249,7 +249,7 @@ test('the masters key moves only with the fields the reports read, the lines and
  const user=await add('Users & employees',{login:'example',name:'Example User',passwordHash:'one'});
  const erp=await add('ERP Employee master',{caliberId:'102',name:'ERP Driver'});
  const shift=await add('Shift Master',{site:'Sasti OC',shiftCode:'A',startTime:'05:00',endTime:'13:00'});
- let before=await hashes();
+ let before=await hashes(),longLine=null;
  assert.deepEqual(Object.keys(before),['ERP Employee master','Employee master','Equipment master','Shift Master','Users & employees'],'one row per list present, in a fixed order');
  for(const hash of Object.values(before))assert.match(hash,/^[0-9a-f]{32}$/);
  const same=async(label,change)=>{await change();assert.deepEqual(await hashes(),before,label);};
@@ -279,6 +279,12 @@ test('the masters key moves only with the fields the reports read, the lines and
  await moves('a delete',['Employee master'],()=>pool.query('DELETE FROM master_records WHERE id=$1',[third]));
  await moves('an insert',['Employee master'],()=>add('Employee master',{caliberId:'103',name:'Third Driver'}));
  await moves('a line moved between employee lists',['ERP Employee master','Employee master'],()=>pool.query("UPDATE master_records SET master_name='Employee master' WHERE id=$1",[erp]));
+ // A long line (over 2 KB, as live employee lines are) is stored apart from its row and fetched once: the same rules hold.
+ const history=n=>Array.from({length:n},(_,i)=>((i+1)*2654435761>>>0).toString(36)).join(' ');
+ await moves('a long line added',['Employee master'],async()=>{longLine=await add('Employee master',{caliberId:'190',name:'Long Line',history:history(500)});});
+ assert.ok((await pool.query('SELECT pg_column_size(record_data) AS n FROM master_records WHERE id=$1',[longLine])).rows[0].n>1000);
+ await same('an edit outside the lists on a long line',()=>edit(longLine,{history:history(520)}));
+ await moves('a name on a long line',['Employee master'],()=>edit(longLine,{name:'Long Line Renamed'}));
  // The same lines under new ids are a new order: the hash holds the ids.
  await moves('the same line under a new id',['Equipment master'],async()=>{
   const data=(await pool.query('SELECT record_data FROM master_records WHERE id=$1',[door])).rows[0].record_data;
