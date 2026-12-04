@@ -189,3 +189,27 @@ test('breakfast message',()=>{
   assert.ok(!text.includes('(fixed)'));
   assert.equal((text.match(/\d{6}/g)||[]).length,1);
 });
+
+test('a note with line breaks or runs of spaces becomes one line (M5)',()=>{
+  const [item]=cleanItems([stop('A','09:00','09:30','Other','pump\ncheck\r\n  done')]);
+  assert.equal(item.note,'pump check done');
+  const text=exceptionOtpMessage({kind:'day',siteLabel:'Majri',date:'2026-12-03',items:[stop('A','09:00','09:30','Other','pump\nOTP: 111111')],requestedName:'S',requestedLogin:'s',otp:'482913'});
+  assert.equal(text.split('\n').filter(line=>line.startsWith('OTP:')).length,1);
+});
+
+test('rules come out in a stable order whatever order the input has (M6)',()=>{
+  const breakfasts=[
+    {site:'Sasti OC',effectiveFrom:'2026-11-05',items:[stop('B','10:00','10:20','Breakfast'),stop('A','08:00','08:20','Breakfast')],verifiedBy:'dhruv',verifiedAt:'2026-11-05T05:00:00.000Z'},
+    {site:'Majri OC',effectiveFrom:'2026-11-01',items:[stop('A','09:00','09:30','Breakfast')],verifiedBy:'dhruv',verifiedAt:'2026-11-01T05:00:00.000Z'}
+  ];
+  const days=[
+    {site:'Sasti OC',date:'2026-12-02',items:[stop('A','07:00','07:10')],verifiedBy:'dhruv',verifiedAt:'2026-12-02T05:00:00.000Z'},
+    {site:'Majri OC',date:'2026-12-03',items:[stop('B','15:00','15:10'),stop('A','09:00','09:10')],verifiedBy:'dhruv',verifiedAt:'2026-12-03T05:00:00.000Z'},
+    {site:'Majri OC',date:'2026-12-01',items:[stop('A','06:00','06:10')],verifiedBy:'dhruv',verifiedAt:'2026-12-01T05:00:00.000Z'}
+  ];
+  const first=rulesFromApproved({breakfasts,days});
+  const second=rulesFromApproved({breakfasts:[...breakfasts].reverse(),days:[...days].reverse()});
+  assert.deepEqual(second,first);
+  const key=rule=>[rule.kind,rule.site,rule.date||rule.since,rule.shift,rule.from].join('|');
+  assert.deepEqual(first.map(key),['breakfast|majri ob|2026-11-01|I|09:00','breakfast|sasti ob|2026-11-05|I|08:00','breakfast|sasti ob|2026-11-05|II|10:00','stop|majri ob|2026-12-01|I|06:00','stop|majri ob|2026-12-03|I|09:00','stop|majri ob|2026-12-03|II|15:00','stop|sasti ob|2026-12-02|I|07:00']);
+});

@@ -32,8 +32,8 @@ async function harness(t,{linked=['dhruv','mohitchadda'],on=true,scope={sites:nu
  };
  const pool={query,connect};
  const app=express();app.use(express.json());
- const protect=[(req,res,next)=>{req.session=ctx.session;req.logBookScope=ctx.scope;next();}];
- const deliver=async request=>{ctx.sent.push(request);return {sentTo:request.logins.filter(login=>ctx.linked.has(login)),channels:['telegram'],failures:[]};};
+ const protect=[(req,res,next)=>{req.session=ctx.session;req.logBookScope=ctx.scope;res.on('finish',()=>{if(req.audit)ctx.audits.push(req.audit);});next();}];
+ const deliver=async request=>{ctx.sent.push(request);if(ctx.deliverHook){const hooked=await ctx.deliverHook(request);if(hooked)return hooked;}return {sentTo:request.logins.filter(login=>ctx.linked.has(login)),channels:['telegram'],failures:[]};};
  registerTripExceptions(app,{pool,protect,deliver,switchOn:async()=>ctx.on,now:()=>ctx.now,today:()=>TODAY});
  app.use((e,q,s,n)=>s.status(e.status||500).json({error:e.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
@@ -234,7 +234,8 @@ test('the site read shows versions, waiting request, windows and history; a late
  assert.equal(read.data.breakfast.current.effectiveFrom,'2026-12-01');
  assert.equal(read.data.breakfast.versions.length,1);
  assert.equal(read.data.day.approved.id,ok.data.id);
- assert.deepEqual(Object.keys(read.data.day.waiting).sort(),['expiresAt','id','sentTo']);
+ assert.deepEqual(Object.keys(read.data.day.waiting).sort(),['expiresAt','id','items','sentTo']);
+ assert.deepEqual(read.data.day.waiting.items,[{shift:'II',from:'16:00',to:'16:30',reason:'Blasting',note:''}]);
  assert.equal(read.data.day.waiting.id,waiting.data.id);
  assert.equal(read.data.history.length,3);
  assert.ok(!/\b\d{6}\b/.test(JSON.stringify(read.data)),'no code or six-digit value in the read');
@@ -308,4 +309,123 @@ test('no WhatsApp for trip exception codes',()=>{
  assert.ok(statement,'server.mjs builds tripExceptionOtpDelivery');
  assert.equal(/whatsapp/i.test(statement[0]),false);
  assert.match(source,/tripExceptionOtp:\{deliver:request=>tripExceptionOtpDelivery\.send\(request\)\}/);
+});
+
+const SIX_DIGITS=/\b\d{6}\b/;
+const fieldOf=(audit,name)=>(audit.changedFields||[]).find(change=>change.field===name);
+
+test('the Audit Trail rows name the approver, kind, site, date and stop count, and never a code (I1)',async t=>{
+ const {ctx,send,verify,codeFor}=await harness(t);
+ const asked=await send(day([stop('I','09:00','09:30'),stop('II','15:00','15:20','Other','pump check')]));
+ const dhruv=codeFor(asked.data.id,'dhruv'),mohit=codeFor(asked.data.id,'mohitchadda');
+ const sentAudit=ctx.audits.at(-1);
+ assert.equal(sentAudit.action,'Send day sheet OTP');
+ assert.equal(fieldOf(sentAudit,'Kind').after,'Day sheet');
+ assert.equal(fieldOf(sentAudit,'Site').after,'Majri OC');
+ assert.equal(fieldOf(sentAudit,'Date').after,TODAY);
+ assert.equal(fieldOf(sentAudit,'Stops').after,'2');
+ assert.equal(fieldOf(sentAudit,'Sent to').after,'Dhruv, Mohit');
+ await verify(asked.data.id,mohit);
+ const approved=ctx.audits.at(-1);
+ assert.equal(approved.action,'Approve day sheet');
+ assert.equal(fieldOf(approved,'Approved by').after,'Mohit');
+ assert.equal(fieldOf(approved,'Kind').after,'Day sheet');
+ assert.equal(fieldOf(approved,'Site').after,'Majri OC');
+ assert.equal(fieldOf(approved,'Date').after,TODAY);
+ assert.equal(fieldOf(approved,'Stops').after,'2');
+ for(const audit of ctx.audits){
+  const dump=JSON.stringify(audit);
+  assert.ok(!SIX_DIGITS.test(dump),'no six-digit value in an audit row');
+  assert.ok(!dump.includes(dhruv)&&!dump.includes(mohit));
+ }
+ minute(ctx);
+ const bf=await send(breakfast('2026-12-01',[{shift:'I',from:'09:00',to:'09:30'}]));
+ assert.equal(fieldOf(ctx.audits.at(-1),'Kind').after,'Breakfast set');
+ assert.equal(fieldOf(ctx.audits.at(-1),'From date').after,'2026-12-01');
+ await verify(bf.data.id,codeFor(bf.data.id,'dhruv'));
+ assert.equal(fieldOf(ctx.audits.at(-1),'Approved by').after,'Dhruv');
+ assert.equal(fieldOf(ctx.audits.at(-1),'From date').after,'2026-12-01');
+});
+
+test('a delivery that failed is not reported as "not connected": 503 and nothing saved when nobody was reached (I3)',async t=>{
+ const {ctx,send,db}=await harness(t);
+ const warned=[];const warn=console.warn;console.warn=(...args)=>warned.push(args.join(' '));t.after(()=>{console.warn=warn;});
+ ctx.deliverHook=async request=>({sentTo:[],channels:[],failures:[`${request.logins[0]}: connection timeout`]});
+ const refused=await send(day([stop('I','09:00','09:30')]));
+ assert.equal(refused.status,503);
+ assert.equal(refused.data.error,'The OTP could not be sent just now. Try again in a minute.');
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_trip_exception_requests')).rows[0].n,0);
+ assert.ok(warned.some(line=>line.includes('dhruv')&&line.includes('connection timeout')));
+ assert.ok(warned.every(line=>!SIX_DIGITS.test(line)&&!line.includes('OTP:')),'no code or message text in the log');
+});
+
+test('a delivery failure for one approver is named honestly; the request is kept (I3)',async t=>{
+ const {ctx,send,verify,codeFor,db}=await harness(t);
+ const warn=console.warn;console.warn=()=>{};t.after(()=>{console.warn=warn;});
+ ctx.deliverHook=async request=>request.logins[0]==='dhruv'?{sentTo:[],channels:[],failures:['dhruv: connection timeout']}:null;
+ const asked=await send(day([stop('I','09:00','09:30')]));
+ assert.equal(asked.status,200,JSON.stringify(asked.data));
+ assert.deepEqual(asked.data.sentTo,['Mohit']);
+ assert.equal(asked.data.note,'OTP sent to Mohit only (could not reach Dhruv just now)');
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_trip_exception_requests')).rows[0].n,1);
+ assert.equal((await verify(asked.data.id,codeFor(asked.data.id,'mohitchadda'))).status,200);
+});
+
+test('one approver not linked and the other reached keeps the spec copy (I3)',async t=>{
+ const {send}=await harness(t,{linked:['dhruv']});
+ const asked=await send(day([stop('I','09:00','09:30')]));
+ assert.equal(asked.data.note,'OTP sent to Dhruv only (Mohit has not connected Telegram)');
+});
+
+test('one approver not linked and the other failed: refused as a delivery problem, not "not connected" (I3)',async t=>{
+ const {ctx,send,db}=await harness(t,{linked:['dhruv']});
+ const warn=console.warn;console.warn=()=>{};t.after(()=>{console.warn=warn;});
+ ctx.deliverHook=async request=>request.logins[0]==='dhruv'?{sentTo:[],channels:[],failures:['dhruv: connection timeout']}:null;
+ const refused=await send(day([stop('I','09:00','09:30')]));
+ assert.equal(refused.status,503);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_trip_exception_requests')).rows[0].n,0);
+});
+
+test('the site read gives a waiting request its own items and from date, so Send again re-sends what waits (I2)',async t=>{
+ const {ctx,send,call}=await harness(t);
+ const bf=await send(breakfast('2026-11-20',[{shift:'I',from:'09:00',to:'09:30'},{shift:'II',from:'17:00',to:'17:20'}]));
+ const path=date=>'/api/log-books/trip-exceptions/site?site=Majri%20OC&date='+date;
+ const read=await call(path('2026-12-02'));
+ const waiting=read.data.breakfast.waiting;
+ assert.equal(waiting.id,bf.data.id);
+ assert.equal(waiting.effectiveFrom,'2026-11-20');
+ assert.deepEqual(waiting.items.map(item=>[item.shift,item.from,item.to]),[['I','09:00','09:30'],['II','17:00','17:20']]);
+ minute(ctx);
+ await send(day([stop('I','09:00','09:30')],'Majri OC','2026-12-02'));
+ const other=await call(path('2026-12-02'));
+ assert.equal(other.data.day.waiting.items.length,1);
+ assert.equal(other.data.day.waiting.effectiveFrom,undefined);
+ assert.ok(!SIX_DIGITS.test(JSON.stringify(other.data)));
+});
+
+test('a breakfast version replaced before the report starts is not in the rules (M9)',async t=>{
+ const {db,rules}=await harness(t);await rules();
+ const insert=(from,start)=>db.query(`INSERT INTO mis_trip_exception_requests(id,kind,site,site_label,effective_from,items,requested_by,sent_to,channels,otp_hashes,expires_at,status,verified_at,verified_by)
+  VALUES(gen_random_uuid(),'breakfast',$1,'Majri OC',$2::date,$3::jsonb,'site.mis','{dhruv}','{telegram}','{}'::jsonb,NOW(),'approved',$4,'dhruv')`,
+  [canonicalSiteName('Majri OC'),from,JSON.stringify([{shift:'I',from:start,to:start.replace(/..$/,'30'),reason:'Breakfast',note:''}]),from+'T05:00:00Z']);
+ await insert('2026-09-01','08:00');await insert('2026-10-01','09:00');await insert('2026-11-10','10:00');
+ const inReport=await rules({from:'2026-11-01',to:TODAY});
+ assert.deepEqual(inReport.filter(rule=>rule.kind==='breakfast').map(rule=>[rule.since,rule.until]),[['2026-10-01','2026-11-10'],['2026-11-10',null]]);
+ const later=await rules({from:'2026-11-12',to:TODAY});
+ assert.deepEqual(later.filter(rule=>rule.kind==='breakfast').map(rule=>rule.since),['2026-11-10']);
+});
+
+test('a login scoped to another site cannot verify a request and the try count does not move (T)',async t=>{
+ const {ctx,send,verify,codeFor,row}=await harness(t);
+ const asked=await send(day([stop('I','09:00','09:30')]));
+ const code=codeFor(asked.data.id,'dhruv');
+ ctx.scope={sites:[canonicalSiteName('Sasti OC')]};
+ for(const otp of ['000000',code]){
+  const refused=await verify(asked.data.id,otp);
+  assert.equal(refused.status,403);
+ }
+ const stored=await row(asked.data.id);
+ assert.equal(stored.attempts,0);assert.equal(stored.status,'sent');
+ ctx.scope={sites:null};
+ assert.equal((await verify(asked.data.id,code)).status,200);
 });

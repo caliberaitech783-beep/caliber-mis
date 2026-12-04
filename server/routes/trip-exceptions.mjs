@@ -26,6 +26,16 @@ const clean=(value,max=500)=>String(value??'').trim().slice(0,max);
 const DATE_RE=/^\d{4}-\d{2}-\d{2}$/;
 const SHIFT_CODES=['I','II','III'];
 const shortName=login=>{const found=TRIP_EXCEPTION_APPROVERS.find(a=>a.login===login);return found?found.name.split(/\s+/)[0]:String(login||'');};
+// Audit Trail rows read changedFields: who approved, what, where, when, how many (spec 5.8). Never a code.
+const auditFields=({kind,siteLabel,date,count,approver='',sentTo=''})=>[
+ {field:'Kind',before:'',after:kind==='breakfast'?'Breakfast set':'Day sheet'},
+ {field:'Site',before:'',after:siteLabel},
+ {field:kind==='breakfast'?'From date':'Date',before:'',after:date},
+ {field:'Stops',before:'',after:String(count)},
+ ...(approver?[{field:'Approved by',before:'',after:approver}]:[]),
+ ...(sentTo?[{field:'Sent to',before:'',after:sentTo}]:[])
+];
+const logDeliveryFailure=(login,error)=>console.warn(`Trip exception OTP could not be delivered to ${login}: ${String(error?.message||error||'unknown error').slice(0,200)}`);
 // The column that identifies one request "slot": a day sheet by its date, a breakfast set by its from date.
 const keyColumn=kind=>kind==='breakfast'?'effective_from':'book_date';
 // The slot one send / approval serialises on: a day sheet by site and date, a site's breakfast by site alone.
@@ -47,10 +57,12 @@ export async function approvedExceptionRules(db,{from,to,scope}={}){
   WHERE kind='day' AND status='approved' AND book_date>=$1::date AND book_date<=$2::date`,[from,to])).rows;
  const breakfasts=(await db.query(`SELECT site,effective_from::text AS effective_from,items,verified_by,verified_at FROM mis_trip_exception_requests
   WHERE kind='breakfast' AND status='approved' AND effective_from<=$1::date`,[to])).rows;
- return rulesFromApproved({
+ const rules=rulesFromApproved({
   breakfasts:breakfasts.filter(row=>siteAllowed(scope,row.site)).map(row=>({site:row.site,effectiveFrom:row.effective_from,items:row.items,verifiedBy:row.verified_by,verifiedAt:row.verified_at})),
   days:days.filter(row=>siteAllowed(scope,row.site)).map(row=>({site:row.site,date:row.date,items:row.items,verifiedBy:row.verified_by,verifiedAt:row.verified_at}))
  });
+ // A breakfast version that ended before the report's first date does not belong in its Step 1 (until is the next version's from date).
+ return rules.filter(rule=>!(rule.kind==='breakfast'&&rule.until&&from&&rule.until<=from));
 }
 
 export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>automationOnForEventKey(TRIP_EXCEPTION_EVENT),now=()=>Date.now(),today=()=>systemBookDate()}){
@@ -78,13 +90,14 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
   await expireWaiting(pool,'site=$2',[key]);
   const windows=Object.fromEntries(SHIFT_CODES.map(code=>[code,shiftWindowFor(rows,site,code,date)]));
   const approved=(await pool.query(`SELECT id,kind,book_date::text AS book_date,effective_from::text AS effective_from,items,verified_by,verified_at FROM mis_trip_exception_requests
-   WHERE site=$1 AND status='approved' ORDER BY effective_from DESC NULLS LAST,verified_at DESC`,[key])).rows;
-  const waiting=(await pool.query(`SELECT id,kind,book_date::text AS book_date,effective_from::text AS effective_from,sent_to,expires_at FROM mis_trip_exception_requests
+   WHERE site=$1 AND status='approved' AND (kind='breakfast' OR book_date=$2::date) ORDER BY effective_from DESC NULLS LAST,verified_at DESC`,[key,date])).rows;
+  const waiting=(await pool.query(`SELECT id,kind,book_date::text AS book_date,effective_from::text AS effective_from,items,sent_to,expires_at FROM mis_trip_exception_requests
    WHERE site=$1 AND status='sent' ORDER BY requested_at DESC`,[key])).rows;
   const shown=row=>({id:row.id,items:row.items,approverName:shortName(row.verified_by),verifiedBy:row.verified_by,verifiedAt:row.verified_at});
   const versions=approved.filter(row=>row.kind==='breakfast').map(row=>({...shown(row),effectiveFrom:row.effective_from}));
   const sheet=approved.find(row=>row.kind==='day'&&row.book_date===date);
-  const waits=row=>row?{id:row.id,sentTo:row.sent_to.map(shortName),expiresAt:row.expires_at}:null;
+  // A waiting request carries its own content, so Send again re-sends exactly what waits (not whatever the page holds now).
+  const waits=row=>row?{id:row.id,sentTo:row.sent_to.map(shortName),expiresAt:row.expires_at,items:row.items,...(row.kind==='breakfast'?{effectiveFrom:row.effective_from}:{})}:null;
   const history=(await pool.query(`SELECT id,kind,book_date::text AS book_date,effective_from::text AS effective_from,items,requested_name,requested_at,status,verified_by,verified_at,replaces
    FROM mis_trip_exception_requests WHERE site=$1 AND requested_at>=$2 ORDER BY requested_at DESC LIMIT 200`,[key,new Date(now()-HISTORY_DAYS*86400000).toISOString()])).rows;
   res.set('Cache-Control','no-store').json({
@@ -127,11 +140,18 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
    const otp=generateOtp();
    const message=exceptionOtpMessage({kind,siteLabel,date,effectiveFrom:date,items,breakfastItems:breakfastInForce?.items||[],
     replaces:earlier?{verifiedAt:earlier.verified_at,approverName:shortName(earlier.verified_by)}:null,requestedName:name,requestedLogin:login,otp});
-   const delivery=await deliver({logins:[approver.login],message,otp,eventKey:TRIP_EXCEPTION_EVENT+':'+id}).catch(()=>null);
-   return {approver,hash:hashOtp(id+':'+approver.login,otp),reached:Boolean(delivery?.sentTo?.includes(approver.login)),channels:delivery?.channels||[]};
+   let delivery=null,failed=false;
+   try{delivery=await deliver({logins:[approver.login],message,otp,eventKey:TRIP_EXCEPTION_EVENT+':'+id});}catch(error){failed=true;logDeliveryFailure(approver.login,error);}
+   const reached=Boolean(delivery?.sentTo?.includes(approver.login));
+   // A sender error is a delivery problem, not an unlinked approver: say which, and log the reason (login and error only, never the message or the code).
+   if(!reached&&Array.isArray(delivery?.failures)&&delivery.failures.length){failed=true;for(const text of delivery.failures)console.warn(`Trip exception OTP could not be delivered: ${String(text).slice(0,200)}`);}
+   return {approver,hash:hashOtp(id+':'+approver.login,otp),reached,failed:failed&&!reached,channels:delivery?.channels||[]};
   }));
   const reached=sends.filter(send=>send.reached);
-  if(!reached.length)fail('The OTP could not reach Dhruv or Mohit: neither has connected Telegram.',409);
+  if(!reached.length){
+   if(sends.some(send=>send.failed))fail('The OTP could not be sent just now. Try again in a minute.',503);
+   fail('The OTP could not reach Dhruv or Mohit: neither has connected Telegram.',409);
+  }
   await client.query(`UPDATE mis_trip_exception_requests SET status='cancelled' WHERE site=$1 AND kind=$2${slot.sql} AND status='sent'`,[key,kind,...slot.params]);
   await client.query(`INSERT INTO mis_trip_exception_requests(id,kind,site,site_label,${column},items,requested_by,requested_name,sent_to,channels,otp_hashes,expires_at,requested_at)
    VALUES($1,$2,$3,$4,$5::date,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13)`,
@@ -141,8 +161,9 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
   const skipped=sends.find(send=>!send.reached);
   const sentTo=reached.map(send=>shortName(send.approver.login));
   req.audit={eventType:'Approval',module:'Trip exception time',action:kind==='breakfast'?'Send breakfast OTP':'Send day sheet OTP',targetType:'Site day',targetReference:`${siteLabel} ${date}`,
-   details:{site:siteLabel,kind,date,items:items.length,approver:sentTo.join(', ')}};
-  res.json({id,sentTo,expiresInMinutes:OTP_TTL_MINUTES,note:skipped?`OTP sent to ${sentTo.join(' and ')} only (${shortName(skipped.approver.login)} has not connected Telegram)`:''});
+   changedFields:auditFields({kind,siteLabel,date,count:items.length,sentTo:sentTo.join(', ')})};
+  const skippedWhy=skipped?(skipped.failed?'could not reach '+shortName(skipped.approver.login)+' just now':shortName(skipped.approver.login)+' has not connected Telegram'):'';
+  res.json({id,sentTo,expiresInMinutes:OTP_TTL_MINUTES,note:skipped?`OTP sent to ${sentTo.join(' and ')} only (${skippedWhy})`:''});
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
  }));
 
@@ -186,7 +207,7 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
    const approverName=shortName(matched);
    req.audit={eventType:'Approval',module:'Trip exception time',action:row.kind==='breakfast'?'Approve breakfast times':'Approve day sheet',targetType:'Site day',
     targetReference:`${row.site_label} ${row.kind==='breakfast'?row.from_day:row.book_day}`,
-    details:{site:row.site_label,kind:row.kind,date:row.kind==='breakfast'?row.from_day:row.book_day,items:Array.isArray(row.items)?row.items.length:0,approver:approverName}};
+    changedFields:auditFields({kind:row.kind,siteLabel:row.site_label,date:row.kind==='breakfast'?row.from_day:row.book_day,count:Array.isArray(row.items)?row.items.length:0,approver:approverName})};
    res.json({approved:{id,approverName,verifiedAt:at}});
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
  }));

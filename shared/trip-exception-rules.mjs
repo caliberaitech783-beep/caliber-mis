@@ -73,7 +73,7 @@ export function cleanItems(items,kind){
     from:cleanClock(item?.from),
     to:cleanClock(item?.to),
     reason:kind==='breakfast'?'Breakfast':String(item?.reason??'').trim(),
-    note:String(item?.note??'').trim().slice(0,MAX_NOTE).trim()
+    note:String(item?.note??'').replace(/\s+/g,' ').trim().slice(0,MAX_NOTE).trim()
   }));
 }
 
@@ -163,7 +163,9 @@ export function rulesFromApproved({breakfasts=[],days=[]}={}){
     const base={kind:'stop',site:canonicalSiteName(request.site),siteLabel:displaySiteName(request.site),date:request.date,approvedBy:request.verifiedBy,approvedAt:request.verifiedAt};
     for(const item of cleanItems(request.items))rules.push(makeRule(base,item));
   }
-  return rules;
+  // A fixed order (kind, site, date or from date, shift, from), so the panel lists and the report cache key do not move with the read.
+  const order=(rule)=>[rule.kind,rule.site,rule.date||rule.since||'',SHIFT_ORDER.indexOf(rule.shift),rule.from].join('|');
+  return rules.sort((a,b)=>order(a).localeCompare(order(b)));
 }
 
 // ---- Telegram message (spec 5.3) --------------------------------------------
