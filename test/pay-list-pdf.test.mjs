@@ -31,7 +31,8 @@ test('the record of a sanctioned change: every person after it, who was added, w
  assert.deepEqual(record.people.map(p=>[p.employeeId,p.name,p.change]),[['CMPL39','Akshay F','Added'],['CMPL512','Sita Devi','Already on the list'],['CMPL1023','Ram Dayal','Added']],'Employee ID order');
  assert.deepEqual([record.label,record.site,record.total,record.addedCount,record.removedCount,record.removed.map(p=>p.employeeId)],['Mess exemption list','Majri OC',3,2,1,['CMPL7']]);
  assert.deepEqual([record.sanctionedBy,record.askedBy,record.enteredBy,record.sentTo,record.requestId],['Mohit Chadda','HR One','mohitchadda',['mohitchadda'],usedRow.id]);
- assert.equal(payListRecord({...usedRow,kind:'no-ph',sent_to:['viratsingh']},{added:[],removed:[]}).sanctionedBy,'RHR (viratsingh)');
+ assert.equal(payListRecord({...usedRow,kind:'no-ph',sent_to:['viratsingh']},{added:[],removed:[]}).sanctionedBy,'RHR (viratsingh)','sent before 5 Dec 2026: the RHR only');
+ assert.equal(payListRecord({...usedRow,kind:'no-ph',sent_to:['viratsingh','mohitchadda']},{added:[],removed:[]}).sanctionedBy,'RHR (viratsingh) / Mohit Chadda');
  assert.equal(payListPdfName(record),'Mess-exemption-list-Majri-OC-2026-12-05-0055.pdf');
  const caption=payListPdfCaption(record);
  assert.match(caption,/^Pulse-II Mess exemption list · Majri OC\nSanctioned by Mohit Chadda's OTP on 05-12-26 12:55:56 AM\n3 people on the list · 2 added, 1 removed\nAsked by HR One/);
@@ -90,7 +91,7 @@ test('every OTP that passes sends the PDF of the list to Mohit Chadda; the scree
  const page=(await pdfText(pdfs[2].buffer))[0];
  assert.ok(page.includes('Removed from the list')&&page.includes('CMPL101')&&page.includes('CMPL103'),'removed and added are both in the PDF');
  const state=await lists.read({site:'Majri OC'});
- assert.deepEqual(state.done.map(d=>[d.id,d.kind,d.total,d.added,d.removed,d.sanctionedBy]),[[third.id,'mess-exempt',2,1,1,'Mohit Chadda'],[second.id,'no-ph',1,1,0,'RHR (rhr.wcl)'],[first.id,'mess-exempt',2,2,0,'Mohit Chadda']]);
+ assert.deepEqual(state.done.map(d=>[d.id,d.kind,d.total,d.added,d.removed,d.sanctionedBy]),[[third.id,'mess-exempt',2,1,1,'Mohit Chadda'],[second.id,'no-ph',1,1,0,'RHR (rhr.wcl) / Mohit Chadda'],[first.id,'mess-exempt',2,2,0,'Mohit Chadda']]);
  const again=await lists.pdf({id:first.id});
  assert.deepEqual([again.site,again.filename,again.buffer.subarray(0,5).toString()],['Majri OC','Mess-exemption-list-Majri-OC-2026-12-05-0050.pdf','%PDF-']);
  assert.ok((await pdfText(again.buffer))[0].includes('CMPL101'),'the first PDF still shows the list as it was sanctioned then');

@@ -70,8 +70,9 @@ test('the No-PH list: checked against Employee Master, sent to the RHR of the si
  assert.deepEqual(bad.problems.map(p=>p.employeeId),['CMPL201','CMPL999','CMPL104','ABC']);
  assert.equal(otps.length,0,'a file with a wrong line sends nothing');
  const {waiting}=await lists.request({kind:'no-ph',site:'majri ob',people:[{number:'CMPL101'},{number:'102'},{number:'101'}],...hr});
- assert.deepEqual([waiting.kind,waiting.site,waiting.total,numbers(waiting.added),waiting.added[0].name,waiting.removed,waiting.sentTo,new Date(waiting.expiresAt).toISOString()],['no-ph','Majri OC',2,['101','102'],'Ram Kumar',[],['rhr.wcl'],'2026-12-04T07:00:00.000Z']);
- assert.deepEqual([otps[0].logins,otps[0].eventKey],[['rhr.wcl'],'pay-list-otp:'+waiting.id],'only the RHR of the site\'s region');
+ assert.deepEqual([waiting.kind,waiting.site,waiting.total,numbers(waiting.added),waiting.added[0].name,waiting.removed,waiting.sentTo,new Date(waiting.expiresAt).toISOString()],['no-ph','Majri OC',2,['101','102'],'Ram Kumar',[],['rhr.wcl','mohitchadda'],'2026-12-04T07:00:00.000Z']);
+ // Owner, 5 Dec 2026 ("send me the OTP"): the RHR of the site's region and Mohit Chadda, one OTP.
+ assert.deepEqual([otps[0].logins,otps[0].eventKey],[['rhr.wcl','mohitchadda'],'pay-list-otp:'+waiting.id],'the RHR of the site\'s region and Mohit Chadda');
  let state=await lists.read({site:'Majri OC'});
  assert.deepEqual([state.lists['no-ph'],state.waiting.map(w=>w.id)],[[],[waiting.id]],'asked is not sanctioned');
  assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],[]);
@@ -81,7 +82,7 @@ test('the No-PH list: checked against Employee Master, sent to the RHR of the si
  const done=await lists.verify({id:waiting.id,otp:otps[0].otp,login:'rhr.wcl',name:'RHR WCL'});
  assert.deepEqual([done.label,done.site,done.total,done.added,done.removed,done.enteredBy],['No-PH list','Majri OC',2,2,0,'RHR WCL']);
  state=await lists.read({site:'Majri OC'});
- assert.deepEqual([numbers(state.lists['no-ph']),state.lists['no-ph'][0].sanctionedBy,state.lists['no-ph'][0].by,state.lists['mess-exempt'],state.waiting],[['101','102'],'RHR (rhr.wcl)','HR One',[],[]]);
+ assert.deepEqual([numbers(state.lists['no-ph']),state.lists['no-ph'][0].sanctionedBy,state.lists['no-ph'][0].by,state.lists['mess-exempt'],state.waiting],[['101','102'],'RHR (rhr.wcl) / Mohit Chadda','HR One',[],[]]);
  assert.deepEqual([[...(await lists.forSite('Majri OC')).noPh],[...(await lists.forSite('Sasti OC')).noPh]],[['101','102'],[]]);
  // The next file is the whole list again: 101 is not in it and goes, 103 is new.
  clock.now+=61_000;
@@ -89,8 +90,8 @@ test('the No-PH list: checked against Employee Master, sent to the RHR of the si
  const next=(await lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'102'},{number:'103'}],...hr})).waiting;
  assert.deepEqual([numbers(next.added),numbers(next.removed),next.total],[['103'],['101'],2]);
  assert.match(otps[1].message,/Added: 1\n\+ CMPL103 Anil Yadav\nRemoved: 1\n− CMPL101 Ram Kumar/);
- await lists.verify({id:next.id,otp:otps[1].otp,...hr});
- assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],['102','103']);
+ await lists.verify({id:next.id,otp:otps[1].otp,login:'mohitchadda',name:'Mohit Chadda'});
+ assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],['102','103'],'Mohit Chadda may give the No-PH OTP too');
  const kept=(await db.query("SELECT employee_number,removed_request FROM mis_pay_list_people WHERE removed_at IS NOT NULL")).rows;
  assert.deepEqual(kept.map(r=>[r.employee_number,r.removed_request]),[['101',next.id]],'who was removed, and by which request, is kept');
 });
@@ -127,7 +128,7 @@ test('no RHR set for the site, or nobody reachable: nothing is asked',async t=>{
  const silent=await fixture({deliver:false});
  t.after(()=>silent.db.close());
  await refused(silent.lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'101'}],...silent.hr}),409,/Mohit Chadda has no Telegram or mobile registered/);
- await refused(silent.lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'}],...silent.hr}),409,/The RHR has no Telegram or mobile registered/);
+ await refused(silent.lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'}],...silent.hr}),409,/The RHR and Mohit Chadda have no Telegram or mobile registered/);
  assert.equal((await silent.lists.read({site:'Majri OC'})).waiting.length,0);
 });
 

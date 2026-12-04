@@ -1,6 +1,6 @@
 // The No-PH list and the Mess exemption list of a site (owner, 4 Dec 2026; rule: shared/pay-lists.mjs; routes:
 // server/routes/pay-lists.mjs). An Excel of Employee ID and Name is the site's whole list; the screen shows who it adds and
-// who it removes, and nothing changes until the OTP is entered (No-PH: the site's RHR; Mess exemption: Mohit Chadda only).
+// who it removes, and nothing changes until the OTP is entered (No-PH: the site's RHR and Mohit Chadda, either; Mess exemption: Mohit Chadda only).
 // Every change sanctioned with the OTP has its PDF: sent to Mohit Chadda on Telegram, and here under "Sanctioned changes"
 // (owner, 5 Dec 2026: "a PDF ... for every such OTP passed").
 import React,{useEffect,useState} from 'react';
@@ -31,7 +31,7 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
  };
  const send=()=>run('send',async()=>{
   const response=await ask('/api/final-roster/pay-lists',{method:'POST',body:JSON.stringify({kind,site,people:sheet.people.map(p=>({number:p.number}))})});
-  setSheet(null);setNotice(`OTP sent to ${list.otp==='owner'?list.otpName:'the RHR ('+(response.waiting.sentTo||[]).join(', ')+')'}. The list changes only after the OTP is entered below.`);await load(site);
+  setSheet(null);setNotice(`OTP sent to ${list.otp==='owner'?list.otpName:(response.waiting.sentTo||[]).join(', ')}. The list changes only after the OTP is entered below.`);await load(site);
  });
  const verify=w=>run('verify',async()=>{
   const answer=await ask('/api/final-roster/pay-lists/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})});
@@ -50,7 +50,7 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
    <label>List<span className="fr-many-mode">{PAY_LIST_KINDS.map(k=><button key={k} type="button" className={k===kind?'active':''} aria-pressed={k===kind} onClick={()=>setKind(k)}>{PAY_LISTS[k].label}</button>)}</span></label>
   </div>
   <p className="am-note">{kind==='no-ph'
-   ?`A person on the No-PH list of a site gets no public holiday at all: a holiday not worked is not paid (on duty 9 Nov, the site's Diwali on 8 Nov: paid only for 9 Nov), and a holiday worked is paid as the day worked, with no ex-gratia. The list is sanctioned by the OTP of the site's RHR, valid ${PAY_LIST_OTP_MINUTES} minutes.`
+   ?`A person on the No-PH list of a site gets no public holiday at all: a holiday not worked is not paid (on duty 9 Nov, the site's Diwali on 8 Nov: paid only for 9 Nov), and a holiday worked is paid as the day worked, with no ex-gratia. The list is sanctioned by one OTP sent to the site's RHR and to Mohit Chadda (either may give it), valid ${PAY_LIST_OTP_MINUTES} minutes.`
    :`A person on the Mess exemption list of a site pays no mess in salary. The list is sanctioned only by ${list.otpName}'s OTP, valid ${PAY_LIST_OTP_MINUTES} minutes.`}
    {' '}The Excel is the site's whole list: a person not in the file is removed. It applies to every salary sheet worked out after the OTP; a sheet already saved keeps its figures until it is calculated again.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}

@@ -1,5 +1,6 @@
 // The two site-wise pay lists (owner, 4 Dec 2026, points 2 and 3 of "PH MASTER MODULE"):
-//   no-ph        "PH exclusion": the people of a site who get no public holiday. Sanctioned by the OTP of the site's RHR.
+//   no-ph        "PH exclusion": the people of a site who get no public holiday. Sanctioned by the OTP of the site's RHR; since
+//                5 Dec 2026 the same OTP goes to Mohit Chadda too (owner: "send me the OTP", the Majri OC list), either may give it.
 //                No PH at all: a holiday not worked is not paid (on duty 9 Nov, Diwali on 8 Nov: paid only for 9 Nov), and a
 //                holiday worked is paid as the day worked, with no ex-gratia. The same as Site Staff (salaryLine, phPaid false).
 //   mess-exempt  "Mess exemption": the people of a site who pay no mess in salary. Sanctioned only by Mohit Chadda's OTP.
@@ -10,7 +11,7 @@ import {PH_OTP_NAME,PH_OTP_MINUTES,PH_OTP_LOGINS} from './ph-master.mjs';
 import {formatDisplayDateTime} from './date-time-format.mjs';
 
 export const PAY_LISTS=Object.freeze({
- 'no-ph':Object.freeze({label:'No-PH list',effect:'no public holiday is paid',otp:'rhr',otpName:'the RHR of the site'}),
+ 'no-ph':Object.freeze({label:'No-PH list',effect:'no public holiday is paid',otp:'rhr',otpName:`the RHR of the site and ${PH_OTP_NAME}`}),
  'mess-exempt':Object.freeze({label:'Mess exemption list',effect:'no mess is deducted',otp:'owner',otpName:PH_OTP_NAME}),
 });
 export const PAY_LIST_KINDS=Object.freeze(Object.keys(PAY_LISTS));
@@ -65,7 +66,14 @@ export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=
 // sanctioned it, and stays downloadable from the panel. Built in server/services/pay-list-pdf.mjs.
 export const PAY_LIST_PDF_LOGINS=PH_OTP_LOGINS;
 const byNumber=(a,b)=>Number(a.number)-Number(b.number)||String(a.number).localeCompare(String(b.number));
-const sanctionedName=row=>PAY_LISTS[row.kind]?.otp==='owner'?PH_OTP_NAME:'RHR ('+(row.sent_to||[]).join(', ')+')';
+// Who sanctions: Mess exemption, Mohit Chadda; No-PH, the RHR the OTP went to, and Mohit Chadda when it went to him too
+// ("RHR (viratsingh) / Mohit Chadda"). sentTo: the logins the OTP was sent to.
+export function payListSanctionedBy(kind,sentTo=[]){
+ if(PAY_LISTS[kind]?.otp==='owner')return PH_OTP_NAME;
+ const owner=new Set([...PH_OTP_LOGINS].map(login=>text(login).toLowerCase())),all=(sentTo||[]).map(text),rhr=all.filter(login=>!owner.has(login.toLowerCase()));
+ return [...(rhr.length?[`RHR (${rhr.join(', ')})`]:[]),...(rhr.length<all.length?[PH_OTP_NAME]:[])].join(' / ')||'RHR';
+}
+const sanctionedName=row=>payListSanctionedBy(row.kind,row.sent_to);
 // row: a request of mis_pay_list_requests whose OTP was entered. applied: who that OTP really added (numbers) and removed
 // ([{number,name}]), as mis_pay_list_people keeps them (added_request / removed_request).
 export function payListRecord(row,{added=[],removed=[]}={}){

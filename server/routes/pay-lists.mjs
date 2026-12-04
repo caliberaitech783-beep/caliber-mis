@@ -13,7 +13,7 @@ import {requireLogBookSite,logBookSiteScope} from '../../shared/log-book-access.
 import {approversFor} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,checkOtpAttempt,resendTooSoon} from '../../shared/otp-approval.mjs';
 import {PH_OTP_LOGINS,PH_OTP_NAME} from '../../shared/ph-master.mjs';
-import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_MAX,PAY_LIST_PDF_LOGINS,payListExpiresAt,payListNumber,payListChange,payListOtpText,payListRecord,payListPdfName,payListPdfCaption} from '../../shared/pay-lists.mjs';
+import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_MAX,PAY_LIST_PDF_LOGINS,payListSanctionedBy,payListExpiresAt,payListNumber,payListChange,payListOtpText,payListRecord,payListPdfName,payListPdfCaption} from '../../shared/pay-lists.mjs';
 import {buildPayListPdf} from '../services/pay-list-pdf.mjs';
 import {preferredPeople} from '../../shared/a-form-people.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
@@ -47,12 +47,13 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
   .map(r=>({number:r.number,employeeId:'CMPL'+r.number,name:r.name,at:r.added_at,by:r.added_name||r.added_by,sanctionedBy:r.sanctioned_by}));
  const publicRequest=row=>row&&({id:row.id,kind:row.kind,label:PAY_LISTS[row.kind]?.label||row.kind,site:row.site,total:(row.people||[]).length,added:row.added||[],removed:row.removed||[],by:row.requested_name||row.requested_by,login:row.requested_by,
   at:row.requested_at,sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,status:row.status});
- // Who gets the OTP: the RHR of the site's region for the no-PH list; Mohit Chadda only for the mess exemption list.
+ // Who gets the OTP: the RHR of the site's region and, since 5 Dec 2026 (owner: "send me the OTP"), Mohit Chadda for the
+ // no-PH list; Mohit Chadda only for the mess exemption list.
  async function otpLogins(kind,site){
   if(PAY_LISTS[kind].otp==='owner')return [...PH_OTP_LOGINS];
   const logins=approversFor(await approvers(),site,3);
   if(!logins.length)throw fail(409,`No RHR is set for ${site} on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.`);
-  return logins;
+  return [...new Set([...logins,...PH_OTP_LOGINS])];
  }
  const waitingOf=async siteKey=>(await pool.query("SELECT * FROM mis_pay_list_requests WHERE status='sent' AND expires_at>$1 AND ($2::text IS NULL OR site_key=$2) ORDER BY requested_at DESC LIMIT 50",[iso(),siteKey])).rows;
 
@@ -65,7 +66,7 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
  }
  // The changes sanctioned with the OTP, newest first, each with its PDF.
  const doneOf=async siteKey=>(await pool.query("SELECT * FROM mis_pay_list_requests WHERE status='used' AND site_key=$1 ORDER BY used_at DESC LIMIT 30",[siteKey])).rows;
- const sanctionedBy=row=>PAY_LISTS[row.kind]?.otp==='owner'?PH_OTP_NAME:'RHR ('+(row.sent_to||[]).join(', ')+')';
+ const sanctionedBy=row=>payListSanctionedBy(row.kind,row.sent_to);
  const doneRequest=row=>({id:row.id,kind:row.kind,label:PAY_LISTS[row.kind]?.label||row.kind,total:(row.people||[]).length,added:(row.added||[]).length,removed:(row.removed||[]).length,
   by:row.requested_name||row.requested_by,at:row.used_at,enteredBy:row.used_by,sanctionedBy:sanctionedBy(row)});
  // The sanctioned change as its PDF shows it: who that OTP really added and removed (mis_pay_list_people keeps the request).
@@ -117,7 +118,7 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
   if(last&&resendTooSoon(last.requested_at,{now:now()}))throw fail(429,'An OTP was sent less than a minute ago. Wait before asking again.');
   const id=randomUUID(),otp=generateOtp(),brief=list=>list.map(p=>({number:p.number,name:p.name}));
   const delivery=await deliverOtp({logins,message:payListOtpText({kind:which,site:at.site,requestedBy:requestedName,added:change.added,removed:change.removed,total:next.length,otp}),otp,eventKey:'pay-list-otp:'+id});
-  if(!delivery?.sentTo?.length)throw fail(409,(`${PAY_LISTS[which].otp==='owner'?PH_OTP_NAME:'The RHR'} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+  if(!delivery?.sentTo?.length)throw fail(409,(`${PAY_LISTS[which].otp==='owner'?PH_OTP_NAME+' has':'The RHR and '+PH_OTP_NAME+' have'} no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   // An earlier request for the same list of the site is replaced: only the latest file can be sanctioned.
   await pool.query("UPDATE mis_pay_list_requests SET status='cancelled' WHERE status='sent' AND kind=$1 AND site_key=$2",[which,at.siteKey]);
   const saved=(await pool.query(`INSERT INTO mis_pay_list_requests(id,kind,site_key,site,people,added,removed,requested_by,requested_name,requested_at,sent_to,channels,otp_hash,expires_at)
@@ -142,7 +143,7 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
     await client.query('COMMIT');
     throw fail(400,check.message);
    }
-   const sanctioned=PAY_LISTS[row.kind].otp==='owner'?PH_OTP_NAME:'RHR ('+(row.sent_to||[]).join(', ')+')';
+   const sanctioned=payListSanctionedBy(row.kind,row.sent_to);
    const change=payListChange(await live(client,row.kind,row.site_key),row.people||[]);
    for(const person of change.removed)await client.query('UPDATE mis_pay_list_people SET removed_at=$4,removed_by=$5,removed_request=$6 WHERE kind=$1 AND site_key=$2 AND employee_number=$3 AND removed_at IS NULL',[row.kind,row.site_key,person.number,at_,row.requested_by,row.id]);
    for(const person of change.added)await client.query('INSERT INTO mis_pay_list_people(kind,site_key,site,employee_number,employee_name,added_at,added_by,added_name,added_request,sanctioned_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
