@@ -185,7 +185,11 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  const epf=(pfFixed?PAY.pfFixed:money(pfWage*PAY.pfRate))+(master.pfApplicable===false?0:arrearEpf),esic=0;
  const pt=professionalTax(master.ptState,gross,month,gender);
  // Mess to the paisa (owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103"); caliber-hr payroll does the same.
- const mess=!paid?0:master.messUnit==='day'?round2(master.messAmount*paid):master.messUnit==='month'?round2(master.messAmount):0;
+ // Mess on a public holiday (owner, 4 Dec 2026: "if any user works on PH day, his mess should be deducted"; caliber-hr payroll
+ // messForMonth): only when worked, and once. A PH worked (PH-W) is one payable day (its second day is ex-gratia), so it
+ // takes mess once; a PH not worked but paid (PH-P) takes none. Site Staff's PH-P is already out of the payable days.
+ const messDays=Math.max(0,paid-(phPaid?Math.max(0,Number(roster.phPaid)||0):0));
+ const mess=!messDays?0:master.messUnit==='day'?round2(master.messAmount*messDays):master.messUnit==='month'?round2(master.messAmount):0;
  const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=phPaid?Number(roster.phWorkedDays)||0:0,exGratia=money((otDays+phWorkedDays)*exactDay);
  const phDays=phPaid?Math.max(0,Number(roster.phPaid)||0)+(Number(roster.phWorkedDays)||0):0,totalDays=round2(paid+phWorkedDays+otDays);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
@@ -200,7 +204,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
   pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phDays,phWorkedDays,totalDays,exGratia,toPay:round2(net+exGratia),
-  ...(phPaid?{}:{phNotPaid}),
+  ...(phPaid?{}:{phNotPaid}),...(mess>0&&messDays!==paid?{messDays}:{}),
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }
 // ---- Arrears (the ERP salary screen's Prepare Arrear, owner 30 Nov 2026) ----

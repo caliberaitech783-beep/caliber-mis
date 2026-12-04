@@ -128,6 +128,19 @@ test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered
  // Owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103": the mess is kept to the paisa.
  const paisa=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:1}}),paisa27=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:27}});
  assert.deepEqual([paisa.mess,paisa27.mess,paisa27.net],[102.5,2767.5,Math.round((paisa27.gross-paisa27.deductions)*100)/100]);
+ // Owner, 4 Dec 2026, with his 7 / 8 (PH) / 9 Nov table: "if any user works on PH day, his mess should be deducted".
+ // [roster of the three days, total days (his SAL), mess days]: a PH worked takes mess once, a PH not worked none.
+ const daily=hpc('C',{messUnit:'day',messAmount:205});
+ for(const [label,roster,sal,food] of [
+  ['Y PH Y',{payableDays:3,phPaid:1},3,2],['Y PH N',{payableDays:2,phPaid:1},2,1],['N PH Y',{payableDays:2,phPaid:1},2,1],
+  ['N Y Y',{payableDays:2,phWorkedDays:1},3,2],['N Y N',{payableDays:1,phWorkedDays:1},2,1],['Y Y Y',{payableDays:3,phWorkedDays:1},4,3],
+  ['N PH N',{payableDays:0},0,0]]){
+  const line=salaryLine({month:'2026-11',master:daily,roster,otPaid:false});
+  assert.deepEqual([line.totalDays,line.mess],[sal,205*food],label);
+ }
+ const site=salaryLine({month:'2026-11',master:{...daily,scheme:'SITE'},roster:{payableDays:3,phPaid:1}});
+ assert.deepEqual([site.payableDays,site.mess,site.messDays],[2,410,undefined],'Site Staff: the PH is already out of the payable days');
+ assert.equal(salaryLine({month:'2026-11',master:hpc('C',{messUnit:'month',messAmount:500}),roster:{payableDays:1,phPaid:1}}).mess,0,'only a PH not worked: no food, no month mess');
  const entered=salaryLine({month:'2026-11',master:hpc('C'),roster:{payableDays:28},adjust:{otherIncome:1000,otherDeduction:500,salaryAdvance:2000,loanAdvance:5000}});
  assert.deepEqual([entered.gross,entered.deductions,entered.net],[40452,3000+200+500+2000+5000,40452-10700]);
  // TDS: nil up to ₹12 lakh of income; above it the year's tax is spread over the months left.
