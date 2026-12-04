@@ -353,6 +353,22 @@ test('the Manpower views keep their weeks: a repeat open builds none, a changed 
  // Another view never uses these weeks.
  await h.run({...range,view:'performance'});assert.equal(weekBuilds(),8);
 });
+// Review, 4 Dec 2026: a register week's key is made in one fixed order (the lesson of PR 605). Rows that come back from the
+// database in another order (a batch locked rewrites its row) must not build every week again.
+test('the register weeks keep their keys when the same rows come back in another order',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'}),
+  on(6,'2026-11-08',2,{site:'Jayant OC'})];
+ const batches=[...lockedBatches(),...lockedBatches().map(b=>({...b,id:'j'+b.id,site:'Jayant OC'}))];
+ const builds=[],h=apiHarness({sites:null},cards,{batches,builds,today:'2026-11-16'}),path='/api/reports/manpower/attendance';
+ const weeks=()=>builds.filter(t=>t==='attendance-week').length;
+ const first=await h.run({from:'2026-11-01',to:'2026-11-16',view:'attendance'},path);
+ assert.equal(first.status,200,JSON.stringify(first.result));assert.equal(weeks(),3);
+ cards.reverse();batches.reverse();
+ const again=await h.run({from:'2026-11-01',to:'2026-11-16',view:'attendance'},path);
+ assert.equal(weeks(),3,'no week is built again');
+ assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
+});
 // Review, 4 Dec 2026: REPORT_PREBUILD=0 is the way back if a key ever misses something. It gives the reads of before
 // Stage 2: yesterday and today are built at every open (OT dates, HR feed days, register weeks), and the views keep no week.
 test('REPORT_PREBUILD=0 gives the reads of before Stage 2: yesterday and today are built at every open, the views keep no week',async()=>{

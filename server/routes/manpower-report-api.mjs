@@ -611,7 +611,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     plan.linksJson=hr?null:await dayCardBatchesText(client,plan.days);
     const weekBatches=batches.filter(b=>b.report_date>=plan.range.contextFrom&&b.report_date<=plan.range.contextTo).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
     const weekDates=[];for(let date=plan.window.from;date<=plan.window.to;date=nextReportDate(date))weekDates.push(date);
-    plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,siteNames,weekBatches,plan.days.map(d=>[d.site,d.date,d.signature]),plan.linksJson,plan.attendance,plan.punched,plan.hrChanges,clockMark(shifts,weekDates,now));
+    // Every list in one fixed order (review, 4 Dec 2026): rows that come back in another order give the same key.
+    plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,inOrder(siteNames),weekBatches,inOrder(plan.days.map(d=>[d.site,d.date,d.signature])),plan.linksJson,
+     inOrder(plan.attendance),inOrder(plan.punched),inOrder(plan.hrChanges),clockMark(shifts,weekDates,now));
     plan.slot=fingerprint('attendance-week-slot',hr,scope.sites??null,plan.range);
    }
    const answerKey=fingerprint(otPay?'attendance-answer-ot-pay':'attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes);
