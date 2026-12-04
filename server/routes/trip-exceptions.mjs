@@ -28,6 +28,8 @@ const SHIFT_CODES=['I','II','III'];
 const shortName=login=>{const found=TRIP_EXCEPTION_APPROVERS.find(a=>a.login===login);return found?found.name.split(/\s+/)[0]:String(login||'');};
 // The column that identifies one request "slot": a day sheet by its date, a breakfast set by its from date.
 const keyColumn=kind=>kind==='breakfast'?'effective_from':'book_date';
+// The slot one send / approval serialises on: a day sheet by site and date, a site's breakfast by site alone.
+const slotLockKey=(site,kind,date)=>kind==='breakfast'?`trip-exception|${site}|breakfast`:`trip-exception|${site}|day|${date}`;
 
 // One schema create per database object, so the report read can use the table before any route has run.
 const schemaReady=new WeakMap();
@@ -97,11 +99,18 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
   if(problem)fail(problem);
   const items=cleanItems(body.items,kind),key=canonicalSiteName(site),siteLabel=displaySiteName(site);
   const login=clean(req.session?.login||req.session?.name,80).toLowerCase(),name=clean(req.session?.name||login,80);
-  const last=(await pool.query(`SELECT requested_at FROM mis_trip_exception_requests WHERE site=$1 AND kind=$2 AND ${column}=$3::date AND requested_by=$4 ORDER BY requested_at DESC LIMIT 1`,[key,kind,date,login])).rows[0];
+  // The whole send runs under one advisory lock per slot (a day sheet's site + date; a site's breakfast, whatever its from date,
+  // spec 5.3.5), so a double click, a retry or two people cannot both pass the 60 s check or both leave a waiting row.
+  const client=await pool.connect();
+  try{
+  await client.query('BEGIN');
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[slotLockKey(key,kind,date)]);
+  const slot=kind==='breakfast'?{sql:'',params:[]}:{sql:` AND ${column}=$3::date`,params:[date]};
+  const last=(await client.query(`SELECT requested_at FROM mis_trip_exception_requests WHERE site=$1 AND kind=$2${slot.sql} AND requested_by=$${slot.params.length+3} ORDER BY requested_at DESC LIMIT 1`,[key,kind,...slot.params,login])).rows[0];
   if(last&&resendTooSoon(last.requested_at,{now:now()}))fail('Wait a minute before asking again.',429);
 
-  const earlier=(await pool.query(`SELECT verified_at,verified_by FROM mis_trip_exception_requests WHERE site=$1 AND kind=$2 AND ${column}=$3::date AND status='approved' ORDER BY verified_at DESC LIMIT 1`,[key,kind,date])).rows[0];
-  const breakfastInForce=kind==='day'?(await pool.query(`SELECT items FROM mis_trip_exception_requests WHERE site=$1 AND kind='breakfast' AND status='approved' AND effective_from<=$2::date
+  const earlier=(await client.query(`SELECT verified_at,verified_by FROM mis_trip_exception_requests WHERE site=$1 AND kind=$2 AND ${column}=$3::date AND status='approved' ORDER BY verified_at DESC LIMIT 1`,[key,kind,date])).rows[0];
+  const breakfastInForce=kind==='day'?(await client.query(`SELECT items FROM mis_trip_exception_requests WHERE site=$1 AND kind='breakfast' AND status='approved' AND effective_from<=$2::date
    ORDER BY effective_from DESC,verified_at DESC LIMIT 1`,[key,date])).rows[0]:null;
   const id=randomUUID();
   const sends=await Promise.all(TRIP_EXCEPTION_APPROVERS.map(async approver=>{
@@ -113,16 +122,18 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
   }));
   const reached=sends.filter(send=>send.reached);
   if(!reached.length)fail('The OTP could not reach Dhruv or Mohit: neither has connected Telegram.',409);
-  await pool.query(`UPDATE mis_trip_exception_requests SET status='cancelled' WHERE site=$1 AND kind=$2 AND ${column}=$3::date AND status='sent'`,[key,kind,date]);
-  await pool.query(`INSERT INTO mis_trip_exception_requests(id,kind,site,site_label,${column},items,requested_by,requested_name,sent_to,channels,otp_hashes,expires_at,requested_at)
+  await client.query(`UPDATE mis_trip_exception_requests SET status='cancelled' WHERE site=$1 AND kind=$2${slot.sql} AND status='sent'`,[key,kind,...slot.params]);
+  await client.query(`INSERT INTO mis_trip_exception_requests(id,kind,site,site_label,${column},items,requested_by,requested_name,sent_to,channels,otp_hashes,expires_at,requested_at)
    VALUES($1,$2,$3,$4,$5::date,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12,$13)`,
    [id,kind,key,siteLabel,date,JSON.stringify(items),login,name,reached.map(send=>send.approver.login),[...new Set(reached.flatMap(send=>send.channels))],
     JSON.stringify(Object.fromEntries(reached.map(send=>[send.approver.login,send.hash]))),otpExpiresAt(now()),new Date(now()).toISOString()]);
+  await client.query('COMMIT');
   const skipped=sends.find(send=>!send.reached);
   const sentTo=reached.map(send=>shortName(send.approver.login));
   req.audit={eventType:'Approval',module:'Trip exception time',action:kind==='breakfast'?'Send breakfast OTP':'Send day sheet OTP',targetType:'Site day',targetReference:`${siteLabel} ${date}`,
    details:{site:siteLabel,kind,date,items:items.length,approver:sentTo.join(', ')}};
   res.json({id,sentTo,expiresInMinutes:OTP_TTL_MINUTES,note:skipped?`OTP sent to ${sentTo.join(' and ')} only (${shortName(skipped.approver.login)} has not connected Telegram)`:''});
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
  }));
 
  app.post('/api/log-books/trip-exceptions/:id/verify',...protect,wrap(async(req,res)=>{
@@ -131,6 +142,10 @@ export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>au
   const client=await pool.connect();
   try{
    await client.query('BEGIN');
+   // Same slot lock as the send, taken before the row lock (a send holds the slot lock and then touches waiting rows, so the
+   // reverse order could deadlock): two racing approvals of one slot run one after the other and the second sees the first.
+   const slot=(await client.query('SELECT site,kind,book_date::text AS book_day FROM mis_trip_exception_requests WHERE id=$1',[id])).rows[0];
+   if(slot)await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[slotLockKey(slot.site,slot.kind,slot.book_day)]);
    const row=(await client.query('SELECT *,book_date::text AS book_day,effective_from::text AS from_day FROM mis_trip_exception_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
    if(row)requireLogBookSite(req.logBookScope,row.site);
    let refusal=null;

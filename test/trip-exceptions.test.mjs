@@ -18,7 +18,14 @@ async function harness(t,{linked=['dhruv','mohitchadda'],on=true,scope={sites:nu
   await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Shift Master',$1)",[JSON.stringify({site,shiftCode:code,startTime:start,endTime:end,status:'Active'})]);
  const ctx={now:Date.parse('2026-12-03T10:00:00Z'),linked:new Set(linked),on,scope,session:{login:'site.mis',name:'Site MIS'},sent:[],audits:[]};
  const query=(q,a)=>!a&&q.includes(';')?db.exec(q):db.query(q,a);
- const pool={query,connect:async()=>({query,release(){}})};
+ // PGlite is one connection: a client holds it exclusively from connect to release, as separate pg connections would
+ // not interleave inside one transaction. (The advisory lock is reentrant on one session, so only the real database can test it.)
+ let held=Promise.resolve();
+ const connect=async()=>{
+  const before=held;let free;held=new Promise(r=>{free=r;});await before;
+  return {query,release:()=>free()};
+ };
+ const pool={query,connect};
  const app=express();app.use(express.json());
  const protect=[(req,res,next)=>{req.session=ctx.session;req.logBookScope=ctx.scope;next();}];
  const deliver=async request=>{ctx.sent.push(request);return {sentTo:request.logins.filter(login=>ctx.linked.has(login)),channels:['telegram'],failures:[]};};
@@ -230,4 +237,29 @@ test('the site read shows versions, waiting request, windows and history; a late
  const later=await call(path);
  assert.equal(later.data.day.waiting,null);
  assert.equal((await row(waiting.data.id)).status,'expired');
+});
+
+test('two sends at once for the same site and date: one waiting request, one pair of codes',async t=>{
+ const {ctx,send,db}=await harness(t);
+ const body=day([stop('I','09:00','09:30')]);
+ const answers=await Promise.all([send(body),send(body)]);
+ assert.deepEqual(answers.map(answer=>answer.status).sort(),[200,429],JSON.stringify(answers.map(answer=>answer.data)));
+ assert.equal(answers.find(answer=>answer.status===429).data.error,'Wait a minute before asking again.');
+ assert.equal(ctx.sent.length,2,'one code per approver, once');
+ const rows=(await db.query('SELECT status FROM mis_trip_exception_requests')).rows;
+ assert.deepEqual(rows.map(row=>row.status),['sent']);
+});
+
+test('a breakfast send cancels the same site\'s waiting breakfast whatever its from date',async t=>{
+ const {ctx,send,verify,codeFor,row}=await harness(t);
+ const first=await send(breakfast('2026-12-01',[{shift:'I',from:'09:00',to:'09:30'}]));
+ const firstCode=codeFor(first.data.id,'dhruv');
+ minute(ctx);
+ const second=await send(breakfast('2026-11-28',[{shift:'I',from:'08:00',to:'08:20'}]));
+ assert.equal(second.status,200,JSON.stringify(second.data));
+ assert.equal((await row(first.data.id)).status,'cancelled');
+ assert.equal((await verify(first.data.id,firstCode)).data.error,'This OTP was cancelled. Request a new OTP.');
+ assert.equal((await row(second.data.id)).status,'sent');
+ const tooSoon=await send(breakfast('2026-11-20',[{shift:'I',from:'08:00',to:'08:20'}]));
+ assert.equal(tooSoon.status,429,'the 60 s wait is per site for breakfast');
 });
