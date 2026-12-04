@@ -1,0 +1,233 @@
+// Trip Timing exception requests: breakfast sets and day sheets, OTP to Dhruv and Mohit, approval, replacement.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import {PGlite} from '@electric-sql/pglite';
+import {registerTripExceptions,approvedExceptionRules} from '../server/routes/trip-exceptions.mjs';
+import {canonicalSiteName} from '../shared/site-location.mjs';
+
+const SHIFTS=[['I','06:00','14:00'],['II','14:00','22:00'],['III','22:00','06:00']];
+const SITES=['Majri OC','Sasti OC'];
+const TODAY='2026-12-03';
+const OTP_RE=/OTP: (\d{6})/;
+
+async function harness(t,{linked=['dhruv','mohitchadda'],on=true,scope={sites:null}}={}){
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
+ for(const site of SITES)for(const [code,start,end] of SHIFTS)
+  await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Shift Master',$1)",[JSON.stringify({site,shiftCode:code,startTime:start,endTime:end,status:'Active'})]);
+ const ctx={now:Date.parse('2026-12-03T10:00:00Z'),linked:new Set(linked),on,scope,session:{login:'site.mis',name:'Site MIS'},sent:[],audits:[]};
+ const query=(q,a)=>!a&&q.includes(';')?db.exec(q):db.query(q,a);
+ const pool={query,connect:async()=>({query,release(){}})};
+ const app=express();app.use(express.json());
+ const protect=[(req,res,next)=>{req.session=ctx.session;req.logBookScope=ctx.scope;next();}];
+ const deliver=async request=>{ctx.sent.push(request);return {sentTo:request.logins.filter(login=>ctx.linked.has(login)),channels:['telegram'],failures:[]};};
+ registerTripExceptions(app,{pool,protect,deliver,switchOn:async()=>ctx.on,now:()=>ctx.now,today:()=>TODAY});
+ app.use((e,q,s,n)=>s.status(e.status||500).json({error:e.message}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
+ const call=async(path,body)=>{
+  const r=await fetch('http://127.0.0.1:'+server.address().port+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  return {status:r.status,data:await r.json()};
+ };
+ const send=body=>call('/api/log-books/trip-exceptions',body);
+ const verify=(id,otp)=>call(`/api/log-books/trip-exceptions/${id}/verify`,{otp});
+ const codeFor=(id,login)=>{const request=ctx.sent.find(row=>row.eventKey.endsWith(':'+id)&&row.logins[0]===login);return request?.message.match(OTP_RE)?.[1];};
+ const row=async id=>(await db.query('SELECT * FROM mis_trip_exception_requests WHERE id=$1',[id])).rows[0];
+ const range={from:'2026-11-01',to:TODAY};
+ const rules=(over={})=>approvedExceptionRules(db,{...range,scope:{sites:null},...over});
+ return {db,ctx,call,send,verify,codeFor,row,rules};
+}
+const stop=(shift,from,to,reason='Blasting',note='')=>({shift,from,to,reason,note});
+const day=(items,site='Majri OC',date=TODAY)=>({kind:'day',site,date,items});
+const breakfast=(effectiveFrom,items,site='Majri OC')=>({kind:'breakfast',site,effectiveFrom,items});
+const minute=ctx=>{ctx.now+=61000;};
+
+test('a day sheet goes to both approvers with different codes and either code approves',async t=>{
+ const {ctx,send,verify,codeFor,row}=await harness(t);
+ const asked=await send(day([stop('I','09:00','09:30'),stop('II','15:00','15:20','Other','pump check')]));
+ assert.equal(asked.status,200,JSON.stringify(asked.data));
+ assert.deepEqual(asked.data.sentTo,['Dhruv','Mohit']);
+ assert.equal(asked.data.expiresInMinutes,10);
+ assert.equal(ctx.sent.length,2);
+ assert.ok(ctx.sent.every(request=>request.logins.length===1));
+ assert.deepEqual(ctx.sent.map(request=>request.logins[0]),['dhruv','mohitchadda']);
+ const dhruv=codeFor(asked.data.id,'dhruv'),mohit=codeFor(asked.data.id,'mohitchadda');
+ assert.match(dhruv,/^\d{6}$/);assert.match(mohit,/^\d{6}$/);assert.notEqual(dhruv,mohit);
+ assert.ok(ctx.sent.every(request=>request.eventKey==='trip-exception-otp:'+asked.data.id));
+ const stored=await row(asked.data.id);
+ assert.deepEqual(Object.keys(stored.otp_hashes).sort(),['dhruv','mohitchadda']);
+ const dump=JSON.stringify(stored);
+ assert.ok(!/\b\d{6}\b/.test(dump),'no six-digit value stored');
+ for(const code of [dhruv,mohit]){assert.ok(!dump.includes(code));assert.ok(!JSON.stringify(asked.data).includes(code));}
+ const ok=await verify(asked.data.id,mohit);
+ assert.equal(ok.status,200,JSON.stringify(ok.data));
+ assert.equal(ok.data.approved.approverName,'Mohit');assert.equal(ok.data.approved.id,asked.data.id);
+ assert.ok(!JSON.stringify(ok.data).includes(mohit));
+ const done=await row(asked.data.id);
+ assert.equal(done.status,'approved');assert.equal(done.verified_by,'mohitchadda');
+ assert.deepEqual(done.otp_hashes,{});
+ assert.equal((await verify(asked.data.id,mohit)).status,400,'single use');
+});
+
+test('only Mohit linked: the page is told; nobody linked: refused and nothing saved',async t=>{
+ const one=await harness(t,{linked:['mohitchadda']});
+ const asked=await one.send(day([stop('I','09:00','09:30')]));
+ assert.equal(asked.status,200,JSON.stringify(asked.data));
+ assert.deepEqual(asked.data.sentTo,['Mohit']);
+ assert.equal(asked.data.note,'OTP sent to Mohit only (Dhruv has not connected Telegram)');
+ assert.deepEqual(Object.keys((await one.row(asked.data.id)).otp_hashes),['mohitchadda']);
+ assert.equal((await one.verify(asked.data.id,one.codeFor(asked.data.id,'mohitchadda'))).status,200);
+
+ const other=await harness(t,{linked:['dhruv']});
+ const dhruvOnly=await other.send(day([stop('I','09:00','09:30')]));
+ assert.equal(dhruvOnly.data.note,'OTP sent to Dhruv only (Mohit has not connected Telegram)');
+
+ const none=await harness(t,{linked:[]});
+ const refused=await none.send(day([stop('I','09:00','09:30')]));
+ assert.equal(refused.status,409);
+ assert.equal(refused.data.error,'The OTP could not reach Dhruv or Mohit: neither has connected Telegram.');
+ assert.equal((await none.db.query('SELECT count(*)::int AS n FROM mis_trip_exception_requests')).rows[0].n,0);
+});
+
+test('five wrong tries cancel the request',async t=>{
+ const {send,verify,codeFor,row}=await harness(t);
+ const asked=await send(day([stop('I','09:00','09:30')]));
+ const right=codeFor(asked.data.id,'dhruv'),wrong=right==='123456'?'654321':'123456';
+ let last;
+ for(let i=0;i<5;i++)last=await verify(asked.data.id,wrong);
+ assert.equal(last.status,400);assert.equal(last.data.error,'Too many wrong attempts. Request a new OTP.');
+ assert.equal((await row(asked.data.id)).status,'cancelled');
+ const late=await verify(asked.data.id,right);
+ assert.equal(late.status,400);assert.equal(late.data.error,'This OTP was cancelled. Request a new OTP.');
+});
+
+test('an OTP past ten minutes has expired',async t=>{
+ const {ctx,send,verify,codeFor,row}=await harness(t);
+ const asked=await send(day([stop('I','09:00','09:30')]));
+ ctx.now+=11*60000;
+ const late=await verify(asked.data.id,codeFor(asked.data.id,'dhruv'));
+ assert.equal(late.status,400);assert.equal(late.data.error,'This OTP has expired. Request a new OTP.');
+ assert.equal((await row(asked.data.id)).status,'expired');
+});
+
+test('send again cancels the waiting request for the same site and date',async t=>{
+ const {ctx,send,verify,codeFor,row}=await harness(t);
+ const first=await send(day([stop('I','09:00','09:30')]));
+ const firstCode=codeFor(first.data.id,'dhruv');
+ ctx.session={login:'other.mis',name:'Other MIS'};
+ minute(ctx);
+ const second=await send(day([stop('I','09:10','09:40')]));
+ assert.equal(second.status,200,JSON.stringify(second.data));
+ assert.equal((await row(first.data.id)).status,'cancelled');
+ const stale=await verify(first.data.id,firstCode);
+ assert.equal(stale.status,400);assert.equal(stale.data.error,'This OTP was cancelled. Request a new OTP.');
+ const tooSoon=await send(day([stop('I','09:20','09:50')]));
+ assert.equal(tooSoon.status,429);assert.equal(tooSoon.data.error,'Wait a minute before asking again.');
+ assert.equal((await row(second.data.id)).status,'sent');
+});
+
+test('approval replaces the earlier approved sheet; an empty sheet leaves no stop rule',async t=>{
+ const {ctx,send,verify,codeFor,row,rules}=await harness(t);
+ const approve=async items=>{
+  const asked=await send(day(items));assert.equal(asked.status,200,JSON.stringify(asked.data));
+  const ok=await verify(asked.data.id,codeFor(asked.data.id,'dhruv'));assert.equal(ok.status,200,JSON.stringify(ok.data));
+  minute(ctx);return asked.data.id;
+ };
+ const one=await approve([stop('I','09:00','09:30')]);
+ assert.equal((await rules()).length,1);
+ const two=await approve([stop('II','15:00','15:30','Strike')]);
+ assert.equal((await row(one)).status,'replaced');
+ const second=await row(two);
+ assert.equal(second.status,'approved');assert.equal(second.replaces,one);
+ const stops=await rules();
+ assert.deepEqual(stops.map(rule=>[rule.kind,rule.shift,rule.from,rule.to,rule.reason,rule.date]),[['stop','II','15:00','15:30','Strike',TODAY]]);
+ assert.equal(stops[0].approverName,'Dhruv');
+ const three=await approve([]);
+ assert.equal((await row(two)).status,'replaced');assert.equal((await row(three)).status,'approved');
+ assert.deepEqual(await rules(),[]);
+});
+
+test('breakfast versions: each from date stays in force; the same from date is replaced',async t=>{
+ const {ctx,send,verify,codeFor,rules}=await harness(t);
+ const approve=async(from,time)=>{
+  const asked=await send(breakfast(from,[{shift:'I',from:time[0],to:time[1]}]));assert.equal(asked.status,200,JSON.stringify(asked.data));
+  assert.equal((await verify(asked.data.id,codeFor(asked.data.id,'mohitchadda'))).status,200);
+  minute(ctx);return asked.data.id;
+ };
+ await approve('2026-12-01',['09:00','09:30']);
+ await approve('2026-11-28',['08:00','08:20']);
+ const list=(await rules()).filter(rule=>rule.kind==='breakfast').sort((a,b)=>a.since.localeCompare(b.since));
+ assert.deepEqual(list.map(rule=>[rule.since,rule.until,rule.from,rule.reason]),[['2026-11-28','2026-12-01','08:00','Breakfast'],['2026-12-01',null,'09:00','Breakfast']]);
+});
+
+test('a second breakfast approval with the same from date marks the first replaced',async t=>{
+ const {ctx,send,verify,codeFor,row,rules}=await harness(t);
+ const approve=async time=>{
+  const asked=await send(breakfast('2026-12-01',[{shift:'I',from:time[0],to:time[1]}]));
+  assert.equal((await verify(asked.data.id,codeFor(asked.data.id,'dhruv'))).status,200);minute(ctx);return asked.data.id;
+ };
+ const a=await approve(['09:00','09:30']),b=await approve(['09:05','09:35']);
+ assert.equal((await row(a)).status,'replaced');assert.equal((await row(b)).replaces,a);
+ assert.deepEqual((await rules()).map(rule=>rule.from),['09:05']);
+});
+
+test('site scope: another site is refused on send and on read, and absent from the approved rules',async t=>{
+ const {ctx,send,call,verify,codeFor,rules}=await harness(t);
+ for(const site of SITES){
+  const asked=await send(day([stop('I','09:00','09:30')],site));
+  assert.equal((await verify(asked.data.id,codeFor(asked.data.id,'dhruv'))).status,200);minute(ctx);
+ }
+ assert.equal((await rules()).length,2);
+ const scope={sites:[canonicalSiteName('Majri OC')]};
+ assert.deepEqual((await rules({scope})).map(rule=>rule.siteLabel),['Majri OC']);
+ ctx.scope=scope;
+ assert.equal((await send(day([stop('I','09:00','09:30')],'Sasti OC'))).status,403);
+ assert.equal((await call('/api/log-books/trip-exceptions/site?site=Sasti%20OC&date='+TODAY)).status,403);
+ assert.equal((await call('/api/log-books/trip-exceptions/site?site=Majri%20OC&date='+TODAY)).status,200);
+});
+
+test('rules refused: a stop outside the shift gets the rule text and sends nothing',async t=>{
+ const {ctx,send}=await harness(t);
+ const refused=await send(day([stop('I','13:30','14:30')]));
+ assert.equal(refused.status,400);
+ assert.equal(refused.data.error,'Shift A: 13:30–14:30 is outside Majri OC Shift A (06:00–14:00).');
+ assert.equal(ctx.sent.length,0);
+});
+
+test('switched off: no codes, nothing saved; an approved sheet still applies',async t=>{
+ const {ctx,db,send,verify,codeFor,rules}=await harness(t);
+ const asked=await send(day([stop('I','09:00','09:30')]));
+ assert.equal((await verify(asked.data.id,codeFor(asked.data.id,'dhruv'))).status,200);
+ ctx.on=false;minute(ctx);
+ const before=ctx.sent.length;
+ const off=await send(day([stop('II','15:00','15:30')]));
+ assert.equal(off.status,409);assert.equal(off.data.error,'Trip exception OTP is switched off in the Automation Centre.');
+ assert.equal(ctx.sent.length,before);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_trip_exception_requests')).rows[0].n,1);
+ assert.equal((await rules()).length,1);
+});
+
+test('the site read shows versions, waiting request, windows and history; a late waiting request reads expired',async t=>{
+ const {ctx,send,verify,codeFor,call,row}=await harness(t);
+ const bf=await send(breakfast('2026-12-01',[{shift:'I',from:'09:00',to:'09:30'}]));
+ await verify(bf.data.id,codeFor(bf.data.id,'dhruv'));minute(ctx);
+ const ok=await send(day([stop('II','15:00','15:30')]));
+ await verify(ok.data.id,codeFor(ok.data.id,'dhruv'));minute(ctx);
+ const waiting=await send(day([stop('II','16:00','16:30')]));
+ const path='/api/log-books/trip-exceptions/site?site=Majri%20OC&date='+TODAY;
+ const read=await call(path);
+ assert.equal(read.status,200,JSON.stringify(read.data));
+ assert.equal(read.data.siteLabel,'Majri OC');assert.equal(read.data.date,TODAY);
+ assert.deepEqual(read.data.windows.I,{start:'06:00',end:'14:00',minutes:480});
+ assert.equal(read.data.breakfast.current.effectiveFrom,'2026-12-01');
+ assert.equal(read.data.breakfast.versions.length,1);
+ assert.equal(read.data.day.approved.id,ok.data.id);
+ assert.deepEqual(Object.keys(read.data.day.waiting).sort(),['expiresAt','id','sentTo']);
+ assert.equal(read.data.day.waiting.id,waiting.data.id);
+ assert.equal(read.data.history.length,3);
+ assert.ok(!/\b\d{6}\b/.test(JSON.stringify(read.data)),'no code or six-digit value in the read');
+ ctx.now+=11*60000;
+ const later=await call(path);
+ assert.equal(later.data.day.waiting,null);
+ assert.equal((await row(waiting.data.id)).status,'expired');
+});
