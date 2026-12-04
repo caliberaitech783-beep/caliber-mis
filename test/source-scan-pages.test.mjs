@@ -8,6 +8,7 @@ import {loadSourceScanPages,openSourceScanPages,sourceScanFileNames} from '../sr
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {meterCorrectionReport} from '../shared/scan-meter-history.mjs';
 import {machineSummary} from '../shared/trip-card-rules.mjs';
+import {secondOperatorFields,cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
 
@@ -63,7 +64,7 @@ test('the saved card shows both pages, page 1 first, and where each trip was wri
  const source=readFileSync(new URL('../src/saved-log-books.jsx',import.meta.url),'utf8');
  const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),'saved-log-books.jsx',{jsx:{runtime:'classic'}});
  const calls=[],document={getElementById:id=>({scrollIntoView:o=>calls.push([id,'scroll',o]),focus:o=>calls.push([id,'focus',o])})};
- const scope={document,ActionsTable,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect:'select',React,useState:v=>[v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
+ const scope={document,ActionsTable,secondOperatorFields,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect:'select',React,useState:v=>[v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
  const {SavedLogBookDetails}=new Function(...Object.keys(scope),code+';return {SavedLogBookDetails}')(...Object.values(scope));
  const record={id:129665,book_no:'VLB_S/28TH-NOV26/S2/712',data:{scanCardId:'b',tripCardSheet:'2/2',timeMode:'with',trips:[
   {equipmentName:'PC1',loadingTime:'12:28',unloadingTime:'12:36',tripCount:1,sourceSheet:1,sourceRow:2},

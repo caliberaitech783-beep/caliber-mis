@@ -1360,3 +1360,14 @@ test('a Day / Night duty at a site with no Day / Night in the Shift Master takes
  const third=report([card(3,3),card(4,3,{manualShift:'day',shiftName:'Day',shiftId:null,bookShiftCode:'S3',masterShiftStart:'08:00',shiftHours:12,assetId:2,door:'V2'})]).otDuties;
  assert.equal(otDaysOf(third),1,'Day 08:00–20:00 and Shift C 21:00–05:00 do not meet: separate work, one OT day');
 });
+// One person, one ELB card (owner, 4 Dec 2026: "One card per person"): an old card's second operator stays present until
+// the card is converted, and his line names the card it came from, so it is never mistaken for a card of his own.
+test('a second operator\'s Present names the card it came from and its first operator',()=>{
+ const split=card(5,1,{operatorSplit:{secondOperatorId:22,secondOperatorCaliberId:'102'}});
+ const r=report([split]);
+ const second=r.attendanceEquipment.find(p=>p.employeeId==='102');
+ assert.ok(second,'the second operator of an old card stays present');
+ assert.match(second.note,/Second operator on CARD-5 \(first operator Driver One\)/);
+ const first=r.attendanceEquipment.find(p=>p.employeeId==='101');
+ assert.ok(first);assert.doesNotMatch(first.note,/Second operator/);
+});

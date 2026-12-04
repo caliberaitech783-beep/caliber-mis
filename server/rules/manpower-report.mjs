@@ -1,3 +1,4 @@
+import {secondOperatorNote} from '../../shared/one-elb-card-per-person.mjs';
 import {siteChoices} from '../../shared/report-filter-options.mjs';
 import {canonicalSiteName as siteNameKey} from '../../shared/site-location.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
@@ -303,7 +304,8 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   const split=r.data.operatorSplit;
   if(split?.secondOperatorId){
    const person=resolveEmployee({employeeId:split.secondOperatorId,caliberId:split.secondOperatorCaliberId});
-   const second=person.error||isOtherStaff(person.designation)?null:{...r,employeeKey:person.identityKey,employeeId:person.employeeId,employeeName:person.name,caliberCode:person.caliberCode,trips:null,hasTrips,zeroCard,card:true};
+   // secondOf: the card and its first operator, named on his line (one person, one ELB card; owner, 4 Dec 2026).
+   const second=person.error||isOtherStaff(person.designation)?null:{...r,employeeKey:person.identityKey,employeeId:person.employeeId,employeeName:person.name,caliberCode:person.caliberCode,trips:null,hasTrips,zeroCard,card:true,secondOf:{book:r.book,employeeName:r.employeeName}};
    const change=second&&hrAbsent(second);
    if(change)noteAbsent(second,change);else if(second)attendanceSources.push(second);
   }
@@ -364,7 +366,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
     equipment:line.equipment,doors:line.doors,makeModel:unique(line.list.map(s=>s.noMachine?'':makeModelName(s))).join('; '),status,trips:trips.length?sum(trips):training||line.list.some(s=>s.card)?null:0,
     actual:line===main,actualLabel:line===main?'Yes':'No — second machine',
     flag:mark?.severity||(zeroTrips?'zero':training?away.flag:'normal'),flagLabel:mark?unique(mark.reasons).join('; '):zeroTrips?'BLUE — Present with 0 trips':training?away.flagLabel:'Normal duty',
-    note:[others.length?'Also worked '+others.join(', '):'',machines].filter(Boolean).join(' · '),reason,remarks,recordedBy:unique(line.list.map(s=>text(s.recorded_by))).join('; '),
+    note:[others.length?'Also worked '+others.join(', '):'',machines,...unique(line.list.filter(s=>s.secondOf).map(s=>secondOperatorNote(s.secondOf)))].filter(Boolean).join(' · '),reason,remarks,recordedBy:unique(line.list.map(s=>text(s.recorded_by))).join('; '),
     logBooks:unique(line.list.filter(s=>s.card).map(s=>logBookCode(s.kind))),source:training?away.source:cardSource(line.list.filter(s=>s.card)),batches:unique(line.list.flatMap(s=>s.batchNames||[])).join('; '),
     // A zero-trip entry has no card, so no log book of its own: it belongs to the log book of its machine (Site Sheet vs
     // Trip Card checks one log book at a time). '' when a card is on the line, or the entry names no machine.

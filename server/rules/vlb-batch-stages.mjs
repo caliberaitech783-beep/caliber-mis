@@ -12,6 +12,7 @@ import {withEquipmentAliases} from '../../shared/equipment-aliases.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
 import {bookShiftCode} from '../../shared/trip-card-rules.mjs';
 import {splitEquipmentOperatorHmr} from '../../shared/surface-miner-hmr.mjs';
+import {secondOperatorEntryIssue} from '../../shared/one-elb-card-per-person.mjs';
 import {batchFail,auditVlbBatch,batchLogin,matchingVlbBatch,lockVlbBatchScope,vlbRecordScope} from './vlb-batch-policy.mjs';
 import {twoStageEnabled,batchStage,activeSiteHolds,holdSummary,buildMachineSnapshot,buildFleetList,isLdmDrill,elbTripCount,validateFleetEntry,closureBlockers,lockBlockers,fleetProgress,machineReportRows,FLEET_STATUSES,NON_WORKING_STATUSES} from './vlb-two-stage.mjs';
 import {pendingTransferFor} from '../routes/vehicle-transfer-express.mjs';
@@ -295,6 +296,11 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  let operatorSplit;
  if(text(input.secondOperatorId)||text(input.handoverHmr)){
   if(input.entryMode!=='working-only')fail('Two operators can share a shift only in ELB Manual working entry.',400);
+  // One person, one ELB card (owner, 4 Dec 2026; shared/one-elb-card-per-person.mjs): only an old card that already holds
+  // this second operator keeps him; a new second operator takes a relief card of his own.
+  const savedSplit=row.logbook_id&&!additional?(await client.query("SELECT data->'operatorSplit' AS split FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[row.logbook_id])).rows[0]?.split:null;
+  const splitIssue=secondOperatorEntryIssue({secondOperatorId:input.secondOperatorId,handoverHmr:input.handoverHmr,additionalCard:additional,saved:savedSplit});
+  if(splitIssue)fail(splitIssue,400);
   operatorSplit=splitEquipmentOperatorHmr(input);
   if(operatorSplit.error)fail(operatorSplit.error,400);
  }

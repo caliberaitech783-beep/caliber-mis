@@ -3,6 +3,7 @@ import VlbBatchCardDetails from './vlb-batch-card-details.jsx';
 import {DateShiftGrid,dateShiftGrid,dateLine} from './date-shift-grid.jsx';
 import {EVERY,batchReportDates,datesValid,stepPeriod,inDates,siteKeyOf,siteNameOf,shiftName,batchWhere,siteLines,siteColumns,shiftRows,shiftColumns,newestFirst,machineLines,machineColumns} from './batch-report-steps.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
+import {cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import './log-book-form.css';
 import './bulk-card-scanning.css';
 import './batch-report-steps.css';
@@ -13,7 +14,7 @@ export function elbBatchRows(batch){
  const fleet=new Map((batch?.fleet||[]).map(row=>[String(row.assetId),row]));
  return (batch?.elbRecords||[]).map((record,index)=>{
   const data=record.data||{},assetId=String(record.asset_id||data.assetId||''),row=fleet.get(assetId)||{};
-  return {id:record.id,assetId,serial:index+1,bookNo:record.book_no,door:data.door||row.door,equipment:data.assetName||row.equipmentName,tripCount:data.fleetTrips??row.trips,shiftStatus:data.shiftStatus||row.shift_status,operator:data.employeeName,caliberId:data.caliberId,openingHmr:data.openingHmr,closingHmr:data.closingHmr,workingHmr:data.totalWorkingHmr,breakdownHours:data.breakdownHours,idleHours:data.idleHours,availabilityHours:data.availabilityHours,jobCardNo:data.jobCardNo,remark:data.remark||data.statusReason,entrySource:data.entrySource||(data.scanCardId?'Scan / upload':'Manual'),savedBy:record.created_by,savedAt:record.created_at};
+  return {id:record.id,assetId,serial:index+1,bookNo:record.book_no,door:data.door||row.door,equipment:data.assetName||row.equipmentName,tripCount:data.fleetTrips??row.trips,shiftStatus:data.shiftStatus||row.shift_status,operator:cardOperatorsLabel(data),caliberId:data.caliberId,openingHmr:data.openingHmr,closingHmr:data.closingHmr,workingHmr:data.totalWorkingHmr,breakdownHours:data.breakdownHours,idleHours:data.idleHours,availabilityHours:data.availabilityHours,jobCardNo:data.jobCardNo,remark:data.remark||data.statusReason,entrySource:data.entrySource||(data.scanCardId?'Scan / upload':'Manual'),savedBy:record.created_by,savedAt:record.created_at};
  });
 }
 export const ELB_BATCH_COLUMNS=[

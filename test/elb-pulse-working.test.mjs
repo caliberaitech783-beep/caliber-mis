@@ -4,13 +4,16 @@ import {saveFleetEntry,readFleetBreakdowns} from '../server/rules/vlb-batch-stag
 import {resolveLogBookData} from '../server/routes/log-book.mjs';
 
 const batch={id:'batch',site:'Sasti OC',report_date:'2026-11-02',shift:'S1',stage:'elb_open'};
-function fixture({bd=0,trips=0,unavailable=false,surfaceMiner=false,secondSite='Sasti OC',shiftHours=8}={}){
- const row={asset_id:'19',door:surfaceMiner?'SM1':'EX19',trips,logbook_id:null};
+function fixture({bd=0,trips=0,unavailable=false,surfaceMiner=false,secondSite='Sasti OC',shiftHours=8,savedSplit}={}){
+ // savedSplit: the machine's card was saved before 4 Dec 2026 with a second operator (an old card).
+ const row={asset_id:'19',door:surfaceMiner?'SM1':'EX19',trips,logbook_id:savedSplit===undefined?null:'55'};
  const shift={site:'Sasti OC',shiftCode:'I',startTime:'06:00',endTime:'14:00'};
  const writes=[];
  const client={async query(sql,args){
   if(sql.includes('FROM mis_vlb_batches older'))return {rows:[]};
   if(sql.startsWith('SELECT * FROM mis_vlb_batch_fleet'))return {rows:[row]};
+  if(sql.startsWith('SELECT revision FROM mis_log_books'))return {rows:[{revision:3}]};
+  if(sql.includes("data->'operatorSplit'"))return {rows:[{split:savedSplit??null}]};
   if(sql.startsWith('SELECT asset_id FROM mis_vlb_batch_fleet'))return {rows:[{asset_id:'19'}]};
   if(sql.includes("master_name='Vehicle transfers'"))return {rows:[]};
   if(sql.includes("master_name='Equipment master'"))return {rows:[{id:'19',record_data:{door:row.door,site:'Sasti OC',group:surfaceMiner?'Surface Miner':'Excavator'}}]};
@@ -42,10 +45,27 @@ test('Conflicting Pulse and working hours leave ELB idle hours unset and preserv
  assert.equal(record.data.idleHours,null);
 });
 
-test('Excavator operator handover saves two portions on one ELB with one equipment HMR total',async()=>{
+// One person, one ELB card (owner, 4 Dec 2026: "One card per person"): a second operator is saved only on an old card
+// that already holds that person; a new one takes a relief card (shared/one-elb-card-per-person.mjs).
+const oldSplit={secondOperatorId:8,secondOperatorName:'Operator B',secondOperatorCaliberId:'CB',handoverHmr:104,firstHours:4,secondHours:4,totalHours:8};
+test('a new ELB with a second operator is refused and nothing is written: the second operator takes a relief card',async()=>{
  const f=fixture();
  const input={entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',secondOperatorId:'8',openingHmr:100,handoverHmr:104,closingHmr:108,requestKey:'test'};
- const record=await saveFleetEntry(f.client,batch,'19',input,'mis',{...f.ops,resolve:resolveLogBookData});
+ await assert.rejects(()=>saveFleetEntry(f.client,batch,'19',input,'mis',{...f.ops,resolve:resolveLogBookData}),/One person, one ELB card.*Add relief card/);
+ assert.equal(f.writes.length,0);
+});
+
+test('a relief card cannot carry a second operator either',async()=>{
+ const f=fixture({savedSplit:null});
+ const input={entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',secondOperatorId:'8',openingHmr:108,handoverHmr:110,closingHmr:112,requestKey:'relief',additionalCard:true};
+ await assert.rejects(()=>saveFleetEntry(f.client,batch,'19',input,'mis',{...f.ops,resolve:resolveLogBookData,allowEditSaved:true}),/One person, one ELB card/);
+ assert.equal(f.writes.length,0);
+});
+
+test('an old Excavator card keeps its saved operator handover, two portions with one equipment HMR total, when saved again',async()=>{
+ const f=fixture({savedSplit:oldSplit});
+ const input={entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',secondOperatorId:'8',openingHmr:100,handoverHmr:104,closingHmr:108,requestKey:'test',revision:3};
+ const record=await saveFleetEntry(f.client,batch,'19',input,'mis',{...f.ops,resolve:resolveLogBookData,allowEditSaved:true});
  assert.equal(record.data.totalWorkingHmr,8);
  assert.equal(record.data.employeeName,'Operator A');
  assert.deepEqual(record.data.operatorSplit,{secondOperatorId:8,secondOperatorName:'Operator B',secondOperatorCaliberId:'CB',handoverHmr:104,firstHours:4,secondHours:4,totalHours:8});
@@ -55,14 +75,14 @@ test('Excavator operator handover saves two portions on one ELB with one equipme
 test('operator handover rejects excess HMR, an invalid reading, duplicate operators and ineligible operators or entry modes',async()=>{
  const input={entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',secondOperatorId:'8',openingHmr:100,handoverHmr:104,closingHmr:108,requestKey:'test'};
  for(const [fixtureOptions,patch,error] of [
-  [{surfaceMiner:true},{closingHmr:108.01},/cannot exceed 8 hours/],
-  [{surfaceMiner:true},{handoverHmr:109},/below closing HMR/],
-  [{surfaceMiner:true},{secondOperatorId:'7'},/two different operators/],
-  [{surfaceMiner:true,secondSite:'Jayant OC'},{},/second operator assigned to this location/],
-  [{},{entryMode:'breakdown'},/only in ELB Manual working entry/],
+  [{surfaceMiner:true,savedSplit:oldSplit},{closingHmr:108.01},/cannot exceed 8 hours/],
+  [{surfaceMiner:true,savedSplit:oldSplit},{handoverHmr:109},/below closing HMR/],
+  [{surfaceMiner:true,savedSplit:oldSplit},{secondOperatorId:'7'},/One person, one ELB card/],
+  [{surfaceMiner:true,savedSplit:oldSplit,secondSite:'Jayant OC'},{},/second operator assigned to this location/],
+  [{savedSplit:oldSplit},{entryMode:'breakdown'},/only in ELB Manual working entry/],
  ]){
   const f=fixture(fixtureOptions);
-  await assert.rejects(()=>saveFleetEntry(f.client,batch,'19',{...input,...patch},'mis',{...f.ops,resolve:resolveLogBookData}),error);
+  await assert.rejects(()=>saveFleetEntry(f.client,batch,'19',{...input,...patch,revision:3},'mis',{...f.ops,resolve:resolveLogBookData,allowEditSaved:true}),error);
   assert.equal(f.writes.length,0);
  }
 });
