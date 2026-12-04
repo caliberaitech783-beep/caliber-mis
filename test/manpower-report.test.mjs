@@ -938,6 +938,76 @@ test('a master edit outside the report fields keeps the text and the key, and on
  assert.equal((await keep(client)).kept,false,'without hashes a new mark always reads again');
 });
 
+// 4 Dec 2026: the masters key holds only REPORT_EMPLOYEE_FIELDS and REPORT_ASSET_FIELDS (with the line ids, lists and order),
+// so a kept piece is used again after an edit of any other master field. Here every other field is changed, removed or
+// added, the keys are written in another order, and every answer a kept piece can hold must come out the same: the full
+// report the Manpower views are cut from, OT, the register and the HR feed. The same build with one read field left off
+// the list must come out different, or the fixture could not see a field the lists miss.
+test('a master field outside the report lists changes no answer',async()=>{
+ const {REPORT_EMPLOYEE_FIELDS,REPORT_ASSET_FIELDS}=await import('../server/routes/manpower-report-api.mjs');
+ const jayant='Jayant OC',line=(id,sourceMaster,fields)=>({id,sourceMaster,...fields,site:site,status:'Active',hrCopiedAt:'2026-12-04T10:00:00Z',
+  employeeMasterRevision:3,hrContact:'9999999999',hrReportingTo:'Shift Incharge',hrWorkingHours:'8',hrLeavingDate:'',hrListed:true,mobile:'98'+id});
+ const people=[
+  line('21','Employee master',{caliberId:'101',caliberCode:'CMLL101',employeeId:'101',name:'Driver One',designation:'Dumper Operator'}),
+  line('22','ERP Employee master',{erpEmployeeCode:'E-102',employeeCode:'102',empId:'102',employee:'Driver Two',designationName:'Excavator Operator'}),
+  line('23','C-Dir Employee master',{empId:'103',idNo:'103',empCode:'103',name:'Helper Three',currentDesignationName:'Fitter'}),
+  line('24','Users & employees',{login:'supervisor',code:'104',empId:'104',name:'Shift Supervisor',passwordHash:'x',mustChangePassword:false}),
+  line('25','Employee master',{caliberId:'105',name:'Lathe Five',designation:'Lathe Machine Operator'}),
+  line('26','Employee master',{caliberId:'106',name:'Zero Trip Six',designation:'Dumper Operator'}),
+  line('27','ERP Employee master',{caliberId:'101',name:'Driver One ERP',designation:'Driver'})];
+ const machines=[
+  {id:'1',door:'V1',reg:'CG10-1',site,category:'Vehicle',group:'Tipper',make:'Volvo',model:'FMX',pulseSyncedAt:'2026-12-04',owner:'Caliber',purchaseDate:'2021-01-01'},
+  {id:'2',doorNo:'E2',equipmentName:'Excavator',equipmentCategory:'Excavator',equipmentGroup:'Excavator',makeName:'Komatsu',modelName:'PC450',location:site,pulseSyncedAt:'2026-12-04'},
+  {id:'3',lmvDoor:'L3',lmv:true,kind:'LMV',registrationNumber:'CG10-3',itemName:'Bolero',currentLocation:site},
+  {id:'4',door:'SM4',equipment:'Surface Miner',category:'Surface Miner',chassisNo:'CH4',engineNo:'EN4',manufacturerSerialNo:'MS4',modelNo:'2200SM',site},
+  {id:'5',door:'V5',registration:'CG10-5',site:jayant,category:'Vehicle',group:'Tipper',chassis:'CH5',itemName:'Tipper'},
+  {id:'6',door:'V6',site,category:'Vehicle',name:'Water Tanker',sourceMissing:true}];
+ const both=[...shifts,...shifts.map(s=>({...s,id:String(Number(s.id)+10),site:jayant}))];
+ const on=(id,day,shift,patch={},extra={})=>card(id,shift,{bookDate:day,...patch},extra);
+ const cards=[
+  on(1,'2026-11-10',1),on(2,'2026-11-09',3),
+  on(3,'2026-11-10',2,{assetId:2,door:'E2',employeeId:22,caliberId:'102',employeeName:'Driver Two',openingHmr:300,closingHmr:307},{book_type:'equipment'}),
+  on(4,'2026-11-10',1,{assetId:3,door:'L3',employeeId:null,caliberId:'103',employeeName:'Helper Three'},{book_type:'lmv'}),
+  on(5,'2026-11-10',2,{assetId:4,door:'SM4',employeeId:24,caliberId:'104',employeeName:'Shift Supervisor',openingHmr:50,closingHmr:58},{book_type:'equipment'}),
+  on(6,'2026-11-10',1,{location:jayant,assetId:5,door:'V5'}),
+  on(7,'2026-11-11',1,{assetId:6,door:'V6',employeeId:25,caliberId:'105',employeeName:'Lathe Five'}),
+  on(8,'2026-11-11',3,{assetId:1,door:'V1',employeeId:null,caliberId:'CMPL101',employeeName:'Driver One'}),
+  on(9,'2026-11-11',2,{assetId:null,door:'G9',employeeId:21,caliberId:'101'},{book_type:'equipment'})];
+ const attendance=[{date:'2026-11-10',site:'sasti ob',shift:'S1',employee_id:26,asset_id:null,reason:'Rain',remarks:''},
+  {date:'2026-11-11',site:'sasti ob',shift:'S2',employee_id:22,asset_id:2,reason:'No work',remarks:''}];
+ const filters=manpowerFilters({from:'2026-11-09',to:'2026-11-11'}),now=Date.parse('2026-11-20T00:00:00Z'),batches=lockedBatches();
+ const answers=(employees,assets)=>{
+  const at=(parts,more={})=>buildManpowerReport({records:linkVlbTripHandovers(cards),attendance,assets,employees,shifts:both,batches,filters,now,parts,...more});
+  return {all:at('all'),days:at('all',{dayOptions:true}),ot:at('ot'),register:at('attendance',{lockedOnly:true}),hr:at('hr-attendance',{lockedOnly:true,punched:['101|sasti ob|2026-11-10']})};
+ };
+ // Every field outside the list: changed or removed by turns, a few added, and the key order turned round.
+ const scramble=(lines,kept,added)=>lines.map(entry=>{
+  let turn=0;const out={};
+  for(const [field,value] of Object.entries(entry).reverse()){
+   if(field==='id'||field==='sourceMaster'||kept.includes(field))out[field]=value;
+   else if(turn++%2===0)out[field]=typeof value==='string'?'changed '+value:typeof value==='boolean'?!value:value==null?'changed':Number(value)+7;
+  }
+  for(const [field,value] of Object.entries(added))if(!kept.includes(field))out[field]=value;
+  return out;
+ });
+ const added={hrCopiedAt:'2030-01-01T00:00:00Z',employeeMasterRevision:999,status:'Inactive',hrLeft:true,hrLeavingDate:'2020-01-01',hrNotListedAt:'2026-12-01',
+  siteLockedAt:'2026-12-01',siteLockedBy:'someone',pulseWrite:true,source:'hr',importedAt:'2026-12-01',sourceMissing:true,shiftCode:'C'};
+ const plain=answers(people,machines);
+ // The fixture is a real one: people are named, OT is found, and the register and the HR feed hold duties.
+ assert.ok(plain.all.shiftAttendance.length>=5&&plain.ot.ot.length>0&&plain.register.otDuties.length>0&&plain.hr.otDuties.length>0);
+ assert.ok(plain.register.otDuties.some(d=>d.category==='Excavator Operator'),'a designation names the category of a duty');
+ assert.ok(plain.all.exceptions.some(e=>/normal staff/i.test(e.reason)),'a Lathe designation is normal staff');
+ const scrambled=answers(scramble(people,REPORT_EMPLOYEE_FIELDS,added),scramble(machines,REPORT_ASSET_FIELDS,added));
+ for(const part of Object.keys(plain))assert.deepEqual(scrambled[part],plain[part],part+': a field outside the lists changed the answer');
+ // The fixture sees a read field the lists would miss.
+ for(const [field,employeeFields,assetFields] of [['designation',REPORT_EMPLOYEE_FIELDS.filter(f=>f!=='designation'),REPORT_ASSET_FIELDS],
+  ['name',REPORT_EMPLOYEE_FIELDS.filter(f=>f!=='name'),REPORT_ASSET_FIELDS],['caliberId',REPORT_EMPLOYEE_FIELDS.filter(f=>f!=='caliberId'),REPORT_ASSET_FIELDS],
+  ['door',REPORT_EMPLOYEE_FIELDS,REPORT_ASSET_FIELDS.filter(f=>f!=='door')],['category',REPORT_EMPLOYEE_FIELDS,REPORT_ASSET_FIELDS.filter(f=>f!=='category')]]){
+  const missed=answers(scramble(people,employeeFields,added),scramble(machines,assetFields,added));
+  assert.ok(Object.keys(plain).some(part=>JSON.stringify(missed[part])!==JSON.stringify(plain[part])),field+' left off the list: the fixture must see it');
+ }
+});
+
 // Owner, 28 Nov 2026: "Yes, build it" (neighbouring days of the HR feed share built work). The roster asks one day at a
 // time, each with the day before and after. Every date is now a piece of its own (test/hr-attendance-day-pieces.test.mjs
 // says a piece is the same whichever dates it was built with); these say what the read itself does with them.
