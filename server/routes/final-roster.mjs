@@ -6,8 +6,9 @@
 //  GET    /api/final-roster/sanctions?month=&site=        the user-wise report of those decisions, for audit
 //  PUT    /api/final-roster/staff-ot                      OT days of an other-staff person: {site,month,number,days,reason}
 //  GET    /api/final-roster/holidays?month=               the Public Holiday calendar
-//  POST   /api/final-roster/holidays                      {date,name,scope}; a region or All sites: MIS administrator
-//  DELETE /api/final-roster/holidays/:id                  {reason}
+//  POST   /api/final-roster/holidays                      PH Master: {name,items:[{scope,date}]} → an OTP to Mohit Chadda only (60 minutes)
+//  DELETE /api/final-roster/holidays/:id                  {reason} → the same OTP; the holiday stays until it is entered
+//  POST   /api/final-roster/holidays/verify               {id,otp}: the holiday is in the calendar (or out of it)
 //  POST   /api/final-roster/final                         HR marks Roster 1 or Roster 2 final, or takes it back: {site,month,roster,final,reason}
 //  POST   /api/final-roster/lock                          Lock for salary: {site,month}
 //  POST   /api/final-roster/unlock                        ask a Director for the unlock OTP: {site,month,reason}
@@ -24,24 +25,32 @@ import {REGION_DATA,displaySiteName} from '../../shared/region-scope.mjs';
 import {siteAllowed,requireLogBookSite,logBookSiteScope} from '../../shared/log-book-access.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
-import {preferredPeople,employeeJoinings} from '../../shared/a-form-people.mjs';
+import {preferredPeople} from '../../shared/a-form-people.mjs';
 import {earlierJoinings} from '../../shared/joining-date.mjs';
 import {indiaToday} from '../../shared/vtc-training.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {approversFor,scopeCovers,siteKey as approvalSiteKey,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_BATCH_MAX,correctionRefusal,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
+import {PH_OTP_LOGINS,PH_OTP_NAME,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayScopeLabel} from '../../shared/ph-master.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
-import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,checkHoliday,buildRoster,finalRefusal,OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
+import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_public_holidays(id BIGSERIAL PRIMARY KEY,holiday_date DATE NOT NULL,name TEXT NOT NULL,scope TEXT NOT NULL,
   created_by TEXT NOT NULL,created_name TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_by TEXT,deleted_name TEXT,deleted_at TIMESTAMPTZ,delete_reason TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS mis_public_holidays_live ON mis_public_holidays(holiday_date,scope) WHERE deleted_at IS NULL;
+ ALTER TABLE mis_public_holidays ADD COLUMN IF NOT EXISTS request_id UUID;
+ ALTER TABLE mis_public_holidays ADD COLUMN IF NOT EXISTS sanctioned_by TEXT;
+ ALTER TABLE mis_public_holidays ADD COLUMN IF NOT EXISTS delete_request_id UUID;
+ CREATE TABLE IF NOT EXISTS mis_ph_master_requests(id UUID PRIMARY KEY,action TEXT NOT NULL CHECK(action IN ('add','remove')),name TEXT NOT NULL,items JSONB NOT NULL,reason TEXT NOT NULL DEFAULT '',
+  requested_by TEXT NOT NULL,requested_name TEXT,requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),sent_to TEXT[] NOT NULL DEFAULT '{}',channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',used_at TIMESTAMPTZ,used_by TEXT);
+ CREATE INDEX IF NOT EXISTS mis_ph_master_requests_open ON mis_ph_master_requests(status,requested_at DESC);
  CREATE TABLE IF NOT EXISTS mis_roster_punch_sanctions(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,book_date DATE NOT NULL,
   employee_number TEXT NOT NULL,employee_name TEXT NOT NULL DEFAULT '',designation TEXT NOT NULL DEFAULT '',in_time TEXT NOT NULL DEFAULT '',out_time TEXT NOT NULL DEFAULT '',
   punch_site TEXT NOT NULL DEFAULT '',decision TEXT NOT NULL CHECK(decision IN ('P','HD','A')),reason TEXT NOT NULL,
@@ -112,9 +121,9 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
 
  async function holidays(db=pool,{from=null,to=null}={}){
   await ensure();
-  const {rows}=await db.query(`SELECT id,holiday_date::text AS date,name,scope,created_by,created_name,created_at FROM mis_public_holidays
+  const {rows}=await db.query(`SELECT id,holiday_date::text AS date,name,scope,created_by,created_name,created_at,sanctioned_by FROM mis_public_holidays
    WHERE deleted_at IS NULL AND ($1::date IS NULL OR holiday_date>=$1::date) AND ($2::date IS NULL OR holiday_date<=$2::date) ORDER BY holiday_date,scope`,[from,to]);
-  return rows.map(r=>({id:String(r.id),date:r.date,name:r.name,scope:r.scope,by:r.created_name||r.created_by,at:r.created_at}));
+  return rows.map(r=>({id:String(r.id),date:r.date,name:r.name,scope:r.scope,by:r.created_name||r.created_by,at:r.created_at,sanctionedBy:r.sanctioned_by||''}));
  }
  // The dates of the month the Directors locked at the site (attendance approval).
  async function lockedDates(siteKey,site,range){
@@ -240,8 +249,6 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const here=line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   const onCard=new Set([...duties,...presence].map(lineNumber).filter(Boolean));
-  // Employee Master's Date Of Joining (the ERP's Excel) of everyone on the roster, a driver of another site included.
-  const masterJoinings=employeeJoinings(await readIndex(pool),[...numbers,...onCard]);
   const punchNumbers=people.map(p=>p.number).filter(number=>!onCard.has(number));
   const [read,finalRead]=started?await Promise.all([
    punchDays({site,from:range.from,to,numbers:punchNumbers}),
@@ -253,7 +260,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const before=await monthBeforeDays({site,siteKey,month,range,holidayList:[...hr.holidays,...holidayList]});
   const corrections=await liveCorrections(pool,siteKey,range);
   const roster=buildRoster({corrections,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,
-   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings,masterJoinings});
+   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
   return {...roster,biometric,hrLeave:hr.status,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};
@@ -271,7 +278,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    const key=canonicalSiteName(site),row=saved.get(key);
    return {site,siteKey:key,roster1:row?.roster1||null,roster2:row?.roster2||null,lockedAt:row?.locked_at||null,lockedBy:row?.locked_name||row?.locked_by||'',summary:row?.locked_at?row.summary:null};
   });
-  return {month,monthLabel:monthLabel(month),today:today(),sites,holidays:await holidays(pool,monthRange(month))};
+  return {month,monthLabel:monthLabel(month),today:today(),sites,holidays:await holidays(pool,monthRange(month)),holidayRequests:await holidayRequests({scope})};
  }
  // One site and month: as locked, or live with what stops each step.
  async function siteRoster({site,month}){
@@ -341,38 +348,108 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   });
  }
 
- // A holiday changes the roster of every site it covers: refused while one of them is locked for that month.
+ // ---- PH Master (owner, 4 Dec 2026): "OTP ONLY TO MOHIT CHADDA AND NOT TO ANYBODY", valid 60 minutes ----
+ // Nothing enters the calendar and nothing leaves it without his OTP. A request names the holiday and every site with its
+ // date; ONE OTP sanctions all of them. The person who asked, or Mohit Chadda, enters it. A holiday changes the roster of
+ // every site it covers: refused while one of them is locked for that month, when asked and again when the OTP is entered.
  const lockedUnder=async(db,scope,month)=>(await db.query('SELECT site FROM mis_final_roster_months WHERE month=$1 AND locked_at IS NOT NULL',[month])).rows.map(r=>r.site).filter(site=>scopeCovers(scope,site));
- async function addHoliday({body,login,name,scope,administrator}){
-  const entry=checkHoliday(body);
-  if(entry.error)throw fail(400,entry.error);
-  if(entry.wide&&!administrator)throw fail(403,'A holiday for a region or for all sites is entered by an MIS administrator.');
+ const holidayPlace=(entry,scope,administrator,verb)=>{
+  if(entry.wide&&!administrator)throw fail(403,`A holiday for a region or for all sites is ${verb} by an MIS administrator.`);
   if(!entry.wide)requireLogBookSite(scope,entry.scope);
-  await ensure();
-  return transaction(async client=>{
-   const held=await lockedUnder(client,entry.scope,entry.date.slice(0,7));
-   if(held.length)throw fail(423,`The roster of ${held.join(', ')} for ${monthLabel(entry.date.slice(0,7))} is locked for salary. A Director unlocks it first.`);
-   if((await client.query('SELECT 1 FROM mis_public_holidays WHERE deleted_at IS NULL AND holiday_date=$1::date AND scope=$2',[entry.date,entry.scope])).rows.length)throw fail(409,'This date already has a holiday for the same site, region or all sites.');
-   const {rows}=await client.query('INSERT INTO mis_public_holidays(holiday_date,name,scope,created_by,created_name,created_at) VALUES($1::date,$2,$3,$4,$5,$6) RETURNING id',[entry.date,entry.name,entry.scope,lower(login),clean(name,80)||lower(login),iso()]);
-   return {id:String(rows[0].id),date:entry.date,name:entry.name,scope:entry.scope};
-  });
+ };
+ const holidayHeld=async(db,entry)=>{
+  const held=await lockedUnder(db,entry.scope,entry.date.slice(0,7));
+  if(held.length)throw fail(423,`The roster of ${held.join(', ')} for ${monthLabel(entry.date.slice(0,7))} is locked for salary. A Director unlocks it first.`);
+ };
+ const holidayTaken=async(db,entry)=>{
+  if((await db.query('SELECT 1 FROM mis_public_holidays WHERE deleted_at IS NULL AND holiday_date=$1::date AND scope=$2',[entry.date,entry.scope])).rows.length)throw fail(409,`${holidayScopeLabel(entry.scope)} already has a holiday on ${entry.date}.`);
+ };
+ const publicHolidayRequest=row=>row&&({id:row.id,action:row.action,name:row.name,items:row.items||[],reason:row.reason||'',by:row.requested_name||row.requested_by,login:row.requested_by,at:row.requested_at,
+  sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,status:row.status});
+ async function sendHolidayRequest({action,holidayName,items,reason='',login,name}){
+  if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+  const who=lower(login),requestedName=clean(name,80)||who;
+  const last=(await pool.query("SELECT requested_at FROM mis_ph_master_requests WHERE requested_by=$1 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[who])).rows[0];
+  if(last&&resendTooSoon(last.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${PH_OTP_NAME} less than a minute ago. Wait before asking again.`);
+  const id=randomUUID(),otp=generateOtp();
+  const delivery=await deliverOtp({logins:[...PH_OTP_LOGINS],message:holidayOtpText({action,name:holidayName,items,requestedBy:requestedName,reason,otp}),otp,eventKey:'ph-master-otp:'+id});
+  if(!delivery?.sentTo?.length)throw fail(409,(`${PH_OTP_NAME} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+  const saved=(await pool.query(`INSERT INTO mis_ph_master_requests(id,action,name,items,reason,requested_by,requested_name,requested_at,sent_to,channels,otp_hash,expires_at)
+   VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,[id,action,holidayName,JSON.stringify(items),reason,who,requestedName,iso(),delivery.sentTo,delivery.channels||[],hashOtp(id,otp),phExpiresAt(now())])).rows[0];
+  return {waiting:publicHolidayRequest(saved)};
  }
- async function removeHoliday({id,reason,login,name,scope,administrator}){
+ // A new holiday: {name,items:[{scope,date}]}. Nothing is in the calendar until the OTP is entered.
+ async function requestHolidays({body,login,name,scope,administrator}){
+  const checked=checkHolidayRequest(body);
+  if(checked.error)throw fail(400,checked.error);
+  for(const entry of checked.items)holidayPlace(entry,scope,administrator,'entered');
+  await ensure();
+  for(const entry of checked.items){await holidayHeld(pool,entry);await holidayTaken(pool,entry);}
+  return sendHolidayRequest({action:'add',holidayName:checked.name,items:checked.items.map(({date,scope:s})=>({date,scope:s})),login,name});
+ }
+ // Removing a holiday needs the same OTP. A waiting request for the same holiday is replaced.
+ async function requestHolidayRemoval({id,reason,login,name,scope,administrator}){
   if(!/^[1-9]\d{0,17}$/.test(String(id||'')))throw fail(400,'Choose the holiday.');
   const why=clean(reason,500);
   if(why.length<REASON_MIN)throw fail(400,`Write why the holiday is removed (at least ${REASON_MIN} letters).`);
   await ensure();
-  return transaction(async client=>{
-   const row=(await client.query('SELECT id,holiday_date::text AS date,name,scope FROM mis_public_holidays WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id])).rows[0];
-   if(!row)throw fail(404,'This holiday is not in the calendar any more.');
-   const wide=row.scope==='*'||REGION_DATA.some(r=>r.code===row.scope);
-   if(wide&&!administrator)throw fail(403,'A holiday for a region or for all sites is removed by an MIS administrator.');
-   if(!wide)requireLogBookSite(scope,row.scope);
-   const held=await lockedUnder(client,row.scope,row.date.slice(0,7));
-   if(held.length)throw fail(423,`The roster of ${held.join(', ')} for ${monthLabel(row.date.slice(0,7))} is locked for salary. A Director unlocks it first.`);
-   await client.query('UPDATE mis_public_holidays SET deleted_at=$2,deleted_by=$3,deleted_name=$4,delete_reason=$5 WHERE id=$1',[id,iso(),lower(login),clean(name,80)||lower(login),why]);
-   return {id:String(row.id),date:row.date,name:row.name,scope:row.scope,removed:true};
-  });
+  const row=(await pool.query('SELECT id,holiday_date::text AS date,name,scope FROM mis_public_holidays WHERE id=$1 AND deleted_at IS NULL',[id])).rows[0];
+  if(!row)throw fail(404,'This holiday is not in the calendar any more.');
+  const entry={date:row.date,scope:row.scope,wide:row.scope==='*'||REGION_DATA.some(r=>r.code===row.scope)};
+  holidayPlace(entry,scope,administrator,'removed');
+  await holidayHeld(pool,entry);
+  const answer=await sendHolidayRequest({action:'remove',holidayName:row.name,items:[{id:String(row.id),date:row.date,scope:row.scope}],reason:why,login,name});
+  await pool.query("UPDATE mis_ph_master_requests SET status='cancelled' WHERE action='remove' AND status='sent' AND id<>$1 AND items->0->>'id'=$2",[answer.waiting.id,String(row.id)]);
+  return answer;
+ }
+ // The OTP. Right: every site of the request is in the calendar (or the holiday is out of it). Wrong: counted, five at most.
+ async function verifyHoliday({id,otp,login,name}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const who=lower(login),at_=iso();
+  const client=await pool.connect();
+  try{
+   await client.query('BEGIN');
+   const row=(await client.query('SELECT * FROM mis_ph_master_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(row&&who!==row.requested_by&&!(row.sent_to||[]).includes(who))throw fail(403,`Only the person who asked, or ${PH_OTP_NAME}, can enter this OTP.`);
+   const check=checkOtpAttempt(row,otp,{now:now()});
+   if(!check.ok){
+    if(row&&check.status!=='missing'&&(check.status!==row.status||(check.attempts??row.attempts)!==row.attempts))await client.query('UPDATE mis_ph_master_requests SET status=$2,attempts=$3 WHERE id=$1',[row.id,check.status,check.attempts??row.attempts]);
+    await client.query('COMMIT');
+    throw fail(400,check.message);
+   }
+   const items=row.items||[],enteredBy=clean(name,80)||who,done=[];
+   // What changed since the OTP was asked (a roster locked, the date taken, the holiday already gone) stops the whole request.
+   let stop=null;
+   try{
+    for(const item of items){
+     await holidayHeld(client,item);
+     if(row.action==='add')await holidayTaken(client,item);
+     else if(!(await client.query('SELECT 1 FROM mis_public_holidays WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[item.id])).rows.length)throw fail(404,'This holiday is not in the calendar any more.');
+    }
+   }catch(error){if(!error.status)throw error;stop=error;}
+   if(stop){await client.query("UPDATE mis_ph_master_requests SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw stop;}
+   for(const item of items){
+    if(row.action==='add'){
+     const saved=(await client.query('INSERT INTO mis_public_holidays(holiday_date,name,scope,created_by,created_name,created_at,request_id,sanctioned_by) VALUES($1::date,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+      [item.date,row.name,item.scope,row.requested_by,row.requested_name||row.requested_by,at_,row.id,PH_OTP_NAME])).rows[0];
+     done.push({id:String(saved.id),date:item.date,name:row.name,scope:item.scope});
+    }else{
+     await client.query('UPDATE mis_public_holidays SET deleted_at=$2,deleted_by=$3,deleted_name=$4,delete_reason=$5,delete_request_id=$6 WHERE id=$1',[item.id,at_,row.requested_by,row.requested_name||row.requested_by,row.reason,row.id]);
+     done.push({id:String(item.id),date:item.date,name:row.name,scope:item.scope,removed:true});
+    }
+   }
+   await client.query("UPDATE mis_ph_master_requests SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at_,who,check.attempts]);
+   await client.query('COMMIT');
+   return {done:true,action:row.action,name:row.name,reason:row.reason||'',askedBy:row.requested_name||row.requested_by,enteredBy,holidays:done};
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+  finally{client.release();}
+ }
+ // The requests still waiting for the OTP, for the sites of the login (a region or all sites: everyone sees it waiting).
+ async function holidayRequests({scope}){
+  await ensure();
+  const {rows}=await pool.query("SELECT * FROM mis_ph_master_requests WHERE status='sent' AND expires_at>$1 ORDER BY requested_at DESC LIMIT 50",[iso()]);
+  return rows.filter(r=>(r.items||[]).every(item=>item.scope==='*'||REGION_DATA.some(region=>region.code===item.scope)||siteAllowed(scope,item.scope))).map(publicHolidayRequest);
  }
 
  // HR marks Roster 1 or Roster 2 final for the site and month, or takes it back (with a reason) before the lock.
@@ -636,7 +713,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,addHoliday,removeHoliday,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
+ return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
@@ -685,14 +762,19 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
   res.json({holidays:(await roster.holidays(undefined,range||{})).filter(h=>h.scope==='*'||REGION_DATA.some(r=>r.code===h.scope)||siteAllowed(req.logBookScope,h.scope))});
  }));
  app.post('/api/final-roster/holidays',...protect,wrap(async(req,res)=>{
-  const result=await roster.addHoliday({body:req.body||{},...who(req),scope:req.logBookScope,administrator:isAdministrator(req.session)});
-  audit(req,'Add a public holiday',`${result.date} ${result.scope}`,{name:result.name});
-  res.status(201).json(result);
+  const result=await roster.requestHolidays({body:req.body||{},...who(req),scope:req.logBookScope,administrator:isAdministrator(req.session)}),w=result.waiting;
+  audit(req,'Ask Mohit Chadda for the OTP to add a public holiday',`${w.name} · ${w.items.length} site${w.items.length===1?'':'s'}`,{name:w.name,sites:w.items.map(item=>`${item.scope} ${item.date}`),sentTo:w.sentTo});
+  res.status(202).json(result);
+ }));
+ app.post('/api/final-roster/holidays/verify',...protect,wrap(async(req,res)=>{
+  const result=await roster.verifyHoliday({id:req.body?.id,otp:req.body?.otp,...who(req)});
+  audit(req,result.action==='remove'?'Remove a public holiday with Mohit Chadda\'s OTP':'Add a public holiday with Mohit Chadda\'s OTP',`${result.name} · ${result.holidays.length} site${result.holidays.length===1?'':'s'}`,{name:result.name,sites:result.holidays.map(h=>`${h.scope} ${h.date}`),askedBy:result.askedBy,reason:result.reason});
+  res.json(result);
  }));
  app.delete('/api/final-roster/holidays/:id',...protect,wrap(async(req,res)=>{
-  const result=await roster.removeHoliday({id:req.params.id,reason:req.body?.reason,...who(req),scope:req.logBookScope,administrator:isAdministrator(req.session)});
-  audit(req,'Remove a public holiday',`${result.date} ${result.scope}`,{name:result.name,reason:clean(req.body?.reason,500)});
-  res.json(result);
+  const result=await roster.requestHolidayRemoval({id:req.params.id,reason:req.body?.reason,...who(req),scope:req.logBookScope,administrator:isAdministrator(req.session)}),w=result.waiting;
+  audit(req,'Ask Mohit Chadda for the OTP to remove a public holiday',`${w.items[0].date} ${w.items[0].scope}`,{name:w.name,reason:w.reason,sentTo:w.sentTo});
+  res.status(202).json(result);
  }));
  app.post('/api/final-roster/final',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await roster.markFinal({site,month:body.month,roster:body.roster,final:body.final!==false,reason:body.reason,...who(req)});

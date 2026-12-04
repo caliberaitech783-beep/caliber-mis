@@ -16,13 +16,14 @@ function card(id=1,shift=1,patch={},extra={}){
  return {id,book_no:'CARD-'+id,book_type:'vehicle',book_date:data.bookDate,site:data.location,asset_id:data.assetId,data,batches:[{id:'b'+shift,name:'BATCH-S'+shift,closed_at:'2026-11-11'}],...extra};
 }
 const report=(records,extra={})=>buildManpowerReport({records,assets,employees,shifts,filters:{from:date,to:date},...extra});
-test('unassigned zero-trip attendance counts once after VLB or ELB cards arrive',()=>{
- const entry={date,site:'sasti ob',shift:'S1',employee_id:21,asset_id:null,reason:'Rain',remarks:''};
+test('unassigned zero-trip attendance keeps the exact recorder for the final roster source trace',()=>{
+ const entry={date,site:'sasti ob',shift:'S1',employee_id:21,asset_id:null,reason:'Rain',remarks:'Standby checked',recorded_by:'site.hr'};
  const attendance=[entry,{...entry,reason:'No work'}];
  const zero=report([],{attendance});
  assert.equal(zero.shiftAttendance.length,1);
  assert.equal(zero.shiftAttendance[0].status,'Present — 0 trips');
  assert.equal(zero.shiftAttendance[0].trips,0);
+ assert.equal(zero.attendanceEquipment[0].recordedBy,'site.hr');
  assert.equal(zero.totals.savedRecords,0);
  const elb=card(3,1,{fleetTrips:5},{book_type:'equipment'});
  const both=report([card(),card(2,2),elb],{attendance});

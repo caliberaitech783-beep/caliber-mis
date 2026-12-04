@@ -103,7 +103,8 @@ const RUN_COLUMNS='id,calc_no,site_key,site,month,scheme,pay_date::text AS pay_d
 // hrLoans: HR Pulse's loans and salary advances (server/routes/salary-hr-loans.mjs; owner, 1 Dec 2026): dues(month) gives
 // the month's dues by employee number, null where HR Pulse is not connected. A person with a loan there has the Salary
 // advance and Loan advance of the month from HR Pulse, read only here (shared/salary-hr-loans.mjs).
-export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now(),hrDetails=null,hrLoans=null}){
+// payLists.forSite(site) → {noPh,messExempt}: the employee numbers on the site's No-PH list and Mess exemption list (server/routes/pay-lists.mjs).
+export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now(),hrDetails=null,hrLoans=null,payLists=null}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SALARY_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -516,6 +517,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const {partial}=await autoBuild(people,at.site);
   const [masters,entries,prior,index,arrearRun,runs,loans]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month),liveRuns(pool,at.siteKey,month),hrLoanDues(month)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[],noScheme=[],elsewhere=[];let idle=0;
+  // The site's No-PH list and Mess exemption list (owner, 4 Dec 2026). Not read: no sheet is worked out on a wrong list.
+  const listed=payLists?await payLists.forSite(at.site).catch(error=>{throw fail(503,`The No-PH list and the Mess exemption list of ${at.site} could not be read just now (${error?.message||'no answer'}), so the salary sheet is not worked out.`);}):{noPh:new Set(),messExempt:new Set()};
   const others=scheme==='ALL'?[]:runs.filter(r=>r.scheme!==scheme&&r.scheme!=='ALL');
   // A prepared arrear is paid with this month's salary.
   const arrearOf=new Map((arrearRun?.lines||[]).map(a=>[String(a.number),a]));
@@ -537,7 +540,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    if(!works){idle++;continue;}
    const gender=genderOf(person.number);
    // HR Pulse's loans of the month take the place of the typed Salary advance and Loan advance (owner, 1 Dec 2026).
-   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender});
+   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender,noPh:listed.noPh.has(String(person.number)),messExempt:listed.messExempt.has(String(person.number))});
    lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
     // The roster's day counts, for the employee's salary head by head (salaryHeads).
     present:Number(person.present)||0,holidays:Number(person.holidays)||0,od:Number(person.od)||0,paidLeave:Number(person.paidLeave)||0,absent:Number(person.absent)||0,

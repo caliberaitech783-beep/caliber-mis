@@ -757,7 +757,7 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  useEffect(()=>{if(!holidayKey||registerHolidays.key===holidayKey)return;let stale=false;
   fetch('/api/reports/manpower/holidays?'+new URLSearchParams({from:filters.from,to:filters.to}),{headers:{Authorization:'Bearer '+session.token}})
    .then(async r=>{const body=await r.json().catch(()=>({}));if(!r.ok)throw Error(body.error||'The public holidays could not be read.');return body;})
-   .then(body=>{if(!stale)setRegisterHolidays({key:holidayKey,holidays:Array.isArray(body.holidays)?body.holidays:[],joinings:Array.isArray(body.joinings)?body.joinings:[],erpJoinings:Array.isArray(body.erpJoinings)?body.erpJoinings:[],hrRead:body.hrRead!==false,error:body.error||''});})
+   .then(body=>{if(!stale)setRegisterHolidays({key:holidayKey,holidays:Array.isArray(body.holidays)?body.holidays:[],joinings:Array.isArray(body.joinings)?body.joinings:[],hrRead:body.hrRead!==false,error:body.error||''});})
    .catch(e=>{if(!stale)setRegisterHolidays({key:holidayKey,holidays:[],hrRead:false,error:e.message});});
   return ()=>{stale=true};},[holidayKey,session.token]);
  // OT & Multiple Duties (Stage 2b, 4 Dec 2026): the list for the MIS team open, and the linked duties of the REVIEW row

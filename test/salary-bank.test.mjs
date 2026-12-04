@@ -360,7 +360,7 @@ test('bank file and ledger: the routes, their access and the screen are wired',a
  registerSalaryApproval({get:(path,...steps)=>{ledgerRoutes[path]=steps;},post:()=>{}},{requireSession,approval:{}});
  assert.equal(ledgerRoutes['/api/salary/ledger'][0],requireSession);
  const server=source('server.mjs'),page=source('src/salary-processing.jsx'),bankPage=source('src/salary-bank.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,payLists});'));
  assert.ok(server.includes('const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames()});'));
  assert.ok(server.includes('registerSalaryBank(app,{bank:salaryBank,requireSession});'));
  assert.ok(server.includes('deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});'),'the approval writes the bank lines');

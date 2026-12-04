@@ -364,7 +364,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
     equipment:line.equipment,doors:line.doors,makeModel:unique(line.list.map(s=>s.noMachine?'':makeModelName(s))).join('; '),status,trips:trips.length?sum(trips):training||line.list.some(s=>s.card)?null:0,
     actual:line===main,actualLabel:line===main?'Yes':'No — second machine',
     flag:mark?.severity||(zeroTrips?'zero':training?away.flag:'normal'),flagLabel:mark?unique(mark.reasons).join('; '):zeroTrips?'BLUE — Present with 0 trips':training?away.flagLabel:'Normal duty',
-    note:[others.length?'Also worked '+others.join(', '):'',machines].filter(Boolean).join(' · '),reason,remarks,
+    note:[others.length?'Also worked '+others.join(', '):'',machines].filter(Boolean).join(' · '),reason,remarks,recordedBy:unique(line.list.map(s=>text(s.recorded_by))).join('; '),
     logBooks:unique(line.list.filter(s=>s.card).map(s=>logBookCode(s.kind))),source:training?away.source:cardSource(line.list.filter(s=>s.card)),batches:unique(line.list.flatMap(s=>s.batchNames||[])).join('; '),
     // A zero-trip entry has no card, so no log book of its own: it belongs to the log book of its machine (Site Sheet vs
     // Trip Card checks one log book at a time). '' when a card is on the line, or the entry names no machine.

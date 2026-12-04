@@ -320,7 +320,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     ORDER BY l.book_date,l.id LIMIT 50001`,[filters.contextFrom,filters.contextTo,sites]);
    if(rows.length>50000)throw Object.assign(new Error('This range contains too many saved cards. Select a shorter date range.'),{status:400});
    const visible=rows.filter(r=>siteAllowed(req.logBookScope,r.site));
-   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
+   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
     FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
    [filters.from,filters.to,filters.site?[canonicalSiteName(filters.site)]:req.logBookScope.sites]);
@@ -366,7 +366,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const now=clock();
    let sites=await filterLogBookSites(client,req.logBookScope);
    if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
-   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
+   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
     FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
    [filters.from,filters.to,filters.site?[canonicalSiteName(filters.site)]:req.logBookScope.sites]);
@@ -470,7 +470,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const now=clock();
    let sites=await filterLogBookSites(client,req.logBookScope);
    if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
-   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
+   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
     FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
    [filters.from,filters.to,filters.site?[canonicalSiteName(filters.site)]:req.logBookScope.sites]);
@@ -550,7 +550,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
    const now=clock();
    const sites=await filterLogBookSites(client,req.logBookScope);
-   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
+   const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
     FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,[filters.from,filters.to,req.logBookScope.sites]);
    if(attendance.length>50000)throw Object.assign(new Error('This range contains too many attendance entries. Select a shorter date range.'),{status:400});
@@ -625,7 +625,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
      let wider=null;
      if(more.length)try{wider=manpowerFilters({from:filters.from,to:more.at(-1)});}catch{wider=null;}
      if(wider){
-      const entries=(await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks
+      const entries=(await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
        FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
        ORDER BY book_date,site,shift,employee_id LIMIT 50001`,[wider.from,wider.to,req.logBookScope.sites])).rows;
       const wideBatches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches

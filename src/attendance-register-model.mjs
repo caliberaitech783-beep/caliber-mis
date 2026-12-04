@@ -52,11 +52,11 @@ const batchState=state=>state==='closed'?'locked':/_open$/.test(String(state))?'
 // is not a duty line (a zero-trip entry without a card, or the second operator of a split card) also counts as present.
 // `shifts`: the server's batch list per site, date and shift. `today` (YYYY-MM-DD, IST) blanks later dates.
 // `lockedDays`: the server's locked site-days ("siteKey|date"); when given, it alone decides whether a day is locked.
-// joinings: the joining dates HR Pulse sends ([{number,date}]); erpJoinings: Employee Master's Date Of Joining from the ERP's
-// Excel, read when HR Pulse holds none; with neither, 1 Nov 2026 is assumed (shared/joining-date.mjs). A holiday before the
-// first working day stays PH, not paid (owner, 4 Dec 2026), as in the Final Attendance Roster.
-export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null,holidays=[],joinings=[],erpJoinings=[]}){
- const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(erpJoinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
+// joinings: the joining dates HR Pulse sends ([{number,date}]); with none, 1 Nov 2026 is assumed (shared/joining-date.mjs:
+// joining date only from HR Pulse). A holiday before the first working day stays PH, not paid (owner, 4 Dec 2026), as in
+// the Final Attendance Roster.
+export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null,holidays=[],joinings=[]}){
+ const joinedOf=latestJoinings(joinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
  const lines=duties.map(d=>({...d,source:'card'})),held=new Set(lines.map(dutyKey));
  for(const p of presence){
   if(!p.actual||!p.employeeKey||!p.shift)continue;const k=dutyKey(p);if(held.has(k))continue;held.add(k);
@@ -98,7 +98,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
    return c.kind==='absent'?{...c,code:'PH',kind:'holiday',holiday:holiday.name}:{...c,holidayWorked:holiday.name};
   });
   const marks=Object.fromEntries(marked.map(c=>[c.date,{mark:c.kind==='holiday'?'PH':c.kind==='present'?'P':c.code}]));
-  const number=lineNumber(person),joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number),earlier:earlierOf.has(number)});
+  const number=lineNumber(person),joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
   const credited=creditHolidays(marks,days,null,joining.date,joining.label);
   return marked.map(c=>c.kind==='holiday'&&credited[c.date]?.mark==='PH-P'?{...c,code:'PH-P',kind:'holiday-paid',paidBy:String(credited[c.date].note||'').split(' · paid: ').pop()}:c);
  };

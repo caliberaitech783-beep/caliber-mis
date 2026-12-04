@@ -65,6 +65,7 @@ import {registerEmployeeSiteMoves} from './server/routes/employee-site-move.mjs'
 import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
+import {createPayLists,registerPayLists} from './server/routes/pay-lists.mjs';
 import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
@@ -8189,6 +8190,9 @@ const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(pl
  // A roster whose salary sheet the Director has approved is not unlocked; salaryApproval is set below and read when a request comes.
  salaryApproved:place=>salaryApproval.approvedFor(place)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
+// The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
+const payLists=createPayLists({pool,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+registerPayLists(app,{lists:payLists,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Salary processing, payroll steps 5 to 8 (owner, 28 Nov 2026): salary master, other income and deductions, the salary sheet from the
 // locked roster, saved calculations and the PF / TDS reports, for the site's Office HR, RHR and Directors (shared/salary-calc.mjs).
 // Telegram notice at each salary stage (owner, 30 Nov 2026): one summary per person and site, to the person whose turn it is
@@ -8200,7 +8204,7 @@ salaryNotices.start();
 // HR Pulse's loans and salary advances in Salary Processing (owner, 1 Dec 2026): the month's dues come from HR Pulse, and what the
 // Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). Started once HR's connection exists below.
 const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:()=>hrEmployeeSync.configured(),loanDues:month=>hrEmployeeSync.loanDues(month),sendLoanRecoveries:body=>hrEmployeeSync.sendLoanRecoveries(body)}});
-const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans});
+const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,payLists});
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).

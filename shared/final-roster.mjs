@@ -136,6 +136,18 @@ export const otDaysOf=duties=>Math.max(0,separateDuties((duties||[]).filter(duty
 // How many working duties of the day are a Day / Night card over a Shift A / B / C card (no OT for them).
 const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return work.length-separateDuties(work).length;};
 
+// A roster presence is valid without a duty line only when it is still tied to a saved card (for example a second
+// operator) or HR Pulse made it with the Director/RHR OTP flow. A standalone "Present — 0 trips" entry is not a job,
+// trip or vehicle-logbook card and must not turn a no-card day into P.
+const cardBackedPresence=line=>Array.isArray(line?.logBooks)&&line.logBooks.length>0||Boolean(text(line?.books));
+const hrPresentEntry=line=>text(line?.reason)==='Marked present in HR Pulse';
+const validWorkPresence=line=>cardBackedPresence(line)||hrPresentEntry(line);
+const employeeRef=line=>text(line?.caliberCode||line?.employeeId||line?.employeeKey);
+const sourceOf=line=>{
+ const book=text(line?.logBook)||(Array.isArray(line?.logBooks)?line.logBooks.map(text).filter(Boolean).join(' + '):'')||text(line?.source)||'Card';
+ return [book+(text(line?.shift)?' '+text(line.shift):''),text(line?.books)&&'Book '+text(line.books),text(line?.batches)&&'Batch '+text(line.batches),employeeRef(line)&&'Employee '+employeeRef(line)].filter(Boolean).join(' · ');
+};
+
 // state: 'locked' (the Directors locked the site's day), 'pending' (not yet) or 'future'.
 // duties: the person's duty lines of the date at the site; presence: his presence lines there (Present — 0 trips,
 // VTC Training, OD, a second operator, a Present marked by HR Pulse with an OTP).
@@ -145,12 +157,12 @@ const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return wo
 export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,hrVtc=false}){
  if(state==='future')return {mark:'',ot:0};
  if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':'')};
- const work=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),worked=duties.length>0||work.length>0;
+ const ordinary=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),work=ordinary.filter(validWorkPresence),ignored=ordinary.filter(p=>!validWorkPresence(p)),worked=duties.length>0||work.length>0;
  const od=hrOd||presence.some(p=>p.flag===OD_FLAG),vtc=hrVtc||presence.some(p=>p.flag===TRAINING_FLAG);
  // OT is not calculated for now (shared/ot-switch.mjs): an extra shift of the day gives no OT day.
  const ot=worked&&OT_PAID?otDaysOf(duties):0;
  const shifts=[...new Set(duties.map(d=>text(d.shift)).filter(Boolean))].sort();
- const from=duties.length?duties.map(d=>`${text(d.logBook)||'Card'} ${text(d.shift)}`.trim()).join(', '):work.length?'Present — 0 trips':'';
+ const from=duties.length?duties.map(sourceOf).join(', '):work.map(p=>hrPresentEntry(p)?['HR attendance correction (OTP)',employeeRef(p)&&'Employee '+employeeRef(p),text(p.remarks)].filter(Boolean).join(' · '):sourceOf(p)).join(', ');
  const repeats=repeatsOf(duties),idle=duties.length-1-ot-repeats;
  const extra=duties.length>1&&!OT_PAID?` · ${duties.length} shifts (OT is not calculated for now)`:duties.length>1?` · ${duties.length} shifts, ${ot} OT day${ot===1?'':'s'}`+(idle>0?' (a shift with 0 trips or 0 hours gives no OT)':'')+(repeats>0?' (a 12-hour Day / Night card over a Shift A / B / C card is the same work: no OT)':''):'';
  if(holiday){
@@ -163,7 +175,7 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  if(worked)return {mark:'P',ot,shifts,note:from+extra};
  if(od)return {mark:'OD',ot:0,note:'On Duty (OD)'};
  if(vtc)return {mark:'OD',ot:0,vtc:true,note:'On Duty (OD): VTC training'};
- return {mark:'A',ot:0,note:'No trip card'};
+ return {mark:'A',ot:0,note:ignored.length?'No saved VLB, ELB or LMV card · standalone Present — 0 trips ignored'+(employeeRef(ignored[0])?' · Employee '+employeeRef(ignored[0]):'')+(text(ignored[0].recordedBy)?' · entered by '+text(ignored[0].recordedBy):''):'No saved VLB, ELB or LMV card'};
 }
 
 // ---- Roster 2 · other staff ----
@@ -349,7 +361,7 @@ export function shortPunchPresent(day,punch,limit){
 // person's first working day is never paid, whatever days are around it. See firstWorkingDay.
 const AROUND_PRESENT=new Set(['P','PH-W','OD','HD','L']);
 const DAY=/^\d{4}-\d{2}-\d{2}$/;
-// The first working day: the joining date (joinedOn, YYYY-MM-DD; HR Pulse's, else the ERP Excel's, else 1 Nov 2026 assumed,
+// The first working day: the joining date (joinedOn, YYYY-MM-DD; HR Pulse's, else 1 Nov 2026 assumed,
 // shared/joining-date.mjs), or an earlier day the person worked
 // (a working day of `days`, or `before` of the month before), so a late or wrong joining date never takes away a holiday
 // the person earned by working before it. No joining date known: '' (no stop, Rule 2 as before).
@@ -415,11 +427,10 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
 // joinings: joining dates HR Pulse holds: [{number,date}] (and {number,date,earlier:true}: HR Pulse's date is on or before
 //           that date); the latest of a number is read (a rejoin). A holiday before the
-//           first working day is not paid (creditHolidays).
-// masterJoinings: Employee Master's Date Of Joining from the ERP's Excel ([{number,date}]), read when HR Pulse holds none;
-//           with neither, 1 Nov 2026 is assumed (owner, 4 Dec 2026; shared/joining-date.mjs). Every line says its date and source.
+//           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
+//           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
- vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],masterJoinings=[],rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
@@ -440,7 +451,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const vtcOf=(number,date)=>vtcDays.some(v=>text(v.number)===number&&v.from<=date&&date<=v.to);
  const gateOf=group(gatePasses.filter(inMonth),g=>{const n=text(g.number);return n&&n+'|'+g.date;});
  const leaveOf=(number,date)=>leaves.find(l=>text(l.number)===number&&l.from<=date&&date<=l.to)||null;
- const joinedOf=latestJoinings(joinings,lineNumber),erpJoinedOf=latestJoinings(masterJoinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
+ const joinedOf=latestJoinings(joinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
  const master=new Map(people.map(p=>[text(p.number),p]));
  const everyone=[...new Set([...master.keys(),...onCard.keys()])];
  const rows=everyone.map(number=>{
@@ -483,7 +494,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    marks[date]=day;otDays+=day.ot||0;
   }
-  const joining=joiningOf({hr:joinedOf.get(number),erp:erpJoinedOf.get(number),earlier:earlierOf.has(number)});
+  const joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
   Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label));
   const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;

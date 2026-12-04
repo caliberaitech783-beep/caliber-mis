@@ -399,7 +399,7 @@ test('plain words for a payroll request and for a trail entry',()=>{
  assert.equal(requestWords('POST','/api/salary/save'),'Save the salary calculation');
  assert.equal(requestWords('post','/api/final-roster/lock/'),'Lock the roster for salary');
  assert.equal(requestWords('POST','/api/attendance-approval/act'),'Approve or send back a day');
- assert.equal(requestWords('DELETE','/api/final-roster/holidays/14'),'Remove a public holiday');
+ assert.equal(requestWords('DELETE','/api/final-roster/holidays/14'),'Ask for the OTP to remove a public holiday');
  assert.equal(requestWords('GET','/api/salary/something-new'),'GET /api/salary/something-new');
  assert.equal(trailWords('approved','salary'),'Approved by the Director');
  assert.equal(trailWords('approved','day'),'Approved a day');
