@@ -41,7 +41,8 @@ const asBuffer=value=>Buffer.isBuffer(value)?value:Buffer.from(value.buffer,valu
 // so a release with other rules never reads what older rules built, and its piece replaces the older one in the slot.
 // Memory keeps the plain key: a release starts with empty memory.
 export function createKeptPieces({pool,memory,family,keepMs,enabled=reportPrebuildEnabled(),version='',log=console}){
- let queue=Promise.resolve(),pending=0;
+ // lastError: the last failed write, by its code or its first 120 characters, for /api/health ('' while none failed).
+ let queue=Promise.resolve(),pending=0,lastError='';
  const stored=key=>version?key+'@'+version:key;
  const counts={asked:0,found:0,written:0,failed:0,bytes:0};
  const write=async(key,value,{slot,date,sites})=>{
@@ -81,12 +82,13 @@ export function createKeptPieces({pool,memory,family,keepMs,enabled=reportPrebui
    if(!enabled||!meta)return;
    pending+=1;
    queue=queue.then(()=>write(key,value,meta)).catch(error=>{
-    counts.failed+=1;log.warn?.('Kept report piece ('+family+') not written:',error?.code||error?.message||error);
+    counts.failed+=1;lastError=String(error?.code||error?.message||error).slice(0,120);
+    log.warn?.('Kept report piece ('+family+') not written:',error?.code||error?.message||error);
    }).finally(()=>{pending-=1;});
   },
   // Resolves when every write queued so far has been made (or failed).
   flush:()=>queue,
-  stats:()=>({family,version,...counts,pending,megabytes:Math.round(counts.bytes/104857.6)/10}),
+  stats:()=>({family,version,...counts,pending,megabytes:Math.round(counts.bytes/104857.6)/10,lastError}),
  };
 }
 

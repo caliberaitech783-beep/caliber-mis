@@ -198,6 +198,8 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
   stop(){clearInterval(interval);clearTimeout(first);clearTimeout(nightlyTimer);interval=first=nightlyTimer=null;},
   // /api/health performance.prebuild: tonight's claim as this server last saw it, the last pass it made and its last warm.
   // kept: the kept stores' figures (asked, found, written, failed, megabytes per family); the table's size is in nightly.
-  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm,kept:kept?.stats?.()??null}),
+  // masters: how often the master lists' mark moved, how many of those kept the same key (no field the reports read
+  // changed), the text reads, and the last change by list (createKeptMasters in manpower-report-api.mjs).
+  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm,kept:kept?.stats?.()??null,masters:kept?.masters?.()??null}),
  };
 }

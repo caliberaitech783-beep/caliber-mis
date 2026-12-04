@@ -206,10 +206,12 @@ test('the nightly warms every site list in use after the default 11 days and bef
  db.onBuild=days=>order.push('build '+days[0].date);
  const fakes=warmFakes({onRead:family=>order.push('warm '+family)});
  const keptStats=[{family:'ot',written:2,failed:0}];
- const {run,clock}=runner(db,{overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads,kept:{stats:()=>keptStats}}});
+ const mastersStats={marks:4,sameKey:3,reads:1,lastChange:{at:'2026-12-04T10:00:00.000Z',lists:['Employee master']}};
+ const {run,clock}=runner(db,{overrides:{scopes:fakes.scopes,warmReads:fakes.warmReads,kept:{stats:()=>keptStats,masters:()=>mastersStats}}});
  const night=await run.runOnce();
  assert.equal(night.mode,'nightly');
  assert.deepEqual(run.stats().kept,keptStats,'/api/health shows the kept pieces of each store');
+ assert.deepEqual(run.stats().masters,mastersStats,'and how often the master lists moved without a field the reports read');
  assert.equal(db.settings.get(PREBUILD_CLAIM_KEY).keptMegabytes,50,'and the size of their table, measured each night');
  const firstWarm=order.findIndex(step=>step.startsWith('warm')),lastWarm=order.findLastIndex(step=>step.startsWith('warm'));
  assert.ok(order.slice(0,firstWarm).every(step=>step.slice(6)>=FROM11),'the default 11 days are built first');

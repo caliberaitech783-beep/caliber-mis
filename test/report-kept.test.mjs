@@ -79,6 +79,7 @@ test('setting the same key again only touches it',async t=>{
  await kept.flush();
  assert.equal((await rowsOf(pool)).length,1);
  assert.equal(kept.stats().written,2);
+ assert.equal(kept.stats().lastError,'','no write failed');
 });
 
 test('only keys missing from memory are read, in one query',async t=>{
@@ -110,6 +111,8 @@ test('a failed write is counted and never thrown; a failed read leaves the trans
  kept.set('k',packJson('[1]'),60_000,{slot:'s',date:'2026-11-25',sites:null});
  await kept.flush();
  assert.equal(kept.stats().failed,1);
+ // 4 Dec 2026, live: attendance-week showed 5 failed writes and nothing said why. The last failure is shown by its code.
+ assert.equal(kept.stats().lastError,'42P01','the table is missing');
  await pool.query('BEGIN');
  assert.equal(await kept.load(pool,['x']),0,'the table is missing: nothing found');
  assert.deepEqual((await pool.query('SELECT 1 AS one')).rows,[{one:1}],'the read goes on in its transaction');

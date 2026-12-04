@@ -368,6 +368,9 @@ test('a read with a shift, batch, employee or asset filter keeps its pieces in m
  for(const filter of [{shift:'S1'},{employee:'22'}])for(const view of ['ot','equipment'])
   assert.equal((await h.run({...range,view,...filter})).status,200);
  assert.equal(await sent(),0,'nothing of a filtered read goes to the database');
+ // The kept handle also gives the masters' figures for /api/health (this test's database answers no mark: read each time).
+ const masters=h.kept.masters();
+ assert.deepEqual([masters.marks,masters.sameKey,masters.lastChange],[0,0,null]);assert.ok(masters.reads>=4,'each read read the lists');
  await h.run({...range,view:'ot'});
  assert.ok(await sent()>0,'a plain read keeps its pieces in the database');
 });
@@ -876,9 +879,13 @@ test('the register read the server makes itself gives the same answer as the rou
 // 21 s the first time, 3 to 5 s when the answer was already kept, and the store of kept texts full (190 of 200 MB, 24
 // texts) with 6 hits against 73 misses.
 test('the master lists are read again only when one of them has changed',async()=>{
- const {createKeptMasters,MASTERS_MARK_SQL}=await import('../server/routes/manpower-report-api.mjs');
- let answer={n:3,mark:'m1'},reads=0;
- const client={async query(sql,args){assert.equal(sql,MASTERS_MARK_SQL);assert.ok(args[0].includes('Employee master')&&args[0].includes('Shift Master'));return {rows:answer?[answer]:[]};}};
+ const {createKeptMasters,MASTERS_MARK_SQL,MASTERS_KEY_SQL}=await import('../server/routes/manpower-report-api.mjs');
+ let answer={n:3,mark:'m1'},reads=0,hashRun=0;
+ // Every mark that moves here comes with a new hash of the Employee master: a field the reports read changed.
+ const client={async query(sql,args){
+  assert.ok(args[0].includes('Employee master')&&args[0].includes('Shift Master'));
+  if(sql===MASTERS_KEY_SQL)return {rows:[{master_name:'Employee master',hash:String(++hashRun).padStart(32,'0')}]};
+  assert.equal(sql,MASTERS_MARK_SQL);return {rows:answer?[answer]:[]};}};
  const keep=createKeptMasters({read:async()=>{reads++;return {shifts:[{id:'31'}],mastersJson:'{"employees":['+reads+']}'};}});
  const first=await keep(client),again=await keep(client);
  assert.equal(reads,1,'the same count and mark: the lists are not read again');
@@ -892,6 +899,139 @@ test('the master lists are read again only when one of them has changed',async()
  // A database that does not answer the question: the lists are read every time, as before.
  answer=null;const none=await keep(client);await keep(client);
  assert.deepEqual([reads,none.kept],[5,false]);
+});
+
+// 4 Dec 2026, live after Stage 2: OT asked 176 kept dates and found 0. HR Pulse's minute copy writes hrCopiedAt and a new
+// employeeMasterRevision on every person it copies; the reports read neither, but the whole-text key moved with them.
+test('a master edit outside the report fields keeps the text and the key, and one inside them reads again',async()=>{
+ const {createKeptMasters,MASTERS_MARK_SQL,MASTERS_KEY_SQL}=await import('../server/routes/manpower-report-api.mjs');
+ const {fingerprint}=await import('../server/services/attendance-answer-cache.mjs');
+ const hash=c=>c.repeat(32);
+ let mark={n:3,mark:'m1'},lists=[{master_name:'Employee master',hash:hash('a')},{master_name:'Shift Master',hash:hash('b')}],reads=0;
+ const asked=[];
+ const client={async query(sql){asked.push(sql===MASTERS_MARK_SQL?'mark':sql===MASTERS_KEY_SQL?'key':'other');
+  return {rows:sql===MASTERS_MARK_SQL?[mark]:sql===MASTERS_KEY_SQL?lists:[]};}};
+ const keep=createKeptMasters({read:async()=>{reads++;return {shifts:[{id:'31',read:reads}],mastersJson:'{"employees":['+reads+']}'};}});
+ const first=await keep(client);
+ assert.deepEqual([first.kept,reads],[false,1]);assert.match(first.mastersKey,/^[0-9a-f]{64}$/);
+ assert.notEqual(first.mastersKey,fingerprint(first.mastersJson),'the key comes from the list hashes, not the text');
+ // HR's copy wrote a person: a new mark, the same hashes. The text is not read; the held text, shifts and key come back.
+ mark={n:3,mark:'m2'};asked.length=0;
+ const copied=await keep(client);
+ assert.deepEqual(asked,['mark','key'],'the hashes are asked only because the mark moved');
+ assert.deepEqual([copied.kept,reads,copied.changed],[true,1,[]]);
+ assert.equal(copied.mastersJson,first.mastersJson);assert.deepEqual(copied.shifts,first.shifts);assert.equal(copied.mastersKey,first.mastersKey);
+ asked.length=0;assert.equal((await keep(client)).kept,true);assert.deepEqual(asked,['mark'],'the same mark again: no hash question');
+ assert.deepEqual(keep.stats(),{marks:2,sameKey:1,reads:1,lastChange:null});
+ // A name edited: the Employee master's hash moves, the text is read again, and the change names the list.
+ mark={n:3,mark:'m3'};lists=[{master_name:'Employee master',hash:hash('c')},{master_name:'Shift Master',hash:hash('b')}];
+ const renamed=await keep(client);
+ assert.deepEqual([renamed.kept,reads,renamed.changed],[false,2,['Employee master']]);
+ assert.notEqual(renamed.mastersKey,first.mastersKey);assert.equal(renamed.mastersJson,'{"employees":[2]}');
+ const stats=keep.stats();
+ assert.deepEqual([stats.marks,stats.sameKey,stats.reads,stats.lastChange.lists],[3,1,2,['Employee master']]);assert.match(stats.lastChange.at,/^\d{4}-\d\d-\d\dT/);
+ // A list gone (its last line removed) is a change too.
+ mark={n:2,mark:'m4'};lists=[{master_name:'Employee master',hash:hash('c')}];
+ const gone=await keep(client);assert.deepEqual([gone.kept,gone.changed],[false,['Shift Master']]);
+ // A database that gives no hashes (or none while the mark counts lines): the key is the text's fingerprint, as before.
+ mark={n:2,mark:'m5'};lists=[];
+ const none=await keep(client);
+ assert.deepEqual([none.kept,reads],[false,4]);assert.equal(none.mastersKey,fingerprint(none.mastersJson));
+ mark={n:2,mark:'m6'};
+ assert.equal((await keep(client)).kept,false,'without hashes a new mark always reads again');
+ // narrow:false (REPORT_PREBUILD=0, the way back): no hash question; every mark move reads the text, keyed by the text.
+ const wide=createKeptMasters({narrow:false,read:async()=>{reads++;return {shifts:[],mastersJson:'{"employees":['+reads+']}'};}});
+ lists=[{master_name:'Employee master',hash:hash('d')}];asked.length=0;
+ mark={n:2,mark:'w1'};const one=await wide(client);mark={n:2,mark:'w2'};const two=await wide(client);
+ assert.deepEqual(asked,['mark','mark']);assert.deepEqual([one.kept,two.kept],[false,false]);
+ assert.equal(two.mastersKey,fingerprint(two.mastersJson));assert.equal(wide.stats().sameKey,0);
+});
+
+// Review, 4 Dec 2026: REPORT_PREBUILD=0 is the way back if a key ever misses something, so with it off the master lists are
+// read again at every mark move and keyed by their whole text, as before the masters key.
+test('with REPORT_PREBUILD off the master lists are read again at every mark move',async()=>{
+ const {MASTERS_MARK_SQL,MASTERS_KEY_SQL}=await import('../server/routes/manpower-report-api.mjs');
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'};
+ for(const prebuild of [true,false]){
+  const h=apiHarness({sites:null},[card()],{batches:lockedBatches(),today:'2026-11-16',more:{prebuild}}),plain=h.client.query;
+  let mark=0,hashAsked=0;
+  h.client.query=async(sql,args)=>sql===MASTERS_MARK_SQL?{rows:[{n:3,mark:'m'+(++mark)}]}
+   :sql===MASTERS_KEY_SQL?(hashAsked++,{rows:[{master_name:'Employee master',hash:'a'.repeat(32)}]}):plain.call(h.client,sql,args);
+  for(let i=0;i<3;i++)assert.equal((await h.run(range)).status,200);
+  const m=h.kept.masters();
+  if(prebuild){assert.ok(m.sameKey>=2&&hashAsked>=3,'on: a mark move with the same hashes keeps the text');assert.equal(m.reads,1);}
+  else{assert.equal(hashAsked,0,'off: the hashes are never asked');assert.deepEqual([m.sameKey,m.reads],[0,m.marks]);assert.ok(m.reads>=3);}
+ }
+});
+
+// 4 Dec 2026: the masters key holds only REPORT_EMPLOYEE_FIELDS and REPORT_ASSET_FIELDS (with the line ids, lists and order),
+// so a kept piece is used again after an edit of any other master field. Here every other field is changed, removed or
+// added, the keys are written in another order, and every answer a kept piece can hold must come out the same: the full
+// report the Manpower views are cut from, OT, the register and the HR feed. The same build with one read field left off
+// the list must come out different, or the fixture could not see a field the lists miss.
+test('a master field outside the report lists changes no answer',async()=>{
+ const {REPORT_EMPLOYEE_FIELDS,REPORT_ASSET_FIELDS}=await import('../server/routes/manpower-report-api.mjs');
+ const jayant='Jayant OC',line=(id,sourceMaster,fields)=>({id,sourceMaster,...fields,site:site,status:'Active',hrCopiedAt:'2026-12-04T10:00:00Z',
+  employeeMasterRevision:3,hrContact:'9999999999',hrReportingTo:'Shift Incharge',hrWorkingHours:'8',hrLeavingDate:'',hrListed:true,mobile:'98'+id});
+ const people=[
+  line('21','Employee master',{caliberId:'101',caliberCode:'CMLL101',employeeId:'101',name:'Driver One',designation:'Dumper Operator'}),
+  line('22','ERP Employee master',{erpEmployeeCode:'E-102',employeeCode:'102',empId:'102',employee:'Driver Two',designationName:'Excavator Operator'}),
+  line('23','C-Dir Employee master',{empId:'103',idNo:'103',empCode:'103',name:'Helper Three',currentDesignationName:'Fitter'}),
+  line('24','Users & employees',{login:'supervisor',code:'104',empId:'104',name:'Shift Supervisor',passwordHash:'x',mustChangePassword:false}),
+  line('25','Employee master',{caliberId:'105',name:'Lathe Five',designation:'Lathe Machine Operator'}),
+  line('26','Employee master',{caliberId:'106',name:'Zero Trip Six',designation:'Dumper Operator'}),
+  line('27','ERP Employee master',{caliberId:'101',name:'Driver One ERP',designation:'Driver'})];
+ const machines=[
+  {id:'1',door:'V1',reg:'CG10-1',site,category:'Vehicle',group:'Tipper',make:'Volvo',model:'FMX',pulseSyncedAt:'2026-12-04',owner:'Caliber',purchaseDate:'2021-01-01'},
+  {id:'2',doorNo:'E2',equipmentName:'Excavator',equipmentCategory:'Excavator',equipmentGroup:'Excavator',makeName:'Komatsu',modelName:'PC450',location:site,pulseSyncedAt:'2026-12-04'},
+  {id:'3',lmvDoor:'L3',lmv:true,kind:'LMV',registrationNumber:'CG10-3',itemName:'Bolero',currentLocation:site},
+  {id:'4',door:'SM4',equipment:'Surface Miner',category:'Surface Miner',chassisNo:'CH4',engineNo:'EN4',manufacturerSerialNo:'MS4',modelNo:'2200SM',site},
+  {id:'5',door:'V5',registration:'CG10-5',site:jayant,category:'Vehicle',group:'Tipper',chassis:'CH5',itemName:'Tipper'},
+  {id:'6',door:'V6',site,category:'Vehicle',name:'Water Tanker',sourceMissing:true}];
+ const both=[...shifts,...shifts.map(s=>({...s,id:String(Number(s.id)+10),site:jayant}))];
+ const on=(id,day,shift,patch={},extra={})=>card(id,shift,{bookDate:day,...patch},extra);
+ const cards=[
+  on(1,'2026-11-10',1),on(2,'2026-11-09',3),
+  on(3,'2026-11-10',2,{assetId:2,door:'E2',employeeId:22,caliberId:'102',employeeName:'Driver Two',openingHmr:300,closingHmr:307},{book_type:'equipment'}),
+  on(4,'2026-11-10',1,{assetId:3,door:'L3',employeeId:null,caliberId:'103',employeeName:'Helper Three'},{book_type:'lmv'}),
+  on(5,'2026-11-10',2,{assetId:4,door:'SM4',employeeId:24,caliberId:'104',employeeName:'Shift Supervisor',openingHmr:50,closingHmr:58},{book_type:'equipment'}),
+  on(6,'2026-11-10',1,{location:jayant,assetId:5,door:'V5'}),
+  on(7,'2026-11-11',1,{assetId:6,door:'V6',employeeId:25,caliberId:'105',employeeName:'Lathe Five'}),
+  on(8,'2026-11-11',3,{assetId:1,door:'V1',employeeId:null,caliberId:'CMPL101',employeeName:'Driver One'}),
+  on(9,'2026-11-11',2,{assetId:null,door:'G9',employeeId:21,caliberId:'101'},{book_type:'equipment'})];
+ const attendance=[{date:'2026-11-10',site:'sasti ob',shift:'S1',employee_id:26,asset_id:null,reason:'Rain',remarks:''},
+  {date:'2026-11-11',site:'sasti ob',shift:'S2',employee_id:22,asset_id:2,reason:'No work',remarks:''}];
+ const filters=manpowerFilters({from:'2026-11-09',to:'2026-11-11'}),now=Date.parse('2026-11-20T00:00:00Z'),batches=lockedBatches();
+ const answers=(employees,assets)=>{
+  const at=(parts,more={})=>buildManpowerReport({records:linkVlbTripHandovers(cards),attendance,assets,employees,shifts:both,batches,filters,now,parts,...more});
+  return {all:at('all'),days:at('all',{dayOptions:true}),ot:at('ot'),register:at('attendance',{lockedOnly:true}),hr:at('hr-attendance',{lockedOnly:true,punched:['101|sasti ob|2026-11-10']})};
+ };
+ // Every field outside the list: changed or removed by turns, a few added, and the key order turned round.
+ const scramble=(lines,kept,added)=>lines.map(entry=>{
+  let turn=0;const out={};
+  for(const [field,value] of Object.entries(entry).reverse()){
+   if(field==='id'||field==='sourceMaster'||kept.includes(field))out[field]=value;
+   else if(turn++%2===0)out[field]=typeof value==='string'?'changed '+value:typeof value==='boolean'?!value:value==null?'changed':Number(value)+7;
+  }
+  for(const [field,value] of Object.entries(added))if(!kept.includes(field))out[field]=value;
+  return out;
+ });
+ const added={hrCopiedAt:'2030-01-01T00:00:00Z',employeeMasterRevision:999,status:'Inactive',hrLeft:true,hrLeavingDate:'2020-01-01',hrNotListedAt:'2026-12-01',
+  siteLockedAt:'2026-12-01',siteLockedBy:'someone',pulseWrite:true,source:'hr',importedAt:'2026-12-01',sourceMissing:true,shiftCode:'C'};
+ const plain=answers(people,machines);
+ // The fixture is a real one: people are named, OT is found, and the register and the HR feed hold duties.
+ assert.ok(plain.all.shiftAttendance.length>=5&&plain.ot.ot.length>0&&plain.register.otDuties.length>0&&plain.hr.otDuties.length>0);
+ assert.ok(plain.register.otDuties.some(d=>d.category==='Excavator Operator'),'a designation names the category of a duty');
+ assert.ok(plain.all.exceptions.some(e=>/normal staff/i.test(e.reason)),'a Lathe designation is normal staff');
+ const scrambled=answers(scramble(people,REPORT_EMPLOYEE_FIELDS,added),scramble(machines,REPORT_ASSET_FIELDS,added));
+ for(const part of Object.keys(plain))assert.deepEqual(scrambled[part],plain[part],part+': a field outside the lists changed the answer');
+ // The fixture sees a read field the lists would miss.
+ for(const [field,employeeFields,assetFields] of [['designation',REPORT_EMPLOYEE_FIELDS.filter(f=>f!=='designation'),REPORT_ASSET_FIELDS],
+  ['name',REPORT_EMPLOYEE_FIELDS.filter(f=>f!=='name'),REPORT_ASSET_FIELDS],['caliberId',REPORT_EMPLOYEE_FIELDS.filter(f=>f!=='caliberId'),REPORT_ASSET_FIELDS],
+  ['door',REPORT_EMPLOYEE_FIELDS,REPORT_ASSET_FIELDS.filter(f=>f!=='door')],['category',REPORT_EMPLOYEE_FIELDS,REPORT_ASSET_FIELDS.filter(f=>f!=='category')]]){
+  const missed=answers(scramble(people,employeeFields,added),scramble(machines,assetFields,added));
+  assert.ok(Object.keys(plain).some(part=>JSON.stringify(missed[part])!==JSON.stringify(plain[part])),field+' left off the list: the fixture must see it');
+ }
 });
 
 // Owner, 28 Nov 2026: "Yes, build it" (neighbouring days of the HR feed share built work). The roster asks one day at a
