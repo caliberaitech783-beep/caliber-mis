@@ -228,42 +228,52 @@ function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onCh
 }
 
 // Present ↔ Absent (owner, 4 Dec 2026): a Present or Half day is made Absent at once; an Absent day is made Present only
-// with Mohit Chadda's OTP (60 minutes). A reason of the list and a remark are kept. shared/roster-correction.mjs.
+// with Mohit Chadda's OTP (60 minutes). Many days are ticked together: the Present to Absent days are saved at once and
+// all the Absent to Present days go under ONE OTP. A reason of the list and a remark are kept. shared/roster-correction.mjs.
 function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
  const days=Object.entries(person.days).filter(([,day])=>correctionTarget(day.mark)).map(([date])=>date);
- const waiting=requests.filter(r=>r.number===person.number);
- const [date,setDate]=useState(days[0]||''),[reason,setReason]=useState(''),[remark,setRemark]=useState(''),[otp,setOtp]=useState(''),[asked,setAsked]=useState(waiting[0]||null);
+ const mine=requests.filter(r=>r.number===person.number);
+ const waitingOf=list=>list.length?{id:list[0].batch||list[0].id,expiresAt:list[0].expiresAt,channels:list[0].channels,items:list.filter(r=>(r.batch||r.id)===(list[0].batch||list[0].id))}:null;
+ const [picked,setPicked]=useState([]),[reasonA,setReasonA]=useState(''),[reasonP,setReasonP]=useState(''),[remark,setRemark]=useState(''),[otp,setOtp]=useState(''),[asked,setAsked]=useState(()=>waitingOf(mine));
  const [busy,setBusy]=useState(''),[error,setError]=useState('');
- const mark=person.days[date]?.mark||'',to=correctionTarget(mark);
- useEffect(()=>{setReason('');},[to]);
  if(locked)return <p className="am-note">This roster is locked for salary. A Director unlocks it with an OTP first; then a Present day can be made Absent, or an Absent day Present.</p>;
  if(!days.length&&!asked)return null;
+ const chosen=picked.filter(d=>days.includes(d)),toA=chosen.filter(d=>correctionTarget(person.days[d].mark)==='A'),toP=chosen.filter(d=>correctionTarget(person.days[d].mark)==='P');
+ const tick=(list,on)=>setPicked(on?[...new Set([...picked,...list])]:picked.filter(d=>!list.includes(d)));
  const run=async(what,fn)=>{setBusy(what);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy('');}};
  const submit=()=>run('save',async()=>{
-  const answer=await ask('/api/final-roster/correction',{method:'POST',body:JSON.stringify({site,date,number:person.number,to,reason,remark})});
-  if(answer.done)onChanged(`${shortDate(date)} of ${person.name} made Absent.`);
-  else{setAsked(answer.correction);setOtp('');setRemark('');}
+  const items=[...toA.map(date=>({date,number:person.number,to:'A',reason:reasonA,remark})),...toP.map(date=>({date,number:person.number,to:'P',reason:reasonP,remark}))];
+  const answer=await ask('/api/final-roster/correction/many',{method:'POST',body:JSON.stringify({site,items})});
+  setPicked([]);setRemark('');setOtp('');
+  if(answer.waiting)setAsked(answer.waiting);
+  if(answer.saved.length||!answer.waiting)onChanged(`${answer.saved.length} day${answer.saved.length===1?'':'s'} of ${person.name} made Absent.${answer.waiting?` ${answer.waiting.count} day${answer.waiting.count===1?'':'s'} wait for ${CORRECTION_OTP_NAME}'s OTP.`:''}`);
  });
  const verify=()=>run('verify',async()=>{
   const answer=await ask('/api/final-roster/correction/verify',{method:'POST',body:JSON.stringify({id:asked.id,otp})});
-  setAsked(null);setOtp('');onChanged(`${shortDate(answer.correction.date)} of ${person.name} made Present with ${CORRECTION_OTP_NAME}'s OTP.`);
+  setAsked(null);setOtp('');onChanged(`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} of ${person.name} made Present with ${CORRECTION_OTP_NAME}'s OTP.`);
  });
+ const group=(title,list)=>list.length>0&&<fieldset className="fr-correct-days"><legend>{title} <button type="button" onClick={()=>tick(list,!list.every(d=>picked.includes(d)))}>{list.every(d=>picked.includes(d))?'Clear all':'Tick all'}</button></legend>
+  {list.map(d=><label key={d}><input type="checkbox" checked={picked.includes(d)} onChange={e=>tick([d],e.target.checked)}/> {shortDate(d)} · {showMark(person.days[d].mark)}</label>)}</fieldset>;
+ const ready=chosen.length>0&&(!toA.length||reasonA)&&(!toP.length||reasonP);
  return <>
   {days.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void submit();}}>
    <h2>Change Present to Absent, or Absent to Present</h2>
+   <p className="am-note">Tick one day or many. Present to Absent is saved at once, without an OTP. All the Absent to Present days you tick go under one OTP, sent only to {CORRECTION_OTP_NAME} and valid {CORRECTION_OTP_MINUTES} minutes.</p>
+   {group('Present or Half day: make Absent',days.filter(d=>correctionTarget(person.days[d].mark)==='A'))}
+   {group(`Absent: make Present (${CORRECTION_OTP_NAME}'s OTP)`,days.filter(d=>correctionTarget(person.days[d].mark)==='P'))}
    <div className="am-grid">
-    <label>Date<select required value={date} onChange={e=>setDate(e.target.value)}>{days.map(d=><option key={d} value={d}>{shortDate(d)} · now {showMark(person.days[d].mark)} · make it {correctionTarget(person.days[d].mark)==='A'?'Absent':'Present'}</option>)}</select></label>
-    <label>Reason<select required value={reason} onChange={e=>setReason(e.target.value)}><option value="">Choose the reason</option>{(CORRECTION_REASONS[to]||[]).map((r,i)=><option key={r} value={r}>{i+1}. {r}</option>)}</select></label>
+    {toA.length>0&&<label>Reason, Present to Absent ({toA.length})<select required value={reasonA} onChange={e=>setReasonA(e.target.value)}><option value="">Choose the reason</option>{CORRECTION_REASONS.A.map((r,i)=><option key={r} value={r}>{i+1}. {r}</option>)}</select></label>}
+    {toP.length>0&&<label>Reason, Absent to Present ({toP.length})<select required value={reasonP} onChange={e=>setReasonP(e.target.value)}><option value="">Choose the reason</option>{CORRECTION_REASONS.P.map((r,i)=><option key={r} value={r}>{i+1}. {r}</option>)}</select></label>}
     <label>Remark (kept for audit)<input required minLength={CORRECTION_REMARK_MIN} maxLength={500} value={remark} onChange={e=>setRemark(e.target.value)} placeholder="Who verified it, and what happened"/></label>
    </div>
-   <p className="am-note">{to==='A'?'Present to Absent is saved at once, without an OTP. Making it Present again needs '+CORRECTION_OTP_NAME+'\'s OTP.':`Absent to Present needs an OTP. It goes only to ${CORRECTION_OTP_NAME} and is valid ${CORRECTION_OTP_MINUTES} minutes.`} The trip card and the punches are not changed; your name, the time, the reason and the remark are kept.</p>
-   <button type="submit" disabled={Boolean(busy)||!reason}>{busy==='save'?'Saving…':to==='A'?'Make this day Absent':`Send OTP to ${CORRECTION_OTP_NAME}`}</button>
+   <p className="am-note">The trip card and the punches are not changed; your name, the time, the reason and the remark are kept with every day.</p>
+   <button type="submit" disabled={Boolean(busy)||!ready}>{busy==='save'?'Saving…':!chosen.length?'Tick the days':toP.length?`${toA.length?`Make ${toA.length} Absent and s`:'S'}end one OTP for ${toP.length} day${toP.length===1?'':'s'}`:`Make ${toA.length} day${toA.length===1?'':'s'} Absent`}</button>
   </form>}
   {asked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void verify();}}>
-   <h2>Enter {CORRECTION_OTP_NAME}'s OTP · {shortDate(asked.date)} Absent to Present</h2>
-   <p className="am-note">The OTP was sent to {CORRECTION_OTP_NAME} only ({(asked.channels||[]).join(', ')||'Telegram'}). It is valid {CORRECTION_OTP_MINUTES} minutes{asked.expiresAt?`, until ${new Date(asked.expiresAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} IST`:''}. Reason: {asked.reason} Remark: {asked.remark}</p>
+   <h2>Enter {CORRECTION_OTP_NAME}'s OTP · {asked.items.length} day{asked.items.length===1?'':'s'} Absent to Present</h2>
+   <p className="am-note">One OTP was sent to {CORRECTION_OTP_NAME} only ({(asked.channels||[]).join(', ')||'Telegram'}) for: {asked.items.map(item=>shortDate(item.date)).join(', ')}. It is valid {CORRECTION_OTP_MINUTES} minutes{asked.expiresAt?`, until ${new Date(asked.expiresAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} IST`:''}. Nothing changes until it is entered.</p>
    <div className="am-grid"><label>OTP (6 digits)<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label></div>
-   <button type="submit" disabled={Boolean(busy)||otp.length!==6}>{busy==='verify'?'Checking…':'Make this day Present'}</button>
+   <button type="submit" disabled={Boolean(busy)||otp.length!==6}>{busy==='verify'?'Checking…':`Make ${asked.items.length} day${asked.items.length===1?'':'s'} Present`}</button>
   </form>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </>;

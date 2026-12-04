@@ -6,7 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {createFinalRoster} from '../server/routes/final-roster.mjs';
 import {buildRoster} from '../shared/final-roster.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
-import {CORRECTION_REASONS,CORRECTION_OTP_LOGINS,CORRECTION_OTP_MINUTES,correctionRefusal,correctedDay,correctionTarget,correctionNeedsOtp,correctionExpiresAt,correctionOtpText} from '../shared/roster-correction.mjs';
+import {CORRECTION_REASONS,CORRECTION_OTP_LOGINS,CORRECTION_OTP_MINUTES,correctionRefusal,correctedDay,correctionTarget,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../shared/roster-correction.mjs';
 
 const TO_A=CORRECTION_REASONS.A[0],TO_P=CORRECTION_REASONS.P[0],REMARK='Verified by the Shift In-charge on the day';
 
@@ -28,7 +28,7 @@ test('the rule: six reasons each way, P or HD to A, A to P, OTP only for A to P 
  assert.match(correctedDay({mark:'A'},{to:'P',reason:TO_P,remark:REMARK,by:'hr.one'}).note,/A made P by hr.one with Mohit Chadda's OTP/);
  assert.equal(correctedDay({mark:'A'},{to:'A',reason:TO_A,remark:REMARK}).mark,'A','a correction whose starting mark is gone changes nothing');
  assert.match(correctionOtpText({site:'Majri OC',date:'2026-11-12',employee:'CMPL2602 Anita',requestedBy:'HR One',reason:TO_P,remark:REMARK,otp:'123456'}),/Absent → Present[\s\S]*OTP: 123456[\s\S]*Valid 60 minutes/);
- for(const [method,path] of [['POST','/api/final-roster/correction'],['POST','/api/final-roster/correction/verify'],['GET','/api/final-roster/corrections']]){
+ for(const [method,path] of [['POST','/api/final-roster/correction'],['POST','/api/final-roster/correction/verify'],['POST','/api/final-roster/correction/many'],['GET','/api/final-roster/corrections']]){
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misAccess:['Employee master'],misMobileAccess:[]}},{path,method}),true,path);
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misAccess:['Reports'],misMobileAccess:[]}},{path,method}),false,path);
  }
@@ -131,4 +131,41 @@ test('buildRoster applies a live correction to the day and to the payable days',
  const fixed=buildRoster({...base,corrections:[{number:'8812',date:'2026-11-10',to:'A',reason:TO_A,remark:REMARK,by:'hr.one'}]}).people.find(p=>p.number==='8812');
  assert.equal(fixed.days['2026-11-10'].mark,'A');
  assert.equal(fixed.payableDays,line.payableDays-1);
+});
+
+test('many days with a single OTP: Present to Absent days are saved at once, all the Absent to Present days wait for one OTP',async t=>{
+ const {db,roster,clock,otps,hr}=await fixture();
+ t.after(()=>db.close());
+ const item=(date,to,number='8812')=>({date,number,to,reason:to==='A'?TO_A:TO_P,remark:REMARK});
+ await refused(roster.correctMany({site:'Majri OC',items:[],...hr}),400,/Tick at least one day/);
+ await refused(roster.correctMany({site:'Majri OC',items:[item('2026-11-12','P'),item('2026-12-01','P')],...hr}),400,/days of one month/);
+ await refused(roster.correctMany({site:'Majri OC',items:[item('2026-11-12','P'),item('2026-11-12','P')],...hr}),400,/ticked twice/);
+ // One day that is refused stops the whole request: nothing is saved, no OTP goes out.
+ await refused(roster.correctMany({site:'Majri OC',items:[item('2026-11-10','A'),item('2026-11-12','P'),item('2026-11-11','P')],...hr}),400,/11-11-2026 CMPL8812 Ramesh Driver: Only an Absent/);
+ assert.deepEqual([otps.length,(await roster.corrections({month:'2026-11',scope:{sites:null}})).corrections.length],[0,0]);
+ // Only Present to Absent: no OTP at all.
+ const absent=await roster.correctMany({site:'Majri OC',items:[item('2026-11-10','A'),item('2026-11-10','A','2602')],...hr});
+ assert.deepEqual([absent.done,absent.saved.length,absent.waiting,otps.length],[true,2,null,0]);
+ // Mixed: one P to A saved at once, three A to P (two people) under ONE OTP.
+ const mixed=await roster.correctMany({site:'majri ob',items:[item('2026-11-11','A'),item('2026-11-12','P'),item('2026-11-13','P'),item('2026-11-10','P','CMPL2602')],...hr});
+ assert.deepEqual([mixed.done,mixed.saved.map(c=>c.date),mixed.waiting.count,mixed.waiting.sentTo,new Date(mixed.waiting.expiresAt).toISOString(),otps.length],[false,['2026-11-11'],3,['mohitchadda'],'2026-12-02T07:00:00.000Z',1]);
+ assert.deepEqual(otps[0].logins,['mohitchadda']);
+ assert.match(otps[0].message,/Absent → Present · 3 days · Majri OC[\s\S]*1\. 12-11-2026 · CMPL8812 Ramesh Driver[\s\S]*3\. 10-11-2026 · CMPL2602 Anita Wankhede[\s\S]*1 Present → Absent day was saved[\s\S]*Valid 60 minutes[\s\S]*ONE OTP makes all 3 days Present/);
+ assert.deepEqual([(await markOf(roster,'8812','2026-11-11')).mark,(await markOf(roster,'8812','2026-11-12')).mark],['A','A'],'P to A is live, A to P waits');
+ const waiting=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).correctionRequests;
+ assert.deepEqual([waiting.length,new Set(waiting.map(w=>w.batch)).size,waiting[0].batch],[3,1,mixed.waiting.id]);
+ await refused(roster.verifyCorrection({id:mixed.waiting.id,otp:otps[0].otp,login:'hr.two'}),403,/Only the person who asked, or Mohit Chadda/);
+ await refused(roster.verifyCorrection({id:mixed.waiting.id,otp:otps[0].otp==='000000'?'111111':'000000',...hr}),400,/Wrong OTP. 4 attempts left/);
+ clock.now+=59*60000;
+ const done=await roster.verifyCorrection({id:mixed.waiting.id,otp:otps[0].otp,login:'mohitchadda'});
+ assert.deepEqual([done.done,done.corrections.length,done.corrections.every(c=>c.status==='live'&&c.approvedBy==='mohitchadda')],[true,3,true]);
+ assert.deepEqual([(await markOf(roster,'8812','2026-11-12')).mark,(await markOf(roster,'8812','2026-11-13')).mark,(await markOf(roster,'2602','2026-11-10')).mark],['P','P','P']);
+ await refused(roster.verifyCorrection({id:mixed.waiting.id,otp:otps[0].otp,...hr}),400,/already used/);
+ // The OTP of many days also stops after 60 minutes, for every day of it; any one day's reference opens the same request.
+ clock.now+=2*60000;
+ const late=await roster.correctMany({site:'Majri OC',items:[item('2026-11-14','P'),item('2026-11-15','P')],...hr});
+ clock.now+=61*60000;
+ await refused(roster.verifyCorrection({id:late.waiting.items[1].id,otp:otps[1].otp,...hr}),400,/expired/i);
+ assert.equal((await markOf(roster,'8812','2026-11-14')).mark,'A');
+ assert.match(correctionBatchOtpText({site:'Majri OC',requestedBy:'HR One',otp:'123456',present:Array.from({length:30},(_,i)=>({date:'2026-11-'+String(i+1).padStart(2,'0'),employee:'CMPL1 A',reason:TO_P,remark:REMARK}))}),/25\. 25-11-2026[\s\S]*… and 5 more[\s\S]*all 30 days/);
 });

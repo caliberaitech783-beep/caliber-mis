@@ -52,5 +52,15 @@ export function correctedDay(day,fix){
  return {...day,mark:fix.to,...(fix.to==='A'?{ot:0}:{}),corrected:{from:day.mark,to:fix.to,reason:text(fix.reason),remark:text(fix.remark),by:who,at:fix.at||null},
   note:`${text(day.note)} · ${day.mark} made ${fix.to} by ${who}${otp}: ${text(fix.reason)} Remark: ${text(fix.remark)}`.replace(/^ · /,'')};
 }
+// One OTP for many Absent to Present days of a site: every day is named (the first CORRECTION_OTP_LINES; the rest counted).
+export const CORRECTION_BATCH_MAX=100;
+export const CORRECTION_OTP_LINES=25;
+const dmy=date=>`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(0,4)}`;
+export function correctionBatchOtpText({site,requestedBy,otp,present=[],absent=0}){
+ const shown=present.slice(0,CORRECTION_OTP_LINES),more=present.length-shown.length,reasons=[...new Set(present.map(p=>text(p.reason)))],remarks=[...new Set(present.map(p=>text(p.remark)))];
+ return ['Pulse-II Final Attendance Roster',`Absent → Present · ${present.length} day${present.length===1?'':'s'} · ${site}`,`Asked by: ${requestedBy}`,'',...shown.map((p,i)=>`${i+1}. ${dmy(p.date)} · ${p.employee}`),...(more>0?[`… and ${more} more`]:[]),'',
+  ...reasons.map(r=>`Reason: ${r}`),...remarks.map(r=>`Remark: ${r}`),...(absent?[`(${absent} Present → Absent day${absent===1?' was':'s were'} saved with this request, without an OTP.)`]:[]),'',
+  `OTP: ${otp}`,`Valid ${CORRECTION_OTP_MINUTES} minutes, single use. This ONE OTP makes all ${present.length} day${present.length===1?'':'s'} Present. Give it only if every day above should be Present.`].join('\n');
+}
 export const correctionOtpText=({site,date,employee,requestedBy,reason,remark,otp})=>
  `Pulse-II Final Attendance Roster\nAbsent → Present\n${site} · ${date}\n${employee}\nAsked by: ${requestedBy}\nReason: ${reason}\nRemark: ${remark}\n\nOTP: ${otp}\nValid ${CORRECTION_OTP_MINUTES} minutes, single use. Give it only if this day should be Present.`;

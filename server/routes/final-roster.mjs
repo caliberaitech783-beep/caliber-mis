@@ -29,7 +29,7 @@ import {indiaToday} from '../../shared/vtc-training.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {approversFor,scopeCovers,siteKey as approvalSiteKey,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,correctionRefusal,correctionNeedsOtp,correctionExpiresAt,correctionOtpText} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_BATCH_MAX,correctionRefusal,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
@@ -61,7 +61,9 @@ export const FINAL_ROSTER_SCHEMA=`
   employee_name TEXT NOT NULL DEFAULT '',from_mark TEXT NOT NULL,to_mark TEXT NOT NULL CHECK(to_mark IN ('A','P')),reason TEXT NOT NULL,remark TEXT NOT NULL,
   requested_by TEXT NOT NULL,requested_name TEXT NOT NULL DEFAULT '',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),status TEXT NOT NULL DEFAULT 'live',
   sent_to TEXT[] NOT NULL DEFAULT '{}',channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT,expires_at TIMESTAMPTZ,attempts INTEGER NOT NULL DEFAULT 0,used_at TIMESTAMPTZ,used_by TEXT,
-  replaced_at TIMESTAMPTZ,replaced_by TEXT);
+  replaced_at TIMESTAMPTZ,replaced_by TEXT,batch_id UUID);
+ ALTER TABLE mis_roster_day_corrections ADD COLUMN IF NOT EXISTS batch_id UUID;
+ CREATE INDEX IF NOT EXISTS mis_roster_day_corrections_batch ON mis_roster_day_corrections(batch_id) WHERE batch_id IS NOT NULL;
  CREATE UNIQUE INDEX IF NOT EXISTS mis_roster_day_corrections_live ON mis_roster_day_corrections(site_key,book_date,employee_number) WHERE status='live' AND replaced_at IS NULL;
  CREATE INDEX IF NOT EXISTS mis_roster_day_corrections_day ON mis_roster_day_corrections(book_date,site_key);`;
 
@@ -417,7 +419,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  const dateOf=value=>typeof value==='string'?value.slice(0,10):new Date(value.getTime()-value.getTimezoneOffset()*60000).toISOString().slice(0,10);
  const publicCorrection=row=>row&&{id:row.id,site:row.site,date:dateOf(row.date||row.book_date),number:row.employee_number,name:row.employee_name,
   from:row.from_mark,to:row.to_mark,reason:row.reason,remark:row.remark,status:row.replaced_at?'replaced':row.status,by:row.requested_name||row.requested_by,at:row.requested_at,sentTo:row.sent_to||[],channels:row.channels||[],
-  expiresAt:row.expires_at||null,approvedBy:row.used_by||'',approvedAt:row.used_at||null,replacedAt:row.replaced_at||null};
+  expiresAt:row.expires_at||null,approvedBy:row.used_by||'',approvedAt:row.used_at||null,replacedAt:row.replaced_at||null,batch:row.batch_id||''};
  const CORRECTION_COLUMNS='*,book_date::text AS date';
  const retire=(client,siteKey,date,number,at_,by)=>client.query("UPDATE mis_roster_day_corrections SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND status='live' AND replaced_at IS NULL",[siteKey,date,number,at_,by]);
  async function correct({site,date,number,to,reason,remark,login,name}){
@@ -451,7 +453,58 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,'sent',$14,$15,$16,$17) RETURNING ${CORRECTION_COLUMNS}`,[...values,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),correctionExpiresAt(now())])).rows[0];
   return {done:false,correction:publicCorrection(saved)};
  }
- // The OTP, entered by the person who asked or by Mohit Chadda. Right: the day is Present. Wrong: counted, five at most.
+ // Many days in one request (owner, 4 Dec 2026: "give option to make multiple A to P and P to A with single OTP"): days of
+ // one site and month, of one person or many. Every day is checked first; one that is refused stops the whole request and
+ // nothing is saved. Present to Absent days are saved at once; all the Absent to Present days wait for ONE OTP to Mohit Chadda.
+ async function correctMany({site,items,login,name}){
+  const list=Array.isArray(items)?items:[];
+  if(!list.length)throw fail(400,'Tick at least one day.');
+  if(list.length>CORRECTION_BATCH_MAX)throw fail(400,`At most ${CORRECTION_BATCH_MAX} days go in one request.`);
+  const months=new Set(list.map(item=>String(item?.date||'').slice(0,7)));
+  if(list.some(item=>!validDate(item?.date))||months.size!==1)throw fail(400,'Choose days of one month.');
+  const at=place(site,[...months][0]),who=lower(login),requestedName=clean(name,80)||who,at_=iso();
+  await ensure();
+  await refuseLocked(pool,at.siteKey,at.month);
+  const roster=await liveRoster(at),seen=new Set(),rows=[];
+  for(const item of list){
+   const no=employeeNumber(item.number),date=item.date,why=clean(item.reason,600),note=clean(item.remark,500),line=no?roster.people.find(p=>p.number===no):null,day=line?.days[date];
+   const label=`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(0,4)}${line?` CMPL${no} ${line.name}`:''}`;
+   if(!line||!day)throw fail(409,`${label}: this person is not on the roster of the site for this month.`);
+   if(date>today())throw fail(409,`${label}: this date has not arrived.`);
+   if(seen.has(no+'|'+date))throw fail(400,`${label}: the same day is ticked twice.`);
+   seen.add(no+'|'+date);
+   const refusal=correctionRefusal({mark:day.mark,to:item.to,reason:why,remark:note});
+   if(refusal)throw fail(400,`${label}: ${refusal}`);
+   rows.push({id:randomUUID(),no,date,name:line.name,from:day.mark,to:item.to,why,note});
+  }
+  const toPresent=rows.filter(r=>correctionNeedsOtp(r.to)),toAbsent=rows.filter(r=>!correctionNeedsOtp(r.to));
+  let batch=null,otp='',delivery=null,stale=[];
+  if(toPresent.length){
+   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+   const asked=new Set(toPresent.map(r=>r.no+'|'+r.date));
+   const waiting=(await pool.query("SELECT id,requested_at,employee_number,book_date::text AS date FROM mis_roster_day_corrections WHERE site_key=$1 AND status='sent' AND book_date BETWEEN $2::date AND $3::date",[at.siteKey,at.range.from,at.range.to])).rows.filter(w=>asked.has(w.employee_number+'|'+w.date));
+   if(waiting.some(w=>resendTooSoon(w.requested_at,{now:now()})))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
+   batch=randomUUID();otp=generateOtp();stale=waiting.map(w=>w.id);
+   delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:correctionBatchOtpText({site:at.site,requestedBy:requestedName,otp,present:toPresent.map(r=>({date:r.date,employee:`CMPL${r.no} ${r.name}`,reason:r.why,remark:r.note})),absent:toAbsent.length}),otp,eventKey:'final-roster-correction-otp:'+batch});
+   if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+  }
+  return transaction(async client=>{
+   await refuseLocked(client,at.siteKey,at.month);
+   if(stale.length)await client.query("UPDATE mis_roster_day_corrections SET status='cancelled' WHERE id=ANY($1::uuid[]) AND status='sent'",[stale]);
+   const values=r=>[r.id,at.siteKey,at.site,r.date,r.no,r.name,r.from,r.to,r.why,r.note,who,requestedName,at_];
+   const saved=[],waits=[];
+   for(const r of toAbsent){
+    await retire(client,at.siteKey,r.date,r.no,at_,r.id);
+    saved.push((await client.query(`INSERT INTO mis_roster_day_corrections(id,site_key,site,book_date,employee_number,employee_name,from_mark,to_mark,reason,remark,requested_by,requested_name,requested_at,status)
+     VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,'live') RETURNING ${CORRECTION_COLUMNS}`,values(r))).rows[0]);
+   }
+   for(const r of toPresent)waits.push((await client.query(`INSERT INTO mis_roster_day_corrections(id,site_key,site,book_date,employee_number,employee_name,from_mark,to_mark,reason,remark,requested_by,requested_name,requested_at,status,sent_to,channels,otp_hash,expires_at,batch_id)
+     VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,'sent',$14,$15,$16,$17,$18) RETURNING ${CORRECTION_COLUMNS}`,[...values(r),delivery.sentTo,delivery.channels||[],hashOtp(batch,otp),correctionExpiresAt(now()),batch])).rows[0]);
+   return {done:!waits.length,saved:saved.map(publicCorrection),waiting:waits.length?{id:batch,count:waits.length,sentTo:delivery.sentTo,channels:delivery.channels||[],expiresAt:waits[0].expires_at,items:waits.map(publicCorrection)}:null};
+  });
+ }
+ // The OTP, entered by the person who asked or by Mohit Chadda. Right: the day is Present (every day of the request, when
+ // one OTP was asked for many days). Wrong: counted, five at most. id: the request of one day, or of many.
  async function verifyCorrection({id,otp,login,allowed=null}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
@@ -459,22 +512,28 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const client=await pool.connect();
   try{
    await client.query('BEGIN');
-   const found=(await client.query(`SELECT ${CORRECTION_COLUMNS} FROM mis_roster_day_corrections WHERE id=$1 FOR UPDATE`,[id])).rows[0];
+   const one=(await client.query(`SELECT ${CORRECTION_COLUMNS} FROM mis_roster_day_corrections WHERE id=$1 FOR UPDATE`,[id])).rows[0];
+   const group=one?one.batch_id:id;
+   const all=group?(await client.query(`SELECT ${CORRECTION_COLUMNS} FROM mis_roster_day_corrections WHERE batch_id=$1 ORDER BY book_date,employee_number FOR UPDATE`,[group])).rows:one?[one]:[];
+   const open=all.filter(r=>r.status==='sent'),found=open[0]||all[0];
    const row=found&&found.to_mark==='P'&&found.otp_hash?found:null;
    const approver=row&&(row.sent_to||[]).includes(who);
    if(row&&who!==row.requested_by&&!approver)throw fail(403,`Only the person who asked, or ${CORRECTION_OTP_NAME}, can enter this OTP.`);
    if(row&&!approver&&allowed&&!allowed(row.site))throw fail(403,'This location is not assigned to your login.');
-   const check=checkOtpAttempt(row&&row.status==='live'?{...row,status:'used'}:row,otp,{now:now()});
+   const check=checkOtpAttempt(row&&{...row,id:row.batch_id||row.id,status:row.status==='live'?'used':row.status},otp,{now:now()});
    if(!check.ok){
-    if(row&&row.status==='sent'&&(check.status!==row.status||(check.attempts??row.attempts)!==row.attempts))await client.query('UPDATE mis_roster_day_corrections SET status=$2,attempts=$3 WHERE id=$1',[row.id,check.status,check.attempts??row.attempts]);
+    if(row&&row.status==='sent'&&(check.status!==row.status||(check.attempts??row.attempts)!==row.attempts))await client.query("UPDATE mis_roster_day_corrections SET status=$2,attempts=$3 WHERE id=ANY($1::uuid[]) AND status='sent'",[open.map(r=>r.id),check.status,check.attempts??row.attempts]);
     await client.query('COMMIT');
     throw fail(400,check.message);
    }
    await refuseLocked(client,row.site_key,row.date.slice(0,7));
-   await retire(client,row.site_key,row.date,row.employee_number,at_,row.id);
-   const saved=(await client.query(`UPDATE mis_roster_day_corrections SET status='live',used_at=$2,used_by=$3 WHERE id=$1 RETURNING ${CORRECTION_COLUMNS}`,[row.id,at_,who])).rows[0];
+   const made=[];
+   for(const r of open){
+    await retire(client,r.site_key,r.date,r.employee_number,at_,r.id);
+    made.push((await client.query(`UPDATE mis_roster_day_corrections SET status='live',used_at=$2,used_by=$3 WHERE id=$1 RETURNING ${CORRECTION_COLUMNS}`,[r.id,at_,who])).rows[0]);
+   }
    await client.query('COMMIT');
-   return {done:true,correction:publicCorrection(saved)};
+   return {done:true,correction:publicCorrection(made[0]),corrections:made.map(publicCorrection)};
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
  }
@@ -570,7 +629,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,correct,verifyCorrection,corrections,staffOt,holidays,addHoliday,removeHoliday,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
+ return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,addHoliday,removeHoliday,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
@@ -595,10 +654,16 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
   audit(req,result.done?'Make a Present day Absent':'Ask Mohit Chadda for the OTP to make an Absent day Present',`${site} ${c.date} CMPL${c.number}`,{employee:c.name,from:c.from,to:c.to,reason:c.reason,remark:c.remark,sentTo:c.sentTo});
   res.json(result);
  }));
+ app.post('/api/final-roster/correction/many',...protect,wrap(async(req,res)=>{
+  const body=req.body||{},site=mine(req,body.site),result=await roster.correctMany({site,items:body.items,...who(req)});
+  const brief=c=>`${c.date} CMPL${c.number} ${c.from}>${c.to}`;
+  audit(req,result.waiting?'Ask Mohit Chadda for one OTP to make many Absent days Present':'Make Present days Absent',`${site} ${[...result.saved,...(result.waiting?.items||[])].length} days`,{madeAbsent:result.saved.map(brief),waitingForOtp:(result.waiting?.items||[]).map(brief),sentTo:result.waiting?.sentTo||[]});
+  res.json(result);
+ }));
  app.post('/api/final-roster/correction/verify',...protect,wrap(async(req,res)=>{
   const result=await roster.verifyCorrection({id:req.body?.id,otp:req.body?.otp,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)});
   const c=result.correction;
-  audit(req,'Make an Absent day Present with Mohit Chadda\'s OTP',`${c.site} ${c.date} CMPL${c.number}`,{employee:c.name,from:c.from,to:c.to,reason:c.reason,remark:c.remark,askedBy:c.by});
+  audit(req,'Make an Absent day Present with Mohit Chadda\'s OTP',`${c.site} ${c.date} CMPL${c.number}`,{employee:c.name,from:c.from,to:c.to,reason:c.reason,remark:c.remark,askedBy:c.by,days:result.corrections.map(d=>`${d.date} CMPL${d.number}`)});
   res.json(result);
  }));
  app.get('/api/final-roster/corrections',...protect,wrap(async(req,res)=>{res.json(await roster.corrections({month:month(req),site:req.query.site?mine(req,req.query.site):'',scope:req.logBookScope}));}));
