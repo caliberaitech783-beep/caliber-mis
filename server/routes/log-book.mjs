@@ -33,7 +33,8 @@ import {assertNoCrossCardOverlap} from '../rules/cross-card-overlap.mjs';
 import {registerMeterFault,attachMeterFaultApproval} from './vlb-meter-fault.mjs';
 import {registerTripExceptions,approvedExceptionRules} from './trip-exceptions.mjs';
 import {registerCardCorrection} from './vlb-card-correction.mjs';
-import {registerOtReview} from './ot-review.mjs';
+import {registerOtReview,validResolutions} from './ot-review.mjs';
+import {registerOtSteps} from './ot-steps-api.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
 import {vlbBatchActor} from '../rules/vlb-batch-access.mjs';
 import {registerVlbBatches} from './vlb-batches.mjs';
@@ -419,13 +420,17 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // One-card correction in a closed batch by MIS (owner, 1 Dec 2026, R7).
  registerCardCorrection(app,{pool,protect});
  // Check and resolve for OT REVIEW rows (owner, 1 Dec 2026, R6); its routes sit under /api/reports, which Reports access opens.
- registerOtReview(app,{pool,protect});
+ const otReview=registerOtReview(app,{pool,protect});
  const batchEditAccess=(req,res,next)=>req.query?.siteBatchEdit==='1'?next():requireAdministrator(req,res,next);
  // The public holidays the attendance register marks PH / PH-P (owner, 3 Dec 2026), as the Final Attendance Roster does.
  registerRegisterHolidays(app,{pool,protect});
  // The site lists OT, Shift-wise, the register and the HR feed are opened with; the 4 a.m. run warms those reads for each.
  const reportScopes=createReportScopes({pool});
  const manpowerReports=registerManpowerReports(app,{pool,protect,ensureBooks:ensure,withHandovers:withVlbTripHandovers,lane,scopes:reportScopes});
+ // Stage 2b (4 Dec 2026): OT & Multiple Duties asks for the steps on screen (ot-steps-api.mjs); the plan of the dates is
+ // read as the OT report reads it, and Date by shift reads the review resolutions (R6) of the dates at each press.
+ const otSteps=registerOtSteps(app,{protect,ensure,readReading:manpowerReports.otReading,
+  readResolutions:async input=>{await otReview.ensure();return validResolutions(pool,input);},noteScope:sites=>reportScopes.note(sites)});
  registerBiometricAttendance(app,{pool,protect,ensureBooks:ensure});
  registerAttendanceSheetCheck(app,{pool,protect});
  const attendanceAccess=(req,res,next)=>{

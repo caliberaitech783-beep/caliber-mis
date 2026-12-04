@@ -287,6 +287,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  const keptViews=viewWeeks?new Map(Object.keys(MANPOWER_VIEWS).map(view=>[view,createKeptPieces({pool,memory:viewWeeks,family:'manpower-'+view,keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep,version:rulesVersion})])):null;
  const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays,...(keptViews?keptViews.values():[])].filter(Boolean);
  const otSeen=new Map(),rememberOt=(slot,parts)=>{otSeen.delete(slot);otSeen.set(slot,parts);if(otSeen.size>4000)otSeen.delete(otSeen.keys().next().value);};
+ // The order the OT readings began in (see readOtWeeks): the step thread never replaces a reading with an older one.
+ let otReadingSeq=0;
  app.get('/api/reports/manpower',...protect,async(req,res,next)=>{
   try{
    const filters=manpowerFilters(req.query);
@@ -350,8 +352,13 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // timing gets the Server-Timing header of the read that built the answer.
  // piecesOnly (the 4 a.m. warm): builds and keeps the dates that are missing and puts no answer together; its own lane key,
  // so it never hands its result to a person's read or takes theirs.
- const readOtWeeks=(req,filters,timing={},{piecesOnly=false}={})=>lane.run(reportKey(piecesOnly?'manpower-ot-pieces':'manpower-ot',req),async()=>{
-  let client;const builds=[];
+ // reading (the OT step presses, Stage 2b, 4 Dec 2026; server/routes/ot-steps-api.mjs): puts no answer together either and
+ // gives the plan of the dates, {key, slot, seq, days:[{date, json}], filters, scope}, which the OT step thread joins and
+ // keeps by its key: the keys of its dates, so any change to a date gives a new key. Every date gets its key, kept or not.
+ // The plan is kept 15 s on the lane, so the step presses of one open read the database once; fresh (Refresh) reads it
+ // again and the presses after it use that plan. Its lane key holds the filters (the press's are in its body).
+ const readOtWeeks=(req,filters,timing={},{piecesOnly=false,reading=false,fresh=false}={})=>lane.run(reportKey(reading?'manpower-ot-reading':piecesOnly?'manpower-ot-pieces':'manpower-ot',req,{filters}),async()=>{
+  let client;const builds=[];const seq=++otReadingSeq;
   const watch=otTimes.start(),about={days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1};
   try{
    client=await pool.connect();
@@ -380,7 +387,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const signedDays=[...signatures.values()];
    const plans=dates.map(date=>{
     const plan={date,kept:Boolean(otDates)&&keepsDate(date)};
-    if(plan.kept){
+    if(plan.kept||reading){
      const range=manpowerFilters({...filters,from:date,to:date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
      const parts={mastersKey,batches:batches.filter(b=>near(b.report_date)),entries:present.filter(r=>r.date===date),changes:hrAbsent.filter(c=>near(c.date)),
       days:signedDays.filter(d=>near(d.date)).map(d=>[d.site,d.date,d.signature,marks.get(d.site+'\u0000'+d.date)||'']),clock:clockMark(shifts,[date],now)};
@@ -391,7 +398,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    });
    watch.mark('keys');
    // Each date: kept (in memory, or in the database), or missing. Why a date kept before is missing now is noted (otKeyChange).
-   if(keptOt)await keptOt.load(client,plans.map(plan=>plan.key));
+   if(keptOt)await keptOt.load(client,plans.filter(plan=>plan.kept).map(plan=>plan.key));
    const pieces=new Map(),missing=[],why=new Set();
    for(const plan of plans){
     const kept=plan.kept?keptOt.get(plan.key):null;
@@ -432,15 +439,22 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    await Promise.all(builds);
    watch.mark('build');
    if(piecesOnly)return {dates:plans.length,built:missing.length};
-   const text=await buildInWorker('manpower-ot-answer',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope});
-   watch.mark('answer');
+   const text=reading?null:await buildInWorker('manpower-ot-answer',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope});
+   if(!reading)watch.mark('answer');
    const steps=watch.done({...about,from:missing.length?'build':'kept dates',dates:plans.length,datesKept:plans.length-missing.length,datesBuilt:missing.length,builds:runs.length,
-    ...(why.size?{builtAgain:[...why].sort().slice(0,12)}:{}),mastersKept,...(otDays?{daysRead,daysKept}:{})});
+    ...(why.size?{builtAgain:[...why].sort().slice(0,12)}:{}),mastersKept,...(otDays?{daysRead,daysKept}:{}),...(reading?{reading:true}:{})});
    timing.header=steps.header;
+   if(reading)return {key:fingerprint('ot-reading',plans.map(plan=>plan.key)),slot:fingerprint('ot-reading-slot',sortedSites(scope.sites),sortedSites(sites),filters),seq,
+    days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope,stats:{dates:plans.length,datesBuilt:missing.length}};
    return text;
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await Promise.allSettled(builds);throw error;}
   finally{client?.release();}
- });
+ },reading?{refresh:fresh}:{});
+ // The plan of the OT dates for the step presses (see readOtWeeks), within the caller's sites.
+ const otReading=(req,filters,{fresh=false}={})=>{
+  if(filters.site)requireLogBookSite(req.logBookScope,filters.site);
+  return readOtWeeks(req,filters,{},{reading:true,fresh});
+ };
  // 4 Dec 2026 (Stage 2): each week of a view is kept (in memory, and in the database for a fresh server) by a key made of
  // everything it is built from: the view, the login's sites and the sites read, the week's dates and filters, the masters,
  // the batches of the week and the day on either side, the site names of every batch of the dates asked (the build names
@@ -809,5 +823,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // kept: the database tier of the stores (flush: every write queued so far made; stats: per store).
- return {hrFeedDays,attendanceRead,warm,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null}};
+ return {hrFeedDays,attendanceRead,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null}};
 }
