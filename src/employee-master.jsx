@@ -11,6 +11,7 @@ import {EMPLOYEE_FIELDS} from '../shared/employee-master-fields.mjs';
 import {employeeSiteSheets} from './employee-site-export.mjs';
 import HrMasterImport from './hr-master-import.jsx';
 import EmployeeSiteMoves from './employee-site-moves.jsx';
+import CdirHrCompare from './cdir-hr-compare.jsx';
 import EmployeeMasterDoor,{DOOR_CLOSED_TITLE} from './employee-master-door.jsx';
 import './employee-master.css';
 const labelGroups={Identity:['caliberId','caliberCode','employeeCode','name','employeeShortName','gender','dateOfBirth','fatherName','spouseName','maritalStatus','bloodGroup'],Employment:['departmentName','designationName','employeeGrade','currentDepartmentName','currentDesignationName','dateOfAppointment','dateOfJoining','shiftName','staffType','employeeType','locationName','currentLocation','currentStaffType','status','companyName','skills','workCentre','resignationStatus','resignationAcceptenceDate'],Contact:['presentAddress','presentCity','presentState','presentPhoneNo','permanentAddress','permanentCity','permanentState','officeMobileNo','officeEmailId','personalMobileNo','personalEmailId']};
@@ -49,6 +50,8 @@ export default function EmployeeMaster({session,ExportMenu,PrintButton,parseCsv,
  <HrMasterImport session={session} onApplied={load} locked={!doorOpen}/>
  {/* The register of site moves approved by OTP, for HR (src/employee-site-moves.jsx). */}
  <EmployeeSiteMoves session={session}/>
+ {/* C-Dir against HR Pulse: a comparison that changes nothing (src/cdir-hr-compare.jsx). */}
+ <CdirHrCompare session={session}/>
  {error&&<p className="employee-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  <div className="employee-search"><label>Search employees<input placeholder="Employee ID, Caliber ID, name or department" value={q} onChange={e=>{setQ(e.target.value);setPage(0)}}/></label><label>Location<SmartSelect value={site} onChange={e=>{setSite(e.target.value);setPage(0)}}><option value="">All locations</option>{data.sites.map(s=><option key={s}>{s}</option>)}</SmartSelect></label><strong>{data.total.toLocaleString('en-IN')} employees</strong></div>
  {/* The page of 50 employees on the shared report table: a filter and sort menu on every heading (VLB look). The search
