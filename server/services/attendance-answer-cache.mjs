@@ -78,6 +78,8 @@ export function createTextCache({maxBytes=attendanceCacheBytes(),now=()=>Date.no
    if(!e||e.until<=now()){if(e)drop(key);misses++;return null;}
    entries.delete(key);entries.set(key,e);hits++;return e.text;
   },
+  // Whether a live entry is held, without counting a use (report-kept.mjs asks this before reading the database).
+  has(key){const e=entries.get(key);return Boolean(e&&e.until>now());},
   set(key,text,keepMs){
    if((typeof text!=='string'&&!(text instanceof Uint8Array))||maxBytes<=0||text.length>maxBytes/2||!(keepMs>0))return;
    drop(key);

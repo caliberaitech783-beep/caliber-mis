@@ -169,8 +169,8 @@ const lockedBatches=(open=[])=>Array.from({length:17},(_,i)=>'2026-11-'+String(i
 const signatureRows=(cards,[from,to,sites])=>{const out=new Map();for(const c of cards){if(c.book_date<from||c.book_date>to||sites&&!sites.includes(c.site))continue;const k=c.site+'|'+c.book_date,row=out.get(k)||{site:c.site,date:c.book_date,n:0,ids:0,revs:0};row.n++;row.ids+=Number(c.id);row.revs+=Number(c.revision||1);out.set(k,row);}return [...out.values()].map(r=>({...r,ids:String(r.ids),revs:String(r.revs)}));};
 function apiHarness(scope={sites:['sasti ob']},cards=[card()],{batches=[],answerCache=createTextCache(),today='2026-11-12',builds=[],more={}}={}){
  const handlers={};const calls=[];let released=false;const client={async query(sql,args){calls.push({sql,args});if(sql.includes('GROUP BY c.site,c.book_date')){const out=new Map();for(const c of cards){if(!args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date))continue;const k=c.site+'|'+c.book_date;if(!out.has(k))out.set(k,{site:c.site,date:c.book_date,list:[]});out.get(k).list.push({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[4].includes(k)))});}return {rows:[...out.values()].map(d=>({site:d.site,date:d.date,n:d.list.length,cards:JSON.stringify(d.list.sort((a,b)=>Number(a.id)-Number(b.id)))}))};}if(sql.startsWith('SELECT DISTINCT site'))return {rows:[{site},{site:'Jayant OC'}]};if(sql.includes('GROUP BY site,book_date'))return {rows:signatureRows(cards,args)};if(sql.includes('AS cards_json'))return {rows:[{card_count:cards.length,cards_json:JSON.stringify(cards.map(c=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[3].includes(k)))})))}]};if(sql.includes('json_agg(c ORDER BY')){const day=cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date));return {rows:[{n:day.length,cards:JSON.stringify(day)}]};}if(sql.startsWith("SELECT json_build_object('assets'"))return {rows:[{masters:JSON.stringify({assets:assets.map(a=>({...a,id:String(a.id)})),employees:employees.map(e=>({...e,id:String(e.id)})),shifts:shifts.map(x=>({...x,id:String(x.id)}))})}]};if(sql.startsWith('SELECT id,record_data FROM master_records'))return {rows:shifts.map(record_data=>({id:record_data.id,record_data}))};if(sql.includes('SELECT l.id')&&sql.includes('unnest('))return {rows:cards.filter(c=>args[0].some((name,i)=>name===c.site&&args[1][i]===c.book_date))};if(sql.includes('SELECT l.id'))return {rows:Array.isArray(args?.[3])?cards.map(c=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>args[3].includes(k)))})):cards};if(sql.includes('FROM mis_vlb_batches'))return {rows:typeof batches==='function'?batches():batches};if(sql.startsWith('SELECT id,master_name'))return {rows:[...assets.map(record_data=>({id:record_data.id,master_name:'Equipment master',record_data})),...employees.map(record_data=>({id:record_data.id,master_name:'Employee master',record_data})),...shifts.map(record_data=>({id:record_data.id,master_name:'Shift Master',record_data}))]};return {rows:[]};},release(){released=true;}};
- const protect=[()=>{},()=>{},()=>{}];const api=registerManpowerReports({get(path,...steps){if(path==='/api/integrations/hr/attendance')assert.equal(steps.length,2);else assert.deepEqual(steps.slice(0,3),protect);handlers[path]=steps.at(-1);}},{pool:{connect:async()=>client},protect,ensureBooks:async()=>{},withHandovers:async(_,rows)=>rows,today:()=>today,answerCache,...more,buildInWorker:(task,input)=>{builds.push(task);return (more.watchBuild||buildReportInWorker)(task,input);}});
- return {calls,builds,client,hrFeedDays:api.hrFeedDays,attendanceRead:api.attendanceRead,async run(query={from:date,to:date},path='/api/reports/manpower'){let result,status=200;const headers={};await handlers[path]({query,logBookScope:scope},{set(k,v){headers[k]=v;return this;},status(s){status=s;return this;},type(t){headers['Content-Type']=t;return this;},send(text){result=JSON.parse(text);},json(value){result=value;}},e=>{throw e;});return {result,status,headers,released};}};
+ const protect=[()=>{},()=>{},()=>{}];const api=registerManpowerReports({get(path,...steps){if(path==='/api/integrations/hr/attendance')assert.equal(steps.length,2);else assert.deepEqual(steps.slice(0,3),protect);handlers[path]=steps.at(-1);}},{pool:{connect:async()=>client},protect,ensureBooks:async()=>{},withHandovers:async(_,rows)=>rows,today:()=>today,answerCache,keep:false,...more,buildInWorker:(task,input)=>{builds.push(task);return (more.watchBuild||buildReportInWorker)(task,input);}});
+ return {calls,builds,client,hrFeedDays:api.hrFeedDays,attendanceRead:api.attendanceRead,warm:api.warm,kept:api.kept,async run(query={from:date,to:date},path='/api/reports/manpower'){let result,status=200;const headers={};await handlers[path]({query,logBookScope:scope},{set(k,v){headers[k]=v;return this;},status(s){status=s;return this;},type(t){headers['Content-Type']=t;return this;},send(text){result=JSON.parse(text);},json(value){result=value;}},e=>{throw e;});return {result,status,headers,released};}};
 }
 test('API uses scope, excludes deleted cards, and reads one private consistent snapshot',async()=>{
  const h=apiHarness(),r=await h.run();assert.equal(r.status,200);assert.equal(r.result.totals.assets,1);assert.equal(r.headers['Cache-Control'],'private, no-store');assert.equal(r.released,true);assert.match(h.calls[0].sql,/REPEATABLE READ READ ONLY/);const query=h.calls.find(c=>c.sql.includes('SELECT l.id'));assert.deepEqual(query.args[2],[site]);assert.match(query.sql,/l.deleted_at IS NULL/);assert.match(query.sql,/b.deleted_at IS NULL/);assert.ok(query.sql.includes("l.book_type IN ('vehicle','equipment','lmv')"),'LMV books are read for the OT view');assert.equal(h.calls.at(-1).sql,'COMMIT');assert.ok(!JSON.stringify(r.result).includes('record_data'));
@@ -231,14 +231,16 @@ test('OT & Multiple Duties over a month is read a week at a time and matches one
  const tooMany=apiHarness({sites:null},Array.from({length:50001},(_,i)=>on(i+1,'2026-11-02',1)),{batches});
  const stop=await tooMany.run({...range,view:'ot'});assert.equal(stop.status,400);assert.match(stop.result.error,/One week of saved cards is too large/);
 });
-test('OT & Multiple Duties keeps finished dates: a repeat open builds only the open days, and a change builds the three dates beside it again',async()=>{
+test('OT & Multiple Duties keeps every date: a repeat open builds nothing, a change builds the three dates beside it again, a shift end builds its date again',async()=>{
  // 29 Nov 2026: dashboard Sr 3 for 1 to 29 Nov of every site took 240 s on live; Azure ends a request at 230 s.
  const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
  const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
  const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'},batches=lockedBatches([site+'|2026-11-08|S1']);
- const one=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
+ // The read's time: 14:00 on 16 Nov, the last date asked (Shift A has ended, Shift B has not).
+ let now=Date.parse('2026-11-16T14:00:00+05:30');
+ const one=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches,now});
  let marks=[];
- const builds=[],h=apiHarness({sites:null},cards,{batches,builds}),plain=h.client.query;
+ const builds=[],h=apiHarness({sites:null},cards,{batches,builds,more:{clock:()=>now}}),plain=h.client.query;
  h.client.query=async(sql,args)=>sql.includes('string_agg(e.logbook_id')?{rows:marks}:plain.call(h.client,sql,args);
  // weekBuilds: builds of dates next to each other, at most a week of them in one build (29 Nov 2026: kept date by date).
  const weekBuilds=()=>builds.filter(t=>t==='manpower-ot-days').length,cardReads=()=>h.calls.filter(c=>c.sql.includes('SELECT l.id')).length;
@@ -247,23 +249,28 @@ test('OT & Multiple Duties keeps finished dates: a repeat open builds only the o
  assert.equal(first.status,200);assert.equal(weekBuilds(),3);assert.ok(first.headers['Server-Timing'].includes('build;dur='),'the steps go out with the answer');
  const same=r=>{assert.deepEqual(r.ot,one.ot);assert.deepEqual(r.otDuties,one.otDuties);assert.deepEqual(r.otSites,one.otSites);assert.deepEqual(r.exceptions,one.exceptions);assert.deepEqual(r.attendanceShifts,one.attendanceShifts);assert.deepEqual(r.options.employees,one.options.employees);assert.deepEqual(r.options.sites,one.options.sites);};
  same(first.result);
- // Again: 1 to 10 Nov are kept, date by date; only 11 to 16 Nov is read and built.
+ // Again: every date is kept, today and yesterday too (4 Dec 2026, Stage 2): nothing is read or built.
  const reads=cardReads(),again=await h.run(range);
- assert.equal(weekBuilds(),4,'only the open days are built again');assert.equal(cardReads()-reads,1,'only the open days are read');
+ assert.equal(weekBuilds(),3,'no date is built again');assert.equal(cardReads(),reads,'no card is read');
  assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''},'the same answer from kept dates');
- assert.deepEqual(cardRanges().at(-1),['2026-11-10','2026-11-17'],'11 to 16 Nov with a day on either side');
  // A card of 8 Nov edited (its revision moves): 7, 8 and 9 Nov read it (as their own date or the day beside it) and are
  // built again, in one build; 1 to 6 Nov and 10 Nov stay kept. Before, two whole weeks were built again.
  cards[2]={...cards[2],revision:2,data:{...cards[2].data,employeeId:22,caliberId:'102'}};
  const before=cardRanges().length,edited=await h.run(range);
- assert.equal(weekBuilds(),6,'7 to 9 Nov in one build, and the open days');
- assert.deepEqual(cardRanges().slice(before),[['2026-11-06','2026-11-10'],['2026-11-10','2026-11-17']]);
- const moved=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches});
+ assert.equal(weekBuilds(),4,'7 to 9 Nov in one build');
+ assert.deepEqual(cardRanges().slice(before),[['2026-11-06','2026-11-10']]);
+ const moved=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches,now});
  assert.deepEqual(edited.result.ot,moved.ot,'the edit is in the answer');assert.notDeepEqual(moved.ot,one.ot,'the edit changes the OT cases');
  // A card moved to another batch, a batch locked, or a master changed builds the weeks it touches again.
- marks=[{site,date:'2026-11-02',mark:'moved'}];await h.run(range);assert.equal(weekBuilds(),8,'a card in another batch: 1 to 3 Nov again');
- batches.find(b=>b.report_date==='2026-11-08'&&b.site===site&&b.shift==='S1').closed_at='2026-11-09T01:00:00Z';await h.run(range);assert.equal(weekBuilds(),10,'a batch locked on 8 Nov: 7 to 9 Nov again');
- await h.run(range);assert.equal(weekBuilds(),11,'unchanged again: the open days only');
+ marks=[{site,date:'2026-11-02',mark:'moved'}];await h.run(range);assert.equal(weekBuilds(),5,'a card in another batch: 1 to 3 Nov again');
+ batches.find(b=>b.report_date==='2026-11-08'&&b.site===site&&b.shift==='S1').closed_at='2026-11-09T01:00:00Z';await h.run(range);assert.equal(weekBuilds(),6,'a batch locked on 8 Nov: 7 to 9 Nov again');
+ await h.run(range);assert.equal(weekBuilds(),6,'unchanged again: nothing is built');
+ // 21:30: Shift B of 16 Nov has ended. Only 16 Nov is built again, and it now shows Shift B as due, as a build at 21:30 does.
+ now=Date.parse('2026-11-16T21:30:00+05:30');
+ const late=await h.run(range);assert.equal(weekBuilds(),7,'today alone is built again after a shift end');
+ const atLate=buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches,now});
+ assert.deepEqual(late.result.attendanceShifts,atLate.attendanceShifts);assert.deepEqual(late.result.ot,atLate.ot);
+ assert.notDeepEqual(late.result.attendanceShifts,edited.result.attendanceShifts,'the shift that ended is no longer "not due"');
  // Another login's sites never use this login's weeks, even with one store.
  const store=createTextCache(),otherBuilds=[],all=apiHarness({sites:null},cards,{batches,answerCache:store}),one_site=apiHarness({sites:[site]},cards,{batches,answerCache:store,builds:otherBuilds});
  await all.run(range);await one_site.run(range);assert.equal(otherBuilds.filter(t=>t==='manpower-ot-days').length,3,'its own dates');
@@ -284,10 +291,10 @@ test('OT open days: only the site-days that changed are read again, the builds r
  assert.ok(most<=OT_BUILDS_AT_ONCE&&most===2,'two weeks build at once, never more');
  // Each saved site-day is read once, though the weeks share the day on either side.
  const once=dayReads().flat();assert.equal(new Set(once).size,once.length,'no site-day read twice');assert.equal(otDays.stats().entries,once.length);
- // Again, nothing changed: the open days are built again from kept site-days, nothing is read.
+ // Again, nothing changed: every date is kept, nothing is read or built.
  const before=dayReads().length,again=await h.run(range);
  assert.equal(dayReads().length,before,'no site-day read');assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
- assert.match(again.headers['Server-Timing'],/cards;dur=/);
+ assert.doesNotMatch(again.headers['Server-Timing'],/cards;dur=/);
  // A card of 8 Nov edited: only Sasti OC on 8 Nov is read again; both weeks that use it are built again and show the edit.
  cards[2]={...cards[2],revision:2,data:{...cards[2].data,employeeId:22,caliberId:'102'}};
  const edited=await h.run(range);
@@ -319,6 +326,114 @@ test('a date built again says what changed in its key',()=>{
  assert.deepEqual(otKeyChange(parts(),parts({batches:[{id:'1',closure_revision:1,name:'renamed'}]})),['a batch changed']);
  assert.deepEqual(otKeyChange(parts(),parts({mastersKey:'n',entries:[{id:1}],changes:[{id:'c'}]})),['a master changed','zero-trip entries changed','HR Pulse absences changed']);
  assert.ok(!JSON.stringify(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','9:9:9|',''])))).includes('Sasti'),'no site name');
+});
+// Stage 2 of "every report ready at 4 a.m." (4 Dec 2026): the four Manpower views keep their weeks by a key made of
+// everything a week is built from, as the attendance register does.
+test('the Manpower views keep their weeks: a repeat open builds none, a changed card or a shift end builds only its week again',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:'',view:'equipment'};
+ // Shift B and C of 16 Nov at Sasti have no batch yet: whether they are due depends on the clock.
+ const batches=lockedBatches().filter(b=>!(b.report_date==='2026-11-16'&&b.site===site&&b.shift!=='S1'));
+ let now=Date.parse('2026-11-16T14:00:00+05:30');
+ const direct=()=>buildManpowerReport({records:linkVlbTripHandovers(cards),assets,employees,shifts,filters:manpowerFilters(range),batches,now});
+ const builds=[],h=apiHarness({sites:null},cards,{batches,builds,more:{clock:()=>now}});
+ const weekBuilds=()=>builds.filter(t=>t==='manpower-view-week').length;
+ const same=r=>{const one=direct();assert.deepEqual(r.attendanceEquipment,one.attendanceEquipment);assert.deepEqual(r.attendanceShifts,one.attendanceShifts);assert.deepEqual(r.totals,one.totals);};
+ const first=await h.run(range);assert.equal(first.status,200,JSON.stringify(first.result));same(first.result);assert.equal(weekBuilds(),3);
+ const again=await h.run(range);assert.equal(weekBuilds(),3,'a repeat open builds no week');
+ assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
+ // A card of 2 Nov edited: only the first week (1 to 7 Nov, with 31 Oct and 8 Nov beside it) has it.
+ cards[0]={...cards[0],revision:2,data:{...cards[0].data,closingHmr:109}};
+ same((await h.run(range)).result);assert.equal(weekBuilds(),4,'only the week of 2 Nov is built again');
+ // 21:30 on 16 Nov: Shift B of the 16th has ended with no batch. Only the last week is built again, and shows it missing.
+ now=Date.parse('2026-11-16T21:30:00+05:30');
+ const late=await h.run(range);assert.equal(weekBuilds(),5,'only the week of today');same(late.result);
+ assert.ok(late.result.attendanceShifts.some(s=>s.date==='2026-11-16'&&s.shift==='S2'&&s.state==='none'));
+ // Another view never uses these weeks.
+ await h.run({...range,view:'performance'});assert.equal(weekBuilds(),8);
+});
+// Review, 4 Dec 2026: the database keeps the plain reads (dates and site lists). A read narrowed by shift, batch, employee
+// or asset keeps its pieces in memory only, so trying filters does not fill mis_report_kept. (The register reads only its
+// dates, so it has no such reads.)
+test('a read with a shift, batch, employee or asset filter keeps its pieces in memory only; the database holds the plain reads',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
+ const now=Date.parse('2026-11-16T14:00:00+05:30');
+ const h=apiHarness({sites:null},cards,{batches:lockedBatches(),today:'2026-11-16',more:{keep:true,clock:()=>now}}),plain=h.client.query;
+ h.client.query=async(sql,args)=>sql.includes('string_agg(e.logbook_id')?{rows:[]}:plain.call(h.client,sql,args);
+ // Writes are counted whether the database takes them or not (this test's pool has none). Card-day pieces hold no filter.
+ const sent=async()=>{await h.kept.flush();return h.kept.stats().filter(s=>s.family!=='ot-cards').reduce((n,s)=>n+s.written+s.failed,0);};
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:''};
+ for(const filter of [{shift:'S1'},{employee:'22'}])for(const view of ['ot','equipment'])
+  assert.equal((await h.run({...range,view,...filter})).status,200);
+ assert.equal(await sent(),0,'nothing of a filtered read goes to the database');
+ await h.run({...range,view:'ot'});
+ assert.ok(await sent()>0,'a plain read keeps its pieces in the database');
+});
+// Review, 4 Dec 2026: a register week's key is made in one fixed order (the lesson of PR 605). Rows that come back from the
+// database in another order (a batch locked rewrites its row) must not build every week again.
+test('the register weeks keep their keys when the same rows come back in another order',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'}),
+  on(6,'2026-11-08',2,{site:'Jayant OC'})];
+ const batches=[...lockedBatches(),...lockedBatches().map(b=>({...b,id:'j'+b.id,site:'Jayant OC'}))];
+ const builds=[],h=apiHarness({sites:null},cards,{batches,builds,today:'2026-11-16'}),path='/api/reports/manpower/attendance';
+ const weeks=()=>builds.filter(t=>t==='attendance-week').length;
+ const first=await h.run({from:'2026-11-01',to:'2026-11-16',view:'attendance'},path);
+ assert.equal(first.status,200,JSON.stringify(first.result));assert.equal(weeks(),3);
+ cards.reverse();batches.reverse();
+ const again=await h.run({from:'2026-11-01',to:'2026-11-16',view:'attendance'},path);
+ assert.equal(weeks(),3,'no week is built again');
+ assert.deepEqual({...again.result,generatedAt:''},{...first.result,generatedAt:''});
+});
+// Review, 4 Dec 2026: REPORT_PREBUILD=0 is the way back if a key ever misses something. It gives the reads of before
+// Stage 2: yesterday and today are built at every open (OT dates, HR feed days, register weeks), and the views keep no week.
+test('REPORT_PREBUILD=0 gives the reads of before Stage 2: yesterday and today are built at every open, the views keep no week',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const fresh=()=>[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2),on(5,'2026-11-16',1,{employeeId:22,caliberId:'102'})];
+ const now=Date.parse('2026-11-16T14:00:00+05:30');
+ const harness=(cards,batches)=>{
+  const builds=[],h=apiHarness({sites:null},cards,{batches,builds,today:'2026-11-16',more:{clock:()=>now,prebuild:false}}),plain=h.client.query;
+  h.client.query=async(sql,args)=>sql.includes('string_agg(e.logbook_id')?{rows:[]}:plain.call(h.client,sql,args);
+  return {h,count:task=>builds.filter(t=>t===task).length};
+ };
+ const range={from:'2026-11-01',to:'2026-11-16',site:'',shift:'',batch:'',employee:'',asset:''};
+ // OT: 1 to 14 Nov stay kept; 15 and 16 Nov (yesterday and today) are built at every open, in one build.
+ const ot=harness(fresh(),lockedBatches([site+'|2026-11-08|S1']));
+ assert.equal((await ot.h.run({...range,view:'ot'})).status,200);assert.equal(ot.count('manpower-ot-days'),3);
+ await ot.h.run({...range,view:'ot'});assert.equal(ot.count('manpower-ot-days'),4,'yesterday and today built again');
+ // The views: every week is built at every open.
+ const views=harness(fresh(),lockedBatches());
+ assert.equal((await views.h.run({...range,view:'equipment'})).status,200);assert.equal(views.count('manpower-view-week'),3);
+ await views.h.run({...range,view:'equipment'});assert.equal(views.count('manpower-view-week'),6,'no week is kept');
+ // The register: a card of 2 Nov edited; its week is built again, and so is the week of yesterday and today.
+ const cards=fresh(),register=harness(cards,lockedBatches()),path='/api/reports/manpower/attendance';
+ assert.equal((await register.h.run({from:range.from,to:range.to,view:'attendance'},path)).status,200);assert.equal(register.count('attendance-week'),3);
+ cards[0]={...cards[0],revision:2,data:{...cards[0].data,closingHmr:109}};
+ await register.h.run({from:range.from,to:range.to,view:'attendance'},path);assert.equal(register.count('attendance-week'),5,'the edited week and the recent week');
+});
+// The 4 a.m. warm (server/services/report-scopes.mjs) makes the reads people make for a site list. Each open notes its site
+// list; a warm notes none, so a list nobody opens drops out after 14 days.
+test('the 4 a.m. warm builds what the first opens need, notes no site list, and OT and Shift-wise stop at their pieces',async()=>{
+ const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
+ const cards=[on(1,'2026-11-02',1),on(2,'2026-11-07',3),on(3,'2026-11-08',1),on(4,'2026-11-10',2)];
+ const noted=[],scopes={note:sites=>{noted.push(sites);return true;}};
+ const now=Date.parse('2026-11-12T04:00:00+05:30'),range={from:'2026-11-01',to:'2026-11-11'};
+ const builds=[],h=apiHarness({sites:null},cards,{batches:lockedBatches(),builds,today:'2026-11-12',more:{clock:()=>now,scopes}});
+ await h.warm.ot({...range,sites:null});await h.warm.shiftWise({...range,sites:null});await h.warm.register({...range,sites:null});
+ assert.ok(builds.includes('manpower-ot-days')&&builds.includes('manpower-view-week')&&builds.includes('attendance-week'),builds.join());
+ assert.ok(!builds.includes('manpower-ot-answer')&&!builds.includes('manpower-view-answer'),'OT and Shift-wise stop at their pieces');
+ await h.warm.hrFeed(range);assert.ok(builds.includes('attendance-days'),'the HR feed\'s dates are built');
+ assert.deepEqual(noted,[],'a warm notes no site list');
+ // The first opens of the morning (the dashboard's Sr 3, Sr 6 and Sr 5) build no date and no week.
+ const before=builds.length,filters={...range,site:'',shift:'',batch:'',employee:'',asset:''};
+ const ot=await h.run({...filters,view:'ot'}),shiftWise=await h.run({...filters,view:'equipment'}),register=await h.run({...range,view:'attendance'},'/api/reports/manpower/attendance');
+ for(const r of [ot,shiftWise,register])assert.equal(r.status,200,JSON.stringify(r.result));
+ assert.deepEqual(builds.slice(before),['manpower-ot-answer','manpower-view-answer'],'only the answers are put together; the register\'s was ready');
+ assert.deepEqual(noted,[null,null,null],'each open notes its site list');
+ // The HR feed is HR Pulse's: it notes no site list.
+ await h.run(range,'/api/integrations/hr/attendance');assert.equal(noted.length,3);
 });
 test('Manpower by Category, Reconciliation, Shift Performance and Equipment Wise over a month are read a week at a time and match one build',async()=>{
  // 17 Nov 2026: the four other Manpower tabs read a month of every site in one go and stopped at 50,000 cards, as OT did.
@@ -699,15 +814,19 @@ test('a repeat open of the same attendance dates is answered at once, and a chan
  const siteRead=await site.run(range,'/api/reports/manpower/attendance');
  assert.equal(site.builds.at(-1),'attendance-answer','built for its own sites');assert.deepEqual(siteRead.result.otDuties,[]);
 });
-test('an answer with recent days is kept five minutes; finished weeks stay',async()=>{
- let time=Date.parse('2026-11-12T06:00:00Z');
+test('an answer with recent days is kept five minutes; weeks stay until one of their shifts ends',async()=>{
+ // 12:50 on the 12th; Shift A of the 12th ends at 13:00.
+ let time=Date.parse('2026-11-12T12:50:00+05:30');
  const builds=[],answerCache=createTextCache({now:()=>time}),range={from:'2026-11-01',to:'2026-11-16'};
- const h=apiHarness({sites:null},monthCards(),{batches:lockedBatches(),answerCache,today:'2026-11-12',builds});
+ const h=apiHarness({sites:null},monthCards(),{batches:lockedBatches(),answerCache,today:'2026-11-12',builds,more:{clock:()=>time}});
  await h.run(range,'/api/reports/manpower/attendance');assert.equal(builds.length,4);
  time+=4*60_000;await h.run(range,'/api/reports/manpower/attendance');assert.equal(builds.length,4,'within five minutes: the answer is kept');
  time+=2*60_000;await h.run(range,'/api/reports/manpower/attendance');
- // 1-7 Nov ended more than two days before the 12th and is kept; 8-14 and 15-16 can still change with the clock.
- assert.deepEqual(builds.slice(4),['attendance-week','attendance-week','attendance-answer']);
+ // 4 Dec 2026 (Stage 2): the weeks are kept, the recent ones too; only the answer is written again.
+ assert.deepEqual(builds.slice(4),['attendance-answer']);
+ // 13:05 on the 12th: Shift A of the 12th has ended, so 8-14 Nov is built again; 1-7 and 15-16 Nov stay.
+ time=Date.parse('2026-11-12T13:05:00+05:30');await h.run(range,'/api/reports/manpower/attendance');
+ assert.deepEqual(builds.slice(5),['attendance-week','attendance-answer']);
 });
 
 // Owner, 28 Nov 2026: HR Pulse's roster shows one site. With cut=site the HR feed holds that site only (shared/hr-site-cut.mjs).
@@ -852,7 +971,7 @@ test('two reads that need the same date at the same moment share one build',asyn
  assert.deepEqual(feedResult(b),await directFeed(cards,'2026-11-05','2026-11-07',{site:'Sasti'}));
 });
 
-test('a date that changes is built again, alone; recent dates are never kept; a failed build gives its dates up',async()=>{
+test('a date that changes is built again, alone; yesterday and today are kept until a shift ends; a failed build gives its dates up',async()=>{
  const cards=feedCards(),kept=createTextCache(),builds=[];
  const h=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:kept,today:'2026-11-30',builds});
  const path='/api/integrations/hr/attendance',cardReads=()=>h.calls.filter(c=>c.sql.includes('json_agg(c ORDER BY')).map(c=>[c.args[2],c.args[3]]);
@@ -868,17 +987,22 @@ test('a date that changes is built again, alone; recent dates are never kept; a 
  const reads=cardReads().length;
  await h.run({...day5,site:'Jayant OC'},path);
  assert.equal(cardReads().length,reads,'nothing is read again for 4 to 6 Nov');
- // Yesterday and today can still change with the clock: they are built every time and never built ahead.
- const recent=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:createTextCache(),today:'2026-11-13',builds:[]});
+ // Yesterday and today are kept too (4 Dec 2026, Stage 2), until one of their shifts ends; nothing is built past today.
+ let now=Date.parse('2026-11-13T12:00:00+05:30');
+ const recent=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:createTextCache(),today:'2026-11-13',builds:[],more:{clock:()=>now}});
  const recentReads=()=>recent.calls.filter(c=>c.sql.includes('json_agg(c ORDER BY')).map(c=>[c.args[2],c.args[3]]);
- await recent.run({from:'2026-11-10',to:'2026-11-12',site:'Sasti',cut:'site'},path);
- assert.deepEqual(recentReads(),[['2026-11-09','2026-11-13']]);
- await recent.run({from:'2026-11-10',to:'2026-11-12',site:'Jayant OC',cut:'site'},path);
- assert.deepEqual(recentReads().slice(1),[['2026-11-11','2026-11-13']],'10 and 11 Nov are kept; 12 Nov (yesterday) is built again');
+ await recent.run({from:'2026-11-12',to:'2026-11-13',site:'Sasti',cut:'site'},path);
+ assert.deepEqual(recentReads(),[['2026-11-11','2026-11-14']],'12 and 13 Nov, nothing built past today');
+ await recent.run({from:'2026-11-12',to:'2026-11-13',site:'Jayant OC',cut:'site'},path);
+ assert.equal(recentReads().length,1,'yesterday and today are kept');
+ now=Date.parse('2026-11-13T13:05:00+05:30');
+ const later=await recent.run({from:'2026-11-12',to:'2026-11-13',site:'Jayant OC',cut:'site'},path);
+ assert.deepEqual(recentReads().slice(1),[['2026-11-12','2026-11-14']],'Shift A of 13 Nov ended: 13 Nov alone is built again');
+ assert.equal(later.status,200);
  // A build that fails: the read fails, and the next read builds the dates itself (it does not wait for a build that is gone).
  let fail=true;
  const handlers={},client={query:h.client.query,release(){}};
- registerManpowerReports({get(route,...steps){handlers[route]=steps.at(-1);}},{pool:{connect:async()=>client},protect:[()=>{},()=>{},()=>{}],ensureBooks:async()=>{},today:()=>'2026-11-30',answerCache:createTextCache(),
+ registerManpowerReports({get(route,...steps){handlers[route]=steps.at(-1);}},{pool:{connect:async()=>client},keep:false,protect:[()=>{},()=>{},()=>{}],ensureBooks:async()=>{},today:()=>'2026-11-30',answerCache:createTextCache(),
   buildInWorker:(task,input)=>fail&&task==='attendance-days'?Promise.reject(new Error('worker lost')):buildReportInWorker(task,input)});
  const run=query=>new Promise((resolve,reject)=>{void handlers[path]({query,logBookScope:{sites:null}},{set(){return this;},status(){return this;},type(){return this;},send(text){resolve(JSON.parse(text));},json(value){resolve(value);}},reject).catch(reject);});
  await assert.rejects(run(day5),/worker lost/);
