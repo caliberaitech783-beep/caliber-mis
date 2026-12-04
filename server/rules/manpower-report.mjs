@@ -31,9 +31,24 @@ export function manpowerFilters(query={}){
  const result={from,to};for(const name of ['site','shift','batch','employee','asset']){if(query[name]!=null&&(typeof query[name]!=='string'||query[name].length>200))throw Object.assign(new Error('Invalid report filter.'),{status:400});result[name]=text(query[name]);}
  return {...result,contextFrom:from===OPERATIONAL_START?from:nextReportDate(from,-1),contextTo:nextReportDate(to)};
 }
+// A Shift Master time as HH:MM:SS, or null when it cannot be read.
+const shiftClock=value=>{const m=text(value).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return m&&+m[1]<24&&+m[2]<60&&+(m[3]||0)<60?`${m[1].padStart(2,'0')}:${m[2]}:${m[3]||'00'}`:null;};
+const istToday=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
+// The clock a build of these dates reads (Stage 2 of "every report ready at 4 a.m.", 4 Dec 2026). A build looks at the
+// clock in one place (attendanceShifts below): a shift with no batch is "not_due" until its Shift Master window ends and
+// "none" after, and a site with no window turns "none" once its date is before today. So a piece built for a date may be
+// used again only while, for that date, the date is still (or still not) before today and the same Shift Master ends
+// have passed. Every Shift Master time pair counts, whichever site or shift a build picks, so the mark may move more often
+// than the build would, never less. Two or more days back nothing moves any more. One [date, before today, ends passed]
+// per date asked, in that order.
+export function clockMark(shifts,dates,now=Date.now()){
+ const today=istToday(now),pairs=new Map();
+ for(const shift of shifts||[]){const a=shiftClock(shift.startTime||shift.start),b=shiftClock(shift.endTime||shift.end);if(a&&b&&a!==b)pairs.set(a+'|'+b,[a,b]);}
+ return dates.map(date=>[date,date<today,[...pairs.values()].filter(([a,b])=>Date.parse(`${b<a?nextReportDate(date):date}T${b}+05:30`)<=now).length]);
+}
 function shiftWindow(shifts,site,date,code){
  const shift=selectedMasterShift(shifts,site,code,date);if(!shift)return null;
- const clock=value=>{const m=text(value).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return m&&+m[1]<24&&+m[2]<60&&+(m[3]||0)<60?`${m[1].padStart(2,'0')}:${m[2]}:${m[3]||'00'}`:null;};
+ const clock=shiftClock;
  const a=clock(shift.startTime||shift.start),b=clock(shift.endTime||shift.end);if(!a||!b||a===b)return null;
  const start=Date.parse(`${date}T${a}+05:30`),end=Date.parse(`${b<a?nextReportDate(date):date}T${b}+05:30`);
  return {start,end,hours:(end-start)/3600000,startLabel:`${date} ${a.slice(0,5)}`,endLabel:`${b<a?nextReportDate(date):date} ${b.slice(0,5)}`};
