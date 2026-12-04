@@ -342,12 +342,26 @@ export function shortPunchPresent(day,punch,limit){
 // The month before (owner, 3 Dec 2026: "Pichhle mahine ka din bhi dekho"): a PH at the start of the month looks back into
 // the month before, through `before` ({date,day}: the person's last day there that is not a holiday not worked, from
 // lastDayBefore). The month after is not read: it is not locked when this month's salary is made.
+// Hard rule, before Rule 2 (owner, 4 Dec 2026: "IF A PERSON JOINS ON 9TH NOV THEN ALSO THE SYSTEM IS CONSIDERING PH, WHICH
+// IT SHOULD NOT, SINCE HIS FIRST DAY OF WORKING IS 9TH NOT 8TH. PLZ MAKE A HARD RULE FOR THIS"): a holiday before the
+// person's first working day is never paid, whatever days are around it. See firstWorkingDay.
 const AROUND_PRESENT=new Set(['P','PH-W','OD','HD','L']);
-export function creditHolidays(marks,days,before=null){
- const out={...marks};
+const DAY=/^\d{4}-\d{2}-\d{2}$/;
+// The first working day: the joining date HR Pulse holds (joinedOn, YYYY-MM-DD), or an earlier day the person worked
+// (a working day of `days`, or `before` of the month before), so a late or wrong joining date never takes away a holiday
+// the person earned by working before it. No joining date known: '' (no stop, Rule 2 as before).
+export function firstWorkingDay(marks,days,before=null,joinedOn=''){
+ const joined=DAY.test(text(joinedOn))?text(joinedOn):'';
+ if(!joined)return '';
+ if(before?.date&&before.date<joined&&AROUND_PRESENT.has(before.day?.mark))return before.date;
+ return days.find(date=>date<joined&&AROUND_PRESENT.has(marks[date]?.mark))||joined;
+}
+export function creditHolidays(marks,days,before=null,joinedOn=''){
+ const out={...marks},start=firstWorkingDay(marks,days,before,joinedOn);
  const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(day?.mark!=='PH')return {date:days[i],day};}return step<0&&before?.day?before:null;};
  days.forEach((date,index)=>{
   const day=marks[date];if(day?.mark!=='PH')return;
+  if(start&&date<start){out[date]={...day,beforeJoining:true,note:`${text(day.note)} · before the first working day ${start} (joined ${text(joinedOn)} in HR Pulse): not paid`};return;}
   const found=[neighbour(index,-1),neighbour(index,1)].find(n=>n&&AROUND_PRESENT.has(n.day?.mark));
   if(found)out[date]={...day,mark:'PH-P',note:`${text(day.note)} · paid: present on ${found.date} (${found.day.mark})`};
  });
@@ -394,8 +408,10 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
 // vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
 // gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
+// joinings: joining dates HR Pulse holds: [{number,date}]; the latest of a number is read (a rejoin). A holiday before the
+//           first working day is not paid (creditHolidays).
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
- vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
@@ -415,6 +431,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const vtcOf=(number,date)=>vtcDays.some(v=>text(v.number)===number&&v.from<=date&&date<=v.to);
  const gateOf=group(gatePasses.filter(inMonth),g=>{const n=text(g.number);return n&&n+'|'+g.date;});
  const leaveOf=(number,date)=>leaves.find(l=>text(l.number)===number&&l.from<=date&&date<=l.to)||null;
+ const joinedOf=new Map();
+ for(const joining of joinings){const number=lineNumber(joining),date=text(joining?.date).slice(0,10);if(number&&DAY.test(date)&&!(joinedOf.get(number)>=date))joinedOf.set(number,date);}
  const master=new Map(people.map(p=>[text(p.number),p]));
  const everyone=[...new Set([...master.keys(),...onCard.keys()])];
  const rows=everyone.map(number=>{
@@ -455,13 +473,15 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    }
    marks[date]=day;otDays+=day.ot||0;
   }
-  Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null));
+  const joinedOn=joinedOf.get(number)||'';
+  Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null,joinedOn));
   const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
    listed:Boolean(person),days:marks,counts,payableDays:Math.max(0,round2(payableDays(counts)-gateCut)),gatePassMinutes:gateMinutes,gatePassCut:gateCut,otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),
    ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0),
    ...(account?{leave:account.closing()}:{}),
+   ...(joinedOn?{joinedOn}:{}),
    ...(entered?{otEntry:{by:text(entered.name)||text(entered.by),reason:text(entered.reason),at:entered.at||null}}:{})};
  }).sort((a,b)=>(a.category===b.category?0:a.category===DRIVER?-1:1)||a.name.localeCompare(b.name)||a.number.localeCompare(b.number,undefined,{numeric:true}));
  const pendingDates=days.filter(date=>(!today||date<=today)&&!lockedSet.has(date));

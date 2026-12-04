@@ -218,7 +218,7 @@ const fixture=async()=>{
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:[...PUNCHES,...extraPunches].map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
   hrFinal:async()=>({attendance:[]}),
-  hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule};},
+  hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule,holidays:hrLeave.holidays,joinings:hrLeave.joinings};},
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,hr:{login:'hr.one',name:'HR One'}};
@@ -451,12 +451,27 @@ test("the live roster reads HR Pulse leave and OD for the site's people only, by
  const santosh=live.people.find(p=>p.number==='2711'),anita=live.people.find(p=>p.number==='2602');
  assert.deepEqual(['2026-11-16','2026-11-17','2026-11-20','2026-11-05'].map(d=>santosh.days[d].mark),['L','L','OD','OD'],'HR Pulse leave and OD, and the OD Master records saved before');
  assert.equal(anita.days['2026-11-21'].mark,'OD','an OD sent with the code alone is matched by the code');
- assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass or holiday gives none');
+ assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0,joinings:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass, holiday or joining date gives none');
  hrLeave.fail='HR did not answer. Existing data retained.';
  const unread=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  assert.deepEqual([unread.hrLeave.read,unread.people.find(p=>p.number==='2711').days['2026-11-16'].mark],[false,'A']);
  assert.match(unread.refusals.roster2,/leave and OD approved in HR Pulse could not be read just now/);
  assert.match(unread.refusals.lock,/leave and OD approved in HR Pulse could not be read just now/);
+});
+
+test('the live roster reads the joining dates HR Pulse sends: a holiday before the first working day is not paid (owner, 4 Dec 2026)',async t=>{
+ const {db,roster,hrLeave}=await fixture();
+ t.after(()=>db.close());
+ hrLeave.holidays=[{date:'2026-11-01',name:'Holiday',site:'Majri OC'}];
+ const before=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ assert.equal(before.people.find(p=>p.number==='2602').days['2026-11-01'].mark,'PH-P','no joining date sent: present on 2 Nov pays the 1 Nov holiday');
+ hrLeave.joinings=[{employeeCode:'CMPL2602',number:'2602',date:'2026-11-02'},{employeeCode:'CMPL4444',number:'4444',date:'2026-11-09'},{number:'2711',date:'bad'}];
+ const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ const anita=live.people.find(p=>p.number==='2602');
+ assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn],['PH','2026-11-02'],'joined 2 Nov: the 1 Nov holiday is not paid');
+ assert.match(anita.days['2026-11-01'].note,/before the first working day 2026-11-02 \(joined 2026-11-02 in HR Pulse\): not paid/);
+ assert.equal(live.hrLeave.joinings,1,'a person of another site and a date that is not a date are left out');
+ assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-01'].mark,'PH-P','the driver, with no joining date sent: his duty of 2 Nov pays the holiday, as before');
 });
 
 // Owner, 1 Dec 2026 ("Yes, build it"): VTC training and gate passes approved in HR Pulse reach the roster and salary.
