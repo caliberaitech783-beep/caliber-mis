@@ -29,6 +29,7 @@ import {assertTripsFinished} from '../rules/vlb-unfinished-trip.mjs';
 import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
 import {assertNoCrossCardOverlap} from '../rules/cross-card-overlap.mjs';
 import {registerMeterFault,attachMeterFaultApproval} from './vlb-meter-fault.mjs';
+import {registerTripExceptions} from './trip-exceptions.mjs';
 import {registerCardCorrection} from './vlb-card-correction.mjs';
 import {registerOtReview} from './ot-review.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
@@ -389,7 +390,7 @@ export function scanCardsForOperations(cards){
  return cards.map(card=>({...pick(card,OPERATIONS_SCAN_CARD_FIELDS),draft:card.draft&&typeof card.draft==='object'?pick(card.draft,OPERATIONS_SCAN_DRAFT_FIELDS):card.draft??null}));
 }
 // lane: the report lane that the heavy report readings (operations, Manpower, Batch Status) go through; tests may pass their own.
-export function registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror=null,sendDeletionOtp,imageStorage,approvalOtp={},batchEvents=()=>null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,getSiteScope=async session=>logBookSiteScope(session),lane=reportLane}){
+export function registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror=null,sendDeletionOtp,imageStorage,approvalOtp={},tripExceptionOtp={},batchEvents=()=>null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,getSiteScope=async session=>logBookSiteScope(session),lane=reportLane}){
  let ready;
  // The sites that hold cards: one list for the whole server, read once a minute as the server and
  // filtered by each login's own scope (server/services/log-book-site-list.mjs).
@@ -412,6 +413,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  const batchScope=protect[2];
  // Meter fault approval (owner, 1 Dec 2026, R2): registered before /api/log-books/:kind so its paths are never read as a kind.
  registerMeterFault(app,{pool,protect,pmLogins:approvalOtp.pmLogins,deliver:approvalOtp.deliver});
+ registerTripExceptions(app,{pool,protect,deliver:tripExceptionOtp.deliver});
  // One-card correction in a closed batch by MIS (owner, 1 Dec 2026, R7).
  registerCardCorrection(app,{pool,protect});
  // Check and resolve for OT REVIEW rows (owner, 1 Dec 2026, R6); its routes sit under /api/reports, which Reports access opens.

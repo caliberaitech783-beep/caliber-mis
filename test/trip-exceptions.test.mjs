@@ -5,6 +5,11 @@ import express from 'express';
 import {PGlite} from '@electric-sql/pglite';
 import {registerTripExceptions,approvedExceptionRules} from '../server/routes/trip-exceptions.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
+import {readFileSync} from 'node:fs';
+import {misRequestAllowed} from '../shared/mis-application-access.mjs';
+import {automationForEventKey,automationOnForEventKey} from '../server/services/automation-switches.mjs';
+import {AUTOMATIONS} from '../server/rules/automation-catalogue.mjs';
+import {CHANNEL_AUTOMATION_KEYS} from '../server/services/automation-channels.mjs';
 
 const SHIFTS=[['I','06:00','14:00'],['II','14:00','22:00'],['III','22:00','06:00']];
 const SITES=['Majri OC','Sasti OC'];
@@ -262,4 +267,31 @@ test('a breakfast send cancels the same site\'s waiting breakfast whatever its f
  assert.equal((await row(second.data.id)).status,'sent');
  const tooSoon=await send(breakfast('2026-11-20',[{shift:'I',from:'08:00',to:'08:20'}]));
  assert.equal(tooSoon.status,429,'the 60 s wait is per site for breakfast');
+});
+
+// Wiring (Task 4): allow-list, Automation Centre line A32, Telegram only.
+test('site MIS logins reach the trip exception routes with VLB, Trip Card Bulk Scan or Reports',()=>{
+ const session=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
+ const id='123e4567-e89b-12d3-a456-426614174000';
+ const asks=[['GET','/api/log-books/trip-exceptions/site'],['POST','/api/log-books/trip-exceptions'],['POST',`/api/log-books/trip-exceptions/${id}/verify`]];
+ for(const page of ['Vehicle Log Book','Trip Card Bulk Scan','Reports'])for(const [method,path] of asks)assert.equal(misRequestAllowed(session([page]),{method,path}),true,`${page} ${method} ${path}`);
+ for(const [method,path] of asks)assert.equal(misRequestAllowed(session(['Equipment Log Book']),{method,path}),false,`Equipment only: ${method} ${path}`);
+});
+
+test('the OTP has its own Automation Centre line, ON by default, not a channel copy',async()=>{
+ assert.equal(automationForEventKey('trip-exception-otp:123e4567-e89b-12d3-a456-426614174000'),'trip-exception-otp');
+ const entry=AUTOMATIONS.find(row=>row.key==='trip-exception-otp');
+ assert.deepEqual([entry.code,entry.category,entry.people],['A32','Approvals','Dhruv and Mohit']);
+ assert.equal(entry.whatsapp(),null);
+ assert.notEqual(entry.channel,true);
+ assert.equal(CHANNEL_AUTOMATION_KEYS.has('trip-exception-otp'),false,'a channel copy would carry the code');
+ assert.equal(await automationOnForEventKey('trip-exception-otp:123e4567-e89b-12d3-a456-426614174000'),true,'no saved setting: ON');
+});
+
+test('no WhatsApp for trip exception codes',()=>{
+ const source=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const statement=source.match(/const tripExceptionOtpDelivery=createOtpDelivery\(\{[^\r\n]*;/);
+ assert.ok(statement,'server.mjs builds tripExceptionOtpDelivery');
+ assert.equal(/whatsapp/i.test(statement[0]),false);
+ assert.match(source,/tripExceptionOtp:\{deliver:request=>tripExceptionOtpDelivery\.send\(request\)\}/);
 });
