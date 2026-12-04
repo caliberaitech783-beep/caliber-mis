@@ -11,7 +11,7 @@ import './salary-adjustments.css';
 
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const blankEntry={number:'',otherIncome:'',otherDeduction:'',remark:''};
-const schemeLabel={HPC:'HPC',FIX:'Non-HPC (Fixed)',NONE:'Scheme not set'};
+const schemeLabel={HPC:'HPC',FIX:'Non-HPC (Fixed)',SITE:'Site Staff',NONE:'Scheme not set'};
 const money=value=>'₹'+Number(value).toLocaleString('en-IN');
 const DELETE_PHRASE='DELETE OTHER INCOME DEDUCTIONS';
 

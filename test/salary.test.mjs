@@ -79,15 +79,32 @@ test('HPC: wage rate × payable days; Basic on up to 26 days, the rest is Other 
  assert.deepEqual([none.gross,none.deductions,none.net],[0,0,0],'nobody goes negative on a month with no payable day');
 });
 
-test('SITE_STAFF (HR Pulse): Non-HPC with no public holiday paid, worked or not',()=>{
+test('Site Staff (SITE, HR Pulse SITE_STAFF): its own scheme, fixed salary with no public holiday paid, worked or not',()=>{
  const master={scheme:'FIX',skill:'',fixedSalary:31000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true};
  // 26 payable days: 23 P + 1 PH-W + 2 PH-P (holiday paid for being present around it).
  const roster={payableDays:26,phPaid:2,phWorkedDays:1,otDays:0};
  const non=salaryLine({month:'2026-12',master,roster,otPaid:false});
- const site=salaryLine({month:'2026-12',master,roster,otPaid:false,phPaid:false});
- assert.deepEqual([non.payableDays,non.earning,non.exGratia],[26,26000,1000],'Non-HPC: PH-P paid, PH worked earns ex-gratia');
- assert.deepEqual([site.payableDays,site.earning,site.exGratia,site.phWorkedDays,site.siteStaff,site.phNotPaid],[24,24000,0,0,true,2],'SITE_STAFF: PH-P out of payable days, no ex-gratia');
- assert.equal(non.siteStaff,undefined);
+ const site=salaryLine({month:'2026-12',master:{...master,scheme:'SITE'},roster,otPaid:false});
+ assert.deepEqual([non.payableDays,non.earning,non.exGratia,non.phDays,non.phWorkedDays,non.totalDays],[26,26000,1000,3,1,27],'Non-HPC: PH in the working days, PH worked again as ex-gratia: 26 + 1 = 27');
+ assert.deepEqual([site.scheme,site.payableDays,site.earning,site.exGratia,site.phDays,site.phWorkedDays,site.phNotPaid,site.totalDays],['SITE',24,24000,0,0,0,2,24],'Site Staff: PH-P out of payable days, no ex-gratia');
+ assert.equal(non.phNotPaid,undefined);
+ const read=checkMasterLine({employeeId:'CMPL1',scheme:'SITE_STAFF',fixedSalary:'31000',ptState:'None',messUnit:'none'});
+ assert.equal(read.error,undefined);assert.equal(JSON.stringify(read).includes('"scheme":"SITE"'),true,'SITE_STAFF in the master sheet is Site Staff');
+ assert.equal(salaryTotals([non,site]).siteStaff,1);
+});
+
+test('HPC: the PH days are in the working days and a PH worked is a day apart (owner, 4 Dec 2026)',()=>{
+ const hpc=salaryLine({month:'2026-12',master:{scheme:'HPC',skill:'C',fixedSalary:0,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},roster:{payableDays:26,phPaid:0,phWorkedDays:1,otDays:0},otPaid:false});
+ assert.deepEqual([hpc.payableDays,hpc.phDays,hpc.phWorkedDays,hpc.totalDays,hpc.exGratia],[26,1,1,27,hpc.rate],'26 working days with the PH, 1 PH worked as ex-gratia: 27');
+});
+
+test('HR Pulse SITE_STAFF (FIX with phPaid false) builds a Site Staff line; plain FIX stays Non-HPC',()=>{
+ assert.deepEqual([builtMaster({hr:{scheme:'FIX',fixedSalary:30000,phPaid:false,salaryScheme:'SITE_STAFF'}}).scheme,builtMaster({hr:{scheme:'FIX',fixedSalary:30000}}).scheme],['SITE','FIX']);
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000,phPaid:false},rule:{scheme:'FIX',fixedSalary:20000}}).fixedSalary,30000);
+ const manual={origin:'manual',scheme:'FIX',skill:'',fixedSalary:25000};
+ assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:manual}).scheme,'SITE','a line HR entered moves to Site Staff when HR Pulse says SITE_STAFF');
+ assert.equal(builtMaster({hr:{scheme:'FIX'},existing:{...manual,scheme:'SITE'}}).scheme,'FIX','and back to Non-HPC');
+ assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:{...manual,scheme:'HPC',skill:'C'}}).scheme,'HPC','an HPC line HR entered is left alone');
 });
 
 test('a salary above the HPC daily rate: Basic stays on the HPC rate, the difference is Other allowance',()=>{
@@ -175,7 +192,7 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
  assert.deepEqual([sitePtState('MH'),sitePtState('MP'),sitePtState('UP'),sitePtState(undefined)],['Maharashtra','Madhya Pradesh','None','None']);
  const page=source('src/salary-processing.jsx');
  assert.match(page,/aria-label=\{`Scheme of \$\{r\.name\}`\}/,'every line has a scheme dropdown');
- assert.match(page,/current\(r,'scheme'\)===\'FIX\'\?'—'/,'Non-HPC lines show skill as not applicable');
+ assert.match(page,/fixedScheme\(current\(r,'scheme'\)\)\?'—'/,'Non-HPC and Site Staff lines show skill as not applicable');
  assert.match(page,/form\.scheme===\'HPC\'&&<label>Skill category/,'the edit form asks Skill only for HPC');
  assert.match(page,/send\(lines,'edit'/,'the dropdown lines are saved by the same salary master save');
 });
@@ -574,7 +591,7 @@ test('salary by scheme (owner, 1 Dec 2026): one calculation per scheme; a month 
  await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
  state.locked=true;state.people=[...state.people.slice(0,3),rosterLine('9999',12)];
  const list=await salary.masterList({site:'Majri OC',user:office});
- assert.deepEqual([list.schemes,list.people.find(p=>p.number==='2602').scheme],[{HPC:2,FIX:2,NONE:0},'FIX'],'the master says each person\'s scheme and counts them');
+ assert.deepEqual([list.schemes,list.people.find(p=>p.number==='2602').scheme],[{HPC:2,FIX:2,SITE:0,NONE:0},'FIX'],'the master says each person\'s scheme and counts them');
  // A calculation saved before the split (both schemes in one) is scheme ALL: it holds the month until it is deleted.
  await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
  await db.query(`INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,lines,totals,saved_by) VALUES('SC-0900','majri ob','Majri OC','2026-11','2026-12-02','[{"number":"8812"}]'::jsonb,'{"employees":1,"hpc":1,"fixed":0}'::jsonb,'office.hr')`);

@@ -16,7 +16,7 @@ export const PAYROLL_PANELS=[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'
 export const PAYROLL_LISTS=['days','roster','sheets','people','with-scheme','not-on-master','no-bank'];
 const two=value=>String(value).padStart(2,'0');
 const plural=(count,one,many=one+'s')=>`${count} ${count===1?one:many}`;
-export const SCHEME_SHORT={HPC:'HPC',FIX:'Non-HPC',ALL:'HPC + Non-HPC'};
+export const SCHEME_SHORT={HPC:'HPC',FIX:'Non-HPC',SITE:'Site Staff',ALL:'HPC + Non-HPC'};
 
 export function monthDates(month){
  const [year,index]=String(month).split('-').map(Number),last=new Date(Date.UTC(year,index,0)).getUTCDate();

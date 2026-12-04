@@ -31,13 +31,13 @@ import {monthRange} from '../../shared/attendance-masters.mjs';
 import {validMonth,monthLabel,salaryLines,OT_PAID} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {hrSiteKey,requireHrAttendance} from './hr-attendance-access.mjs';
-import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,SITE_STAFF_LABEL,
+import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
  designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween,SCHEMES,RUN_SCHEME_LABEL,runScheme,personScheme,schemeReadiness} from '../../shared/salary-calc.mjs';
 import {withHrLoans,typedAdvanceRefusal,HR_LOANS_LABEL} from '../../shared/salary-hr-loans.mjs';
 
 export const SALARY_SCHEMA=`
- CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
-  skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,pt_state TEXT NOT NULL DEFAULT 'None',mess_unit TEXT NOT NULL DEFAULT 'none',
+ CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX','SITE')),
+  skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme IN ('FIX','SITE') AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,pt_state TEXT NOT NULL DEFAULT 'None',mess_unit TEXT NOT NULL DEFAULT 'none',
   mess_amount NUMERIC(10,2) NOT NULL DEFAULT 0,pf_applicable BOOLEAN NOT NULL DEFAULT TRUE,pan TEXT NOT NULL DEFAULT '',uan TEXT NOT NULL DEFAULT '',bank_name TEXT NOT NULL DEFAULT '',
   account_no TEXT NOT NULL DEFAULT '',ifsc TEXT NOT NULL DEFAULT '',aadhaar_last4 TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS mis_salary_master_log(id BIGSERIAL PRIMARY KEY,employee_number TEXT NOT NULL,before JSONB,after JSONB NOT NULL,source TEXT NOT NULL,by_login TEXT NOT NULL,by_name TEXT NOT NULL DEFAULT '',at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -55,14 +55,18 @@ export const SALARY_SCHEMA=`
  CREATE INDEX IF NOT EXISTS mis_salary_runs_month ON mis_salary_runs(month) WHERE replaced_at IS NULL;
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual';
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS monthly_other_income NUMERIC(12,2) NOT NULL DEFAULT 0;
- CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX')),
-  skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX','SITE')),
+  skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme IN ('FIX','SITE') AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  ALTER TABLE mis_salary_master DROP CONSTRAINT IF EXISTS mis_salary_master_skill_check;
  UPDATE mis_salary_master SET skill='' WHERE scheme='FIX' AND skill<>'';
- ALTER TABLE mis_salary_master ADD CONSTRAINT mis_salary_master_skill_check CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill=''));
+ ALTER TABLE mis_salary_master ADD CONSTRAINT mis_salary_master_skill_check CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme IN ('FIX','SITE') AND skill=''));
+ ALTER TABLE mis_salary_master DROP CONSTRAINT IF EXISTS mis_salary_master_scheme_check;
+ ALTER TABLE mis_salary_master ADD CONSTRAINT mis_salary_master_scheme_check CHECK(scheme IN ('HPC','FIX','SITE'));
  ALTER TABLE mis_salary_designation_rules DROP CONSTRAINT IF EXISTS mis_salary_designation_rules_skill_check;
  UPDATE mis_salary_designation_rules SET skill='' WHERE scheme='FIX' AND skill<>'';
- ALTER TABLE mis_salary_designation_rules ADD CONSTRAINT mis_salary_designation_rules_skill_check CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme='FIX' AND skill=''));
+ ALTER TABLE mis_salary_designation_rules ADD CONSTRAINT mis_salary_designation_rules_skill_check CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme IN ('FIX','SITE') AND skill=''));
+ ALTER TABLE mis_salary_designation_rules DROP CONSTRAINT IF EXISTS mis_salary_designation_rules_scheme_check;
+ ALTER TABLE mis_salary_designation_rules ADD CONSTRAINT mis_salary_designation_rules_scheme_check CHECK(scheme IN ('HPC','FIX','SITE'));
  CREATE TABLE IF NOT EXISTS mis_salary_arrears(id BIGSERIAL PRIMARY KEY,ar_no TEXT UNIQUE,site_key TEXT NOT NULL,site TEXT NOT NULL,month TEXT NOT NULL,from_month TEXT NOT NULL,to_month TEXT NOT NULL,
   arrear_date DATE NOT NULL,lines JSONB NOT NULL,totals JSONB NOT NULL,saved_by TEXT NOT NULL,saved_name TEXT NOT NULL DEFAULT '',saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS mis_salary_arrears_live ON mis_salary_arrears(site_key,month) WHERE replaced_at IS NULL;
@@ -113,7 +117,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  // The salary scheme a calculation is for: HPC or FIX for a new one; 'ALL' also for one saved before the split.
  const schemeOf=(value,{saving=false}={})=>{
   const scheme=runScheme(value);
-  if(saving?!SCHEMES.includes(scheme):!scheme)throw fail(400,saving?'Choose the salary scheme: HPC or Non-HPC (Fixed). Salary is saved scheme by scheme.':'Choose the salary scheme.');
+  if(saving?!SCHEMES.includes(scheme):!scheme)throw fail(400,saving?'Choose the salary scheme: HPC or Non-HPC (Fixed), or Site Staff. Salary is saved scheme by scheme.':'Choose the salary scheme.');
   return scheme;
  };
  // The roles of a login at a site: Office HR prepares; RHR and Directors read; an MIS administrator does both.
@@ -229,9 +233,10 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    for(const {number,name,line,existing} of writes){
     if(line.origin==='manual'){
      // Only the blanks of HR's own line and HR Pulse's mess, and only while it is still HR's own line as it was read.
-     await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7,mess_unit=$11,mess_amount=$12
-      WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10 AND mess_unit=$13 AND mess_amount=$14`,
-      [number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan,line.messUnit,line.messAmount,existing.messUnit,existing.messAmount]);
+     // Only the blanks, HR Pulse's mess and HR Pulse's choice between Non-HPC and Site Staff (builtMaster).
+     await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7,mess_unit=$11,mess_amount=$12,scheme=$15
+      WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10 AND mess_unit=$13 AND mess_amount=$14 AND scheme=$16`,
+      [number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan,line.messUnit,line.messAmount,existing.messUnit,existing.messAmount,line.scheme,existing.scheme]);
     }else{
      await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,origin,updated_by,updated_name,updated_at,monthly_other_income)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17,$18)
@@ -508,9 +513,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
-  const {partial,hr}=await autoBuild(people,at.site);
-  // HR Pulse's SITE_STAFF scheme: Non-HPC with no public holiday paid (salaryLine phPaid; caliber-hr mis-salary-details.mjs).
-  const siteStaff=(master,number)=>master?.scheme==='FIX'&&hr?.people?.get(String(number))?.phPaid===false;
+  const {partial}=await autoBuild(people,at.site);
   const [masters,entries,prior,index,arrearRun,runs,loans]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month),liveRuns(pool,at.siteKey,month),hrLoanDues(month)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[],noScheme=[],elsewhere=[];let idle=0;
   const others=scheme==='ALL'?[]:runs.filter(r=>r.scheme!==scheme&&r.scheme!=='ALL');
@@ -534,8 +537,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    if(!works){idle++;continue;}
    const gender=genderOf(person.number);
    // HR Pulse's loans of the month take the place of the typed Salary advance and Loan advance (owner, 1 Dec 2026).
-   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender,phPaid:!siteStaff(master,person.number)});
-   lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:figures.siteStaff?SITE_STAFF_LABEL:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
+   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender});
+   lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
     // The roster's day counts, for the employee's salary head by head (salaryHeads).
     present:Number(person.present)||0,holidays:Number(person.holidays)||0,od:Number(person.od)||0,paidLeave:Number(person.paidLeave)||0,absent:Number(person.absent)||0,
     ...figures,arrearMonths:adjust.arrearMonths||'',remark:adjust.remark||'',pan:master.pan,uan:master.uan,bankName:master.bankName,accountNo:master.accountNo,ifsc:master.ifsc,aadhaar:master.aadhaarLast4?'XXXX XXXX '+master.aadhaarLast4:'',
@@ -613,7 +616,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const runs=await liveRuns(pool,at.siteKey,month),combined=runs.find(r=>r.scheme==='ALL');
-  const parts=combined?[{scheme:'ALL',run:combined}]:await Promise.all(SCHEMES.map(async scheme=>{const run=runs.find(r=>r.scheme===scheme);return {scheme,run,lines:run?null:(await calculate({site:at.site,month,scheme,user})).lines};}));
+  // A scheme with nobody to pay and nothing saved (Site Staff at most sites) is left out, so it never makes the return "partly saved".
+  const parts=combined?[{scheme:'ALL',run:combined}]:(await Promise.all(SCHEMES.map(async scheme=>{const run=runs.find(r=>r.scheme===scheme);return {scheme,run,lines:run?null:(await calculate({site:at.site,month,scheme,user})).lines};}))).filter(p=>p.run||p.lines.length||p.scheme!=='SITE');
   const lines=parts.flatMap(p=>p.run?p.run.lines:p.lines);
   const saved=parts.every(p=>p.run)?{calc_no:parts.map(p=>p.run.calc_no).join(' and ')}:null;
   const pfLines=lines.filter(l=>l.pfWage>0).map(l=>({employeeId:l.employeeId,...pfLine(l,l)})),tdsLines=lines.map(l=>({employeeId:l.employeeId,...tdsLine(l,l)}));

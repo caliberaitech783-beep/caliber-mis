@@ -83,8 +83,9 @@ const sheetWords=sheet=>`${sheet.calcNo} ${sheet.schemeLabel||sheet.scheme||''}`
 const names=sheets=>sheets.map(sheet=>sheet.calcNo).join(', ');
 const who=entry=>String(entry?.name||entry?.by||'').trim();
 // The two schemes a salary is saved for, each with its own sheet, review, approval and bank file (owner, 1 Dec 2026).
-const SCHEME_KEYS=Object.freeze(['HPC','FIX']);
-const SCHEME_NAME=Object.freeze({HPC:'HPC',FIX:'Non-HPC'});
+// Site Staff (SITE, owner 4 Dec 2026) is a third sheet; it is named only where it has people.
+const SCHEME_KEYS=Object.freeze(['HPC','FIX','SITE']);
+const SCHEME_NAME=Object.freeze({HPC:'HPC',FIX:'Non-HPC',SITE:'Site Staff'});
 
 // Where each saved sheet is. A sheet saved before the roster was unlocked has to be saved again (an approved one is opened
 // again by a Director instead, so it is not judged), and so has one sent back; the others move on their own.
@@ -160,7 +161,7 @@ export function siteSteps(facts){
  else if(master){
   const noScheme=Number(master.noScheme)||0,total=SCHEME_KEYS.reduce((sum,key)=>sum+part(key).working,0)+noScheme,noBank=SCHEME_KEYS.reduce((sum,key)=>sum+part(key).noBank,0);
   const blocked=SCHEME_KEYS.filter(key=>part(key).incomplete>0&&!has(key));
-  const summary=(total?`${persons(total)} ${total===1?'has':'have'} payable days in the locked roster: ${SCHEME_KEYS.map(key=>`${SCHEME_NAME[key]} ${count(part(key).working)}`).join(', ')}${noScheme?`, no scheme ${count(noScheme)}`:''}.`
+  const summary=(total?`${persons(total)} ${total===1?'has':'have'} payable days in the locked roster: ${SCHEME_KEYS.filter(key=>key!=='SITE'||part(key).working).map(key=>`${SCHEME_NAME[key]} ${count(part(key).working)}`).join(', ')}${noScheme?`, no scheme ${count(noScheme)}`:''}.`
    :'Nobody has payable days in the locked roster.')+(noBank?` ${count(noBank)} without bank details (their salary goes on hold at approval).`:'');
   // Until this server has HR Pulse's details, a line they would complete is counted as missing: nothing is called
   // stopped, or complete, on such a count.

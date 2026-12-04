@@ -82,7 +82,7 @@ export function sheetHistory({run=null,trail=[]}){
 
 // ---- The people ----
 export const PEOPLE_LISTS=Object.freeze({people:'People',"with-scheme":'With scheme','not-on-master':'Not on the salary master','no-bank':'No bank details'});
-const SCHEME_NAME={HPC:'HPC',FIX:'Non-HPC',FIXED:'Non-HPC',NONE:'Not set'};
+const SCHEME_NAME={HPC:'HPC',FIX:'Non-HPC',FIXED:'Non-HPC',SITE:'Site Staff',NONE:'Not set'};
 // lines: the salary master's glance of the site (salary.masterGlance: no bank detail, only whether it is there).
 export function peopleLines(lines,list){
  const wanted=list==='with-scheme'?line=>!line.problem:list==='not-on-master'?line=>Boolean(line.problem):list==='no-bank'?line=>!line.problem&&Boolean(line.bankProblem):()=>true;
