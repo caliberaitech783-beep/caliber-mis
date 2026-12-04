@@ -133,10 +133,10 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  const step=useStepReading({id,filters,monthly,open,token:session.token,reload,enabled:stepped&&valid});
  // Trip Timing & Gap and Loading (Chart): the screen says what it has open (onScreenState) and the server answers it.
  const served=SERVED_STEPS.has(id);
- const [lifted,setLifted]=useState({id:'',state:null,rules:null});
- const screenState=lifted.id===id?lifted:{state:null,rules:null};
- const onScreenState=useCallback(({state,rules})=>setLifted(previous=>{const next={id,state,rules:rules||null};return JSON.stringify(previous)===JSON.stringify(next)?previous:next;}),[id]);
- const timing=useTimingSteps({id,filters,state:screenState.state,rules:screenState.rules,token:session.token,reload,enabled:served&&valid});
+ const [lifted,setLifted]=useState({id:'',state:null,view:'approved'});
+ const screenState=lifted.id===id?lifted:{state:null,view:'approved'};
+ const onScreenState=useCallback(({state,view})=>setLifted(previous=>{const next={id,state,view:view==='standard'?'standard':'approved'};return JSON.stringify(previous)===JSON.stringify(next)?previous:next;}),[id]);
+ const timing=useTimingSteps({id,filters,state:screenState.state,view:screenState.view,token:session.token,reload,enabled:served&&valid});
  const servedReady=served&&timing.current&&!timing.busy&&!timing.error&&JSON.stringify(timing.answered)===JSON.stringify(screenState.state);
  useEffect(()=>{let stopped=false;setError('');if(!valid||stepped||served){setBusy(false);return;}
    // The commercial reports have no data source yet: they show what they need without reading any card.

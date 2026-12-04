@@ -68,14 +68,16 @@ async function loadScreens(){
 // The server: the engine holding the reading of the dates, reached through fetch as the screens reach it.
 function server(){
  const engine=createTimingEngine({now:()=>NOW});
+ // The rules the server would read from the approved requests (the body no longer carries them; Task 6 rewrites this test).
+ let approved=null;
  engine.load({key:'k',slot:'s',records:rows,assets,shifts:[],batches:[],fleet:[],scope:{sites:null},stats:{stored:9,built:0,readMs:4}});
  const fetchImpl=async(url,init)=>{
   const b=JSON.parse(init.body);
-  const answer=engine.answer({key:'k',id:b.id,filters:{from:b.from,to:b.to,...b.filters},state:b.state,rules:b.rules||null,
+  const answer=engine.answer({key:'k',id:b.id,filters:{from:b.from,to:b.to,...b.filters},state:b.state,rules:approved,
    pulse:b.id==='loading'?{pulseBreakdowns:PULSE,pulseBreakdownsError:''}:null,pulseMark:'pulse',options:b.options===true,rows:b.rows===true});
   return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(answer))};
  };
- return state=>({id,filters,rules=null})=>askTimingSteps(timingStepsBody({id,filters,state,rules}),{token:'T',fetchImpl});
+ return state=>({id,filters,rules=null})=>{approved=rules;return askTimingSteps(timingStepsBody({id,filters,state}),{token:'T',fetchImpl});};
 }
 
 const titles=html=>[...html.matchAll(/data-title="([^"]+)"/g)].map(m=>m[1]);
@@ -212,7 +214,7 @@ test('while the next answer is on its way the steps already answered stay and no
 test('the report screen asks the server for Trip Timing and Loading (Chart) and no longer reads their cards',()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
  assert.match(source,/const SERVED_STEPS=new Set\(\['timing','loading'\]\);/);
- assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,rules:screenState\.rules,token:session\.token,reload,enabled:served&&valid\}\)/);
+ assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,view:screenState\.view,token:session\.token,reload,enabled:served&&valid\}\)/);
  assert.match(source,/if\(!valid\|\|stepped\|\|served\)\{setBusy\(false\);return;\}/,'no reading of every card for them');
  assert.match(source,/servedLoadText\(timing\.stats,timing\.loadMs\)/,'the header says loaded in N s and ready since or mine-days updated');
  assert.match(source,/<StepClock startedAt=\{timing\.startedAt\}\/>/,'"Loading the report… N s" while the answer is awaited');

@@ -18,12 +18,15 @@ function fakeFetch(){
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
-test('one press is one POST with the dates, the filters, the open steps and, for Trip Timing only, the exception time',async()=>{
+test('one press is one POST with the dates, the filters, the open steps and, for Trip Timing only, the view asked',async()=>{
  const rules=[{id:'r1',from:'06:00',to:'06:30',reason:'Blasting',site:'',slot:'',where:'All sites'}];
+ const filters={site:'Sasti OC',shift:'',asset:'',employee:'',workOrder:'',loading:'EX1'};
  assert.deepEqual(timingStepsBody({id:'timing',filters:FILTERS,state:{mode:'load-unload',site:'Sasti OC'},rules,options:true}),
-  {id:'timing',from:'2026-11-22',to:'2026-12-02',filters:{site:'Sasti OC',shift:'',asset:'',employee:'',workOrder:'',loading:'EX1'},state:{mode:'load-unload',site:'Sasti OC'},rules,options:true});
- assert.deepEqual(timingStepsBody({id:'loading',filters:FILTERS,state:{mode:'idle'},rules,fresh:true}),
-  {id:'loading',from:'2026-11-22',to:'2026-12-02',filters:{site:'Sasti OC',shift:'',asset:'',employee:'',workOrder:'',loading:'EX1'},state:{mode:'idle'},fresh:true},'Loading has no exception time');
+  {id:'timing',from:'2026-11-22',to:'2026-12-02',filters,state:{mode:'load-unload',site:'Sasti OC'},options:true},'the approved view sends no view and never rules');
+ assert.equal(timingStepsBody({id:'timing',filters:FILTERS,state:{mode:'load-unload'},view:'standard'}).view,'standard');
+ assert.equal('view' in timingStepsBody({id:'timing',filters:FILTERS,state:{mode:'load-unload'},view:'approved'}),false);
+ assert.deepEqual(timingStepsBody({id:'loading',filters:FILTERS,state:{mode:'idle'},view:'standard',fresh:true}),
+  {id:'loading',from:'2026-11-22',to:'2026-12-02',filters,state:{mode:'idle'},fresh:true},'Loading has no view');
  assert.equal(timingStepsBody({id:'timing',filters:FILTERS,state:{mode:'rows'}}).rows,true,'the All trip rows tab asks for the rows');
  assert.equal(timingStepsBody({id:'timing',filters:FILTERS,state:{mode:'overlaps'}}).rows,undefined,'no other tab does');
  const {calls,fetchImpl}=fakeFetch();
@@ -39,6 +42,24 @@ test('one press is one POST with the dates, the filters, the open steps and, for
  assert.equal(calls[1].body.rows,true);assert.deepEqual(calls[1].body.state,{mode:'rows'});
  calls[1].answer(200,{view:null,rows:{columns:['A'],rows:[['1']],note:''}});
  assert.deepEqual(await rows,{columns:['A'],rows:[['1']],note:''});
+});
+
+test('the asker keeps the exception rules the server applied',async()=>{
+ const {calls,fetchImpl}=fakeFetch();
+ const asker=createStepsAsker({ask:(b,o)=>askTimingSteps(b,{...o,fetchImpl})});
+ assert.deepEqual(asker.state.exceptions,[]);
+ const state={mode:'load-unload'},stop={kind:'stop',site:'sasti oc',shift:'I',date:'2026-12-01',from:'06:20',to:'06:50',reason:'Blasting'};
+ const press=asker.press({filtersKey:'f',state,body:timingStepsBody({id:'timing',filters:FILTERS,state}),token:'T'});
+ await tick();
+ calls[0].answer(200,{view:{level:1},exceptions:[stop]});
+ assert.equal(await press,true);
+ assert.deepEqual(asker.state.exceptions,[stop]);
+ const next=asker.press({filtersKey:'f',state,body:timingStepsBody({id:'timing',filters:FILTERS,state,view:'standard'}),token:'T'});
+ await tick();
+ assert.equal(calls[1].body.view,'standard');
+ calls[1].answer(200,{view:{level:1}});
+ await next;
+ assert.deepEqual(asker.state.exceptions,[],'the standard view applied none');
 });
 
 test('a new press stops the one before; the last view stays on screen until the next answer; an error shows the server\'s words',async()=>{

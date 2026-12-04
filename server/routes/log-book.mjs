@@ -29,7 +29,7 @@ import {assertTripsFinished} from '../rules/vlb-unfinished-trip.mjs';
 import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
 import {assertNoCrossCardOverlap} from '../rules/cross-card-overlap.mjs';
 import {registerMeterFault,attachMeterFaultApproval} from './vlb-meter-fault.mjs';
-import {registerTripExceptions} from './trip-exceptions.mjs';
+import {registerTripExceptions,approvedExceptionRules} from './trip-exceptions.mjs';
 import {registerCardCorrection} from './vlb-card-correction.mjs';
 import {registerOtReview} from './ot-review.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
@@ -500,6 +500,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   readMarks:({from,to,scope})=>readingMarks(pool,{from,to,scope}),
   readDayList:(req,{from,to})=>timingDayList(pool,{from,to,scope:req.logBookScope},{filterSites:scope=>filterLogBookSites(pool,scope),readMasters:readOperationsMasters}),
   readDays:(req,{days,live})=>timingDays(pool,{days,live}),
+  approvedRules:({from,to,scope})=>approvedExceptionRules(pool,{from,to,scope}),
   readBreakdowns:pulseMasterSync?(login,options)=>readReportBreakdowns(()=>readBreakdownRows(login),options):null});
  // The masters both Operations readings use, inside the caller's sites.
  async function readOperationsMasters(scope){
