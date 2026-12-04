@@ -13,7 +13,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
-// import … from './x.mjs', export … from './x.mjs', import './x.mjs' and import('./x.mjs').
+// The four relative forms: an import or export with "from", a bare import, and import() of a path that starts with ./ or ../
 const RELATIVE=/(?:import|export)\s[^'"`;]*?from\s*['"](\.{1,2}\/[^'"]+)['"]|import\s*['"](\.{1,2}\/[^'"]+)['"]|import\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g;
 const UNREAD='unread-'+process.pid+'-'+Date.now().toString(36);
 const toPath=entry=>entry instanceof URL||String(entry).startsWith('file:')?fileURLToPath(entry):path.resolve(String(entry));
