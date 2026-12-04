@@ -74,9 +74,10 @@ test('OT dates kept in the database are found by a fresh server, and today is bu
  const {keptSites}=await import('../server/services/report-kept.mjs');
  const {pool}=await booksFixture(t,'otkept');
  let clock=Date.parse('2026-11-10T12:00:00+05:30');
- const serve=async()=>{
+ const serve=async({rulesVersion}={})=>{
   const builds=[],app=express();
   const api=registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,answerCache:createTextCache(),otDays:createTextCache(),clock:()=>clock,
+   ...(rulesVersion?{rulesVersion}:{}),
    buildInWorker:(task,input)=>{builds.push(task);return buildReportInWorker(task,input);},protect:[(req,res,next)=>{req.logBookScope={sites:['sasti ob']};next();}]});
   const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
   const read=async()=>{
@@ -96,6 +97,10 @@ test('OT dates kept in the database are found by a fresh server, and today is bu
  const second=await serve();
  assert.deepEqual(await second.read(),answer);assert.deepEqual(second.builds,['manpower-ot-answer'],'the fresh server builds no date');
  assert.deepEqual(await first.read(),answer);assert.deepEqual(first.builds.slice(2),['manpower-ot-answer'],'today is kept while no shift ends');
+ // A release with other rule code does not use what the old code built: it builds the date again (review, 4 Dec 2026).
+ const released=await serve({rulesVersion:'next-release'});
+ assert.deepEqual(await released.read(),answer);assert.deepEqual(released.builds,['manpower-ot-days','manpower-ot-answer'],'other rules build the date again');
+ assert.equal((await pool.query("SELECT count(*)::int AS n FROM mis_report_kept WHERE family='ot'")).rows[0].n,1,'the new piece replaces the old one in its slot');
  // 13:30: Shift A ended at 13:00, so today is built again (its cards are found); the newer piece replaces the older one.
  clock=Date.parse('2026-11-10T13:30:00+05:30');
  await first.read();assert.deepEqual(first.builds.slice(3),['manpower-ot-days','manpower-ot-answer']);

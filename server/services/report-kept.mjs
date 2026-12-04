@@ -37,13 +37,17 @@ const REPLACE_SQL='DELETE FROM mis_report_kept WHERE slot=$1 AND key<>$2';
 const asBuffer=value=>Buffer.isBuffer(value)?value:Buffer.from(value.buffer,value.byteOffset,value.byteLength);
 
 // memory: the store in front (createTextCache: get, set, has). keepMs: how long a piece read from the database stays in memory.
-export function createKeptPieces({pool,memory,family,keepMs,enabled=reportPrebuildEnabled(),log=console}){
+// version: the version of the code that builds the pieces (report-rules-version.mjs). In the database a piece's key holds it,
+// so a release with other rules never reads what older rules built, and its piece replaces the older one in the slot.
+// Memory keeps the plain key: a release starts with empty memory.
+export function createKeptPieces({pool,memory,family,keepMs,enabled=reportPrebuildEnabled(),version='',log=console}){
  let queue=Promise.resolve(),pending=0;
+ const stored=key=>version?key+'@'+version:key;
  const counts={asked:0,found:0,written:0,failed:0,bytes:0};
  const write=async(key,value,{slot,date,sites})=>{
   const piece=typeof value==='string'?await packJsonAsync(value):asBuffer(value);
-  await pool.query(WRITE_SQL,[key,family,slot,date,keptSites(sites),piece,piece.length]);
-  await pool.query(REPLACE_SQL,[slot,key]);
+  await pool.query(WRITE_SQL,[stored(key),family,slot,date,keptSites(sites),piece,piece.length]);
+  await pool.query(REPLACE_SQL,[slot,stored(key)]);
   counts.written+=1;counts.bytes+=piece.length;
  };
  return {
@@ -58,9 +62,10 @@ export function createKeptPieces({pool,memory,family,keepMs,enabled=reportPrebui
    let saved=true;
    try{
     try{await client.query('SAVEPOINT report_kept');}catch(error){if(error?.code!=='25P01')throw error;saved=false;}
-    const {rows}=await client.query(READ_SQL,[want]);
+    const plain=new Map(want.map(key=>[stored(key),key]));
+    const {rows}=await client.query(READ_SQL,[[...plain.keys()]]);
     if(saved)await client.query('RELEASE SAVEPOINT report_kept');
-    for(const row of rows)memory.set(row.key,asBuffer(row.piece),keepMs);
+    for(const row of rows)memory.set(plain.get(row.key),asBuffer(row.piece),keepMs);
     counts.found+=rows.length;
     return rows.length;
    }catch(error){
@@ -81,7 +86,7 @@ export function createKeptPieces({pool,memory,family,keepMs,enabled=reportPrebui
   },
   // Resolves when every write queued so far has been made (or failed).
   flush:()=>queue,
-  stats:()=>({family,...counts,pending,megabytes:Math.round(counts.bytes/104857.6)/10}),
+  stats:()=>({family,version,...counts,pending,megabytes:Math.round(counts.bytes/104857.6)/10}),
  };
 }
 

@@ -44,6 +44,25 @@ test('a text piece is kept packed in the database and comes back packed; the wor
  assert.equal(unpackJson(second.get('week-1')),text);
 });
 
+// Review, 4 Dec 2026: a kept piece is a finished table built by the rule code of its day, and it outlives a release. The
+// version of the rule code is part of its key in the database, so a release with other rules builds it again.
+test('a piece built by other rule code is not used, and the new piece replaces it in its slot',async t=>{
+ const pool=await database(t);
+ const before=store(pool,{version:'rules-1'});
+ before.set('key-a',packJson('[1]'),60_000,{slot:'slot-1',date:'2026-11-25',sites:null});
+ await before.flush();
+ const after=store(pool,{version:'rules-2'});
+ assert.equal(await after.load(pool,['key-a']),0,'the release with other rules builds it again');
+ assert.equal(after.get('key-a'),null);
+ after.set('key-a',packJson('[2]'),60_000,{slot:'slot-1',date:'2026-11-25',sites:null});
+ await after.flush();
+ assert.equal((await rowsOf(pool)).length,1,'the new piece replaces the old one in its slot');
+ const again=store(pool,{version:'rules-2'});
+ assert.equal(await again.load(pool,['key-a']),1);
+ assert.equal(unpackJson(again.get('key-a')),'[2]');
+ assert.equal(await store(pool,{version:'rules-1'}).load(pool,['key-a']),0,'a server still on the old rules does not read it either');
+});
+
 test('the newest piece of a slot replaces the older ones',async t=>{
  const pool=await database(t),kept=store(pool);
  kept.set('old',packJson('[1]'),60_000,{slot:'ot|2026-11-25',date:'2026-11-25',sites:null});

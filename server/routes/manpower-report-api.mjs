@@ -3,6 +3,7 @@ import {gzip} from 'node:zlib';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {manpowerFilters,buildManpowerReport,attendanceWindows,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS,clockMark} from '../rules/manpower-report.mjs';
 import {createKeptPieces} from '../services/report-kept.mjs';
+import {codeVersion} from '../services/report-rules-version.mjs';
 import {reportPrebuildEnabled} from '../services/report-pieces.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
@@ -16,6 +17,11 @@ import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,otDayCa
 import {attendanceReadTimes,otWeekReadTimes} from '../services/attendance-read-times.mjs';
 import {HISTORY_CARD_FIELDS,ATTENDANCE_CARD_FIELDS,ATTENDANCE_BATCH_COLUMNS,attendanceDayStoreEnabled,cardSignatures,lockedDayCards,lockedSignedDays,dayCardBatchesText} from '../services/attendance-day-store.mjs';
 
+// The version of the code whose output is kept in mis_report_kept (review, 4 Dec 2026): the worker's build code with every
+// file it imports, this route (the card reads it slims, the cutting of pieces) and the card reads of attendance-day-store.mjs.
+// What a key holds as data (punches, HR changes, the masters) changes the key by itself.
+export const MANPOWER_RULES=codeVersion({follow:[new URL('../services/report-builds.mjs',import.meta.url)],
+ plain:[import.meta.url,new URL('../services/attendance-day-store.mjs',import.meta.url)],root:new URL('../../',import.meta.url)});
 const todayIst=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 // Slim read for OT look-backs: only the card fields that decide a duty, from all three log books.
 // withBatches adds each card's batches (for the Source batches column and the batch filter).
@@ -202,20 +208,20 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // keep: the database tier of the stores below (mis_report_kept; REPORT_PREBUILD=0 turns it off). clock: the time of a read.
  // viewWeeks: the store of the four Manpower views' weeks (Stage 2, 4 Dec 2026).
  // scopes: where each open notes the site list it was made with (server/services/report-scopes.mjs), for the 4 a.m. warm.
- keep=reportPrebuildEnabled(),clock=Date.now,viewWeeks=answerCache,scopes=null}){
+ keep=reportPrebuildEnabled(),clock=Date.now,viewWeeks=answerCache,scopes=null,rulesVersion=MANPOWER_RULES.version}){
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
  // The dates of the HR feed being built now, by piece key: a second read that needs one waits for it instead of building it too.
  const buildingDays=new Map();
  // The key parts of the OT dates last seen (see otKeyChange); the oldest leave when there are many.
  // The OT dates and the site-days' cards, kept in the database behind the memory stores (Stage 2, 4 Dec 2026).
- const keptOt=otDates?createKeptPieces({pool,memory:otDates,family:'ot',keepMs:OT_DATE_KEEP_MS,enabled:keep}):null;
- const keptOtCards=otDays?createKeptPieces({pool,memory:otDays,family:'ot-cards',keepMs:OT_DAY_KEEP_MS,enabled:keep}):null;
+ const keptOt=otDates?createKeptPieces({pool,memory:otDates,family:'ot',keepMs:OT_DATE_KEEP_MS,enabled:keep,version:rulesVersion}):null;
+ const keptOtCards=otDays?createKeptPieces({pool,memory:otDays,family:'ot-cards',keepMs:OT_DAY_KEEP_MS,enabled:keep,version:rulesVersion}):null;
  // The register's weeks and the HR feed's days, the same way.
- const keptWeeks=answerCache?createKeptPieces({pool,memory:answerCache,family:'attendance-week',keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep}):null;
- const keptDays=dayPieces?createKeptPieces({pool,memory:dayPieces,family:'attendance-day',keepMs:ATTENDANCE_DAY_KEEP_MS,enabled:keep}):null;
+ const keptWeeks=answerCache?createKeptPieces({pool,memory:answerCache,family:'attendance-week',keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep,version:rulesVersion}):null;
+ const keptDays=dayPieces?createKeptPieces({pool,memory:dayPieces,family:'attendance-day',keepMs:ATTENDANCE_DAY_KEEP_MS,enabled:keep,version:rulesVersion}):null;
  // The Manpower views' weeks (see readWeeks), one family per view (manpower-category, manpower-performance, ...).
- const keptViews=viewWeeks?new Map(Object.keys(MANPOWER_VIEWS).map(view=>[view,createKeptPieces({pool,memory:viewWeeks,family:'manpower-'+view,keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep})])):null;
+ const keptViews=viewWeeks?new Map(Object.keys(MANPOWER_VIEWS).map(view=>[view,createKeptPieces({pool,memory:viewWeeks,family:'manpower-'+view,keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep,version:rulesVersion})])):null;
  const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays,...(keptViews?keptViews.values():[])].filter(Boolean);
  const otSeen=new Map(),rememberOt=(slot,parts)=>{otSeen.delete(slot);otSeen.set(slot,parts);if(otSeen.size>4000)otSeen.delete(otSeen.keys().next().value);};
  app.get('/api/reports/manpower',...protect,async(req,res,next)=>{
