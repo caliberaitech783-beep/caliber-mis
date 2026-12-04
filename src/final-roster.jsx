@@ -16,6 +16,16 @@ const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{week
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const markClass=mark=>'fr-mark fr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
 const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{showMark(day.mark)}</span>:<span className="fr-mark fr-none"> </span>;
+// Working days, PH day and total days (owner, 4 Dec 2026): a PH worked is a working day, and its PH day is shown in a
+// column of its own, never inside the working days; total = working days + PH days. A roster locked before keeps only
+// payableDays and phWorkedDays, so the three are worked out from those.
+const phDays=r=>Number(r?.phDays??r?.phWorkedDays??r?.phWorked)||0;
+const workingDays=r=>Number(r?.workingDays??r?.payableDays)||0;
+const totalDays=r=>Math.round((workingDays(r)+phDays(r))*100)/100;
+const PhDay=({value})=>value?<strong className="fr-phday" title="Public holiday worked: shown apart from the working days">{value}</strong>:<span>0</span>;
+const DAY_COLUMNS=[{key:'working',label:'Working days',value:r=>workingDays(r)},
+ {key:'phday',label:'PH day',value:r=>phDays(r),render:r=><PhDay value={phDays(r)}/>},
+ {key:'totaldays',label:'Total days (working + PH)',value:r=>totalDays(r),render:r=><strong>{totalDays(r)}</strong>}];
 const finalText=mark=>mark?`Final · ${mark.name||mark.by}`:'Not final';
 const TRAIL={'roster1-final':'Roster 1 marked final','roster1-taken-back':'Roster 1 taken back','roster2-final':'Roster 2 marked final','roster2-taken-back':'Roster 2 taken back',locked:'Locked for salary',unlocked:'Unlocked with a Director\'s OTP'};
 
@@ -60,10 +70,10 @@ export default function FinalRoster({session,ReportSection}){
  const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
   ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
-  {key:'payable',label:'Payable days',value:r=>r.payableDays},...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
+  ...DAY_COLUMNS,...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
   ...MARKS.filter(m=>m.mark!=='?').map(m=>({key:'m'+m.mark,label:showMark(m.mark),value:r=>r.counts[m.mark]||0})),
-  {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'gate',label:'Gate pass cut (days)',value:r=>r.gatePassCut||0},{key:'payable',label:'Payable days',value:r=>r.payableDays},...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'phw',label:'PH worked days',value:r=>r.phWorkedDays}];
+  {key:'open',label:'Open issues',value:r=>r.openIssues},{key:'gate',label:'Gate pass cut (days)',value:r=>r.gatePassCut||0},...DAY_COLUMNS,...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[])];
  const totalLine=people.length?{total:true,employeeId:'',name:'All '+people.length,category:'',counts:Object.fromEntries(MARKS.map(m=>[m.mark,people.reduce((sum,p)=>sum+(p.counts[m.mark]||0),0)])),
   openIssues:people.reduce((sum,p)=>sum+p.openIssues,0),gatePassCut:roster.summary.gatePassCut||0,payableDays:roster.summary.payableDays,otDays:roster.summary.otDays,phWorkedDays:roster.summary.phWorked}:null;
  const summary=roster?.summary,openPunches=useMemo(()=>openMissPunches(people),[people]);
@@ -75,7 +85,7 @@ export default function FinalRoster({session,ReportSection}){
   <header className="cr-head">
    <div><h1>Final Attendance Roster</h1>
     <p>The attendance salary is paid on: one line per employee, one mark per day. Roster 1 is drivers and operators, from the trip cards of the days the Directors locked. Roster 2 is other staff, from the biometric punches.
-     Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
+     Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. A public holiday worked (PH-W, also OD or VTC on the holiday) is one working day, and its PH day is shown apart in the PH day column: Total days = working days + PH days (worked 26 days with the PH = 26 working days + 1 PH day = 27). Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
    <div className="am-head-tools">
     <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close holidays':'Public holidays'}</button>
@@ -98,7 +108,7 @@ export default function FinalRoster({session,ReportSection}){
    {!roster.locked&&roster.hrLeave&&!roster.hrLeave.read&&<p className="cr-error" role="alert">The leave and OD approved in HR Pulse could not be read just now, so other staff on leave or OD may show absent. {roster.hrLeave.error} Press Refresh.</p>}
    <div className="cr-summary" aria-label="Summary">
     <span><strong>{count(summary.drivers)}</strong> drivers / operators</span><span><strong>{count(summary.staff)}</strong> other staff</span>
-    <span><strong>{count(summary.payableDays)}</strong> payable days</span>{OT_PAID&&<span><strong>{count(summary.otDays)}</strong> OT days</span>}<span><strong>{count(summary.phWorked)}</strong> PH worked days</span>
+    <span><strong>{count(workingDays(summary))}</strong> working days</span><span className="fr-phday-chip"><strong>{count(phDays(summary))}</strong> PH days</span><span><strong>{count(totalDays(summary))}</strong> total days (working + PH)</span>{OT_PAID&&<span><strong>{count(summary.otDays)}</strong> OT days</span>}
     <span><strong>{count(summary.pendingDays)}</strong> days not locked by the Directors</span>{summary.missPunch>0
      ?<button type="button" className="fr-open-link" aria-expanded={showOpen} onClick={()=>setShowOpen(!showOpen)}><strong>{count(summary.missPunch)}</strong> single punches to decide</button>
      :<span><strong>{count(summary.missPunch)}</strong> single punches to decide</span>}
@@ -239,7 +249,7 @@ function Holidays({ask,month,list,onChanged}){
     {wide&&<option value="*">All sites</option>}{wide&&REGION_DATA.map(r=><option key={r.code} value={r.code}>Region {r.code}</option>)}{sites.map(s=><option key={s}>{s}</option>)}</select></label>
    <label> <button type="submit" disabled={busy}>{busy?'Saving…':'Add holiday'}</button></label>
   </form>
-  <p className="am-note">A holiday with a trip card or a punch is PH-W, a paid day that also counts for ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday for a region or all sites is entered by an MIS administrator. Nothing changes in a month that is locked for salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }

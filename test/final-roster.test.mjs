@@ -92,8 +92,9 @@ test('Roster 1: a driver or operator day comes from the trip card of a day the D
  assert.equal(driverDay({state:'locked'}).mark,'A');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)],holiday}).mark,'PH-W');
  assert.equal(driverDay({state:'locked',holiday}).mark,'PH');
- assert.equal(driverDay({state:'locked',presence:[{flag:'training'}],holiday}).mark,'OD','VTC on a holiday is OD, like any OD on a holiday');
- assert.equal(driverDay({state:'locked',presence:[{flag:'od'}],holiday}).mark,'OD');
+ // Owner, 4 Dec 2026: OD or VTC on a PH counts like the PH worked: a working day and the PH day.
+ assert.equal(driverDay({state:'locked',presence:[{flag:'training'}],holiday}).mark,'PH-W','VTC on a holiday is the PH worked');
+ assert.equal(driverDay({state:'locked',presence:[{flag:'od'}],holiday}).mark,'PH-W');
 });
 
 // Owner, 1 Dec 2026: "i need the od master working for Driver/ Operator category also ... it should fetch the details in
@@ -102,7 +103,7 @@ test('Roster 1: an OD approved in HR Pulse makes a driver\'s locked day with no 
  assert.equal(driverDay({state:'locked',hrOd:true}).mark,'OD');
  assert.equal(driverDay({state:'locked',hrOd:true}).note,'On Duty (OD)');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)],hrOd:true}).mark,'P','a trip card of the day comes first');
- assert.equal(driverDay({state:'locked',hrOd:true,holiday:{name:'Diwali'}}).mark,'OD');
+ assert.equal(driverDay({state:'locked',hrOd:true,holiday:{name:'Diwali'}}).mark,'PH-W','OD on a PH is the PH worked (owner, 4 Dec 2026)');
  assert.equal(driverDay({state:'pending',hrOd:true}).mark,'?','still nothing counts before the Directors lock the day');
  assert.match(driverDay({state:'pending',hrOd:true}).note,/On Duty \(OD\) approved in HR Pulse/);
  const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,duties:DUTIES,presence:PRESENCE,locked:new Set(allNovember),punches:PUNCHES,
@@ -466,7 +467,7 @@ test('VTC training approved in HR Pulse is OD (paid) for drivers and staff; a da
  assert.equal(driverDay({state:'locked',hrVtc:true,hrOd:true}).mark,'OD');
  assert.match(driverDay({state:'pending',hrVtc:true}).note,/VTC training approved in HR Pulse/);
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true}).mark,'OD');
- assert.equal(staffDay({date:'2026-11-09',today:'2026-12-02',vtc:true,holiday:{name:'Guru Nanak Jayanti'}}).mark,'OD');
+ assert.equal(staffDay({date:'2026-11-09',today:'2026-12-02',vtc:true,holiday:{name:'Guru Nanak Jayanti'}}).mark,'PH-W','VTC on a PH is the PH worked (owner, 4 Dec 2026)');
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true,punch:{inTime:'08:00',outTime:'17:00'}}).mark,'P');
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true,od:true}).mark,'OD');
  assert.equal(finalStaffDay({date:'2026-11-10',today:'2026-12-02',attendance:{status:'VTC'}}).mark,'OD','a VTC day HR Pulse locked is OD');
