@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {createFinalRoster} from '../server/routes/final-roster.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
-import {PH_OTP_LOGINS,PH_OTP_MINUTES,PH_REQUEST_MAX,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayScopeLabel} from '../shared/ph-master.mjs';
+import {PH_OTP_LOGINS,PH_OTP_MINUTES,PH_REQUEST_MAX,PH_NEAR_DAYS,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayScopeLabel,holidayClash,holidaysAt,holidayMonthsNear} from '../shared/ph-master.mjs';
 
 test('the rule: the OTP goes only to Mohit Chadda for 60 minutes; a request is a name and a date for every ticked site',()=>{
  assert.deepEqual([[...PH_OTP_LOGINS],PH_OTP_MINUTES],[['mohitchadda','manishchadda'],60]);
@@ -29,19 +29,19 @@ test('the rule: the OTP goes only to Mohit Chadda for 60 minutes; a request is a
  }
 });
 
-const fixture=async({deliver=true,sendPdf=null,approvers=[]}={})=>{
+const fixture=async({deliver=true,sendPdf=null,approvers=[],hrHolidays=[]}={})=>{
  const db=new PGlite();
  await db.exec(`CREATE TABLE mis_attendance_days(site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT,level SMALLINT NOT NULL DEFAULT 1,status TEXT,PRIMARY KEY(site_key,book_date));
   CREATE TABLE mis_attendance_masters(id BIGSERIAL PRIMARY KEY,kind TEXT,site TEXT,caliber_code TEXT,book_kind TEXT,from_date DATE,to_date DATE,deleted_at TIMESTAMPTZ);`);
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const clock={now:Date.parse('2026-12-04T06:00:00Z')},otps=[];
+ const clock={now:Date.parse('2026-12-04T06:00:00Z')},otps=[],hrState={down:false,asked:[]};
  const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>'',attendanceRead:async()=>({otDuties:[],attendanceEquipment:[]}),readIndex:async()=>({byNumber:new Map()}),
-  readPunches:async()=>({days:[],machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),hrFinal:async()=>({attendance:[]}),hrLeaveOd:async()=>({leaves:[],ods:[]}),approvers:async()=>approvers,sendPdf,
+  readPunches:async()=>({days:[],machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),hrFinal:async()=>({attendance:[]}),hrLeaveOd:async({from,to})=>{hrState.asked.push(from+'|'+to);if(hrState.down)throw new Error('HR Pulse is not answering');return {leaves:[],ods:[],holidays:hrHolidays.filter(h=>h.date>=from&&h.date<=to)};},approvers:async()=>approvers,sendPdf,
   deliverOtp:deliver?async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};}:async()=>({sentTo:[],failures:['Not connected.']})});
  const all={sites:null},hr={login:'hr.one',name:'HR One'};
  const calendar=async()=>(await roster.holidays()).map(h=>[h.date,h.name,h.scope,h.by,h.sanctionedBy]);
- return {db,roster,clock,otps,hr,all,calendar};
+ return {db,roster,clock,otps,hr,all,calendar,hrState};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 const DIWALI={name:'Diwali',items:[{scope:'Majri OC',date:'2026-12-08'},{scope:'Sasti OC',date:'2026-12-09'}]};
@@ -73,7 +73,7 @@ test('a holiday for many sites, a date each: nothing is in the calendar until th
  const days=async site=>(await roster.siteRoster({site,month:'2026-12'})).holidays.map(h=>h.date);
  assert.deepEqual([await days('Majri OC'),await days('Sasti OC')],[['2026-12-08'],['2026-12-09']]);
  clock.now+=61_000;
- await refused(roster.requestHolidays({body:{name:'Again',items:[{scope:'Sasti OC',date:'2026-12-09'}]},...hr,scope:all,administrator:false}),409,/Sasti OC already has a holiday on 2026-12-09/);
+ await refused(roster.requestHolidays({body:{name:'Again',items:[{scope:'Sasti OC',date:'2026-12-09'}]},...hr,scope:all,administrator:false}),409,/Sasti OC already has a holiday on 09-12-2026: Diwali \(PH Master\)\. It is not entered twice/);
 });
 
 test('the OTP lasts 60 minutes, dies after five wrong tries, and a holiday is removed only with the OTP too',async t=>{
@@ -127,6 +127,99 @@ test('the screen: sites ticked with a date each, one OTP button, and the request
  assert.match(page,/PH Master \(public holidays\)/);assert.match(page,/Send one OTP to \$\{PH_OTP_NAME\} for/);
  assert.match(page,/\/api\/final-roster\/holidays\/verify/);assert.match(page,/Send OTP to remove/);
  assert.doesNotMatch(page,/Add holiday</,'no holiday is added without the OTP');
+ // Owner, 5 Dec 2026: no date is filled in for a site; what is already marked is counted, listed and shown per site.
+ assert.doesNotMatch(page,/Date to fill for a site/,'no one date for every site');
+ assert.doesNotMatch(page,/\[fill,setFill\]/);
+ assert.match(page,/else next\[site\]='';/,'a ticked site starts with no date');
+ assert.match(page,/\/api\/final-roster\/holidays\?marked=1/);
+ for(const words of ['already marked','in the PH Master (with the OTP)','from HR Pulse (older list)','waiting for the OTP','Already marked at this site','Second holiday: '])assert.ok(page.includes(words),words);
+ assert.match(page,/MARKED_HEADINGS\.map\(\(\[key,label\]\)=><SortableHeader/,'the list sorts from its headings');
+ // Owner, 5 Dec 2026: "The date itself is the month." The page's month box is the roster's, and says so.
+ assert.match(page,/>Roster month<input type="month"/,'the month box is named for the roster');
+ assert.doesNotMatch(page,/<label>Month<input/,'no bare Month box');
+ assert.ok(page.includes('The holiday goes into the month of its date; the Roster month box above is only for the roster below.'));
+});
+
+// Owner, 5 Dec 2026: "every site will have a different or same date that they will take manually … show me how many
+// holidays we have already marked. Otherwise, it should not become double."
+const HR_DIWALI=[{date:'2026-11-08',name:'Goverdhan Puja (PH)',site:'Majri OC'},{date:'2026-11-09',name:'Deepawali',site:'Sasti OB'}];
+test('the rule of no double: the same date, the same name in the year, or one more holiday near it without the tick',()=>{
+ const marked=[{date:'2026-11-09',name:'Deepawali',scope:'Sasti OB',hr:true},{date:'2026-11-08',name:'Diwali',scope:'Lalpeth OC'},{date:'2027-01-26',name:'Republic Day',scope:'*'},{date:'2026-12-25',name:'Christmas',scope:'WCL'}];
+ assert.deepEqual(holidaysAt(marked,'Sasti OC').map(h=>h.date),['2026-11-09','2026-12-25','2027-01-26'],'its own (whatever the spelling), its region and All sites');
+ assert.deepEqual(holidaysAt(marked,'Jayant OC').map(h=>h.date),['2027-01-26'],'an NCL site gets no WCL holiday');
+ const clash=(scope,date,name)=>holidayClash({scope,date,name},marked);
+ assert.equal(clash('Majri OC','2026-11-08','Diwali'),null,'a site with nothing marked near the date');
+ assert.deepEqual([clash('Sasti OC','2026-11-09','Diwali').kind,clash('Sasti OC','2026-11-09','Diwali').message],['same-date','Sasti OC already has a holiday on 09-11-2026: Deepawali (HR Pulse). It is not entered twice.']);
+ assert.equal(clash('Sasti OC','2027-01-26','Republic Day').kind,'same-date','an All sites holiday already covers the site');
+ assert.deepEqual([clash('Lalpeth OC','2026-12-20',' DIWALI ').kind,clash('Lalpeth OC','2026-12-20',' DIWALI ').message],['same-name','Lalpeth OC already has Diwali on 08-11-2026 (PH Master). To change its date, remove it first, then add it again.']);
+ assert.match(clash('Sasti OC','2026-12-02','deepawali').message,/already has Deepawali on 09-11-2026 \(HR Pulse\)\. It is not entered a second time\./);
+ assert.equal(clash('Lalpeth OC','2027-11-05','Diwali'),null,'the same name next year is another holiday');
+ const near=clash('Sasti OC','2026-11-08','Diwali');
+ assert.deepEqual([near.kind,near.with.map(h=>h.date),near.message],['near',['2026-11-09'],'Sasti OC already has Deepawali on 09-11-2026 (HR Pulse). If 08-11-2026 is one more holiday at Sasti OC, tick "Second holiday" for it.']);
+ assert.equal(clash('Sasti OC','2026-11-30','Guru Nanak Jayanti').kind,'near','the same month');
+ assert.equal(clash('Sasti OC','2026-12-31','New Year eve').kind,'near','Christmas of the region is in the same month');
+ assert.equal(clash('Sasti OC','2027-02-0'+(PH_NEAR_DAYS-5),'Vasant Panchami').kind,'near','within 7 days across a month end');
+ assert.equal(clash('Sasti OC','2027-02-03','Vasant Panchami'),null,'8 days on, another month');
+ assert.equal(clash('WCL','2026-12-25','Christmas').kind,'same-date');assert.equal(clash('WCL','2026-11-09','Diwali'),null,'a region line is checked as before: its own scope and date');
+ assert.deepEqual([holidayMonthsNear('2026-11-15'),holidayMonthsNear('2026-12-28'),holidayMonthsNear('2026-11-03')],[['2026-11'],['2026-12','2027-01'],['2026-10','2026-11']]);
+ const asked=checkHolidayRequest({name:'Bhai Dooj',items:[{scope:'Sasti OC',date:'2026-11-11',second:true},{scope:'Majri OC',date:'2026-11-11',second:'yes'}]});
+ assert.deepEqual(asked.items.map(i=>[i.scope,i.second]),[['Sasti OC',true],['Majri OC',undefined]],'only a real tick is a second holiday');
+ assert.match(holidayOtpText({action:'add',name:'Bhai Dooj',items:[{scope:'Sasti OC',date:'2026-11-11',second:true,also:'Deepawali on 09-11-2026 (HR Pulse)'}],requestedBy:'HR One',otp:'123456'}),/1\. Sasti OC · 11-11-2026 · SECOND holiday there, besides Deepawali on 09-11-2026 \(HR Pulse\)\n/);
+});
+
+test('what is already marked is counted from both lists, and no OTP is sent for a holiday a site already has',async t=>{
+ const {db,roster,clock,otps,hr,all,calendar,hrState}=await fixture({hrHolidays:HR_DIWALI});
+ t.after(()=>db.close());
+ const ask=(name,items,scope=all)=>roster.requestHolidays({body:{name,items},...hr,scope,administrator:false});
+ const before=await roster.markedHolidays({scope:all});
+ assert.deepEqual([before.holidays,before.hrHolidays.map(h=>[h.date,h.name,h.scope,h.hr]),before.hrMonths,before.hrMissing],
+  [[],[['2026-11-08','Goverdhan Puja (PH)','Majri OC',true],['2026-11-09','Deepawali','Sasti OC',true]],['2026-11','2026-12'],[]],'nothing in the PH Master, two from HR Pulse under the Pulse-II site name, read from November 2026 to this month');
+ assert.deepEqual((await roster.markedHolidays({scope:{sites:['majri ob']}})).hrHolidays.map(h=>h.scope),['Majri OC'],'a login sees its own sites');
+ // The same date HR Pulse already pays, and another date beside it, are both stopped before any OTP.
+ await refused(ask('Diwali',[{scope:'Lalpeth OC',date:'2026-11-08'},{scope:'Sasti OC',date:'2026-11-09'}]),409,/Sasti OC already has a holiday on 09-11-2026: Deepawali \(HR Pulse\)\. It is not entered twice/);
+ await refused(ask('Diwali',[{scope:'Sasti OC',date:'2026-11-08'}]),409,/Sasti OC already has Deepawali on 09-11-2026 \(HR Pulse\)\. If 08-11-2026 is one more holiday at Sasti OC, tick "Second holiday"/);
+ assert.deepEqual([otps.length,await calendar()],[0,[]],'no OTP for a double');
+ // Sites with nothing marked: a date each, typed by hand, the same or different.
+ const first=(await ask('Diwali',[{scope:'Lalpeth OC',date:'2026-11-08'},{scope:'Jayant OC',date:'2026-11-10'},{scope:'Dudhichua OC',date:'2026-11-10',second:true}])).waiting;
+ assert.deepEqual(first.items,[{date:'2026-11-08',scope:'Lalpeth OC'},{date:'2026-11-10',scope:'Jayant OC'},{date:'2026-11-10',scope:'Dudhichua OC'}],'a tick with nothing beside it is not a second holiday');
+ await roster.verifyHoliday({id:first.id,otp:otps[0].otp,...hr});
+ const after=await roster.markedHolidays({scope:all});
+ assert.deepEqual([after.holidays.map(h=>[h.date,h.scope,h.by,h.sanctionedBy]),after.hrHolidays.length],[[['2026-11-08','Lalpeth OC','HR One','Mohit Chadda / Manish Chadda'],['2026-11-10','Dudhichua OC','HR One','Mohit Chadda / Manish Chadda'],['2026-11-10','Jayant OC','HR One','Mohit Chadda / Manish Chadda']],2]);
+ // The same name again on another date; one more holiday only with the tick, and the OTP message says so.
+ clock.now+=61_000;
+ await refused(ask(' DIWALI ',[{scope:'Lalpeth OC',date:'2026-12-20'}]),409,/Lalpeth OC already has Diwali on 08-11-2026 \(PH Master\)\. To change its date, remove it first/);
+ await refused(ask('Bhai Dooj',[{scope:'Sasti OC',date:'2026-11-11'}]),409,/tick "Second holiday"/);
+ const second=(await ask('Bhai Dooj',[{scope:'Sasti OC',date:'2026-11-11',second:true}])).waiting;
+ assert.deepEqual(second.items,[{date:'2026-11-11',scope:'Sasti OC',second:true,also:'Deepawali on 09-11-2026 (HR Pulse)'}]);
+ assert.match(otps[1].message,/1\. Sasti OC · 11-11-2026 · SECOND holiday there, besides Deepawali on 09-11-2026 \(HR Pulse\)/);
+ await roster.verifyHoliday({id:second.id,otp:otps[1].otp,...hr});
+ assert.equal((await calendar()).length,4);
+ // Two requests waiting for one site: the OTP entered second would double it, so it is stopped and cancelled.
+ clock.now+=61_000;
+ const a=(await ask('Christmas',[{scope:'Majri OC',date:'2026-12-25'}])).waiting;
+ clock.now+=61_000;
+ const b=(await ask('X-mas',[{scope:'Majri OC',date:'2026-12-24'}])).waiting;
+ await roster.verifyHoliday({id:b.id,otp:otps[3].otp,...hr});
+ await refused(roster.verifyHoliday({id:a.id,otp:otps[2].otp,...hr}),409,/Majri OC already has X-mas on 24-12-2026 \(PH Master\)/);
+ await refused(roster.verifyHoliday({id:a.id,otp:otps[2].otp,...hr}),400,/cancelled/);
+ assert.deepEqual((await calendar()).filter(h=>h[2]==='Majri OC').map(h=>h[0]),['2026-12-24']);
+ // HR Pulse not answering: the list says which months are missing, and nothing is sent.
+ hrState.down=true;clock.now+=61*60_000;
+ assert.deepEqual((await roster.markedHolidays({scope:all})).hrMissing,['2026-11','2026-12']);
+ const sent=otps.length;
+ await refused(ask('Datta Jayanti',[{scope:'Dhoptala OC (2nd)',date:'2026-12-15'}]),503,/HR Pulse holds for December 2026 could not be read just now, so a double holiday cannot be ruled out/);
+ assert.equal(otps.length,sent);
+});
+
+test('HR Pulse is asked a month at a time and its answer is kept: 5 minutes for this month, an hour for a month before',async t=>{
+ const {db,roster,clock,all,hrState}=await fixture({hrHolidays:HR_DIWALI});
+ t.after(()=>db.close());
+ await roster.markedHolidays({scope:all});await roster.markedHolidays({scope:all});
+ assert.deepEqual(hrState.asked,['2026-11-01|2026-11-30','2026-12-01|2026-12-31']);
+ clock.now+=6*60_000;await roster.markedHolidays({scope:all});
+ assert.deepEqual(hrState.asked.slice(2),['2026-12-01|2026-12-31']);
+ clock.now+=60*60_000;await roster.markedHolidays({scope:all});
+ assert.deepEqual(hrState.asked.slice(3),['2026-11-01|2026-11-30','2026-12-01|2026-12-31']);
 });
 
 // Owner, 5 Dec 2026: once the OTP passes, the result PDF goes to the OTP people, Rohit Karade, and the Site HR, Office HR

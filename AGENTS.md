@@ -685,3 +685,18 @@ Owner, 3 Dec 2026 (Majri OC, 13247: HR Pulse's locked Final Attendance showed A 
 - A day HR Pulse locked as A sends no punch, only a correction A (`Locked in HR Pulse as not worked`). HR Pulse puts the In and Out of that date's duty on it (caliber-hr `server/mis-biometric-punches.mjs`); `machineDays` keeps the day out of every biometric check as before and hands its times apart (`lockedWorked`), which only this rule reads (`lockedPunches` in `buildRoster`).
 - A roster already locked for salary keeps its snapshot until it is locked again.
 - The Azure setting `FINAL_ROSTER_SHORT_PUNCH_HOURS=<hours>` moves the limit, `=off` ends it. `shortPunchHours`, `shortPunchPresent` in `shared/final-roster.mjs`; `test/final-roster-short-punch-present.test.mjs` checks it.
+
+# PH Master: a date typed for each site, and no site gets a holiday twice
+
+Owner, 5 Dec 2026, on Final Attendance Roster › PH Master › New holiday: "you have prefixed that all the sites will have the same date … you have to remove the date to field … every site will have a different or same date that they will take manually … show me how many holidays we have already marked. Otherwise, it should not become double now."
+
+- **No date is filled in.** The box "Date to fill for a site when it is ticked" is gone. A ticked site (also by Tick all sites) starts with an empty date; each site's date is typed against it, the same as another site's or a different one. Do not bring a one-date-for-all box back.
+- **Holidays already marked** are counted and listed at the top of the panel, every month from November 2026: the PH Master's own lines (with the OTP) and the older list HR Pulse still sends (caliber-hr `PH_TARGETS`, its `leave-od` feed, read a month at a time and kept 5 minutes, a month before the current one an hour; the latest 12 months). The four figures: already marked, in the PH Master, from HR Pulse, waiting for the OTP. The New holiday table shows against each site what it already has, and what is waiting for the OTP. `GET /api/final-roster/holidays?marked=1` (`markedHolidays`).
+- **No double** (`holidayClash` in `shared/ph-master.mjs`, both lists together), checked on the screen, when the OTP is asked, and again against the PH Master when the OTP is entered:
+  - the site already has a holiday on that date (its own, its region's, All sites, or HR Pulse's): refused, never entered twice;
+  - the site already has a holiday of that name in the same year: refused; to change a date, remove it first, then add it again;
+  - the site has another holiday in the same month or within 7 days (`PH_NEAR_DAYS`): sent only with **Second holiday** ticked for that site; the OTP message and the waiting request say "SECOND holiday there, besides …".
+- HR Pulse not answering for a month the request touches: nothing is sent (503, "Try again in a minute"), because a double could not be ruled out. The list names the months it could not read.
+- A request for a region or All sites (an MIS administrator, never the screen) is checked as before: the same scope on the same date.
+- Owner, 5 Dec 2026: "why should the month come? The date itself is the month." The page's month box is labelled **Roster month**: it picks the roster shown below and nothing else. The PH Master does not use it; a holiday goes into the month of its own date. Do not name it plain "Month" again, and do not tie the PH Master's list or heading to it.
+- `shared/ph-master.mjs`, `server/routes/final-roster.mjs`, `src/final-roster.jsx`; `test/ph-master.test.mjs` checks it.
