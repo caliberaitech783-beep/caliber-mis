@@ -97,7 +97,8 @@ test('the roster marks a leave day L or LWP for other staff, and a paid leave da
  assert.match(anita.days['2026-11-18'].note,/no whole leave in the balance/);
  assert.deepEqual([anita.counts.P,anita.counts.L,anita.counts.LWP,anita.payableDays],[16,2,2,18]);
  assert.equal(payableDays({P:16,L:2,LWP:2,PH:1,A:9}),18);
- assert.deepEqual(anita.leave,{earnedDays:16,earned:2.19,paidTaken:2,balance:0.19,monthPaid:2,monthUnpaid:2,spellPaid:{7:2}});
+ // The holiday inside the leave is a leave day of the account (owner, 5 Dec 2026, evening): unpaid (A) here, so 3.
+ assert.deepEqual(anita.leave,{earnedDays:16,earned:2.19,paidTaken:2,balance:0.19,monthPaid:2,monthUnpaid:3,spellPaid:{7:2}});
  assert.equal(ramesh.leave,undefined,'a driver or operator has no leave account');
  assert.ok(!Object.values(ramesh.days).some(d=>d.mark==='L'||d.mark==='LWP'),'and takes no leave here');
  assert.deepEqual([roster.summary.paidLeave,roster.summary.unpaidLeave],[2,2]);
