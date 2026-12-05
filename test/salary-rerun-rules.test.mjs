@@ -43,6 +43,8 @@ test('OTP text and result caption',()=>{
  const t=rerunOtpText({month:'Nov 2026',sites:['Majri OC','Sasti OC'],people:412,difference:-1500,requestedBy:'Mohit',reason:'Rules changed on 5 Dec',otp:'123456',minutes:10});
  for(const s of ['Re-run salary','Nov 2026','Majri OC','Sasti OC','412 people','123456','10 minutes','Rules changed on 5 Dec'])assert.ok(t.includes(s),s);
  assert.ok(rerunOtpText({month:'2026-11',sites:['A'],people:1,difference:0,requestedBy:'M',reason:'r',otp:'1'}).includes('November 2026'));
+ const d=rerunOtpText({month:'2026-11',sites:['A'],people:1,difference:0,requestedBy:'M',reason:'r',otp:'1'});
+ assert.ok(d.includes('Valid 10 minutes'));assert.ok(d.includes('1 person changes'));
  const record={month:'2026-11',sites:['Majri OC'],people:3,difference:10,askedBy:'Mohit',sanctionedAt:'2026-12-05T01:34:00Z',sanctionedBy:'Mohit Chadda'};
  assert.ok(rerunResultCaption(record).endsWith('For information: the work is done.'));
  assert.equal(rerunResultFileName(record),'Salary-re-run-2026-11-2026-12-05-0704.pdf');

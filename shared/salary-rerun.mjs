@@ -3,6 +3,7 @@
 import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME} from './roster-correction.mjs';
 import {monthLabel} from './final-roster.mjs';
 import {RUN_SCHEME_LABEL} from './salary-calc.mjs';
+import {OTP_TTL_MINUTES} from './otp-approval.mjs';
 import {formatDisplayDateTime} from './date-time-format.mjs';
 import {sanctionStamp} from './sanction-results.mjs';
 
@@ -59,9 +60,9 @@ export function siteDecision({locked,refusal='',exported='',combined='',rosterCh
 }
 
 // The OTP message to Mohit and Manish. difference: the change in the amount to pay, in rupees.
-export function rerunOtpText({month,sites=[],people=0,difference=0,requestedBy,reason,otp,minutes=RERUN_PREVIEW_MINUTES}){
+export function rerunOtpText({month,sites=[],people=0,difference=0,requestedBy,reason,otp,minutes=OTP_TTL_MINUTES}){
  const rupees=Math.round(difference),sign=rupees>0?'+':rupees<0?'-':'';
- return ['Pulse-II Salary Processing','Re-run salary for the month',`${monthLabel(month)} · ${sites.join(', ')}`,`${people} people change · to pay ${sign}Rs ${Math.abs(rupees).toLocaleString('en-IN')}`,
+ return ['Pulse-II Salary Processing','Re-run salary for the month',`${monthLabel(month)} · ${sites.join(', ')}`,`${people} ${people===1?'person changes':'people change'} · to pay ${sign}Rs ${Math.abs(rupees).toLocaleString('en-IN')}`,
   `Asked by: ${text(requestedBy)}`,`Reason: ${text(reason)}`,'',`OTP: ${otp}`,`Valid ${minutes} minutes, single use. Give it only if this re-run should go ahead for the sites above.`].join('\n');
 }
 
