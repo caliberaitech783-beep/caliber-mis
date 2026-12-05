@@ -327,15 +327,12 @@ export function plMonthMax(env=process.env){
 // November 2026 (owner, 5 Dec 2026, night: "We had removed the 10 days PL monthly lock so the maximum PL balance available
 // can be utilized"; asked whether the rule should start from November instead of December: "Yes, from November"): other
 // staff are paid leave up to their PL balance in HR Pulse Leave Allocation (no 10-day limit, no "at one time" limit, A
-// beyond it). Months before keep the 10-day limit and the Leave Master. The Azure setting
-// FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM> moves the month, =off switches it off.
+// beyond it), and other staff with no balance there get A for every paid leave day, in November too (asked, with the
+// warning that HR Pulse held no usable balance that night: "YES NO BALANCE= ABSENT ... MAKE IT VERY SIMPLE IF A PERSON HAS
+// 15 LEAVE BALANCE AND HE USES 12 THEN NO ABSENT TO HIM AND POST 12 BEING USED, 3 WILL BE BALANCE"). Months before keep
+// the 10-day limit and the Leave Master. The Azure setting FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM> moves the month, =off
+// switches it off.
 export const PL_BALANCE_FROM_DEFAULT='2026-11';
-// No balance = A from December 2026 (owner, 5 Dec 2026: "it should check user balance leave ... if leave is not balance
-// than it should consider as A", then "from December"): other staff with no balance in HR Pulse Leave Allocation get A for
-// every paid leave day. In a month the rule is on before that (November 2026) a person with no balance there keeps the
-// Leave Master and the 10-day limit: the night the rule was moved to November HR Pulse held no usable balance for anyone
-// (98 lines, all import drafts), so "no balance = A" in November would have made every leave day of the month A.
-export const PL_NO_BALANCE_A_FROM='2026-12';
 export function plBalanceFrom(env=process.env){
  const raw=text(env?.FINAL_ROSTER_PL_BALANCE_FROM??PL_BALANCE_FROM_DEFAULT).toLowerCase();
  return /^\d{4}-(0[1-9]|1[0-2])$/.test(raw)?raw:'';
@@ -485,7 +482,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),plBalancesRead=true,
  vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
- const balanceFrom=plBalanceFrom(env),onBalance=Boolean(balanceFrom)&&month>=balanceFrom,noBalanceIsA=month>=PL_NO_BALANCE_A_FROM;
+ const balanceFrom=plBalanceFrom(env),onBalance=Boolean(balanceFrom)&&month>=balanceFrom;
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
@@ -512,14 +509,13 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   const person=master.get(number),line=onCard.get(number);
   const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
   const marks={};let otDays=0,gateMinutes=0,gateCut=0,plTaken=0;
-  // Other staff, in a month the PL balance rule is on: plBalanceAccount with their PL balance in HR Pulse; with none, from
-  // December 2026 (PL_NO_BALANCE_A_FROM), plBalanceAccount with 0 (every paid leave day A), and in November 2026 the Leave
-  // Master and the 10-day limit as before the rule. When HR Pulse's feed could not be read (plBalancesRead false) nobody's
-  // balance is known, so nobody is made A for it: the Leave Master and the 10-day limit apply.
+  // Other staff, in a month the PL balance rule is on: plBalanceAccount with their PL balance in HR Pulse, or with 0 when
+  // they have none (every paid leave day A). When HR Pulse's feed could not be read (plBalancesRead false) nobody's balance
+  // is known, so nobody is made A for it: the Leave Master and the 10-day limit apply, as in months before the rule.
   const balanceLine=category===STAFF&&onBalance?plBalances.get(number):null;
   const account=category!==STAFF?null
    :balanceLine?plBalanceAccount(balanceLine.allocated,leaveOpening.get(number))
-   :onBalance&&noBalanceIsA&&plBalancesRead?plBalanceAccount(0,leaveOpening.get(number),{noBalance:true})
+   :onBalance&&plBalancesRead?plBalanceAccount(0,leaveOpening.get(number),{noBalance:true})
    :leaveAccount(leaveRule,leaveOpening.get(number));
   for(const date of days){
    // HR Holiday Master applies to both Driver / Operator and Other Staff. Each roster keeps its existing
