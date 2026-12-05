@@ -70,7 +70,7 @@ test('aliases link only one master record of the correct type and site; never in
  assert.equal(matchCardMachine([{...machine('7','D5'),name:'Hydra 12'}],'H12',site,'equipment').match,null);
 });
 
-test('trip equipment choices contain only Pulse equipment assigned to the selected location',()=>{
+test('trip equipment choices contain only Uptime equipment assigned to the selected location',()=>{
  const sastiMachines=Array.from({length:10},(_,index)=>machine(String(index+1),'T'+(index+1),'equipment','Sasti OC'));
  const assets=[...sastiMachines,machine('11','T11','equipment','Jayant OC'),machine('12','V12','vehicle','Sasti OC'),{...machine('13','T13'),'site':'Sasti OC','currentLocation':'Jayant OC'},machine('14','T14','equipment','')];
  assert.deepEqual(siteEquipmentOptions(assets,'Sasti OC').map(row=>row.id),sastiMachines.map(row=>row.id));

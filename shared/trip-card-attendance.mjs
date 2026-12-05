@@ -15,7 +15,7 @@ export const LOG_BOOK_TABS=[
  {key:'ELB',label:'ELB'},
  {key:'LMV',label:'LMV'},
 ];
-// How the attendance came into Pulse-II (server/rules/manpower-report.mjs cardSource).
+// How the attendance came into MIS (server/rules/manpower-report.mjs cardSource).
 export const SOURCES=[
  {key:'scanned',label:'Trip card – scanned'},
  {key:'manual',label:'Trip card – manual'},
@@ -41,9 +41,9 @@ const ADVICE={
  'sheet-not-p':'Correct the sheet to P, or correct the Caliber ID on the card if another person worked.',
  'sheet-blank':'Mark the date P in the sheet.',
  'sheet-mark':'Write P, A, PL or - in the sheet.',
- 'no-punch':'Ask the person to punch, regularise the day in HR Pulse, or correct the Caliber ID on the card.',
+ 'no-punch':'Ask the person to punch, regularise the day in HR, or correct the Caliber ID on the card.',
  'punch-other-site':'Correct the site on the card, or the machine the person punched on.',
- 'miss-punch':'Regularise the missing IN or OUT punch in HR Pulse.',
+ 'miss-punch':'Regularise the missing IN or OUT punch in HR.',
 };
 
 const text=value=>value===null||value===undefined?'':String(value).trim();

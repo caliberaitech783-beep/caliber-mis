@@ -79,7 +79,7 @@ test('HPC: wage rate × payable days; Basic on up to 26 days, the rest is Other 
  assert.deepEqual([none.gross,none.deductions,none.net],[0,0,0],'nobody goes negative on a month with no payable day');
 });
 
-test('Site Staff (SITE, HR Pulse SITE_STAFF): its own scheme, fixed salary with no public holiday paid, worked or not',()=>{
+test('Site Staff (SITE, HR SITE_STAFF): its own scheme, fixed salary with no public holiday paid, worked or not',()=>{
  const master={scheme:'FIX',skill:'',fixedSalary:31000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true};
  // 26 payable days: 23 P + 1 PH-W + 2 PH-P (holiday paid for being present around it).
  const roster={payableDays:26,phPaid:2,phWorkedDays:1,otDays:0};
@@ -98,11 +98,11 @@ test('HPC: the PH days are in the working days and a PH worked is a day apart (o
  assert.deepEqual([hpc.payableDays,hpc.phDays,hpc.phWorkedDays,hpc.totalDays,hpc.exGratia],[26,1,1,27,hpc.rate],'26 working days with the PH, 1 PH worked as ex-gratia: 27');
 });
 
-test('HR Pulse SITE_STAFF (FIX with phPaid false) builds a Site Staff line; plain FIX stays Non-HPC',()=>{
+test('HR SITE_STAFF (FIX with phPaid false) builds a Site Staff line; plain FIX stays Non-HPC',()=>{
  assert.deepEqual([builtMaster({hr:{scheme:'FIX',fixedSalary:30000,phPaid:false,salaryScheme:'SITE_STAFF'}}).scheme,builtMaster({hr:{scheme:'FIX',fixedSalary:30000}}).scheme],['SITE','FIX']);
  assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000,phPaid:false},rule:{scheme:'FIX',fixedSalary:20000}}).fixedSalary,30000);
  const manual={origin:'manual',scheme:'FIX',skill:'',fixedSalary:25000};
- assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:manual}).scheme,'SITE','a line HR entered moves to Site Staff when HR Pulse says SITE_STAFF');
+ assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:manual}).scheme,'SITE','a line HR entered moves to Site Staff when HR says SITE_STAFF');
  assert.equal(builtMaster({hr:{scheme:'FIX'},existing:{...manual,scheme:'SITE'}}).scheme,'FIX','and back to Non-HPC');
  assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:{...manual,scheme:'HPC',skill:'C'}}).scheme,'HPC','an HPC line HR entered is left alone');
 });
@@ -416,12 +416,12 @@ test('Salary Processing: every login may open the page, the routes check the rol
  const server=source('server.mjs'),main=source('src/main.jsx');
  assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,payLists});'));
  assert.ok(server.includes('registerSalary(app,{salary,requireSession});'));
- assert.doesNotMatch(main.match(/\{name:'Masters',pages:[^\n]*/)[0],/'Final Attendance Roster'|'Salary Processing'/,'moved to HR Pulse › Payroll Management (owner, 30 Nov 2026)');
+ assert.doesNotMatch(main.match(/\{name:'Masters',pages:[^\n]*/)[0],/'Final Attendance Roster'|'Salary Processing'/,'moved to HR › Payroll Management (owner, 30 Nov 2026)');
  assert.match(main,/renderedActive==='Salary Processing' \? \(<SalaryProcessing /);
  assert.match(source('src/mis-navigation.mjs'),/'salary-processing':'Salary Processing'/);
 });
 
-test('the salary master builds itself: HR Pulse details and the Designation Salary Rule, never over what HR entered',async t=>{
+test('the salary master builds itself: HR details and the Designation Salary Rule, never over what HR entered',async t=>{
  // Pure rules first.
  assert.equal(designationKey('Asst. Mechanic  Tipper'),designationKey('ASST MECHANIC TIPPER'));
  assert.deepEqual(checkRule({designation:'Tipper Driver',scheme:'hpc',skill:'c'}),{designation:'Tipper Driver',key:'TIPPERDRIVER',scheme:'HPC',skill:'C',fixedSalary:0});
@@ -456,17 +456,17 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  assert.deepEqual([line('8812').scheme,line('8812').skill,line('8812').accountNo,line('8812').pan,line('8812').ptState,line('8812').origin],['HPC','C','38200114567','ABCDE1234F','Maharashtra','rule']);
  assert.deepEqual([line('3301').scheme,line('3301').fixedSalary,line('3301').origin],['FIX',52000,'hr']);
  assert.equal((await salary.masterList({site:'Majri OC',user:office})).built,0,'a second read writes nothing');
- assert.equal(hrCalls,1,'HR Pulse is read at most every 10 minutes');
+ assert.equal(hrCalls,1,'HR is read at most every 10 minutes');
  // HR changes one line by hand: from then on the rule leaves it alone.
  await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL9999',scheme:'HPC',skill:'D',ptState:'Maharashtra'}],user:office});
  await salary.rulesSave({rules:[{designation:'Helper',scheme:'HPC',skill:'B'},{designation:'Dumper Operator',scheme:'HPC',skill:'D'}],user:admin});
  const after=await salary.masterList({site:'Majri OC',user:office});
  const now=n=>after.people.find(p=>p.number===n).master;
  assert.deepEqual([now('9999').skill,now('9999').origin,now('8812').skill,now('8812').origin],['D','manual','D','rule'],'a rule change follows on built lines, not on HR\'s own');
- // HR Pulse not answering: the last copy is used and the page is told.
+ // HR not answering: the last copy is used and the page is told.
  hrAnswer=new Error('HR did not answer');clock.now+=11*60_000;
  const offline=await salary.masterList({site:'Majri OC',user:office});
- assert.match(offline.hrWarning,/could not be read from HR Pulse/);
+ assert.match(offline.hrWarning,/could not be read from HR/);
  assert.equal(offline.people.find(p=>p.number==='8812').master.accountNo,'38200114567');
  // The sheet uses the built lines too.
  const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
@@ -475,13 +475,13 @@ test('the salary master builds itself: HR Pulse details and the Designation Sala
  assert.ok(log>=5,'every built line is kept in the master log');
 });
 
-// Owner, 2 Dec 2026: HR Pulse's Mess Master reaches salary; a person HR Pulse sends no mess for keeps the line's own.
-test('the mess comes from the HR Pulse Mess Master when it sends one, on built lines and on lines HR entered',async t=>{
+// Owner, 2 Dec 2026: HR's Mess Master reaches salary; a person HR sends no mess for keeps the line's own.
+test('the mess comes from the HR Mess Master when it sends one, on built lines and on lines HR entered',async t=>{
  assert.deepEqual([hrMess({messUnit:'day',messAmount:205}),hrMess({messUnit:'none',messAmount:9}),hrMess({}),hrMess({messUnit:'day',messAmount:0}),hrMess({messUnit:'week',messAmount:5})],
   [{messUnit:'day',messAmount:205},{messUnit:'none',messAmount:0},null,null,null]);
  const manual={scheme:'HPC',skill:'A',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:150,pfApplicable:true,pan:'',uan:'',bankName:'',accountNo:'',ifsc:'',origin:'manual'};
  assert.deepEqual(builtMaster({hr:{messUnit:'month',messAmount:500},existing:manual}),{...manual,messUnit:'month',messAmount:500});
- assert.deepEqual(builtMaster({hr:{},existing:manual}),manual,'no mess from HR Pulse: the line keeps its own');
+ assert.deepEqual(builtMaster({hr:{},existing:manual}),manual,'no mess from HR: the line keeps its own');
  assert.deepEqual(builtMaster({rule:{scheme:'HPC',skill:'B'},hr:{messUnit:'day',messAmount:102.5},existing:{origin:'rule',messUnit:'month',messAmount:500}}).messAmount,102.5);
  assert.equal(builtMaster({rule:{scheme:'HPC',skill:'B'},hr:{},existing:{origin:'rule',messUnit:'month',messAmount:500}}).messUnit,'month');
  let hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C',messUnit:'day',messAmount:205},{number:'2602',scheme:'HPC',skill:'B'}]};
@@ -489,12 +489,12 @@ test('the mess comes from the HR Pulse Mess Master when it sends one, on built l
  t.after(()=>db.close());
  const master=async n=>(await salary.masterList({site:'Majri OC',user:office})).people.find(p=>p.number===n).master;
  assert.deepEqual([(await master('8812')).messUnit,(await master('8812')).messAmount],['day',205]);
- assert.equal((await master('2602')).messUnit,'none','no Camp / Non-Camp in HR Pulse: no mess');
- // Office HR sets a mess by hand; it stays until HR Pulse sends one for the person.
+ assert.equal((await master('2602')).messUnit,'none','no Camp / Non-Camp in HR: no mess');
+ // Office HR sets a mess by hand; it stays until HR sends one for the person.
  await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL2602',scheme:'HPC',skill:'B',ptState:'Maharashtra',messUnit:'day',messAmount:'150'}],user:office});
  assert.deepEqual([(await master('2602')).messUnit,(await master('2602')).messAmount,(await master('2602')).origin],['day',150,'manual']);
  hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C',messUnit:'day',messAmount:220},{number:'2602',scheme:'HPC',skill:'B',messUnit:'month',messAmount:500}]};clock.now+=11*60_000;
- assert.deepEqual([(await master('2602')).messUnit,(await master('2602')).messAmount,(await master('2602')).skill],['month',500,'B'],'the HR Pulse mess on a line HR entered; its other choices stay');
+ assert.deepEqual([(await master('2602')).messUnit,(await master('2602')).messAmount,(await master('2602')).skill],['month',500,'B'],'the HR mess on a line HR entered; its other choices stay');
  assert.equal((await master('8812')).messAmount,220,'a rate changed in the Mess Master follows');
  const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
  const line=sheet.lines.find(l=>l.number==='8812');

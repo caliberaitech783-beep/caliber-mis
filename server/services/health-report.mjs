@@ -80,7 +80,7 @@ export function verdict(f){
   [band(f.reading?.readAverageMs,LIMITS.readAverageMs),`${ms(f.reading?.readAverageMs)} to read a card`],
   [f.reading?.cards>=20?band(f.reading.notRead/f.reading.cards,LIMITS.notReadShare):0,`${f.reading?.notRead} cards not read`],
   [f.engines?.blocked?2:0,`card reading held: ${f.engines?.blockedReason||'reader account failed'}`],
-  [f.pulseCopy&&f.pulseCopy.fresh===false?1:0,'Pulse breakdown copy is not fresh'],
+  [f.pulseCopy&&f.pulseCopy.fresh===false?1:0,'Uptime breakdown copy is not fresh'],
  ];
  const level=Math.max(0,...checks.map(([value])=>value));
  // Two states only (owner, 16 Nov 2026): SPEED GOOD in green, or SPEED SLOW in red as soon as any
@@ -136,7 +136,7 @@ export function healthReportMessage({window,figures:f,sample=false,bodyOnly=fals
  }
  if(f.queue)lines.push(`📥 Card read queue: ${f.queue.slots} slots, ${f.queue.active} busy, ${f.queue.waiting} waiting`);
  if(f.engines)lines.push(`🤖 Engines ${f.engines.live} live, ${f.engines.blocked?`${f.engines.blocked} blocked`:'none blocked'}, ${f.engines.reading} reading now`);
- if(f.pulseCopy)lines.push(`🔄 Pulse breakdown copy ${f.pulseCopy.fresh?'fresh':'NOT fresh'} (${duration((f.pulseCopy.ageSeconds||0)*1000)} old)`);
+ if(f.pulseCopy)lines.push(`🔄 Uptime breakdown copy ${f.pulseCopy.fresh?'fresh':'NOT fresh'} (${duration((f.pulseCopy.ageSeconds||0)*1000)} old)`);
  return bodyOnly?lines.slice(bodyStart).join('\n'):lines.join('\n').slice(0,4000);
 }
 
@@ -185,7 +185,7 @@ export const WARMUP_MS=10*60*1000;
 export const SLOW_PAGE_MS=5000;
 const WAITS_ON_PURPOSE=/^\/api\/notifications\b/;
 const PAGE_NAMES={'/api/reports/operations':'Operations report','/api/dashboard/log-books':'Dashboard log books','/api/dashboard/log-books/recent':'Dashboard 6/12/24 h panel',
- '/api/pulse-trip-verification':'Pulse trip verification','/api/reports/batch-status':'Batch Status report','/api/reports/manpower':'Manpower report',
+ '/api/pulse-trip-verification':'Uptime trip verification','/api/reports/batch-status':'Batch Status report','/api/reports/manpower':'Manpower report',
  '/api/reports/manpower/ot-drivers':'OT drivers report','/api/log-books/vehicle':'VLB save','/api/log-books/vehicle/:id':'VLB edit','/api/log-books/equipment':'ELB save',
  '/api/log-books/equipment/:id':'ELB edit','/api/scan-cards/:id/auto-save':'Card auto-save','/api/log-books/options':'Log book lists','/api/vlb-batches':'VLB batch list'};
 export const pageName=(method,route)=>PAGE_NAMES[route]||`${method} ${route}`;

@@ -35,7 +35,7 @@ test("HR's lines become the rows of HR's master Excel",()=>{
  assert.throws(()=>hrEmployeeSheet(undefined),{status:502});
 });
 
-test("the hourly copy takes HR's details, keeps the site Pulse-II holds, adds new people, and leaves bad lines out",async()=>{
+test("the hourly copy takes HR's details, keeps the site MIS holds, adds new people, and leaves bad lines out",async()=>{
  const f=await fixture({people:[{caliberId:'CMPL100',employeeId:'CMPL100',name:'RAM OLD',site:'Majri OC',status:'Active',hrListed:true},{caliberId:'CMPL200',employeeId:'CMPL200',name:'SHYAM',site:'Majri OC',status:'Active',hrListed:true}],
   employees:[hrLine('CMLL100','RAM','Sasti OB'),hrLine('CMLL200','SHYAM','Majri OB','LEFT'),hrLine('CMLL300','NEW MAN','Jayant OB'),hrLine('','NO ID','Majri OB')]});
  try{
@@ -46,7 +46,7 @@ test("the hourly copy takes HR's details, keeps the site Pulse-II holds, adds ne
   const result=await f.sync.sync('Employee master',{by:HR_SYNC_ACTOR});
   assert.equal(result.applied,true);assert.equal(result.linesLeftOut,1);
   const [ram,shyam,added]=(await f.all()).map(row=>row.record_data);
-  assert.deepEqual([ram.name,ram.site,ram.hrSite],['RAM','Majri OC','Sasti OB'],'the site Pulse-II holds is kept');
+  assert.deepEqual([ram.name,ram.site,ram.hrSite],['RAM','Majri OC','Sasti OB'],'the site MIS holds is kept');
   assert.deepEqual([shyam.status,shyam.hrLeft],['Left',true]);
   assert.deepEqual([added.caliberId,added.site,added.source],['CMPL300','Jayant OC','HR master']);
   assert.equal((await f.pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',[EMPLOYEE_MASTER_OWNER_KEY])).rows[0].setting_value.by,HR_SYNC_ACTOR);
@@ -76,7 +76,7 @@ test('transfers are planned in date order, once each, and wait when the person o
  const employees=[{id:'1',record_data:{caliberId:'CMPL100',site:'Majri OC'}}];
  const t=(id,date,to,employeeId='CMLL100')=>({id,code:'TR-'+id,transferDate:date,employeeId,name:'RAM',fromSite:'',toSite:to,approvedAt:date+'T10:00:00Z'});
  const {items,summary}=planHrTransfers([t('b','2026-11-20','Jayant OB'),t('a','2026-11-10','Sasti OB'),t('c','2026-11-21','Head Office'),t('d','2026-11-21','Sasti OB','CMLL999'),t('e','2026-11-22','Jayant OB'),t('f','2026-11-01','Majri OB')],employees,new Set(['f']));
- assert.deepEqual(items.map(item=>[item.id,item.outcome]),[['f','Already in Pulse-II'],['a','Will move'],['b','Will move'],['c','Waiting: To site is not a Pulse-II site'],['d','Waiting: not in Employee Master'],['e','Already at that site']]);
+ assert.deepEqual(items.map(item=>[item.id,item.outcome]),[['f','Already in MIS'],['a','Will move'],['b','Will move'],['c','Waiting: To site is not a MIS site'],['d','Waiting: not in Employee Master'],['e','Already at that site']]);
  assert.deepEqual(summary,{transfers:6,move:2,atSite:1,done:1,waiting:2});
 });
 
@@ -94,7 +94,7 @@ test('an approved HR transfer moves the worker from its date as an approved move
   assert.equal(ram.site,'Sasti OC');assert.ok(ram.siteLockedAt);
   assert.deepEqual(ram.siteMoves.map(move=>[move.from,move.to,move.fromDate]),[['Majri OC','Sasti OC','2026-11-21']]);
   const register=(await f.db.query('SELECT employee_ref,from_site,to_site,requested_by,approved_by FROM mis_employee_site_moves')).rows;
-  assert.deepEqual(register.map(row=>[row.to_site,row.requested_by,row.approved_by]),[['Sasti OC','hr-transfer',['HR Pulse']]]);
+  assert.deepEqual(register.map(row=>[row.to_site,row.requested_by,row.approved_by]),[['Sasti OC','hr-transfer',['HR']]]);
   assert.equal((await f.sync.sync('Employee transfer')).summary.moved,0,'a transfer is applied once');
   assert.equal(await f.sync.count('Employee transfer'),1);
   // HR's register still says Majri: the master copy keeps the moved site.
@@ -106,8 +106,8 @@ test('an approved HR transfer moves the worker from its date as an approved move
 test('HR refusing or not answering changes nothing and says so',async()=>{
  const pool={query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})};
  await assert.rejects(createHrEmployeeSync({pool,key:''}).preview('Employee master'),{status:503});
- const refused=createHrEmployeeSync({pool,key:KEY,request:async()=>new Response(JSON.stringify({error:'Invalid Pulse-II sync key'}),{status:401})});
- await assert.rejects(refused.preview('Employee master'),error=>error.status===502&&/401: Invalid Pulse-II sync key/.test(error.message));
+ const refused=createHrEmployeeSync({pool,key:KEY,request:async()=>new Response(JSON.stringify({error:'Invalid MIS sync key'}),{status:401})});
+ await assert.rejects(refused.preview('Employee master'),error=>error.status===502&&/401: Invalid MIS sync key/.test(error.message));
  const down=createHrEmployeeSync({pool,key:KEY,request:async()=>{throw new Error('ECONNRESET')}});
  await assert.rejects(down.sync('Employee master'),{status:502});
 });

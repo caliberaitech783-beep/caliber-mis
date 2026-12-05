@@ -1,10 +1,10 @@
 // The lock on Employee Master (owner, 23 Nov 2026; shared/employee-master-door.mjs): employees are created, edited
-// and deleted only in HR Pulse. This panel says so, and lets an administrator ask the owner on Telegram to open
-// Pulse-II's doors for a short time. The answer comes from Telegram, so the panel looks again by itself.
+// and deleted only in HR. This panel says so, and lets an administrator ask the owner on Telegram to open
+// MIS's doors for a short time. The answer comes from Telegram, so the panel looks again by itself.
 import React,{useEffect,useState} from 'react';
 
 const clock=value=>value?new Date(value).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false}):'';
-export const DOOR_CLOSED_TITLE='Switched off: employees are changed only in HR Pulse.';
+export const DOOR_CLOSED_TITLE='Switched off: employees are changed only in HR.';
 
 export default function EmployeeMasterDoor({session,onChange}){
  const [door,setDoor]=useState(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -24,7 +24,7 @@ export default function EmployeeMasterDoor({session,onChange}){
  if(!door)return error?<p className="employee-error" role="alert">{error}</p>:null;
  return <section className={'employee-door '+(open?'employee-door-open':'employee-door-closed')} aria-label="Employee Master lock">
   {open?<>
-    <p><strong>Open until {clock(door.openUntil)}.</strong> The owner ({door.allowedBy}) allowed adding and editing employees in Pulse-II for {door.openMinutes} minutes. It closes by itself.</p>
+    <p><strong>Open until {clock(door.openUntil)}.</strong> The owner ({door.allowedBy}) allowed adding and editing employees in MIS for {door.openMinutes} minutes. It closes by itself.</p>
     <button type="button" disabled={busy} onClick={close}>Close now</button>
    </>:<>
     <p><strong>Switched off.</strong> {door.message}</p>

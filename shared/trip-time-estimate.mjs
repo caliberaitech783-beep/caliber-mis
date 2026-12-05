@@ -1,4 +1,4 @@
-// The 22-minute trip estimate (Pulse errors 6-10, owner 30 Nov 2026). Jayant V118, 1 Nov Shift C, record 7224, trip 15:
+// The 22-minute trip estimate (Uptime errors 6-10, owner 30 Nov 2026). Jayant V118, 1 Nov Shift C, record 7224, trip 15:
 // the paper has no unloading time; the scan filled loading + 22 minutes and Trip Timing counted that guess as an orange
 // 20-30 minute delay. From now on the estimate is only a hint on the review screen: it is never put in the time field
 // and never saved. Cards saved before this keep their stored estimate, and every report treats a time that still equals

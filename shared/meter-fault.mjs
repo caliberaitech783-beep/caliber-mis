@@ -13,7 +13,7 @@ export const FAULT_METERS=Object.freeze({Hmr:'HMR',Kmr:'KMR'});
 // How long a verified approval can be used to save its card.
 export const METER_FAULT_APPROVAL_HOURS=24;
 
-// Who may approve (owner, 1 Dec 2026). A person is named by name, matched to one Pulse-II login in Users & employees,
+// Who may approve (owner, 1 Dec 2026). A person is named by name, matched to one MIS login in Users & employees,
 // or, where the owner gave it, by the login itself (owner, 1 Dec 2026: Hemanth, Gulnawaz and Ranjit are spelled
 // differently there; Vivek and Rohit added for WCL). A name that matches no login or several, or a login that is not in
 // Users & employees, approves nothing until it is put right. The PM of the card's site (the vehicle-transfer PM list)

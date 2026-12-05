@@ -41,7 +41,7 @@ export class ApplicationErrorBoundary extends Component {
   componentDidCatch(error, info) {
     const recovering = recoverStaleChunk(error);
     if (recovering) this.setState({ recovering: true });
-    console.error("Caliber Pulse screen rendering failed.", error);
+    console.error("Caliber 1 MIS screen rendering failed.", error);
     // The server keeps the report, so the cause can be found after the fact.
     void reportClientError(error, { kind: isLazyChunkFailure(error) ? "chunk" : "render", componentStack: info?.componentStack || "" });
     this.props.onError?.(error);
@@ -73,7 +73,7 @@ export class ApplicationErrorBoundary extends Component {
     return <main className="application-recovery" role="alert">
       <div className="application-recovery-card">
         <span className="application-recovery-mark" aria-hidden="true">!</span>
-        <h1>{this.state.recovering ? "Updating Caliber Pulse…" : "This screen could not be displayed"}</h1>
+        <h1>{this.state.recovering ? "Updating Caliber 1 MIS…" : "This screen could not be displayed"}</h1>
         <p>{this.state.recovering
           ? "A newer application file is available. Your signed-in session is being preserved while the screen reloads."
           : "Your data is safe. Refresh the application to load a clean copy of this screen."}</p>

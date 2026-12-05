@@ -41,7 +41,7 @@ test('LMV snapshots adopt imported LMVs, skip demos and track their own source I
  assert.deepEqual((await rows()).map(row=>row.record_data.door),['EQ-UPDATED']);
 });
 
-test('startup automatically requests the separate LMV master using the saved Pulse account',async t=>{
+test('startup automatically requests the separate LMV master using the saved Uptime account',async t=>{
  const {pool}=await fixture(t),calls=[];
  let finishStartup;
  const startupFinished=new Promise(resolve=>{finishStartup=resolve});
@@ -80,7 +80,7 @@ test('malformed, duplicate and missing master groups never erase existing data',
  for(const bad of [null,[],{}, {'Equipment master':{}},{'Equipment master':[{id:1},{id:1}]}])await assert.rejects(applyPulseSnapshot(pool,bad));
  assert.equal((await db.query('SELECT * FROM master_records')).rows.length,2);
 });
-test('full Pulse snapshots leave previously linked regions and local site edits intact',async t=>{
+test('full Uptime snapshots leave previously linked regions and local site edits intact',async t=>{
  const {db,pool}=await fixture(t);
  const local={code:'WCL',name:'Local West',sites:'Sasti OC | New Site'};
  const {rows:[{id}]}=await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Region master',$1) RETURNING id",[JSON.stringify(local)]);
@@ -121,7 +121,7 @@ test('source authentication cannot use a manager or partial master permission',a
  }
 });
 
-test('encrypted saved credentials reconnect once after Pulse session expiry without prompting',async t=>{
+test('encrypted saved credentials reconnect once after Uptime session expiry without prompting',async t=>{
  const {pool}=await fixture(t),saved=new Map();let current='',expired=false,logins=0;
  const credentialStore={read:async k=>saved.get(k),write:async(k,v)=>saved.set(k,v),remove:async k=>saved.delete(k)};
  const service=createPulseMasterSync({pool,credentialStore,fetchImpl:async(url,options)=>{

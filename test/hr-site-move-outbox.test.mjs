@@ -1,9 +1,9 @@
 // Owner, 23 Nov 2026: "it should be two-way ... anything which MIS changes during batch creation should get auto
 // updated in HR employee master also." The change the MIS makes to an employee while a batch is made is the site
 // move with an OTP on a card.
-//   - such a move, when it changes the site held today, is told to HR Pulse at once and again every minute until
-//     HR Pulse answers; it is written with the move, so a move can never be saved without its message;
-//   - a move that came from HR Pulse, or one that only fills in history, is never sent;
+//   - such a move, when it changes the site held today, is told to HR at once and again every minute until
+//     HR answers; it is written with the move, so a move can never be saved without its message;
+//   - a move that came from HR, or one that only fills in history, is never sent;
 //   - an OTP on an old card (dated before HR's master set today's site) no longer moves the worker's present site
 //     back: it fills in where the worker was then.
 // The people and numbers below are made up.
@@ -38,7 +38,7 @@ test('an OTP on an old card fills in where the worker was then; the site held to
  assert.equal(employeeSiteOn(after),MAJRI,'the site held today');
  assert.equal(employeeAtLocation(after,SASTI,'2026-11-10'),true,'the old Sasti card finds its driver');
  assert.equal(employeeAtLocation(after,MAJRI),true);assert.equal(after.siteLockedAt,undefined);
- // HR Pulse's copy is therefore never told "the site was set by an OTP" for this worker.
+ // HR's copy is therefore never told "the site was set by an OTP" for this worker.
  assert.deepEqual(planHrChanges([{id:1,master_name:'Employee master',record_data:{...after,name:'MOVED EARLIER'}}],['7001'],[{employeeId:'CMLL7001',name:'MOVED EARLIER',site:'Majri OB',status:'ACTIVE'}]).held,[]);
  // A Majri card of 18 Nov then says the worker was already back on that day: the history takes it, today's site still stays.
  const second=planSiteMove(after,{to:MAJRI,fromDate:'2026-11-18',at:'2026-11-24T06:00:00.000Z',by:'majri.operator',approvedBy:['sasti.pm']});
@@ -53,7 +53,7 @@ test('a card dated on or after HR\'s master moves the worker as before, and so d
  assert.deepEqual([plan.latest,plan.patch.site,plan.patch.currentLocation,plan.patch.siteLockedAt,plan.patch.siteLockedBy,plan.patch.siteMoves.length],[true,SASTI,SASTI,'2026-11-24T05:00:00.000Z','sasti.operator',1]);
  const unstamped=planSiteMove(person(7002,'NO STAMP',MAJRI),{to:SASTI,fromDate:'2026-11-10',at:'2026-11-24T05:00:00.000Z',by:'sasti.operator',approvedBy:['majri.pm']});
  assert.deepEqual([unstamped.latest,unstamped.patch.site,siteMoves(unstamped.patch).length],[true,SASTI,1]);
- // The copy from HR Pulse stamps the line too (hrCopiedAt).
+ // The copy from HR stamps the line too (hrCopiedAt).
  assert.equal(hrSiteSince({hrCopiedAt:'2026-11-25T20:00:00.000Z'}),'2026-11-26');assert.equal(hrSiteSince({}),'');
 });
 
@@ -66,7 +66,7 @@ async function fixture(){
  const query=(sql,params)=>db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
  const state={connected:true,fail:'',answers:[]},posted=[];
- const hr={configured:()=>state.connected,sendSiteMove:async move=>{posted.push(move);if(state.fail)throw Object.assign(new Error(state.fail),{status:502});return state.answers.shift()||{received:true,outcome:'applied',detail:"HR Pulse's Employee Master now shows Sasti OB."};}};
+ const hr={configured:()=>state.connected,sendSiteMove:async move=>{posted.push(move);if(state.fail)throw Object.assign(new Error(state.fail),{status:502});return state.answers.shift()||{received:true,outcome:'applied',detail:"HR's Employee Master now shows Sasti OB."};}};
  const outbox=createHrSiteMoveOutbox({pool,hr});
  const waiting=async()=>(await db.query('SELECT move_id,payload,tries,sent_at,outcome,detail FROM mis_hr_site_move_outbox ORDER BY move_id')).rows;
  return {db,pool,outbox,hr,state,posted,waiting,close:()=>db.close()};
@@ -76,12 +76,12 @@ test('the outbox table is made with the site-move tables',()=>{
  assert.ok(EMPLOYEE_SITE_MOVE_SCHEMA.replace(/\s+/g,' ').includes(HR_SITE_MOVE_OUTBOX_SCHEMA.replace(/\s+/g,' ')),'one statement, written in both places');
 });
 
-test('an OTP move that changes today\'s site is written for HR Pulse with the move; a move from HR and an old-card move are not',async()=>{
+test('an OTP move that changes today\'s site is written for HR with the move; a move from HR and an old-card move are not',async()=>{
  const f=await fixture();
  try{
   const moved=await applyEmployeeSiteMove(f.pool,{employeeId:1,to:SASTI,fromDate:'2026-11-24',requestedBy:'sasti.operator',requestedName:'Sasti Operator',approvedBy:['majri.pm'],card:{door:'V942',cardNo:'A-5512',batchId:'b1'}});
   assert.equal(moved.move.latest,true);
-  await applyEmployeeSiteMove(f.pool,{employeeId:2,to:SASTI,fromDate:'2026-11-24',requestedBy:'hr-transfer',requestedName:'HR transfer TR0001',approvedBy:['HR Pulse'],card:{hrTransfer:'TR0001'}});
+  await applyEmployeeSiteMove(f.pool,{employeeId:2,to:SASTI,fromDate:'2026-11-24',requestedBy:'hr-transfer',requestedName:'HR transfer TR0001',approvedBy:['HR'],card:{hrTransfer:'TR0001'}});
   const old=await applyEmployeeSiteMove(f.pool,{employeeId:3,to:SASTI,fromDate:'2026-11-10',requestedBy:'sasti.operator',approvedBy:['majri.pm'],card:{door:'V101'}});
   assert.equal(old.move.latest,false);assert.equal(old.row.record_data.site,MAJRI,'the old card did not move today\'s site');
   const lines=await f.waiting();
@@ -95,20 +95,20 @@ test('an OTP move that changes today\'s site is written for HR Pulse with the mo
  }finally{await f.close();}
 });
 
-test('a waiting move is sent until HR Pulse answers; "held" is shown with HR Pulse\'s reason',async()=>{
+test('a waiting move is sent until HR answers; "held" is shown with HR Pulse\'s reason',async()=>{
  const f=await fixture();
  try{
   await applyEmployeeSiteMove(f.pool,{employeeId:1,to:SASTI,fromDate:'2026-11-24',requestedBy:'sasti.operator',requestedName:'Sasti Operator',approvedBy:['majri.pm'],card:{door:'V942'}});
-  // HR Pulse is not connected, then does not answer: the move waits.
+  // HR is not connected, then does not answer: the move waits.
   f.state.connected=false;
   assert.deepEqual(await f.outbox.flush(),{sent:0,held:0,failed:0,skipped:'not connected'});
-  f.state.connected=true;f.state.fail='HR Pulse did not answer.';
+  f.state.connected=true;f.state.fail='HR did not answer.';
   assert.deepEqual(await f.outbox.flush(),{sent:0,held:0,failed:1});
   assert.deepEqual(await f.outbox.flush(),{sent:0,held:0,failed:1});
   let status=await f.outbox.status();
-  assert.deepEqual([status.waiting,status.notSent.map(line=>[line.employeeId,line.from,line.to,line.tries,line.detail]),status.held],[1,[['CMPL7001',MAJRI,SASTI,2,'HR Pulse did not answer.']],[]]);
+  assert.deepEqual([status.waiting,status.notSent.map(line=>[line.employeeId,line.from,line.to,line.tries,line.detail]),status.held],[1,[['CMPL7001',MAJRI,SASTI,2,'HR did not answer.']],[]]);
   assert.ok(status.waitingSince);
-  // HR Pulse answers: sent once, and never again.
+  // HR answers: sent once, and never again.
   f.state.fail='';
   assert.deepEqual(await f.outbox.flush(),{sent:1,held:0,failed:0});
   assert.deepEqual(await f.outbox.flush(),{sent:0,held:0,failed:0});
@@ -117,13 +117,13 @@ test('a waiting move is sent until HR Pulse answers; "held" is shown with HR Pul
   assert.deepEqual([status.waiting,status.notSent,status.held,Boolean(status.lastSentAt)],[0,[],[],true]);
   const line=(await f.waiting())[0];
   assert.deepEqual([line.outcome,line.tries,Boolean(line.sent_at)],['applied',3,true]);
-  // A move HR Pulse cannot place: it is delivered, nothing changed there, and the reason is shown.
+  // A move HR cannot place: it is delivered, nothing changed there, and the reason is shown.
   await f.db.query("UPDATE master_records SET record_data=record_data||'{\"hrImportedAt\":null}'::jsonb WHERE id=2");
   await applyEmployeeSiteMove(f.pool,{employeeId:2,to:SASTI,fromDate:'2026-11-24',requestedBy:'sasti.operator',approvedBy:['majri.pm']});
-  f.state.answers.push({received:true,outcome:'held',detail:"CMPL7002 is on 2 lines in HR Pulse's Employee Master. Keep one line, then raise the transfer in HR Pulse."});
+  f.state.answers.push({received:true,outcome:'held',detail:"CMPL7002 is on 2 lines in HR's Employee Master. Keep one line, then raise the transfer in HR."});
   assert.deepEqual(await f.outbox.flush(),{sent:0,held:1,failed:0});
   status=await f.outbox.status();
-  assert.deepEqual([status.waiting,status.held.map(item=>[item.employeeId,item.outcome,item.detail])],[0,[['CMPL7002','held',"CMPL7002 is on 2 lines in HR Pulse's Employee Master. Keep one line, then raise the transfer in HR Pulse."]]]);
+  assert.deepEqual([status.waiting,status.held.map(item=>[item.employeeId,item.outcome,item.detail])],[0,[['CMPL7002','held',"CMPL7002 is on 2 lines in HR's Employee Master. Keep one line, then raise the transfer in HR."]]]);
   // Two calls at the same moment share one send.
   await applyEmployeeSiteMove(f.pool,{employeeId:3,to:SASTI,fromDate:'2026-11-24',requestedBy:'sasti.operator',approvedBy:['majri.pm']});
   const before=f.posted.length;
@@ -132,14 +132,14 @@ test('a waiting move is sent until HR Pulse answers; "held" is shown with HR Pul
  }finally{await f.close();}
 });
 
-test('Pulse-II posts the move to HR Pulse with its key, and says so when HR Pulse refuses',async()=>{
+test('MIS posts the move to HR with its key, and says so when HR refuses',async()=>{
  const calls=[];let status=200;
  const sync=createHrEmployeeSync({pool:{query:async()=>({rows:[]})},key:'s'.repeat(40),base:'https://hr.test',request:async(url,options)=>{calls.push([String(url),options.method,options.headers['X-MIS-Sync-Key'].length,JSON.parse(options.body).moveId]);
-  return new Response(JSON.stringify(status===200?{received:true,outcome:'applied',detail:'ok'}:{error:'Invalid Pulse-II sync key'}),{status,headers:{'Content-Type':'application/json'}});}});
+  return new Response(JSON.stringify(status===200?{received:true,outcome:'applied',detail:'ok'}:{error:'Invalid MIS sync key'}),{status,headers:{'Content-Type':'application/json'}});}});
  assert.equal((await sync.sendSiteMove({moveId:'41'})).outcome,'applied');
  assert.deepEqual(calls,[['https://hr.test/api/integrations/mis/site-move','POST',40,'41']]);
  status=401;
- await assert.rejects(sync.sendSiteMove({moveId:'42'}),{status:502,message:'HR Pulse refused the site move (401: Invalid Pulse-II sync key).'});
+ await assert.rejects(sync.sendSiteMove({moveId:'42'}),{status:502,message:'HR refused the site move (401: Invalid MIS sync key).'});
  await assert.rejects(createHrEmployeeSync({pool:{},key:'',request:async()=>{}}).sendSiteMove({moveId:'1'}),{status:503});
 });
 
@@ -169,5 +169,5 @@ test('the server sends a move right after its OTP, and the screen shows what is 
  assert.ok(route.includes("if(plan.latest&&!/^hr-/i.test(text(requestedBy)))await client.query(QUEUE_SITE_MOVE_SQL,"));
  assert.ok(route.includes('if(outcome.move&&afterMove)void Promise.resolve().then(()=>afterMove()).catch(()=>{});'));
  const panel=readFileSync(new URL('../src/hr-employee-copy-panel.jsx',import.meta.url),'utf8');
- for(const words of ['Site moves made here with an OTP:','waiting to reach HR Pulse','held by HR Pulse','<SiteMovesToHr moves={moves}/>'])assert.ok(panel.includes(words),words);
+ for(const words of ['Site moves made here with an OTP:','waiting to reach HR','held by HR','<SiteMovesToHr moves={moves}/>'])assert.ok(panel.includes(words),words);
 });

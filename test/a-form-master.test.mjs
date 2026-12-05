@@ -38,7 +38,7 @@ test("HR's A Form Excel is read with its own headings and site names; a line wit
 
 test('a line that cannot be placed is left out and listed; the same CMLL id at two sites is two lines',()=>{
  const read=readAFormSheet(sheet(['LEFT',5,'Majri OB'],['CMLL100',6,'Head Office Nagpur'],['CMLL200',7,'Majri OB'],['CMLL200',8,'Majri OB'],['CMLL200',9,'Sasti OB']));
- assert.deepEqual(read.problems.map(p=>[p.line,p.employeeId,p.problem]),[[2,'LEFT','No usable Employee ID. Write the CMLL number.'],[3,'CMLL100','Site is not one of the Pulse-II sites.'],[5,'CMLL200','CMLL200 is on two lines for this site. The first line is kept.']]);
+ assert.deepEqual(read.problems.map(p=>[p.line,p.employeeId,p.problem]),[[2,'LEFT','No usable Employee ID. Write the CMLL number.'],[3,'CMLL100','Site is not one of the MIS sites.'],[5,'CMLL200','CMLL200 is on two lines for this site. The first line is kept.']]);
  assert.deepEqual(read.records.map(r=>[r.employeeId,r.aFormNo,r.siteName]),[['CMLL200','7','Majri OC'],['CMLL200','9','Sasti OC']]);
 });
 

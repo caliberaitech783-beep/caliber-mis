@@ -1,7 +1,7 @@
 // Machine Roster (owner, 25 Nov 2026: "vehicle and equipment roster", site-wise machine list). Every machine the
 // Equipment Master puts at a site, by the book it belongs to: VLB a Vehicle, ELB an Equipment, LMV an LMV. It is read
 // with the same rules as the batch page's machine coverage (shared/batch-fleet-coverage.mjs), so a site's VLB, ELB and
-// LMV figures here are the machines its batches have to answer for. Read only: a machine is changed in Pulse.
+// LMV figures here are the machines its batches have to answer for. Read only: a machine is changed in Uptime.
 import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteName} from './region-scope.mjs';
 import {masterCategory} from './equipment-kind.mjs';
@@ -26,7 +26,7 @@ export function rosterMachine(id,asset={}){
  const raw=assetSite(asset),siteKey=canonicalSiteName(raw)||NO_SITE,book=BOOK_OF_KIND[assetCoverageKind(asset)]||'vlb';
  return {assetId:String(id),siteKey,site:raw?displaySiteName(raw)||raw:'No site in the master',door:assetDoor(asset),name:assetName(asset),
   registration:text(asset.reg||asset.registration),category:text(asset.category||asset.equipmentCategory),group:text(asset.group||asset.equipmentGroup),
-  make:text(asset.make),model:text(asset.model||asset.modelNo),status:text(asset.status||asset.equipmentStatus)||(asset.sourceMissing?'Not in Pulse any more':''),
+  make:text(asset.make),model:text(asset.model||asset.modelNo),status:text(asset.status||asset.equipmentStatus)||(asset.sourceMissing?'Not in Uptime any more':''),
   book,bookLabel:BOOK_LABEL[book],categorySet:Boolean(masterCategory(asset)),active:activeAsset(asset)};
 }
 // Does the machine belong to the view a figure opens?

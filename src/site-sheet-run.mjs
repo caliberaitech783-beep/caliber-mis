@@ -3,7 +3,7 @@
 // added (shared/site-sheet-days.mjs), on screen and as three more sheets of the Excel. Kept apart from the screen so it
 // runs in a test without a browser.
 //
-// Owner, 24 Nov 2026: Pulse-II is read once for the sheet's dates; the log book tab (VLB / ELB / LMV), the batch and From /
+// Owner, 24 Nov 2026: MIS is read once for the sheet's dates; the log book tab (VLB / ELB / LMV), the batch and From /
 // To then work on what was read, at once, with no second read. Every trip card attendance of the selection is judged
 // against the sheet (shared/trip-card-attendance.mjs): the OK ones are counted, only the ones that need attention listed.
 import {attendanceSheetWorkbook,checkAttendanceSheet,sheetReadRange} from '../shared/attendance-sheet-check.mjs';
@@ -20,10 +20,10 @@ export function limitSheet(sheet,from,to){
  return {...sheet,filledDates:sheet.filledDates.filter(keep),missingDates:sheet.missingDates.filter(keep)};
 }
 
-// Reads Pulse-II once for the dates of the sheet. Returns {range, attendance, master}.
+// Reads MIS once for the dates of the sheet. Returns {range, attendance, master}.
 export async function readSiteSheetData({sheet,site,session,today=todayIst(),read=sheetApi}){
  const range=sheetReadRange(sheet,today);
- if(!range)throw Error('No date of this sheet can be compared: Pulse-II holds attendance from 01-11-2026 up to today.');
+ if(!range)throw Error('No date of this sheet can be compared: MIS holds attendance from 01-11-2026 up to today.');
  const [attendance,master]=await Promise.all([
   read('/api/reports/manpower/attendance?'+new URLSearchParams({from:range.from,to:range.to,view:'attendance'}),session),
   read('/api/reports/manpower/attendance-sheet/people',session,{method:'POST',body:JSON.stringify({site,ids:sheet.people.map(person=>person.id)})}),
@@ -40,7 +40,7 @@ export function selectionOf({by='dates',from='',to='',logBook='',batch=''}){
  return {logBook,batch:'',from,to};
 }
 
-// The log books of a Pulse-II duty line. A zero-trip entry has no card: it takes the log book of its machine (machineBook).
+// The log books of a MIS duty line. A zero-trip entry has no card: it takes the log book of its machine (machineBook).
 const split=value=>String(value??'').split(/\s*[;+]\s*/).map(part=>part.trim()).filter(Boolean);
 export const lineBooks=line=>Array.isArray(line.logBooks)&&line.logBooks.length?line.logBooks:split(line.logBook).length?split(line.logBook):split(line.machineBook);
 // The duties of one log book, and the duties of the other two (owner, 24 Nov 2026: the sheet of each log book is uploaded

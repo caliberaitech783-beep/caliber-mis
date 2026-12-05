@@ -44,7 +44,7 @@ function MisApp(){
     if(session?.token)void fetch('/api/logout',{method:'POST',headers:{Authorization:`Bearer ${session.token}`}}).catch(()=>{});
     clearSession();setSignedOut(true);setSession(null);
   };
-  if(!session?.token)return <MisSharedLogin error={signIn.error} message={signedOut?'You have signed out of MIS.':'Sign in with your Pulse username and password.'}/>;
+  if(!session?.token)return <MisSharedLogin error={signIn.error} message={signedOut?'You have signed out of MIS.':'Sign in with your Uptime username and password.'}/>;
   if(locationGate.phase!=='open')return <SignInLocationScreen gate={locationGate} onSignOut={signOut}/>;
   return <MisWorkspace onSignOut={signOut}/>;
 }

@@ -37,9 +37,9 @@ test('an old report manual left on the server is not served, while the training 
  assert.equal((await fetch(base+'/guides/daily-en.pdf')).headers.get('cache-control'),'no-store','a browser must not keep showing a copy it saved earlier');
  const video=await fetch(base+'/user-guides/mis-user-guide-english.mp4');assert.equal(video.status,200);assert.equal(await video.text(),'video');
 });
-// Caliber One (owner, 28 Nov 2026): Pulse shows Pulse-II as a tab, so pulse.cmll.in may frame its pages. HR Pulse (owner,
+// Caliber 1 (owner, 28 Nov 2026): Uptime shows MIS as a tab, so pulse.cmll.in may frame its pages. HR (owner,
 // 1 Dec 2026) shows Final Attendance Roster and Salary Processing in its page, so hrpulse.cmll.in may too; no other site.
-test('Pulse-II pages may be shown inside Caliber One on pulse.cmll.in, HR Pulse on hrpulse.cmll.in and inside Pulse-II, nowhere else',async t=>{
+test('MIS pages may be shown inside Caliber 1 on pulse.cmll.in, HR on hrpulse.cmll.in and inside MIS, nowhere else',async t=>{
  const root=await mkdtemp(path.join(os.tmpdir(),'mis-static-'));t.after(()=>rm(root,{recursive:true,force:true}));
  await writeFile(path.join(root,'index.html'),'<!doctype html>');
  const app=express();app.use(securityHeaders,protectStaticFiles,express.static(root));
@@ -48,9 +48,9 @@ test('Pulse-II pages may be shown inside Caliber One on pulse.cmll.in, HR Pulse 
  assert.deepEqual(ancestors,["frame-ancestors 'self' https://pulse.cmll.in https://hrpulse.cmll.in"]);
  assert.equal(FRAME_ANCESTORS,ancestors[0]);
  const hrModule=await readFile(new URL('../server/routes/hr-module.mjs',import.meta.url),'utf8');
- assert.match(hrModule,/connect-src https:\/\/api\.telegram\.org; " \+ FRAME_ANCESTORS \+ "; base-uri/,'the attendance page framed inside Pulse-II must allow the same ancestors');
+ assert.match(hrModule,/connect-src https:\/\/api\.telegram\.org; " \+ FRAME_ANCESTORS \+ "; base-uri/,'the attendance page framed inside MIS must allow the same ancestors');
 });
-test('login throttle blocks before contacting Pulse and ignores spoofed forwarding headers',async t=>{
+test('login throttle blocks before contacting Uptime and ignores spoofed forwarding headers',async t=>{
  const app=express();app.use(express.json());let calls=0;
  installMisCredentialClient(app,{pool:{},sessionStore:{},fetcher:async()=>{calls++;return {status:401,json:async()=>({error:'Incorrect credentials'})};}});
  const base=await serve(t,app);

@@ -73,7 +73,7 @@ async function visible(client,id,req){
 }
 async function details(client,batch,req){
  // The card's revision is read from the card itself, not from the stored snapshot. A change that
- // does not pass through the card form (Pulse BD hours repair, 18 Nov 2026) raised the card's
+ // does not pass through the card form (Uptime BD hours repair, 18 Nov 2026) raised the card's
  // revision and left the snapshot's behind, so every later save from the batch was refused with
  // "This log book changed or is unavailable" however often the user reloaded.
  let records=(await client.query(`SELECT e.snapshot,l.revision FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY e.logbook_id`,[batch.id])).rows.map(r=>({...r.snapshot,revision:r.revision})).filter(r=>operationalDate(r.data?.bookDate));
@@ -150,7 +150,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   await ensureBooks();
   await(ready??=(async()=>{
    await pool.query(VLB_BATCH_SCHEMA);
-   // The line a close writes for HR Pulse's approval on Telegram (server/services/hr-batch-outbox.mjs).
+   // The line a close writes for HR's approval on Telegram (server/services/hr-batch-outbox.mjs).
    // If that table cannot be made, batches still work: the line is then simply not written.
    await batchEvents()?.ensure().catch(()=>{});
    await pool.query(BATCH_MACHINE_ANSWER_SCHEMA);
@@ -165,14 +165,14 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   req.readCoveragePulse=()=>coveragePulseRows(req);res.set('Cache-Control','no-store');await fn(req,res);
  }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}};
  const editRoute=fn=>handle(fn,true);
- // Pulse-II's copy of Pulse's breakdown list for Machine coverage (owner, 25 Nov 2026), read before any batch lock.
- // The copy is refreshed every minute and kept in memory; a Pulse that cannot answer within 5 s leaves the page as it
+ // MIS's copy of Uptime's breakdown list for Machine coverage (owner, 25 Nov 2026), read before any batch lock.
+ // The copy is refreshed every minute and kept in memory; a Uptime that cannot answer within 5 s leaves the page as it
  // is, with a note, rather than holding it.
  const coveragePulseRows=async req=>{
-  if(typeof logBookOps?.readBreakdownRows!=='function')return {error:'Pulse-1 is not connected on this server.'};
+  if(typeof logBookOps?.readBreakdownRows!=='function')return {error:'Uptime is not connected on this server.'};
   let timer;
-  try{return await Promise.race([prefetchFleetBreakdownRows(req.batchActor?.login),new Promise(resolve=>{timer=setTimeout(()=>resolve({error:'Pulse-1 did not answer in time.'}),5000);timer.unref?.();})]);}
-  catch(error){return {error:error?.message||'Pulse-1 could not be read.'};}
+  try{return await Promise.race([prefetchFleetBreakdownRows(req.batchActor?.login),new Promise(resolve=>{timer=setTimeout(()=>resolve({error:'Uptime did not answer in time.'}),5000);timer.unref?.();})]);}
+  catch(error){return {error:error?.message||'Uptime could not be read.'};}
   finally{clearTimeout(timer);}
  };
  // With a scope, the transaction locks only that site, date and shift; without one it
@@ -181,7 +181,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  // A batch's site, date and shift never change, so they are read before its lock is
  // taken; the batch state itself is read again inside the lock.
  const batchScope=batch=>({site:batch.site,bookDate:batch.report_date,shift:batch.shift});
- // After the commit: what a close or a reopening wrote for HR Pulse is sent at once (and again every minute until it answers).
+ // After the commit: what a close or a reopening wrote for HR is sent at once (and again every minute until it answers).
  const tellHr=()=>void Promise.resolve().then(()=>batchEvents()?.flush()).catch(()=>{});
  const batchTransaction=async(req,fn,{exclusive=false}={})=>{
   const scope=exclusive?null:batchScope(await visible(pool,req.params.id,req));
@@ -348,8 +348,8 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   const readHours=lockedReadHours(logBookOps?.readHours,prefetched);
   res.set('Cache-Control','no-store').json(await readFleetBreakdowns(pool,batch,req.params.assetId,readHours,req.batchActor.login,req.query));
  }));
- // A VLB or LMV machine with no card and nothing in Pulse-1: an idle reason by hand (owner, 25 Nov 2026;
- // server/rules/batch-machine-answers.mjs). What Pulse-1 holds is read by itself for Machine coverage.
+ // A VLB or LMV machine with no card and nothing in Uptime: an idle reason by hand (owner, 25 Nov 2026;
+ // server/rules/batch-machine-answers.mjs). What Uptime holds is read by itself for Machine coverage.
  app.put('/api/vlb-batches/:id/machines/:assetId/answer',...protect,editRoute(async(req,res)=>{
   if(!/^\d+$/.test(req.params.assetId))fail('Invalid machine.',400);
   res.json(await batchTransaction(req,async(client,batch)=>{
@@ -392,7 +392,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  app.post('/api/vlb-batches/:id/fleet/:assetId',...protect,editRoute(async(req,res)=>{
   if(!/^\d+$/.test(req.params.assetId))fail('Invalid machine.',400);
   if(!logBookOps)fail('Machine entry is unavailable on this server.',503);
-  // Pulse is read before the batch lock; inside it, the saved rows answer without a remote call.
+  // Uptime is read before the batch lock; inside it, the saved rows answer without a remote call.
   const prefetched=await prefetchFleetBreakdownRows(req.batchActor.login);
   const record=await batchTransaction(req,async(client,batch)=>{
    if(!mayEnterFleet(batch,req.batchActor))fail('Only an MIS user or MIS administrator can enter machines for this batch.',403);
@@ -444,7 +444,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    if(!multiDay&&!req.batchActor.admin&&(await client.query('SELECT id FROM mis_vlb_batches WHERE book_date>=$$2026-11-01$$ AND closed_at IS NULL AND (lower(COALESCE(creator_login,created_by))=ANY($1::text[]) OR lower(amendment_by)=$2)',[[req.batchActor.login,batchLogin(creator(batch))],req.batchActor.login])).rows.length)fail('Close the existing open batch before reopening this batch.');
    const opened=(await client.query("UPDATE mis_vlb_batches SET closed_at=NULL,amendment_by=$1,trial_reopened_until=NULL,creator_login=COALESCE(creator_login,created_by),created_by=NULL,stage=CASE WHEN dlb_locked_at IS NOT NULL THEN 'elb_open' WHEN lmv_locked_at IS NOT NULL THEN 'dlb_open' WHEN vlb_locked_at IS NOT NULL THEN 'lmv_open' ELSE 'vlb_open' END WHERE id=$2 RETURNING *,book_date::text AS report_date",[req.batchActor.login,batch.id])).rows[0];
    if(request)await client.query("UPDATE mis_vlb_reopen_requests SET status='used',used_at=NOW() WHERE id=$1",[request.id]);
-   // HR Pulse withdraws the approval request of this closing; closing the batch again raises a new one.
+   // HR withdraws the approval request of this closing; closing the batch again raises a new one.
    await batchEvents()?.queueReopened(client,batch,{actor:req.batchActor.login});
    await auditVlbBatch(client,batch,req.batchActor.login,'reopened',{requestId:request?.id||null,approvedBy:request?.decided_by||null,pmApproval:request?'approved':'not required'});
    const records=await eligible(client,{site:canonicalSiteName(batch.site),date:batch.report_date,shift:batch.shift});for(const record of records)await syncVlbBatchRecord(client,record,req.batchActor.login,{relock:false});

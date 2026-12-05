@@ -49,7 +49,7 @@ test('water tanker, diesel tanker, service van, shift van, bus and LMV cards car
  assert.throws(()=>normalizeLogBook('vehicle',{...input(),openingHmr:'',closingHmr:''}),/Opening HMR is required/);
 });
 
-// Owner, 30 Nov 2026 (Pulse errors 6-10): an estimated time nobody changed is not saved; a typed time is.
+// Owner, 30 Nov 2026 (Uptime errors 6-10): an estimated time nobody changed is not saved; a typed time is.
 test('saved log books drop an untouched estimated time and keep previous-shift provenance',()=>{
  const timeEstimates={loadingTime:{value:'08:00',minutes:22,anchorField:'unloadingTime',anchorValue:'08:22',dayOffset:0}},equipmentProvenance={value:'VPC28',date:'2026-12-28',shift:'III',bookNo:'PREV/1',logBookId:'1'};
  const row=normalizeLogBook('vehicle',{...input(),trips:[{equipmentName:'VPC28',loadingTime:'08:00',unloadingTime:'08:22',tripCount:1,timeEstimates,equipmentProvenance}]}).trips[0];
@@ -68,7 +68,7 @@ test('database-backed log books enforce access, persist both forms, generate num
  const app=express();app.use(express.json());
  const requireSession=(req,res,next)=>{if(!req.headers.authorization)return res.status(401).json({error:'Sign in'});req.session={login:'local-test',role:req.headers.authorization==='admin'?'super':'normal',permissions:req.headers.authorization==='admin'?{adminLevel:'Admin'}:{}};next()};
  const requireAdministrator=(req,res,next)=>req.session.role==='super'?next():res.status(403).json({error:'Admin only'});
- let pulseAvailable=true;registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync:{status:()=>({connected:true}),readBreakdownRequests:async()=>{if(!pulseAvailable)throw Error('Pulse offline');return[]}}});app.use((error,req,res,next)=>res.status(500).json({error:error.message}));
+ let pulseAvailable=true;registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync:{status:()=>({connected:true}),readBreakdownRequests:async()=>{if(!pulseAvailable)throw Error('Uptime offline');return[]}}});app.use((error,req,res,next)=>res.status(500).json({error:error.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.on('listening',resolve));t.after(()=>{server.closeAllConnections();server.close()});
  const base=`http://127.0.0.1:${server.address().port}`;
  const call=async(route,method='GET',body,auth='admin')=>{if(body&&['POST','PUT'].includes(method)&&route.startsWith('/api/log-books/vehicle'))await prepareVlbFixture(db,body);const r=await fetch(base+route,{method,headers:{...(auth?{Authorization:auth}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,serverTiming:r.headers.get('server-timing'),data:await r.json()}};

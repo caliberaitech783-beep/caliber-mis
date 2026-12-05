@@ -2,8 +2,8 @@ import React,{useState} from 'react';
 import {coverageStopNote} from '../shared/batch-coverage-stop.mjs';
 
 // Machine roster of the batch (owner, 25-26 Nov 2026). Every VLB, ELB and LMV machine of the site needs an answer for the
-// shift. Each machine shows its code: T trip card, BD breakdown / maintenance (Pulse-1, the ELB list, or by hand), ID idle
-// (Pulse-1 or by hand), NA no answer yet. What Pulse-1 holds is read by itself. Step 1 has one line per book; pressing a
+// shift. Each machine shows its code: T trip card, BD breakdown / maintenance (Uptime, the ELB list, or by hand), ID idle
+// (Uptime or by hand), NA no answer yet. What Uptime holds is read by itself. Step 1 has one line per book; pressing a
 // line or a figure opens that book's roster under it (the three books apart, each with its own tick boxes). The MIS user
 // ticks machines and gives one answer to every ticked NA machine. From the stop date Lock VLB, Lock LMV and Close batch
 // wait for every answer (shared/batch-coverage-stop.mjs); before it the page only warns.
@@ -12,10 +12,10 @@ const CODE_LABELS={T:'T · Trip card',BD:'BD · Breakdown / maintenance',ID:'ID 
 const BY_CARD_OR_PULSE=new Set(['card','pulse','pulse_idle']);
 const time=value=>{const d=value?new Date(value):null;return d&&!Number.isNaN(d.getTime())?d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}):'';};
 
-// What Pulse-1 holds for the machine in this shift.
+// What Uptime holds for the machine in this shift.
 export function pulseText(row){
  const p=row.pulse;
- if(!p)return 'Nothing in Pulse-1';
+ if(!p)return 'Nothing in Uptime';
  const parts=[];
  if(p.breakdownHours>0)parts.push((p.wholeShift?'Breakdown / maintenance, whole shift':'Breakdown / maintenance')+' · '+p.breakdownHours+' of '+p.shiftHours+' h'+(p.references.length?' · '+p.references.join(', '):'')+(p.reason?' · '+p.reason:''));
  if(p.idle)parts.push('Idle: '+p.idle.reason+(p.idle.reference?' · '+p.idle.reference:'')+(p.idle.remarks?' · '+p.idle.remarks:''));
@@ -36,7 +36,7 @@ function BulkBar({book,rows,ticked,setTicked,reasons,busy,onSave,onClear,said,ed
  const tickNa=()=>setTicked(new Set(rows.filter(row=>row.code==='NA').map(row=>row.assetId)));
  const save=()=>{
   if(!tickedRows.length)return setIssue('Tick at least one machine.');
-  if(!open.length)return setIssue('The ticked machines have T, BD or ID from a card or Pulse-1; nothing to fill.');
+  if(!open.length)return setIssue('The ticked machines have T, BD or ID from a card or Uptime; nothing to fill.');
   if(!status)return setIssue('Choose the answer.');
   if((custom||!reasonOptional)&&reason.trim().length<3)return setIssue(custom?'Write the answer (at least 3 letters).':'Write the reason (at least 3 letters).');
   setIssue('');onSave(book,open,{status,reason:reason.trim()},()=>{setStatus('');setReason('');});
@@ -46,7 +46,7 @@ function BulkBar({book,rows,ticked,setTicked,reasons,busy,onSave,onClear,said,ed
   <button type="button" disabled={busy} onClick={tickAll}>Tick all ({rows.length})</button>
   <button type="button" disabled={busy} onClick={tickNa}>Tick all NA ({rows.filter(row=>row.code==='NA').length})</button>
   {ticked.size>0&&<button type="button" disabled={busy} onClick={()=>setTicked(new Set())}>Untick all</button>}
-  <span className="roster-ticked">{tickedRows.length} ticked{left>0?' · '+left+' already answered by card or Pulse-1, left as they are':''}</span>
+  <span className="roster-ticked">{tickedRows.length} ticked{left>0?' · '+left+' already answered by card or Uptime, left as they are':''}</span>
   {editable&&<>
    {custom?<>
     <input type="text" autoFocus aria-label={'Custom answer for ticked '+book.label+' machines'} placeholder="Write the answer" maxLength={500} value={reason} disabled={busy} onChange={event=>{setReason(event.target.value);setIssue('');}}/>
@@ -114,7 +114,7 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
   {key:'code',label:'Status',value:row=>row.code,render:row=>codeChip(row.code)},
   {key:'name',label:'Machine',value:row=>row.name},
   {key:'answer',label:'Detail',value:answerText},
-  {key:'pulse',label:'Pulse-1 (this shift)',value:row=>pulseRead?.ok?pulseText(row):'Not read'},
+  {key:'pulse',label:'Uptime (this shift)',value:row=>pulseRead?.ok?pulseText(row):'Not read'},
   {key:'site',label:'Master site',value:row=>row.atSite?'This site':'Another site'},
  ];
  return <section className="batch-fleet-coverage" aria-label="Machine roster">
@@ -122,7 +122,7 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
    {coverage.complete?'Every VLB, ELB and LMV machine of this site has an answer for this shift (T, BD or ID).':coverageStopNote(coverage.stop)+' '+coverage.warnings.join(' ')}
   </p>
   {pulseRead&&<p className={'logbook-message'+(pulseRead.ok?'':' batch-coverage-warning')} role="status">
-   {pulseRead.ok?'Breakdown, maintenance and idle are read from Pulse-1 (pulse.cmll.in) for every VLB, ELB and LMV machine'+(time(pulseRead.readAt)?', copy of '+time(pulseRead.readAt):'')+'.':'Pulse-1 could not be read just now ('+pulseRead.error+'): machines in breakdown or idle there are not counted until it is read again.'}
+   {pulseRead.ok?'Breakdown, maintenance and idle are read from Uptime (pulse.cmll.in) for every VLB, ELB and LMV machine'+(time(pulseRead.readAt)?', copy of '+time(pulseRead.readAt):'')+'.':'Uptime could not be read just now ('+pulseRead.error+'): machines in breakdown or idle there are not counted until it is read again.'}
   </p>}
   <ReportSection key="coverage-books" title={'Step 1 · Machine roster · '+(batch?.name||'')} category="batch-fleet-coverage" rows={books} columns={columns} rowKey={row=>row.book}
    rowClassName={row=>opened[row.book]?'report-row-picked':''} onRowClick={row=>openBook(row.book,opened[row.book]?opened[row.book]:'all')} showSearch={false} recordDateFilter={false} emptyMessage="No machines in the Equipment Master for this site."/>

@@ -1,4 +1,4 @@
-// The directory is maintained in Caliber Pulse Masters (C-Dir masters). Inside Caliber Pulse the page
+// The directory is maintained in Caliber 1 MIS Masters (C-Dir masters). Inside Caliber 1 MIS the page
 // swaps in that live data, loaded with the signed-in session, before it starts; the
 // embedded copy above is kept only for when live data cannot be loaded (for example
 // when this file is opened on its own).

@@ -25,14 +25,14 @@ test('each person is judged as Salary Processing would judge them now: saved lin
  const {db,salary,count,settle}=await fixture();
  // 4410 was entered by Office HR by hand: Non-HPC with a fixed salary and no bank details.
  await db.query("INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,updated_by) VALUES('4410','Saved By Hand','FIX','',31000,'office.hr')");
- // A server that has not read HR Pulse yet does not wait for it: it judges what is saved and says so.
+ // A server that has not read HR yet does not wait for it: it judges what is saved and says so.
  const first=await salary.masterPeek(PEOPLE,'Majri OC');
  assert.match(first.hrWarning,/being read/);
  assert.deepEqual(byNumber(first),{8812:['NONE',true,false],2602:['NONE',true,false],3301:['NONE',true,false],9999:['NONE',true,false],4410:['FIX',false,true]});
  await settle();
  const peek=await salary.masterPeek(PEOPLE,'Majri OC');
  assert.equal(peek.hrWarning,'');
- // 8812 and 2602 can be built from HR Pulse; 3301 has a scheme there but no skill; 9999 is nowhere: no scheme.
+ // 8812 and 2602 can be built from HR; 3301 has a scheme there but no skill; 9999 is nowhere: no scheme.
  assert.deepEqual(byNumber(peek),{8812:['HPC',false,false],2602:['FIX',false,true],3301:['HPC',true,true],9999:['NONE',true,false],4410:['FIX',false,true]});
  assert.deepEqual(peek.people.map(person=>person.number),['8812','2602','3301','9999','4410'],'in the order given, numbers as text');
  assert.deepEqual(Object.keys(peek.people[0]).sort(),['noBank','number','problem','scheme'],'a yes or no for each person and nothing else');

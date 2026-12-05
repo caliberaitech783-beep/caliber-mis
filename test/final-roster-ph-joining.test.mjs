@@ -28,11 +28,11 @@ test('joined on the holiday itself: the holiday is not before the first working 
  assert.equal(creditHolidays(marksOf({'2026-11-08':'PH','2026-11-09':'P'}),week,null,'2026-11-08')['2026-11-08'].mark,'PH-P');
 });
 
-test('a day worked before the joining date HR Pulse holds is the first working day (a late joining date never takes a holiday away)',()=>{
+test('a day worked before the joining date HR holds is the first working day (a late joining date never takes a holiday away)',()=>{
  const marks=marksOf({'2026-11-06':'A','2026-11-07':'P','2026-11-08':'PH','2026-11-09':'P','2026-11-10':'P'});
  assert.equal(firstWorkingDay(marks,week,null,'2026-11-20'),'2026-11-07');
  assert.equal(creditHolidays(marks,week,null,'2026-11-20')['2026-11-08'].mark,'PH-P');
- // HR Pulse's own PH, an absence or leave without pay is not a working day.
+ // HR's own PH, an absence or leave without pay is not a working day.
  assert.equal(firstWorkingDay(marksOf({'2026-11-06':'LWP','2026-11-07':'A','2026-11-08':'PH','2026-11-09':'P'}),week,null,'2026-11-09'),'2026-11-09');
  assert.equal(firstWorkingDay(marksOf({'2026-11-08':'PH','2026-11-09':'P'}),week,null,''),'','no joining date: no first working day, no stop');
 });

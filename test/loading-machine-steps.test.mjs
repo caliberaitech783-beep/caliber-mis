@@ -63,7 +63,7 @@ test('the made-up reading has running, BD, part BD and no-hours machines, and ev
  for(const state of ['running','breakdown','nohours'])assert.ok(entries.some(e=>e.state===state),state);
  for(const b of BANDS)assert.ok(entries.some(e=>e[b.key]>0),b.key);
  assert.ok(entries.some(e=>e.bdMinutes>0),'minutes in breakdown on a running machine');
- assert.ok(entries.some(e=>(e.bdRequests||[]).length&&e.state!=='running'),'a machine down with its Pulse request');
+ assert.ok(entries.some(e=>(e.bdRequests||[]).length&&e.state!=='running'),'a machine down with its Uptime request');
 });
 
 test('loadingView is the screen\'s own working at every step, chip and filter',()=>{
@@ -134,5 +134,5 @@ test('bdView is the BD tabs\' own working at every step and kind',()=>{
   }
  }
  assert.ok(compared>60,compared+' views compared');
- assert.ok(requests>0,'a machine shift opened with its Pulse requests');
+ assert.ok(requests>0,'a machine shift opened with its Uptime requests');
 });

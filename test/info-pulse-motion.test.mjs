@@ -22,7 +22,7 @@ test('breakdown cards animate in, glow on their tier edge, and fill the Down for
   assert.doesNotMatch(added,/\.pulse-kpi/);
 });
 
-test('the Info Pulse icon is the shared left-to-right pulse with a moving dot, and the count badge glows',()=>{
+test('the Info Uptime icon is the shared left-to-right pulse with a moving dot, and the count badge glows',()=>{
   const main=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8').replace(/\r\n/g,'\n');
   assert.match(main,/<PulseIcon \/><span>INFO PULSE<\/span>/,'header trigger');
   assert.match(main,/<span className="ai-feeder-kicker"><PulseIcon \/> INFO PULSE<\/span>/,'overlay title');

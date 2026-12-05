@@ -19,7 +19,7 @@ const pages=[
 ];
 const labels=query=>searchMenu(query,pages).map(page=>page.label);
 
-test('menu smart search finds pages the way Pulse 1 search does: any word order, brackets and case ignored',()=>{
+test('menu smart search finds pages the way Uptime 1 search does: any word order, brackets and case ignored',()=>{
   assert.deepEqual(labels('book log vehicle'),['Vehicle Log Book (VLB)']);
   assert.equal(labels('LMVLOG')[0],'LMV Log Book (LMV)','joined words still match');
   assert.deepEqual(labels(''),[]);

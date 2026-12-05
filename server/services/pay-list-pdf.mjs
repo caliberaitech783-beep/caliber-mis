@@ -53,7 +53,7 @@ export function sanctionFacts(record){
 // (a reason or remark too long for one line); tables: [{title,columns:[{label,width?,tone?}],rows:[[cells]]}] (a column
 // without a width shares what is left); footer: the words before the page number.
 export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=[],footer,sanctionedAt}){
- const doc=new PDFDocument({size:'A4',margin:MARGIN,bufferPages:true,compress:true,info:{Title:clean(title),Author:'Caliber Pulse-II'}});
+ const doc=new PDFDocument({size:'A4',margin:MARGIN,bufferPages:true,compress:true,info:{Title:clean(title),Author:'Caliber 1 MIS'}});
  registerReportPdfFonts(doc);
  const done=collect(doc),logo=await logoForPdf(),image=logo?doc.openImage(logo):null;
  const left=MARGIN,width=doc.page.width-2*MARGIN,bottom=()=>doc.page.height-MARGIN-FOOT;
@@ -119,7 +119,7 @@ export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=
   const foot=doc.page.height-MARGIN-12;
   doc.strokeColor(C.line).lineWidth(.5).moveTo(left,foot-8).lineTo(left+width,foot-8).stroke();
   doc.fillColor(C.muted).font('Helvetica').fontSize(7.5)
-   .text(fit(doc,`Caliber Pulse-II · ${footer} · sanctioned ${formatDisplayDateTime(sanctionedAt)} · Page ${n+1} of ${pages.count}`,width),left,foot,{width,align:'center',lineBreak:false});
+   .text(fit(doc,`Caliber 1 MIS · ${footer} · sanctioned ${formatDisplayDateTime(sanctionedAt)} · Page ${n+1} of ${pages.count}`,width),left,foot,{width,align:'center',lineBreak:false});
   doc.page.margins.bottom=keep;
  }
  doc.end();
@@ -130,7 +130,7 @@ export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=
 export function buildPayListPdf(record){
  const sr=34,id=82,change=96;
  return buildSanctionPdf({
-  title:`Pulse-II · ${record.label}`,subtitle:`${clean(record.site)} · ${record.total} ${record.total===1?'person':'people'} on the list after this change`,
+  title:`MIS · ${record.label}`,subtitle:`${clean(record.site)} · ${record.total} ${record.total===1?'person':'people'} on the list after this change`,
   facts:[...sanctionFacts(record),['Change',`${record.addedCount} added, ${record.removedCount} removed`],
    ['Effect',`For these people ${record.effect}, in every salary sheet worked out after the OTP.`],['Reference',String(record.requestId||'—')]],
   tables:[
@@ -147,7 +147,7 @@ export function buildPayListPdf(record){
 export function buildHolidayResultPdf(record){
  const added=record.action!=='remove';
  return buildSanctionPdf({
-  title:`Pulse-II · PH Master · holiday ${added?'added':'removed'}`,subtitle:`${clean(record.name)} · ${record.sites.length} site${record.sites.length===1?'':'s'}`,
+  title:`MIS · PH Master · holiday ${added?'added':'removed'}`,subtitle:`${clean(record.name)} · ${record.sites.length} site${record.sites.length===1?'':'s'}`,
   facts:[...sanctionFacts(record),['Change',added?'Added to the PH calendar':'Removed from the PH calendar'],
    ['Effect',added?'A paid public holiday on that date for the sites below (not for people on their No-PH list).':'No public holiday on that date any more for the sites below.'],
    ['Reference',String(record.requestId||'—')]],
@@ -159,11 +159,11 @@ export function buildHolidayResultPdf(record){
  });
 }
 
-// Absent → Present (the Final Attendance Roster, one day or many; HR Pulse's attendance change).
+// Absent → Present (the Final Attendance Roster, one day or many; HR's attendance change).
 export function buildCorrectionResultPdf(record){
  const shift=record.items.some(item=>item.shift),times=record.items.some(item=>item.times);
  return buildSanctionPdf({
-  title:`Pulse-II · Absent → Present`,subtitle:`${clean(record.site)} · ${record.items.length} day${record.items.length===1?'':'s'} · ${record.source}`,
+  title:`MIS · Absent → Present`,subtitle:`${clean(record.site)} · ${record.items.length} day${record.items.length===1?'':'s'} · ${record.source}`,
   facts:[...sanctionFacts(record),['Change',`${record.items.length} day${record.items.length===1?'':'s'} made Present (P)`],['Reference',String(record.requestId||'—')]],
   notes:[...record.reasons.map(r=>`Reason: ${r}`),...record.remarks.map(r=>`Remark: ${r}`)],
   tables:[{title:'Days made Present',columns:[{label:'Sr',width:34},{label:'Date',width:72},...(shift?[{label:'Shift',width:44}]:[]),{label:'Employee ID',width:82},{label:'Name'},

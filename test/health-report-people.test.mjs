@@ -41,10 +41,10 @@ test('the speed report goes to the owner and to every saved person, found by log
  const check=await healthReportPeopleCheck(pool);
  assert.deepEqual(check.owner,[{login:'ownerlogin',telegramLinked:true}]);
  const by=Object.fromEntries(check.people.map(p=>[p.entry,p]));
- assert.equal(by['9000000001'].telegramLinked,true);assert.match(by['9000000001'].note,/Pulse-II login sample\.one\. Telegram connected\./);
+ assert.equal(by['9000000001'].telegramLinked,true);assert.match(by['9000000001'].note,/MIS login sample\.one\. Telegram connected\./);
  assert.match(by['9000000002'].note,/Telegram not connected yet/);
- assert.match(by['9000000009'].note,/No Pulse-II user has this mobile number/,'a user missing from the source is not matched');
- assert.match(by['9111111111'].note,/No Pulse-II user has this mobile number/);
+ assert.match(by['9000000009'].note,/No MIS user has this mobile number/,'a user missing from the source is not matched');
+ assert.match(by['9111111111'].note,/No MIS user has this mobile number/);
  assert.deepEqual((await readHealthReportPeople(pool)).people,['9000000001','9000000002','sample.extra','9000000003','9000000009','9111111111']);
 });
 

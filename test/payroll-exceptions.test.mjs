@@ -21,7 +21,7 @@ test('Sr 3 is the third Sr No, and every kind sits in exactly one column',()=>{
  const kinds=EXCEPTION_GROUPS.flatMap(group=>group.kinds).sort((a,b)=>a-b);
  assert.deepEqual(kinds,Array.from({length:15},(_,i)=>i+1));
  assert.deepEqual(Object.keys(EXCEPTION_KINDS).map(Number),kinds);
- assert.deepEqual(EXCEPTION_GROUPS.map(group=>group.label),['No work at site','Reopened by OTP','Sent back or taken back','Batches changed after approval','Locked, not counted','Changed from HR Pulse','Punch and OT decided by HR','Roster taken back or unlocked','Sheets saved again, sent back, reopened','Holds put and taken off']);
+ assert.deepEqual(EXCEPTION_GROUPS.map(group=>group.label),['No work at site','Reopened by OTP','Sent back or taken back','Batches changed after approval','Locked, not counted','Changed from HR','Punch and OT decided by HR','Roster taken back or unlocked','Sheets saved again, sent back, reopened','Holds put and taken off']);
  assert.deepEqual([groupOfKind(7),groupOfKind(14),groupOfKind(15),groupOfKind(99)],['punchOt','holds','notCounted','']);
 });
 
@@ -121,8 +121,8 @@ test('Sr 3: every kind of the month becomes one line with who, when and why, old
    {siteKey:key,calcNo:'SC-0004',action:'hold-removed',by:'RHR ONE',at:at(30,19,40),employeeNumber:'8812',employeeName:'RAM KUMAR',remark:''},{siteKey:key,calcNo:'SC-0004',action:'approved',by:'DIRECTOR ONE',at:at(30,21),remark:''}]});
  assert.deepEqual(lines.map(line=>line.kind),[1,5,5,2,15,6,7,8,9,10,10,11,13,14,12,13]);
  const by=kind=>lines.filter(line=>line.kind===kind);
- assert.deepEqual([by(5)[0].what,by(5)[0].employee,by(5)[0].by,by(5)[0].reason,by(5)[0].date,by(5)[0].opensDay],['Marked present from HR Pulse with OTP (no card) · Shift A','CMPL8812 RAM KUMAR','HR ONE','card missed at the site','2026-11-08',true]);
- assert.equal(by(5)[1].what,'Duty times corrected from HR Pulse with OTP · Shift B · 06:00 to 14:00');
+ assert.deepEqual([by(5)[0].what,by(5)[0].employee,by(5)[0].by,by(5)[0].reason,by(5)[0].date,by(5)[0].opensDay],['Marked present from HR with OTP (no card) · Shift A','CMPL8812 RAM KUMAR','HR ONE','card missed at the site','2026-11-08',true]);
+ assert.equal(by(5)[1].what,'Duty times corrected from HR with OTP · Shift B · 06:00 to 14:00');
  // A locked date the register leaves out; the "No work at site" date and the counted ones are not such dates.
  assert.deepEqual(by(15).map(line=>[line.date,line.what,line.by,line.opensDay]),[['2026-11-09','Locked by the Directors but not counted in attendance: its shifts do not make the whole day','DIRECTOR ONE',true]]);
  assert.deepEqual([by(6)[0].what,by(6)[0].employee,by(6)[0].payrollSr,by(6)[0].opensDay],['Single punch decided by HR: Half day','3040 MOHAN DAS','2',false]);

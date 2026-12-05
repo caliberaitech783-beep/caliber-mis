@@ -18,7 +18,7 @@ import DateInput from '../src/date-input.mjs';
 const source = readFileSync(new URL('../src/info-pulse-content.jsx', import.meta.url), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace('export default function', 'function');
 const {code} = await transformWithOxc(source, 'pulse-content.jsx', {jsx: {runtime: 'classic'}});
-// Info Pulse lists updates through the shared panel, compiled here the same way.
+// Info Uptime lists updates through the shared panel, compiled here the same way.
 const panelSource = readFileSync(new URL('../src/daily-updates-list.jsx', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export (default )?/gm, '');
 const panelCode = (await transformWithOxc(panelSource, 'daily-updates-list.jsx', {jsx: {runtime: 'classic'}})).code;
 const panelBindings = {TableSmartPrint, React, useSyncExternalStore: React.useSyncExternalStore, ...dailyUpdatesOrder, formatDisplayDateTime: dates.formatDisplayDateTime};
@@ -108,18 +108,18 @@ test('daily updates expand per breakdown, newest first, and stay current after r
 // Most list assertions look at every open breakdown, so they switch the default today range to all dates.
 function allDates(overrides = {}) {
   const app = harness();
-  chip(app.render(overrides), 'Info Pulse period', 'All dates').props.onClick();
+  chip(app.render(overrides), 'Info Uptime period', 'All dates').props.onClick();
   return {app, tree: app.render(overrides)};
 }
 
-test('Info Pulse starts with all days and Today remains an explicit preset', () => {
+test('Info Uptime starts with all days and Today remains an explicit preset', () => {
   const app=harness(),tree=app.render();
-  assert.deepEqual([byLabel(tree,'Info Pulse from date').props.value,byLabel(tree,'Info Pulse to date').props.value],['','']);
-  assert.equal(chip(tree,'Info Pulse period','All dates').props['aria-pressed'],true);
+  assert.deepEqual([byLabel(tree,'Info Uptime from date').props.value,byLabel(tree,'Info Uptime to date').props.value],['','']);
+  assert.equal(chip(tree,'Info Uptime period','All dates').props['aria-pressed'],true);
   assert.deepEqual(vehicles(byLabel(tree,'BD balance breakdowns, longest standing first')),['D38','W1','J9','V167','S145']);
-  chip(tree,'Info Pulse period','Today').props.onClick();
+  chip(tree,'Info Uptime period','Today').props.onClick();
   const todayTree=app.render();
-  assert.deepEqual([byLabel(todayTree,'Info Pulse from date').props.value,byLabel(todayTree,'Info Pulse to date').props.value],['2026-09-16','2026-09-16']);
+  assert.deepEqual([byLabel(todayTree,'Info Uptime from date').props.value,byLabel(todayTree,'Info Uptime to date').props.value],['2026-09-16','2026-09-16']);
   assert.deepEqual(vehicles(byLabel(todayTree,'BD balance breakdowns, longest standing first')),['J9','V167','S145']);
 });
 
@@ -173,7 +173,7 @@ test('clicking a KPI card narrows the list to that tier, renumbers it, and BD ba
   assert.match(html(tree), /No breakdowns match this selection\./);
 });
 
-test('production users, production managers and administrators see the first-trip pending Info Pulse tab', () => {
+test('production users, production managers and administrators see the first-trip pending Info Uptime tab', () => {
   const production = render({session: {role: 'normal', assignedRole: 'Production User'}, now: ROLLOUT_NOW});
   assert.equal(byLabel(production, 'First trip pending: 1').props['aria-pressed'], false);
   assert.equal(byLabel(render({now: ROLLOUT_NOW}), 'First trip pending: 1'), undefined);
@@ -227,7 +227,7 @@ test('region tabs, site chips and equipment/vehicle chips cascade with counts li
   descendants(tree, node => node.props.className === 'pulse-reset')[0].props.onClick();
   tree = app.render();
   assert.equal(chip(tree, 'Breakdowns by region', 'All regions').props['aria-selected'], true);
-  assert.equal(chip(tree, 'Info Pulse period', 'All dates').props['aria-pressed'], true);
+  assert.equal(chip(tree, 'Info Uptime period', 'All dates').props['aria-pressed'], true);
   assert.deepEqual(vehicles(byLabel(tree, 'BD balance breakdowns, longest standing first')), ['D38', 'W1', 'J9', 'V167', 'S145']);
 });
 
@@ -238,7 +238,7 @@ test('single-region and single-site scopes hide the region tabs and site chips b
   assert.equal(byLabel(tree, 'Site choices'), undefined);
   assert.match(html(tree), /Filters WCL · All dates/);
   assert.deepEqual(chips(tree, 'Equipment / Vehicle choices'), ['All equipment & vehicles:1', 'Vehicles:1']);
-  assert.ok(byLabel(tree, 'Info Pulse from date') && byLabel(tree, 'Info Pulse to date'));
+  assert.ok(byLabel(tree, 'Info Uptime from date') && byLabel(tree, 'Info Uptime to date'));
   const wcl = allDates({requests: REQUESTS.filter(request => request.site !== 'Jayant OC'), scope: {label: 'WCL', sites: ['Sasti OC', 'Majri OC', 'Dhoptala OC (2nd)']}}).tree;
   assert.equal(byLabel(wcl, 'Breakdowns by region'), undefined);
   assert.deepEqual(chips(wcl, 'Site choices'), ['All sites:4', 'Dhoptala OC (2nd):1', 'Majri OC:2', 'Sasti OC:1']);
@@ -247,33 +247,33 @@ test('single-region and single-site scopes hide the region tabs and site chips b
 test('the started-date range is inclusive on IST days, presets set today-anchored ranges, and a reversed range is flagged', () => {
   const app = harness();
   let tree = app.render();
-  byLabel(tree, 'Info Pulse to date').props.onChange({target: {value: '2026-09-16'}});
+  byLabel(tree, 'Info Uptime to date').props.onChange({target: {value: '2026-09-16'}});
   tree = app.render();
-  byLabel(tree, 'Info Pulse from date').props.onChange({target: {value: '2026-09-15'}});
+  byLabel(tree, 'Info Uptime from date').props.onChange({target: {value: '2026-09-15'}});
   tree = app.render();
   assert.deepEqual(kpiCounts(tree), {'BD balance': 4, Critical: 0, Warning: 1, Open: 3});
   assert.deepEqual(vehicles(byLabel(tree, 'BD balance breakdowns, longest standing first')), ['W1', 'J9', 'V167', 'S145']);
   assert.match(html(tree), /15-09-26 – 16-09-26/);
-  byLabel(tree, 'Info Pulse to date').props.onChange({target: {value: '2026-09-15'}});
+  byLabel(tree, 'Info Uptime to date').props.onChange({target: {value: '2026-09-15'}});
   tree = app.render();
   assert.deepEqual(vehicles(byLabel(tree, 'BD balance breakdowns, longest standing first')), ['W1']);
-  assert.equal(byLabel(tree, 'Info Pulse from date').props.max, '2026-09-15');
-  assert.equal(byLabel(tree, 'Info Pulse to date').props.min, '2026-09-15');
-  chip(tree, 'Info Pulse period', '7D').props.onClick();
+  assert.equal(byLabel(tree, 'Info Uptime from date').props.max, '2026-09-15');
+  assert.equal(byLabel(tree, 'Info Uptime to date').props.min, '2026-09-15');
+  chip(tree, 'Info Uptime period', '7D').props.onClick();
   tree = app.render();
-  assert.deepEqual([byLabel(tree, 'Info Pulse from date').props.value, byLabel(tree, 'Info Pulse to date').props.value], ['2026-09-10', '2026-09-16']);
-  assert.equal(chip(tree, 'Info Pulse period', '7D').props['aria-pressed'], true);
-  assert.equal(chip(tree, 'Info Pulse period', 'Today').props['aria-pressed'], false);
+  assert.deepEqual([byLabel(tree, 'Info Uptime from date').props.value, byLabel(tree, 'Info Uptime to date').props.value], ['2026-09-10', '2026-09-16']);
+  assert.equal(chip(tree, 'Info Uptime period', '7D').props['aria-pressed'], true);
+  assert.equal(chip(tree, 'Info Uptime period', 'Today').props['aria-pressed'], false);
   assert.deepEqual(kpiCounts(tree), {'BD balance': 5, Critical: 1, Warning: 1, Open: 3});
-  byLabel(tree, 'Info Pulse from date').props.onChange({target: {value: '2026-09-17'}});
+  byLabel(tree, 'Info Uptime from date').props.onChange({target: {value: '2026-09-17'}});
   tree = app.render();
   assert.match(text(descendants(tree, node => node.props.role === 'alert')[0]), /From date must be on or before To date\./);
   assert.equal(descendants(tree, node => node.type === 'ol').length, 0);
   assert.deepEqual(kpiCounts(tree), {'BD balance': 0, Critical: 0, Warning: 0, Open: 0});
-  byLabel(tree, 'Info Pulse from date').props.onChange({target: {value: ''}});
-  byLabel(tree, 'Info Pulse to date').props.onChange({target: {value: ''}});
+  byLabel(tree, 'Info Uptime from date').props.onChange({target: {value: ''}});
+  byLabel(tree, 'Info Uptime to date').props.onChange({target: {value: ''}});
   tree = app.render();
-  assert.equal(chip(tree, 'Info Pulse period', 'All dates').props['aria-pressed'], true);
+  assert.equal(chip(tree, 'Info Uptime period', 'All dates').props['aria-pressed'], true);
   assert.deepEqual(kpiCounts(tree), {'BD balance': 5, Critical: 1, Warning: 1, Open: 3});
 });
 
@@ -346,7 +346,7 @@ test('missing start, unparseable ETC and missing complaint render explicit place
   // Unbounded defaults include undated requests; an explicit range excludes them.
   assert.ok(byLabel(render({requests}), 'BD balance: 1'));
   const bounded = harness();
-  byLabel(bounded.render({requests}), 'Info Pulse from date').props.onChange({target: {value: '2026-09-01'}});
+  byLabel(bounded.render({requests}), 'Info Uptime from date').props.onChange({target: {value: '2026-09-01'}});
   assert.ok(byLabel(bounded.render({requests}), 'BD balance: 0'));
 });
 
@@ -357,7 +357,7 @@ test('loading, failures and an empty balance never render a misleading count and
   for (const label of ['BD balance', 'Critical', 'Warning', 'Open']) assert.equal(text(descendants(byLabel(tree, `${label}: unavailable`), node => node.props.className === 'pulse-kpi-count')[0]), '—');
   assert.match(html(tree), /Loading breakdowns…/);
   assert.equal(descendants(tree, node => node.type === 'ol').length, 0);
-  assert.equal(byLabel(tree, 'Refresh Info Pulse').props.disabled, true);
+  assert.equal(byLabel(tree, 'Refresh Info Uptime').props.disabled, true);
   tree = render({ready: false, breakdowns: [], error: 'offline', onRefresh});
   const alert = descendants(tree, node => node.props.role === 'alert')[0];
   assert.match(text(alert), /Could not load breakdowns\./);
@@ -378,13 +378,13 @@ test('the panel header drops the total pill and the trigger badge carries the BD
   assert.ok(!main.includes('pulse-heading-total') && !main.includes('headerTarget'));
   assert.match(main, /const breakdowns = useMemo\(\(\) => ready \? buildInfoPulseBreakdowns\(requests\) : \[\], \[requests, ready\]\);/);
   assert.match(main, /const firstTripPending = useMemo\(\(\) => ready \? buildInfoPulseFirstTripPending\(requests, \{now\}\) : \[\], \[requests, ready, now\]\);/);
-  assert.match(main, /aria-label=\{`Info Pulse, \$\{ready \? "BD balance " \+ breakdowns\.length : "BD balance unavailable"\}`\}/);
+  assert.match(main, /aria-label=\{`Info Uptime, \$\{ready \? "BD balance " \+ breakdowns\.length : "BD balance unavailable"\}`\}/);
   assert.match(main, /<b className="ai-feeder-trigger-count">\{breakdowns\.length\}<\/b>/);
   assert.match(main, /<InfoPulseContent breakdowns=\{breakdowns\} firstTripPending=\{firstTripPending\} session=\{session\} scope=\{scope\} now=\{now\}/);
   assert.ok(!main.includes('buildInfoPulseCases'));
 });
 
-test('Info Pulse opens full screen with its content scrolling inside the panel', () => {
+test('Info Uptime opens full screen with its content scrolling inside the panel', () => {
   const main = readFileSync(new URL('../src/main.jsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/info-pulse-content.css', import.meta.url), 'utf8');
   assert.match(main, /<div className="ai-feeder-overlay pulse-overlay">\s*<div className="ai-feeder-panel pulse-panel"/);
@@ -458,7 +458,7 @@ test('Export beside Refresh offers PDF, Excel and Smart Print for every breakdow
   const group = descendants(tree, node => node.props.className === 'pulse-refresh-group')[0];
   assert.deepEqual(group.props.children.map(child => child.type === ExportMenu ? 'Export' : child.props.className), ['pulse-updated', 'Export', 'pulse-refresh']);
   const menu = exportOf(tree);
-  assert.equal(menu.props.title, 'Info Pulse BD balance breakdowns · All regions · All dates');
+  assert.equal(menu.props.title, 'Info Uptime BD balance breakdowns · All regions · All dates');
   assert.equal(menu.props.className, 'pulse-refresh pulse-export');
   assert.equal(menu.props.portalClassName, 'pulse-export-layer');
   assert.deepEqual(menu.props.columns.map(column => column.label), exportModel.pulseExportColumns(NOW).map(column => column.label));
@@ -469,14 +469,14 @@ test('Export beside Refresh offers PDF, Excel and Smart Print for every breakdow
   // Narrowing to a KPI tier narrows the export too, and the title says so.
   byLabel(tree, 'Critical: 1').props.onClick();
   const critical = exportOf(app.render({ExportMenu}));
-  assert.equal(critical.props.title, 'Info Pulse Critical breakdowns · All regions · All dates');
+  assert.equal(critical.props.title, 'Info Uptime Critical breakdowns · All regions · All dates');
   assert.deepEqual(critical.props.rows.map(row => row.request.door), ['D38']);
   // Every filtered breakdown is exported, not only the 24 rendered so far.
   const requests = Array.from({length: 30}, (_, index) => ({ref: `REQ-EXPORT-${index + 1}`, door: `EXPORT-${index + 1}`, site: 'Sasti OC', status: 'Open', start: `2026-09-16 09:${String(index % 60).padStart(2, '0')}`, complaint: 'Export fixture'}));
   const wide = render({ExportMenu, requests});
   assert.equal(exportOf(wide).props.rows.length, 30);
   assert.equal(descendants(byLabel(wide, 'BD balance breakdowns, longest standing first'), node => node.type === 'li').length, 24);
-  assert.equal(exportOf(wide).props.title, 'Info Pulse BD balance breakdowns · All regions · All dates');
+  assert.equal(exportOf(wide).props.title, 'Info Uptime BD balance breakdowns · All regions · All dates');
   // The panel hands over the shared menu, whose popover and "preparing file" overlay are raised above the full-screen panel.
   const main = readFileSync(new URL('../src/main.jsx', import.meta.url), 'utf8');
   assert.match(main, /<InfoPulseContent breakdowns=\{breakdowns\}[^\r\n]* ExportMenu=\{ExportMenu\}[^\r\n]* \/>/);

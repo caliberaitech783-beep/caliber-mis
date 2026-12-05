@@ -1,14 +1,14 @@
-// Destination PM acceptance of a vehicle transfer, with Pulse first (16 Nov 2026).
+// Destination PM acceptance of a vehicle transfer, with Uptime first (16 Nov 2026).
 //
-// Pulse keeps the Equipment master and Pulse-II copies it every hour, so a vehicle moved only in
-// Pulse-II jumped back at the next copy. Acceptance now runs in two parts:
-//  1. Pulse completes the transfer (pulse-writer.mjs, MIS bridge). No Pulse-II lock is held while
-//     Pulse is asked, so card saves and the hourly copy never wait on Pulse.
-//  2. Only after Pulse answers, one transaction moves the vehicle in Pulse-II and completes the
+// Uptime keeps the Equipment master and MIS copies it every hour, so a vehicle moved only in
+// MIS jumped back at the next copy. Acceptance now runs in two parts:
+//  1. Uptime completes the transfer (pulse-writer.mjs, MIS bridge). No MIS lock is held while
+//     Uptime is asked, so card saves and the hourly copy never wait on Uptime.
+//  2. Only after Uptime answers, one transaction moves the vehicle in MIS and completes the
 //     transfer (completeAcceptance).
-// If Pulse refuses (vehicle at another site in Pulse, a Pulse transfer still open, unknown site),
-// nothing changes and the PM sees Pulse's reason. If Pulse cannot be reached, the acceptance is
-// kept on the transfer (pulseQueue) and the queue below finishes it as soon as Pulse answers.
+// If Uptime refuses (vehicle at another site in Uptime, a Uptime transfer still open, unknown site),
+// nothing changes and the PM sees Uptime's reason. If Uptime cannot be reached, the acceptance is
+// kept on the transfer (pulseQueue) and the queue below finishes it as soon as Uptime answers.
 import {VEHICLE_TRANSFER_STATUS,applyAcceptedVehicleTransfer,transferMatchesEquipment,vehicleTransferStatus} from '../../shared/vehicle-transfer-workflow.mjs';
 
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -25,7 +25,7 @@ export async function findTransferEquipment(db,transfer){
  return rows.find(row=>transferMatchesEquipment(transfer,{id:row.id,...row.record_data}))||null;
 }
 
-/** Part 2: move the vehicle in Pulse-II and complete the transfer. Runs inside the caller's transaction. */
+/** Part 2: move the vehicle in MIS and complete the transfer. Runs inside the caller's transaction. */
 export async function completeAcceptance(client,{id,acceptance,pulse,now=Date.now}){
  const {rows}=await client.query(`SELECT record_data FROM master_records WHERE id=$1 AND master_name='Vehicle transfers' FOR UPDATE`,[id]);
  const before=rows[0]?.record_data;
@@ -46,14 +46,14 @@ export async function completeAcceptance(client,{id,acceptance,pulse,now=Date.no
  return {before,updated,equipmentId:row.id};
 }
 
-/** Pulse could not be reached: keep the acceptance on the transfer for the queue. */
+/** Uptime could not be reached: keep the acceptance on the transfer for the queue. */
 export async function queueAcceptance(client,{id,acceptance,error,now=Date.now}){
  const {rows}=await client.query(`SELECT record_data FROM master_records WHERE id=$1 AND master_name='Vehicle transfers' FOR UPDATE`,[id]);
  const before=rows[0]?.record_data;
  if(!before)throw fail(404,'Vehicle transfer not found.');
  if(vehicleTransferStatus(before)!==VEHICLE_TRANSFER_STATUS.DESTINATION_ACCEPTANCE)throw fail(409,'This transfer is not awaiting destination PM acceptance.');
- if(before.pulseQueue)throw fail(409,`${before.pulseQueue.acceptedBy||'The destination PM'} already accepted this vehicle; it moves as soon as Pulse confirms.`);
- const at=now(),message=String(error?.message||'Pulse did not answer.').slice(0,300);
+ if(before.pulseQueue)throw fail(409,`${before.pulseQueue.acceptedBy||'The destination PM'} already accepted this vehicle; it moves as soon as Uptime confirms.`);
+ const at=now(),message=String(error?.message||'Uptime did not answer.').slice(0,300);
  const {pulseRefused,...rest}=before;
  const updated={...rest,pulseQueue:{...acceptance,queuedAt:new Date(at).toISOString(),attempts:1,firstError:message,lastError:message,
   lastTriedAt:new Date(at).toISOString(),nextAt:new Date(at+nextPulseRetryDelay(1)).toISOString()}};
@@ -64,7 +64,7 @@ export async function queueAcceptance(client,{id,acceptance,error,now=Date.now})
 const transaction=async(pool,fn)=>{const client=await pool.connect();try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}};
 
 /**
- * Finishes acceptances that waited for Pulse. Each due transfer is sent to Pulse again; Pulse
+ * Finishes acceptances that waited for Uptime. Each due transfer is sent to Uptime again; Uptime
  * answers a repeated transfer number with its first answer, so a lost reply never moves a vehicle twice.
  */
 export function createTransferPulseQueue({pool,writer,onCompleted=async()=>{},onRefused=async()=>{},now=Date.now,intervalMs=60_000,log=console}){
@@ -81,14 +81,14 @@ export function createTransferPulseQueue({pool,writer,onCompleted=async()=>{},on
   }
   const acceptance={acceptedAt:queue.acceptedAt,acceptedBy:queue.acceptedBy,acceptedLogin:queue.acceptedLogin};
   let pulse;
-  if(await writer.transferMode()==='off')pulse={mode:'local-only',note:'Sending vehicle transfers to Pulse was switched off while this acceptance waited for Pulse.'};
+  if(await writer.transferMode()==='off')pulse={mode:'local-only',note:'Sending vehicle transfers to Uptime was switched off while this acceptance waited for Uptime.'};
   else{
    const vehicle=await findTransferEquipment(pool,current);
    try{
     if(!vehicle)throw Object.assign(new Error('The matching vehicle was not found in Vehicle Master.'),{retryable:false});
     pulse=await writer.completeTransfer({transfer:current,equipment:{id:vehicle.id,...vehicle.record_data},people:acceptancePeople(acceptance),route:'workflow'});
    }catch(error){
-    const message=String(error?.message||'Pulse did not answer.').slice(0,300);
+    const message=String(error?.message||'Uptime did not answer.').slice(0,300);
     if(error?.retryable===false||error?.extra?.code==='pulse_refused'){
      const refused=await transaction(pool,async client=>{
       const latest=(await client.query(`SELECT record_data FROM master_records WHERE id=$1 AND master_name='Vehicle transfers' FOR UPDATE`,[id])).rows[0]?.record_data;

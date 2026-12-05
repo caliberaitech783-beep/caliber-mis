@@ -78,15 +78,15 @@ async function activeVlbCards(client,batch){
 }
 // Every machine of the site and its answer for the shift (owner, 25 Nov 2026: shared/batch-fleet-coverage.mjs), with
 // whether the batch is stopped until all are answered (shared/batch-coverage-stop.mjs).
-// pulseRows: Pulse-II's copy of Pulse's breakdown list as the route read it before the batch lock ({rows} or {error});
-// a VLB or LMV machine with a whole-shift breakdown or an idle request in Pulse-1 is answered by it.
+// pulseRows: MIS's copy of Uptime's breakdown list as the route read it before the batch lock ({rows} or {error});
+// a VLB or LMV machine with a whole-shift breakdown or an idle request in Uptime is answered by it.
 export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords,fleet,elbRecords,pulseRows}={}){
  assets??=await equipmentAssets(client);
  vlbRecords??=await activeVlbCards(client,batch);
  lmvRecords??=await batchLmvRecords(client,batch);
  fleet??=batchStage(batch)==='vlb_open'?[]:await fleetRows(client,batch);
  elbRecords??=await batchElbRecords(client,batch);
- let pulse={error:pulseRows?.error?String(pulseRows.error.message||pulseRows.error):'Pulse-1 was not read for this page.'};
+ let pulse={error:pulseRows?.error?String(pulseRows.error.message||pulseRows.error):'Uptime was not read for this page.'};
  if(Array.isArray(pulseRows?.rows)){
   const shift=await shiftMasterFor(client,batch.site,batch.shift);
   let hours=null;try{hours=shift?fleetShiftHours(shift):null;}catch{hours=null;}
@@ -251,19 +251,19 @@ export function fleetShiftHours(shift){
  return hours;
 }
 export async function readFleetBreakdowns(client,batch,assetId,readHours,actor,input={}){
- if(typeof readHours!=='function')fail('Pulse breakdown lookup is unavailable.',503);
+ if(typeof readHours!=='function')fail('Uptime breakdown lookup is unavailable.',503);
  const row=(await client.query('SELECT asset_id FROM mis_vlb_batch_fleet WHERE batch_id=$1 AND asset_id=$2',[batch.id,assetId])).rows[0];
  if(!row)fail('This machine is not in the batch fleet list.',404);
  return readBatchShiftBreakdowns(client,batch,assetId,readHours,actor,input);
 }
-// Pulse-1 breakdown hours of one ELB fleet machine for the batch's date, site and shift.
+// Uptime breakdown hours of one ELB fleet machine for the batch's date, site and shift.
 async function readBatchShiftBreakdowns(client,batch,assetId,readHours,actor,input={}){
- if(typeof readHours!=='function')fail('Pulse breakdown lookup is unavailable.',503);
+ if(typeof readHours!=='function')fail('Uptime breakdown lookup is unavailable.',503);
  const shift=await shiftMasterFor(client,batch.site,batch.shift);
  if(!shift)fail('No active Shift Master entry matches this batch.',409);
  const shiftHours=input.shiftHours!==undefined&&input.shiftHours!==''?manualShiftHours({...input,location:batch.site,bookShiftCode:batch.shift}):fleetShiftHours(shift);
  const pulse=await readHours({bookDate:batch.report_date,location:displaySiteName(batch.site),assetId:String(assetId),shiftId:shift.id,bookShiftCode:batch.shift,shiftHours,manualEntry:input.shiftHours!==undefined,manualShift:input.manualShift,actor});
- if(pulse?.breakdownHours===null||pulse?.breakdownHours===undefined||!Number.isFinite(Number(pulse.breakdownHours))||Number(pulse.breakdownHours)<0||Number(pulse.breakdownHours)>shiftHours)fail('Pulse returned invalid breakdown hours for this shift.',502);
+ if(pulse?.breakdownHours===null||pulse?.breakdownHours===undefined||!Number.isFinite(Number(pulse.breakdownHours))||Number(pulse.breakdownHours)<0||Number(pulse.breakdownHours)>shiftHours)fail('Uptime returned invalid breakdown hours for this shift.',502);
  return {...pulse,assetId:String(assetId),bookDate:batch.report_date,location:displaySiteName(batch.site),shift:batch.shift,shiftHours};
 }
 
@@ -321,7 +321,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
   const bd=Number(pulse.breakdownHours),zero=actualHours===0&&elbTripCount(row)===0;
   const shiftStatus=zero?(bd>=scheduled?'breakdown':'not_in_use'):bd>0&&bd<scheduled?'working_partial_breakdown':'working';
   const breakdownReason=(pulse.breakdowns||[]).map(item=>text(item.description)||text(item.reference)).filter(Boolean).join('; ').slice(0,2000);
-  input={...input,shiftStatus,manualBreakdownHours:bd,statusReason:text(input.statusReason)||breakdownReason||(bd>0?'Breakdown recorded in Pulse':'')};
+  input={...input,shiftStatus,manualBreakdownHours:bd,statusReason:text(input.statusReason)||breakdownReason||(bd>0?'Breakdown recorded in Uptime':'')};
  }
  const {errors,status,hours:workingHours,breakdownHours}=validateFleetEntry(input,{trips:elbTripCount(row),shiftHours:scheduled});
  if(Object.keys(errors).length)throw Object.assign(new Error(Object.values(errors).join(' ')),{status:400,fields:errors});

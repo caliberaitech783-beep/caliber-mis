@@ -1,5 +1,5 @@
-// Owner, 17-18 Nov 2026: work the BD hours filled from Pulse out again after the machine match fix (PR 413), on every
-// card a save filled from Pulse (ELB, VLB, LMV; machine entry, form and scanned cards), every site, every date.
+// Owner, 17-18 Nov 2026: work the BD hours filled from Uptime out again after the machine match fix (PR 413), on every
+// card a save filled from Uptime (ELB, VLB, LMV; machine entry, form and scanned cards), every site, every date.
 //   GET  /api/admin/elb-pulse-repair?from=&to=&site=[&kind=]   dry run for one site: every card that would change, old
 //        and new, and every card left alone with its reason. Writes nothing.
 //   GET  /api/admin/elb-pulse-repair/sites?from=&to=           the sites that have such cards in the dates, with counts.
@@ -41,7 +41,7 @@ export function registerElbPulseRepair(app,{pool,protect,readBreakdownRows}){
   .map(r=>r.site).filter(name=>canonicalSiteName(name)===canonicalSiteName(site));
  async function plan(db,input,actor,{lock=false,ids=null}={}){
   const rows=await readBreakdownRows(actor);
-  if(!Array.isArray(rows))throw Object.assign(new Error('Pulse breakdown list could not be read.'),{status:503});
+  if(!Array.isArray(rows))throw Object.assign(new Error('Uptime breakdown list could not be read.'),{status:503});
   const now=Math.min(mirrorReadAt(rows)??Date.now(),Date.now());
   const names=await siteNames(db,input);
   if(!names.length)return [];
@@ -54,7 +54,7 @@ export function registerElbPulseRepair(app,{pool,protect,readBreakdownRows}){
   const assets=new Map(masters.filter(r=>r.master_name==='Equipment master').map(r=>[String(r.id),r.record_data]));
   const shifts=new Map(masters.filter(r=>r.master_name==='Shift Master').map(r=>[String(r.id),r.record_data]));
   const by=text(actor),at=new Date().toISOString();
-  // 18 Nov 2026: the first live dry run checked every site's Pulse requests for every card (about 55 ms a card) and held
+  // 18 Nov 2026: the first live dry run checked every site's Uptime requests for every card (about 55 ms a card) and held
   // the whole server for minutes. Each card now sees only its own site's requests (the same ones the match keeps), and
   // the work pauses every few cards so other people's requests keep moving.
   const siteRows=rows.filter(r=>canonicalSiteName(r.site)===canonicalSiteName(input.site));

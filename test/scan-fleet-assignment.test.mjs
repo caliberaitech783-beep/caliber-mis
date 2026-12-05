@@ -13,11 +13,11 @@ test('only machines currently assigned to the mine are accepted; fleet count is 
  assert.equal(missing.reason,'unknown-machine');assert.match(missing.message,/register|Register/);
  assert.equal(scanFleetAssignment([...fleet,{door:'V11',currentLocation:'Sasti OC'}],{doorText:'V11',location:'Sasti OC'}),null);
 });
-test('transfer must be reflected in Pulse before a fresh card can be accepted',()=>{
+test('transfer must be reflected in Uptime before a fresh card can be accepted',()=>{
  const draft={doorText:'V1',location:'Majri OC'};
  const rejection=scanFleetAssignment(fleet,draft);
  assert.equal(rejection.reason,'transfer-required');assert.equal(rejection.pulseSite,'Sasti OC');
- assert.match(rejection.message,/Majri OC.*transfer.*Pulse.*recheck/);
+ assert.match(rejection.message,/Majri OC.*transfer.*Uptime.*recheck/);
  assert.equal(scanFleetAssignment(fleet.map(row=>row.door==='V1'?{...row,currentLocation:'Majri OC'}:row),draft),null);
 });
 test('unavailable, unreadable and ambiguous fleet checks block without authorizing deletion',()=>{
@@ -75,7 +75,7 @@ test('fleet detection retains the original scan and draft until the user chooses
  const updates=[];const pool={query:async(sql,args)=>{if(sql.startsWith('UPDATE'))updates.push({sql,args});return {rows:[]}}};
  const create=reader=>new Function('readPulseFleet','pool','scanFleetIssues','scanFleetSignature','encodeScanJson','scanCardContextIssues','MASTER_SQL','attachTransferHistory','assetForSiteOnDate','fleetDoorKey','readScanMasters','canonicalSiteName',`return (${fn});`)(reader,pool,scanFleetIssues,scanFleetSignature,value=>value,scanCardContextIssues,'SELECT masters',attachTransferHistory,assetForSiteOnDate,fleetDoorKey,(db,names)=>db.query('SELECT masters',[names]),canonicalSiteName);
  const review=await create(async()=>fleet)(card);assert.equal(review.issues[0].reason,'transfer-required');assert.equal(updates.length,1);assert.doesNotMatch(updates[0].sql,/image=NULL|draft=|status='rejected'/);assert.equal(JSON.parse(updates[0].args[1]).issues[0].door,'V1');
- const offline=await create(async()=>{throw Error('Pulse offline')})(card);assert.equal(offline.error,'Pulse offline');assert.equal(card.image_blob_key,'selected-image');assert.equal(card.draft.doorText,'V1');
+ const offline=await create(async()=>{throw Error('Uptime offline')})(card);assert.equal(offline.error,'Uptime offline');assert.equal(card.image_blob_key,'selected-image');assert.equal(card.draft.doorText,'V1');
  pool.query=async()=>({rows:[{expected_context:{bookDate:'2026-10-28',location:'Jayant OC',cardShift:'III'}}]});let fleetRead=false;const checked=await create(async()=>{fleetRead=true;return fleet})(card);assert.equal(fleetRead,true,'a card whose handwritten site differs is still checked against the batch site');assert.equal(checked.signature,scanFleetSignature({...card.draft,location:'Jayant OC',bookDate:'2026-10-28'}));
  const transferred={id:1,record_data:{door:'V1',currentLocation:'Sasti OC'}};
  const history={record_data:{equipmentMasterId:'1',source:'Majri OC',destination:'Sasti OC',transferDate:'2026-11-12',status:'Completed'}};
@@ -97,7 +97,7 @@ test('all off-site trip and printed summary occurrences are highlighted once per
  const draft={doorText:'V1',location:'Sasti OC',trips:[{equipmentName:'V12'},{equipmentName:'V12'},{equipmentName:'V2'}],scanMachineSummary:[{equipmentName:'V12'}]};const issues=scanFleetIssues(fleet,draft);assert.equal(issues.length,1);assert.deepEqual(issues[0].fields,['trips.0.equipmentName','trips.1.equipmentName','scanMachineSummary.0.equipmentName']);assert.equal(issues[0].reason,'unknown-machine');
 });
 
-test('duplicate equipment review identifies the card row and matching Pulse records',()=>{
+test('duplicate equipment review identifies the card row and matching Uptime records',()=>{
  const rows=[
   {id:21,door:'VPC28 - 111',currentLocation:'Majri OB'},
   {id:42,door:'VPC28 - 222',currentLocation:'Majri OC'},

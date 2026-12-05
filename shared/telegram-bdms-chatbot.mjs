@@ -4,7 +4,7 @@ import {bdmsPeriodControls} from './telegram-bdms-period.mjs';
 // current authorization and request visibility rules, never by an LLM.
 export const BDMS_CHAT_KEYBOARD={keyboard:[['Open breakdowns','Running BD'],['Find vehicle/request','Pending work'],['Help / सहायता']],resize_keyboard:true};
 export const BDMS_LANGUAGE_KEYBOARD={keyboard:[['English','हिंदी']],resize_keyboard:true};
-export const BDMS_WELCOME='Welcome to Caliber Pulse. Please select your language first, then choose your query. / कैलिबर पल्स में आपका स्वागत है। पहले अपनी भाषा चुनें, फिर अपना प्रश्न चुनें।';
+export const BDMS_WELCOME='Welcome to Caliber 1 MIS. Please select your language first, then choose your query. / कैलिबर पल्स में आपका स्वागत है। पहले अपनी भाषा चुनें, फिर अपना प्रश्न चुनें।';
 const menus={en:[['Site summary','Open breakdowns'],['Running BD','Closed requests'],['First trip pending','MIS pending'],['Breakdown ageing','Find vehicle/request'],['Pending work','Help'],['Change language']],hi:[['साइट सारांश','खुले ब्रेकडाउन'],['रनिंग बी डी','बंद अनुरोध'],['पहली ट्रिप लंबित','MIS सत्यापन लंबित'],['ब्रेकडाउन अवधि','वाहन / अनुरोध खोजें'],['लंबित कार्य','सहायता'],['भाषा बदलें']]};
 export function bdmsChatRole(session={}){
   if(!bdmsChatCanRead(session))return 'denied';

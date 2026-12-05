@@ -52,7 +52,7 @@ test('a mismatch is checked once per slot, sent by Telegram, popped up until OK,
  let nowMs=Date.now(),pulseRows=[{id:1,door:'EX-01',chassis:'CH1',group:'Excavator',currentLocation:'Majri OB'}],connected=true,reads=0;
  const sent=[];
  const telegram={async send(login,message,key){if(login==='nolink')return false;sent.push({login,message,key});return true;}};
- const worker=createEquipmentMismatchWorker({pool,now:()=>nowMs,telegram,pulse:{status:()=>({connected}),readEquipmentList:async()=>{reads++;if(!pulseRows)throw Error('Pulse is temporarily unavailable.');return pulseRows;}}});
+ const worker=createEquipmentMismatchWorker({pool,now:()=>nowMs,telegram,pulse:{status:()=>({connected}),readEquipmentList:async()=>{reads++;if(!pulseRows)throw Error('Uptime is temporarily unavailable.');return pulseRows;}}});
  const call=await serve(t,(app,auth)=>registerEquipmentMismatch(app,{pool,worker,protect:[auth]}));
 
  connected=false;assert.deepEqual(await worker.runOnce(),{waiting:true});connected=true;
@@ -60,7 +60,7 @@ test('a mismatch is checked once per slot, sent by Telegram, popped up until OK,
  assert.equal(first.matches,false);assert.equal(first.machines,2);assert.equal(first.telegramSent,1);
  assert.match(first.note,/nolink: Telegram not linked/);
  assert.equal(sent[0].key,'equipment-mismatch:'+mismatchSlot(nowMs,6)+':boss');
- assert.match(sent[0].message,/Equipment list mismatch/);assert.match(sent[0].message,/NEW-7 \(In Pulse-II, not in Pulse/);assert.doesNotMatch(sent[0].message,/LMV-1/);
+ assert.match(sent[0].message,/Equipment list mismatch/);assert.match(sent[0].message,/NEW-7 \(In MIS, not in Uptime/);assert.doesNotMatch(sent[0].message,/LMV-1/);
  assert.deepEqual(await worker.runOnce(),{skipped:true});assert.equal(reads,1);
 
  const report=(await call('/api/reports/equipment-pulse-mismatch')).body;
@@ -100,7 +100,7 @@ test('a mismatch is checked once per slot, sent by Telegram, popped up until OK,
  assert.deepEqual(await worker.runOnce(),{disabled:true});
 });
 
-test('a mobile number in the people list reaches the Pulse-II login that carries it',async t=>{
+test('a mobile number in the people list reaches the MIS login that carries it',async t=>{
  const {db,pool,add}=await setup(t);
  await add('Users & employees',{login:'Owner1',mobile:'+91 90000 00002'});
  await add('Users & employees',{login:'gone',mobile:'9000000002',sourceMissing:true});
@@ -112,10 +112,10 @@ test('a mobile number in the people list reaches the Pulse-II login that carries
  const worker=createEquipmentMismatchWorker({pool,telegram:{async send(login,message,key){sent.push(login);return true;}},pulse:{status:()=>({connected:true}),readEquipmentList:async()=>[{id:1,door:'EX-01',chassis:'CH1',group:'Excavator',currentLocation:'Sasti'}]}});
  assert.deepEqual(await resolveRecipients(pool,['9000000002','9111111111','pm1']).then(r=>[r.logins,r.unknown]),[['owner1','pm1'],['9111111111']]);
  const run=await worker.runOnce();
- assert.deepEqual(sent,['owner1','pm1']);assert.match(run.note,/9111111111: no Pulse-II user has this mobile number/);
+ assert.deepEqual(sent,['owner1','pm1']);assert.match(run.note,/9111111111: no MIS user has this mobile number/);
  const check=await worker.recipientCheck(await readMismatchSettings(pool));
  assert.deepEqual(check.map(p=>[p.entry,p.telegramLinked]),[['9000000002',true],['9111111111',false],['pm1',false]]);
- assert.match(check[0].note,/Pulse-II login owner1. Telegram connected./);assert.match(check[2].note,/Telegram not connected yet/);
+ assert.match(check[0].note,/MIS login owner1. Telegram connected./);assert.match(check[2].note,/Telegram not connected yet/);
 });
 
 test('the Automation Centre lists every rule with its channels and counts to date',async t=>{

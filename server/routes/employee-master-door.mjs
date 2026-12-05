@@ -1,4 +1,4 @@
-// The lock on every Pulse-II door that adds, edits or deletes an employee (shared/employee-master-door.mjs).
+// The lock on every MIS door that adds, edits or deletes an employee (shared/employee-master-door.mjs).
 // It opens only when the owner taps Allow on Telegram: an administrator asks from the Employee Master page,
 // the owner gets one message with Allow / Refuse, and Allow opens the doors for DOOR_OPEN_MINUTES.
 //   GET  /api/employee-master/door         open or closed, for the page;
@@ -24,13 +24,13 @@ const lower=value=>String(value||'').trim().toLowerCase();
 
 export function doorAskMessage({name,login,reason}){
  return [
-  `<blockquote>🔒 <b>PULSE-II · EMPLOYEE MASTER</b>\nPermission required · valid for ${DOOR_ASK_TTL_MINUTES} minutes</blockquote>`,
+  `<blockquote>🔒 <b>MIS · EMPLOYEE MASTER</b>\nPermission required · valid for ${DOOR_ASK_TTL_MINUTES} minutes</blockquote>`,
   '',
-  `<b>${html(name||login||'An administrator')}</b>${login&&name&&lower(login)!==lower(name)?` (${html(login)})`:''} asks to add, edit or delete employees in Pulse-II.`,
+  `<b>${html(name||login||'An administrator')}</b>${login&&name&&lower(login)!==lower(name)?` (${html(login)})`:''} asks to add, edit or delete employees in MIS.`,
   `<b>Reason:</b> ${html(reason)}`,
   '',
-  `Allow opens Employee Master in Pulse-II for ${DOOR_OPEN_MINUTES} minutes. It then closes by itself.`,
-  '<i>Employees are created, edited and deleted in HR Pulse.</i>',
+  `Allow opens Employee Master in MIS for ${DOOR_OPEN_MINUTES} minutes. It then closes by itself.`,
+  '<i>Employees are created, edited and deleted in HR.</i>',
  ].join('\n');
 }
 
@@ -57,7 +57,7 @@ export function createEmployeeMasterDoor({pool,sendButtons=null,ownerLogins=EMPL
 
  async function ask({login,name,reason}){
   const why=clean(reason,200);
-  if(why.length<5)throw fail(400,'Write why Employee Master has to be opened in Pulse-II.');
+  if(why.length<5)throw fail(400,'Write why Employee Master has to be opened in MIS.');
   if(!sendButtons)throw fail(503,'Telegram buttons are not set up on this server.');
   return withRow(async(row,save)=>{
    if(doorOpen(row,now()))throw fail(409,`Employee Master is already open until ${istClock(row.openUntil)} IST.`);
@@ -68,7 +68,7 @@ export function createEmployeeMasterDoor({pool,sendButtons=null,ownerLogins=EMPL
    const text=doorAskMessage({name:clean(name,80),login:clean(login,80),reason:why});
    let sent=0;
    for(const chat of rows){try{if(await sendButtons(chat.chat_id,text,buttons,{parse_mode:'HTML'}))sent++;}catch{/* the next chat is tried */}}
-   if(!sent)throw fail(503,'The owner has not connected Telegram to Pulse-II, so the request could not be sent. Employee Master stays closed.');
+   if(!sent)throw fail(503,'The owner has not connected Telegram to MIS, so the request could not be sent. Employee Master stays closed.');
    await save({...row,ask:{id,by:clean(login,80),name:clean(name,80),reason:why,at:iso(),expiresAt:new Date(now()+DOOR_ASK_TTL_MINUTES*60000).toISOString(),status:'awaiting'}});
    return {sent};
   });
@@ -96,11 +96,11 @@ export function createEmployeeMasterDoor({pool,sendButtons=null,ownerLogins=EMPL
    const at=iso();
    if(match[2]==='r'){
     await save({...row,ask:{...asked,status:'refused',decidedBy:by,decidedAt:at}});
-    return {answer:`❌ Refused by ${by} at ${istClock(at)} IST. Employee Master stays closed in Pulse-II.`,done:true};
+    return {answer:`❌ Refused by ${by} at ${istClock(at)} IST. Employee Master stays closed in MIS.`,done:true};
    }
    const openUntil=new Date(now()+DOOR_OPEN_MINUTES*60000).toISOString();
    await save({...row,openUntil,allowedBy:by,allowedAt:at,ask:{...asked,status:'allowed',decidedBy:by,decidedAt:at}});
-   return {answer:`✅ Allowed by ${by} at ${istClock(at)} IST. Employee Master is open in Pulse-II until ${istClock(openUntil)} IST, then it closes by itself.`,done:true};
+   return {answer:`✅ Allowed by ${by} at ${istClock(at)} IST. Employee Master is open in MIS until ${istClock(openUntil)} IST, then it closes by itself.`,done:true};
   });
  }
 
@@ -125,12 +125,12 @@ export function registerEmployeeMasterDoor(app,{door,requireSession,requireAdmin
  app.get('/api/employee-master/door',...protect,wrap(async(req,res)=>{res.set('Cache-Control','no-store').json(await door.status());}));
  app.post('/api/employee-master/door/ask',...protect,wrap(async(req,res)=>{
   const result=await door.ask({...who(req),reason:req.body?.reason});
-  req.audit={eventType:'Master data',module:'Employee master',action:'Ask the owner to open Employee Master',targetType:'Employee master',targetReference:'Pulse-II',details:{reason:clean(req.body?.reason,200),sent:result.sent}};
+  req.audit={eventType:'Master data',module:'Employee master',action:'Ask the owner to open Employee Master',targetType:'Employee master',targetReference:'MIS',details:{reason:clean(req.body?.reason,200),sent:result.sent}};
   res.json(await door.status());
  }));
  app.post('/api/employee-master/door/close',...protect,wrap(async(req,res)=>{
   const result=await door.close(who(req));
-  if(result.closed)req.audit={eventType:'Master data',module:'Employee master',action:'Close Employee Master',targetType:'Employee master',targetReference:'Pulse-II',details:{}};
+  if(result.closed)req.audit={eventType:'Master data',module:'Employee master',action:'Close Employee Master',targetType:'Employee master',targetReference:'MIS',details:{}};
   res.json({...result,...await door.status()});
  }));
 }

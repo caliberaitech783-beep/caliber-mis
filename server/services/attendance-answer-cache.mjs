@@ -14,7 +14,7 @@
 // ATTENDANCE_CACHE_MB=0 switches it off. The cache lives in each server's memory and is empty after a restart.
 //
 // 28 Nov 2026 (owner: "plz make the MIS read faster also"). On live the one store was full (190 of 200 MB) with 24 texts and
-// had helped 6 times against 73 misses. HR Pulse's roster asks for one day at a time, and each ask kept a week text of
+// had helped 6 times against 73 misses. HR's roster asks for one day at a time, and each ask kept a week text of
 // every site (about 8 MB) that no other ask could use (its dates are that day's own), which pushed out the small answers a
 // repeat would have used. So:
 //  - the answers have their own store (attendanceReadyAnswers, ATTENDANCE_ANSWER_CACHE_MB, 40 MB), which a week can never
@@ -25,7 +25,7 @@
 //
 // 29 Nov 2026 (owner: "Yes, build it"). Measured on live the morning the pieces worked: one date of every site is about
 // 5 MB of text, and the pieces sat in the weeks' store, so about thirty dates filled its 160 MB. One month read for HR
-// Pulse's roster could push out the weeks the Pulse-II attendance screens keep, and two months pushed each other out. The
+// Uptime's roster could push out the weeks the MIS attendance screens keep, and two months pushed each other out. The
 // live server had no clear room for a second store of that size (2.7 to 4.4 GB in use that noon, read from
 // /api/diagnostics/performance). So:
 //  - the pieces have a store of their own (attendanceDayPieces, ATTENDANCE_DAY_CACHE_MB, 30 MB), which a week can never

@@ -2,13 +2,13 @@ import {fleetPopulationReports} from './fleet-population.mjs';
 import {canonicalSiteName,equipmentSiteName} from './site-location.mjs';
 import {equipmentGroupValue} from './equipment-group.mjs';
 
-// Compares the equipment list behind the Equipment Deployment report (the Pulse-II copy) with the
-// equipment list read from Pulse at the same moment. Two views of the same difference:
+// Compares the equipment list behind the Equipment Deployment report (the MIS copy) with the
+// equipment list read from Uptime at the same moment. Two views of the same difference:
 //  counts   - one line per equipment group and site where the two populations differ;
 //  machines - the machines that explain it (missing on one side, or at a different site or group).
 export const MISMATCH_KINDS={
- 'missing-in-pulse-ii':'In Pulse, not in Pulse-II',
- 'missing-in-pulse':'In Pulse-II, not in Pulse',
+ 'missing-in-pulse-ii':'In Uptime, not in MIS',
+ 'missing-in-pulse':'In MIS, not in Uptime',
  'site-differs':'Site differs',
  'group-differs':'Equipment group differs',
 };
@@ -35,8 +35,8 @@ function countDifferences(localAssets,pulseAssets,locations){
  return rows;
 }
 
-// localAssets: Pulse-II equipment records; each may carry pulseId, the Pulse record it is linked to.
-// pulseAssets: Pulse equipment records, each with its Pulse id.
+// localAssets: MIS equipment records; each may carry pulseId, the Uptime record it is linked to.
+// pulseAssets: Uptime equipment records, each with its Uptime id.
 export function compareEquipmentWithPulse({localAssets=[],pulseAssets=[],locations=[]}){
  const local=localAssets.filter(asset=>!asset.sourceMissing);
  const siteLabels=new Map(locations.map(site=>[canonicalSiteName(site),site]));
@@ -73,12 +73,12 @@ export function compareEquipmentWithPulse({localAssets=[],pulseAssets=[],locatio
 // One short text for the pop-up notice, Telegram and WhatsApp. Machine lines are capped so a large
 // difference still fits one message; the report screen always carries the full list.
 export function equipmentMismatchMessage(result,{limit=15,checkedAt=''}={}){
- if(result.matches)return 'Equipment list check: Pulse-II and Pulse match ('+result.pulseIITotal+' machines).';
- const lines=['Equipment list mismatch: Pulse-II '+result.pulseIITotal+' machines, Pulse '+result.pulseTotal+' machines.'];
+ if(result.matches)return 'Equipment list check: MIS and Uptime match ('+result.pulseIITotal+' machines).';
+ const lines=['Equipment list mismatch: MIS '+result.pulseIITotal+' machines, Uptime '+result.pulseTotal+' machines.'];
  for(const [kind,label] of Object.entries(MISMATCH_KINDS))if(result.byKind[kind])lines.push(label+': '+result.byKind[kind]);
  for(const machine of result.machines.slice(0,limit)){
-  const where=machine.kind==='site-differs'?'Pulse-II '+machine.pulseIISite+' / Pulse '+machine.pulseSite
-   :machine.kind==='group-differs'?(machine.pulseIISite+': Pulse-II '+machine.pulseIIGroup+' / Pulse '+machine.pulseGroup)
+  const where=machine.kind==='site-differs'?'MIS '+machine.pulseIISite+' / Uptime '+machine.pulseSite
+   :machine.kind==='group-differs'?(machine.pulseIISite+': MIS '+machine.pulseIIGroup+' / Uptime '+machine.pulseGroup)
    :(machine.pulseIISite||machine.pulseSite);
   lines.push('- '+(machine.door||machine.registration||machine.chassis||'Unnamed machine')+' ('+machine.label+'; '+where+')');
  }

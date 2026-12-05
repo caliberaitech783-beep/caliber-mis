@@ -58,8 +58,8 @@ export default function TelegramSiteGroups({token}){
   }
   return <section className="telegram-links">
     <h3>Site groups</h3>
-    <p>Production, Maintenance, MIS and the site head share updates within their assigned site. Management keeps Caliber Pulse Admin Alert.</p>
-    <p>To link a group, make CALIBER PULSE an administrator with permission to invite users, then send the command below from your connected Caliber Pulse administrator account in that group.</p>
+    <p>Production, Maintenance, MIS and the site head share updates within their assigned site. Management keeps Caliber 1 MIS Admin Alert.</p>
+    <p>To link a group, make CALIBER PULSE an administrator with permission to invite users, then send the command below from your connected Caliber 1 MIS administrator account in that group.</p>
     <button type="button" onClick={refresh} disabled={Boolean(busy)}>Refresh groups</button>
     {' '}<button type="button" onClick={exportUsers} disabled={Boolean(busy)}>Export users and invitation links</button>
     {' '}<button type="button" onClick={()=>sendCampaign()} disabled={Boolean(busy)}>Send one-time joining links to all assigned users</button>

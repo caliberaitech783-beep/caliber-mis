@@ -26,7 +26,7 @@ test('OD or VTC on a PH is the PH worked, for drivers and other staff',()=>{
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-04',od:true}).mark,'OD','OD on another day is unchanged');
 });
 
-test('a day HR Pulse locked as P, P*, HD, OD or VTC on a PH is the PH worked; leave and A are not',()=>{
+test('a day HR locked as P, P*, HD, OD or VTC on a PH is the PH worked; leave and A are not',()=>{
  const final=status=>finalStaffDay({date:'2026-11-09',today:'2026-12-04',attendance:{status},holiday}).mark;
  assert.deepEqual(['P','P*','HD','OD','VTC','PL','A','PH'].map(final),['PH-W','PH-W','PH-W','PH-W','PH-W','L','A','PH']);
  assert.equal(finalStaffDay({date:'2026-11-10',today:'2026-12-04',attendance:{status:'P'}}).mark,'P','no holiday: unchanged');

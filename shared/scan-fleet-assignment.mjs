@@ -5,12 +5,12 @@ import {tripCardLocation} from './scan-site-match.mjs';
 import {equipmentDoorNumber} from './equipment-door.mjs';
 import {tripEquipmentRequired} from './trip-card-rules.mjs';
 export function scanFleetAssignment(rows,draft={},raw={},localDoor='',kind='vehicle',fieldLabel='Door NO'){
- if(!Array.isArray(rows)||!rows.length)throw Error('Pulse fleet verification unavailable. The scan is retained; reconnect Pulse and retry.');
+ if(!Array.isArray(rows)||!rows.length)throw Error('Uptime fleet verification unavailable. The scan is retained; reconnect Uptime and retry.');
  const door=String(draft.doorText||localDoor||raw.door||'').trim();
  const site=String(draft.location||'').trim();
- if(!door||!site||!/[0-9]/.test(door))throw Error('Enter a readable machine door number and site before Pulse fleet verification. The scan is retained.');
+ if(!door||!site||!/[0-9]/.test(door))throw Error('Enter a readable machine door number and site before Uptime fleet verification. The scan is retained.');
  const key=fleetDoorKey(door,kind);
- // An approved card alias on the Pulse record answers for the written label in either notation.
+ // An approved card alias on the Uptime record answers for the written label in either notation.
  const aliasKeys=row=>(Array.isArray(row.cardAliases)?row.cardAliases:[]).flatMap(alias=>[fleetDoorKey(alias,kind),cardMachineKey(alias,'equipment')]).filter(Boolean);
  const identifiers=row=>[row.door,row.doorNo,row.equipmentDoorNo,equipmentDoorNumber(row),...(Array.isArray(row.cardAliases)?row.cardAliases:[])].filter(Boolean);
  const exactKey=value=>String(value||'').trim().toUpperCase().replace(/\b(?:TATA|TA|T)\s*(?=\d)/,'TPC').replace(/\s+/g,'').replace(/[·–—(/]/g,'-').replace(/-+/g,'-');
@@ -25,7 +25,7 @@ export function scanFleetAssignment(rows,draft={},raw={},localDoor='',kind='vehi
  // an obsolete DE25 alias.
  const realMatches=eligibleRows.filter(row=>fleetDoorKey(row.door||row.doorNo||row.equipmentDoorNo||equipmentDoorNumber(row),kind)===key);
  const writtenMatches=realMatches.length?realMatches:eligibleRows.filter(row=>aliasKeys(row).includes(key));
- // A vehicle door whose slash was read as 1 (V/840 read as V1840): when Pulse has no
+ // A vehicle door whose slash was read as 1 (V/840 read as V1840): when Uptime has no
  // V1840 and exactly one V840, the card means V840, as matchCardMachine links it.
  const corrected=kind==='vehicle'&&!writtenMatches.length?separatorCorrectedKey(door,kind):'';
  const separatorMatches=corrected?eligibleRows.filter(row=>fleetDoorKey(row.door||row.doorNo||row.equipmentDoorNo||equipmentDoorNumber(row),kind)===corrected):[];
@@ -45,11 +45,11 @@ export function scanFleetAssignment(rows,draft={},raw={},localDoor='',kind='vehi
    const location=row.currentLocation||row.location||row.site||'Unassigned';
    return identifier+' ('+location+(row.id!=null?', record '+row.id:'')+')';
   });
-  throw Error('Pulse duplicate identifier: '+fieldLabel+' contains '+door+', which matches '+matches.length+' Equipment Master records: '+records.join(', ')+'. Select the correct full equipment identifier or correct the matching records in Pulse, then recheck. The scan is retained.');
+  throw Error('Uptime duplicate identifier: '+fieldLabel+' contains '+door+', which matches '+matches.length+' Equipment Master records: '+records.join(', ')+'. Select the correct full equipment identifier or correct the matching records in Uptime, then recheck. The scan is retained.');
  }
  if(matches.length&&isAtSite(matches[0]))return null;
  const current=matches.length?currentLocation(matches[0]):'';
- return {door,selectedSite:site,pulseSite:matches.length?current||'Unassigned':'Not registered',reason:matches.length?'transfer-required':'unknown-machine',message:'Card kept for review: machine '+door+' is '+(matches.length?'assigned in Pulse to '+(current||'no site'):'not registered in Pulse')+'; selected mine: '+site+'. '+(matches.length?'Complete its transfer':'Register the machine and assign it')+' in Pulse, then recheck this card. The original scan and draft are retained.'};
+ return {door,selectedSite:site,pulseSite:matches.length?current||'Unassigned':'Not registered',reason:matches.length?'transfer-required':'unknown-machine',message:'Card kept for review: machine '+door+' is '+(matches.length?'assigned in Uptime to '+(current||'no site'):'not registered in Uptime')+'; selected mine: '+site+'. '+(matches.length?'Complete its transfer':'Register the machine and assign it')+' in Uptime, then recheck this card. The original scan and draft are retained.'};
 }
 
 // Include the full label so a correction to the serial triggers a new check.
@@ -72,7 +72,7 @@ export function scanFleetReviewNeedsRefresh(card,actor,now=Date.now()){
 }
 export function scanFleetBlockingMessage(card){
  const review=card.raw_fields?.fleetReview;
- if(!review||review.signature!==scanFleetSignature(card.draft))return 'Pulse equipment site verification pending.';
+ if(!review||review.signature!==scanFleetSignature(card.draft))return 'Uptime equipment site verification pending.';
  if(review.error)return review.error;
  return review.issues?.length?'Equipment not assigned to this site: '+review.issues.map(issue=>issue.door).join(', ')+'. Resolve the equipment review before saving.':'';
 }

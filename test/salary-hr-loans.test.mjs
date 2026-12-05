@@ -1,6 +1,6 @@
-// HR Pulse's loans and salary advances in Salary Processing (owner, 1 Dec 2026: "add loan deduction to Pulse-II salary
-// processing"): the dues come from HR Pulse and fill Salary advance / Loan advance (read only for those people), the full due
-// every month, and HR Pulse counts it recovered when the Director approves (a held salary when released; reopening takes it back).
+// HR's loans and salary advances in Salary Processing (owner, 1 Dec 2026: "add loan deduction to MIS salary
+// processing"): the dues come from HR and fill Salary advance / Loan advance (read only for those people), the full due
+// every month, and HR counts it recovered when the Director approves (a held salary when released; reopening takes it back).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -25,7 +25,7 @@ test('the dues by number, each loan rounded to whole rupees; they take the place
  assert.deepEqual(withHrLoans({salaryAdvance:1000},undefined),{salaryAdvance:1000});
  const lines=[{number:'8812',hrLoans:dues.get('8812').lines},{number:'2602',hrLoans:dues.get('2602').lines},{number:'3301'}];
  assert.deepEqual(recoveryLines(lines,{skip:new Set(['2602'])}),[{number:'8812',loanId:L1,amount:2778},{number:'8812',loanId:L2,amount:3000}]);
- assert.match(typedAdvanceRefusal({salaryAdvance:500},dues.get('8812'),'Ramesh Yadav'),/Ramesh Yadav has a loan in HR Pulse › Loan and Advances: this month's salary advance ₹2,778 and loan advance ₹3,000 come from there/);
+ assert.match(typedAdvanceRefusal({salaryAdvance:500},dues.get('8812'),'Ramesh Yadav'),/Ramesh Yadav has a loan in HR › Loan and Advances: this month's salary advance ₹2,778 and loan advance ₹3,000 come from there/);
  assert.equal(typedAdvanceRefusal({otherDeduction:500},dues.get('8812'),'R'),'');
  assert.equal(typedAdvanceRefusal({salaryAdvance:500},undefined,'R'),'');
 });
@@ -43,8 +43,8 @@ async function fixture(){
  const people=PEOPLE.map(p=>({employeeId:'CMPL'+p.number,number:p.number,name:p.name,designation:p.designation,category:'staff',payableDays:30,otDays:0,phWorkedDays:0}));
  const roster={monthLocked:async()=>'locked',siteRoster:async({site,month})=>({site,month,locked:true,lockedAt:'2026-12-01T10:00:00.000Z',salary:people})};
  const connection={configured:()=>true,
-  loanDues:async month=>{if(hr.down)throw new Error('HR Pulse did not answer.');return {...DUES,month};},
-  sendLoanRecoveries:async body=>{if(hr.refuse>0){hr.refuse--;throw new Error('HR Pulse did not answer.');}sent.push(body);return {recorded:body.lines?.length||0};}};
+  loanDues:async month=>{if(hr.down)throw new Error('HR did not answer.');return {...DUES,month};},
+  sendLoanRecoveries:async body=>{if(hr.refuse>0){hr.refuse--;throw new Error('HR did not answer.');}sent.push(body);return {recorded:body.lines?.length||0};}};
  const hrLoans=createSalaryHrLoans({pool,hr:connection,now:()=>clock.now,cacheMs:0});
  const approvers=async()=>APPROVERS;
  const readIndex=async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))});
@@ -57,47 +57,47 @@ async function fixture(){
 }
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
-test('the sheet deducts HR Pulse\'s dues; the boxes cannot be typed for those people; approval tells HR Pulse what passed, reopening takes it back',async t=>{
+test('the sheet deducts HR Pulse\'s dues; the boxes cannot be typed for those people; approval tells HR what passed, reopening takes it back',async t=>{
  const {db,salary,approval,hrLoans,hr,sent,otps,who,clock,at}=await fixture();
  t.after(()=>db.close());
- // Step 2: the two boxes of a person with an HR Pulse loan are not typed here; other people and other amounts are.
- await refused(salary.adjustmentSave({site:at.site,month:at.month,number:'8812',body:{salaryAdvance:1000,remark:'Advance given'},user:who.office}),409,/Ramesh Yadav has a loan in HR Pulse/);
+ // Step 2: the two boxes of a person with an HR loan are not typed here; other people and other amounts are.
+ await refused(salary.adjustmentSave({site:at.site,month:at.month,number:'8812',body:{salaryAdvance:1000,remark:'Advance given'},user:who.office}),409,/Ramesh Yadav has a loan in HR/);
  await salary.adjustmentSave({site:at.site,month:at.month,number:'8812',body:{otherDeduction:250,remark:'Canteen dues'},user:who.office});
  await salary.adjustmentSave({site:at.site,month:at.month,number:'3301',body:{salaryAdvance:1500,remark:'Advance given'},user:who.office});
  const step2=await salary.adjustments({site:at.site,month:at.month,user:who.office});
  assert.deepEqual(step2.hrLoans,{connected:true,problem:'',people:{'2602':{salaryAdvance:0,loanAdvance:5000},'8812':{salaryAdvance:2778,loanAdvance:3000}}});
- // The sheet: HR Pulse's dues in the two columns, the typed advance of a person without a loan as typed.
+ // The sheet: HR's dues in the two columns, the typed advance of a person without a loan as typed.
  const sheet=await salary.calculate({...at,user:who.office});
  const line=number=>sheet.lines.find(l=>l.number===number);
  assert.deepEqual([line('8812').salaryAdvance,line('8812').loanAdvance,line('8812').otherDeduction,line('8812').hrLoans.length],[2778,3000,250,2]);
  assert.deepEqual([line('2602').loanAdvance,line('3301').salaryAdvance,'hrLoans' in line('3301')],[5000,1500,false]);
  assert.deepEqual(sheet.hrLoans,{connected:true,problem:'',people:2});
- // HR Pulse not answering: the sheet is not saved without its loans.
+ // HR not answering: the sheet is not saved without its loans.
  hr.down=true;
  assert.match((await salary.calculate({...at,user:who.office})).hrLoans.problem,/could not be read/);
  await refused(salary.save({...at,payDate:'2026-12-02',user:who.office}),503,/could not be read[^]*Save again in a minute/);
  hr.down=false;
  const {calcNo}=await salary.save({...at,payDate:'2026-12-02',user:who.office});
- // RHR holds Anita's salary; the Director approves: only Ramesh's loans are told to HR Pulse.
+ // RHR holds Anita's salary; the Director approves: only Ramesh's loans are told to HR.
  await approval.hold({...at,calcNo,number:'2602',remark:'Attendance query',user:who.rhr});
  await approval.pass({...at,calcNo,user:who.rhr});
  assert.equal(sent.length,0,'nothing is told before the approval');
  hr.refuse=1;
  await approval.approve({...at,calcNo,user:who.d1});
  await hrLoans.sendDue();
- assert.equal(sent.length,0,'HR Pulse down: the line waits');
+ assert.equal(sent.length,0,'HR down: the line waits');
  assert.equal(await hrLoans.waiting(),1);
  await hrLoans.sendDue();
  assert.deepEqual(sent.map(s=>[s.action,s.calcNo,s.site,s.month,s.lines]),[['record',calcNo,'Majri OC','2026-11',[{number:'8812',loanId:L1,amount:2778},{number:'8812',loanId:L2,amount:3000}]]]);
  assert.equal(await hrLoans.waiting(),0);
- // Opening the approved sheet again with a Director's OTP takes it back in HR Pulse.
+ // Opening the approved sheet again with a Director's OTP takes it back in HR.
  clock.now+=120000;
  const reopen=await approval.requestOtp({...at,calcNo,purpose:'reopen',reason:'One advance was entered twice',user:who.office});
  clock.now+=60000;
  await approval.verifyOtp({id:reopen.id,otp:otps.at(-1).otp,user:who.office});
  await hrLoans.sendDue();
  assert.deepEqual([sent.at(-1).action,sent.at(-1).run,sent.at(-1).lines],['withdraw',sent[0].run,[]]);
- // Approved again: told again (HR Pulse records it once more after the withdraw).
+ // Approved again: told again (HR records it once more after the withdraw).
  await approval.approve({...at,calcNo,user:who.d1});
  await hrLoans.sendDue();
  assert.deepEqual([sent.length,sent.at(-1).action,sent.at(-1).lines.length],[3,'record',2]);

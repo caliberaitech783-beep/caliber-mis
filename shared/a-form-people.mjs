@@ -27,8 +27,8 @@ export function buildAFormPeople(rows=[]){
    siteLabel:sites.join(', '),siteKeys:sites.map(site=>canonicalSiteName(site)).filter(Boolean),listed:employeeOnHrList(record),left:record.hrLeft===true,
    // Professional Tax of Maharashtra has its own slab for women (owner, 30 Nov 2026); the salary reads it from here.
    gender:text(record.gender),department:text(record.currentDepartmentName||record.departmentName||record.department||record.dept)};
-  // No joining date here: the Date Of Joining on Pulse-II's own lines is the old ERP's; the joining date is read only
-  // from HR Pulse (owner, 4 Dec 2026; shared/joining-date.mjs).
+  // No joining date here: the Date Of Joining on MIS's own lines is the old ERP's; the joining date is read only
+  // from HR (owner, 4 Dec 2026; shared/joining-date.mjs).
   const held=byNumber.get(number);if(held)held.push(person);else byNumber.set(number,[person]);
  }
  return {byNumber,links:aFormLinks(rows)};

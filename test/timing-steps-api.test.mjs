@@ -37,7 +37,7 @@ async function setup(t,{scope={sites:null},pulse=null,approvedRules}={}){
    return {days:dayList(from,to),partners:[],assets,shifts:[],batches:[],fleet:[],stats:{listMs:20}};},
   readDays:async(req,{days})=>dayRows(days),
   ...(approvedRules?{approvedRules}:{}),
-  readBreakdowns:async()=>{pulseReads++;return pulse||{pulseBreakdowns:null,pulseBreakdownsError:'Pulse did not answer in time.'};}});
+  readBreakdowns:async()=>{pulseReads++;return pulse||{pulseBreakdowns:null,pulseBreakdownsError:'Uptime did not answer in time.'};}});
  app.use((err,req,res,next)=>res.status(500).json({error:err.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
  const url=`http://127.0.0.1:${server.address().port}/api/reports/timing/steps`;
@@ -155,26 +155,26 @@ test('bad dates and reports without these steps are refused',async t=>{
  assert.equal(reads(),0);
 });
 
-test('Loading reads Pulse once per person when the report opens and carries what Pulse said; Trip Timing does not read it',async t=>{
+test('Loading reads Uptime once per person when the report opens and carries what Uptime said; Trip Timing does not read it',async t=>{
  const {post,pulseReads}=await setup(t);
  const one=await post({id:'loading',options:true});
- assert.equal(one.body.pulseBreakdownsError,'Pulse did not answer in time.');
+ assert.equal(one.body.pulseBreakdownsError,'Uptime did not answer in time.');
  assert.equal(pulseReads(),1);
- assert.equal((await post({id:'loading',state:{site:EVERY}})).body.pulseBreakdownsError,'Pulse did not answer in time.');
+ assert.equal((await post({id:'loading',state:{site:EVERY}})).body.pulseBreakdownsError,'Uptime did not answer in time.');
  assert.equal(pulseReads(),1,'a press keeps what this person read');
- await post({id:'loading',state:{site:EVERY}},'someone else');assert.equal(pulseReads(),2,'each person reads Pulse apart');
- await post({id:'loading',options:true});assert.equal(pulseReads(),3,'opening again reads Pulse again');
- await post({id:'loading',fresh:true});assert.equal(pulseReads(),4,'Refresh reads Pulse again');
+ await post({id:'loading',state:{site:EVERY}},'someone else');assert.equal(pulseReads(),2,'each person reads Uptime apart');
+ await post({id:'loading',options:true});assert.equal(pulseReads(),3,'opening again reads Uptime again');
+ await post({id:'loading',fresh:true});assert.equal(pulseReads(),4,'Refresh reads Uptime again');
  assert.equal((await post({id:'timing'})).body.pulseBreakdownsError,'');
  assert.equal(pulseReads(),4);
 });
 
-test('a breakdown read from Pulse now is drawn in the loading steps',async t=>{
+test('a breakdown read from Uptime now is drawn in the loading steps',async t=>{
  const pulse={pulseBreakdowns:[{ref:'BD-P1',site:SITES[0],siteKey:'sasti oc',door:'EX1',equipment:'SAMPLE EXCAVATOR',reg:'',chassis:'CH01',start:'2026-11-28T03:00:00.000Z',end:'2026-11-28T04:00:00.000Z',status:'Restored',reason:'Hose'}],pulseBreakdownsError:''};
  const plain=await (await setup(t)).post({id:'loading',options:true,state:{mode:'bd'}});
  const read=await (await setup(t,{pulse})).post({id:'loading',options:true,state:{mode:'bd'}});
  assert.equal(read.body.pulseBreakdownsError,'');
- assert.notDeepEqual(read.body.view.sites.total,plain.body.view.sites.total,'the Pulse breakdown changes the BD hours');
+ assert.notDeepEqual(read.body.view.sites.total,plain.body.view.sites.total,'the Uptime breakdown changes the BD hours');
 });
 
 // One approved stop for a fixture site, date and shift (the rule shape of shared/trip-exception-rules.mjs).

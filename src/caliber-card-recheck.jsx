@@ -3,7 +3,7 @@
 // Step 1 one line per site: VLB, ELB, LMV, all cards, attendance marked, card error (fixed here), attendance with and
 // without a bio-punch, and cards with nobody that did not work. Every figure opens Step 2 (date by shift) and Step 3
 // (the cards) for that list. A card with an error is put right on its line as on Caliber ID Re-check: Submit with the
-// right person from the paper card, Save shift, Refresh (HR Pulse) or This card is right. Rule:
+// right person from the paper card, Save shift, Refresh (HR) or This card is right. Rule:
 // shared/caliber-card-recheck.mjs; the server: GET /api/caliber-recheck/cards.
 import React,{useEffect,useRef,useState} from 'react';
 import EmployeeIdLookup from './employee-id-lookup.jsx';
@@ -91,7 +91,7 @@ export default function CardRecheckView({session,ReportSection}){
   if(!code){setSaid({id:line.id,text:'Choose the shift from the paper card first.',bad:true});return;}
   return act(line,async()=>{await api('/api/caliber-recheck/shift',{method:'POST',body:JSON.stringify({logbookId:line.id,shift:code})});await recheck([line.date],false);setKept({date:line.date,text:'Card '+line.bookNo+' now names '+(SHIFT_OPTIONS.find(([value])=>value===code)?.[1]||code)+'; its attendance is marked.'});});
  };
- const refresh=line=>act(line,async()=>{const person=await api('/api/log-books/employee-refresh',{method:'POST',body:JSON.stringify({caliberId:line.savedId,location:line.site,bookDate:line.date,kind:line.kind})});await recheck([line.date],false);setKept({date:line.date,text:'HR Pulse has '+[person.caliberId||line.savedId,person.name||line.savedName].filter(Boolean).join(' · ')+' now; the cards of this date were checked again.'});});
+ const refresh=line=>act(line,async()=>{const person=await api('/api/log-books/employee-refresh',{method:'POST',body:JSON.stringify({caliberId:line.savedId,location:line.site,bookDate:line.date,kind:line.kind})});await recheck([line.date],false);setKept({date:line.date,text:'HR has '+[person.caliberId||line.savedId,person.name||line.savedName].filter(Boolean).join(' · ')+' now; the cards of this date were checked again.'});});
  const confirm=line=>act(line,async()=>{const answer=await api('/api/caliber-recheck/confirm',{method:'POST',body:JSON.stringify({logbookId:line.id})});await recheck([line.date],false);setKept({date:line.date,text:answer.confirmed?'Card '+line.bookNo+' confirmed right: '+line.savedId+' · '+line.savedName+' stays on it.':'Card '+line.bookNo+' stands now.'});});
  const undo=async()=>{
   const {correctionId,date}=kept;setKept(null);setError('');
@@ -128,7 +128,7 @@ export default function CardRecheckView({session,ReportSection}){
   </div>;
   return <div className="cr-right">
    {said?.id===line.id&&<small className={'cr-said'+(said.bad?' cr-said-bad':'')} role={said.bad?'alert':'status'}>{said.text}</small>}
-   {e.canRefresh&&<div className="employee-id-refresh cr-refresh"><button type="button" className="employee-id-refresh-button" disabled={Boolean(working)||busy} onClick={()=>refresh(line)}>{busyLine?'Checking HR Pulse…':'Refresh'}</button><small>{REFRESH_HINT}</small></div>}
+   {e.canRefresh&&<div className="employee-id-refresh cr-refresh"><button type="button" className="employee-id-refresh-button" disabled={Boolean(working)||busy} onClick={()=>refresh(line)}>{busyLine?'Checking HR…':'Refresh'}</button><small>{REFRESH_HINT}</small></div>}
    {e.pickShift?<div className="cr-shift" role="group" aria-label={'Shift of card '+line.bookNo}>
     <select aria-label="Shift from the paper card" value={shiftPicks[line.id]||''} disabled={busyLine} onChange={event=>setShiftPicks(now=>({...now,[line.id]:event.target.value}))}><option value="">Select shift</option>{SHIFT_OPTIONS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
     <button type="button" className="cr-keep-yes" disabled={Boolean(working)||busy} onClick={()=>saveShift(line)}>{busyLine?'Saving…':'Save shift'}</button></div>
@@ -160,7 +160,7 @@ export default function CardRecheckView({session,ReportSection}){
    <span><strong>{count(sites.total.cards)}</strong> trip cards</span><span><strong>{count(sites.total.counted)}</strong> attendance marked</span><span><strong>{count(sites.total.error)}</strong> card error</span>
    <span><strong>{count(sites.total.punch)}</strong> with bio-punch</span><span><strong>{count(sites.total.noPunch)}</strong> no bio-punch</span>
   </div>
-  {!busy&&held.answers.size>0&&<p className="cr-notice" role="status">Bio-punch from HR Pulse (site machines and Manual Biometric logs): {held.hrSites.length?held.hrSites.map(one=>one.site+' ('+count(one.days)+')').join(', '):'no site'}. A site with neither a machine sending to HR Pulse nor Manual Biometric logs saved in HR shows its cards with no bio-punch.</p>}
+  {!busy&&held.answers.size>0&&<p className="cr-notice" role="status">Bio-punch from HR (site machines and Manual Biometric logs): {held.hrSites.length?held.hrSites.map(one=>one.site+' ('+count(one.days)+')').join(', '):'no site'}. A site with neither a machine sending to HR nor Manual Biometric logs saved in HR shows its cards with no bio-punch.</p>}
   {level>1&&<nav className="tt-crumbs" aria-label="Steps">{back&&<StepBackButton onBack={back} label={'Back to '+crumbs.at(-2)[0]}/>}{crumbs.map(([label,move],i)=><React.Fragment key={i}>{i>0&&<span aria-hidden="true">›</span>}{move&&i<crumbs.length-1?<button type="button" onClick={move}>{label}</button>:<strong aria-current="step">{label}</strong>}</React.Fragment>)}</nav>}
   <ReportSection key="ccr-sites" reportKey="Trip card re-check sites" title={'Step 1 · Trip card re-check · All sites · '+period} category="trip-card-recheck-sites" dataReady={!busy} recordDateFilter={false}
    description="One line per site: its VLB, ELB and LMV cards, those that mark attendance, those with an error (fixed here), attendance with and without a bio-punch, and cards with nobody on them that did not work. Press any figure to see those cards date by date and shift by shift; the line of All sites opens every site together."

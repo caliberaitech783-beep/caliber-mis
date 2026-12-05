@@ -47,7 +47,7 @@ export function loadingView(entries,{site='',slot=null,category=null,item=null,s
   pick,ran,notWorked,lines,opened,manyLines,bdEntry,bdRows,manyDates,bandStops,cardRows};
 }
 
-// "BD hours (Pulse + ELB)" (mode 'bd') and "BD mismatch" (mode 'mismatch'): site → date and shift → category → machine →
+// "BD hours (Uptime + ELB)" (mode 'bd') and "BD mismatch" (mode 'mismatch'): site → date and shift → category → machine →
 // machine shift, with the mismatch kind `only`.
 export function bdView(entries,{mode='bd',site='',slot=null,category=null,item=null,line='',only=''}={}){
  const all=bdLines(entries);
@@ -62,7 +62,7 @@ export function bdView(entries,{mode='bd',site='',slot=null,category=null,item=n
  const itemLines=!item?[]:item.key===EVERY?categoryLines:categoryLines.filter(l=>groupKey('machine',l)===item.key);
  const shiftLines=machineShiftLines(itemLines,mode),opened=line?itemLines.find(l=>l.id===line)||null:null;
  const level=!site?1:!category?2:!item?3:4;
- // Step 6 lists the Pulse requests inside this shift only.
+ // Step 6 lists the Uptime requests inside this shift only.
  const bdRows=opened?requestRows(opened)(opened.shiftRequests):[];
  // The mismatch chips count every kind before a kind is chosen.
  const kinds={all:all.length,...Object.fromEntries(MISMATCH_KINDS.map(k=>[k.key,all.filter(l=>l.kind===k.key).length]))};

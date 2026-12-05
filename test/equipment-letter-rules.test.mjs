@@ -34,7 +34,7 @@ test('a rule learnt at Sasti resolves the same letter at Majri, and a real door 
  assert.deepEqual(assets[0].cardAliases,['L21'],'the source machine keeps only its own alias');
  assert.deepEqual(assets[1].cardAliases,['LPC35']);assert.deepEqual(assets[1].cardRuleAliases,['LPC35']);
  assert.equal(assets[2].cardAliases,undefined,'Majri already has a real LPC40, so DEMO40 is not given that label');
- assert.equal(assets[4].cardAliases,undefined,'records missing from Pulse are ignored');
+ assert.equal(assets[4].cardAliases,undefined,'records missing from Uptime are ignored');
  assert.equal(matchCardMachine(assets,'L35',majri,'equipment').match.id,'2');
  assert.equal(matchCardMachine(assets,'LPC 035',majri,'equipment').match.id,'2');
  assert.equal(matchCardMachine(assets,'L40',majri,'equipment').match.id,'4');

@@ -61,7 +61,7 @@ export default function HelpTraining({role = "", roles = []}) {
         <span>Help &amp; Training</span>
       </button>
       {showCoachmark && <span className="help-training-coachmark" role="status">
-        <b>New to Caliber Pulse?</b>
+        <b>New to Caliber 1 MIS?</b>
         <small>Watch your short {guide.role.replace(" User", "")} guide in English or Hindi.</small>
         <span><button type="button" onClick={dismissCoachmark}>Not now</button><button type="button" className="primary" onClick={openGuide}><PlayCircle /> Watch guide</button></span>
       </span>}

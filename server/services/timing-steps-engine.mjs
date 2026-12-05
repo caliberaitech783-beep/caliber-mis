@@ -140,7 +140,7 @@ export function createTimingEngine({now=()=>Date.now(),limits={}}={}){
   if(!rules)return raw;
   return remember(base.variants,'rules|'+JSON.stringify(rules),()=>({entries:withExceptionTime(raw.entries,rules),pairs:new Map()}),MAX_VARIANTS+1);
  }
- // Loading (Chart): the machine shifts, with the Pulse breakdowns this person read when the report opened.
+ // Loading (Chart): the machine shifts, with the Uptime breakdowns this person read when the report opened.
  function machinesOf(reading,base,pulse,pulseMark){
   const at=now();
   return remember(base.variants,'machines|'+pulseMark+'|'+Math.floor(at/MACHINE_SHIFTS_MS),()=>machineShifts(base.selected,{assets:reading.assets,fleet:reading.fleet,batches:reading.batches,

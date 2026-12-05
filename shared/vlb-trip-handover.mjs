@@ -94,7 +94,7 @@ export function linkWithPartners(records,partners=[]){
 export async function withVlbTripHandovers(client,records,permittedSites=null){
  if(!records.length)return records;
  // Complete trips never enter the handover queue. Most manual saves need only
- // their own counts, not every historical card's trips and copied Pulse feed.
+ // their own counts, not every historical card's trips and copied Uptime feed.
  const keys=handoverKeys(records);
  if(!keys.size)return linkVlbTripHandovers(records);
  // Match with the same JavaScript site/door rules as the linker. Fetch only
@@ -112,7 +112,7 @@ export async function withVlbTripHandovers(client,records,permittedSites=null){
  return records.map(row=>linked.get(String(row.id)));
 }
 
-// Unfinished trips (Pulse errors 6-10, owner 30 Nov 2026: "for the unfinished trip we will not change anything in back
+// Unfinished trips (Uptime errors 6-10, owner 30 Nov 2026: "for the unfinished trip we will not change anything in back
 // but I don't want this thing to continue further"). Jayant V118, 1 Nov Shift C, record 7224: the last trip loaded at
 // 04:03 and was never unloaded on any card. A card with a book date from 1 December 2026 (shared/duty-date-rules.mjs)
 // follows two rules, on every save (manual, scan, approve, post, API); November cards keep what they hold:

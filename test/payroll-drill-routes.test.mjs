@@ -49,7 +49,7 @@ const REGISTER={lockedDays:[MAJRI+'|'+date(8),SASTI+'|'+date(8)],
   {id:'p3',date:date(8),shift:'Shift B',site:'Majri OC',siteKey:MAJRI,employeeKey:'e1721',employeeId:'CMPL1721',employeeName:'SHYAM LAL',doors:'EX-2',makeModel:'',status:'Present',trips:null,actual:true,actualLabel:'Yes',flag:'orange',flagLabel:'ORANGE — two shifts back to back',source:'manual',batches:'Majri Shift B'},
   {date:date(8),shift:'Shift A',site:'Majri OC',siteKey:MAJRI,employeeKey:'e3040',employeeId:'CMPL3040',employeeName:'MOHAN DAS',doors:'D-20',makeModel:'',flag:'zero',flagLabel:'BLUE — Present with 0 trips',trips:0,actual:true},
   {date:date(8),shift:'',site:'Majri OC',siteKey:MAJRI,employeeKey:'e5050',employeeId:'CMPL5050',employeeName:'SITA RAM',doors:'',flag:'vtc',flagLabel:'VTC Training',actual:true}],
- exceptions:[{id:'x1',date:date(8),site:'Majri OC',shift:'Shift C',door:'D-31',employeeId:'CMPL9090',employeeName:'GOPAL RAO',book:'VLB-0811-0044',batches:'Majri Shift C',reason:'Attendance not counted: marked absent in HR Pulse with OTP by HR ONE (left at 10). The card and its trips are kept.',record:{data:{accountNo:'never sent'}}},
+ exceptions:[{id:'x1',date:date(8),site:'Majri OC',shift:'Shift C',door:'D-31',employeeId:'CMPL9090',employeeName:'GOPAL RAO',book:'VLB-0811-0044',batches:'Majri Shift C',reason:'Attendance not counted: marked absent in HR with OTP by HR ONE (left at 10). The card and its trips are kept.',record:{data:{accountNo:'never sent'}}},
   {id:'x2',date:date(8),site:'Majri OC',shift:'Shift A',door:'D-14',employeeId:'CMPL8812',employeeName:'RAM KUMAR',book:'VLB-0811-0001',batches:'Majri Shift A',reason:'Equipment master match is missing.'},
   {id:'x3',date:date(8),site:'Majri OC',shift:'Shift C',door:'D-40',employeeId:'',employeeName:'UNKNOWN DRIVER',book:'VLB-0811-0050',batches:'Majri Shift C',reason:'Caliber ID is not in Employee Master.'},
   {id:'x4',date:date(9),site:'Majri OC',shift:'Shift A',book:'VLB-0911-0001',reason:'Another date.'}],hrChanges:[]};
@@ -140,7 +140,7 @@ test('Step 4 · People on duty are exactly the attendance register\'s, read once
   ['','UNKNOWN DRIVER','Shift C','Card VLB-0811-0050','D-40',null,'','Majri Shift C','VLB-0811-0050',false]]);
  // The register's own reason for a card it left out; an OT colour is said on the duty; a review line that does not
  // touch attendance (the equipment master) is not listed here, it is on the card in Step 5.
- assert.deepEqual(people.lines.map(line=>line.note),['','ORANGE — two shifts back to back','','','Not counted: Attendance not counted: marked absent in HR Pulse with OTP by HR ONE (left at 10). The card and its trips are kept.','Not counted: Caliber ID is not in Employee Master.']);
+ assert.deepEqual(people.lines.map(line=>line.note),['','ORANGE — two shifts back to back','','','Not counted: Attendance not counted: marked absent in HR with OTP by HR ONE (left at 10). The card and its trips are kept.','Not counted: Caliber ID is not in Employee Master.']);
  assert.deepEqual(people.lines.map(line=>line.open),['e8812','e1721','e3040','e5050','card:VLB-0811-0044','card:VLB-0811-0050']);
  assert.ok(people.lines.every(line=>!('employeeKey' in line)&&!('books' in line)));
  assert.doesNotMatch(JSON.stringify(people),NEVER);
@@ -176,7 +176,7 @@ test('Step 5 · Cards: the saved cards behind one person\'s duties, and an entry
  assert.deepEqual([entry.cards,entry.entries],[[],[{what:'Present — 0 trips',shift:'Shift A',machine:'D-20',note:''}]]);
  // A card the register left out opens by its number; one that is not saved any more says so.
  const left=await dashboard.cards({site:'Majri OC',date:date(8),employee:'card:VLB-0811-0044',user:office});
- assert.deepEqual(left.cards.map(one=>[one.cardNo,one.book,one.review]),[['VLB-0811-0044','','Attendance not counted: marked absent in HR Pulse with OTP by HR ONE (left at 10). The card and its trips are kept.']]);
+ assert.deepEqual(left.cards.map(one=>[one.cardNo,one.book,one.review]),[['VLB-0811-0044','','Attendance not counted: marked absent in HR with OTP by HR ONE (left at 10). The card and its trips are kept.']]);
  const lost=await dashboard.cards({site:'Majri OC',date:date(8),employee:'e1721',user:office});
  assert.deepEqual(lost.cards.map(one=>[one.cardNo,one.review]),[['ELB-0811-0007','This card is not among the saved cards of this date any more.']]);
  await refused(dashboard.cards({site:'Majri OC',date:date(8),employee:'e7002',user:office}),404,/no duty on this date/);
@@ -214,7 +214,7 @@ test('Sr 3 · Exceptions: one line for each thing done differently, counted per 
  assert.deepEqual(step2.lines.map(one=>one.kind),[1,5,15,2,6,7,9,10,13,11]);
  assert.deepEqual(step2.lines.slice(0,7).map(one=>[one.date,one.payrollSr,one.what,one.employee,one.by,one.reason,one.opensDay]),[
   [date(15),'1','Locked as "No work at site" (no batch)','','SITE HR','mine closed, heavy rain',true],
-  [date(8),'1','Marked present from HR Pulse with OTP (no card) · Shift A','CMPL8812 RAM KUMAR','HR ONE','card missed at the site',true],
+  [date(8),'1','Marked present from HR with OTP (no card) · Shift A','CMPL8812 RAM KUMAR','HR ONE','card missed at the site',true],
   [date(9),'1','Locked by the Directors but not counted in attendance: its shifts do not make the whole day','','DIRECTOR ONE','',true],
   [date(8),'1','Day reopened with an OTP from a Director · then the batch was reopened 29-11 19:10 and closed again 29-11 19:40','','OFFICE HR','wrong driver on a card',true],
   [date(12),'2','Single punch decided by HR: Half day','3040 MOHAN DAS','HR TWO','left early, sick',false],

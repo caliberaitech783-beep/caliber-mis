@@ -23,11 +23,11 @@ test('changes are read from squash merges, merge commits and plain commits on ma
 
 test('the report names how, when, the versions and every change',()=>{
   assert.equal(releaseTrigger('schedule',''),'Scheduled window (GitHub timer)');
-  assert.equal(releaseTrigger('workflow_dispatch','Scheduled window now (backup trigger: ...)'),'Scheduled window (Pulse-II trigger)');
+  assert.equal(releaseTrigger('workflow_dispatch','Scheduled window now (backup trigger: ...)'),'Scheduled window (MIS trigger)');
   assert.equal(releaseTrigger('workflow_dispatch','Urgent: deploy now (needs OTP from the owner)'),'Urgent release (approved by the owner on Telegram or by OTP)');
   const done=releaseReportMessage({status:'success',trigger:'Urgent release (owner OTP)',commit:B,previous:A,changes:[{pr:'300',title:'Continue the VLB card sheet'},{pr:'',title:'Fix a typo'}],runUrl:'https://github.com/x/y/actions/runs/1',at:AT});
   assert.equal(done,[
-    '✅ Pulse-II production release DONE',
+    '✅ MIS production release DONE',
     'How: Urgent release (owner OTP)',
     'Live at: 15 Nov 2026, 12:05 IST',
     'Version: bbbbbbb (before: aaaaaaa)',
@@ -39,7 +39,7 @@ test('the report names how, when, the versions and every change',()=>{
     'Details: https://github.com/x/y/actions/runs/1',
   ].join('\n'));
   const failed=releaseReportMessage({status:'failed',trigger:'Scheduled window (GitHub timer)',commit:B,previous:A,live:A,changes:[],at:AT});
-  assert.match(failed,/^❌ Pulse-II production release FAILED\n/);
+  assert.match(failed,/^❌ MIS production release FAILED\n/);
   assert.match(failed,/Tried: bbbbbbb\. Production now serves: aaaaaaa \(unchanged\)/);
 });
 
@@ -75,8 +75,8 @@ test('only the release workflow can send the report, and only to the owner on Te
 test('every release job ends by sending the report, done or failed',()=>{
   const workflow=readFileSync(new URL('../.github/workflows/main_caliber-mis-783.yml',import.meta.url),'utf8').replace(/\r\n/g,'\n');
   const release=workflow.slice(workflow.indexOf('\n  release:\n'));
-  assert.match(release,/- name: Note the version Pulse-II serves before this release\n\s+continue-on-error: true/);
+  assert.match(release,/- name: Note the version MIS serves before this release\n\s+continue-on-error: true/);
   assert.match(release,/- name: Send the owner the release report\n\s+if: always\(\)\n\s+continue-on-error: true\n\s+env:\n\s+RELEASE_STATUS: \$\{\{ job\.status \}\}\n\s+RELEASE_WHEN: \$\{\{ inputs\.when \}\}\n\s+run: node scripts\/send-release-report\.mjs/);
-  assert.ok(release.indexOf('Note the version Pulse-II serves before this release')<release.indexOf('Deploy to the staging slot'));
+  assert.ok(release.indexOf('Note the version MIS serves before this release')<release.indexOf('Deploy to the staging slot'));
   assert.ok(release.indexOf('Send the owner the release report')>release.indexOf('Stop staging if validation failed before the swap'),'the report is the last step');
 });

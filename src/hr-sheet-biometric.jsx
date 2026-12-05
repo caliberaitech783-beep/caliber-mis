@@ -1,5 +1,5 @@
 // Attendance Sheet Mismatch (owner, 25 Nov 2026): two checks on one tab, chosen by two buttons at the top.
-//   HR sheet vs Biometric (first): the attendance Excel HR makes by hand against the biometric HR Pulse holds after the
+//   HR sheet vs Biometric (first): the attendance Excel HR makes by hand against the biometric HR holds after the
 //     device upload (or a device file uploaded here), the same process as Site Sheet vs Trip Card: 1 · the HR Excel,
 //     2 · the biometric, 3 · the site, Check. Then, in the owner's step pattern:
 //       Step 1  the site: the HR sheet's P days, days punched, same in both, each mismatch, ID / name, punched not in sheet
@@ -8,7 +8,7 @@
 //       Step 3  the people of the box pressed (trip card shown beside a driver or operator, never counted)
 //       Step 4  one person day by day
 //   Trip card vs Biometric: the earlier check of this tab (src/attendance-sheet-check.jsx), unchanged.
-// Nothing is changed in Pulse-II. Rules: shared/hr-sheet-biometric.mjs; reads: src/hr-sheet-biometric-run.mjs.
+// Nothing is changed in MIS. Rules: shared/hr-sheet-biometric.mjs; reads: src/hr-sheet-biometric-run.mjs.
 import React,{useEffect,useMemo,useState} from 'react';
 import {Download,Upload} from 'lucide-react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
@@ -100,16 +100,16 @@ export default function HrSheetBiometric({session,ReportSection}){
   {key:'issues',label:'EMP. ID / name to correct',value:r=>r.issues,render:r=>numButton('issues',r.issues,'EMP. ID / name to correct','orange',pick.list==='ids',()=>openList('ids'),'line')},
   {key:'notInSheet',label:'Punched here, not in HR sheet',value:r=>r.notInSheet,render:r=>numButton('notInSheet',r.notInSheet,'Punched here, not in HR sheet','teal',pick.list==='notInSheet',()=>openList('notInSheet'),'person')}];
  const where=pick.all?'All dates':dmy(pick.date);
- const step3Columns=[...(pick.all?[col('dateLabel','Date')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('empId','EMP. ID'),col('name','Name in HR sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
+ const step3Columns=[...(pick.all?[col('dateLabel','Date')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('empId','EMP. ID'),col('name','Name in HR sheet'),col('pulseName','Name in MIS'),col('designation','Designation'),
   col('markText','HR sheet'),col('inTime','Punch IN'),col('outTime','Punch OUT'),col('punchSite','Punch site'),col('source','Biometric source'),
   ...(listed.some(l=>l.hrCorrection)?[col('hrCorrection','HR correction')]:[]),...(listed.some(l=>l.card)?[col('card','Trip card (shown only)')]:[])];
  const step4Columns=[col('dateLabel','Date'),col('markText','HR sheet'),col('inTime','Punch IN'),col('outTime','Punch OUT'),col('punchSite','Punch site'),col('source','Biometric source'),col('hrCorrection','HR correction'),col('card','Trip card (shown only)'),col('result','Result')];
- const idColumns=[col('row','Row in sheet'),col('id','EMP. ID'),col('name','Name in HR sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),col('label','Problem'),col('sheetSays','HR sheet says'),col('pulseSays','Pulse-II says')];
- const missColumns=[col('id','EMP. ID'),col('name','Name in Pulse-II'),col('designation','Designation'),col('days','Days punched'),col('datesLabel','Dates')];
+ const idColumns=[col('row','Row in sheet'),col('id','EMP. ID'),col('name','Name in HR sheet'),col('pulseName','Name in MIS'),col('designation','Designation'),col('label','Problem'),col('sheetSays','HR sheet says'),col('pulseSays','MIS says')];
+ const missColumns=[col('id','EMP. ID'),col('name','Name in MIS'),col('designation','Designation'),col('days','Days punched'),col('datesLabel','Dates')];
  const download=()=>downloadBlob(done.blob,done.name,{title:done.title});
 
  return <div className="asc-page hsb-page">
-  <p className="asc-intro">The attendance Excel HR makes by hand is set beside the biometric. Upload the HR sheet (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P, A, WO, L …), choose where the punches come from and the site, and press Check. Everyone on the sheet is compared, staff and helpers too, on every marked date: <b>HR sheet P, no punch</b>, <b>miss punch</b>, <b>punch at another site</b>, and <b>punch, HR sheet not P</b>. A, WO, L, CO, H or blank with no punch is the same in both. Trip cards are shown beside a driver or operator, never counted. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">The attendance Excel HR makes by hand is set beside the biometric. Upload the HR sheet (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P, A, WO, L …), choose where the punches come from and the site, and press Check. Everyone on the sheet is compared, staff and helpers too, on every marked date: <b>HR sheet P, no punch</b>, <b>miss punch</b>, <b>punch at another site</b>, and <b>punch, HR sheet not P</b>. A, WO, L, CO, H or blank with no punch is the same in both. Trip cards are shown beside a driver or operator, never counted. Nothing is changed in MIS.</p>
   <div className="asc-steps hsb-steps">
    <section className="asc-step"><h2>1 · HR attendance Excel</h2>
     <label className={'asc-upload'+(file.busy?' busy':'')}><Upload size={16}/>{file.busy?'Reading the file…':sheet?'Choose another HR file':'Choose the HR Excel file'}<input type="file" accept=".xlsx,.xlsm" disabled={file.busy||run.busy} onChange={chooseSheet}/></label>
@@ -118,7 +118,7 @@ export default function HrSheetBiometric({session,ReportSection}){
    </section>
    <section className="asc-step"><h2>2 · Biometric</h2>
     <div className="hsb-ways" role="radiogroup" aria-label="Where the punches come from">
-     <label><input type="radio" name="hsb-bio" checked={!useFile} disabled={run.busy} onChange={()=>{setBioWay('held');clear();}}/>Punches HR Pulse holds (machine, with HR's corrections) and those imported in Pulse-II</label>
+     <label><input type="radio" name="hsb-bio" checked={!useFile} disabled={run.busy} onChange={()=>{setBioWay('held');clear();}}/>Punches HR holds (machine, with HR's corrections) and those imported in MIS</label>
      <label><input type="radio" name="hsb-bio" checked={useFile} disabled={run.busy} onChange={()=>{setBioWay('file');clear();}}/>Upload the biometric file taken from HR or the device</label>
     </div>
     {!useFile&&<label className="hsb-field">Biometric source<select value={source} disabled={run.busy} onChange={e=>{setSource(e.target.value);clear();}}>{SOURCE_CHOICES.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></label>}
@@ -144,7 +144,7 @@ export default function HrSheetBiometric({session,ReportSection}){
    <section className="asc-result" aria-label="Result of the check">
     <h2>{result.site} · HR sheet vs biometric · {period||'no date to compare'} · {many(result.totals.mismatches,'mismatch','mismatches')} for {many(result.totals.peopleWithMismatch,'employee')}</h2>
     <p className="asc-note" role="status">The Excel <strong>{done.name}</strong> is in your Downloads folder and in Download History (the folder button at the top). <button type="button" className="asc-again" onClick={download}>Download again</button></p>
-    {bioRead&&!bioRead.file&&<p className="asc-hint">Biometric read: {bioRead.machine?.asked?(bioRead.machine.connected?many(bioRead.machine.punches,'machine punch','machine punches')+' from HR Pulse':'machine punches not read'):'machine punches not asked'}{bioRead.imported?.asked?' · '+many(bioRead.imported.lines,'imported day'):''}.</p>}
+    {bioRead&&!bioRead.file&&<p className="asc-hint">Biometric read: {bioRead.machine?.asked?(bioRead.machine.connected?many(bioRead.machine.punches,'machine punch','machine punches')+' from HR':'machine punches not read'):'machine punches not asked'}{bioRead.imported?.asked?' · '+many(bioRead.imported.lines,'imported day'):''}.</p>}
     {bioRead?.machine?.error&&<p className="asc-error" role="alert">{bioRead.machine.error} The imported punches are compared.</p>}
     {done.cardsError&&<p className="asc-hint">Trip cards could not be read ({done.cardsError}); the check does not need them, the trip card column is empty.</p>}
     {done.range.cut&&<p className="asc-hint">The HR sheet covers more than 31 days: only the first 31 are compared.</p>}

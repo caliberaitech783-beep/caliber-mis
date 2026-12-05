@@ -23,7 +23,7 @@ export function useDailyUpdatesOrder() {
 const UPDATES_BEFORE_SCROLL = 3;
 
 // The order chips and the numbered, scrolling list. One panel serves table cells, the daily-update
-// journal, the time breakdown and Info Pulse; it renders nothing when there are no updates.
+// journal, the time breakdown and Info Uptime; it renders nothing when there are no updates.
 // printTitle: a pop-up that shows the journal on its own passes its title and gets the Smart Print menu.
 // Table cells and panels inside a larger printable pop-up leave it out, so no menu sits in every row.
 export function DailyUpdatesPanel({ remarks = [], category = "", formatDateTime = formatDisplayDateTime, missingLabel = "—", authorLabel = null, className = "", printTitle = "" }) {

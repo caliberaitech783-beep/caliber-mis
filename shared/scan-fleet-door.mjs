@@ -32,7 +32,7 @@ export function separatorDoorFields(asset,written,kind='vehicle'){
 
 // Once an exact normalized OCR key matches a master record, show and save the
 // master's canonical label. So does a slash read as 1 (V1840 for V/840): the
-// door box, the Pulse site check and the reports then use the real door.
+// door box, the Uptime site check and the reports then use the real door.
 // Recovery that changes digits keeps the scan text.
 export function canonicalLinkedScanDoor(asset,written,kind='vehicle'){
  const canonical=String(asset?.door||asset?.doorNo||asset?.registration||'').trim();

@@ -5,7 +5,7 @@ test('local archive keeps images and saved values together, separates type/date/
  const archive=createLocalCardArchive(root),result=await archive(batch,[card]);assert.equal(result.azureUploadEnabled,false);assert.equal(result.status,'saved');const dir=path.resolve(root,result.folders[0]);assert.ok(dir.startsWith(root+path.sep));assert.ok(result.folders[0].startsWith(path.join('Trip Card','2026-10-19')));assert.deepEqual(await fs.readFile(path.join(dir,card.id+'.png')),card.image);const saved=JSON.parse(await fs.readFile(path.join(dir,'saved-values.json'),'utf8'));assert.deepEqual(saved.cards[0].draft,card.draft);assert.equal(saved.cards[0].originalExtraction.gemini.originalResponse,'original API response');assert.deepEqual(await archive(batch,[card]),result);assert.equal((await fs.readdir(dir)).length,2);
  assert.notEqual(archiveRelativePath(batch,card),archiveRelativePath({...batch,kind:'equipment'},card));assert.notEqual(archiveRelativePath(batch,card),archiveRelativePath(batch,{...card,draft:{...card.draft,location:'different'}}));await assert.rejects(()=>archive(batch,[{...card,status:'review'}]),/fully saved/);assert.throws(()=>archiveRelativePath(batch,{...card,draft:{...card.draft,bookDate:'2026-02-31'}}));
 });
-test('Azure archive is limited to Pulse-II and local mode cannot select Azure',()=>{
+test('Azure archive is limited to MIS and local mode cannot select Azure',()=>{
  assert.deepEqual(scanArchiveConfig({WEBSITE_SITE_NAME:'caliber-mis-783'}),{root:'/home/data/caliber-mis/scanned-cards',target:'azure'});
  assert.equal(scanArchiveConfig({WEBSITE_SITE_NAME:'coalmine-fleet-azure-783'}),null);
  assert.equal(scanArchiveConfig({MIS_LOCAL_SCANNER_DATABASE:'true',WEBSITE_SITE_NAME:'caliber-mis-783'}),null);

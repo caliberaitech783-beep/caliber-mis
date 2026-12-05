@@ -74,11 +74,11 @@ test('lazy screens cannot replace the entire workspace with a blank page',()=>{
   assert.match(indexHtml,/id="boot-status"/);
   assert.match(indexHtml,/<script src="\/mis-boot\.js"><\/script>/);
   const boot=readFileSync(new URL('../public/mis-boot.js',import.meta.url),'utf8');
-  assert.match(boot,/Caliber Pulse-II could not finish loading/);
+  assert.match(boot,/Caliber 1 MIS could not finish loading/);
   assert.match(boot,/unhandledrejection/);
 });
 
-test('deployment keeps App Service warm and disables the unsafe static route',{skip:!workflow||!azure?'Pulse Front Door deployment does not apply to MIS':false},()=>{
+test('deployment keeps App Service warm and disables the unsafe static route',{skip:!workflow||!azure?'Uptime Front Door deployment does not apply to MIS':false},()=>{
   assert.match(workflow,/Enforce Azure performance configuration/);
   assert.match(workflow,/bash scripts\/configure-azure-performance\.sh/);
   assert.match(azure,/--always-on true/);

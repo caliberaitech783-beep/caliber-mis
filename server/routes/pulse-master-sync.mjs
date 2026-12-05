@@ -12,8 +12,8 @@ export const PULSE_LMV_MASTER='LMV master';
 export const PULSE_REGION_MASTER='Region master';
 const SOURCE='https://pulse.cmll.in';
 export function validatePulseSnapshot(data,names=PULSE_MASTER_NAMES){
- if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('Pulse returned an invalid master response.');
- if(!names.some(name=>Object.hasOwn(data,name)))throw new Error('Pulse returned no recognized master groups. Existing local masters are unchanged.');
+ if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('Uptime returned an invalid master response.');
+ if(!names.some(name=>Object.hasOwn(data,name)))throw new Error('Uptime returned no recognized master groups. Existing local masters are unchanged.');
  return Object.fromEntries(names.map(name=>{
    const rows=data[name]??[];
    if(!Array.isArray(rows))throw new Error(`Invalid ${name} response.`);
@@ -26,7 +26,7 @@ export function validatePulseSnapshot(data,names=PULSE_MASTER_NAMES){
  }));
 }
 function lmvSnapshot(data){
- if(!Array.isArray(data?.[PULSE_LMV_MASTER]))throw new Error('Pulse did not return its LMV Master. Existing LMV records were retained.');
+ if(!Array.isArray(data?.[PULSE_LMV_MASTER]))throw new Error('Uptime did not return its LMV Master. Existing LMV records were retained.');
  const snapshot=validatePulseSnapshot(data,[PULSE_LMV_MASTER]);
  snapshot[PULSE_LMV_MASTER]=snapshot[PULSE_LMV_MASTER]
    .filter(row=>row.demo!==true&&!/^DEMO-LMV-/i.test(String(row.door||row.equipmentName||'').trim()))
@@ -49,14 +49,14 @@ function recordKey(master,row){
  return String(value||'').trim().toLowerCase();
 }
 export async function applyPulseSnapshot(pool,input,selectedNames=PULSE_MASTER_NAMES){
- if(selectedNames.some(n=>n!==PULSE_LMV_MASTER&&n!==PULSE_REGION_MASTER&&!PULSE_MASTER_NAMES.includes(n)))throw new Error('Invalid Pulse master.');
+ if(selectedNames.some(n=>n!==PULSE_LMV_MASTER&&n!==PULSE_REGION_MASTER&&!PULSE_MASTER_NAMES.includes(n)))throw new Error('Invalid Uptime master.');
  const regularNames=selectedNames.filter(name=>name!==PULSE_LMV_MASTER&&name!==PULSE_REGION_MASTER);
  const snapshot=regularNames.length?validatePulseSnapshot(input):{};
  if(selectedNames.includes(PULSE_LMV_MASTER))Object.assign(snapshot,lmvSnapshot(input));
  if(selectedNames.includes(PULSE_REGION_MASTER)){
-   if(!Array.isArray(input?.[PULSE_REGION_MASTER]))throw new Error('Pulse did not return its Region / Site Master. Existing regions and sites were retained.');
+   if(!Array.isArray(input?.[PULSE_REGION_MASTER]))throw new Error('Uptime did not return its Region / Site Master. Existing regions and sites were retained.');
    Object.assign(snapshot,validatePulseSnapshot(input,[PULSE_REGION_MASTER]));
-   if(snapshot[PULSE_REGION_MASTER].some(row=>typeof row.name!=='string'||!row.name.trim()))throw new Error('Pulse returned an unnamed region. Existing regions and sites were retained.');
+   if(snapshot[PULSE_REGION_MASTER].some(row=>typeof row.name!=='string'||!row.name.trim()))throw new Error('Uptime returned an unnamed region. Existing regions and sites were retained.');
  }
  const client=await pool.connect(),counts={};
  try{
@@ -78,7 +78,7 @@ export async function applyPulseSnapshot(pool,input,selectedNames=PULSE_MASTER_N
        if(!localId){
          const key=recordKey(name,data),matches=key?locals.filter(r=>!linkedIds.has(String(r.id))
            &&(name!==PULSE_LMV_MASTER||isLmv(r.record_data))&&recordKey(name,r.record_data)===key):[];
-         if(matches.length>1)throw new Error(`Multiple local records match a Pulse ${name} record. Reconcile duplicates before syncing.`);
+         if(matches.length>1)throw new Error(`Multiple local records match a Uptime ${name} record. Reconcile duplicates before syncing.`);
          localId=matches[0]?.id;
          if(name==='Users & employees'){
            const previous=localById.get(String(localId));
@@ -94,7 +94,7 @@ export async function applyPulseSnapshot(pool,input,selectedNames=PULSE_MASTER_N
          data.passwordHash=previous?.passwordHash||hashPassword(randomBytes(32).toString('hex'));
          data.mustChangePassword=previous?.mustChangePassword===true;
        }
-       // An unchanged Pulse record needs no write.
+       // An unchanged Uptime record needs no write.
        // Each UPDATE statement also bumped the master-data revision, which reloads every master copy.
        if(localById.has(String(localId))&&sameMasterData(localById.get(String(localId)),data))continue;
        await client.query('UPDATE master_records SET record_data=$1::jsonb WHERE id=$2 AND master_name=$3 AND record_data IS DISTINCT FROM $1::jsonb',[JSON.stringify(data),localId,target]);
@@ -113,49 +113,49 @@ export async function applyPulseSnapshot(pool,input,selectedNames=PULSE_MASTER_N
  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
 }
 
-// How long one Pulse read answers later callers. Card saves at scanning speed used to read Pulse's
+// How long one Uptime read answers later callers. Card saves at scanning speed used to read Uptime's
 // whole breakdown feed and whole fleet once per save; with six sites saving at once those reads
-// filled Pulse's database connections and its own sign-in timed out (10 Nov 2026). A breakdown or a
-// transfer completed in Pulse is seen at the latest after this window; a recheck reads fresh at once.
+// filled Uptime's database connections and its own sign-in timed out (10 Nov 2026). A breakdown or a
+// transfer completed in Uptime is seen at the latest after this window; a recheck reads fresh at once.
 export const PULSE_FEED_REUSE_MS=20000,PULSE_FLEET_REUSE_MS=30000;
 export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSignIn,fetchImpl=fetch,onSnapshot=null,now=Date.now}){
  // Real-time checks that run after every applied snapshot (equipment alias redundancy and shadowing).
- const afterSnapshot=async()=>{if(!onSnapshot)return;try{await onSnapshot();}catch(e){console.error("Pulse snapshot follow-up failed:",e?.message||e);}};
+ const afterSnapshot=async()=>{if(!onSnapshot)return;try{await onSnapshot();}catch(e){console.error("Uptime snapshot follow-up failed:",e?.message||e);}};
  let breakdownCache=null;
- // Shared-sign-in breakdown reads, per actor: Pulse filters the feed by the actor's site scope, so
+ // Shared-sign-in breakdown reads, per actor: Uptime filters the feed by the actor's site scope, so
  // actors never share. An entry holds the last rows with their time and the request in flight.
  const sharedBreakdownReads=new Map();
  const fleetReadsInFlight=new Map(),fleetSnapshots=new Map();
  let token='',username='',lastSuccess=null,lastAttempt=null,error='',counts={},busy=false,started=false,timer;
  let lmvLastSuccess=null,lmvError='';
  let regionLastSuccess=null,regionError='';
- // raw: answer with Pulse's bytes (a Buffer) instead of parsed JSON (the breakdown copy).
+ // raw: answer with Uptime's bytes (a Buffer) instead of parsed JSON (the breakdown copy).
  const request=async(route,{raw=false,...options}={})=>{
    let response;
    try{response=await fetchImpl(SOURCE+route,{...options,redirect:'error',signal:AbortSignal.timeout(45000)});}catch{throw new Error('Could not reach pulse.cmll.in. The connection will retry automatically.');}
    if(raw&&response.ok)return Buffer.from(await response.arrayBuffer());
    const body=await response.json().catch(()=>null);
-   if(!response.ok){if([401,403].includes(response.status))throw Object.assign(new Error('Pulse access expired or was denied. Reconnect an authorized Pulse administrator with MIS verification access to the card site.'),{code:'PULSE_AUTH_EXPIRED',status:response.status});throw Object.assign(new Error(body?.error||`Pulse request failed (${response.status}).`),{status:response.status});}
+   if(!response.ok){if([401,403].includes(response.status))throw Object.assign(new Error('Uptime access expired or was denied. Reconnect an authorized Uptime administrator with MIS verification access to the card site.'),{code:'PULSE_AUTH_EXPIRED',status:response.status});throw Object.assign(new Error(body?.error||`Uptime request failed (${response.status}).`),{status:response.status});}
    return body;
  };
  const fetchMasters=async(sourceToken)=>validatePulseSnapshot(await request(`/api/masters?names=${encodeURIComponent(PULSE_MASTER_NAMES.join('|'))}`,{headers:{Authorization:`Bearer ${sourceToken}`,'Cache-Control':'no-cache'}}));
  const status=()=>({source:SOURCE,connected:Boolean(token)||Boolean(sharedSignIn?.status().connected),connectionMode:token?'manual':'shared-sign-in',username,intervalSeconds:MASTER_SYNC_INTERVAL_MS/1000,lastSuccess,lastAttempt,error,counts,busy,masters:PULSE_MASTER_NAMES,region:{lastSuccess:regionLastSuccess,error:regionError},lmv:{connected:Boolean(token),lastSuccess:lmvLastSuccess,error:lmvError}});
  const save=async(sourceToken,sourceUsername)=>{
-   if(credentialStore){await credentialStore.write('pulse-session',{token:sourceToken,username:sourceUsername});return;}if(!stateFile)throw new Error('Local Pulse sync storage is not configured.');
+   if(credentialStore){await credentialStore.write('pulse-session',{token:sourceToken,username:sourceUsername});return;}if(!stateFile)throw new Error('Local Uptime sync storage is not configured.');
    await mkdir(path.dirname(stateFile),{recursive:true});
    await writeFile(stateFile+'.tmp',JSON.stringify({token:sourceToken,username:sourceUsername}),{mode:0o600});
    await rename(stateFile+'.tmp',stateFile);
  };
- const reconnect=async()=>{const credentials=await credentialStore?.read('pulse');if(!credentials)throw new Error('Connect Pulse before syncing.');const login=await request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...credentials,portal:'operations'})});if(!login?.token||login.role!=='super'||!['admin','super admin'].includes(String(login.permissions?.adminLevel||'').toLowerCase())||PULSE_MASTER_NAMES.some(name=>!masterAccessAllows(login.permissions,name)&&!masterAccessAllows(login.permissions,name,'mobileMasterAccess')))throw new Error('Saved Pulse account is no longer authorized to sync masters.');await save(login.token,credentials.username);token=login.token;username=credentials.username;};
+ const reconnect=async()=>{const credentials=await credentialStore?.read('pulse');if(!credentials)throw new Error('Connect Uptime before syncing.');const login=await request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...credentials,portal:'operations'})});if(!login?.token||login.role!=='super'||!['admin','super admin'].includes(String(login.permissions?.adminLevel||'').toLowerCase())||PULSE_MASTER_NAMES.some(name=>!masterAccessAllows(login.permissions,name)&&!masterAccessAllows(login.permissions,name,'mobileMasterAccess')))throw new Error('Saved Uptime account is no longer authorized to sync masters.');await save(login.token,credentials.username);token=login.token;username=credentials.username;};
  const authorizedRequest=async(route,options={})=>{
-  if(!token)throw new Error('Connect Pulse in Sync all masters to enable automatic MIS verification.');
+  if(!token)throw new Error('Connect Uptime in Sync all masters to enable automatic MIS verification.');
   const send=()=>request(route,{...options,headers:{...options.headers,Authorization:`Bearer ${token}`,'Cache-Control':'no-cache'}});
   try{return await send();}catch(error){if(error.status!==401||!credentialStore)throw error;await reconnect();return send();}
  };
  const sync=async(master,actor)=>{
    const lmv=master===PULSE_LMV_MASTER;
    const region=master===PULSE_REGION_MASTER;
-   if(master&&!lmv&&!region&&!PULSE_MASTER_NAMES.includes(master))throw new Error('Invalid Pulse master.');
+   if(master&&!lmv&&!region&&!PULSE_MASTER_NAMES.includes(master))throw new Error('Invalid Uptime master.');
    if(busy)throw new Error('A master sync is already running.');
    if(region){
      busy=true;
@@ -169,7 +169,7 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
      }catch(cause){regionError=cause.message;throw cause;}finally{busy=false;}
    }
    if(lmv){
-     if(!token)throw new Error('Connect a Pulse service account to sync LMV Master.');
+     if(!token)throw new Error('Connect a Uptime service account to sync LMV Master.');
      busy=true;
      try{
        const snapshot=await authorizedRequest(`/api/masters?names=${encodeURIComponent(PULSE_LMV_MASTER)}`);
@@ -178,7 +178,7 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
        return {...status(),busy:false};
      }catch(cause){lmvError=cause.message;throw cause;}finally{busy=false;}
    }
-   if(!token&&!sharedSignIn?.status().connected)throw new Error('Sign in to Pulse II to connect Pulse automatically.');
+   if(!token&&!sharedSignIn?.status().connected)throw new Error('Sign in to MIS to connect Uptime automatically.');
    busy=true;lastAttempt=new Date().toISOString();
    try{let snapshot;if(!token&&sharedSignIn)snapshot=validatePulseSnapshot(await sharedSignIn.request('masters',{},actor));else{try{snapshot=await fetchMasters(token)}catch(e){if(e.code!=='PULSE_AUTH_EXPIRED'||!credentialStore)throw e;await reconnect();snapshot=await fetchMasters(token)}}counts={...counts,...await applyPulseSnapshot(pool,snapshot,master?[master]:PULSE_MASTER_NAMES)};fleetSnapshots.clear();await afterSnapshot();lastSuccess=new Date().toISOString();error='';return {...status(),busy:false};}
    catch(cause){error=cause.message;throw cause;}finally{busy=false;}
@@ -193,8 +193,8 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
    status,
    async readEquipmentMasters(actor,site,{fresh=false}={}){
      // Simultaneous reads share one request, and a snapshot answers later reads for a short
-     // window, so saving at scanning speed does not read the whole fleet from Pulse once per
-     // card. A recheck passes fresh, so a transfer just completed in Pulse is seen at once.
+     // window, so saving at scanning speed does not read the whole fleet from Uptime once per
+     // card. A recheck passes fresh, so a transfer just completed in Uptime is seen at once.
      // Different users, sites or source sessions never share.
      const sourceToken=token,key=JSON.stringify([sourceToken?'manual':'shared',sourceToken,actor||null,site||null]);
      if(!fresh){const snapshot=fleetSnapshots.get(key);if(snapshot&&now()-snapshot.at<PULSE_FLEET_REUSE_MS)return structuredClone(snapshot.rows);}
@@ -202,7 +202,7 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
      if(!pending){
        pending=(async()=>{
          const snapshot=!sourceToken&&sharedSignIn?await sharedSignIn.request('fleet',{site},actor):await request('/api/masters?names=Equipment%20master',{headers:{Authorization:`Bearer ${sourceToken}`,'Cache-Control':'no-cache'}});
-         if(!Array.isArray(snapshot?.['Equipment master'])||!snapshot['Equipment master'].length)throw Error('Pulse returned no fleet records. Reconnect Pulse before saving scanned cards.');
+         if(!Array.isArray(snapshot?.['Equipment master'])||!snapshot['Equipment master'].length)throw Error('Uptime returned no fleet records. Reconnect Uptime before saving scanned cards.');
          fleetSnapshots.set(key,{at:now(),rows:snapshot['Equipment master']});
          return snapshot['Equipment master'];
        })().finally(()=>{if(fleetReadsInFlight.get(key)===pending)fleetReadsInFlight.delete(key);});
@@ -210,48 +210,48 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
      }
      return structuredClone(await pending);
    },
-   // Pulse's whole equipment list as it stands now, for the equipment list check (a few reads a day).
+   // Uptime's whole equipment list as it stands now, for the equipment list check (a few reads a day).
    async readEquipmentList(){
      const snapshot=!token&&sharedSignIn?await sharedSignIn.request('masters',{}):await authorizedRequest('/api/masters?names=Equipment%20master');
-     if(!Array.isArray(snapshot?.['Equipment master'])||!snapshot['Equipment master'].length)throw Error('Pulse returned no equipment list.');
+     if(!Array.isArray(snapshot?.['Equipment master'])||!snapshot['Equipment master'].length)throw Error('Uptime returned no equipment list.');
      return snapshot['Equipment master'];
    },
-   // Pulse's whole breakdown list, every site, for Pulse-II's stored copy (pulse-breakdown-mirror.mjs).
-   // The saved Pulse service account reads it directly; otherwise a recent Pulse-II sign-in with
-   // the Pulse Master Sync menu reads it through Pulse's MIS bridge.
+   // Uptime's whole breakdown list, every site, for MIS's stored copy (pulse-breakdown-mirror.mjs).
+   // The saved Uptime service account reads it directly; otherwise a recent MIS sign-in with
+   // the Pulse Master Sync menu reads it through Uptime's MIS bridge.
    async readFullBreakdownFeed(){
      const rows=token?await authorizedRequest('/api/requests'):sharedSignIn?await sharedSignIn.request('breakdown-mirror',{},null,{menu:'Pulse Master Sync'}):null;
-     if(!token&&!sharedSignIn)throw new Error('Connect Pulse to keep the breakdown copy.');
-     if(!Array.isArray(rows))throw new Error('Pulse returned an invalid breakdown feed.');
+     if(!token&&!sharedSignIn)throw new Error('Connect Uptime to keep the breakdown copy.');
+     if(!Array.isArray(rows))throw new Error('Uptime returned an invalid breakdown feed.');
      return rows;
    },
-   // The same list as Pulse's bytes, unparsed: the copy compares them and parses only a changed list.
+   // The same list as Uptime's bytes, unparsed: the copy compares them and parses only a changed list.
    async readFullBreakdownFeedRaw(){
-     if(!token&&!sharedSignIn)throw new Error('Connect Pulse to keep the breakdown copy.');
+     if(!token&&!sharedSignIn)throw new Error('Connect Uptime to keep the breakdown copy.');
      return token?authorizedRequest('/api/requests',{raw:true}):sharedSignIn.request('breakdown-mirror',{},null,{menu:'Pulse Master Sync',raw:true});
    },
    async readBreakdownRequests({fresh=false,actor}={}){
      if(!token&&sharedSignIn){
-       // One read of Pulse's feed per actor per window; callers only read the rows.
+       // One read of Uptime's feed per actor per window; callers only read the rows.
        const key=String(actor||''),entry=sharedBreakdownReads.get(key);
        if(!fresh&&entry){if(entry.rows&&now()-entry.at<PULSE_FEED_REUSE_MS)return entry.rows;if(entry.pending)return entry.pending;}
-       const pending=sharedSignIn.request('requests',{},actor).then(rows=>{if(!Array.isArray(rows))throw new Error('Pulse returned an invalid breakdown feed.');sharedBreakdownReads.set(key,{at:now(),rows});return rows;})
+       const pending=sharedSignIn.request('requests',{},actor).then(rows=>{if(!Array.isArray(rows))throw new Error('Uptime returned an invalid breakdown feed.');sharedBreakdownReads.set(key,{at:now(),rows});return rows;})
          .finally(()=>{const current=sharedBreakdownReads.get(key);if(current?.pending===pending)sharedBreakdownReads.set(key,{...current,pending:null});});
        sharedBreakdownReads.set(key,{...entry,pending});
        return pending;
      }
-     if(!token)throw new Error('Connect Pulse to fetch breakdown hours.');if(!fresh&&breakdownCache?.token===token&&now()-breakdownCache.at<15000)return breakdownCache.rows;const rows=await authorizedRequest('/api/requests');if(!Array.isArray(rows))throw new Error('Pulse returned an invalid breakdown feed.');breakdownCache={token,at:now(),rows};return rows;},
+     if(!token)throw new Error('Connect Uptime to fetch breakdown hours.');if(!fresh&&breakdownCache?.token===token&&now()-breakdownCache.at<15000)return breakdownCache.rows;const rows=await authorizedRequest('/api/requests');if(!Array.isArray(rows))throw new Error('Uptime returned an invalid breakdown feed.');breakdownCache={token,at:now(),rows};return rows;},
    forActor(actor){return sharedSignIn?{readBreakdownRequests:(options={})=>service.readBreakdownRequests({...options,actor}),verifyTripCard:async(reference,payload)=>{const row=await sharedSignIn.request('verify',{reference,payload},actor);sharedBreakdownReads.delete(String(actor||''));return row;}}:null;},
-   async verifyTripCard(reference,payload){if(!reference)throw new Error('Pulse request reference is required.');const row=await authorizedRequest(`/api/requests/${encodeURIComponent(reference)}/verify`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});breakdownCache=null;return row;},
+   async verifyTripCard(reference,payload){if(!reference)throw new Error('Uptime request reference is required.');const row=await authorizedRequest(`/api/requests/${encodeURIComponent(reference)}/verify`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});breakdownCache=null;return row;},
    sync,
    async connect(credentials){
      if(busy)throw new Error('A master sync is already running.');
-     if(!credentials?.username||!credentials?.password)throw new Error('Enter your Pulse user name and password.');
+     if(!credentials?.username||!credentials?.password)throw new Error('Enter your Uptime user name and password.');
      busy=true;
      try{
        const login=await request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:String(credentials.username),password:String(credentials.password),portal:'operations'})});
-       if(!login?.token||login.role!=='super'||!['admin','super admin'].includes(String(login.permissions?.adminLevel||'').toLowerCase()))throw new Error('Use a Pulse Admin or Super Admin with access to the requested masters. Complete any required password change in Pulse first.');
-       if(PULSE_MASTER_NAMES.some(name=>!masterAccessAllows(login.permissions,name)&&!masterAccessAllows(login.permissions,name,'mobileMasterAccess')))throw new Error('This Pulse account cannot read all requested masters.');
+       if(!login?.token||login.role!=='super'||!['admin','super admin'].includes(String(login.permissions?.adminLevel||'').toLowerCase()))throw new Error('Use a Uptime Admin or Super Admin with access to the requested masters. Complete any required password change in Uptime first.');
+       if(PULSE_MASTER_NAMES.some(name=>!masterAccessAllows(login.permissions,name)&&!masterAccessAllows(login.permissions,name,'mobileMasterAccess')))throw new Error('This Uptime account cannot read all requested masters.');
        const snapshot=await fetchMasters(login.token);
        // Credentials are persisted only through the encrypted integration store.
        await save(login.token,String(credentials.username));if(credentialStore)await credentialStore.write('pulse',{username:String(credentials.username),password:String(credentials.password)});token=login.token;username=String(credentials.username);
@@ -265,8 +265,8 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
      await sharedSignIn?.start();
      await pool.query('CREATE TABLE IF NOT EXISTS pulse_master_links(master_name TEXT NOT NULL,source_id TEXT NOT NULL,local_id BIGINT NOT NULL REFERENCES master_records(id) ON DELETE CASCADE,PRIMARY KEY(master_name,source_id),UNIQUE(local_id))');
      await pool.query('ALTER TABLE pulse_master_links ALTER COLUMN local_id TYPE BIGINT');
-     try{const saved=await credentialStore?.read('pulse-session')||(stateFile?JSON.parse(await readFile(stateFile,'utf8')):{});token=String(saved.token||'');username=String(saved.username||'');}catch(e){if(e.code!=='ENOENT')error='Saved Pulse connection could not be read. Reconnect Pulse.';}
-     let hasSavedCredentials=false;try{hasSavedCredentials=Boolean(await credentialStore?.read('pulse'))}catch{error='Saved legacy Pulse credentials could not be read. Normal Pulse sign-in can reconnect automatically.';}
+     try{const saved=await credentialStore?.read('pulse-session')||(stateFile?JSON.parse(await readFile(stateFile,'utf8')):{});token=String(saved.token||'');username=String(saved.username||'');}catch(e){if(e.code!=='ENOENT')error='Saved Uptime connection could not be read. Reconnect Uptime.';}
+     let hasSavedCredentials=false;try{hasSavedCredentials=Boolean(await credentialStore?.read('pulse'))}catch{error='Saved legacy Uptime credentials could not be read. Normal Uptime sign-in can reconnect automatically.';}
      if(token||hasSavedCredentials||sharedSignIn?.status().connected)void refresh();
      timer=setInterval(()=>{if(token||sharedSignIn?.status().connected)void refresh();},MASTER_SYNC_INTERVAL_MS);timer.unref?.();
    },
@@ -283,7 +283,7 @@ export function registerPulseMasterSync(app,{pool,stateFile,credentialStore,shar
  });
  app.use('/api/masters/:master',(req,res,next)=>{
    if(req.params.master==='Users & employees'&&/^\/\d+\/password\/?$/.test(req.path))return next();
-   if(!['GET','HEAD'].includes(req.method)&&(req.params.master===PULSE_REGION_MASTER||(service.status().connected&&PULSE_MASTER_NAMES.includes(req.params.master))))return res.status(409).json({error:'This master is synced from Pulse. Make changes in Pulse; Nexus refreshes automatically.'});
+   if(!['GET','HEAD'].includes(req.method)&&(req.params.master===PULSE_REGION_MASTER||(service.status().connected&&PULSE_MASTER_NAMES.includes(req.params.master))))return res.status(409).json({error:'This master is synced from Uptime. Make changes in Uptime; Nexus refreshes automatically.'});
    next();
  });
  return service;

@@ -19,8 +19,8 @@ export const MIS_BOT_COMMANDS=[
  {command:'stop',description:'Turn off messages here'},
 ];
 const TELEGRAM_PAGE='https://pulse-ll.cmll.in/?page=telegram';
-const CONNECT_STEPS=`To connect: sign in to Pulse-II, open Telegram Integration (${TELEGRAM_PAGE}) and press "Connect my Telegram". The link opens this chat and connects your login.`;
-export const MIS_BOT_HELP=['Caliber Pulse-II MIS bot','','It sends you:','• Shift and VLB batch alerts for your site','• Reports such as the speed report','• Approval requests and release updates','• Updates on your MIS tickets','','Commands:','/status – is this Telegram connected?','/stop – turn off messages here','/help – this message','',CONNECT_STEPS].join('\n');
+const CONNECT_STEPS=`To connect: sign in to MIS, open Telegram Integration (${TELEGRAM_PAGE}) and press "Connect my Telegram". The link opens this chat and connects your login.`;
+export const MIS_BOT_HELP=['Caliber 1 MIS MIS bot','','It sends you:','• Shift and VLB batch alerts for your site','• Reports such as the speed report','• Approval requests and release updates','• Updates on your MIS tickets','','Commands:','/status – is this Telegram connected?','/stop – turn off messages here','/help – this message','',CONNECT_STEPS].join('\n');
 const shownDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString('en-GB',{timeZone:'Asia/Kolkata'}).replace(/\//g,'-')};
 const equal=(a,b)=>{const x=Buffer.from(String(a||'')),y=Buffer.from(String(b||''));return x.length===y.length&&x.length>0&&timingSafeEqual(x,y)};
 export const MIS_TELEGRAM_SCHEMA=`
@@ -92,7 +92,7 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
  }));
  app.post('/api/mis-telegram/test',...admin,wrap(async(req,res)=>{
   const config=await read();if(!config.enabled||!config.adminChatId)invalid('Enable Telegram and enter the admin chat ID first.');
-  await call(config,'sendMessage',{chat_id:config.adminChatId,text:'Caliber Pulse-II MIS Telegram connection is working.',disable_web_page_preview:true});res.json({sent:true});
+  await call(config,'sendMessage',{chat_id:config.adminChatId,text:'Caliber 1 MIS MIS Telegram connection is working.',disable_web_page_preview:true});res.json({sent:true});
  }));
  // A SAMPLE release approval to the approvers' linked Telegram, to check the format. Its buttons do nothing.
  app.post('/api/mis-telegram/test-release-approval',...admin,wrap(async(req,res)=>{
@@ -148,17 +148,17 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
     const {rows}=await pool.query('SELECT login_name,linked_at FROM mis_telegram_links WHERE chat_id=$1 ORDER BY login_name',[chatId]);
     const logins=rows.map(row=>String(row.login_name).toUpperCase()),named=logins.join(', ');
     let text;
-    if(name==='start')text=rows.length?`Welcome back. This Telegram is connected to Pulse-II login ${named}.\n\nSend /help to see what I send.`:`Welcome to the Caliber Pulse-II MIS bot.\n\n${CONNECT_STEPS}`;
+    if(name==='start')text=rows.length?`Welcome back. This Telegram is connected to MIS login ${named}.\n\nSend /help to see what I send.`:`Welcome to the Caliber 1 MIS MIS bot.\n\n${CONNECT_STEPS}`;
     else if(name==='help')text=MIS_BOT_HELP;
-    else if(name==='status')text=rows.length?['This Telegram is connected to Pulse-II:',...rows.map(row=>`• ${String(row.login_name).toUpperCase()}${shownDate(row.linked_at)?' (since '+shownDate(row.linked_at)+')':''}`),'','Send /stop to turn off messages here.'].join('\n'):`This Telegram is not connected to any Pulse-II login.\n\n${CONNECT_STEPS}`;
+    else if(name==='status')text=rows.length?['This Telegram is connected to MIS:',...rows.map(row=>`• ${String(row.login_name).toUpperCase()}${shownDate(row.linked_at)?' (since '+shownDate(row.linked_at)+')':''}`),'','Send /stop to turn off messages here.'].join('\n'):`This Telegram is not connected to any MIS login.\n\n${CONNECT_STEPS}`;
     else if(name==='stop'){
-     if(!rows.length)text='This Telegram is not connected, so Pulse-II sends nothing here.';
+     if(!rows.length)text='This Telegram is not connected, so MIS sends nothing here.';
      // Approvals reach the owner here too, so one tap on the menu never cuts them off: /stop asks, /stop yes does it.
-     else if(argument!=='yes')text=`This stops every Pulse-II message to this Telegram for login ${named}, approval requests too.\n\nTo confirm, send: /stop yes`;
+     else if(argument!=='yes')text=`This stops every MIS message to this Telegram for login ${named}, approval requests too.\n\nTo confirm, send: /stop yes`;
      else{
       const removed=(await pool.query('DELETE FROM mis_telegram_links WHERE chat_id=$1 RETURNING login_name',[chatId])).rows.map(row=>String(row.login_name).toUpperCase());
       req.audit={eventType:'Integration',module:'Telegram',action:'Telegram turned off with /stop',targetType:'Telegram',targetReference:removed.join(', ').slice(0,200),details:{logins:removed}};
-      text=`Done. Pulse-II messages to this Telegram are off for login ${removed.join(', ')}.\n\nTo turn them on again, press "Connect my Telegram" in Telegram Integration (${TELEGRAM_PAGE}).`;
+      text=`Done. MIS messages to this Telegram are off for login ${removed.join(', ')}.\n\nTo turn them on again, press "Connect my Telegram" in Telegram Integration (${TELEGRAM_PAGE}).`;
      }
     }
     else text='I do not know that command. Send /help to see what I can do.';
@@ -187,7 +187,7 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
    await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
   // Linking is committed before the optional welcome message; a Telegram outage cannot undo it.
-  await call(config,'sendMessage',{chat_id:String(message.chat.id),text:linked?'Your Caliber Pulse-II MIS account is connected. Ticket resolution updates will appear here.\n\nSend /help to see what I send.':`This connect link has expired or was already used.\n\n${CONNECT_STEPS}`}).catch(()=>{});
+  await call(config,'sendMessage',{chat_id:String(message.chat.id),text:linked?'Your Caliber 1 MIS MIS account is connected. Ticket resolution updates will appear here.\n\nSend /help to see what I send.':`This connect link has expired or was already used.\n\n${CONNECT_STEPS}`}).catch(()=>{});
   res.json({ok:true});
  }));
  // A row with a photo (the site picture of a batch completion report) goes as one photo with the
@@ -206,7 +206,7 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
  // its caption. The PDF is the point of the row, so a refused document is tried again later rather than sent as text.
  const sendDocument=async(config,fields,pdf,filename)=>{
   const form=new FormData();for(const [k,v] of Object.entries(fields))if(v)form.append(k,String(v));
-  form.append('document',new Blob([pdf],{type:'application/pdf'}),filename||'Pulse-II.pdf');
+  form.append('document',new Blob([pdf],{type:'application/pdf'}),filename||'MIS.pdf');
   const encoded=new Response(form);
   const body=Buffer.from(await encoded.arrayBuffer());
   const response=await fetchImpl(`https://api.telegram.org/bot${config.botToken}/sendDocument`,{method:'POST',headers:{'Content-Type':encoded.headers.get('content-type')},body,signal:AbortSignal.timeout(60000)});
@@ -277,7 +277,7 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
   // The bot's name and state, for the Automation Centre channel steps. No token.
   async botInfo(){const config=await read();return {ready:Boolean(config.enabled&&config.webhookReady&&config.botToken),botUsername:config.botUsername||''};},
   // A test post to a linked channel, sent at once so the page can show Telegram's answer.
-  async postNow(chatId,text){const config=await read();if(!config.enabled||!config.webhookReady)invalid('Enable the Pulse-II Telegram bot first (Telegram Integration page).');
+  async postNow(chatId,text){const config=await read();if(!config.enabled||!config.webhookReady)invalid('Enable the MIS Telegram bot first (Telegram Integration page).');
    await call(config,'sendMessage',{chat_id:String(chatId),text:String(text).slice(0,4000),disable_web_page_preview:true});return true;},
   start(){if(!timer){timer=setInterval(()=>void drain(),10000);timer.unref?.();void ensureWebhook();}},
   // Sends at once (not through the outbox) a message with buttons to one private chat.
@@ -290,7 +290,7 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
    if(!await automationOn('mis-ticket'))return;
    const targets=new Set();if(config.adminChatId)targets.add(config.adminChatId);
    if(event==='resolved'){const {rows}=await pool.query('SELECT chat_id FROM mis_telegram_links WHERE login_name=$1',[String(ticket.creatorLogin||'').toLowerCase()]);if(rows[0])targets.add(rows[0].chat_id);}
-   const text=`Caliber Pulse-II MIS\nTicket ${ticket.reference} ${event==='resolved'?'resolved':'created'}\nSite: ${ticket.site}\nPriority: ${ticket.priority}\n${event==='resolved'?String(ticket.resolutionMessage||'Resolution available in MIS.'):String(ticket.message||'Audio description available in MIS.')}\nhttps://pulse-ll.cmll.in/?page=tickets`.slice(0,4000);
+   const text=`Caliber 1 MIS MIS\nTicket ${ticket.reference} ${event==='resolved'?'resolved':'created'}\nSite: ${ticket.site}\nPriority: ${ticket.priority}\n${event==='resolved'?String(ticket.resolutionMessage||'Resolution available in MIS.'):String(ticket.message||'Audio description available in MIS.')}\nhttps://pulse-ll.cmll.in/?page=tickets`.slice(0,4000);
    for(const chatId of targets)await pool.query('INSERT INTO mis_telegram_outbox(event_key,chat_id,message) VALUES($1,$2,$3) ON CONFLICT(event_key) DO NOTHING',[`${event}:${ticket.reference}:${chatId}`,chatId,text]);
    // A11's Telegram channel, when linked: once per ticket event.
    await queueChannelCopy(pool,{eventKey:`${event}:${ticket.reference}`,message:text}).catch(()=>{});

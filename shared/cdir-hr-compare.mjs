@@ -1,28 +1,28 @@
-// C-Dir against HR Pulse (owner, 5 Dec 2026: "C-Dir should now be connected to employee master with HR only").
+// C-Dir against HR (owner, 5 Dec 2026: "C-Dir should now be connected to employee master with HR only").
 // Stage 1 of that work: a comparison that changes nothing. It tells how far C-Dir's own hand-kept people are from the
-// people HR Pulse holds, before C-Dir is switched to read HR Pulse's people and its edit buttons are removed.
+// people HR holds, before C-Dir is switched to read HR's people and its edit buttons are removed.
 //
-// The HR Pulse side is Employee Master as Pulse-II holds it: HR Pulse's lines are copied into it every minute
+// The HR side is Employee Master as MIS holds it: HR's lines are copied into it every minute
 // (shared/hr-employee-changes.mjs): name, site, department, designation, category, reports-to and mobile. A person
-// counts as held by HR Pulse when the line is on HR's list (hrListed true) and not marked LEFT. Nothing here reads the
+// counts as held by HR when the line is on HR's list (hrListed true) and not marked LEFT. Nothing here reads the
 // old ERP lists.
 //
 // A person is found by the number of the Employee ID (CMPL123 = CMLL123 = 123).
-//   matched      on HR Pulse's list, every compared field the same
-//   different    on HR Pulse's list, at least one field differs; a field HR Pulse holds blank is listed apart ("HR blank"),
-//                because after the switch HR Pulse's value is shown
-//   onlyCdir     a working person of C-Dir that HR Pulse does not hold, with why
-//   onlyHr       a working person of HR Pulse that C-Dir has no line for
-//   vacant       C-Dir's empty posts (HR Pulse has no record of a post)
-//   resigned     C-Dir lines marked RESIGNED; one whom HR Pulse still holds as working is listed under different (Status)
+//   matched      on HR's list, every compared field the same
+//   different    on HR's list, at least one field differs; a field HR holds blank is listed apart ("HR blank"),
+//                because after the switch HR's value is shown
+//   onlyCdir     a working person of C-Dir that HR does not hold, with why
+//   onlyHr       a working person of HR that C-Dir has no line for
+//   vacant       C-Dir's empty posts (HR has no record of a post)
+//   resigned     C-Dir lines marked RESIGNED; one whom HR still holds as working is listed under different (Status)
 // Server: server/routes/cdir-hr-compare.mjs. Screen: src/cdir-hr-compare.jsx (Masters › Employee Master).
 import {employeeNumber,recordNumber} from './hr-employee-master.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {CDIR_MASTERS} from './cdir-masters.mjs';
 
 export const CDIR_HR_FIELDS=Object.freeze([['name','Name'],['site','Site'],['department','Department'],['designation','Designation'],['category','Category'],['reportingTo','Reports to'],['mobile','Mobile']]);
-export const CDIR_HR_GROUPS=Object.freeze([['matched','Same in both'],['different','Different'],['onlyCdir','Only in C-Dir'],['onlyHr','Only in HR Pulse'],['vacant','Vacant posts'],['resigned','Resigned in C-Dir']]);
-export const ONLY_CDIR_REASONS=Object.freeze({noId:'No Emp ID in C-Dir',notInMaster:'Not in Employee Master',left:'HR Pulse marks LEFT',notListed:'Not on HR Pulse list'});
+export const CDIR_HR_GROUPS=Object.freeze([['matched','Same in both'],['different','Different'],['onlyCdir','Only in C-Dir'],['onlyHr','Only in HR'],['vacant','Vacant posts'],['resigned','Resigned in C-Dir']]);
+export const ONLY_CDIR_REASONS=Object.freeze({noId:'No Emp ID in C-Dir',notInMaster:'Not in Employee Master',left:'HR marks LEFT',notListed:'Not on HR list'});
 
 const text=value=>value===null||value===undefined?'':String(value).trim();
 const caps=value=>text(value).replace(/\s+/g,' ').toUpperCase();
@@ -32,7 +32,7 @@ const site=value=>canonicalSiteName(value)||letters(value).toLowerCase();
 const same={name:(a,b)=>letters(a)===letters(b),site:(a,b)=>site(a)===site(b),department:(a,b)=>letters(a)===letters(b),designation:(a,b)=>letters(a)===letters(b),
  category:(a,b)=>letters(a)===letters(b),reportingTo:(a,b)=>letters(a)===letters(b),mobile:(a,b)=>phone(a)===phone(b)};
 
-// What HR Pulse holds for a person, read from the Employee Master line.
+// What HR holds for a person, read from the Employee Master line.
 export const hrSide=(record={})=>({name:text(record.name||record.employee),site:text(record.site||record.currentLocation||record.location),
  department:text(record.currentDepartmentName||record.departmentName),designation:text(record.currentDesignationName||record.designationName),
  category:text(record.hrCategory),reportingTo:text(record.hrReportingTo),mobile:text(record.hrContact)});

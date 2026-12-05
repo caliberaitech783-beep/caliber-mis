@@ -18,7 +18,7 @@ export default function ApproverTelegramNotice({ session }) {
   const call = async (path, method = "GET") => {
     const response = await fetch(path, { method, cache: "no-store", headers: { Authorization: "Bearer " + token } });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || "Could not reach Pulse-II.");
+    if (!response.ok) throw new Error(body.error || "Could not reach MIS.");
     return body;
   };
   // Once per sign-in: does this login approve anything?
@@ -59,7 +59,7 @@ export default function ApproverTelegramNotice({ session }) {
     <section className="telegram-gate" role="dialog" aria-modal="true" aria-labelledby="approver-telegram-title">
       <header><span><Send /></span><div><small>Attendance Approval (Trip Cards)</small><h2 id="approver-telegram-title">Connect your Telegram for approvals</h2></div></header>
       <div className="telegram-gate-body">
-        <p>You approve attendance in Pulse-II:</p>
+        <p>You approve attendance in MIS:</p>
         <ul className="approver-telegram-roles">{rolesText(roles).map((line) => <li key={line}><b>{line}</b></li>)}</ul>
         <p>Approval messages come on Telegram: one per site with every day waiting for you, and an Approve / Send back button for each day. Your login has not connected Telegram, so they do not reach you.</p>
         <ol>

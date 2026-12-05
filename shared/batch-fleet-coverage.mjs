@@ -1,6 +1,6 @@
 // Every machine of a batch's site needs an answer for the shift (owner, 25 Nov 2026): if a site has
 // 100 VLB, 23 ELB and 15 LMV machines, each one is either on a saved card of the batch or has a
-// status: breakdown / maintenance from Pulse-1, or an idle reason. The batch page counts and lists
+// status: breakdown / maintenance from Uptime, or an idle reason. The batch page counts and lists
 // the machines with no answer yet, book by book. It warns and never stops a lock or a close.
 import {canonicalSiteName,equipmentSiteName} from './site-location.mjs';
 import {masterCategory,assetBookKind} from './equipment-kind.mjs';
@@ -16,7 +16,7 @@ export const COVERAGE_BOOKS=Object.freeze([
 const text=value=>String(value??'').trim();
 
 // What a VLB, ELB or LMV machine with no card can be answered with (owner, 25 Nov 2026, part 2; ELB too and
-// "Breakdown not in Pulse-1" added 26 Nov 2026). Pulse is read from Pulse-1; an answer by hand is chosen by the MIS user,
+// "Breakdown not in Uptime" added 26 Nov 2026). Uptime is read from Uptime; an answer by hand is chosen by the MIS user,
 // with a written reason. An ELB machine is also answered by its ELB saved on the ELB fleet list.
 export const IDLE_REASONS=Object.freeze({
  no_operator:'No operator',
@@ -29,10 +29,10 @@ export const IDLE_REASONS=Object.freeze({
  used_shift1_12h:'Already used in shift 1 for 12 HRS',
  custom:'Custom',
 });
-// The answers by hand: the idle reasons, and a breakdown Pulse-1 has no entry for (counted as BD).
+// The answers by hand: the idle reasons, and a breakdown Uptime has no entry for (counted as BD).
 const {used_shift1_12h,custom,...BASE_IDLE}=IDLE_REASONS;
-export const HAND_ANSWERS=Object.freeze({...BASE_IDLE,breakdown_not_in_pulse:'Breakdown not in Pulse-1',used_shift1_12h,custom});
-export const ANSWER_LABELS=Object.freeze({card:'Card saved',pulse:'Breakdown / maintenance (Pulse-1)',pulse_idle:'Idle in Pulse-1',pulse_partial:'Part-shift breakdown in Pulse-1: card needed',...HAND_ANSWERS});
+export const HAND_ANSWERS=Object.freeze({...BASE_IDLE,breakdown_not_in_pulse:'Breakdown not in Uptime',used_shift1_12h,custom});
+export const ANSWER_LABELS=Object.freeze({card:'Card saved',pulse:'Breakdown / maintenance (Uptime)',pulse_idle:'Idle in Uptime',pulse_partial:'Part-shift breakdown in Uptime: card needed',...HAND_ANSWERS});
 export const ANSWER_BOOKS=Object.freeze(['vlb','elb','lmv']);
 export const MIN_REASON_LENGTH=3;
 const ANSWERED=new Set(['card','pulse','pulse_idle',...Object.keys(HAND_ANSWERS)]);
@@ -117,14 +117,14 @@ function bookCoverage(book,roster,answers,assets,saved=new Map(),pulse=null){
   if(answer.fleetStatus)row.fleetStatus=answer.fleetStatus;
   row.cards.push(...answer.cards);
  }
- // A saved Pulse-1 or idle answer of a machine at the site. A card always wins over it.
+ // A saved Uptime or idle answer of a machine at the site. A card always wins over it.
  for(const [assetId,entry] of saved){
   const row=rows.get(String(assetId));if(!row)continue;
   row.saved=entry;
   if(!row.answer&&ANSWERED.has(entry.status))row.answer=entry.status;
   if(!row.answer&&entry.status==='pulse_partial')row.note=ANSWER_LABELS.pulse_partial;
  }
- // What Pulse-1 holds for the shift answers a machine nobody answered by hand (owner, 25 Nov 2026): a whole-shift
+ // What Uptime holds for the shift answers a machine nobody answered by hand (owner, 25 Nov 2026): a whole-shift
  // breakdown / maintenance, or an idle request. A part-shift breakdown means the machine also worked, so a card is needed.
  if(pulse)for(const row of rows.values()){
   const status=pulse.get(row.assetId);if(!status)continue;
@@ -159,13 +159,13 @@ function cardAnswers(records){
 // vlbRecords and lmvRecords: the batch's saved cards. elbFleet: the batch's ELB fleet list (a line counts once its
 // ELB is saved with a shift status, as Close batch reads it). answers: the batch's saved answers by hand of
 // VLB, ELB and LMV machines, [{book,assetId,status,reason,breakdownHours,...}].
-// pulse: Pulse-II's copy of Pulse's breakdown list and the batch's shift, {rows,window,now,readAt,error}; without it the
-// page says Pulse-1 could not be read and machines are answered by card or by hand only.
+// pulse: MIS's copy of Uptime's breakdown list and the batch's shift, {rows,window,now,readAt,error}; without it the
+// page says Uptime could not be read and machines are answered by card or by hand only.
 export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],elbFleet=[],elbRecords=[],answers=[],pulse=null}={}){
  const index=new Map(assets.map(asset=>[String(asset.id),asset]));
  const roster=siteRoster(assets,site);
  const savedFor=book=>new Map(answers.filter(one=>one.book===book).map(one=>[String(one.assetId),one]));
- const pulseRead=pulse?.rows&&pulse?.window?{ok:true,readAt:pulse.readAt||null}:{ok:false,error:pulse?.error||(pulse?.window===null?'The batch shift has no Shift Master start time.':'Pulse-1 could not be read.')};
+ const pulseRead=pulse?.rows&&pulse?.window?{ok:true,readAt:pulse.readAt||null}:{ok:false,error:pulse?.error||(pulse?.window===null?'The batch shift has no Shift Master start time.':'Uptime could not be read.')};
  const pulseFor=list=>{
   if(!pulseRead.ok)return null;
   const requests=sitePulseRequests(pulse.rows,site),out=new Map();

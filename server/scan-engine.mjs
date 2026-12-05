@@ -1,17 +1,17 @@
-// Scan engine: reads scanned VLB/ELB cards with Gemini outside Pulse-II.
+// Scan engine: reads scanned VLB/ELB cards with Gemini outside MIS.
 //
 // Started on its own Azure Web App with `node server/scan-engine.mjs`. The
 // supervisor (this file without MIS_SCAN_ENGINE_LANE) starts one child process
 // per site in MIS_SCAN_ENGINE_SITES, plus one "other" child for every site not
 // listed, and restarts any child that exits. Each child has its own event loop,
 // its own database connections and its site's own Gemini key, so one site's
-// upload never waits behind another's and never slows Pulse-II's pages.
+// upload never waits behind another's and never slows MIS's pages.
 //
 // Each child claims cards with a lease (see scan-extraction-queue.mjs). On
 // SIGTERM (Azure stopping or redeploying the app) a child stops taking new
 // cards, lets the cards it is reading finish for up to DRAIN_MS, hands any
 // unfinished card back to the queue and exits, so a deploy loses no card and
-// re-reads none. Pulse-II reads any site whose engine is not running.
+// re-reads none. MIS reads any site whose engine is not running.
 import http from 'node:http';
 import {fork} from 'node:child_process';
 import {fileURLToPath} from 'node:url';

@@ -1,15 +1,15 @@
-// A site move made in Pulse-II reaches HR Pulse at once (owner, 23 Nov 2026: "it should be two-way ... anything
+// A site move made in MIS reaches HR at once (owner, 23 Nov 2026: "it should be two-way ... anything
 // which MIS changes during batch creation should get auto updated in HR employee master also").
 //
 // The one change the MIS makes to an employee while a batch is made is the site move with an OTP on a card
 // (server/routes/employee-site-move.mjs). When such a move changes the site held today, it is written to
 // mis_hr_site_move_outbox in the same transaction, so a move can never be saved without its message.
-// This service sends the waiting ones to HR Pulse: right after the OTP, and again every minute until HR Pulse
-// answers. HR Pulse takes a move once (its id), so sending one twice is harmless.
-//  - "applied": HR Pulse's Employee Master shows the new site; the move is kept there as an approved transfer.
-//  - "held": HR Pulse could not place it (for example the number is on two lines there). Nothing changed in
-//    HR Pulse; the reason is shown on Sync all masters, and HR corrects its line.
-// A move that came from HR Pulse (a transfer, or its master) and a move that only fills in history are never sent.
+// This service sends the waiting ones to HR: right after the OTP, and again every minute until HR
+// answers. HR takes a move once (its id), so sending one twice is harmless.
+//  - "applied": HR's Employee Master shows the new site; the move is kept there as an approved transfer.
+//  - "held": HR could not place it (for example the number is on two lines there). Nothing changed in
+//    HR; the reason is shown on Sync all masters, and HR corrects its line.
+// A move that came from HR (a transfer, or its master) and a move that only fills in history are never sent.
 export const HR_SITE_MOVE_OUTBOX_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_hr_site_move_outbox(
  move_id BIGINT PRIMARY KEY,payload JSONB NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),tries INTEGER NOT NULL DEFAULT 0,
  last_try_at TIMESTAMPTZ,sent_at TIMESTAMPTZ,outcome TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '')`;
@@ -24,7 +24,7 @@ const RECENT_SQL=`SELECT move_id,payload,created_at,sent_at,tries,outcome,detail
  WHERE sent_at IS NULL OR outcome='held' ORDER BY move_id DESC LIMIT 50`;
 const text=value=>value===null||value===undefined?'':String(value).trim();
 
-// What HR Pulse is told about a move: who, from where to where, from which date, who asked and who gave the OTP.
+// What HR is told about a move: who, from where to where, from which date, who asked and who gave the OTP.
 export const siteMovePayload=({moveId,employeeId,name,from,to,fromDate,requestedBy,requestedName,approvedBy,card})=>({moveId:String(moveId),employeeId:text(employeeId),name:text(name),fromSite:text(from),toSite:text(to),fromDate:text(fromDate),
  requestedBy:text(requestedBy),requestedName:text(requestedName),approvedBy:(Array.isArray(approvedBy)?approvedBy:[]).map(text).filter(Boolean),card:{door:text(card?.door),cardNo:text(card?.cardNo)}});
 
@@ -44,7 +44,7 @@ export function createHrSiteMoveOutbox({pool,hr}){
     if(outcome==='held')held++;else sent++;
    }catch(error){
     failed++;
-    await pool.query(FAILED_SQL,[row.move_id,(error?.status?error.message:'HR Pulse did not answer.').slice(0,500)]).catch(()=>{});
+    await pool.query(FAILED_SQL,[row.move_id,(error?.status?error.message:'HR did not answer.').slice(0,500)]).catch(()=>{});
    }
   }
   return {sent,held,failed};

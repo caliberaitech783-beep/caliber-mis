@@ -10,7 +10,7 @@ test('manual VLB location resolves from the account without guessing across mult
  assert.equal(manualLogBookLocation({location:'Jayant OC'}, {sites:['Sasti OC'].map(canonicalSiteName)}),'');
 });
 
-test('account site uses the current Pulse master and falls back to sign-in when the master has no site',()=>{
+test('account site uses the current Uptime master and falls back to sign-in when the master has no site',()=>{
  const session={login:'ADMIN01',name:'Admin',location:'Old site'},scope={sites:null};
  const users=[{login:'other',site:'Other site'},{login:'admin01',employee:'Admin',site:'Sasti OC'}];
  assert.equal(logBookAccountLocation(session,scope,users),'Sasti OC');

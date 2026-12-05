@@ -85,7 +85,7 @@ export function DayStepsView({ReportSection,site,date,first=3,day=null,dayError=
 }
 
 // The steps with their reads. The approvals are read first; the attendance register (the one read here that may wait
-// for HR Pulse) is asked only when the date has a day behind it. refresh: a number the owner's Refresh button raises.
+// for HR) is asked only when the date has a day behind it. refresh: a number the owner's Refresh button raises.
 export default function DaySteps({session,fetcher,ReportSection,site,date,first=3,refresh=0}){
  const [day,setDay]=useState(null),[dayError,setDayError]=useState('');
  const [people,setPeople]=useState(null),[peopleError,setPeopleError]=useState(''),[peopleReading,setPeopleReading]=useState(false);

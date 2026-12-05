@@ -57,9 +57,9 @@ test('the mismatch box shows one pair at a time with the two columns, the sugges
  const EquipmentAliasOtpPanel=props=>React.createElement('div',{className:'otp-panel'},'OTP for '+props.alias.writtenText);
  const {ScanAliasMismatchDialog}=await compile('scan-alias-mismatch-dialog.jsx',{React,useState:h.useState,useEffect:h.useEffect,useRef:h.useRef,useMemo:h.useMemo,EquipmentAliasOtpPanel,nextMismatchPair,mismatchPairCount,matchesSmartSearch},['ScanAliasMismatchDialog']);
  const html=renderToStaticMarkup(React.createElement(ScanAliasMismatchDialog,{session,batchLabel:'DCH (East) · 01-11-2026 · Shift I',data,busy:false,error:'',approver:{login:'nitish'},approverTelegramLinked:true,skippedPairs:new Set(),skippedCategories:new Set(),onPair(){},onSkipPair(){},onSkipCategory(){},onClose(){},onRefresh(){}}));
- assert.match(html,/Equipment mismatch · trip cards vs Pulse/);assert.match(html,/Category 1 of 2 · Tippers \(trip card header\) · 1 pair\(s\) pending · 2 in all/);
- assert.match(html,/Pulse tippers at this site, not found on any card/);assert.match(html,/DEMO732-00211/);assert.match(html,/suggested by number/);
- assert.match(html,/Card tippers not found in Pulse/);assert.match(html,/V 732<\/strong> read as Volvo · No\. 732 · 3 row\(s\) on 3 card\(s\)/);
+ assert.match(html,/Equipment mismatch · trip cards vs Uptime/);assert.match(html,/Category 1 of 2 · Tippers \(trip card header\) · 1 pair\(s\) pending · 2 in all/);
+ assert.match(html,/Uptime tippers at this site, not found on any card/);assert.match(html,/DEMO732-00211/);assert.match(html,/suggested by number/);
+ assert.match(html,/Card tippers not found in Uptime/);assert.match(html,/V 732<\/strong> read as Volvo · No\. 732 · 3 row\(s\) on 3 card\(s\)/);
  assert.doesNotMatch(html,/L21/,'only one pair on screen');assert.match(html,/Pair and continue to OTP/);assert.match(html,/Skip this pair/);assert.match(html,/Skip category/);
  const h2=hooks();const pending={...data,categories:[{...data.categories[0],right:[{...data.categories[0].right[0],alias:{id:'a1',status:'pending',writtenText:'V 732',otps:[]}}]},data.categories[1]]};
  const mod=await compile('scan-alias-mismatch-dialog.jsx',{React,useState:h2.useState,useEffect:h2.useEffect,useRef:h2.useRef,useMemo:h2.useMemo,EquipmentAliasOtpPanel,nextMismatchPair,mismatchPairCount,matchesSmartSearch},['ScanAliasMismatchDialog']);
@@ -67,7 +67,7 @@ test('the mismatch box shows one pair at a time with the two columns, the sugges
  assert.match(resumed,/OTP for V 732/,'a pending pair resumes at its OTP step');assert.doesNotMatch(resumed,/Pair and continue to OTP/);
  const h3=hooks();const empty=await compile('scan-alias-mismatch-dialog.jsx',{React,useState:h3.useState,useEffect:h3.useEffect,useRef:h3.useRef,useMemo:h3.useMemo,EquipmentAliasOtpPanel,nextMismatchPair,mismatchPairCount,matchesSmartSearch},['ScanAliasMismatchDialog']);
  const done=renderToStaticMarkup(React.createElement(empty.ScanAliasMismatchDialog,{session,batchLabel:'x',data:{...data,categories:data.categories.map(c=>({...c,right:[]}))},busy:false,error:'',skippedPairs:new Set(),skippedCategories:new Set(),onPair(){},onSkipPair(){},onSkipCategory(){},onClose(){},onRefresh(){}}));
- assert.match(done,/All written machines in this batch match Pulse/);assert.match(done,/Start card review/);
+ assert.match(done,/All written machines in this batch match Uptime/);assert.match(done,/Start card review/);
 });
 
 test('the OTP panel always offers the approver route and the emergency route, and reports an unlinked approver',async()=>{
@@ -84,14 +84,14 @@ test('the OTP panel always offers the approver route and the emergency route, an
  assert.match(html,/OTP sent to NITISH by Telegram · (?:8:[0-5]\d|9:00) left/);assert.match(html,/aria-label="Equipment mapping OTP"/);assert.match(html,/Resend to NITISH/);assert.match(html,/Emergency OTP to site PM…/,'the emergency route stays visible while a code is live');
 });
 
-test('manual entry pairs a typed machine with a Pulse record at the site',async()=>{
+test('manual entry pairs a typed machine with a Uptime record at the site',async()=>{
  const h=hooks();
  const EquipmentAliasOtpPanel=()=>React.createElement('div',null,'otp');
  const aliasApi=()=>async()=>({});
  const {ManualAliasDialog}=await compile('manual-alias-dialog.jsx',{React,useState:h.useState,useEffect:h.useEffect,useRef:h.useRef,EquipmentAliasOtpPanel,aliasApi,aliasForSelection,searchSiteDoors,doorLabel,canonicalSiteName},['ManualAliasDialog']);
  const assets=[{id:'1',door:'DEMO21-00179',name:'DEMO21-00179',kind:'equipment',site:'Dudhichua East OB'},{id:'2',door:'VPC131',kind:'equipment',site:'Dudhichua East OB'},{id:'9',door:'LPC 21',kind:'equipment',site:'Jayant OC'}];
  const html=renderToStaticMarkup(React.createElement(ManualAliasDialog,{session,kind:'equipment',written:'L21',site:'Dudhichua East OB',assets,otpEnabled:true,onPaired(){},onDismiss(){}}));
- assert.match(html,/Written machine not in Pulse/);assert.match(html,/<strong>L21<\/strong> is not a door of any machine at Dudhichua East OB/);
+ assert.match(html,/Written machine not in Uptime/);assert.match(html,/<strong>L21<\/strong> is not a door of any machine at Dudhichua East OB/);
  assert.match(html,/DEMO21-00179<\/strong><em> suggested by number/);assert.doesNotMatch(html,/LPC 21/,'other sites stay out');assert.match(html,/Pair and continue to OTP/);
 });
 

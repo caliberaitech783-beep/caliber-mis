@@ -31,10 +31,10 @@ test('POST /api/client-errors stores the report for the signed-in user and the s
  const call=(path,method='GET',body,auth='anoop')=>fetch(base+path,{method,headers:{...(auth?{Authorization:auth}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}).then(async r=>({status:r.status,data:await r.json()}));
  assert.equal((await call('/api/client-errors','POST',{message:'boom'},'')).status,401);
  assert.equal((await call('/api/client-errors','POST',{})).status,400);
- const stored=await call('/api/client-errors','POST',{kind:'render',message:"Cannot read properties of undefined (reading 'length')",stack:'TypeError: ...\n at ScanPage',componentStack:'\n at ScanDuplicateList',url:'/?batch=b1&token=xyz',uiVersion:'1111111',screen:'Caliber Pulse-II — VLB Scan'});
+ const stored=await call('/api/client-errors','POST',{kind:'render',message:"Cannot read properties of undefined (reading 'length')",stack:'TypeError: ...\n at ScanPage',componentStack:'\n at ScanDuplicateList',url:'/?batch=b1&token=xyz',uiVersion:'1111111',screen:'Caliber 1 MIS — VLB Scan'});
  assert.equal(stored.status,200);assert.equal(stored.data.recorded,true);
  assert.equal(logged.length,1);
- assert.match(logged[0],/Browser error \(render\) for anoop on Caliber Pulse-II — VLB Scan · ui 1111111 · server abc1234: Cannot read properties/);
+ assert.match(logged[0],/Browser error \(render\) for anoop on Caliber 1 MIS — VLB Scan · ui 1111111 · server abc1234: Cannot read properties/);
  assert.match(logged[0],/at ScanDuplicateList/);
  assert.equal((await call('/api/client-errors')).status,403);
  const listed=await call('/api/client-errors','GET',null,'admin');

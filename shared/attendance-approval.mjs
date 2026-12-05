@@ -326,7 +326,7 @@ export function unlockDay(saved,{login,name,at,reason,approvedBy=[],otpId}){
 export function unlockOtpMessage({site,region,date,dates=[],requestedBy,reason,otp,minutes}){
  const selected=[...new Set((dates.length?dates:[date]).filter(Boolean))].sort();
  const when=selected.length===1?fmtDate(selected[0]):`${selected.length} selected dates: ${selected.map(fmtDate).join(', ')}`;
- return ['🔓 PULSE-II · ATTENDANCE UNLOCK',
+ return ['🔓 MIS · ATTENDANCE UNLOCK',
   `${requestedBy} asks to unlock ${site} · ${when}${region?` (${region})`:''} to reopen its batches.`,
   `Reason: ${reason}`,'',
   `OTP ${otp}, valid ${minutes} minutes. Only a Director can reopen this day: share it only if it should be reopened. It then goes through Site HR, Office HR, RHR and Directors again.`].join('\n');

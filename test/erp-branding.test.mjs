@@ -8,6 +8,6 @@ test('ERP login has MIS and HR entries and the supplied ERP identity',async()=>{
  assert.match(links,/<strong>MIS<\/strong>/);
  assert.match(links,/<a className="login-hr-link" href="\/hr\/"><[^>]+\/><span><strong>HR<\/strong>/);
  assert.doesNotMatch(links,/href="(?!\/hr\/")|Fleet Operation|Accident|Accounts|Tender/);
- assert.match(source,/src="\/pulse-ii-icon.png" alt="Caliber Pulse-II"/);
+ assert.match(source,/src="\/pulse-ii-icon.png" alt="Caliber 1 MIS"/);
  assert.doesNotMatch(source,/Fleet operations platform|Sign in to access your fleet operations workspace/);
 });

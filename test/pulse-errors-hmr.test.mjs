@@ -1,4 +1,4 @@
-// Pulse errors 6-10 (owner, 30 Nov 2026), case 8: Jayant V239, 3 Nov Shift C, record 14705.
+// Uptime errors 6-10 (owner, 30 Nov 2026), case 8: Jayant V239, 3 Nov Shift C, record 14705.
 // Opening 18535, closing read 1854.2: saved as -16680.8 hours. Negative HMR never saves now.
 import test from 'node:test';
 import assert from 'node:assert/strict';

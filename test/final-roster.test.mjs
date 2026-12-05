@@ -105,14 +105,14 @@ test('Roster 1: a driver or operator day comes from the trip card of a day the D
 });
 
 // Owner, 1 Dec 2026: "i need the od master working for Driver/ Operator category also ... it should fetch the details in
-// final attendence roaster". An OD approved in HR Pulse counts for a driver or operator as for other staff.
-test('Roster 1: an OD approved in HR Pulse makes a driver\'s locked day with no trip card OD; a day worked stays P',()=>{
+// final attendence roaster". An OD approved in HR counts for a driver or operator as for other staff.
+test('Roster 1: an OD approved in HR makes a driver\'s locked day with no trip card OD; a day worked stays P',()=>{
  assert.equal(driverDay({state:'locked',hrOd:true}).mark,'OD');
  assert.equal(driverDay({state:'locked',hrOd:true}).note,'On Duty (OD)');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)],hrOd:true}).mark,'P','a trip card of the day comes first');
  assert.equal(driverDay({state:'locked',hrOd:true,holiday:{name:'Diwali'}}).mark,'PH-W','OD on a PH is the PH worked (owner, 4 Dec 2026)');
  assert.equal(driverDay({state:'pending',hrOd:true}).mark,'?','still nothing counts before the Directors lock the day');
- assert.match(driverDay({state:'pending',hrOd:true}).note,/On Duty \(OD\) approved in HR Pulse/);
+ assert.match(driverDay({state:'pending',hrOd:true}).note,/On Duty \(OD\) approved in HR/);
  const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,duties:DUTIES,presence:PRESENCE,locked:new Set(allNovember),punches:PUNCHES,
   odStaff:[{number:'8812',from:'2026-11-02',to:'2026-11-02',source:'hr'},{number:'8812',from:'2026-11-06',to:'2026-11-08',source:'hr'}]});
  const ramesh=roster.people.find(p=>p.number==='8812');
@@ -147,7 +147,7 @@ test('Roster 2: the biometric punch is final; a single punch is MP until HR deci
 });
 
 test('Roster 2 uses HR Final Attendance instead of recalculating a locked day from punches',()=>{
- assert.deepEqual(finalStaffDay({date:'2026-11-09',today:'2026-11-30',attendance:{status:'A'}}),{mark:'A',final:true,hrMark:'A',note:'Final Attendance from HR Pulse: A'});
+ assert.deepEqual(finalStaffDay({date:'2026-11-09',today:'2026-11-30',attendance:{status:'A'}}),{mark:'A',final:true,hrMark:'A',note:'Final Attendance from HR: A'});
  const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-11-30',people:[{number:'3417',name:'Mahesh Kumar',designation:'Welder'}],
   punches:[{caliberCode:'3417',date:'2026-11-09',inTime:'09:00',outTime:''}],finalAttendance:[{caliberCode:'CMPL3417',date:'2026-11-09',status:'A'}]});
  const day=roster.people[0].days['2026-11-09'];
@@ -286,12 +286,12 @@ test('a site and month is read live, decided, marked final, locked for salary an
  await roster.markFinal({site:'Majri OC',month:'2026-11',roster:1,final:false,reason:'A card of 12 Nov is being corrected',...hr});
  await roster.markFinal({site:'Majri OC',month:'2026-11',roster:1,final:true,...hr});
  // Machine punches that could not be read would show staff absent: Roster 2 cannot be final then.
- machine.connected=false;machine.error='HR Pulse did not answer.';clock.now+=61_000;
+ machine.connected=false;machine.error='HR did not answer.';clock.now+=61_000;
  await refused(roster.markFinal({site:'Majri OC',month:'2026-11',roster:2,final:true,...hr}),409,/machine punches could not be read/);
  machine.connected=true;machine.error='';clock.now+=61_000;
- // Leave and OD approved in HR Pulse that could not be read would show staff absent too (owner, 1 Dec 2026).
+ // Leave and OD approved in HR that could not be read would show staff absent too (owner, 1 Dec 2026).
  hrLeave.fail='HR did not answer. Existing data retained.';
- await refused(roster.markFinal({site:'Majri OC',month:'2026-11',roster:2,final:true,...hr}),409,/leave and OD approved in HR Pulse could not be read/);
+ await refused(roster.markFinal({site:'Majri OC',month:'2026-11',roster:2,final:true,...hr}),409,/leave and OD approved in HR could not be read/);
  hrLeave.fail='';
  await roster.markFinal({site:'Majri OC',month:'2026-11',roster:2,final:true,...hr});
  await refused(roster.salary({site:'Majri OC',month:'2026-11'}),409,/not locked for salary yet/);
@@ -406,7 +406,7 @@ test('Masters › Final Attendance Roster: the people of Caliber ID Re-check, th
  const server=source('server.mjs'),main=source('src/main.jsx');
  assert.ok(server.includes("registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});"));
  assert.ok(server.includes('salaryLocked:day=>finalRoster.salaryLocked(day)'));
- assert.doesNotMatch(main.match(/\{name:'Masters',pages:[^\n]*/)[0],/'Final Attendance Roster'|'Salary Processing'/,'moved to HR Pulse › Payroll Management (owner, 30 Nov 2026)');
+ assert.doesNotMatch(main.match(/\{name:'Masters',pages:[^\n]*/)[0],/'Final Attendance Roster'|'Salary Processing'/,'moved to HR › Payroll Management (owner, 30 Nov 2026)');
  assert.match(main,/renderedActive==='Final Attendance Roster' \? \(<FinalRoster /);
  assert.match(source('src/mis-navigation.mjs'),/'final-attendance-roster':'Final Attendance Roster'/);
 });
@@ -427,34 +427,34 @@ test('the open miss punches that stop Roster 2 are listed one per day, the same 
   assert.ok(ui.includes(piece),piece);
 });
 
-// Owner, 1 Dec 2026: VTC, leave and OD left Pulse-II's Masters menu on 30 Nov 2026 and are kept in HR Pulse; the roster
+// Owner, 1 Dec 2026: VTC, leave and OD left MIS's Masters menu on 30 Nov 2026 and are kept in HR; the roster
 // reads the leave and OD approved there (caliber-hr server/mis-leave-od.mjs).
-test('leave approved in HR Pulse: paid types by the site rule, unpaid types LWP, comp off paid outside the balance, half day not a whole day',()=>{
+test('leave approved in HR: paid types by the site rule, unpaid types LWP, comp off paid outside the balance, half day not a whole day',()=>{
  const account={decided:[],decide(id){this.decided.push(id);return {mark:'L',why:'paid by the rule'};}};
  assert.deepEqual(leaveDecision({id:'hr:1',source:'hr',paid:'Yes'},account),{mark:'L',why:'paid by the rule'});
  assert.equal(leaveDecision({id:'hr:2',source:'hr',paid:''},account).mark,'L','a type with Paid not set follows the rule');
  assert.equal(leaveDecision({id:'hr:3',source:'hr',paid:'No'},account).mark,'LWP');
  assert.equal(leaveDecision({id:'hr:4',source:'hr',paid:'',compOff:true},account).mark,'L');
  assert.equal(leaveDecision({id:'hr:5',source:'hr',paid:'Yes',halfDay:true},account),null);
- assert.deepEqual(leaveDecision({id:'hr:6',source:'hr',paid:'Yes',asWorking:true},account),{mark:'L',why:'approved leave paid as working in HR Pulse, not from the leave balance'},'paid as working never uses the balance');
+ assert.deepEqual(leaveDecision({id:'hr:6',source:'hr',paid:'Yes',asWorking:true},account),{mark:'L',why:'approved leave paid as working in HR, not from the leave balance'},'paid as working never uses the balance');
  assert.equal(leaveDecision({id:7,reason:'Leave Master entry'},account).mark,'L','a Leave Master record still follows the rule');
  assert.deepEqual(account.decided,['hr:1','hr:2',7],'only rule-paid leave uses the balance');
  const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-02',people:PEOPLE,locked:new Set(allNovember),punches:PUNCHES,leaveRule:{perYear:60,maxAtOnce:12},
   leaveOpening:new Map([['2711',{earnedDays:100,paidTaken:0,spellPaid:{}}]]),
   odStaff:[{number:'2711',from:'2026-11-20',to:'2026-11-20',source:'hr'}],
-  leaves:[{id:'hr:a',number:'2711',from:'2026-11-16',to:'2026-11-16',reason:'HR Pulse · CL Casual Leave',source:'hr',paid:'Yes'},
-   {id:'hr:b',number:'2711',from:'2026-11-17',to:'2026-11-17',reason:'HR Pulse · LWP Leave Without Pay',source:'hr',paid:'No'},
-   {id:'hr:c',number:'2711',from:'2026-11-18',to:'2026-11-18',reason:'HR Pulse · CO Comp Off',source:'hr',paid:'',compOff:true},
-   {id:'hr:d',number:'2711',from:'2026-11-19',to:'2026-11-19',reason:'HR Pulse · CL Casual Leave',source:'hr',paid:'Yes',halfDay:true},
-   {id:'hr:e',number:'2711',from:'2026-11-02',to:'2026-11-02',reason:'HR Pulse · CL Casual Leave',source:'hr',paid:'Yes'}]});
+  leaves:[{id:'hr:a',number:'2711',from:'2026-11-16',to:'2026-11-16',reason:'HR · CL Casual Leave',source:'hr',paid:'Yes'},
+   {id:'hr:b',number:'2711',from:'2026-11-17',to:'2026-11-17',reason:'HR · LWP Leave Without Pay',source:'hr',paid:'No'},
+   {id:'hr:c',number:'2711',from:'2026-11-18',to:'2026-11-18',reason:'HR · CO Comp Off',source:'hr',paid:'',compOff:true},
+   {id:'hr:d',number:'2711',from:'2026-11-19',to:'2026-11-19',reason:'HR · CL Casual Leave',source:'hr',paid:'Yes',halfDay:true},
+   {id:'hr:e',number:'2711',from:'2026-11-02',to:'2026-11-02',reason:'HR · CL Casual Leave',source:'hr',paid:'Yes'}]});
  const santosh=roster.people.find(p=>p.number==='2711');
  assert.deepEqual(['2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20','2026-11-02'].map(d=>santosh.days[d].mark),['L','LWP','L','A','OD','P'],'a day worked keeps P');
- assert.match(santosh.days['2026-11-16'].note,/^Leave: HR Pulse · CL Casual Leave · paid leave 1/);
- assert.match(santosh.days['2026-11-19'].note,/half-day leave approved in HR Pulse .*the day stays A/);
+ assert.match(santosh.days['2026-11-16'].note,/^Leave: HR · CL Casual Leave · paid leave 1/);
+ assert.match(santosh.days['2026-11-19'].note,/half-day leave approved in HR .*the day stays A/);
  assert.equal(santosh.leave.paidTaken,1,'comp off does not use the leave balance');
 });
 
-test("the live roster reads HR Pulse leave and OD for the site's people only, by employee number",async t=>{
+test("the live roster reads HR leave and OD for the site's people only, by employee number",async t=>{
  const {db,roster,hrLeave}=await fixture();
  t.after(()=>db.close());
  hrLeave.leaves=[{id:'l1',employeeCode:'CMLL02711',number:'2711',from:'2026-11-16',to:'2026-11-17',type:'CO Comp Off',paid:'',compOff:true,halfDay:false},
@@ -463,17 +463,17 @@ test("the live roster reads HR Pulse leave and OD for the site's people only, by
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  assert.deepEqual(hrLeave.asked.at(-1),{from:'2026-11-01',to:'2026-11-30'});
  const santosh=live.people.find(p=>p.number==='2711'),anita=live.people.find(p=>p.number==='2602');
- assert.deepEqual(['2026-11-16','2026-11-17','2026-11-20','2026-11-05'].map(d=>santosh.days[d].mark),['L','L','OD','OD'],'HR Pulse leave and OD, and the OD Master records saved before');
+ assert.deepEqual(['2026-11-16','2026-11-17','2026-11-20','2026-11-05'].map(d=>santosh.days[d].mark),['L','L','OD','OD'],'HR leave and OD, and the OD Master records saved before');
  assert.equal(anita.days['2026-11-21'].mark,'OD','an OD sent with the code alone is matched by the code');
- assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0,joinings:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass, holiday or joining date gives none');
+ assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0,joinings:0},'the leave of a person of another site is not taken; an HR that sends no VTC, gate pass, holiday or joining date gives none');
  hrLeave.fail='HR did not answer. Existing data retained.';
  const unread=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  assert.deepEqual([unread.hrLeave.read,unread.people.find(p=>p.number==='2711').days['2026-11-16'].mark],[false,'A']);
- assert.match(unread.refusals.roster2,/leave and OD approved in HR Pulse could not be read just now/);
- assert.match(unread.refusals.lock,/leave and OD approved in HR Pulse could not be read just now/);
+ assert.match(unread.refusals.roster2,/leave and OD approved in HR could not be read just now/);
+ assert.match(unread.refusals.lock,/leave and OD approved in HR could not be read just now/);
 });
 
-test('the live roster reads the joining dates HR Pulse sends: a holiday before the first working day is not paid (owner, 4 Dec 2026)',async t=>{
+test('the live roster reads the joining dates HR sends: a holiday before the first working day is not paid (owner, 4 Dec 2026)',async t=>{
  const {db,roster,hrLeave}=await fixture();
  t.after(()=>db.close());
  hrLeave.holidays=[{date:'2026-11-01',name:'Holiday',site:'Majri OC'}];
@@ -488,9 +488,9 @@ test('the live roster reads the joining dates HR Pulse sends: a holiday before t
  assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-01'].mark,'PH-P','the driver, with no joining date sent: his duty of 2 Nov pays the holiday, as before');
 });
 
-// Owner, 4 Dec 2026: the joining date comes only from HR Pulse; with none, 1 Nov 2026 is assumed. An old ERP Date Of
-// Joining on Pulse-II's own line is never read.
-test("the live roster never reads an old ERP joining date on Pulse-II's line: HR Pulse holds none, so 1 Nov is assumed",async t=>{
+// Owner, 4 Dec 2026: the joining date comes only from HR; with none, 1 Nov 2026 is assumed. An old ERP Date Of
+// Joining on MIS's own line is never read.
+test("the live roster never reads an old ERP joining date on MIS's line: HR holds none, so 1 Nov is assumed",async t=>{
  const {db,roster,hrLeave,erpDates}=await fixture();
  t.after(()=>db.close());
  hrLeave.holidays=[{date:'2026-11-01',name:'Holiday',site:'Majri OC'}];
@@ -502,18 +502,18 @@ test("the live roster never reads an old ERP joining date on Pulse-II's line: HR
  assert.notEqual(santosh.days['2026-11-01'].beforeJoining,true,'joined 1 Nov assumed: the 1 Nov holiday is not before it');
 });
 
-// Owner, 1 Dec 2026 ("Yes, build it"): VTC training and gate passes approved in HR Pulse reach the roster and salary.
+// Owner, 1 Dec 2026 ("Yes, build it"): VTC training and gate passes approved in HR reach the roster and salary.
 // Owner, 1 Dec 2026, later the same day ("put the VTC user to OD"): a VTC training day is OD, paid.
-test('VTC training approved in HR Pulse is OD (paid) for drivers and staff; a day worked stays P',()=>{
+test('VTC training approved in HR is OD (paid) for drivers and staff; a day worked stays P',()=>{
  assert.deepEqual([driverDay({state:'locked',hrVtc:true}).mark,driverDay({state:'locked',hrVtc:true}).note],['OD','On Duty (OD): VTC training']);
  assert.equal(driverDay({state:'locked',hrVtc:true,duties:[vlb('d','S1',5)]}).mark,'P');
  assert.equal(driverDay({state:'locked',hrVtc:true,hrOd:true}).mark,'OD');
- assert.match(driverDay({state:'pending',hrVtc:true}).note,/VTC training approved in HR Pulse/);
+ assert.match(driverDay({state:'pending',hrVtc:true}).note,/VTC training approved in HR/);
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true}).mark,'OD');
  assert.equal(staffDay({date:'2026-11-09',today:'2026-12-02',vtc:true,holiday:{name:'Guru Nanak Jayanti'}}).mark,'PH-W','VTC on a PH is the PH worked (owner, 4 Dec 2026)');
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true,punch:{inTime:'08:00',outTime:'17:00'}}).mark,'P');
  assert.equal(staffDay({date:'2026-11-10',today:'2026-12-02',vtc:true,od:true}).mark,'OD');
- assert.equal(finalStaffDay({date:'2026-11-10',today:'2026-12-02',attendance:{status:'VTC'}}).mark,'OD','a VTC day HR Pulse locked is OD');
+ assert.equal(finalStaffDay({date:'2026-11-10',today:'2026-12-02',attendance:{status:'VTC'}}).mark,'OD','a VTC day HR locked is OD');
  assert.equal(paidShare('VTC'),0,'VTC of a roster saved before stays not paid');
 });
 
@@ -538,7 +538,7 @@ test('a gate pass above the free minutes cuts the full time out from a worked da
  assert.deepEqual([line.payableDays,line.gatePassCut,line.gatePassMinutes],[santosh.payableDays,0.25,165]);
 });
 
-test('the live roster takes VTC and gate passes from HR Pulse for the site\'s people',async t=>{
+test('the live roster takes VTC and gate passes from HR for the site\'s people',async t=>{
  const {db,roster,hrLeave}=await fixture();
  t.after(()=>db.close());
  hrLeave.vtc=[{id:'v1',employeeCode:'CMPL8812',number:'8812',from:'2026-11-10',to:'2026-11-10',centre:'VTC Nagpur'},{id:'v2',number:'4444',from:'2026-11-10',to:'2026-11-10'}];
@@ -555,7 +555,7 @@ test('leave codes: paid leave shows PL, leave without pay shows L; pending HR le
  const {showMark}=await import('../shared/final-roster.mjs');
  assert.deepEqual(['L','LWP','P','A',''].map(showMark),['PL','L','P','A','']);
  const account={decided:[],decide(id){this.decided.push(id);return {mark:'L',why:'paid by the rule'};}};
- assert.deepEqual(leaveDecision({id:'hr:p',source:'hr',paid:'No',pending:true},account),{mark:'LWP',why:'leave waiting for approval in HR Pulse: not paid'});
+ assert.deepEqual(leaveDecision({id:'hr:p',source:'hr',paid:'No',pending:true},account),{mark:'LWP',why:'leave waiting for approval in HR: not paid'});
  assert.deepEqual(account.decided,[],'a pending leave never uses the balance');
  assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'LWP'}}).mark,'LWP');
  assert.equal(finalStaffDay({date:'2026-11-03',today:'2026-12-02',attendance:{status:'PL'}}).mark,'L');

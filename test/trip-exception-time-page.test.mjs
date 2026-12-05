@@ -60,16 +60,16 @@ test('the Trip Timing link follows the same rule as the page',()=>{
  for(const right of ['Vehicle Log Book','Trip Card Bulk Scan','Reports'])assert.equal(canAskTripException(session([right])),true,right);
  assert.equal(canAskTripException(session(['Equipment Log Book'])),false);
  assert.equal(canAskTripException(null),false);
- // A Pulse administrator (no separate MIS credentials) may open the pages the routes serve to administrators.
+ // A Uptime administrator (no separate MIS credentials) may open the pages the routes serve to administrators.
  assert.equal(canAskTripException({role:'super',permissions:{adminLevel:'Admin'}}),true);
  assert.equal(canAskTripException({role:'super',permissions:{adminLevel:'Manager'}}),false);
  assert.equal(canAskTripException({role:'user',permissions:{adminLevel:'Admin'}}),false);
- // Pulse logins without separate MIS credentials: a Manager and an HR User get neither the page nor the link (every call would be a 403).
+ // Uptime logins without separate MIS credentials: a Manager and an HR User get neither the page nor the link (every call would be a 403).
  const pulse=(role,adminLevel,assignedRole)=>({role,assignedRole,permissions:{adminLevel}});
  for(const [name,login] of [['Manager',pulse('super','Manager')],['HR User',pulse('user','Admin','HR User')],['HR Manager',pulse('super','Manager','HR Manager')]]){
   assert.equal(canAskTripException(login),false,name+' link');assert.equal(canAskTripException(login,'desktop'),false,name+' page');assert.equal(misPageAllowed(login,'Trip Exception Time'),false,name);
  }
- assert.equal(canAskTripException(pulse('super','Super Admin'),'mobile'),true,'a Pulse Super Admin');
+ assert.equal(canAskTripException(pulse('super','Super Admin'),'mobile'),true,'a Uptime Super Admin');
  // One rule for the menu, the link and the page, on the view the login is on: desktop-only rights do not open the page on a phone.
  const desktopOnly={role:'user',permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misMobileAccess:[]}};
  assert.equal(canAskTripException(desktopOnly,'desktop'),true);assert.equal(canAskTripException(desktopOnly,'mobile'),false);

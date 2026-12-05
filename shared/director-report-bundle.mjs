@@ -307,12 +307,12 @@ function escapeXlsxText(value){
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff\r]/g,(character)=>`_x${character.charCodeAt(0).toString(16).padStart(4,'0').toUpperCase()}_`));
 }
 
-function xlsxWorksheetXml(columns=[],rows=[],preserveWhitespace=false,title='Caliber Pulse report'){
+function xlsxWorksheetXml(columns=[],rows=[],preserveWhitespace=false,title='Caliber 1 MIS report'){
   const serial=withSerialColumn(columns,rows.map(row=>row.map(reportTime12)));
   rows=serial.rows;
   const headings=serial.columns.map((column)=>column.label||column.key||'Column');
   // Title and record count first, matching the PDF heading and the print subtitle.
-  const worksheetRows=[[title||'Caliber Pulse report'],[recordCountLine(rows.length,formatDisplayDateTime(new Date()))],headings,...rows];
+  const worksheetRows=[[title||'Caliber 1 MIS report'],[recordCountLine(rows.length,formatDisplayDateTime(new Date()))],headings,...rows];
   const escapeText=preserveWhitespace?escapeXlsxText:escapeXml;
   // Same layout as the report Excel in the browser (shared/xlsx-layout.mjs): headings wrap in narrow columns, number
   // columns are numbers, A3 landscape on one page width with the heading row repeated and the page number at the foot.
@@ -329,12 +329,12 @@ function xlsxWorksheetXml(columns=[],rows=[],preserveWhitespace=false,title='Cal
 
 function xlsxSheetsWorkbookBuffer(title,sheets,escapeText=escapeXml){
   sheets=styleReportSheets(sheets);
-  const workbookTitle=escapeText(title||'Caliber Pulse report');
+  const workbookTitle=escapeText(title||'Caliber 1 MIS report');
   return zipStoredFiles([
     {name:'[Content_Types].xml',content:`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_,index)=>`<Override PartName="/xl/worksheets/sheet${index+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,index)=>`<Override PartName="/xl/tables/table${index+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`},
     {name:'_rels/.rels',content:'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>'},
-    {name:'docProps/core.xml',content:`<?xml version="1.0" encoding="UTF-8"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${workbookTitle}</dc:title><dc:creator>Caliber Pulse</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:created></cp:coreProperties>`},
-    {name:'docProps/app.xml',content:'<?xml version="1.0" encoding="UTF-8"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Caliber Pulse</Application></Properties>'},
+    {name:'docProps/core.xml',content:`<?xml version="1.0" encoding="UTF-8"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${workbookTitle}</dc:title><dc:creator>Caliber 1 MIS</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:created></cp:coreProperties>`},
+    {name:'docProps/app.xml',content:'<?xml version="1.0" encoding="UTF-8"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Caliber 1 MIS</Application></Properties>'},
     {name:'xl/_rels/workbook.xml.rels',content:`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,index)=>`<Relationship Id="rId${index+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index+1}.xml"/>`).join('')}<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
     {name:'xl/workbook.xml',content:`<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sheet,index)=>`<sheet name="${escapeText(sheet.name)}" sheetId="${index+1}" r:id="rId${index+1}"/>`).join('')}</sheets><definedNames>${sheets.map((sheet,index)=>`<definedName name="_xlnm.Print_Titles" localSheetId="${index}">${escapeText("'"+String(sheet.name).replaceAll("'","''")+"'!$3:$3")}</definedName>`).join('')}</definedNames></workbook>`},
     // Long text wraps inside its column, as in the browser export.
@@ -366,7 +366,7 @@ function uniqueXlsxSheetName(title,usedNames){
 }
 
 /** One worksheet per supplied table, including empty selected reports. */
-export function buildXlsxReportBundleBuffer({title='Caliber Pulse report',tables=[]}={}){
+export function buildXlsxReportBundleBuffer({title='Caliber 1 MIS report',tables=[]}={}){
   const selected=tables.length?tables:[{title:'Report',columns:[],rows:[]}],usedNames=new Set();
   return xlsxSheetsWorkbookBuffer(title,selected.map((table)=>({
     name:uniqueXlsxSheetName(table.title,usedNames),
@@ -386,7 +386,7 @@ export function buildDirectorWhatsAppMessage({generatedAt=new Date(),links=[],he
     return groups;
   },new Map());
   const generated=formatDisplayDateTime(generatedAt);
-  const lines=[`*SITE: ${siteScope}*`,'*Caliber Pulse*',`*${heading}*`,`*Schedule:* ${scheduleLabel}`,`*Generated:* ${generated} IST`,'','*Department Wise Report Links:*'];
+  const lines=[`*SITE: ${siteScope}*`,'*Caliber 1 MIS*',`*${heading}*`,`*Schedule:* ${scheduleLabel}`,`*Generated:* ${generated} IST`,'','*Department Wise Report Links:*'];
   for(const [department,items] of byDepartment){
     lines.push('',`${department} --`);
     items.forEach((item,index)=>{

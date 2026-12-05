@@ -1,4 +1,4 @@
-// Part E of the owner's plan of 23 Nov 2026: every night both whole lists, HR Pulse's Employee Master and Pulse-II's,
+// Part E of the owner's plan of 23 Nov 2026: every night both whole lists, HR's Employee Master and MIS's,
 // are matched. Whatever the minute copy missed is corrected by the same rules, and the result is kept for the screen
 // and told on Telegram when the two lists were not the same. The people and numbers below are made up.
 import test from 'node:test';
@@ -47,7 +47,7 @@ test('the match is due once a night from 02:00 in India, not on the day of the s
  assert.equal(matchDue({...started,resumedAt:new Date(NIGHT-MINUTE).toISOString()},NIGHT),false,'started again that day after a stop');
 });
 
-test('the people Pulse-II lists, with their site, are read from the database in one small list',async()=>{
+test('the people MIS lists, with their site, are read from the database in one small list',async()=>{
  const f=await fixture({people:[person(7001,'A',MAJRI),person(7002,'OFF',MAJRI,{hrListed:false}),person(7003,'LEFT MAN',SASTI,{hrLeft:true}),{caliberId:'LEFT',name:'NO NUMBER',site:MAJRI},{caliberId:'7004',name:'PLAIN',currentLocation:SASTI}]});
  try{
   const rows=(await f.db.query(LISTED_SQL)).rows.map(row=>[row.number,row.site]);
@@ -55,7 +55,7 @@ test('the people Pulse-II lists, with their site, are read from the database in 
  }finally{await f.close();}
 });
 
-test('what the minute copy missed is corrected; a site HR Pulse does not cover and a dummy ID are left alone',async()=>{
+test('what the minute copy missed is corrected; a site HR does not cover and a dummy ID are left alone',async()=>{
  const f=await fixture({people:[person(7001,'MISSED EDIT',MAJRI),person(7002,'REMOVED IN HR',MAJRI),person(7003,'SAME MAN',SASTI),person(9001,'LALPETH MAN',LALPETH,{hrSite:undefined}),
   // CMLL12227 is the shared dummy ID of Majri (shared/dummy-employee-ids.mjs): temporary drivers work under it.
   {caliberId:'CMPL12227',caliberCode:'CMLL12227',name:'DUMMY DRIVER',site:MAJRI},person(7005,'OLD ERP MAN',MAJRI,{hrListed:false})]});
@@ -64,14 +64,14 @@ test('what the minute copy missed is corrected; a site HR Pulse does not cover a
   f.state.all=[hrLine(7001,'MISSED EDIT','Majri OB',{designation:'VOLVO DRIVER',contact:'9000000001'}),hrLine(7003,'SAME MAN','Sasti OB'),hrLine(22501,'MISSED JOINER','Sasti OB')];
   // By hand, on the day of the start.
   const first=await f.copy.match({by:'owner',force:true});
-  // Listed here at the sites HR Pulse covers: the three workers and the dummy ID. Lalpeth is not among them.
+  // Listed here at the sites HR covers: the three workers and the dummy ID. Lalpeth is not among them.
   assert.deepEqual([first.ok,first.same,first.hrLines,first.hrPeople,first.listedHere,first.held],[true,false,3,3,4,0]);
   assert.deepEqual(first.summary,{people:5,added:1,updated:1,unchanged:1,removed:1,left:0,moved:0,held:0,switchedOff:1});
   const [edit,removed,same,lalpeth,dummy,old,joiner]=await f.all();
   assert.deepEqual([edit.currentDesignationName,edit.hrContact],['VOLVO DRIVER','9000000001']);
   assert.deepEqual([removed.hrListed,removed.name],[false,'REMOVED IN HR'],'switched off, not deleted');
   assert.equal(same.employeeMasterRevision,3,'an unchanged person is not written');
-  assert.deepEqual([lalpeth.hrListed,lalpeth.site,lalpeth.employeeMasterRevision],[true,LALPETH,3],'HR Pulse has no line for Lalpeth: its people are left as they are');
+  assert.deepEqual([lalpeth.hrListed,lalpeth.site,lalpeth.employeeMasterRevision],[true,LALPETH,3],'HR has no line for Lalpeth: its people are left as they are');
   assert.deepEqual([dummy.hrListed,dummy.name],[undefined,'DUMMY DRIVER']);
   assert.equal(old.hrListed,false);
   assert.deepEqual([joiner.caliberId,joiner.site],['CMPL22501',SASTI]);
@@ -99,7 +99,7 @@ test('the night: one match from 02:00 in India, told on Telegram only when the l
   assert.deepEqual([f.calls.changes,f.calls.employees],[2,1]);
   assert.equal((await f.all())[1].currentDesignationName,'VOLVO DRIVER');
   assert.deepEqual(f.alerts.map(a=>a.key),['hr-employee-copy:match:2026-11-24']);
-  assert.match(f.alerts[0].message,/nightly match with HR Pulse \(2026-11-24\): the two lists were not the same\. Corrected in Pulse-II: 0 added, 1 updated, 0 removed, 0 marked LEFT, 0 moved\. Held for a person: 0\./);
+  assert.match(f.alerts[0].message,/nightly match with HR \(2026-11-24\): the two lists were not the same\. Corrected in MIS: 0 added, 1 updated, 0 removed, 0 marked LEFT, 0 moved\. Held for a person: 0\./);
   f.state.now=NIGHT+MINUTE;await f.copy.tick();f.state.now=NIGHT+6*60*MINUTE;await f.copy.tick();
   assert.equal(f.calls.employees,1,'once for that day');
   // The next night nothing differs: the match says "the same" and nobody is told.
@@ -108,7 +108,7 @@ test('the night: one match from 02:00 in India, told on Telegram only when the l
  }finally{await f.close();}
 });
 
-test('HR Pulse not answering at night: tried again after 15 minutes, and the minute copy carries on',async()=>{
+test('HR not answering at night: tried again after 15 minutes, and the minute copy carries on',async()=>{
  const f=await fixture({people:[person(7001,'FIRST MAN',MAJRI)]});
  try{
   await f.copy.start({by:'owner'});
@@ -122,7 +122,7 @@ test('HR Pulse not answering at night: tried again after 15 minutes, and the min
   assert.deepEqual([f.calls.employees,(await f.copy.status()).lastMatch.same],[2,true]);
   // An empty answer is never taken for "everybody left".
   f.state.all=[];
-  await assert.rejects(f.copy.match({force:true}),{status:502,message:'HR Pulse returned no Employee Master. Nothing was changed.'});
+  await assert.rejects(f.copy.match({force:true}),{status:502,message:'HR returned no Employee Master. Nothing was changed.'});
   assert.equal((await f.all())[0].hrListed,true);
  }finally{await f.close();}
 });
@@ -160,7 +160,7 @@ test('"Match both lists now" on Sync all masters, for a login with that page',as
    const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/master-sync/employee-copy/match',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
    const body=await response.json();
    assert.deepEqual([response.status,body.match.same,body.match.summary.updated,body.employeeCopy.lastMatch.by],[200,false,1,'owner']);
-   assert.equal(audits.at(-1).action,'Match Employee Master with HR Pulse');
+   assert.equal(audits.at(-1).action,'Match Employee Master with HR');
   }finally{server.close();}
   const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
   assert.equal(misRequestAllowed(login(['Pulse Master Sync']),{path:'/api/master-sync/employee-copy/match',method:'POST'}),true);

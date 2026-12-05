@@ -230,7 +230,7 @@ test('the mark of the master lists moves with every insert, edit and delete, and
  const after=await keep(pool);assert.equal(after.kept,false);assert.deepEqual(names(after.mastersJson),['Changed Meanwhile']);
 });
 
-// 4 Dec 2026: HR Pulse's minute copy writes every changed person (hrCopiedAt, employeeMasterRevision), and a key made of the
+// 4 Dec 2026: HR's minute copy writes every changed person (hrCopiedAt, employeeMasterRevision), and a key made of the
 // whole master text then threw away every kept OT and register piece. The key is now a hash per list of only the fields the
 // reports read, the line ids and their order. This is the real database saying what moves a list's hash and what does not.
 test('the masters key moves only with the fields the reports read, the lines and their order',{skip:!connectionString},async t=>{

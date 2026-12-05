@@ -1,4 +1,4 @@
-// Meter continuity at save (Pulse errors 6-10, owner 30 Nov 2026). Jayant V118, 1 Nov Shift B, record 6905: the card
+// Meter continuity at save (Uptime errors 6-10, owner 30 Nov 2026). Jayant V118, 1 Nov Shift B, record 6905: the card
 // was saved with HMR 230.61 to 230.68 (0.07 hours) between cards reading 23056 to 23061 and 23068 to 23075. A card's
 // opening HMR and KMR must continue from the closing of the vehicle's previous card, and its closing must meet the
 // opening of the vehicle's next card when that one is already saved (a late card is checked on both sides).

@@ -1,13 +1,13 @@
-// Two-way Equipment master. Pulse (pulse.cmll.in) keeps the master; Pulse-II reads it through the
-// one-minute master sync. An add, edit or delete made in Pulse-II is sent to Pulse as one change
-// set; Pulse sends one shared OTP to the authorised mobiles and applies the set only after that
-// OTP is entered. Pulse-II then pulls the Equipment master at once, so both sites match.
+// Two-way Equipment master. Uptime (pulse.cmll.in) keeps the master; MIS reads it through the
+// one-minute master sync. An add, edit or delete made in MIS is sent to Uptime as one change
+// set; Uptime sends one shared OTP to the authorised mobiles and applies the set only after that
+// OTP is entered. MIS then pulls the Equipment master at once, so both sites match.
 export const EQUIPMENT_MASTER='Equipment master';
 const fail=(message,status=400,code)=>{throw Object.assign(new Error(message),{status,code});};
 const isWrite=req=>!['GET','HEAD','OPTIONS'].includes(req.method);
 
-// Pulse-II record ids are local; Pulse knows its own ids. Edits and deletes are translated
-// through pulse_master_links, and a record Pulse does not have is refused rather than guessed.
+// MIS record ids are local; Uptime knows its own ids. Edits and deletes are translated
+// through pulse_master_links, and a record Uptime does not have is refused rather than guessed.
 export async function toPulseChanges(pool,changes){
  if(!Array.isArray(changes)||!changes.length)fail('Add, edit or delete at least one equipment record before requesting the OTP.');
  const localIds=[...new Set(changes.filter(change=>change?.operation!=='add').map(change=>Number(change?.id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
@@ -23,7 +23,7 @@ export async function toPulseChanges(pool,changes){
   if(operation==='add')return {operation,record,label};
   if(!['edit','delete'].includes(operation))fail(`Change ${index+1}: choose add, edit or delete.`);
   const source=links.get(Number(change.id));
-  if(!source)fail(`${label||'Equipment record '+change.id} is not linked to a Pulse record yet. Run Sync all masters, refresh, and try again.`,409);
+  if(!source)fail(`${label||'Equipment record '+change.id} is not linked to a Uptime record yet. Run Sync all masters, refresh, and try again.`,409);
   return operation==='delete'?{operation,id:source,label}:{operation,id:source,record,label};
  });
 }

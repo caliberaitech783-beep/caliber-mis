@@ -142,7 +142,7 @@ test('an OD day on which the person also worked counts once, as the duty',()=>{
  assert.deepEqual(r.attendanceEquipment.filter(l=>l.employeeName==='Driver One').map(l=>[l.shift,l.flag]),[['S2','normal']]);
 });
 
-test('VTC Master and OD Master: off the Masters menu (owner, 30 Nov 2026), the routes kept for the VTC that HR Pulse sends and for the roster',()=>{
+test('VTC Master and OD Master: off the Masters menu (owner, 30 Nov 2026), the routes kept for the VTC that HR sends and for the roster',()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages}});
  assert.equal(misPageAllowed(login(['Employee master']),'VTC Master','desktop'),true);
  assert.equal(misPageAllowed(login(['Vehicle Log Book']),'OD Master','desktop'),true);
@@ -156,11 +156,11 @@ test('VTC Master and OD Master: off the Masters menu (owner, 30 Nov 2026), the r
  assert.equal(allowed('POST','/api/attendance-masters/12'),false);
  assert.equal(allowed('GET','/api/attendance-masters',['Reports']),false);
  const main=read('../src/main.jsx');
- // Owner, 30 Nov 2026: "Remove VTC module from Pulse-ii MIS, remove OD and Leave Master also". VTC, leave and OD are kept in HR Pulse.
+ // Owner, 30 Nov 2026: "Remove VTC module from Pulse-ii MIS, remove OD and Leave Master also". VTC, leave and OD are kept in HR.
  assert.match(main,/'Attendance approval','Capacity master'/);
  assert.doesNotMatch(main,/'VTC Master'|'OD Master'|<AttendanceMasters /);
  assert.doesNotMatch(read('../src/mis-navigation.mjs'),/vtc-master|od-master/);
- assert.ok(read('../server.mjs').includes('registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});'),'the day writer runs even with scheduled jobs off; HR Pulse puts approved VTC in');
+ assert.ok(read('../server.mjs').includes('registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});'),'the day writer runs even with scheduled jobs off; HR puts approved VTC in');
  assert.match(read('../src/attendance-register.jsx'),/\['od','Teal','On Duty, OD \(present\)'\]/);
  assert.match(read('../src/manpower-reports.jsx'),/\['od','Teal','On Duty, OD \(present\)'\]/);
  assert.match(read('../src/attendance-register.css'),/\.ar-flag-od\{/);
@@ -187,7 +187,7 @@ test('OD Master takes other staff too; a staff OD writes nothing into trip card 
  assert.equal((await days()).length,2);
 });
 
-test('a VTC approved in HR Pulse goes into VTC Master once per request, and its days are present',async t=>{
+test('a VTC approved in HR goes into VTC Master once per request, and its days are present',async t=>{
  const {pool,call,days}=await setup(t);
  const body={request:'VTC12/2026-11',site:'WCL Sasti',employee:'CMPL8812',...vtcBody};
  const first=await call('POST /api/integrations/hr/vtc/check',{body});assert.equal(first.payload.ok,true,JSON.stringify(first));
@@ -196,19 +196,19 @@ test('a VTC approved in HR Pulse goes into VTC Master once per request, and its 
  const put=await call('PUT /api/integrations/hr/vtc',{body});
  assert.equal(put.status,200);
  assert.deepEqual([put.payload.record.name,put.payload.record.request,put.payload.record.presentDays,put.payload.record.createdBy],['Ram Kumar','VTC12/2026-11',5,'Sasti HR Manager']);
- // The same request again (HR Pulse retries, or the request was changed and approved again): changed, never doubled.
+ // The same request again (HR retries, or the request was changed and approved again): changed, never doubled.
  const again=await call('PUT /api/integrations/hr/vtc',{body:{...body,toDate:'2026-11-26'}});
  assert.equal(again.payload.changed,true);
  assert.equal((await pool.query("SELECT count(*)::int AS n FROM mis_attendance_masters WHERE deleted_at IS NULL")).rows[0].n,1);
  assert.deepEqual((await days()).map(d=>d.date),['2026-11-24','2026-11-25','2026-11-26']);
- assert.match((await pool.query('SELECT remarks FROM mis_shift_attendance LIMIT 1')).rows[0].remarks,/HR Pulse VTC12\/2026-11/);
- // It shows on Pulse-II's VTC Master and in HR Pulse's list.
+ assert.match((await pool.query('SELECT remarks FROM mis_shift_attendance LIMIT 1')).rows[0].remarks,/HR Uptime VTC12\/2026-11/);
+ // It shows on MIS's VTC Master and in HR's list.
  assert.equal((await call('GET /api/attendance-masters',{query:{kind:'vtc',month:'2026-11'}})).payload.records.length,1);
  assert.equal((await call('GET /api/integrations/hr/vtc',{query:{month:'2026-11'}})).payload.records[0].request,'VTC12/2026-11');
  // A second request of the same person on those days is refused.
  const clash=await call('POST /api/integrations/hr/vtc/check',{body:{...body,request:'VTC13/2026-11'}});
  assert.equal(clash.status,409);
- // Cancelled in HR Pulse after approval: removed, its days leave attendance.
+ // Cancelled in HR after approval: removed, its days leave attendance.
  assert.equal((await call('POST /api/integrations/hr/vtc/remove',{body:{request:'VTC12/2026-11',reason:''}})).status,400);
  assert.equal((await call('POST /api/integrations/hr/vtc/remove',{body:{request:'VTC12/2026-11',reason:'Course postponed'}})).payload.removed,true);
  assert.equal((await days()).length,0);

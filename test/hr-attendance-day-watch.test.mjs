@@ -1,11 +1,11 @@
-// Owner, 28 Nov 2026, after HR Pulse showed 781 employees for Majri OC from a copy saved on 22 Nov and 749 after a
+// Owner, 28 Nov 2026, after HR showed 781 employees for Majri OC from a copy saved on 22 Nov and 749 after a
 // fresh read: "either re-read by itself, or any change made by MIS department, then upon update by them should auto
 // update the hr saved days also", then "now build the MIS push and nightly check also".
-//   - every two minutes the live server tells HR Pulse which site-days changed (cards, batches, Present entries, HR changes);
-//   - the first run tells nothing, a day that was never sent to HR Pulse is never told, and a message HR Pulse does not
+//   - every two minutes the live server tells HR which site-days changed (cards, batches, Present entries, HR changes);
+//   - the first run tells nothing, a day that was never sent to HR is never told, and a message HR does not
 //     take waits for the next run;
-//   - once a night every saved day of HR Pulse is checked against what the HR feed signs now; what is not the same, and
-//     what was saved before days were signed, is marked in HR Pulse and told on Telegram (A29).
+//   - once a night every saved day of HR is checked against what the HR feed signs now; what is not the same, and
+//     what was saved before days were signed, is marked in HR and told on Telegram (A29).
 // The sites, days and signatures below are made up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ const D8='2026-11-08',D9='2026-11-09';
 test('a stamp moves with a card, a batch, a Present entry or an HR change, and says whether the day was ever locked',()=>{
  const base={cards:[{site:'Majri OC',date:D8,n:3,ids:'60',revs:'5'}],batches:[{site:'Majri OC',date:D8,id:'7',locks:1,closed:true}]};
  const one=dayStamps(base).get('majri ob|'+D8);
- assert.ok(one.startsWith('L|'),'a closed batch: the day may have been sent to HR Pulse');
+ assert.ok(one.startsWith('L|'),'a closed batch: the day may have been sent to HR');
  assert.equal(dayStamps(base).get('majri ob|'+D8),one,'the same day gives the same stamp');
  const moved=[
   {...base,cards:[{...base.cards[0],revs:'6'}]},
@@ -64,7 +64,7 @@ test('the nightly check: a changed day and an unsigned day are marked, a day tha
  assert.deepEqual(plan.differed,[{site:'Majri OC',day:D8},{site:'Dudhichua OB East',day:D8},{site:'Sasti OC',day:D9},{site:'Jayant OB',day:D9}]);
  assert.deepEqual(plan.unsigned,[{site:'Sasti OC',day:D8}]);
  assert.deepEqual([plan.checked,plan.alreadyMarked],[6,1]);
- // A signed day is named by the Pulse-II keys in its signature; an unsigned or "none" day by HR Pulse's own site name.
+ // A signed day is named by the MIS keys in its signature; an unsigned or "none" day by HR's own site name.
  assert.deepEqual(plan.mark,[{siteKey:'majri ob',date:D8},{siteKey:'dudhichua east ob',date:D8},{siteKey:'dudhichua ob',date:D8},{siteKey:'sasti oc',date:D8},{siteKey:'sasti ob',date:D9},{siteKey:'jayant ob',date:D9}]);
  assert.deepEqual(signedParts('majri ob:aa,none,sasti ob:bb'),[{siteKey:'majri ob',signature:'aa'},{siteKey:'sasti ob',signature:'bb'}]);
  const same=nightlyPlan([{site:'Majri OC',day:D9,signature:'majri ob:same9'}],feed);
@@ -95,7 +95,7 @@ const fixture=async({live=true}={})=>{
  const pool={query,connect:async()=>({query,release(){}})};
  const clock={now:Date.parse('2026-11-28T06:00:00Z')},told=[],alerts=[],hrState={up:true,saved:[],marked:0};
  const hr={configured:()=>true,
-  tripCardDaysChanged:async change=>{if(!hrState.up)throw Object.assign(new Error('HR Pulse did not answer.'),{status:502});told.push(change);return {marked:hrState.marked,days:[]};},
+  tripCardDaysChanged:async change=>{if(!hrState.up)throw Object.assign(new Error('HR did not answer.'),{status:502});told.push(change);return {marked:hrState.marked,days:[]};},
   tripCardDays:async range=>{if(!hrState.up)throw Object.assign(new Error('HR did not answer. Existing data retained.'),{status:502});return {...range,days:hrState.saved,hrOnlyCorrections:3};}};
  const feed={days:[],asked:[]};
  const watch=createHrAttendanceDayWatch({pool,hr,live,now:()=>clock.now,log:{error(){}},alert:async(message,key)=>{alerts.push({key,message});},
@@ -117,15 +117,15 @@ test('the first run writes the stamps down and tells nothing; after that a chang
  await db.exec(`UPDATE mis_log_books SET revision=revision+1 WHERE id=1`);
  const run=await next();
  assert.deepEqual([run.moved,run.toTell,run.sent],[1,1,1]);
- assert.deepEqual(told,[{reason:'Changed in Pulse-II',days:[{siteKey:'majri ob',date:D8}]}]);
+ assert.deepEqual(told,[{reason:'Changed in MIS',days:[{siteKey:'majri ob',date:D8}]}]);
  assert.deepEqual(await waiting(),[]);
  assert.deepEqual([(await next()).moved,told.length],[0,1],'told once');
 
- // A card saved on a day whose batch is still open: that day was never sent to HR Pulse, so nothing is told.
+ // A card saved on a day whose batch is still open: that day was never sent to HR, so nothing is told.
  await db.exec(`INSERT INTO mis_log_books(book_type,book_date,site) VALUES('vehicle','${D9}','Majri OC')`);
  const quiet=await next();
  assert.deepEqual([quiet.moved,quiet.toTell,told.length],[1,0,1]);
- // The batch is locked: from now on the day counts, and HR Pulse is told.
+ // The batch is locked: from now on the day counts, and HR is told.
  await db.exec(`UPDATE mis_vlb_batches SET closed_at=now(),closure_revision=1 WHERE book_date='${D9}'`);
  await next();
  assert.deepEqual(told.at(-1).days,[{siteKey:'majri ob',date:D9}]);
@@ -138,22 +138,22 @@ test('the first run writes the stamps down and tells nothing; after that a chang
  await next();assert.deepEqual(told.at(-1).days,[{siteKey:'majri ob',date:D8}],'a card deleted');
  await db.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,mark,reason,requested_by,sent_to,otp_hash,expires_at,status,used_at)
   VALUES('00000000-0000-4000-8000-000000000001','sasti ob','Sasti OC',$1,'S1','101','CMPL101','absent','Wrong day','meena',ARRAY['rhr'],'x',now(),'used',now())`,[D8]);
- await next();assert.deepEqual(told.at(-1).days,[{siteKey:'sasti ob',date:D8}],'a change made from HR Pulse');
+ await next();assert.deepEqual(told.at(-1).days,[{siteKey:'sasti ob',date:D8}],'a change made from HR');
 });
 
-test('a message HR Pulse does not take waits and goes with the next run; the approvers are told once after 30 minutes',async()=>{
+test('a message HR does not take waits and goes with the next run; the approvers are told once after 30 minutes',async()=>{
  const {db,watch,told,alerts,hrState,next,waiting,clock}=await fixture();
  await watch.tick();
  hrState.up=false;
  await db.exec(`UPDATE mis_log_books SET revision=revision+1 WHERE id=1`);
  const failed=await next();
- assert.deepEqual([failed.ok,failed.error],[false,'HR Pulse did not answer.']);
+ assert.deepEqual([failed.ok,failed.error],[false,'HR did not answer.']);
  assert.deepEqual([told.length,await waiting(),alerts.length],[0,['majri ob '+D8],0]);
  await db.exec(`UPDATE mis_log_books SET revision=revision+1 WHERE id=4`);
  for(let i=0;i<Math.ceil(HR_DAY_WATCH_SILENT_MINUTES*60*1000/HR_DAY_WATCH_INTERVAL_MS)+1;i++)await next();
  assert.equal(alerts.length,1,'told once, however long it lasts');
  assert.match(alerts[0].key,/^hr-trip-card-days:silent:/);
- assert.match(alerts[0].message,/has not been able to tell HR Pulse which trip card days changed[\s\S]*wait and go when HR Pulse answers/);
+ assert.match(alerts[0].message,/has not been able to tell HR which trip card days changed[\s\S]*wait and go when HR answers/);
  assert.deepEqual(await waiting(),['majri ob '+D8,'sasti ob '+D8]);
  hrState.up=true;
  const back=await next();
@@ -164,7 +164,7 @@ test('a message HR Pulse does not take waits and goes with the next run; the app
  assert.ok(clock.now>0);
 });
 
-test('only the live server runs it, and never without the connection to HR Pulse',async()=>{
+test('only the live server runs it, and never without the connection to HR',async()=>{
  const {watch}=await fixture({live:false});
  assert.equal((await watch.tick()).skipped,'not the live server');
  const db=new PGlite(),query=(sql,params)=>!params?.length?db.exec(sql).then(r=>r.at(-1)||{rows:[]}):db.query(sql,params);
@@ -173,24 +173,24 @@ test('only the live server runs it, and never without the connection to HR Pulse
  await assert.rejects(off.night(),error=>error.status===503);
 });
 
-test('the nightly check marks what is not the same in HR Pulse and tells the approvers; an equal night tells nobody',async()=>{
+test('the nightly check marks what is not the same in HR and tells the approvers; an equal night tells nobody',async()=>{
  const {watch,told,alerts,hrState,feed,db}=await fixture();
  feed.days=[{siteKey:'majri ob',date:D8,signature:'new8'},{siteKey:'majri ob',date:D9,signature:'same9'}];
  hrState.saved=[{site:'Majri OC',day:D8,signature:'majri ob:old8'},{site:'Majri OC',day:D9,signature:'majri ob:same9'},{site:'Sasti OC',day:D8,signature:''}];
  hrState.marked=2;
  const night=await watch.night();
  assert.deepEqual([night.ok,night.same,night.saved,night.checked,night.differed,night.unsigned,night.marked,night.hrOnlyCorrections],[true,false,3,2,1,1,2,3]);
- assert.deepEqual(told,[{reason:'Nightly check: not what Pulse-II holds',days:[{siteKey:'majri ob',date:D8},{siteKey:'sasti oc',date:D8}]}]);
+ assert.deepEqual(told,[{reason:'Nightly check: not what MIS holds',days:[{siteKey:'majri ob',date:D8},{siteKey:'sasti oc',date:D8}]}]);
  assert.equal(alerts.length,1);
  assert.equal(alerts[0].key,'hr-trip-card-days:night:2026-11-28');
- assert.match(alerts[0].message,/nightly check with HR Pulse \(2026-11-28\)[\s\S]*1 saved day was changed in Pulse-II after saving:\nMajri OC: 08-11[\s\S]*1 day was saved before days were signed[\s\S]*Sasti OC: 08-11[\s\S]*2 saved days are marked in HR Pulse[\s\S]*Old corrections kept only in HR Pulse and not applied: 3/);
+ assert.match(alerts[0].message,/nightly check with HR \(2026-11-28\)[\s\S]*1 saved day was changed in MIS after saving:\nMajri OC: 08-11[\s\S]*1 day was saved before days were signed[\s\S]*Sasti OC: 08-11[\s\S]*2 saved days are marked in HR[\s\S]*Old corrections kept only in HR and not applied: 3/);
  // The feed is asked in pieces of at most 31 days, from 1 November.
  assert.ok(feed.asked.length>=1&&feed.asked.every(r=>(Date.parse(r.to)-Date.parse(r.from))/86400000<=30));
  assert.equal(feed.asked[0].from,'2026-11-01');
  const state=(await db.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',[HR_DAY_WATCH_STATE_KEY])).rows[0].setting_value;
  assert.deepEqual([state.lastNight.day,state.lastNight.list],['2026-11-28',[{site:'Majri OC',day:D8},{site:'Sasti OC',day:D8}]]);
 
- // The next night HR Pulse has marked them: nothing is the matter, nobody is told.
+ // The next night HR has marked them: nothing is the matter, nobody is told.
  hrState.saved=[{site:'Majri OC',day:D8,signature:'majri ob:old8',changedAt:'x'},{site:'Majri OC',day:D9,signature:'majri ob:same9'},{site:'Sasti OC',day:D8,signature:'',changedAt:'x'}];
  const calm=await watch.night();
  assert.deepEqual([calm.same,calm.alreadyMarked,told.length,alerts.length],[true,2,1,1]);
@@ -220,11 +220,11 @@ test('A29 is on the Automation tab with its own switch, and the server starts th
  assert.equal(AUTOMATIONS.filter(item=>item.code==='A29').length,1);
  assert.equal(automationForEventKey('hr-trip-card-days:night:2026-11-29:anoop'),'hr-trip-card-days','the ON/OFF switch stops it');
  assert.match(line.trigger({hrDayWatch:{lastNight:{day:'2026-11-29',same:false,differed:2,unsigned:5,marked:7}}}),/last check 2026-11-29: 2 changed, 5 saved before signing, 7 marked/);
- assert.match(nightlyMessage({day:'2026-11-29',differed:[],unsigned:[{site:'Majri OC',day:D8}],marked:1,hrOnlyCorrections:0}),/1 saved day is marked in HR Pulse/);
+ assert.match(nightlyMessage({day:'2026-11-29',differed:[],unsigned:[{site:'Majri OC',day:D8}],marked:1,hrOnlyCorrections:0}),/1 saved day is marked in HR/);
  const server=source('server.mjs'),reports=source('server/routes/manpower-report-api.mjs'),client=source('server/services/hr-employee-sync.mjs');
  assert.match(server,/createHrAttendanceDayWatch\(\{pool,hr:hrEmployeeSync,feedDays:range=>logBooks\.hrFeedDays\(range\),ensureBooks:\(\)=>logBooks\.initialize\(\),live:isLiveSlot\(\)/);
  assert.match(server,/process\.env\.HR_DAY_WATCH!=='0'\)hrDayWatch\.startTimer\(\)/);
- assert.match(reports,/readAttendance\(true\)\(\{query:\{from,to,only:'days'\},logBookScope:\{sites:null\}\}/,'the nightly check reads exactly what HR Pulse is sent');
+ assert.match(reports,/readAttendance\(true\)\(\{query:\{from,to,only:'days'\},logBookScope:\{sites:null\}\}/,'the nightly check reads exactly what HR is sent');
  assert.match(reports,/return \{hrFeedDays(?:,attendanceRead)?(?:,warm)?(?:,otReading)?(?:,kept:.*)?\};/);
  assert.ok(client.includes("'/api/integrations/mis/trip-card-days/changed'")&&client.includes("read('trip-card-days?'"));
  assert.match(HR_DAY_WATCH_SCHEMA,/mis_hr_day_watch/);

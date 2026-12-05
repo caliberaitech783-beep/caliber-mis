@@ -21,7 +21,7 @@ export function registerAccountSecurity(app,{pool,requireSession,store,requireMf
   for(const table of ['mis_credential_sessions','mis_sso_sessions']){
    // Table names are a fixed server-side allowlist, never request input.
    if(!(await client.query('SELECT to_regclass($1) AS name',[table])).rows[0]?.name)continue;
-   // Carry the "Remember me" mark across so the renewed session keeps its 30-day Pulse link.
+   // Carry the "Remember me" mark across so the renewed session keeps its 30-day Uptime link.
    const remembered=(await client.query("SELECT 1 FROM information_schema.columns WHERE table_name=$1 AND column_name='remembered'",[table])).rows.length;
    await client.query(remembered
     ?`INSERT INTO ${table}(session_token,grant_token,remembered) SELECT $2,grant_token,remembered FROM ${table} WHERE session_token=$1`
@@ -69,7 +69,7 @@ export function registerAccountSecurity(app,{pool,requireSession,store,requireMf
   const login=identity(req);if(!login)return res.status(403).json({error:'This account cannot enroll an authenticator.'});
   const existingAccount=await account(login),replace=Boolean(existingAccount)&&req.body?.replace===true&&await canReplace(tokenOf(req));
   if(existingAccount&&!replace)return res.status(409).json({error:'An authenticator is already enrolled. Enter its code or a recovery code.'});
-  if(!replace&&!(await pool.query("SELECT token FROM auth_sessions WHERE token=$1 AND created_at>NOW()-INTERVAL '10 minutes'",[tokenOf(req)])).rows.length)return res.status(428).json({error:'Sign out and sign in through Pulse again before setting up your authenticator.',code:'REAUTH_REQUIRED'});
+  if(!replace&&!(await pool.query("SELECT token FROM auth_sessions WHERE token=$1 AND created_at>NOW()-INTERVAL '10 minutes'",[tokenOf(req)])).rows.length)return res.status(428).json({error:'Sign out and sign in through Uptime again before setting up your authenticator.',code:'REAUTH_REQUIRED'});
   await limit(login);
   const key='mfa-pending:'+digest(tokenOf(req)),existing=await store().read(key);
   const pending=existing?.login===login&&Boolean(existing.replace)===replace&&existing.expires>now()?existing:{login,secret:newTotpSecret(),replace,expires:now()+600000};

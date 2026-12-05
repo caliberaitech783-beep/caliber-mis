@@ -1,7 +1,7 @@
 /* Animated header icons (motion-icons.jsx). Every animation is disabled
    under prefers-reduced-motion at the end of this file. */
 
-/* Pulse trace: runs left to right; the dot follows the same path (SMIL). */
+/* Uptime trace: runs left to right; the dot follows the same path (SMIL). */
 .pulse-icon { display: inline-block; width: 1em; height: 1em; overflow: visible; vertical-align: -0.15em; filter: drop-shadow(0 0 3px #ffffff80); }
 .pulse-icon-trace { stroke-dasharray: 22 60; animation: pulse-icon-trace 1.6s linear infinite; }
 .ai-feeder-trigger > .pulse-icon { width: 17px; height: 17px; }

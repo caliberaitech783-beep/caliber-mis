@@ -96,7 +96,7 @@ test('production releases main at four scheduled windows without a release tag o
   assert.match(triggers,/default: 'Next scheduled window/,'a manual run defaults to waiting for the window');
   assert.match(triggers,/- 'Scheduled window now \(backup trigger: releases only in the hour after a window\)'/,'a backup trigger can start a window release');
   assert.match(triggers,/otp:\n\s+description: 'Urgent only/);
-  assert.match(productionWorkflow,/  plan:\n[\s\S]*?id-token: write[\s\S]*?RELEASE_WHEN: \$\{\{ inputs\.when \}\}\n\s+RELEASE_OTP: \$\{\{ inputs\.otp \}\}/,'the plan job identifies itself to Pulse-II for the OTP');
+  assert.match(productionWorkflow,/  plan:\n[\s\S]*?id-token: write[\s\S]*?RELEASE_WHEN: \$\{\{ inputs\.when \}\}\n\s+RELEASE_OTP: \$\{\{ inputs\.otp \}\}/,'the plan job identifies itself to MIS for the OTP');
   assert.match(productionWorkflow,/full_tests:[\s\S]*?if: needs\.plan\.outputs\.lane != 'fast' && needs\.plan\.outputs\.lane != 'tested' && needs\.plan\.outputs\.deploy == 'true'/);
   assert.match(productionWorkflow,/release:\n\s+needs: \[plan, full_tests\][\s\S]*?needs\.plan\.outputs\.deploy == 'true'/);
   assert.match(triggers,/^\s+workflow_dispatch:/m);
@@ -112,7 +112,7 @@ test('production releases main at four scheduled windows without a release tag o
   assert.match(commit,/git rev-parse 'HEAD\^\{commit\}'/);
   assert.match(commit,/RELEASE_COMMIT=\$\{RELEASE_COMMIT\}" >> "\$GITHUB_ENV"/);
   const releaseJob=productionWorkflow.slice(productionWorkflow.indexOf('  release:'));
-  const stepOrder=['Resolve the main commit','Set up Node.js and npm download cache','Deploy to the staging slot','Wait until the staging slot serves the release','Preserve local backups and scan archives before the swap','Swap the release into production','Verify Pulse-II release health','Stop the previous release in the staging slot','Preserve local files written during the swap'].map(name=>releaseJob.indexOf(name));
+  const stepOrder=['Resolve the main commit','Set up Node.js and npm download cache','Deploy to the staging slot','Wait until the staging slot serves the release','Preserve local backups and scan archives before the swap','Swap the release into production','Verify MIS release health','Stop the previous release in the staging slot','Preserve local files written during the swap'].map(name=>releaseJob.indexOf(name));
   assert.ok(stepOrder.every((position,index)=>position>=0&&(index===0||position>stepOrder[index-1])),'the built commit is verified before and after the swap, before stopping the previous release');
   assert.doesNotMatch(releaseJob,/slot-name: ['"]?Production/i);
   assert.match(step(productionWorkflow,'Wait until the staging slot serves the release'),/--query defaultHostName/);
@@ -130,7 +130,7 @@ test('the production release keeps its identity, app, verification steps and liv
   assert.match(productionWorkflow,/APP_VERSION_SOURCE: \$\{\{ env\.RELEASE_COMMIT \}\}/,'the UI version is the released commit even for an annotated tag');
   assert.match(productionWorkflow,/EXPECTED_COMMIT="\$RELEASE_COMMIT" node scripts\/verify-ui-release\.mjs/);
   assert.match(productionWorkflow,/printf '%s\\n' "\$RELEASE_COMMIT" > DEPLOYMENT_SHA/);
-  const health=step(productionWorkflow,'Verify Pulse-II release health');
+  const health=step(productionWorkflow,'Verify MIS release health');
   assert.match(health,/EXPECTED_COMMIT: \$\{\{ env\.RELEASE_COMMIT \}\}/);
   assert.match(health,/RELEASE_CHECK_BASE_URL: https:\/\/pulse-ll\.cmll\.in/);
   assert.match(health,/https:\/\/pulse-ll\.cmll\.in\/api\/health\?gemini-release=\$\{EXPECTED_COMMIT\}/);

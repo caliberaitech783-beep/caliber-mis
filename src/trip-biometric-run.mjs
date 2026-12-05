@@ -26,12 +26,12 @@ export async function readBiometricFile(file,reader){
 
 export const SOURCE_CHOICES=[
  {value:'both',label:'Both: machine direct + imported'},
- {value:'machine',label:'Machine direct (HR Pulse) only'},
+ {value:'machine',label:'Machine direct (HR) only'},
  {value:'imported',label:'Imported in app only'},
 ];
 const slug=value=>String(value).replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
 
-// The punches Pulse-II already has (owner, 23 Nov 2026): machine direct from HR Pulse and those imported on Attendance
+// The punches MIS already has (owner, 23 Nov 2026): machine direct from HR and those imported on Attendance
 // Management, for a site and dates, set beside trip card attendance. Returns {result, biometric, title, blob, name}.
 export async function runHeldBiometricCheck({site,from,to,source='both',session,read=sheetApi,build=buildXlsxSheetsWorkbook}){
  const attendance=await read('/api/reports/manpower/attendance?'+new URLSearchParams({from,to,view:'attendance'}),session);
@@ -48,11 +48,11 @@ export async function runHeldBiometricCheck({site,from,to,source='both',session,
  return {result,biometric,title:book.title,blob:build(book.title,book.sheets),name:`Trip-card-vs-biometric-${slug(result.site)}-${from}-to-${to}.xlsx`};
 }
 
-// Reads Pulse-II for the dates of the file and compares. Returns {result, range, title, blob, name}.
+// Reads MIS for the dates of the file and compares. Returns {result, range, title, blob, name}.
 // read, build: the server read and the workbook builder; a test passes its own.
 export async function runTripBiometricCheck({bio,fileName,site,session,today=todayIst(),read=sheetApi,build=buildXlsxSheetsWorkbook}){
  const range=biometricRange(bio.days,today);
- if(!range)throw Error('No date of this file can be compared: Pulse-II holds attendance from 01-11-2026 up to today.');
+ if(!range)throw Error('No date of this file can be compared: MIS holds attendance from 01-11-2026 up to today.');
  const attendance=await read('/api/reports/manpower/attendance?'+new URLSearchParams({from:range.from,to:range.to,view:'attendance'}),session);
  const lines=[...(attendance.otDuties||[]),...(attendance.attendanceEquipment||[])];
  const numbers=[...new Set([...bio.days.map(d=>d.caliberCode),...lines.map(l=>String(l.employeeId||l.caliberCode||'').trim()).filter(Boolean)])];

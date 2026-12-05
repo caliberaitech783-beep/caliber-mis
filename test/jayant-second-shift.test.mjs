@@ -24,13 +24,13 @@ test('Jayant Shift Master duration is accepted across batch and manual log-book 
  assert.throws(()=>manualShiftHours({location:'Sasti OC',bookShiftCode:'S2',shiftHours:9}),/8-hour/);
  assert.equal(manualShiftWindow({location:'Jayant OC',shiftHours:9},shift).endTime,'21:00');
 });
-test('Pulse clips breakdowns to the nine-hour window and calculates idle hours',()=>{
+test('Uptime clips breakdowns to the nine-hour window and calculates idle hours',()=>{
  const result=summarizePulseHours({rows:[{site:'Jayant OC',door:'TPC142',start:'2026-11-01 11:00:00',closedAt:'2026-11-01 22:00:00',ref:'BD1'}],date:'2026-11-01',site:'Jayant OC',asset:{door:'TPC142'},shift,shiftHours:9,runningHours:7,now:Date.parse('2026-11-02T00:00:00Z')});
  assert.equal(result.breakdownHours,9);assert.equal(result.idleHours,-7);
  assert.equal(result.shiftStart,'2026-11-01T06:30:00.000Z');assert.equal(result.shiftEnd,'2026-11-01T15:30:00.000Z');
  assert.throws(()=>summarizePulseHours({rows:[],date:'2026-11-01',site:'Sasti OC',asset:{},shift:{...shift,site:'Sasti OC'},shiftHours:9}),/valid date and shift/);
 });
-test('batch Pulse lookup and save use nine hours and reject excess HMR before insertion',async()=>{
+test('batch Uptime lookup and save use nine hours and reject excess HMR before insertion',async()=>{
  const client={query:async sql=>({rows:sql.includes("master_name='Shift Master'")?[{id:'2',record_data:shift}]:sql.includes('mis_vlb_batch_fleet')?[{asset_id:'3',door:'TPC142',trips:1}]:[]})};
  const readHours=async input=>{assert.equal(input.shiftHours,9);assert.equal(input.bookShiftCode,'S2');return {breakdownHours:0};};
  assert.equal((await readFleetBreakdowns(client,batch,'3',readHours,'mis')).shiftHours,9);

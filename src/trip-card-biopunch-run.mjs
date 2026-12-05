@@ -1,9 +1,9 @@
 // Trip Card vs Bio-punch (owner, 24 Nov 2026): Reports > Manpower & OT, beside Site Sheet vs Trip Card. The difference
-// between the trip cards of a site and the biometric punches Pulse-II already holds (machine direct from HR Pulse and
+// between the trip cards of a site and the biometric punches MIS already holds (machine direct from HR and
 // the device files imported on Attendance Management), for a log book (VLB / ELB / LMV), a batch and From / To.
 // The screen is src/trip-card-biopunch.jsx. Kept apart from the screen so it runs in a test without a browser.
 //
-// Pulse-II is read once for the dates; the log book, the batch and any dates inside the ones read change the view at
+// MIS is read once for the dates; the log book, the batch and any dates inside the ones read change the view at
 // once. Every trip card attendance is judged against the punches (shared/trip-card-attendance.mjs): the OK ones are
 // counted, the ones that need attention listed. The other way (a punch with no trip card) comes from the check
 // Attendance Sheet Mismatch already runs (shared/trip-biometric-check.mjs).
@@ -30,13 +30,13 @@ export function defaultRange(today=todayIst()){
 export function rangeProblem(from,to,today=todayIst()){
  if(!from||!to)return 'Select From and To.';
  if(to<from)return 'To is before From.';
- if(from<OPERATIONAL_START)return 'Pulse-II holds attendance from '+dmy(OPERATIONAL_START)+'.';
+ if(from<OPERATIONAL_START)return 'MIS holds attendance from '+dmy(OPERATIONAL_START)+'.';
  if(to>today)return 'To cannot be after today.';
  if(spanDays(from,to)>MAX_DAYS)return `Select up to ${MAX_DAYS} days.`;
  return '';
 }
 
-// Reads Pulse-II once: trip card attendance, the punches and Employee Master. Returns {site, from, to, attendance, biometric, master}.
+// Reads MIS once: trip card attendance, the punches and Employee Master. Returns {site, from, to, attendance, biometric, master}.
 // sheet: your attendance Excel (parseAttendanceSheet) or null; its people are asked too.
 export async function readBioPunchData({site,from,to,session,sheet=null,read=sheetApi}){
  const sheetNumbers=(sheet?.people||[]).map(p=>p.number).filter(Boolean);
@@ -85,8 +85,8 @@ export function bioPunchSummary(view){
  const choice=[view.logBook||'All log books',view.batch?'batch '+view.batch:''].filter(Boolean).join(' · ');
  return [
   {id:'dates',label:'Dates selected',value:view.dates.length,note:dmy(view.from)+' to '+dmy(view.to)},
-  {id:'locked',label:'Dates compared (locked in Pulse-II)',value:view.lockedDates,note:'Only locked days carry trip card attendance.'},
-  {id:'pending',label:'Dates not locked in Pulse-II yet',value:view.pending.length,note:view.pending.map(dmy).join(', ')},
+  {id:'locked',label:'Dates compared (locked in MIS)',value:view.lockedDates,note:'Only locked days carry trip card attendance.'},
+  {id:'pending',label:'Dates not locked in MIS yet',value:view.pending.length,note:view.pending.map(dmy).join(', ')},
   {id:'cards',label:'Trip card attendances ('+choice+')',value:s.total,note:s.people+' people · one per person per shift'},
   ...SOURCES.filter(x=>x.key!=='scanned+manual'||s.sources[x.key]).map(x=>({id:'src-'+x.key,label:x.label,value:s.sources[x.key],note:x.key==='zero-trip'?'Present with 0 trips, saved without a trip card.':''})),
   {id:'withBio',label:'Attendance with biometric (IN and OUT at this site)',value:s.fullPunch,note:'Trip card and bio-punch agree.',tone:'ok'},
@@ -112,12 +112,12 @@ export function bioPunchSummary(view){
 export function bioPunchWorkbook(view,{build=buildXlsxSheetsWorkbook,checkedAt=formatDisplayDateTime(new Date())}={}){
  const choice=[view.logBook||'All log books',view.batch?'batch '+view.batch:''].filter(Boolean).join(' · ');
  const title=view.site+' · Trip card vs bio-punch · '+choice+' · '+dmy(view.from)+' to '+dmy(view.to);
- const summary={name:'Summary',title,plainSerial:true,headerRows:[title+' · checked '+checkedAt,'Biometric: machine direct (HR Pulse) and imported on Attendance Management.'],
+ const summary={name:'Summary',title,plainSerial:true,headerRows:[title+' · checked '+checkedAt,'Biometric: machine direct (HR) and imported on Attendance Management.'],
   columns:['Check','Count','Note'].map(label=>({label})),rows:bioPunchSummary(view).map(x=>[x.label,String(x.value),x.note])};
  const other=tripBiometricWorkbook(view.result,{fileName:'biometric: machine direct + imported',checkedAt});
  const three=view.site+' · '+(view.sheet?'your sheet vs trip card vs bio-punch':'trip card vs bio-punch')+' · '+choice+' · '+dmy(view.from)+' to '+dmy(view.to);
  const sheets=[summary,dateSheet(view.dateRows,{sheet:view.sheet,title:three+' · date-wise'}),
-  pulseSheet({lines:view.lines,sheet:view.sheet,dates:view.dates,locked:view.locked,title:view.site+' · the sheet Pulse-II would have written · '+choice+' · '+dmy(view.from)+' to '+dmy(view.to)}),
+  pulseSheet({lines:view.lines,sheet:view.sheet,dates:view.dates,locked:view.locked,title:view.site+' · the sheet MIS would have written · '+choice+' · '+dmy(view.from)+' to '+dmy(view.to)}),
   differenceSheet(view.lines,{title:three+' · every person-day that differs',sheet:view.sheet}),
   ...cardSheets(view.judged,{title:view.site+' · '+choice,withBio:true,withSheet:Boolean(view.sheet)}),
   {...other.sheets[0],name:'Every difference'},other.sheets[1]];

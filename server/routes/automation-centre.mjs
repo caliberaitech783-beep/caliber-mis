@@ -8,7 +8,7 @@ import {CHANNEL_AUTOMATION_KEYS,channelPostCounts,createChannelCode,readAutomati
 // recipients and the number of messages sent to date.
 //
 // Counting. MIS Telegram messages are counted straight from the MIS Telegram outbox, which is kept
-// for good. Pulse messages (WhatsApp and the Pulse Telegram bot) are logged in a history that is
+// for good. Uptime messages (WhatsApp and the Uptime Telegram bot) are logged in a history that is
 // cleared after some days, so their daily totals are copied into mis_automation_daily_counts before
 // that happens; a day's total only ever grows. Counts therefore start from the oldest day on record.
 
@@ -108,7 +108,7 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   if(!result.sent)return res.status(409).json({error:'The sample was not sent. A25 may be switched OFF, or nobody on the list has connected Telegram.'});
   res.set('Cache-Control','private, no-store').json(result);
  }catch(e){next(e);}});
- // A25 people besides the owner: Pulse-II logins or mobile numbers, kept in app settings (16 Nov 2026).
+ // A25 people besides the owner: MIS logins or mobile numbers, kept in app settings (16 Nov 2026).
  app.get('/api/automation-centre/health-report/people',...guard,async(req,res,next)=>{try{
   req.audit=false;const settings=await readHealthReportPeople(pool);
   res.set('Cache-Control','private, no-store').json({settings,check:await healthReportPeopleCheck(pool,settings)});
@@ -130,17 +130,17 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
  app.get('/api/automation-centre/channel',...guard,channelRoute(async(req,res)=>{req.audit=false;res.json(await channelView(channelItem(req)));}));
  app.post('/api/automation-centre/channel/code',...guard,channelRoute(async(req,res)=>{
   const item=channelItem(req),bot=misTelegram?await misTelegram.botInfo():{ready:false,botUsername:''};
-  if(!bot.ready)return res.status(409).json({error:'The Pulse-II Telegram bot is not connected. Set it up on the Telegram Integration page first.'});
+  if(!bot.ready)return res.status(409).json({error:'The MIS Telegram bot is not connected. Set it up on the Telegram Integration page first.'});
   const {code,expiresInMinutes}=await createChannelCode(pool,{key:item.key,login:req.session?.login||''});
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Start Telegram channel link for '+item.code+' '+item.name,targetReference:item.key,details:{code:item.code}};
-  res.json({...await channelView(item),linkCode:code,expiresInMinutes,botUsername:bot.botUsername,suggestedName:'Pulse-II '+item.code+' '+item.name});
+  res.json({...await channelView(item),linkCode:code,expiresInMinutes,botUsername:bot.botUsername,suggestedName:'MIS '+item.code+' '+item.name});
  }));
  app.post('/api/automation-centre/channel/test',...guard,channelRoute(async(req,res)=>{
   const item=channelItem(req),linked=(await readAutomationChannels(pool))[item.key];
   if(!linked)return res.status(409).json({error:'No channel is linked to '+item.code+' yet.'});
   if(!misTelegram)return res.status(503).json({error:'Telegram is not running on this server.'});
-  try{await misTelegram.postNow(linked.chatId,`Test post: ${item.code} ${item.name} messages from Caliber Pulse-II will appear in this channel.`);}
-  catch(e){return res.status(409).json({error:(e.publicMessage||'Telegram did not accept the post.')+' Check that the Pulse-II bot is still an administrator of the channel with "Post messages".'});}
+  try{await misTelegram.postNow(linked.chatId,`Test post: ${item.code} ${item.name} messages from Caliber 1 MIS will appear in this channel.`);}
+  catch(e){return res.status(409).json({error:(e.publicMessage||'Telegram did not accept the post.')+' Check that the MIS bot is still an administrator of the channel with "Post messages".'});}
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Test post to Telegram channel of '+item.code+' '+item.name,targetReference:item.key,details:{channel:linked.title}};
   res.json({sent:true,...await channelView(item)});
  }));

@@ -9,7 +9,7 @@ export function pulseElapsed(from, to) {
 }
 
 const HOUR = 3_600_000;
-// Standing-time tiers shown as the Info Pulse KPI cards. 'all' is the BD balance.
+// Standing-time tiers shown as the Info Uptime KPI cards. 'all' is the BD balance.
 export const PULSE_TIERS = [
   {key: 'all', label: 'BD balance', hint: 'Every open breakdown, excluding idle, closed and verified requests.'},
   {key: 'critical', label: 'Critical', hint: 'Standing in breakdown for 24 hours or more.'},
@@ -22,7 +22,7 @@ export function pulseStandingTier(standingMs) {
 }
 
 // Annotates ranked breakdown rows (already longest standing first) with the
-// figures the Info Pulse list shows: standing time, its tier, its share of the
+// figures the Info Uptime list shows: standing time, its tier, its share of the
 // longest standing time, and whether the ETC is overdue, still due or unset.
 export function pulseBreakdownRows(breakdowns = [], now = Date.now()) {
   const rows = breakdowns.map(row => {

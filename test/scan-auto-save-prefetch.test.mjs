@@ -6,10 +6,10 @@ import {scanFleetSignature} from '../shared/scan-fleet-assignment.mjs';
 process.env.VLB_TWO_STAGE_BATCHES='0'; // legacy single-step batch expectations
 const valid={doorText:'V321',bookDate:'2026-12-19',location:'Sasti OC',cardShift:'I',assetId:'1',employeeId:'2',shiftId:'3',workOrderId:'5',shiftHours:8,openingHmr:0,closingHmr:6,openingKmr:0,closingKmr:20,aFormNo:'75',jobCardNo:'E75',timeMode:'with',trips:[{equipmentName:'D19',loadingTime:'09:02',unloadingTime:'09:09',tripCount:1}],scanMachineSummary:[{equipmentName:'D19',tripCount:1}]};
 
-// Automatic saving used to call Pulse for breakdown hours while holding the exclusive scan
+// Automatic saving used to call Uptime for breakdown hours while holding the exclusive scan
 // lock, so every other user's save waited on a remote call. The feed is now read once before
 // the transaction, the lock is shared, and the master reads use the transaction connection.
-test('automatic saving reads Pulse once before its locks and holds the scan lock shared',async t=>{
+test('automatic saving reads Uptime once before its locks and holds the scan lock shared',async t=>{
  const db=new PGlite();t.after(()=>db.close());await db.exec('CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);'+LOG_BOOK_SCHEMA);
  const masters=[[1,'Equipment master',{category:'Vehicle',door:'V321',currentLocation:'Sasti OC'}],[2,'C-Dir Employee master',{name:'TEST DRIVER',empId:'EMP100'}],[3,'Shift Master',{site:'Sasti OC',shiftName:'Shift I'}],[4,'Equipment master',{category:'Equipment',door:'E1',currentLocation:'Sasti OC'}],[5,'Work Order master',{site:'Sasti OC',workOrderNo:'WO1'}],[6,'Equipment master',{category:'Equipment',door:'D19',currentLocation:'Sasti OC'}]];
  for(const [id,name,data]of masters)await db.query('INSERT INTO master_records VALUES($1,$2,$3)',[id,name,JSON.stringify(data)]);
@@ -32,7 +32,7 @@ test('automatic saving reads Pulse once before its locks and holds the scan lock
  const saved=await post('/api/scan-cards/'+card+'/auto-save',{revision:1});
  assert.equal(saved.status,200,JSON.stringify(saved));assert.equal(saved.data.status,'posted');
  assert.deepEqual(events.filter(e=>e.startsWith('prefetch:')),['prefetch:test-admin'],'the feed is read exactly once');
- assert.ok(events.indexOf('prefetch:test-admin')<events.indexOf('BEGIN'),'Pulse is read before the transaction opens');
+ assert.ok(events.indexOf('prefetch:test-admin')<events.indexOf('BEGIN'),'Uptime is read before the transaction opens');
  assert.equal(inputs.length,1);assert.equal(inputs[0].breakdownRows,feed,'the saved feed reaches the hours reader');assert.ok(inputs[0].client,'master reads use the transaction connection');
  assert.equal(fleetReads,0,'automatic save reuses the matching fleet review already shown as okay');
  assert.ok(events.includes('SELECT pg_advisory_xact_lock_shared(709224102)'),'the scan lock is shared');

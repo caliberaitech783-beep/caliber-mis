@@ -34,7 +34,7 @@ function readSheet(body){
  return sheet;
 }
 
-// The first import takes HR's site for everyone. A later one keeps the site Pulse-II holds unless it is asked to take HR's.
+// The first import takes HR's site for everyone. A later one keeps the site MIS holds unless it is asked to take HR's.
 export async function planFor(db,sheet,body,owner){
  const first=!owner,applySites=first||body?.applySites===true;
  const existing=(await db.query(HR_MASTER_EXISTING_SQL)).rows;

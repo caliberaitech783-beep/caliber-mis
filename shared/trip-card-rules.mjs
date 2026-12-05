@@ -64,7 +64,7 @@ export function kmrMissingDigitIssue(draft={}){
  const km=full=>Number((Number(full)-Number(draft.openingKmr)).toFixed(3));
  return `Closing KMR ${String(draft.closingKmr).trim()} has one digit fewer than opening KMR ${String(draft.openingKmr).trim()}: a digit is missing on the card or was misread. This is not a meter replacement. Enter the full closing reading, for example ${readings.slice(0,3).map(full=>full+' ('+km(full)+' km)').join(', ')}, or correct the opening KMR.`;
 }
-// HMR below the opening (Pulse errors 6-10, owner 30 Nov 2026). Jayant V239, 3 Nov Shift C: opening
+// HMR below the opening (Uptime errors 6-10, owner 30 Nov 2026). Jayant V239, 3 Nov Shift C: opening
 // 18535, closing read 1854.2, saved as -16680.8 hours. A vehicle cannot work negative hours, so the
 // card never saves that way. A closing that becomes a normal shift when its decimal point moves or one
 // missed digit is put back is a misread; only a reading several digits shorter, as a new meter shows,

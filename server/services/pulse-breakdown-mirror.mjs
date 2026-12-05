@@ -1,18 +1,18 @@
 import {createHash} from 'node:crypto';
 
-// Pulse-II's own copy of Pulse's breakdown list (15 Nov 2026).
+// MIS's own copy of Uptime's breakdown list (15 Nov 2026).
 //
-// Before this, every VLB/ELB card asked Pulse live for its BD hours, through the reviewer's own
-// Pulse sign-in. A slow Pulse (gateway 504), a reviewer whose Pulse sign-in was older than seven
-// days, or a Pulse deploy held cards at "Enter breakdown hours manually because Pulse could not
+// Before this, every VLB/ELB card asked Uptime live for its BD hours, through the reviewer's own
+// Uptime sign-in. A slow Uptime (gateway 504), a reviewer whose Uptime sign-in was older than seven
+// days, or a Uptime deploy held cards at "Enter breakdown hours manually because Uptime could not
 // provide them". The server now reads the whole list once a minute in the background and keeps it
-// in memory and in the database, so card checks read Pulse-II's copy and never wait on Pulse.
-// If Pulse cannot be read, the last good copy keeps answering and its age is shown.
+// in memory and in the database, so card checks read MIS's copy and never wait on Uptime.
+// If Uptime cannot be read, the last good copy keeps answering and its age is shown.
 
 export const PULSE_MIRROR_REFRESH_MS=60_000;
-// A copy younger than this answers on its own; an older one first tries Pulse live.
+// A copy younger than this answers on its own; an older one first tries Uptime live.
 export const PULSE_MIRROR_FRESH_MS=15*60_000;
-// The oldest copy still used when Pulse cannot be read at all.
+// The oldest copy still used when Uptime cannot be read at all.
 export const PULSE_MIRROR_MAX_AGE_MS=24*60*60_000;
 // A changed list is written to the database at most this often. The stored copy only serves a
 // restart (the first read after a start replaces it at once), so it may lag the memory copy.
@@ -22,18 +22,18 @@ export const PULSE_MIRROR_STORE_MS=5*60_000;
 // it, turning it back into text to compare and again to store held the server's main thread for
 // about a second every minute ("freezes" in /api/diagnostics/performance, one a minute at the
 // same second). Now the bytes are compared first; an unchanged list is never parsed, and a
-// changed one is parsed once and stored from the bytes Pulse sent.
+// changed one is parsed once and stored from the bytes Uptime sent.
 
 const TABLE='CREATE TABLE IF NOT EXISTS pulse_breakdown_mirror(id SMALLINT PRIMARY KEY CHECK(id=1),rows JSONB NOT NULL,row_count INTEGER NOT NULL,content_hash TEXT NOT NULL,read_at TIMESTAMPTZ NOT NULL)';
 const hashText=text=>createHash('sha256').update(text).digest('hex');
 const INSERT='INSERT INTO pulse_breakdown_mirror(id,rows,row_count,content_hash,read_at) VALUES(1,$1::jsonb,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET rows=EXCLUDED.rows,row_count=EXCLUDED.row_count,content_hash=EXCLUDED.content_hash,read_at=EXCLUDED.read_at';
 
-// Rows handed out from the copy carry the time Pulse was last read; readHours uses it.
+// Rows handed out from the copy carry the time Uptime was last read; readHours uses it.
 const readTimes=new WeakMap();
 export function mirrorReadAt(rows){return rows&&typeof rows==='object'?readTimes.get(rows)??null:null;}
 const tag=(rows,readAt)=>{readTimes.set(rows,readAt);return rows;};
 
-// readFeedRaw: Pulse's answer as bytes (Buffer or string), preferred. readFeed: the parsed rows,
+// readFeedRaw: Uptime's answer as bytes (Buffer or string), preferred. readFeed: the parsed rows,
 // used only when no raw reader is given.
 export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=Date.now,refreshMs=PULSE_MIRROR_REFRESH_MS,storeMs=PULSE_MIRROR_STORE_MS,log=console}){
  let copy=null,loaded=false,lastAttempt=null,lastError='',refreshing=null,timer=null,started=false,refreshes=0,failures=0,writes=0,unchangedReads=0,parses=0;
@@ -47,21 +47,21 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
   catch(e){log.error?.('[pulse-mirror] stored copy could not be read:',e?.message||e);}
   return copy;
  };
- // Pulse's answer: its hash, and the rows only when they differ from the copy held now.
+ // Uptime's answer: its hash, and the rows only when they differ from the copy held now.
  const readPulse=async()=>{
   if(readFeedRaw){
    const raw=await readFeedRaw();
-   if(raw==null||(typeof raw!=='string'&&!Buffer.isBuffer(raw)))throw new Error('Pulse returned an invalid breakdown feed.');
+   if(raw==null||(typeof raw!=='string'&&!Buffer.isBuffer(raw)))throw new Error('Uptime returned an invalid breakdown feed.');
    const hash=hashText(raw);
    if(copy&&hash===copy.hash)return {hash,rows:null};
    const text=typeof raw==='string'?raw:raw.toString('utf8');
    let rows;try{rows=JSON.parse(text);}catch{rows=null;}
    parses++;
-   if(!Array.isArray(rows))throw new Error('Pulse returned an invalid breakdown feed.');
+   if(!Array.isArray(rows))throw new Error('Uptime returned an invalid breakdown feed.');
    return {hash,rows,text};
   }
   const rows=await readFeed();
-  if(!Array.isArray(rows))throw new Error('Pulse returned an invalid breakdown feed.');
+  if(!Array.isArray(rows))throw new Error('Uptime returned an invalid breakdown feed.');
   const text=JSON.stringify(rows);
   return {hash:hashText(text),rows,text};
  };
@@ -91,7 +91,7 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
  };
  const ageMs=()=>copy?now()-copy.readAt:null;
  return {
-  /** The copy, if it is young enough; null otherwise. Never calls Pulse. */
+  /** The copy, if it is young enough; null otherwise. Never calls Uptime. */
   async read({maxAgeMs=PULSE_MIRROR_FRESH_MS}={}){
    await load();
    if(!copy||ageMs()>maxAgeMs)return null;
@@ -110,7 +110,7 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
 }
 
 /**
- * Breakdown rows for BD hours: the copy when it is fresh, else Pulse live, else the last good copy
+ * Breakdown rows for BD hours: the copy when it is fresh, else Uptime live, else the last good copy
  * up to a day old. `readLive` is the old per-user live read.
  */
 export async function readBreakdownRowsWithMirror(mirror,readLive){
@@ -126,12 +126,12 @@ export async function readBreakdownRowsWithMirror(mirror,readLive){
 }
 
 const STALE_NOTE_MS=5*60_000;
-/** Adds when Pulse was read to a BD-hours answer built from the copy, and a note when the copy is old enough to miss part of the shift. */
+/** Adds when Uptime was read to a BD-hours answer built from the copy, and a note when the copy is old enough to miss part of the shift. */
 export function withPulseCopyTime(summary,readAt,now=Date.now()){
  const asOf=new Date(readAt),out={...summary,pulseAsOf:asOf.toISOString(),pulseSource:'copy'};
  if(now-readAt>STALE_NOTE_MS&&Date.parse(summary.shiftEnd)>readAt){
   const time=asOf.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false});
-  out.warnings=[...(summary.warnings||[]),'Pulse could not be read since '+time+' IST; breakdowns after that are not counted yet.'];
+  out.warnings=[...(summary.warnings||[]),'Uptime could not be read since '+time+' IST; breakdowns after that are not counted yet.'];
  }
  return out;
 }

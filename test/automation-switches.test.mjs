@@ -54,7 +54,7 @@ test('a line switched OFF shows OFF on every channel; a line ON that sends nothi
  assert.equal(row('request-opened').active,false);
  assert.equal(row('vlb-batch-not-created').switchedOn,true,'every line starts ON');
  assert.equal(row('vlb-batch-not-created').channels.telegram,'off');
- assert.match(row('vlb-batch-not-created').notSendingReason,/^Nothing goes out: the Pulse-II Telegram bot is not connected/);
+ assert.match(row('vlb-batch-not-created').notSendingReason,/^Nothing goes out: the MIS Telegram bot is not connected/);
  assert.equal(row('equipment-otp').notSendingReason,'','WhatsApp still carries the code');
  const quiet=automationRows(context({vlbAlerts:{...DEFAULT_ALERT_SETTINGS,enabled:false}})).find(item=>item.key==='vlb-batch-not-closed');
  assert.match(quiet.notSendingReason,/VLB batch alerts are switched off on the Telegram Integration page/);

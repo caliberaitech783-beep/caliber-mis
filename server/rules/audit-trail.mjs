@@ -108,7 +108,7 @@ export function auditRouteDetails(method = "", path = "") {
   }
   if (route.startsWith("/api/tickets")) return { module: "Tickets", eventType: "CRM", action: verb === "POST" ? "Create ticket" : ["PUT", "PATCH"].includes(verb) ? "Resolve ticket" : "View tickets" };
   if (route.startsWith("/api/notifications")) return { module: "Notifications", eventType: "Activity", action: verb === "PATCH" ? "Mark notifications read" : "View notifications" };
-  if (route.startsWith("/api/info-pulse")) return { module: "Info Pulse", eventType: "Activity", action: "View Info Pulse" };
+  if (route.startsWith("/api/info-pulse")) return { module: "Info Uptime", eventType: "Activity", action: "View Info Uptime" };
   if (route.includes("report-schedule")) return { module: "Reports", eventType: "Configuration", action: verb === "GET" ? "View report schedules" : "Update report schedules" };
   if (route.startsWith("/api/whatsapp-alert-history")) return { module: "WhatsApp Integration", eventType: "Integration", action: verb === "POST" ? "Create WhatsApp alert record" : "View WhatsApp alert history" };
   if (route.startsWith("/api/whatsapp")) return { module: "WhatsApp Integration", eventType: "Integration", action: verb === "PUT" ? "Update Meta settings" : verb === "POST" ? "Send or register WhatsApp message" : "View WhatsApp settings" };

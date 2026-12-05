@@ -8,8 +8,8 @@ import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,otpFail,O
 import {aliasWrittenText,aliasWrittenKey,assetIdentifiers,attachEquipmentAliases,deriveLetterRules,attachLetterRules,aliasNumberMatches} from './equipment-alias-rules.mjs';
 export {aliasWrittenText,aliasWrittenKey,assetIdentifiers,aliasForSelection,attachEquipmentAliases,deriveLetterRules,attachLetterRules,letterRuleForAlias,aliasNumberMatches,aliasNumberNote} from './equipment-alias-rules.mjs';
 
-// A written machine on a card (body "L21") that Pulse calls something else (DEMO21-00179).
-// A reviewer maps the written text to the Pulse record once. With EQUIPMENT_ALIAS_OTP on,
+// A written machine on a card (body "L21") that Uptime calls something else (DEMO21-00179).
+// A reviewer maps the written text to the Uptime record once. With EQUIPMENT_ALIAS_OTP on,
 // the pair is applied to the open batch at once as a card-only selection and becomes a
 // permanent alias only after an OTP (the fixed mapping approver by Telegram, or the site
 // Project Manager as the emergency route). With the flag off the pair is active at once.
@@ -80,10 +80,10 @@ export async function loadEquipmentAliases(pool,{statuses=['active','suspended']
  const links=await tablePresent(pool,'pulse_master_links');
  return (await pool.query(`SELECT a.*,${links?'l.source_id':'NULL::text AS source_id'} FROM mis_equipment_aliases a ${links?LINK_SQL:''} WHERE a.status=ANY($1::text[]) ORDER BY a.created_at`,[statuses])).rows;
 }
-// All-site letter rules come from active aliases whose written number equals the Pulse door
+// All-site letter rules come from active aliases whose written number equals the Uptime door
 // number (see equipment-alias-rules.mjs). They are read fresh with the aliases, so a rule
 // approved at one site applies on the next card at every site and in every scan engine.
-// all_sites is read through to_jsonb so an engine that starts before Pulse-II has added the
+// all_sites is read through to_jsonb so an engine that starts before MIS has added the
 // column still treats every approved alias as an all-site rule (the column default).
 export async function loadLetterRules(pool){
  if(!await tablePresent(pool,'mis_equipment_aliases'))return [];
@@ -127,7 +127,7 @@ export async function approverTelegramLinked(pool,approverLogin){
 export function aliasOtpMessage({purpose='map_equipment',alias,asset,requestedBy,otp,site,counts,emergencyReason}){
  const where=displaySiteName(site||alias.site||recordSite(asset)||''),door=asset?assetIdentifiers(asset)[0]||('equipment '+alias.equipment_id):'equipment '+alias.equipment_id;
  const machine=describeMachine(alias.written_text,alias.kind);
- const lines=[`Caliber Pulse: ${ALIAS_OTP_PURPOSES[purpose].label}`];
+ const lines=[`Caliber 1 MIS: ${ALIAS_OTP_PURPOSES[purpose].label}`];
  if(purpose==='map_equipment')lines.push(`${requestedBy} asks to map written machine ${alias.written_text}${machine?' ('+machine+')':''} to ${door}${where?' at '+where:''}.`);
  else lines.push(`${requestedBy} asks to revoke the mapping of written machine ${alias.written_text}${machine?' ('+machine+')':''} to ${door}${where?' at '+where:''}.`);
  if(counts?.rows)lines.push(`Seen on ${counts.rows} row(s) across ${counts.cards} card(s) in ${counts.batch||'the open batch'}${counts.context?' ('+counts.context+')':''}.`);
@@ -305,10 +305,10 @@ export async function setAliasAllSites(pool,id,allSites,actor,reason=''){
  return row;
 }
 
-// Held scan cards re-run their Pulse fleet check on the next batch read once an alias changes.
+// Held scan cards re-run their Uptime fleet check on the next batch read once an alias changes.
 export const requeueHeldScanCards=pool=>pool.query("UPDATE mis_scan_cards SET raw_fields=raw_fields-'fleetReview' WHERE status IN('review','approved','error') AND jsonb_typeof(raw_fields->'fleetReview'->'issues')='array' AND jsonb_array_length(raw_fields->'fleetReview'->'issues')>0").catch(e=>{if(e?.code!=='42P01')throw e;});
 
-// Section 7: run after every Pulse snapshot. Redundant aliases retire silently; an alias
+// Section 7: run after every Uptime snapshot. Redundant aliases retire silently; an alias
 // whose written key now names a real door of another asset at the same site is suspended,
 // the matcher reports it ambiguous, and the approver plus the MIS managers are told.
 export async function reconcileEquipmentAliases(pool,{telegram=null,notifyLogins=async()=>[],log=console}={}){
@@ -323,7 +323,7 @@ export async function reconcileEquipmentAliases(pool,{telegram=null,notifyLogins
   const key=alias.written_key,kind=alias.kind,site=recordSite(asset);
   if(assetIdentifiers(asset).some(label=>cardMachineKey(label,kind)===key)){
    await pool.query("UPDATE mis_equipment_aliases SET status='retired',retired_at=NOW() WHERE id=$1",[alias.id]);
-   await aliasHistory(pool,alias.id,'retired','system',{reason:'Pulse now carries the written key as a real door',door:assetIdentifiers(asset)[0]});
+   await aliasHistory(pool,alias.id,'retired','system',{reason:'Uptime now carries the written key as a real door',door:assetIdentifiers(asset)[0]});
    result.retired++;continue;
   }
   const shadow=masters.find(a=>a.id!==asset.id&&!a.sourceMissing&&recordSite(a)===site&&assetBookKind(a)===kind&&assetIdentifiers(a).some(label=>cardMachineKey(label,kind)===key));
@@ -332,7 +332,7 @@ export async function reconcileEquipmentAliases(pool,{telegram=null,notifyLogins
    await pool.query("UPDATE mis_equipment_aliases SET status='suspended',suspended_reason=$2,suspended_at=NOW() WHERE id=$1",[alias.id,reason]);
    await aliasHistory(pool,alias.id,'suspended','system',{reason,shadowId:shadow.id,previousStatus:alias.status});
    result.suspended++;
-   if(telegram){try{for(const target of await notifyLogins())await telegram.send(target,`Caliber Pulse: equipment alias suspended\n${reason}`,`alias-shadow:${alias.id}:${shadow.id}:${target}`);}catch(e){log?.error?.('Alias suspension alert failed:',e?.message||e);}}
+   if(telegram){try{for(const target of await notifyLogins())await telegram.send(target,`Caliber 1 MIS: equipment alias suspended\n${reason}`,`alias-shadow:${alias.id}:${shadow.id}:${target}`);}catch(e){log?.error?.('Alias suspension alert failed:',e?.message||e);}}
   }else if(!shadow&&alias.status==='suspended'&&alias.approved_at&&!alias.suspended_reason?.includes('revoke')){
    // The collision went away (rename or transfer): the approved alias answers again.
    await pool.query("UPDATE mis_equipment_aliases SET status='active',suspended_reason=NULL,suspended_at=NULL WHERE id=$1",[alias.id]);
@@ -344,9 +344,9 @@ export async function reconcileEquipmentAliases(pool,{telegram=null,notifyLogins
  return result;
 }
 
-// Section 3: the written machines in a batch that no Pulse door answers, beside the Pulse
+// Section 3: the written machines in a batch that no Uptime door answers, beside the Uptime
 // equipment at the site that no card names. Three categories in order. Only equipment whose
-// current Pulse location is this site appears on the left; transfer cases stay in the hold.
+// current Uptime location is this site appears on the left; transfer cases stay in the hold.
 export function scanBatchMismatches({cards=[],assets=[],site='',kind='vehicle',aliases=[]}){
  const canonical=canonicalSiteName(site);
  const atSite=assets.filter(a=>!a.sourceMissing&&recordSite(a)===canonical);
@@ -388,7 +388,7 @@ export async function aliasWeeklySummary(pool,{since,until}){
  const bySite=new Map(),byRoute={nitish:0,site_pm:0};let selfApproved=0;
  for(const r of rows){byRoute[r.approval_route]=(byRoute[r.approval_route]||0)+1;bySite.set(r.site||'(no site)',(bySite.get(r.site||'(no site)')||0)+1);if(r.approval_route==='site_pm'&&String(r.approved_by||'').split(/,\s*/).map(login).includes(login(r.requested_by)))selfApproved++;}
  return {total:rows.length,byRoute,bySite:[...bySite].map(([site,count])=>({site:displaySiteName(site),count})),selfApproved,
-  message:[`Caliber Pulse: equipment mappings this week (${formatDate(since.slice(0,10))} to ${formatDate(until.slice(0,10))})`,`Approved: ${rows.length} (approver ${byRoute.nitish||0}, emergency PM ${byRoute.site_pm||0}, PM self-approved ${selfApproved}).`,...[...bySite].map(([site,count])=>`${displaySiteName(site)}: ${count}`)].join('\n')};
+  message:[`Caliber 1 MIS: equipment mappings this week (${formatDate(since.slice(0,10))} to ${formatDate(until.slice(0,10))})`,`Approved: ${rows.length} (approver ${byRoute.nitish||0}, emergency PM ${byRoute.site_pm||0}, PM self-approved ${selfApproved}).`,...[...bySite].map(([site,count])=>`${displaySiteName(site)}: ${count}`)].join('\n')};
 }
 export async function sendAliasWeeklySummary(pool,{telegram,recipients=async()=>[],now=()=>Date.now()}){
  const stamp=new Date(now());const ist=new Date(stamp.getTime()+330*60000);

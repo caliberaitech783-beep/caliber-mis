@@ -1,6 +1,6 @@
 // Attendance Sheet Mismatch › HR sheet vs Biometric: the reads and the run (the screen is src/hr-sheet-biometric.jsx, the
 // rules shared/hr-sheet-biometric.mjs). Kept apart from the screen so it runs in a test without a browser.
-// Reads: the punches Pulse-II holds (/attendance-sheet/biometric) unless a device file was uploaded, Employee Master for
+// Reads: the punches MIS holds (/attendance-sheet/biometric) unless a device file was uploaded, Employee Master for
 // the numbers (/attendance-sheet/people) and the trip cards of the dates (/attendance, only shown beside a day; a read
 // that fails is said and the check goes on).
 import {hrSheetBiometricCheck,hrSheetBiometricWorkbook,hrSheetRange} from '../shared/hr-sheet-biometric.mjs';
@@ -36,7 +36,7 @@ export async function runHrSheetBiometricCheck({sheet,fileName,site,bio=null,bio
   cardsRead,
  ]);
  const result=hrSheetBiometricCheck({sheet,site:master.site||site,days,people:master.people||[],lines:cards.lines,from:range.from,to:range.to});
- const bioLabel=bio?'device file '+bioName:'held in Pulse-II, '+(SOURCE_CHOICES.find(c=>c.value===source)?.label||source);
+ const bioLabel=bio?'device file '+bioName:'held in MIS, '+(SOURCE_CHOICES.find(c=>c.value===source)?.label||source);
  const book=hrSheetBiometricWorkbook(result,{fileName,bioLabel,checkedAt:formatDisplayDateTime(new Date())});
  return {result,range,biometric,cardsError:cards.error,bioLabel,title:book.title,blob:build(book.title,book.sheets),
   name:`HR-sheet-vs-biometric-${slug(result.site)}-${result.dates.compared[0]||range.from}-to-${result.dates.compared.at(-1)||range.to}.xlsx`};

@@ -1,11 +1,11 @@
-// Owner, 27 Nov 2026: Pulse-II is the master of trip card attendance; HR Pulse shows it and keeps none of its own.
+// Owner, 27 Nov 2026: MIS is the master of trip card attendance; HR shows it and keeps none of its own.
 //   "if HR makes any changes, it has to be through OTP. If HR makes absent as present or present as absent, then the same
 //    has to be re-updated in MIS also."  and, for present → absent on a card that is right: "Yes, keep the card".
-//   - a change is asked for in Pulse-II, the RHR of the region gets the OTP, and only the right OTP makes it;
+//   - a change is asked for in MIS, the RHR of the region gets the OTP, and only the right OTP makes it;
 //   - absent keeps the card (trips, hours, OT, machines) and stops only the attendance of that shift, with a review item;
-//   - present is a Present entry in Pulse-II; "as the trip card says" takes an HR change back;
+//   - present is a Present entry in MIS; "as the trip card says" takes an HR change back;
 //   - a day the Directors locked is not changed;
-//   - the HR feed signs every site-day it sends, so HR Pulse can never show an old saved copy.
+//   - the HR feed signs every site-day it sends, so HR can never show an old saved copy.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -29,7 +29,7 @@ function card(id=1,shift=1,patch={}){
 const build=(records,extra={})=>buildManpowerReport({records,assets,employees,shifts,batches,filters:{from:date,to:date},...extra});
 const absent={id:'c1',siteKey:'sasti ob',date,shift:'S1',person:'101',by:'Meena (HR)',reason:'Card filled for the wrong day',at:'2026-11-27T06:00:00.000Z'};
 
-test('what HR Pulse sends is checked: mark, date, site, shift, employee and a written reason',()=>{
+test('what HR sends is checked: mark, date, site, shift, employee and a written reason',()=>{
  const ok={site:'Sasti OB',date,shift:'s1',employeeId:'CMLL101',mark:'absent',reason:'Card filled for the wrong day'};
  const change=hrChangeInput(ok,{today:'2026-11-27'});
  assert.deepEqual([change.mark,change.siteKey,change.shift,change.person],['absent','sasti ob','S1','101']);
@@ -53,14 +53,14 @@ test('absent keeps the card: OT and machines still read it, attendance does not 
  const register=build(records,{parts:'attendance',hrChanges:[absent]});
  assert.deepEqual(register.otDuties.map(d=>d.employeeKey),['CMLL102'],'the register no longer holds the duty');
  assert.deepEqual(register.attendanceEquipment.map(r=>r.employeeKey),['CMLL102']);
- const item=register.exceptions.find(e=>/marked absent in HR Pulse with OTP/.test(e.reason));
+ const item=register.exceptions.find(e=>/marked absent in HR with OTP/.test(e.reason));
  assert.ok(item,'the card carries a review item');
  assert.match(item.reason,/Meena \(HR\).*Card filled for the wrong day.*card and its trips are kept/);
  assert.equal(item.book,'CARD-1');
  assert.deepEqual(register.hrChanges.map(c=>[c.id,c.mark,c.employeeKey,c.siteKey,c.shift,c.by]),[['c1','absent','CMLL101','sasti ob','S1','Meena (HR)']]);
 
  const feed=build(records,{parts:'hr-attendance',hrChanges:[absent]});
- assert.deepEqual(feed.otDuties.map(d=>d.employeeKey),['CMLL102'],'HR Pulse is sent no duty for that shift');
+ assert.deepEqual(feed.otDuties.map(d=>d.employeeKey),['CMLL102'],'HR is sent no duty for that shift');
 
  const full=build(records,{hrChanges:[absent]});
  assert.equal(full.totals.savedRecords,2,'both cards stay in the totals');
@@ -76,8 +76,8 @@ test('an absence of another shift, site or person changes nothing',()=>{
  }
 });
 
-test('present from HR Pulse is a Present entry of Pulse-II and is listed as HR\'s change',()=>{
- const entry={date,site:'sasti ob',shift:'S2',employee_id:22,asset_id:null,reason:HR_PRESENT_REASON,remarks:'HR Pulse · Meena · OTP from rhr.wcl · Punch seen, card missing'};
+test('present from HR is a Present entry of MIS and is listed as HR\'s change',()=>{
+ const entry={date,site:'sasti ob',shift:'S2',employee_id:22,asset_id:null,reason:HR_PRESENT_REASON,remarks:'HR · Meena · OTP from rhr.wcl · Punch seen, card missing'};
  const r=build([card(1,1)],{parts:'attendance',attendance:[entry]});
  const line=r.attendanceEquipment.find(l=>l.employeeKey==='CMLL102');
  assert.equal(line.status,'Present — 0 trips');assert.equal(line.reason,HR_PRESENT_REASON);assert.equal(line.shift,'S2');
@@ -96,7 +96,7 @@ test('the HR feed signs every locked site-day, and the signature moves with what
  assert.ok(one.days[0].lines>0);
  assert.equal(one.days[0].signature,same.days[0].signature,'the same day gives the same signature');
  assert.notEqual(one.days[0].signature,two.days[0].signature,'a card saved later');
- assert.notEqual(one.days[0].signature,marked.days[0].signature,'a change from HR Pulse');
+ assert.notEqual(one.days[0].signature,marked.days[0].signature,'a change from HR');
  assert.equal(marked.days[0].lines,0);assert.equal(marked.otDuties.length,0);
  assert.deepEqual(marked.hrChanges.map(c=>c.mark),['absent']);
  assert.deepEqual(Object.keys(answer([card(1,1)],[],'days')).sort(),['days','generatedAt','pendingDays','supports'],'only=days sends just the signatures and what the feed can do');
@@ -162,7 +162,7 @@ test('absent: the OTP goes to the RHR of the region, and only the right OTP make
  await assert.rejects(ask({mark:'card',reason:'Nothing left to take back'}),refused(409,/nothing to take back/));
 });
 
-test('present: a Present entry is made in Pulse-II, and "as the trip card says" removes it',async()=>{
+test('present: a Present entry is made in MIS, and "as the trip card says" removes it',async()=>{
  const {db,changes,otps,all,ask}=await fixture();
  const asked=await ask({mark:'present',employeeId:'102',shift:'S2',reason:'Punched, card not made'});
  await changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'});
@@ -171,7 +171,7 @@ test('present: a Present entry is made in Pulse-II, and "as the trip card says" 
  // Absent to Present needs the OTP of Mohit / Manish Chadda on every path (owner, 4 and 5 Dec 2026): to them only, 60 minutes.
  assert.deepEqual([otps[0].logins,asked.sentTo,Date.parse(asked.expiresAt)-Date.parse(asked.requestedAt)],[['mohitchadda','manishchadda'],['mohitchadda','manishchadda'],60*60000]);
  assert.match(otps[0].message,/valid 60 minutes/);
- assert.match(rows[0].remarks,/HR Pulse · Meena · OTP from mohitchadda, manishchadda · Punched, card not made/);
+ assert.match(rows[0].remarks,/HR Uptime · Meena · OTP from mohitchadda, manishchadda · Punched, card not made/);
  await assert.rejects(ask({mark:'present',employeeId:'102',shift:'S2',reason:'Punched, card not made'}),refused(409,/already has a Present entry/));
  const back=await ask({mark:'card',employeeId:'102',shift:'S2',reason:'Present marked by mistake'});
  assert.deepEqual(back.sentTo,['rhr.wcl'],'Present to Absent stays with RHR');
@@ -204,7 +204,7 @@ test('a day frozen by attendance approval is not changed, before or after the OT
 
 test('the OTP message names the change and what it does',()=>{
  const text=mark=>hrChangeOtpMessage({site:'Sasti OC',region:'WCL',date,shift:'S1',employeeId:'CMPL101',employeeName:'Driver One',mark,requestedBy:'Meena',reason:'Reason here',otp:'123456'});
- assert.match(text('present'),/PRESENT[\s\S]*OTP 123456, valid 10 minutes[\s\S]*Present entry is made in Pulse-II/);
+ assert.match(text('present'),/PRESENT[\s\S]*OTP 123456, valid 10 minutes[\s\S]*Present entry is made in MIS/);
  assert.match(text('absent'),/ABSENT[\s\S]*only the attendance of this shift is not counted/);
  assert.match(text('card'),/as the trip card says[\s\S]*taken back/);
 });
@@ -221,15 +221,15 @@ test('the routes are HR Pulse\'s, the table is made with the log books, and ever
  assert.match(reports,/inOrder\(plan\.punched\),inOrder\(plan\.hrChanges\),clockMark\(shifts,weekDates,now\)\)/,'a change makes a new cache key');
  // The HR feed's pieces (28 Nov 2026): a change of a date or of the day beside it makes a new key for that date's piece.
  assert.match(reports,/punched:punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),changes:data\.hrAbsent\.filter\(c=>near\(c\.date\)\),clock:clockMark\(shifts,\[date\],now\)\}\)\}/);
- assert.match(source('AGENTS.md'),/# Trip card attendance has one master: Pulse-II/);
+ assert.match(source('AGENTS.md'),/# Trip card attendance has one master: MIS/);
  // Duty times (28 Nov 2026): the HR feed reads them, a times change makes a new answer key, and the answer is written with them.
  assert.match(reports,/readHrTimes\(client,\{from:filters\.contextFrom,to:filters\.contextTo\}\)/);
  assert.match(reports,/only,cutSite,hrTimes\)/);
  assert.match(reports,/site:cutSite,hrTimes\}/);
 });
 
-// Owner, 28 Nov 2026, on HR Pulse correcting a duty's times only on its own side: "Yes, send to MIS".
-test('duty times from HR Pulse: both times in HH:MM, kept apart from present / absent',()=>{
+// Owner, 28 Nov 2026, on HR correcting a duty's times only on its own side: "Yes, send to MIS".
+test('duty times from HR: both times in HH:MM, kept apart from present / absent',()=>{
  const ok={site:'Sasti OB',date,shift:'S1',employeeId:'CMLL101',mark:'times',start:'06:00',end:'14:30',reason:'Driver came one hour late'};
  const change=hrChangeInput(ok,{today:'2026-11-27'});
  assert.deepEqual([change.mark,change.start,change.end],['times','06:00','14:30']);
@@ -246,7 +246,7 @@ test('the HR feed sends corrected times on the duty only, and the day\'s signatu
  const answer=(hrTimes=[],only='')=>attendanceAnswer({parts:[week([card(1,1),card(2,3,{assetId:2,door:'V2',employeeId:22,caliberId:'CMPL102',employeeName:'Driver Two'})])],filters:manpowerFilters({from:date,to:date}),hr:true,scope:{sites:null},locked:['sasti ob|'+date],only,hrTimes,generatedAt:'now'});
  const times={id:'t1',siteKey:'sasti ob',date,shift:'S1',person:'101',start:'06:00',end:'14:30',by:'Meena',reason:'Driver came one hour late',at:'2026-11-27T06:00:00.000Z'};
  const before=answer(),after=answer([times]);
- // performance keeps the Shift Master times: HR Pulse reads two times in one shift there as a schedule conflict.
+ // performance keeps the Shift Master times: HR reads two times in one shift there as a schedule conflict.
  assert.deepEqual(after.performance,before.performance);
  const duty=after.otDuties.find(d=>d.employeeKey==='CMLL101');
  assert.deepEqual(duty.hrTimes,{id:'t1',start:'06:00',end:'14:30',window:{start:date+' 06:00',end:date+' 14:30'},by:'Meena',reason:'Driver came one hour late',at:'2026-11-27T06:00:00.000Z'});
@@ -259,7 +259,7 @@ test('the HR feed sends corrected times on the duty only, and the day\'s signatu
  assert.deepEqual(night.otDuties.find(d=>d.employeeKey==='CMLL102').hrTimes.window,{start:date+' 22:00',end:'2026-11-11 06:00'});
 });
 
-test('times: the OTP sets them in Pulse-II, they leave presence alone, and "take back" ends them',async()=>{
+test('times: the OTP sets them in MIS, they leave presence alone, and "take back" ends them',async()=>{
  const {db,pool,changes,otps,texts,all,ask}=await fixture();
  const asked=await ask({mark:'times',start:'06:00',end:'14:30',reason:'Driver came one hour late'});
  assert.deepEqual([asked.mark,asked.start,asked.end,asked.live],['times','06:00','14:30',false]);
@@ -318,9 +318,9 @@ test('a table made before duty times gets the columns and the wider mark list',a
  await assert.rejects(db.query(`UPDATE mis_hr_attendance_changes SET mark='delete'`),/check/i);
 });
 
-// Owner, 5 Dec 2026: HR Pulse's Absent to Present is a critical OTP; its result goes as a PDF (in place of the text) to the
+// Owner, 5 Dec 2026: HR's Absent to Present is a critical OTP; its result goes as a PDF (in place of the text) to the
 // OTP people, Rohit Karade and the site's Site HR, Office HR and RHR. Marking absent stays with the RHR and its text.
-test('the result of an HR Pulse Absent to Present OTP goes as a PDF to the OTP people, Rohit Karade and the site HR heads',async()=>{
+test('the result of an HR Absent to Present OTP goes as a PDF to the OTP people, Rohit Karade and the site HR heads',async()=>{
  const pdfs=[];
  const {changes,otps,texts,all,ask}=await fixture({sendPdf:async request=>{pdfs.push(request);return request.logins;}});
  const asked=await ask({mark:'present',employeeId:'102',shift:'S2',reason:'Punched, card not made'});
@@ -328,7 +328,7 @@ test('the result of an HR Pulse Absent to Present OTP goes as a PDF to the OTP p
  const to=['mohitchadda','manishchadda','rohitkarade','sasti.hr','rhr.wcl'];
  assert.deepEqual([done.resultSentTo,pdfs.length,pdfs[0].logins,pdfs[0].eventKey],[to,1,to,'hr-attendance-change-result:'+asked.id]);
  assert.match(pdfs[0].filename,/^Absent-to-Present-Sasti-OC-2026-11-27-\d{4}\.pdf$/);
- assert.match(pdfs[0].caption,/^Pulse-II Absent → Present · Sasti OC\n1 day made Present \(HR Pulse attendance change\)\n10-11-2026 · CMPL102 Driver Two\n[\s\S]*For information: the work is done\.$/);
+ assert.match(pdfs[0].caption,/^MIS Absent → Present · Sasti OC\n1 day made Present \(HR attendance change\)\n10-11-2026 · CMPL102 Driver Two\n[\s\S]*For information: the work is done\.$/);
  assert.equal(texts.length,0,'the PDF in place of the text message');
  // Marking absent is the RHR's OTP: no result PDF, the text as before.
  const absent=await ask({mark:'absent',employeeId:'101',shift:'S1'});

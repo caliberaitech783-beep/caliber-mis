@@ -4,7 +4,7 @@ import {installMisLoginHandoff} from '../server/routes/mis-login-handoff.mjs';
 import {readFileSync} from 'node:fs';
 import {createPulseSignInBridge} from '../server/services/pulse-signin-bridge.mjs';
 
-// "Remember me" on the Pulse MIS sign-in page keeps MIS signed in after the browser
+// "Remember me" on the Uptime MIS sign-in page keeps MIS signed in after the browser
 // (or the Claude app's browser pane) restarts; without it the cookies end with the browser.
 async function harness(t,remember,{login='owner',env={}}={}){
  const db=new PGlite();t.after(()=>db.close());
@@ -75,7 +75,7 @@ test('the owner login is remembered for 40 days even without the Remember me tic
   const days=String(REMEMBER_DEVICE_MS/1000);
   assert.equal(lifetime(session.set,SESSION_COOKIE),days);assert.equal(lifetime(session.set,REMEMBER_COOKIE),days);
   assert.equal(session.body.rememberDevice,true);
-  assert.equal((await db.query('SELECT remembered FROM mis_credential_sessions')).rows[0].remembered,true,'the Pulse link is kept 40 days too');
+  assert.equal((await db.query('SELECT remembered FROM mis_credential_sessions')).rows[0].remembered,true,'the Uptime link is kept 40 days too');
   const renewed=await call('/api/renew',{headers:{Authorization:'Bearer '+session.body.token}});
   assert.equal(renewed.body.remembered,true);assert.equal(lifetime(renewed.set,SESSION_COOKIE),days);
  }
@@ -103,7 +103,7 @@ test('other logins on a shared PC are not remembered unless ticked',async t=>{
  assert.equal(renewed.body.remembered,false);assert.equal(lifetime(renewed.set,SESSION_COOKIE),undefined);
 });
 
-test('a remembered sign-in keeps its Pulse link for 40 days, an ordinary one for 7',async t=>{
+test('a remembered sign-in keeps its Uptime link for 40 days, an ordinary one for 7',async t=>{
  const db=new PGlite();t.after(()=>db.close());
  await db.exec(`CREATE TABLE auth_sessions(token TEXT PRIMARY KEY,login_name TEXT,created_at TIMESTAMPTZ DEFAULT NOW(),permissions JSONB);
   CREATE TABLE mis_credential_sessions(session_token TEXT,grant_token TEXT,remembered BOOLEAN NOT NULL DEFAULT false);`);

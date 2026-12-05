@@ -1,5 +1,5 @@
-// Owner, 23 Nov 2026: HR Pulse is the final authority for Employee Master. An employee is created, edited
-// and deleted only in HR Pulse. In Pulse-II every door that adds, edits or deletes an employee is switched
+// Owner, 23 Nov 2026: HR is the final authority for Employee Master. An employee is created, edited
+// and deleted only in HR. In MIS every door that adds, edits or deletes an employee is switched
 // off ("stop it and switch it off till the time I allow from my Telegram"):
 //   - Employee Master: New employee, Edit employee, Import CSV / JSON;
 //   - HR's master Excel: Apply;
@@ -15,7 +15,7 @@ export const EMPLOYEE_MASTER_DOOR_KEY='employee_master_door';
 export const DOOR_OPEN_MINUTES=30;
 export const DOOR_ASK_TTL_MINUTES=20;
 export const DOOR_ASK_RESEND_SECONDS=60;
-export const EMPLOYEE_MASTER_LOCKED='Employee Master is changed only in HR Pulse. Adding, editing and deleting employees is switched off in Pulse-II. It opens only when the owner allows it on Telegram.';
+export const EMPLOYEE_MASTER_LOCKED='Employee Master is changed only in HR. Adding, editing and deleting employees is switched off in MIS. It opens only when the owner allows it on Telegram.';
 
 const time=value=>value?new Date(value).getTime():0;
 export const doorOpen=(state,now=Date.now())=>time(state?.openUntil)>now;

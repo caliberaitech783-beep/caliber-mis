@@ -20,7 +20,7 @@ test('the sample release approval goes to the approvers, says SAMPLE, and its bu
  assert.deepEqual(await send(),{sent:2});
  assert.deepEqual(sent.map(s=>s.chat),['11','22']);
  assert.deepEqual(sent[0].options,{parse_mode:'HTML'});
- assert.match(sent[0].text,/^🧪 <b>SAMPLE - format test only\.<\/b> Nothing is merged or released; the buttons do nothing\.\n\n<blockquote>🚀 <b>PULSE-II · MERGE \+ RELEASE TO PRODUCTION<\/b>/);
+ assert.match(sent[0].text,/^🧪 <b>SAMPLE - format test only\.<\/b> Nothing is merged or released; the buttons do nothing\.\n\n<blockquote>🚀 <b>MIS · MERGE \+ RELEASE TO PRODUCTION<\/b>/);
  assert.match(sent[0].text,/PR #348 — Driver continuing into the next shift/);
  const data=sent[0].buttons[0].map(b=>b.callback_data);
  assert.deepEqual(data,['rel:sample:a','rel:sample:r']);

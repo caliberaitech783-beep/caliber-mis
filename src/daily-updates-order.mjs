@@ -54,7 +54,7 @@ export function latestDailyUpdateStamp(updates) {
   return dailyUpdateStamp(latestDailyUpdate(updates));
 }
 
-// Author and delayed reason under every field name the tables, the journal and Info Pulse produce.
+// Author and delayed reason under every field name the tables, the journal and Info Uptime produce.
 export function dailyUpdateAuthor(update) {
   return String(update?.authorName || update?.author || update?.authorLogin || "").trim();
 }

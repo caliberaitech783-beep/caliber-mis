@@ -24,7 +24,7 @@ async function fixture(t) {
   return {calls, get: (path, options) => fetch(app.testOrigin + path, options)};
 }
 
-test('HR entry and assets stay on the Pulse-II path', async t => {
+test('HR entry and assets stay on the MIS path', async t => {
   const {calls, get} = await fixture(t);
   const redirect = await get('/hr', {redirect: 'manual'});
   assert.equal(redirect.status, 308);

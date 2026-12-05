@@ -26,7 +26,7 @@ export async function importEmployees(pool,records){const normalized=records.map
   }
   const record={...prev?.record_data,...d,source:'Employee Master Report.xlsx',importedAt:new Date().toISOString(),employeeMasterRevision:Number(prev?.record_data?.employeeMasterRevision||0)+1};if(prev){await c.query("UPDATE master_records SET master_name='Employee master',record_data=$1::jsonb WHERE id=$2",[JSON.stringify(record),prev.id]);updated++}else{await c.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1::jsonb)",[JSON.stringify(record)]);added++}}await c.query('COMMIT');return {added,updated,total:normalized.length}}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}
 // door: the lock on every route here that adds or edits an employee (server/routes/employee-master-door.mjs).
-// Employees are created, edited and deleted only in HR Pulse; these routes answer only while the owner has
+// Employees are created, edited and deleted only in HR; these routes answer only while the owner has
 // allowed it on Telegram.
 export function registerEmployeeMaster(app,{pool,requireSession,requireAdministrator,door=null}){const protect=[requireSession,requireAdministrator];const open=door?.requireOpen||((req,res,next)=>next());const wrap=fn=>async(req,res,next)=>{try{await fn(req,res)}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}};
 
@@ -121,5 +121,5 @@ export function registerEmployeeMaster(app,{pool,requireSession,requireAdministr
  app.post('/api/employee-master/import-check',...protect,wrap(async(req,res)=>{const ids=Array.isArray(req.body?.ids)?[...new Set(req.body.ids.map(id=>String(id??'').trim().toUpperCase()).filter(Boolean))]:null;if(!ids||ids.length>25000)return res.status(400).json({error:'Check 1–25,000 Employee IDs.'});const {rows}=await pool.query("SELECT DISTINCT upper(COALESCE(NULLIF(record_data->>'caliberId',''),record_data->>'employeeId')) AS id FROM master_records WHERE master_name IN('Employee master','ERP Employee master') AND upper(COALESCE(NULLIF(record_data->>'caliberId',''),record_data->>'employeeId'))=ANY($1)",[ids]);res.json({existing:rows.map(r=>r.id)})}));
  app.post('/api/employee-master/import',...protect,open,wrap(async(req,res)=>{if(!Array.isArray(req.body.records)||!req.body.records.length||req.body.records.length>25000)return res.status(400).json({error:'Import 1–25,000 employee records.'});res.json(await importEmployees(pool,req.body.records))}));
  // The general master routes never add, edit or delete an employee, whatever the door says.
- app.use('/api/masters/:master',(req,res,next)=>['Employee master','ERP Employee master'].includes(req.params.master)&&!['GET','HEAD'].includes(req.method)?res.status(409).json({error:'Employees are created, edited and deleted only in HR Pulse.'}):next());
+ app.use('/api/masters/:master',(req,res,next)=>['Employee master','ERP Employee master'].includes(req.params.master)&&!['GET','HEAD'].includes(req.method)?res.status(409).json({error:'Employees are created, edited and deleted only in HR.'}):next());
 }

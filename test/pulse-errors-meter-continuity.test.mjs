@@ -1,4 +1,4 @@
-// Pulse errors 6-10 (owner, 30 Nov 2026), case 7: Jayant V118, 1 Nov. Shift A 23056 to 23061, Shift B saved as
+// Uptime errors 6-10 (owner, 30 Nov 2026), case 7: Jayant V118, 1 Nov. Shift A 23056 to 23061, Shift B saved as
 // 230.61 to 230.68, Shift C 23068 to 23075. A card's meters must join the vehicle's neighbouring cards.
 import test from 'node:test';
 import assert from 'node:assert/strict';

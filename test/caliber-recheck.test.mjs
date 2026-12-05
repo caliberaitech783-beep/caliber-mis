@@ -1,4 +1,4 @@
-// Owner, 22 Nov 2026: "Once the employee master in Pulse-II is ready we will run this complete report, how many
+// Owner, 22 Nov 2026: "Once the employee master in MIS is ready we will run this complete report, how many
 // changes are there, and solve them at once." Every saved card since 1 Nov is judged again against Employee Master at
 // its own site and date; the site names the right driver for each listed card from the paper card; one correction
 // run puts those drivers on their cards, keeps who was there before, and can be run again until the list is empty.

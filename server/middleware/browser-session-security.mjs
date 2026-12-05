@@ -23,7 +23,7 @@ export function browserSessionMiddleware({publicUrl='https://pulse-ll.cmll.in',e
   }
   const usesCookie=(!presented||isMarker(presented))&&uuid(token);
   if(usesCookie||presented){res.set('Cache-Control','no-store');res.vary('Cookie');res.vary('Authorization');}
-  if(isMarker(presented)&&!usesCookie)return res.status(401).json({error:'Your sign-in has expired. Sign in through Pulse again.'});
+  if(isMarker(presented)&&!usesCookie)return res.status(401).json({error:'Your sign-in has expired. Sign in through Uptime again.'});
   // Even sibling subdomains must not initiate credentialed mutations or login.
   if((usesCookie&&unsafe)||(authPaths.has(req.path)&&unsafe)||req.path==='/api/security/session/migrate'){
    if(req.get('sec-fetch-site')==='cross-site'||(req.get('origin')&&req.get('origin')!==origin))return res.status(403).json({error:'This request must originate from MIS.',code:'CSRF_REJECTED'});
@@ -37,7 +37,7 @@ export function browserSessionMiddleware({publicUrl='https://pulse-ll.cmll.in',e
    if(!uuid(value))throw Error('Invalid browser session');
    // MIS shared sign-in is tab/session based by default, so shared site PCs
    // never keep a credential after the browser closes. Only a person who ticked
-   // "Remember me" on the Pulse sign-in page gets cookies that survive a browser
+   // "Remember me" on the Uptime sign-in page gets cookies that survive a browser
    // restart; they last REMEMBER_DEVICE_MS (40 days) and renew each time MIS is opened.
    const selected=!newContext&&req.browserSessionId||randomBytes(12).toString('base64url');
    // An always-remember login (the owner) also turns an earlier ordinary sign-in into a

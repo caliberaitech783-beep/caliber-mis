@@ -78,7 +78,7 @@ export async function sameContextBatches(client,batch){
  return rows.filter(row=>row.id===batch.id||(row.expected_context?.logBookKind||'')===(context.logBookKind||'')&&canonicalSiteName(row.expected_context?.location)===site);
 }
 
-// Scan entries of the same card date and site in every shift (Pulse errors 6-10, owner 30 Nov 2026). Jayant V137,
+// Scan entries of the same card date and site in every shift (Uptime errors 6-10, owner 30 Nov 2026). Jayant V137,
 // 15 Nov, Form 1724: one Shift B paper was uploaded twice, once upside down, into a Shift B and a Shift C entry, and
 // both were saved (records 88545 and 60432). The same paper is the same paper whatever entry it lands in, so the
 // picture and content checks look across the shifts of the day; a shift continuation (isShiftContinuation) still is not
@@ -201,7 +201,7 @@ const CARD_NUMBER_KEY_FUNCTION=`CREATE OR REPLACE FUNCTION ${CARD_NUMBER_KEY_TRI
 BEGIN NEW.${CARD_NUMBER_KEY_COLUMN}:=${SAVED_NUMBER_SQL('NEW.')}; RETURN NEW; END $card_key$`;
 // CONCURRENTLY keeps log book saves running while the index is built; a build that stopped half
 // way leaves an invalid index, which is dropped and built again.
-// Both Pulse-II slots and every instance start this, so only the one that holds
+// Both MIS slots and every instance start this, so only the one that holds
 // SAVED_CARD_NUMBER_LOCK may change the table, fill it, drop or build, and an index another server
 // is still building is never dropped. /api/health shows the outcome.
 const SAVED_CARD_NUMBER_LOCK=709224190;

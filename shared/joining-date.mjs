@@ -2,18 +2,18 @@
 // never paid; creditHolidays in shared/final-roster.mjs).
 // Owner, 4 Dec 2026: "we have to assume that people who have been imported from Excel, show their joining date as 1st Nov,
 // if there is no joining date in the Excel imported from the ERP software". The joining date, in this order:
-//   1. hr:       HR Pulse: the joining form, else Employee Master there (an Edit, the Joining Date of Update from Excel,
+//   1. hr:       HR: the joining form, else Employee Master there (an Edit, the Joining Date of Update from Excel,
 //                or the site workbooks' date). Owner, 4 Dec 2026: "since the employee master is in HR, we will upload there
 //                and then MIS will autofetch it from HR". The leave-od feed's `joinings` holds the dates after the first
-//                date asked. Its `joinedEarlier` holds the numbers whose HR Pulse date is on or before it: for them the
+//                date asked. Its `joinedEarlier` holds the numbers whose HR date is on or before it: for them the
 //                first date asked stands in (source `earlier`);
-//   2. assumed:  1 Nov 2026 (ASSUMED_JOINING), when HR Pulse holds no date. November 2026 is the first month of the Final
+//   2. assumed:  1 Nov 2026 (ASSUMED_JOINING), when HR holds no date. November 2026 is the first month of the Final
 //                Attendance Roster and of the holiday lists, so the assumed date takes no holiday away.
-// Owner, 4 Dec 2026 (after HR Pulse's Employee Master was matched with the ERP's Excel): "Pulse-II uses all employee
-// master data including joining date only from HR Pulse". Pulse-II's own Employee Master lines still carry the old ERP
+// Owner, 4 Dec 2026 (after HR's Employee Master was matched with the ERP's Excel): "MIS uses all employee
+// master data including joining date only from HR". MIS's own Employee Master lines still carry the old ERP
 // Date Of Joining; it is never read for this.
 export const ASSUMED_JOINING='2026-11-01';
-export const JOINED_FROM=Object.freeze({hr:'HR Pulse',earlier:'HR Pulse: joined on or before this date',assumed:'assumed: no joining date in HR Pulse'});
+export const JOINED_FROM=Object.freeze({hr:'HR',earlier:'HR: joined on or before this date',assumed:'assumed: no joining date in HR'});
 
 const MONTHS={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const pad=n=>String(n).padStart(2,'0');
@@ -48,7 +48,7 @@ export const earlierJoinings=(numbers,from,numberOf=value=>String(value??'').tri
 export const earlierJoined=(list=[],numberOf=line=>String(line?.number??'').trim())=>new Set(list.filter(line=>line?.earlier===true).map(numberOf).filter(Boolean));
 
 // One person's joining date and where it came from: {date, from: 'hr'|'earlier'|'assumed', label}.
-// earlier: HR Pulse holds a date on or before `hr` (the first date asked); see the order above.
+// earlier: HR holds a date on or before `hr` (the first date asked); see the order above.
 export function joiningOf({hr='',earlier=false}={}){
  const fromHr=readJoiningDate(hr);
  const from=fromHr?(earlier?'earlier':'hr'):'assumed';

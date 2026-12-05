@@ -95,7 +95,7 @@ export function alertMessage(alert,{nowMs=Date.now(),sequence=1}={}){
  const body=alert.type==='not_created'
   ?`No VLB batch has been created ${when}. Open Site batches to create it.`
   :`VLB batch ${alert.batch.name} is still open (${stageLabel(alert.batch.stage)}, ${alert.batch.cards} card${alert.batch.cards===1?'':'s'}${alert.batch.owner?', owner '+alert.batch.owner:''}) ${when}. Open Site batches to close it.`;
- return `Pulse-II: ${site}, ${alert.date}, shift ${label}. ${body}${sequence>1?` Reminder ${sequence}.`:''}`;
+ return `MIS: ${site}, ${alert.date}, shift ${label}. ${body}${sequence>1?` Reminder ${sequence}.`:''}`;
 }
 
 const readShiftRows=async pool=>(await pool.query("SELECT record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(r=>r.record_data||{});
@@ -140,8 +140,8 @@ export function createVlbBatchAlertWorker({pool,telegram,pmLogins,ensureSchema=a
   try{
    await ensure();
    const settings=await readSettings(),nowMs=now();
-   // The daily "pending in Pulse" reminder rides on the same worker and is independent of the batch alerts switch.
-   if(pendingReminder&&settings.pulseAdminLogins.length)await pendingReminder({pool,telegram,logins:settings.pulseAdminLogins,nowMs}).catch(e=>log.error?.('Pending in Pulse reminder:',e.code||e.message));
+   // The daily "pending in Uptime" reminder rides on the same worker and is independent of the batch alerts switch.
+   if(pendingReminder&&settings.pulseAdminLogins.length)await pendingReminder({pool,telegram,logins:settings.pulseAdminLogins,nowMs}).catch(e=>log.error?.('Pending in Uptime reminder:',e.code||e.message));
    if(!settings.enabled)return {disabled:true,sent:0,cleared:0};
    const dates=[indiaDate(nowMs-DAY),indiaDate(nowMs)];
    const alerts=dueBatchAlerts({nowMs,shifts:await readShiftRows(pool),batches:await readBatches(pool,dates),settings});

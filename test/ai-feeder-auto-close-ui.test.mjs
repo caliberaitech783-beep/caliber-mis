@@ -20,7 +20,7 @@ const descendants = (tree, predicate) => {
   visit(tree);
   return result;
 };
-const closeButton = tree => descendants(tree, node => node.props["aria-label"] === "Close Info Pulse")[0];
+const closeButton = tree => descendants(tree, node => node.props["aria-label"] === "Close Info Uptime")[0];
 function harness() {
   let cursor = 0, now = 0, nextTimer = 0;
   const slots = [], effects = new Map(), pending = [], timers = new Map(), listeners = new Map();
@@ -55,7 +55,7 @@ function harness() {
   };
 }
 
-test("Info Pulse has an immediate Close button and remains open after the former login deadline", () => {
+test("Info Uptime has an immediate Close button and remains open after the former login deadline", () => {
   const app = harness();
   let closes = 0;
   const props = {onClose: () => {closes++;}};

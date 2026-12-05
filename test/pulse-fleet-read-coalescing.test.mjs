@@ -13,12 +13,12 @@ test('simultaneous fleet reads share only the same actor; a snapshot answers lat
  calls[0].resolve(snapshot('V1'));calls[1].resolve(snapshot('V2'));
  const [a,b,c]=await Promise.all([first,same,other]);assert.deepEqual(a,b);assert.equal(c[0].door,'V2');
  a[0].door='changed locally';assert.equal(b[0].door,'V1');
- // Within the window the snapshot answers without a request to Pulse, as its own copy.
+ // Within the window the snapshot answers without a request to Uptime, as its own copy.
  clock+=PULSE_FLEET_REUSE_MS-1;const reused=await service.readEquipmentMasters('admin-a');assert.equal(calls.length,2);assert.equal(reused[0].door,'V1');reused[0].door='changed too';
  // A recheck reads fresh at once and the new snapshot answers the reads that follow.
  const fresh=service.readEquipmentMasters('admin-a',undefined,{fresh:true});assert.equal(calls.length,3);calls[2].resolve(snapshot('V3'));assert.equal((await fresh)[0].door,'V3');
  assert.equal((await service.readEquipmentMasters('admin-a'))[0].door,'V3');assert.equal(calls.length,3);
- // After the window the next read asks Pulse again.
+ // After the window the next read asks Uptime again.
  clock+=PULSE_FLEET_REUSE_MS;const later=service.readEquipmentMasters('admin-a');assert.equal(calls.length,4);calls[3].resolve(snapshot('V4'));assert.equal((await later)[0].door,'V4');
 });
 
@@ -38,7 +38,7 @@ test('shared-sign-in breakdown reads are shared per actor for the reuse window, 
  const afterVerify=service.readBreakdownRequests({actor:'site-a'});assert.equal(calls.length,6);calls[5].resolve([]);assert.deepEqual(await afterVerify,[]);
 });
 
-test('a failed or invalid breakdown read is not reused and the next read asks Pulse again',async()=>{
+test('a failed or invalid breakdown read is not reused and the next read asks Uptime again',async()=>{
  const calls=[];const service=createPulseMasterSync({sharedSignIn:{request(action,payload,actor){const p=deferred();calls.push({action,actor,...p});return p.promise;}}});
  const first=service.readBreakdownRequests({actor:'x'}),same=service.readBreakdownRequests({actor:'x'});assert.equal(calls.length,1);
  const rejected=Promise.all([assert.rejects(first,/offline/),assert.rejects(same,/offline/)]);calls[0].reject(Error('offline'));await rejected;

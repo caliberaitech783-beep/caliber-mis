@@ -86,14 +86,14 @@ test("the plan keeps every line, takes HR's details and marks the rest as not on
  for(const key of Object.keys(plan.updates[0].patch))assert.ok([...HR_MASTER_EXISTING_FIELDS,'hrImportedAt','hrImportFile'].includes(key),key+' is read back by the next plan');
 });
 
-test("a later import keeps the site held in Pulse-II unless it is asked to take HR's, and never moves an approved move",()=>{
+test("a later import keeps the site held in MIS unless it is asked to take HR's, and never moves an approved move",()=>{
  const held=[row(1,{caliberId:'CMPL100',name:'RAM',site:'Sasti OC',currentLocation:'Sasti OC',status:'Active',hrListed:true,hrLeft:false,hrCategory:'TEMPORARY',hrRegion:'WCL',hrSite:'Majri OB',hrStatus:'ACTIVE',currentDepartmentName:'PRODUCTION',currentDesignationName:'TIPPER DRIVER'}),
   row(2,{caliberId:'CMPL200',name:'SHYAM',site:'Sasti OC',status:'Active',hrListed:true,siteLockedAt:'2026-12-01T00:00:00.000Z'}),
   row(3,{caliberId:'CMPL300',name:'BACK AGAIN',site:'Sasti OC',status:'Active',hrListed:false})];
  const file=readHrMasterSheet(sheetOf(line('CMLL100','RAM','Majri OB'),line('CMLL200','SHYAM','Majri OB'),line('CMLL300','BACK AGAIN','Majri OB'))).records;
  const kept=planHrMaster(held,file,{applySites:false});
  assert.equal(kept.summary.unchanged,1,'nothing differs for 100 but the site, which is kept');
- assert.deepEqual(kept.lists.siteKept.map(r=>[r.employeeId,r.hrSite,r.reason]),[['CMPL100','Majri OC','Site held in Pulse-II kept'],['CMPL200','Majri OC','Site set by an approved move']]);
+ assert.deepEqual(kept.lists.siteKept.map(r=>[r.employeeId,r.hrSite,r.reason]),[['CMPL100','Majri OC','Site held in MIS kept'],['CMPL200','Majri OC','Site set by an approved move']]);
  assert.deepEqual(kept.lists.siteChanged.map(r=>r.employeeId),['CMPL300'],'someone who comes back onto the list takes the site of the file');
  const taken=planHrMaster(held,file,{applySites:true});
  assert.deepEqual(taken.lists.siteChanged.map(r=>r.employeeId),['CMPL100','CMPL300']);
@@ -145,7 +145,7 @@ test('latest HR comparison is separate from the historical import and never chan
  try{
   assert.deepEqual((await f.call('/api/employee-master/hr-import')).body,{owner:null,reconciliation:null});
   await f.db.exec("CREATE TABLE app_settings(setting_key TEXT PRIMARY KEY,setting_value JSONB,updated_at TIMESTAMPTZ DEFAULT NOW())");
-  const owner={owner:HR_MASTER_OWNER,lines:8566,fileName:'HR Pulse sync'};
+  const owner={owner:HR_MASTER_OWNER,lines:8566,fileName:'HR sync'};
   const lastMatch={at:'2026-11-29T12:00:00Z',hrLines:8925,hrPeople:8923,held:3,same:true};
   await f.db.query('INSERT INTO app_settings VALUES($1,$2,NOW()),($3,$4,NOW())',[EMPLOYEE_MASTER_OWNER_KEY,JSON.stringify(owner),'hr_employee_copy',JSON.stringify({lastMatch})]);
   const before=await f.all();
@@ -214,8 +214,8 @@ test("the ERP copy writes nothing to Employee Master, before and after HR's mast
  try{
   let read=0;
   const erp=registerErpMasters(express(),{pool:f.pool,config:{},requireSession:(q,s,n)=>n(),requireAdministrator:(q,s,n)=>n(),readSource:async()=>{read++;throw new Error('Oracle must not be read');}});
-  await assert.rejects(erp.sync('Employee master'),error=>error.status===400&&/Employees come only from HR Pulse/.test(error.message));
-  assert.equal(read,0,'the ERP is not even read');assert.equal((await f.all())[0].record_data.name,'RAM OLD','Employee Master is as Pulse-II holds it');
+  await assert.rejects(erp.sync('Employee master'),error=>error.status===400&&/Employees come only from HR/.test(error.message));
+  assert.equal(read,0,'the ERP is not even read');assert.equal((await f.all())[0].record_data.name,'RAM OLD','Employee Master is as MIS holds it');
   const preview=await f.call('/api/employee-master/hr-import/preview',{rows:rows()});
   assert.equal((await f.call('/api/employee-master/hr-import/apply',{rows:rows(),planKey:preview.body.planKey})).status,200);
   await assert.rejects(erp.sync('Employee master'),error=>error.status===400);
@@ -223,7 +223,7 @@ test("the ERP copy writes nothing to Employee Master, before and after HR's mast
   await f.db.exec('CREATE TABLE pulse_master_links(master_name TEXT,source_key TEXT,local_id BIGINT)');
   const sync=registerMasterSync(express(),{pool:f.pool,pulse:{status:()=>({connected:true,busy:false})},erp,requireSession:(q,s,n)=>n(),requireAdministrator:(q,s,n)=>n()});
   const status=await sync.status();
-  // Employee Master has a line again since HR Pulse became its final authority; its source is HR, never Oracle / ERP.
+  // Employee Master has a line again since HR became its final authority; its source is HR, never Oracle / ERP.
   assert.deepEqual(status.masters.filter(m=>m.name==='Employee master').map(m=>[m.source,m.minute]),[['HR',true]]);
   assert.deepEqual(status.notSynced,[]);
  }finally{await f.close();}

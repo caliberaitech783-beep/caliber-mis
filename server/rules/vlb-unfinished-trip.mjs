@@ -1,4 +1,4 @@
-// The unfinished-trip rules at save (shared/vlb-trip-handover.mjs, owner 30 Nov 2026, Pulse errors 6-10). Since the owner's
+// The unfinished-trip rules at save (shared/vlb-trip-handover.mjs, owner 30 Nov 2026, Uptime errors 6-10). Since the owner's
 // 1 December brief (R8) they apply by the card's book date from 1 December 2026 (shared/duty-date-rules.mjs), not by
 // when it was saved: a November card, uploaded or edited in December, is not held to them, and an open trip on a November
 // card never holds up a December card (its unknown unloading stays a November question).

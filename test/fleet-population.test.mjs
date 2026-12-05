@@ -62,7 +62,7 @@ test('Equipment Deployment by category: groups under the master category, a subt
   {group:'Excavator',category:'EQUIPMENT',location:'Sasti'},{group:'EXCAVATORS',category:'Equipment',location:'Jayant'},
   {group:'Dozer',category:' equipment ',location:'Sasti'},
   {group:'Tipper',category:'VEHICLE',location:'Sasti'},{group:'WATER TANKER',category:'VEHICLE',location:'Jayant'},
-  // A tanker Pulse has already moved to LMV is counted there, beside the ones still under Vehicle.
+  // A tanker Uptime has already moved to LMV is counted there, beside the ones still under Vehicle.
   {group:'WATER TANKER',category:'LMV',location:'Sasti'},
   {group:'HAULPAK DUMPER',category:'VEHICLE',location:'Jayant'},
   {group:'Excavator',location:'Sasti'},
@@ -75,7 +75,7 @@ test('Equipment Deployment by category: groups under the master category, a subt
   ['LMV','Water Tanker',1,0],
   ['No category in the master','Excavator',1,0]],'standard groups first, others A to Z; no category last');
  assert.deepEqual(lines.filter(([category])=>category==='Equipment').map(line=>line[1]),['Excavator','Surface Miner','Payloader','Dozer','Drill','Grader','Crane','Rock Breaker'],'an empty standard group stays, as 0, under its kind');
- assert.equal(report.deployment.find(row=>row.equipment==='Water Tanker').population[sasti],1,'the by-group list (read by the Pulse check) is unchanged');
+ assert.equal(report.deployment.find(row=>row.equipment==='Water Tanker').population[sasti],1,'the by-group list (read by the Uptime check) is unchanged');
  const table=deploymentTableRows(report.deploymentByCategory,[sasti,jayant]);
  const subtotals=table.filter(row=>row.kind==='subtotal').map(row=>[row.equipment,row.population[sasti],row.population[jayant],row.total,row.groups]);
  assert.deepEqual(subtotals,[['Equipment subtotal',2,1,3,8],['Vehicle subtotal',1,2,3,5],['LMV subtotal',1,0,1,1],['No category in the master subtotal',1,0,1,1]]);

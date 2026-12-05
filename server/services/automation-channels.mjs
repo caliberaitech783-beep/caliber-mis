@@ -4,7 +4,7 @@ import {automationForEventKey} from './automation-switches.mjs';
 
 // A Telegram channel per automation (16 Nov 2026, owner's request).
 //
-// A Telegram bot cannot create a channel, so a person creates it once in Telegram, adds the Pulse-II bot
+// A Telegram bot cannot create a channel, so a person creates it once in Telegram, adds the MIS bot
 // as an administrator and posts a one-time code (pulse-link-xxxxxxxxxx) in it. The MIS bot webhook sees the
 // post, checks the code and links the channel to that automation. From then on every message of the
 // automation is also posted once in the channel, besides the personal chats it already goes to, and anyone
@@ -106,7 +106,7 @@ export async function linkChannelFromPost(db,post,{call}){
  await writeAutomationChannels(db,channels);
  // The code is not needed in the channel any more; deleting needs "Delete messages", so it may stay.
  await call('deleteMessage',{chat_id:chatId,message_id:post.message_id}).catch(()=>{});
- await call('sendMessage',{chat_id:chatId,text:`This channel now receives ${automationName(key)} from Caliber Pulse-II.`,disable_web_page_preview:true}).catch(()=>{});
+ await call('sendMessage',{chat_id:chatId,text:`This channel now receives ${automationName(key)} from Caliber 1 MIS.`,disable_web_page_preview:true}).catch(()=>{});
  return {linked:key};
 }
 

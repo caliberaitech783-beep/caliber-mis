@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {sharedMisDashboardIdentity} from '../server/rules/mis-dashboard-identity.mjs';
 import {dashboardEquipmentScope,dashboardEquipmentScopeIsUsable} from '../server/rules/dashboard-equipment-access.mjs';
 
-test('a server-validated Pulse administrator opens an empty MIS database without copied users',()=>{
+test('a server-validated Uptime administrator opens an empty MIS database without copied users',()=>{
   const session={sharedPulseIdentity:true,login:'synthetic-admin',name:'Synthetic Admin',role:'super',permissions:{adminLevel:'Super Admin'}};
   const result=sharedMisDashboardIdentity(session,null);
   assert.equal(result.session,session);

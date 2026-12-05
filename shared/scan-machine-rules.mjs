@@ -114,7 +114,7 @@ export function resolvedByAlias(row,value,kind='equipment'){
  return !real.some(label=>cardMachineKey(label,kind)===target)&&aliases.some(label=>cardMachineKey(label,kind)===target);
 }
 // True when the written key reached the record only through an all-site letter rule
-// (written L## is Pulse DEMO## everywhere), not through an alias saved on this machine.
+// (written L## is Uptime DEMO## everywhere), not through an alias saved on this machine.
 export function resolvedByLetterRule(row,value,kind='equipment'){
  const rule=Array.isArray(row?.cardRuleAliases)?row.cardRuleAliases:[];if(!rule.length)return false;
  const target=cardMachineKey(value,kind);if(!target||!resolvedByAlias(row,value,kind))return false;

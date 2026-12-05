@@ -10,7 +10,7 @@ const OWNER=digits(DELETION_PHONE);
 
 export function releaseOtpMessage({otp,actor,runId}){
  return [
-  'Pulse-II urgent production release',
+  'MIS urgent production release',
   `OTP: ${otp}`,
   `Requested by: ${actor||'unknown'} (GitHub run ${runId||'unknown'})`,
   `Valid for ${OTP_TTL_MINUTES} minutes. Share it only if you approve deploying main to production now.`,
@@ -64,7 +64,7 @@ export function releaseApprovalMessage({actor,runId,commit,subject,requester={},
   ...(pr?.changes?[html(pr.changes)]:[]),
  ];
  return [
-  `<blockquote>🚀 <b>${pr?'PULSE-II · MERGE + RELEASE TO PRODUCTION':'PULSE-II · URGENT PRODUCTION RELEASE'}</b>\nApproval required · valid for ${RELEASE_APPROVAL_TTL_MINUTES} minutes</blockquote>`,
+  `<blockquote>🚀 <b>${pr?'MIS · MERGE + RELEASE TO PRODUCTION':'MIS · URGENT PRODUCTION RELEASE'}</b>\nApproval required · valid for ${RELEASE_APPROVAL_TTL_MINUTES} minutes</blockquote>`,
   '',
   '📋 <b>Approval details</b>',
   ...(pr?[`PR #${pr.prNumber}${pr.prTitle?' — '+html(pr.prTitle):''}`]:[]),

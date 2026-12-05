@@ -7,29 +7,29 @@ import {whatsappPurposeEnabled} from '../../shared/whatsapp-report-settings.mjs'
 //
 // on(context) answers 'on', 'off' or null (channel not used) for each channel.
 // why(context) lists the conditions that stop the message going out although its switch is ON.
-// count: outbox = MIS Telegram outbox event prefixes; history = Pulse message history report types.
+// count: outbox = MIS Telegram outbox event prefixes; history = Uptime message history report types.
 // Every line also has an ON/OFF switch on the page (server/services/automation-switches.mjs);
 // A01's switch is the "Automation switched on" box of its own settings.
 // channel:true = the line can be linked to a Telegram channel (server/services/automation-channels.mjs).
-// Only lines sent by the Pulse-II (MIS) bot can; approval codes never can.
+// Only lines sent by the MIS (MIS) bot can; approval codes never can.
 
 const state=value=>value?'on':'off';
 const misBot=context=>context.misTelegram.enabled;
 const pulseBot=(context,purpose)=>context.pulseTelegram.configured&&!context.pulseTelegram.paused&&context.pulseTelegramPurpose(purpose);
 const whatsapp=(context,purpose)=>context.whatsappConfigured&&whatsappPurposeEnabled(context.whatsappSettings,purpose);
-const REPORT_SETTINGS='Pulse > WhatsApp Integration > Report settings';
+const REPORT_SETTINGS='Uptime > WhatsApp Integration > Report settings';
 const TELEGRAM_PAGE='Telegram Integration page';
 const CODE_WARNING='Nobody will receive this code, so the step that needs it cannot be finished while it is OFF.';
 
 const need=(ok,text)=>ok?'':text;
-const misBotWhy=context=>need(misBot(context),'the Pulse-II Telegram bot is not connected (Telegram Integration page)');
+const misBotWhy=context=>need(misBot(context),'the MIS Telegram bot is not connected (Telegram Integration page)');
 const whatsappWhy=context=>need(context.whatsappConfigured,'WhatsApp is not set up');
 const scheduleWhy=context=>need(context.scheduledJobs,'scheduled jobs are off on this server');
 const vlbWhy=context=>[need(context.vlbAlertsRunning,'app setting VLB_BATCH_ALERTS is 0'),need(context.vlbAlerts.enabled,'VLB batch alerts are switched off on the Telegram Integration page')];
 const pulseWhy=(context,purpose)=>[
  need(context.pulseTelegramPurpose(purpose)||whatsappPurposeEnabled(context.whatsappSettings,purpose),'this message is off in '+REPORT_SETTINGS),
- need(context.pulseTelegram.configured,'the Pulse Telegram bot is not set up'),
- need(!context.pulseTelegram.paused,'Pulse Telegram delivery is paused on the server'),
+ need(context.pulseTelegram.configured,'the Uptime Telegram bot is not set up'),
+ need(!context.pulseTelegram.paused,'Uptime Telegram delivery is paused on the server'),
  whatsappWhy(context)];
 
 const requestAlert=(code,key,name,rule,purpose,event)=>({code,key,name,category:'Breakdown',rule,trigger:'At once, when it happens',
@@ -39,7 +39,7 @@ const requestAlert=(code,key,name,rule,purpose,event)=>({code,key,name,category:
 
 export const AUTOMATIONS=[
  {code:'A01',key:'equipment-mismatch',channel:true,name:'Equipment list mismatch',category:'Masters',editable:'equipment-mismatch',
-  rule:'Equipment Deployment (Pulse-II) differs from the Pulse equipment list: a machine missing on one side, at a different site, or in a different group',
+  rule:'Equipment Deployment (MIS) differs from the Uptime equipment list: a machine missing on one side, at a different site, or in a different group',
   trigger:context=>'Every '+context.mismatch.intervalHours+' hours, repeated until the lists match',
   people:context=>context.mismatch.logins.length?context.mismatch.logins.join(', '):'MIS managers (no login list set)',
   format:'Totals on both sides, count of each kind of difference, first 15 machines, link to the report',controlledIn:'This page',
@@ -59,18 +59,18 @@ export const AUTOMATIONS=[
   people:'Site Project Managers, production head',format:'Site, date, shift, batch name, stage, cards so far',controlledIn:TELEGRAM_PAGE,
   telegram:context=>state(context.vlbAlertsRunning&&context.vlbAlerts.enabled&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['vlb-alert/not_closed']},
   why:context=>[...vlbWhy(context),misBotWhy(context)]},
- {code:'A04',key:'pulse-pending',channel:true,name:'Pending in Pulse reminder',category:'Masters',
-  rule:'Express transfers or new machines approved in Pulse-II are still not entered in Pulse',trigger:'Once a day at 09:00',
-  people:context=>context.vlbAlerts.pulseAdminLogins.length?context.vlbAlerts.pulseAdminLogins.join(', '):'No Pulse administrator login set',
+ {code:'A04',key:'pulse-pending',channel:true,name:'Pending in Uptime reminder',category:'Masters',
+  rule:'Express transfers or new machines approved in MIS are still not entered in Uptime',trigger:'Once a day at 09:00',
+  people:context=>context.vlbAlerts.pulseAdminLogins.length?context.vlbAlerts.pulseAdminLogins.join(', '):'No Uptime administrator login set',
   format:'List of pending transfers and machines',controlledIn:TELEGRAM_PAGE,
   telegram:context=>state(context.vlbAlertsRunning&&context.vlbAlerts.pulseAdminLogins.length>0&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['pulse-pending']},
-  why:context=>[need(context.vlbAlertsRunning,'app setting VLB_BATCH_ALERTS is 0'),need(context.vlbAlerts.pulseAdminLogins.length>0,'no Pulse administrator login is set on the Telegram Integration page'),misBotWhy(context)]},
+  why:context=>[need(context.vlbAlertsRunning,'app setting VLB_BATCH_ALERTS is 0'),need(context.vlbAlerts.pulseAdminLogins.length>0,'no Uptime administrator login is set on the Telegram Integration page'),misBotWhy(context)]},
  {code:'A05',key:'alias-otp',name:'Equipment alias approval code',category:'Approvals',rule:'A written machine label needs approval before it is remembered',
   trigger:'At once, on request',people:'Alias approver, site Project Manager',format:'6-digit code with the label and machine',controlledIn:'Rule EQUIPMENT_ALIAS_OTP',
   telegram:context=>state(misBot(context)),whatsapp:context=>state(context.whatsappConfigured),popup:()=>null,count:{outbox:['alias-otp']},
   why:context=>[misBotWhy(context),whatsappWhy(context)],offWarning:CODE_WARNING},
- {code:'A06',key:'alias-suspended',channel:true,name:'Equipment alias suspended',category:'Masters',rule:'Pulse now has a real machine with the same number as a remembered label',
-  trigger:'After each Pulse master sync',people:'Alias approver, MIS managers',format:'Label, machine, reason',controlledIn:'This page',
+ {code:'A06',key:'alias-suspended',channel:true,name:'Equipment alias suspended',category:'Masters',rule:'Uptime now has a real machine with the same number as a remembered label',
+  trigger:'After each Uptime master sync',people:'Alias approver, MIS managers',format:'Label, machine, reason',controlledIn:'This page',
   telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['alias-shadow']},why:context=>[misBotWhy(context)]},
  {code:'A07',key:'alias-weekly',channel:true,name:'Equipment alias weekly summary',category:'Masters',rule:'Summary of remembered machine labels',
   trigger:'Monday 09:00',people:'Alias approver, MIS managers',format:'Counts and new labels of the week',controlledIn:'Runs with VLB batch alerts',
@@ -88,7 +88,7 @@ export const AUTOMATIONS=[
   trigger:'At once, on request',people:'Site Project Manager',format:'6-digit code with batch name',controlledIn:'This page',
   telegram:context=>state(misBot(context)),whatsapp:context=>state(context.whatsappConfigured),popup:()=>null,count:{outbox:['vlb-approval-otp']},
   why:context=>[misBotWhy(context),whatsappWhy(context)],offWarning:CODE_WARNING},
- {code:'A11',key:'mis-ticket',channel:true,name:'MIS ticket created / resolved',category:'Tickets',rule:'A support ticket is raised or resolved in Pulse-II',
+ {code:'A11',key:'mis-ticket',channel:true,name:'MIS ticket created / resolved',category:'Tickets',rule:'A support ticket is raised or resolved in MIS',
   trigger:'At once',people:'MIS admin chat; the person who raised it, on resolution',format:'Ticket number, site, priority, message',controlledIn:TELEGRAM_PAGE,
   telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>'on',count:{outbox:['created','resolved']},why:context=>[misBotWhy(context)]},
  requestAlert('A12','request-opened','Breakdown opened','A breakdown request is raised','requestOpened'),
@@ -109,7 +109,7 @@ export const AUTOMATIONS=[
  {code:'A20',key:'password-otp',name:'Password reset code',category:'Approvals',rule:'A user asks to reset the password',trigger:'At once, on request',
   people:'The user only (private chat)',format:'One-time code',controlledIn:REPORT_SETTINGS,
   telegram:context=>state(context.pulseTelegram.configured),whatsapp:context=>state(whatsapp(context,'passwordResetOtp')),popup:()=>null,count:{history:['Password reset OTP']},
-  why:context=>[need(context.pulseTelegram.configured,'the Pulse Telegram bot is not set up'),whatsappWhy(context),need(whatsappPurposeEnabled(context.whatsappSettings,'passwordResetOtp'),'password codes are off in '+REPORT_SETTINGS)],
+  why:context=>[need(context.pulseTelegram.configured,'the Uptime Telegram bot is not set up'),whatsappWhy(context),need(whatsappPurposeEnabled(context.whatsappSettings,'passwordResetOtp'),'password codes are off in '+REPORT_SETTINGS)],
   offWarning:'Nobody can reset a forgotten password while it is OFF.'},
  {code:'A21',key:'audit-export',name:'Audit Trail export',category:'Reports',rule:'Latest two days of the audit trail',trigger:'Every two days',
   people:'Audit recipients',format:'Excel file',controlledIn:'Audit Trail page',telegram:()=>null,whatsapp:context=>state(context.scheduledJobs&&context.whatsappConfigured),
@@ -130,33 +130,33 @@ export const AUTOMATIONS=[
   telegram:context=>state(context.scanBatchReportRunning!==false&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['scan-batch-report']},
   why:context=>[need(context.scanBatchReportRunning!==false,'app setting MIS_SCAN_BATCH_REPORT is off'),misBotWhy(context)]},
  {code:'A25',key:'health-report',channel:true,name:'Speed report (slow or not)',category:'Reports',
-  rule:'Is Pulse-II slow or not since the last report; batches closed; the batch that took longest from start to close, with the usernames that started and locked it',
+  rule:'Is MIS slow or not since the last report; batches closed; the batch that took longest from start to close, with the usernames that started and locked it',
   trigger:'10:00, 16:00 and 21:00 IST, each covering the time since the last report',
   people:'Owner (logins with the owner\'s registered mobile) and the people on the Speed report people tab',
   format:'Verdict (green / amber / red) with reasons, batches closed, longest batch, card reading, card saving, server, engines',
   controlledIn:'App setting MIS_HEALTH_REPORT (on unless off); live server only',
   telegram:context=>state(context.healthReportRunning!==false&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['health-report']},
   why:context=>[need(context.healthReportRunning!==false,'app setting MIS_HEALTH_REPORT is off, or this is not the live server'),misBotWhy(context)]},
- {code:'A26',key:'employee-move-otp',name:'Driver / operator site change approval code',category:'Approvals',rule:'A card at one site carries a driver or operator of another site, and Fetch from Pulse-II is pressed',
+ {code:'A26',key:'employee-move-otp',name:'Driver / operator site change approval code',category:'Approvals',rule:'A card at one site carries a driver or operator of another site, and Fetch from MIS is pressed',
   trigger:'At once, on request',people:'Project Manager of the site the worker is leaving',format:'6-digit code with the worker, both sites, the card date and the vehicle',controlledIn:'This page',
   telegram:context=>state(misBot(context)),whatsapp:context=>state(context.whatsappConfigured),popup:()=>null,count:{outbox:['employee-move-otp']},
   why:context=>[misBotWhy(context),whatsappWhy(context)],offWarning:CODE_WARNING},
- {code:'A27',key:'hr-employee-copy',name:'Employee Master copy from HR Pulse stopped or held',category:'Masters',
-  rule:'The minute copy of Employee Master from HR Pulse stops itself (one minute would switch off more than 50 people), holds a change for a person, has not been able to copy for 10 minutes, or the live server has lost its connection to HR Pulse (the server setting HR_SYNC_KEY is missing) for 10 minutes, told again every hour while it lasts',
+ {code:'A27',key:'hr-employee-copy',name:'Employee Master copy from HR stopped or held',category:'Masters',
+  rule:'The minute copy of Employee Master from HR stops itself (one minute would switch off more than 50 people), holds a change for a person, has not been able to copy for 10 minutes, or the live server has lost its connection to HR (the server setting HR_SYNC_KEY is missing) for 10 minutes, told again every hour while it lasts',
   trigger:'At once, when it happens',people:'Owner (logins with the owner\'s registered mobile) and Mr Mohit Chadda',
   format:'What happened, how many people, the first few lines, and where to look (Sync all masters)',controlledIn:'This page',
   telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['hr-employee-copy']},
   why:context=>[misBotWhy(context)]},
  {code:'A28',key:'drive-space',channel:true,name:'Server drive nearly full (400 of 500 GB)',category:'Server',
-  rule:'The 500 GB drive shared by Pulse-II, its test slot and Pulse has 400 GB or more in use; told again every 6 hours while it stays there (a new crossing is told at once after it has come down below 390 GB)',
+  rule:'The 500 GB drive shared by MIS, its test slot and Uptime has 400 GB or more in use; told again every 6 hours while it stays there (a new crossing is told at once after it has come down below 390 GB)',
   trigger:context=>{const last=context.driveSpace?.last;return 'Checked every 10 minutes on the live server'+(last?.usedGb!==undefined?`; last reading ${last.usedGb} GB of ${last.totalGb} GB used, ${last.freeGb} GB free`:last?.error?`; last reading: ${last.error}`:'');},
   people:'Owner (logins with the owner\'s registered mobile) and Mr Mohit Chadda',
   format:'GB used and free, since when it is above 400 GB, what it stops, where to see what fills it',controlledIn:'This page; live server only',
   telegram:context=>state(context.driveSpace?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['drive-space']},
   why:context=>[need(context.driveSpace?.running,'this is not the live server'),misBotWhy(context)]},
- {code:'A29',key:'hr-trip-card-days',name:'HR Pulse saved trip card days not the same as Pulse-II',category:'Masters',
-  rule:'Once a night every trip card day saved in HR Pulse is checked against what Pulse-II holds. Told when a saved day was changed in Pulse-II after saving, or was saved before days were signed; those days are marked in HR Pulse and read from Pulse-II again. Also told once when HR Pulse has not taken the changed days for 30 minutes, or the nightly check could not be made',
-  trigger:context=>{const night=context.hrDayWatch?.lastNight;return 'Changed days are sent to HR Pulse every 2 minutes; the nightly check runs from 02:30 on the live server'+(night?`; last check ${night.day}: ${night.same?'all the same':`${night.differed} changed, ${night.unsigned} saved before signing, ${night.marked} marked`}`:'');},
+ {code:'A29',key:'hr-trip-card-days',name:'HR saved trip card days not the same as MIS',category:'Masters',
+  rule:'Once a night every trip card day saved in HR is checked against what MIS holds. Told when a saved day was changed in MIS after saving, or was saved before days were signed; those days are marked in HR and read from MIS again. Also told once when HR has not taken the changed days for 30 minutes, or the nightly check could not be made',
+  trigger:context=>{const night=context.hrDayWatch?.lastNight;return 'Changed days are sent to HR every 2 minutes; the nightly check runs from 02:30 on the live server'+(night?`; last check ${night.day}: ${night.same?'all the same':`${night.differed} changed, ${night.unsigned} saved before signing, ${night.marked} marked`}`:'');},
   people:'Owner (logins with the owner\'s registered mobile) and Mr Mohit Chadda',
   format:'How many saved days were not the same, site-wise with their dates, how many were marked, and how many old HR-only corrections are still listed',controlledIn:'This page; live server only',
   telegram:context=>state(context.hrDayWatch?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['hr-trip-card-days']},
@@ -190,7 +190,7 @@ const resolve=(value,context)=>typeof value==='function'?value(context):value;
 // Why a line has no channel button.
 const channelNote=item=>item.channel?'':item.offWarning===CODE_WARNING||/otp$/.test(item.key)?'Approval codes are personal and are never posted in a channel.'
  :item.telegram({misTelegram:{},pulseTelegram:{},pulseTelegramPurpose:()=>false,vlbAlerts:{},mismatch:{},whatsappSettings:{}})===null?'This automation does not use Telegram.'
- :'Sent by the Pulse bot: a channel is not available for it yet.';
+ :'Sent by the Uptime bot: a channel is not available for it yet.';
 const sentence=text=>text.charAt(0).toUpperCase()+text.slice(1)+'.';
 // The channel linked to a line (no chat id goes to the page), and its posts sent to date.
 function channelRow(item,context){

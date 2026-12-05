@@ -26,7 +26,7 @@ const timeValue=value=>{const time=Date.parse(value||'');return Number.isNaN(tim
 const automationValue=(row,key)=>CHANNEL_KEYS.includes(key)?channelText(row.channels?.[key]):key==='countedFrom'||key==='lastSentAt'?timeValue(row[key]):row[key];
 
 export default function AutomationCentre({session,onOpenPage}){
- // A25 people (16 Nov 2026): Pulse-II logins or mobile numbers who get the speed report besides the owner.
+ // A25 people (16 Nov 2026): MIS logins or mobile numbers who get the speed report besides the owner.
  const [people,setPeople]=useState(null),[peopleText,setPeopleText]=useState('');
  const [channelRow,setChannelRow]=useState(null);
  const [data,setData]=useState(null),[error,setError]=useState(''),[tab,setTab]=useState(TABS[0]),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[form,setForm]=useState(null),[category,setCategory]=useState('All');
@@ -114,17 +114,17 @@ export default function AutomationCentre({session,onOpenPage}){
      <td className="automation-number"><b>{number(row.sent)}</b></td><td>{day(row.countedFrom)}</td><td>{stamp(row.lastSentAt)}</td></tr>)}</tbody>
      <tfoot><tr className="automation-total-row"><td></td><td><b>Total</b></td><td className="automation-number">{number(totals.sentTelegram)}</td><td className="automation-number">{number(totals.sentWhatsApp)}</td><td className="automation-number">{number(totals.sentEmail)}</td><td className="automation-number"><b>{number(totals.sentToDate)}</b></td><td></td><td></td></tr></tfoot>
    </ActionsTable></div>
-   <p className="automation-note">Pulse-II Telegram messages are counted from the first message ever sent. WhatsApp and Pulse Telegram messages are counted from the day shown, because the older delivery history had already been cleared before this page was made; from now on every day is kept.</p></>}
+   <p className="automation-note">MIS Telegram messages are counted from the first message ever sent. WhatsApp and Uptime Telegram messages are counted from the day shown, because the older delivery history had already been cleared before this page was made; from now on every day is kept.</p></>}
    {tab==='Equipment mismatch settings'&&form&&<form className="automation-form" onSubmit={save}>
     <h2><span className="automation-code">A01</span> Equipment list mismatch</h2>
-    <p>Compares the Equipment Deployment report with the Pulse equipment list. When they differ, a notice pops up in Pulse-II and a message goes out; both repeat at every check until the lists match.</p>
+    <p>Compares the Equipment Deployment report with the Uptime equipment list. When they differ, a notice pops up in MIS and a message goes out; both repeat at every check until the lists match.</p>
     <label className="automation-check"><input type="checkbox" checked={form.enabled} onChange={event=>setForm({...form,enabled:event.target.checked})}/>Automation switched on</label>
     <label>Check every<select value={form.intervalHours} onChange={event=>setForm({...form,intervalHours:event.target.value})}>{[1,2,3,4,6,8,12,24].map(hours=><option key={hours} value={hours}>{hours} hour{hours===1?'':'s'}</option>)}</select></label>
-    <label className="automation-check"><input type="checkbox" checked={form.popup} onChange={event=>setForm({...form,popup:event.target.checked})}/>Pop-up notice in Pulse-II (administrators and the people below)</label>
+    <label className="automation-check"><input type="checkbox" checked={form.popup} onChange={event=>setForm({...form,popup:event.target.checked})}/>Pop-up notice in MIS (administrators and the people below)</label>
     <label className="automation-check"><input type="checkbox" checked={form.telegram} onChange={event=>setForm({...form,telegram:event.target.checked})}/>Telegram message</label>
     <label className="automation-check"><input type="checkbox" checked={form.whatsapp} onChange={event=>setForm({...form,whatsapp:event.target.checked})}/>WhatsApp message</label>
     <p className="automation-note">WhatsApp delivers a plain message only to a number that has written to the Caliber WhatsApp number in the last 24 hours. For guaranteed delivery a message template has to be approved by Meta first; until then Telegram is the dependable channel.</p>
-    <label>People (Pulse-II login or mobile number, separated by commas)<input value={form.logins} onChange={event=>setForm({...form,logins:event.target.value})} placeholder="Leave blank to send to the MIS managers"/></label>
+    <label>People (MIS login or mobile number, separated by commas)<input value={form.logins} onChange={event=>setForm({...form,logins:event.target.value})} placeholder="Leave blank to send to the MIS managers"/></label>
     {data.recipientCheck?.length>0&&<><TableSmartPrint row title="Equipment list mismatch · People" rows={data.recipientCheck} columns={[{key:'entry',label:'Person',value:person=>person.entry},{key:'note',label:'Note',value:person=>person.note||''}]}/>
      <ul className="automation-people">{data.recipientCheck.map(person=><li key={person.entry} className={person.telegramLinked?'is-ready':'is-waiting'}><b>{person.entry}</b>: {person.note}</li>)}</ul></>}
     <p className="automation-note">A mobile number is matched with the mobile number in the person's Users &amp; employees record. Telegram cannot write to a phone number by itself: each person must once press Connect my Telegram on the Telegram Integration page, signed in with their own login.</p>
@@ -135,7 +135,7 @@ export default function AutomationCentre({session,onOpenPage}){
     <p>Goes at 10:00, 16:00 and 21:00 IST to the owner and to every person below.</p>
     {!people&&<p role="status">Loading people…</p>}
     {people&&<>
-     <label>People (Pulse-II login or mobile number, one per line)<textarea rows={8} value={peopleText} onChange={event=>setPeopleText(event.target.value)} placeholder="One login or mobile number per line"/></label>
+     <label>People (MIS login or mobile number, one per line)<textarea rows={8} value={peopleText} onChange={event=>setPeopleText(event.target.value)} placeholder="One login or mobile number per line"/></label>
      <ul className="automation-people">
       {people.check.owner.map(person=><li key={'owner-'+person.login} className={person.telegramLinked?'is-ready':'is-waiting'}><b>{person.login}</b> (owner): {person.telegramLinked?'Telegram connected.':'Telegram not connected yet.'}</li>)}
       {people.check.people.map(person=><li key={person.entry} className={person.telegramLinked?'is-ready':'is-waiting'}><b>{person.entry}</b>: {person.note}</li>)}

@@ -4,7 +4,7 @@
 // answer of the dates asked is put together from pieces that were built at different times, with different neighbours.
 // That is only right if a date's piece is the same whichever dates it was built with. These tests say so with made-up
 // cards that hold every pattern the rules look across dates for: two and three shifts on one date, Shift C followed by
-// the next day's Shift A, the same person at two sites, zero-trip entries, days marked absent by HR Pulse, open
+// the next day's Shift A, the same person at two sites, zero-trip entries, days marked absent by HR, open
 // (unlocked) days and repeated scans. (The HR feed is built without the two-site OT cases, so a person at two sites is
 // here only to show that it changes nothing.)
 import test from 'node:test';
@@ -64,7 +64,7 @@ test('the fixture holds what the rules look across dates and sites for',()=>{
  const sitesOf=new Map();for(const d of whole.otDuties)sitesOf.set(d.employeeKey+'|'+d.date,new Set([...(sitesOf.get(d.employeeKey+'|'+d.date)||[]),d.siteKey]));
  assert.ok([...sitesOf.values()].some(set=>set.size>1),'a person at two sites on one date');
  assert.ok(whole.attendanceEquipment.some(r=>/0 trips/.test(r.status||'')),'a zero-trip presence');
- assert.ok(whole.hrChanges.length>0,'a day HR Pulse marked absent');
+ assert.ok(whole.hrChanges.length>0,'a day HR marked absent');
  assert.ok(whole.exceptions.some(e=>/repeated scan/i.test(e.reason)),'a repeated scan');
  assert.ok(whole.attendanceShifts.some(s=>s.state!=='closed'),'an open shift');
 });
@@ -103,7 +103,7 @@ test('the answer put together from pieces is the answer of one build of the date
  assert.ok(checked>300);
 });
 
-test('within a date the review notes keep their order, which is what HR Pulse reads',()=>{
+test('within a date the review notes keep their order, which is what HR reads',()=>{
  const w=world(11),from=day(5),to=day(9),one=answerOf(w,[{window:{from,to},report:build(w,from,to)}],from,to);
  const pieced=answerOf(w,dates(from,to).map(x=>({window:{from:x,to:x},report:sliceAttendanceDay(build(w,x,x),x)})),from,to);
  assert.ok(one.exceptions.length>3);

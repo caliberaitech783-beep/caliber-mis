@@ -385,7 +385,7 @@
   .ai-feeder-priority.critical .ai-feeder-priority-icon::after { animation: none; }
 }
 
-/* Info Pulse count: heartbeat glow with a ripple ring so a change is impossible to miss. */
+/* Info Uptime count: heartbeat glow with a ripple ring so a change is impossible to miss. */
 .ai-feeder-trigger-count { position: relative; border-radius: 10px; background: linear-gradient(135deg, #ff6b6b, #b81c3c); font-variant-numeric: tabular-nums; will-change: opacity; animation: ai-count-glow 1.4s ease-out infinite; }
 .ai-feeder-trigger-count::after { content: ""; position: absolute; inset: -4px; border-radius: 14px; border: 2px solid #ff7878e6; opacity: 0; animation: ai-count-ring 1.4s ease-out infinite; pointer-events: none; }
 @keyframes ai-count-ring { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); } }

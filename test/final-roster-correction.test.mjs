@@ -184,7 +184,7 @@ test('the result of an Absent to Present OTP goes as one PDF to the OTP people, 
  const to=['mohitchadda','manishchadda','rohitkarade','majri.office','rhr.wcl'];
  assert.deepEqual([done.corrections.length,done.resultSentTo,pdfs.length,pdfs[0].logins,pdfs[0].eventKey],[2,to,1,to,'roster-correction-result:'+mixed.waiting.id]);
  assert.deepEqual([pdfs[0].filename,pdfs[0].buffer.subarray(0,5).toString()],['Absent-to-Present-Majri-OC-2026-12-02-1130.pdf','%PDF-']);
- assert.match(pdfs[0].caption,/^Pulse-II Absent → Present · Majri OC\n2 days made Present \(Final Attendance Roster\)\n12-11-2026 · CMPL8812 Ramesh Driver\n13-11-2026 · CMPL2602 Anita Wankhede\nSanctioned by the OTP of Mohit Chadda \/ Manish Chadda on [^\n]+\nAsked by HR One\nFor information: the work is done\.$/);
+ assert.match(pdfs[0].caption,/^MIS Absent → Present · Majri OC\n2 days made Present \(Final Attendance Roster\)\n12-11-2026 · CMPL8812 Ramesh Driver\n13-11-2026 · CMPL2602 Anita Wankhede\nSanctioned by the OTP of Mohit Chadda \/ Manish Chadda on [^\n]+\nAsked by HR One\nFor information: the work is done\.$/);
 });
 
 test('an Absent to Present result that cannot be sent never undoes the change',async t=>{

@@ -10,7 +10,7 @@ test('blocked HTTP saves retain viewable images and correction data; rechecking 
  const pool={query,connect:async()=>({query,release(){}})};
  const app=express();app.use(express.json());const session=(req,res,next)=>{req.session={login:'owner'};next()};
  const fleet=[{door:'V1',currentLocation:'Sasti OC'},{door:'D19',currentLocation:'Sasti OC'}];let removed=0,pulseExpired=true;
- const service=registerBulkCardScanning(app,{pool,requireSession:session,requireAdministrator:(req,res,next)=>next(),ocr:{close(){}},readPulseFleet:async()=>{if(pulseExpired)throw Object.assign(Error('Pulse sign-in expired. Sign in normally again to reconnect.'),{status:401});return fleet;},imageStorage:{hydrate:async card=>card,remove:async()=>{removed++;throw Error('Fleet validation must never delete an image')}}});
+ const service=registerBulkCardScanning(app,{pool,requireSession:session,requireAdministrator:(req,res,next)=>next(),ocr:{close(){}},readPulseFleet:async()=>{if(pulseExpired)throw Object.assign(Error('Uptime sign-in expired. Sign in normally again to reconnect.'),{status:401});return fleet;},imageStorage:{hydrate:async card=>card,remove:async()=>{removed++;throw Error('Fleet validation must never delete an image')}}});
  await service.start();t.after(()=>service.stop());app.use((error,req,res,next)=>res.status(error.status||500).json({error:error.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close()});
  const base='http://127.0.0.1:'+server.address().port,cardId=randomUUID(),batchId=randomUUID();

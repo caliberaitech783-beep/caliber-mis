@@ -162,7 +162,7 @@ test('the Attendance register answer carries the 12-hour mark to the roster; the
  const hrWeek=trimAttendanceWeek(buildManpowerReport({records:[card(1,DEC,1),twelve(2,DEC,2)],assets,employees,shifts,filters,parts:'hr-attendance'}));
  const feed=attendanceAnswer({parts:[{window:{from:DEC,to:DEC},report:hrWeek}],filters,hr:true,scope:{sites:null},locked:[]});
  assert.ok(feed.otDuties.length===2&&feed.otDuties.every(d=>!('twelve' in d)));
- assert.deepEqual(feed.performance.map(p=>[p.shift,p.start.slice(-5),p.end.slice(-5)]),[['S1','05:00','13:00'],['S2','13:00','21:00']],'HR Pulse still gets the Shift Master times');
+ assert.deepEqual(feed.performance.map(p=>[p.shift,p.start.slice(-5),p.end.slice(-5)]),[['S1','05:00','13:00'],['S2','13:00','21:00']],'HR still gets the Shift Master times');
 });
 
 test('Final Attendance Roster: a 12 Hrs card under Shift A / B / C over another shift of the date gives no OT day',()=>{

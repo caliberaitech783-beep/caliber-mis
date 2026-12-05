@@ -1,7 +1,7 @@
 // Sends the owner the production release report at the end of every release job:
 // done or failed, how it was started, the version before and after, and every change
 // (pull request) on main between the version that was live and the one released.
-// Pulse-II delivers it on Telegram (server/routes/release-report.mjs). The request is
+// MIS delivers it on Telegram (server/routes/release-report.mjs). The request is
 // identified by this run's GitHub OIDC token. A failed report never fails the release.
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
@@ -54,7 +54,7 @@ async function main(){
   headers:{authorization:`Bearer ${minted.value}`,'content-type':'application/json'},
   body:JSON.stringify({status,when:process.env.RELEASE_WHEN||'',commit,previous,live,changes})});
  const result=await response.json().catch(()=>({}));
- if(!response.ok){console.log(`::warning::Pulse-II did not send the release report (HTTP ${response.status}): ${result.error||''}`);return;}
+ if(!response.ok){console.log(`::warning::MIS did not send the release report (HTTP ${response.status}): ${result.error||''}`);return;}
  console.log(`Release report sent to the owner on Telegram (${result.told} chat${result.told===1?'':'s'}).`);
 }
 

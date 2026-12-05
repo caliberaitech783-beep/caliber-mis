@@ -20,7 +20,7 @@ export function readerOutageAlert(outage){
  const words=OUTAGES[outage?.reason];
  if(!words)return '';
  const site=!outage.lane||outage.lane==='*'?'all sites':outage.lane;
- return ['Caliber Pulse-II • Card scanning',words.title,`Site queue: ${site}${outage.httpStatus?' · Google reply: HTTP '+outage.httpStatus:''}`,outage.detail?'Google says: '+outage.detail:'',words.action,'Cards already uploaded are kept and are read automatically when reading restarts.'].filter(Boolean).join('\n');
+ return ['Caliber 1 MIS • Card scanning',words.title,`Site queue: ${site}${outage.httpStatus?' · Google reply: HTTP '+outage.httpStatus:''}`,outage.detail?'Google says: '+outage.detail:'',words.action,'Cards already uploaded are kept and are read automatically when reading restarts.'].filter(Boolean).join('\n');
 }
 
 // Why the cards under "Error" could not be read, most cards first:

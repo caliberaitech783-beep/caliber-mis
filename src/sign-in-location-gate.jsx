@@ -39,7 +39,7 @@ export function SignInLocationScreen({gate,onSignOut}){
   return <main className="sign-in-location-screen"><section className="sign-in-location-card" aria-live="polite">
     <h1>{refused?'Location is blocked':'Allow your location to continue'}</h1>
     {refused?<>
-      <p>Pulse cannot open without your location. It is recorded at every sign-in, for attendance and security.</p>
+      <p>Uptime cannot open without your location. It is recorded at every sign-in, for attendance and security.</p>
       <ol>
         <li><b>Computer:</b> click the lock or settings icon at the left of the web address, set <b>Location</b> to <b>Allow</b>.</li>
         <li><b>Android phone:</b> tap the icon at the left of the address, then <b>Permissions → Location → Allow</b>. Keep the phone's Location switched on.</li>
@@ -48,7 +48,7 @@ export function SignInLocationScreen({gate,onSignOut}){
       <p>Then press <b>Try again</b>.</p>
       <div className="sign-in-location-actions"><button type="button" className="primary" onClick={()=>void gate.retry()}>Try again</button>{onSignOut&&<button type="button" className="secondary" onClick={onSignOut}>Sign out</button>}</div>
     </>:<>
-      <p>Your browser is asking for your location. Press <b>Allow</b> to open Pulse.</p>
+      <p>Your browser is asking for your location. Press <b>Allow</b> to open Uptime.</p>
       <p className="sign-in-location-note">It is recorded at every sign-in, for attendance and security.</p>
       {onSignOut&&<div className="sign-in-location-actions"><button type="button" className="secondary" onClick={onSignOut}>Sign out</button></div>}
     </>}

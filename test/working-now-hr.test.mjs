@@ -1,5 +1,5 @@
-// HR Pulse › Dashboard › Working now (owner, 3 Dec 2026: "also show how many users are working on which site"; asked,
-// he chose the logins signed in right now, in both softwares). Pulse-II gives HR Pulse's server its half: the logins
+// HR › Dashboard › Working now (owner, 3 Dec 2026: "also show how many users are working on which site"; asked,
+// he chose the logins signed in right now, in both softwares). MIS gives HR's server its half: the logins
 // whose session was seen in the last 3 minutes, with the key both servers share. The people below are made up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {createWorkingNowHr,registerWorkingNowHr,workingPlace,WORKING_NOW_SQL,WORKING_WINDOW_SECONDS} from '../server/routes/working-now-hr.mjs';
 
-test('a login is placed as the User Sessions screen places it, with the sites HR Pulse can count by',()=>{
+test('a login is placed as the User Sessions screen places it, with the sites HR can count by',()=>{
  assert.deepEqual(workingPlace({site:'Sasti OB',managerSites:'Majri OB'},'Manager'),{scope:'site',sites:['Sasti OB'],place:'Sasti OB'});
  assert.deepEqual(workingPlace({managerSites:'Sasti OB | Majri OB'},'Manager'),{scope:'several',sites:['Sasti OB','Majri OB'],place:'Sasti OB | Majri OB'});
  assert.deepEqual(workingPlace({managerSites:['Sasti OB']},'Manager'),{scope:'site',sites:['Sasti OB'],place:'Sasti OB'});
@@ -99,7 +99,7 @@ test('the route: the shared key and nothing else, a read that is not audited',as
  assert.equal(res2.statusCode,401);
 });
 
-test('it only reads, and Pulse-II serves it',()=>{
+test('it only reads, and MIS serves it',()=>{
  assert.match(WORKING_NOW_SQL,/^SELECT /);
  assert.doesNotMatch(readFileSync(new URL('../server/routes/working-now-hr.mjs',import.meta.url),'utf8'),/\b(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE)\b/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');

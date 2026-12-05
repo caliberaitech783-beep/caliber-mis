@@ -18,12 +18,12 @@ async function call(token,route='',method='GET',body){
 const machineName=machine=>machine.door||machine.registration||machine.chassis||'Unnamed machine';
 const side=(site,group)=>site?site+(group?' · '+group:''):'Not there';
 // Both difference tables sort from their headings; Sr. No. keeps counting 1, 2, 3 in the order shown.
-const countColumns=[['equipment','Equipment'],['site','Site'],['pulseII','Pulse-II'],['pulse','Pulse'],['difference','Difference']];
+const countColumns=[['equipment','Equipment'],['site','Site'],['pulseII','MIS'],['pulse','Uptime'],['difference','Difference']];
 export const countValue=(row={},key)=>row[key];
-const machineColumns=[['machine','Machine'],['model','Make / model'],['kind','What differs'],['pulseIISide','In Pulse-II'],['pulseSide','In Pulse']];
+const machineColumns=[['machine','Machine'],['model','Make / model'],['kind','What differs'],['pulseIISide','In MIS'],['pulseSide','In Uptime']];
 export const machineValue=(machine={},key)=>key==='machine'?machineName(machine):key==='model'?[machine.make,machine.model].filter(Boolean).join(' '):key==='kind'?MISMATCH_KINDS[machine.kind]||machine.label:key==='pulseIISide'?side(machine.pulseIISite,machine.pulseIIGroup):key==='pulseSide'?side(machine.pulseSite,machine.pulseGroup):'';
 
-// Shown under the Equipment Deployment table: does this list agree with the Pulse equipment list?
+// Shown under the Equipment Deployment table: does this list agree with the Uptime equipment list?
 export function EquipmentPulseMatch({session}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const load=useCallback(()=>call(session.token).then(result=>{setData(result);setError('')}).catch(e=>setError(e.message)),[session.token]);
@@ -31,18 +31,18 @@ export function EquipmentPulseMatch({session}){
  const [countSort,setCountSort]=useState({key:'',direction:'asc'}),[machineSort,setMachineSort]=useState({key:'',direction:'asc'});
  const changeCountSort=key=>setCountSort(current=>nextSort(current,key)),changeMachineSort=key=>setMachineSort(current=>nextSort(current,key));
  const check=async()=>{setBusy(true);setError('');setNotice('');try{const result=await call(session.token,'/check','POST');await load();setNotice(result.matches?'Checked now: both lists match.':'Checked now: '+result.machines+' machine'+(result.machines===1?'':'s')+' differ.')}catch(e){setError(e.message)}finally{setBusy(false)}};
- if(!data&&!error)return <section className="equipment-match" aria-busy="true"><p role="status">Loading the Pulse equipment list check…</p></section>;
+ if(!data&&!error)return <section className="equipment-match" aria-busy="true"><p role="status">Loading the Uptime equipment list check…</p></section>;
  const run=data?.run,result=run?.result;
- return <section className="equipment-match" aria-label="Match with Pulse equipment list">
+ return <section className="equipment-match" aria-label="Match with Uptime equipment list">
   <header>
-   <div><h2>Match with Pulse equipment list</h2>
+   <div><h2>Match with Uptime equipment list</h2>
     <p>{data?.settings.enabled?'Checked automatically every '+data.settings.intervalHours+' hours.':'The automatic check is switched off.'} {run?'Last checked '+stamp(run.checkedAt)+'.':'Not checked yet.'}</p></div>
-   {run&&<strong className={'equipment-match-state '+(run.matches?'is-match':'is-mismatch')}>{run.matches?'Matches Pulse':run.machineCount+' machine'+(run.machineCount===1?'':'s')+' differ'}</strong>}
+   {run&&<strong className={'equipment-match-state '+(run.matches?'is-match':'is-mismatch')}>{run.matches?'Matches Uptime':run.machineCount+' machine'+(run.machineCount===1?'':'s')+' differ'}</strong>}
    {data?.canCheck&&<button type="button" disabled={busy} onClick={check}>{busy?'Checking…':'Check now'}</button>}
   </header>
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
-  {data?.lastAttempt?.status==='failed'&&<p role="alert">The latest check ({stamp(data.lastAttempt.startedAt)}) could not read Pulse: {data.lastAttempt.error} The result below is from the check before it.</p>}
-  {result&&<p className="equipment-match-totals">Pulse-II: <b>{result.pulseIITotal}</b> machines · Pulse: <b>{result.pulseTotal}</b> machines. Vehicles from Pulse's LMV Master are not part of this check.</p>}
+  {data?.lastAttempt?.status==='failed'&&<p role="alert">The latest check ({stamp(data.lastAttempt.startedAt)}) could not read Uptime: {data.lastAttempt.error} The result below is from the check before it.</p>}
+  {result&&<p className="equipment-match-totals">MIS: <b>{result.pulseIITotal}</b> machines · Uptime: <b>{result.pulseTotal}</b> machines. Vehicles from Uptime's LMV Master are not part of this check.</p>}
   {result&&!run.matches&&<>
    {result.counts.length>0&&<div className="equipment-match-table"><h3>Where the counts differ</h3><ActionsTable exportTitle="Equipment list check · Where the counts differ" printTitle="Equipment list check · Where the counts differ" preserveColumnOrder recordDateFilter={false}>
     <thead><tr>{countColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={countSort} onSort={changeCountSort} filterIcon={false}/>)}</tr></thead>
@@ -79,10 +79,10 @@ export function EquipmentMismatchNotice({session,onOpen}){
   setSaving(false);setNotice(null);if(open)onOpen?.();
  };
  return createPortal(<div className="equipment-mismatch-backdrop"><section className="equipment-mismatch-notice" role="alertdialog" aria-modal="true" aria-labelledby="equipment-mismatch-title">
-  <h2 id="equipment-mismatch-title">Equipment list does not match Pulse</h2>
-  <p>Checked {stamp(notice.checkedAt)}. Pulse-II has <b>{notice.pulseIITotal}</b> machines, Pulse has <b>{notice.pulseTotal}</b>. <b>{notice.machineCount}</b> machine{notice.machineCount===1?'':'s'} differ.</p>
+  <h2 id="equipment-mismatch-title">Equipment list does not match Uptime</h2>
+  <p>Checked {stamp(notice.checkedAt)}. MIS has <b>{notice.pulseIITotal}</b> machines, Uptime has <b>{notice.pulseTotal}</b>. <b>{notice.machineCount}</b> machine{notice.machineCount===1?'':'s'} differ.</p>
   <ul>{Object.entries(MISMATCH_KINDS).filter(([kind])=>notice.byKind?.[kind]).map(([kind,label])=><li key={kind}>{label}: <b>{notice.byKind[kind]}</b></li>)}</ul>
-  {notice.machines.length>0&&<><TableSmartPrint row portalClassName="equipment-mismatch-print-layer" title={'Equipment list does not match Pulse · checked '+stamp(notice.checkedAt)}/><table><thead><tr><th>Machine</th><th>What differs</th><th>Pulse-II</th><th>Pulse</th></tr></thead>
+  {notice.machines.length>0&&<><TableSmartPrint row portalClassName="equipment-mismatch-print-layer" title={'Equipment list does not match Uptime · checked '+stamp(notice.checkedAt)}/><table><thead><tr><th>Machine</th><th>What differs</th><th>MIS</th><th>Uptime</th></tr></thead>
    <tbody>{notice.machines.map((machine,index)=><tr key={index}><td>{machineName(machine)}</td><td>{MISMATCH_KINDS[machine.kind]}</td><td>{side(machine.pulseIISite,machine.pulseIIGroup)}</td><td>{side(machine.pulseSite,machine.pulseGroup)}</td></tr>)}</tbody></table></>}
   {notice.machineCount>notice.machines.length&&<p>…and {notice.machineCount-notice.machines.length} more in the full list.</p>}
   <p className="equipment-mismatch-repeat">This notice returns every {notice.intervalHours} hours until the two lists match.</p>

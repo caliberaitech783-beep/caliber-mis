@@ -59,7 +59,7 @@ test('a PH Master result: the dates, every site it covers, the sanction, the fil
  assert.equal(holidayResultFileName(record),'PH-Master-Guru-Nanak-Jayanti-added-2026-12-05-0704.pdf');
  assert.equal(holidayResultFileName({...record,action:'remove'}),'PH-Master-Guru-Nanak-Jayanti-removed-2026-12-05-0704.pdf');
  const caption=holidayResultCaption(record);
- assert.match(caption,/^Pulse-II PH Master · holiday added\nGuru Nanak Jayanti\n24-11-2026 · Majri OC\n24-11-2026 · Region NCL\nSanctioned by the OTP of Mohit Chadda \/ Manish Chadda on .+\nAsked by HR One\nFor information: the work is done\.$/);
+ assert.match(caption,/^MIS PH Master · holiday added\nGuru Nanak Jayanti\n24-11-2026 · Majri OC\n24-11-2026 · Region NCL\nSanctioned by the OTP of Mohit Chadda \/ Manish Chadda on .+\nAsked by HR One\nFor information: the work is done\.$/);
  const pdf=await buildHolidayResultPdf(record);
  assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
  const [page]=await pdfText(pdf);
@@ -78,14 +78,14 @@ test('an Absent to Present result: every day and person in date order, the reaso
  assert.deepEqual([record.reasons,record.remarks,record.sanctionedBy],[['Machine down','Punch missed'],['Seen by the Shift In-charge'],'Mohit Chadda / Manish Chadda']);
  assert.equal(correctionResultFileName(record),'Absent-to-Present-Majri-OC-2026-12-02-1229.pdf');
  const caption=correctionResultCaption(record);
- assert.match(caption,/^Pulse-II Absent → Present · Majri OC\n3 days made Present \(Final Attendance Roster\)\n12-11-2026 · CMPL2602 Anita Wankhede\n[\s\S]*Sanctioned by the OTP of Mohit Chadda \/ Manish Chadda on [\s\S]*For information: the work is done\.$/);
+ assert.match(caption,/^MIS Absent → Present · Majri OC\n3 days made Present \(Final Attendance Roster\)\n12-11-2026 · CMPL2602 Anita Wankhede\n[\s\S]*Sanctioned by the OTP of Mohit Chadda \/ Manish Chadda on [\s\S]*For information: the work is done\.$/);
  const [page]=await pdfText(await buildCorrectionResultPdf(record));
  for(const text of ['Majri OC','3 days','Final Attendance Roster','CMPL2602','Anita Wankhede','CMPL8812','13-11-2026','Punch missed','Machine down','Mohit Chadda / Manish Chadda','HR One'])assert.ok(page.includes(text),text);
- // HR Pulse: one day, with its shift and duty times.
- const hr=correctionResultRecord({requestId:'h1',source:'HR Pulse attendance change',site:'Sasti OC',items:[{date:'2026-11-27',shift:'S2',employeeId:'CMPL102',name:'Driver Two',times:'06:00 - 14:00',reason:'Punched, card not made'}],
+ // HR: one day, with its shift and duty times.
+ const hr=correctionResultRecord({requestId:'h1',source:'HR attendance change',site:'Sasti OC',items:[{date:'2026-11-27',shift:'S2',employeeId:'CMPL102',name:'Driver Two',times:'06:00 - 14:00',reason:'Punched, card not made'}],
   askedBy:'Meena',askedLogin:'meena.hr',sentTo:['mohitchadda','manishchadda'],enteredBy:'meena.hr',sanctionedAt:'2026-11-27T06:10:00Z'});
  const [one]=await pdfText(await buildCorrectionResultPdf(hr));
- for(const text of ['HR Pulse attendance change','S2','06:00 - 14:00','Driver Two'])assert.ok(one.includes(text),text);
+ for(const text of ['HR attendance change','S2','06:00 - 14:00','Driver Two'])assert.ok(one.includes(text),text);
  assert.ok(correctionResultCaption(hr).length<=1024);
  const many=correctionResultRecord({...record,items:Array.from({length:40},(_,i)=>({date:'2026-11-'+String(1+(i%28)).padStart(2,'0'),employeeId:'CMPL'+(9000+i),name:'PERSON '+i,reason:'Punch missed'}))});
  assert.match(correctionResultCaption(many),/… and 35 more\n/);

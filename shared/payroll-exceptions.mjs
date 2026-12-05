@@ -18,7 +18,7 @@ export const EXCEPTION_GROUPS=Object.freeze([
  {key:'sentBack',label:'Sent back or taken back',kinds:[3]},
  {key:'batches',label:'Batches changed after approval',kinds:[4]},
  {key:'notCounted',label:'Locked, not counted',kinds:[15]},
- {key:'hrPulse',label:'Changed from HR Pulse',kinds:[5]},
+ {key:'hrPulse',label:'Changed from HR',kinds:[5]},
  {key:'punchOt',label:'Punch and OT decided by HR',kinds:[6,7]},
  {key:'roster',label:'Roster taken back or unlocked',kinds:[8,9]},
  {key:'sheets',label:'Sheets saved again, sent back, reopened',kinds:[10,11,12]},
@@ -100,8 +100,8 @@ export function countedWords({noWork=false,open=0,batches=0,inRegister=null}){
  return open?{counted:'no-open',label:'No: a batch is open'}:{counted:'no-shifts',label:'No: its shifts do not make the whole day'};
 }
 
-const HR_MARK=Object.freeze({present:'Marked present from HR Pulse with OTP (no card)',absent:'Marked absent from HR Pulse with OTP (the card stays)',card:'Set back to what the card says, from HR Pulse with OTP',
- times:'Duty times corrected from HR Pulse with OTP','card-times':'Duty times set back to the card\'s, from HR Pulse with OTP'});
+const HR_MARK=Object.freeze({present:'Marked present from HR with OTP (no card)',absent:'Marked absent from HR with OTP (the card stays)',card:'Set back to what the card says, from HR with OTP',
+ times:'Duty times corrected from HR with OTP','card-times':'Duty times set back to the card\'s, from HR with OTP'});
 const PUNCH_DECISION=Object.freeze({P:'Present',HD:'Half day',A:'Absent'});
 const SALARY_KIND=Object.freeze({'sent-back':11,reopened:12,held:13,'auto-held':13,'hold-removed':14,released:14,'ledger-released':14});
 export const SALARY_EXCEPTION_ACTIONS=Object.freeze(Object.keys(SALARY_KIND));
@@ -124,7 +124,7 @@ export function monthExceptions({days=[],noWorkLive=new Set(),registerDays=null,
   if(registerDays&&isLocked(day)&&!noWorkLive.has(day.siteKey+'|'+day.date)&&!registerDays.has(day.siteKey+'|'+day.date))
    add(15,{siteKey:day.siteKey,date:day.date,by:lockedBy(day.trail),at:day.lockedAt||null},'Locked by the Directors but not counted in attendance: its shifts do not make the whole day',{opensDay:true});
  }
- for(const row of hrChanges)add(5,row,(HR_MARK[row.mark]||'Attendance changed from HR Pulse with OTP')+(row.shift?' · '+text(row.shift):'')+(row.mark==='times'&&(row.start||row.end)?` · ${text(row.start)} to ${text(row.end)}`:''),{employee:person(row.employeeId,row.employeeName),opensDay:true});
+ for(const row of hrChanges)add(5,row,(HR_MARK[row.mark]||'Attendance changed from HR with OTP')+(row.shift?' · '+text(row.shift):'')+(row.mark==='times'&&(row.start||row.end)?` · ${text(row.start)} to ${text(row.end)}`:''),{employee:person(row.employeeId,row.employeeName),opensDay:true});
  for(const row of punches)add(6,row,'Single punch decided by HR: '+(PUNCH_DECISION[row.decision]||text(row.decision)),{employee:person(row.employeeNumber,row.employeeName)});
  for(const row of staffOt)add(7,row,`OT days of other staff entered by HR: ${Number(row.otDays)||0}`,{employee:person(row.employeeNumber,row.employeeName)});
  for(const roster of rosters)for(const entry of Array.isArray(roster.trail)?roster.trail:[]){

@@ -81,7 +81,7 @@ export default function ErpSidebar({active,setActive,logout,open,hidden=false,on
   };
 
   return <aside ref={asideRef} id="admin-primary-navigation" hidden={hidden} inert={hidden||undefined} className={`erp-sidebar pinned${open?' open':''}`} aria-label="Primary navigation" onMouseEnter={()=>onPointerInside?.(true)} onMouseLeave={()=>onPointerInside?.(false)}>
-    <a className="erp-sidebar-brand" href="#" onClick={e=>{e.preventDefault();select('Dashboard')}}><span className="erp-brand-icon"><img src="/pulse-ii-icon.png" alt="Caliber Pulse-II"/></span><span className="erp-brand-copy"><strong>Caliber Pulse-II</strong></span></a>
+    <a className="erp-sidebar-brand" href="#" onClick={e=>{e.preventDefault();select('Dashboard')}}><span className="erp-brand-icon"><img src="/pulse-ii-icon.png" alt="Caliber 1 MIS"/></span><span className="erp-brand-copy"><strong>Caliber 1 MIS</strong></span></a>
     <div className="erp-sidebar-controls">
       <button type="button" className="erp-pin" aria-label="Hide sidebar" onClick={onHide}><PanelLeftClose size={15}/>Hide sidebar</button>
       {onAutoHide&&<button type="button" className="erp-pin erp-autohide" aria-pressed={autoHide} title="When on, the menu stays out of the way and opens when the pointer touches the left edge of the screen." onClick={onAutoHide}><span className="erp-switch" aria-hidden="true"/>Auto-hide {autoHide?'On':'Off'}</button>}

@@ -10,7 +10,7 @@ const styles = readFileSync(new URL("../src/style.css", import.meta.url), "utf8"
 
 const between = (start, end) => server.slice(server.indexOf(start), server.indexOf(end, server.indexOf(start)));
 
-test("request, ticket and Info Pulse list projections never embed media bodies", () => {
+test("request, ticket and Info Uptime list projections never embed media bodies", () => {
   const ticketProjection = between("function ticketProjection()", "function isTicketAdmin");
   assert.match(ticketProjection, /messageAudioAvailable/);
   assert.match(ticketProjection, /attachmentAvailable/);
@@ -49,7 +49,7 @@ test("compact lists use validators and expose their measured payload size", () =
   assert.match(main, /response\.status === 304/);
 });
 
-test("phone overlays and Info Pulse keep bounded work on screen", () => {
+test("phone overlays and Info Uptime keep bounded work on screen", () => {
   assert.match(main, /setAlerts\(\(current\) => \[\.\.\.current, \.\.\.transient\]\.slice\(-2\)\)/);
   assert.match(styles, /\.incoming-notification-stack\{[^}]*z-index:9000/);
   assert.match(styles, /\.overlay\.notification-entry-overlay\{z-index:21000\}/);

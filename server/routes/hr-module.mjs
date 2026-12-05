@@ -12,7 +12,7 @@ const sessionActions = new Set(['authenticate', 'validate', 'logout']);
 const publicFiles = /^(?:\/assets\/[\w.-]+|\/ocr\/(?:runtime\/)?[\w.-]+|\/(?:caliber-theme\.css|azure-connection\.js|attendance-module\.html|pulse-logo\.png|employee-letter[\w.-]+\.(?:png|jpg)|hpc-wage-rate-order\.jpg))$/;
 
 // The legacy calculator uses inline scripts and handlers. Keep them in an
-// opaque sandbox so it cannot access the Pulse-II or HR session storage.
+// opaque sandbox so it cannot access the MIS or HR session storage.
 const attendancePolicy = "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js; " +
   "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
   "img-src data: blob:; connect-src https://api.telegram.org; " + FRAME_ANCESTORS + "; base-uri 'none'; form-action 'none'";

@@ -1,5 +1,5 @@
-// Payroll Dashboard (owner, 2 Dec 2026): a page of its own, Sr No wise, opened from HR Pulse's Payroll Management menu
-// (?page=payroll-dashboard; payroll pages have no Pulse-II sidebar entry). Only the Sr No on screen reads; a Sr No
+// Payroll Dashboard (owner, 2 Dec 2026): a page of its own, Sr No wise, opened from HR's Payroll Management menu
+// (?page=payroll-dashboard; payroll pages have no MIS sidebar entry). Only the Sr No on screen reads; a Sr No
 // opened earlier stays on the page, hidden, with its figures and the step reached in it.
 // Sr 1 · Salary status, site-wise: the table of his photo read live, one line per site (shared/payroll-dashboard.mjs;
 // routes: server/routes/payroll-dashboard.mjs). Pressing a line opens Step 2 under it: the days of the site, the
@@ -84,7 +84,7 @@ export function SalaryStatusView({ReportSection,month,data,busy=false,error='',p
    rows={detail.boxes||[]} columns={dayColumns} rowKey={r=>r.date} rowClassName={r=>r.date===dayPick?'report-row-picked':''} onRowClick={r=>onOpenDay(r.date)} emptyMessage="No date in this month."/>}
   {pick&&detail&&pick.list==='days'&&dayPick&&daySteps}
   {pick&&detail&&pick.list==='not-on-master'&&<ReportSection key={'pd-master-'+pick.siteKey} reportKey="Payroll Dashboard not on master" title={stepTitle} category="payroll-dashboard-master" dataReady={!reading} recordDateFilter={false}
-   description="No salary can be worked out for these people yet: they have no salary master line, or the line lacks what is named. The salary master is filled from HR Pulse."
+   description="No salary can be worked out for these people yet: they have no salary master line, or the line lacks what is named. The salary master is filled from HR."
    rows={detail.people||[]} columns={[...personColumns,{key:'missing',label:'What is missing',value:r=>r.missing||''}]} rowKey={r=>r.employeeId} rowClassName={r=>r.number&&r.number===personPick?'report-row-picked':''} onRowClick={r=>{if(r.number)onOpenPerson(r.number);}} emptyMessage="Everybody at this site is on the salary master."/>}
   {pick&&detail&&pick.list==='no-bank'&&<ReportSection key={'pd-bank-'+pick.siteKey} reportKey="Payroll Dashboard no bank details" title={stepTitle} category="payroll-dashboard-bank" dataReady={!reading} recordDateFilter={false}
    description="Their salary master line has no bank account number or IFSC, so the bank file cannot carry them."

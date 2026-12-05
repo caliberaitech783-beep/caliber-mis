@@ -12,7 +12,7 @@ import {bookCategoryIssue} from '../shared/equipment-kind.mjs';
 import {CLOCK_TIME_RULE} from '../shared/scan-clock.mjs';
 // Owner, 21 Nov 2026: a trip whose unloading comes after the next trip's loading has a misread time (the scan read
 // "10:07" as 16:07 on Gauri Pauni card 157). The card is held for review, with both times named as written on the draft.
-// Owner, 30 Nov 2026 (Pulse errors 6-10): a row that unloads before it loads, and a row that loads before the row above
+// Owner, 30 Nov 2026 (Uptime errors 6-10): a row that unloads before it loads, and a row that loads before the row above
 // unloaded, are held the same way (shared/shift-clock.mjs tripTimeConflicts); the server refuses to save any of them.
 export function tripOrderIssues(draft={}){
  const issues={};

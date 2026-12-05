@@ -1,11 +1,11 @@
 // Attendance Sheet Mismatch › HR sheet vs Biometric (owner, 25 Nov 2026): "mujhe excel file upload ka tab chahiye jo ki hr
 // se manually banaya hai excel me attendance ke liye ... yahi file ko mismatch find karne jaruri hai", set beside the
-// biometric that HR Pulse holds after the device upload. The same upload process as Site Sheet vs Trip Card.
+// biometric that HR holds after the device upload. The same upload process as Site Sheet vs Trip Card.
 //
 // The HR sheet:  SR NO | EMP. ID | NAME | DESIGNATION | one column per date (P, A, WO, L, HD …), read by
 //                parseAttendanceSheet (shared/attendance-sheet-check.mjs), the same layout as the site sheet.
 // The biometric: one line per employee and date (shared/trip-biometric-check.mjs): the site machines' punches from HR
-//                Pulse with HR's Manual Biometric corrections, the device files imported on Attendance Management, or a
+//                Uptime with HR's Manual Biometric corrections, the device files imported on Attendance Management, or a
 //                device file uploaded here (a day with no site of its own is a day at the chosen site).
 // Both sides meet on the number of the EMP. ID (CMPL7191, CMLL7191 and 7191 are one person) and the date.
 //
@@ -16,7 +16,7 @@
 //  - A, WO, L, CO, H, "-" or blank with no punch is the same in both; with a punch at this site it is "punch, sheet not P".
 //  - A mark the sheet does not know (X, ?) is not compared.
 //  - Trip cards are only shown beside a day (driver or operator), never counted.
-// Nothing is saved in Pulse-II: the sheet and the device file are read in the browser, only ID numbers are asked about.
+// Nothing is saved in MIS: the sheet and the device file are read in the browser, only ID numbers are asked about.
 import {canonicalSiteName} from './site-location.mjs';
 import {CORRECTION_KINDS,dmy,lineNumber,markKind,nameDifference} from './attendance-sheet-check.mjs';
 import {MAX_DAYS,correctionText,sourceLabelOf} from './trip-biometric-check.mjs';
@@ -71,7 +71,7 @@ export function dayKind(mark,{here,away}={}){
 // site:   the site chosen.
 // days:   biometric days (machineDays / importedDays / biometricDays merged); a day with no site is at this site.
 // people: Employee Master's answer for the numbers ({number,found,name,designation,siteLabel,atSite,working,left}).
-// lines:  Pulse-II trip card attendance of the dates (only shown beside a day).
+// lines:  MIS trip card attendance of the dates (only shown beside a day).
 // from, to: the dates compared (hrSheetRange).
 export function hrSheetBiometricCheck({sheet,site,days=[],people=[],lines=[],from,to}){
  const siteKey=canonicalSiteName(site);
@@ -161,20 +161,20 @@ export function hrSheetBiometricWorkbook(result,{fileName='',checkedAt='',bioLab
   const fills={};if(r.idIssue){fills[2]='id';if(r.nameKind)fills[3]='id';}
   r.cells.forEach((c,i)=>{if(c.kind)fills[6+i]=c.kind;});
   cellFills[index]=fills;
-  return [String(r.row),r.sr,r.id,r.name,r.pulseName&&r.nameKind?r.pulseName:r.pulseName?'Same':'Not in Pulse-II',r.designation,...r.cells.map(c=>c.mark),String(r.sheetP),String(r.punched),String(r.same),String(r.mismatches),r.issues.join('; ')];
+  return [String(r.row),r.sr,r.id,r.name,r.pulseName&&r.nameKind?r.pulseName:r.pulseName?'Same':'Not in MIS',r.designation,...r.cells.map(c=>c.mark),String(r.sheetP),String(r.punched),String(r.same),String(r.mismatches),r.issues.join('; ')];
  });
  const first={name:'HR sheet checked',title,plainSerial:true,freezeColumns:4,fills:HR_FILLS,cellFills,
   headerRows:[title+(fileName?' · file: '+fileName:'')+(bioLabel?' · biometric: '+bioLabel:'')+(checkedAt?' · checked '+checkedAt:''),...HR_LEGEND.map(([,line])=>line)],
   headerFills:Object.fromEntries(HR_LEGEND.map(([fill],i)=>[i+1,fill])),
-  columns:['Row in sheet','SR NO','EMP. ID','NAME','Name in Pulse-II','DESIGNATION',...dates.compared.map(d=>d.slice(8,10)+'-'+d.slice(5,7)),'P days in sheet','Days punched','P and punched','Mismatches','ID / name'].map(label=>({label})),rows:grid};
+  columns:['Row in sheet','SR NO','EMP. ID','NAME','Name in MIS','DESIGNATION',...dates.compared.map(d=>d.slice(8,10)+'-'+d.slice(5,7)),'P days in sheet','Days punched','P and punched','Mismatches','ID / name'].map(label=>({label})),rows:grid};
  const list={name:'Mismatches',title:site+' · Mismatches · '+period,plainSerial:true,fills:HR_FILLS,cellFills:lines.map(l=>({5:l.kind})),
   columns:['Date','Row in sheet','EMP. ID','Name','Designation','Mismatch','HR sheet','Punch IN','Punch OUT','Punch site','Biometric source','HR correction','Trip card'].map(label=>({label})),
   rows:lines.map(l=>[dmy(l.date),String(l.row),l.empId,l.name,l.designation,hrKindLabel(l.kind),l.mark||'(blank)',l.inTime,l.outTime,l.punchSite,l.source,l.hrCorrection,l.card])};
  const ids={name:'ID and name',title:site+' · EMP. ID and name to correct',plainSerial:true,
-  columns:['Row in sheet','EMP. ID','Name in sheet','Name in Pulse-II','Designation','Problem','Sheet says','Pulse-II says'].map(label=>({label})),
+  columns:['Row in sheet','EMP. ID','Name in sheet','Name in MIS','Designation','Problem','Sheet says','MIS says'].map(label=>({label})),
   rows:issues.map(i=>[String(i.row),i.id,i.name,i.pulseName,i.designation,i.label,i.sheetSays,i.pulseSays])};
  const others={name:'Punched, not in sheet',title:site+' · Punched at this site, not in the HR sheet · '+period,plainSerial:true,
-  columns:['EMP. ID','Name in Pulse-II','Designation','Days punched','Dates'].map(label=>({label})),
+  columns:['EMP. ID','Name in MIS','Designation','Days punched','Dates'].map(label=>({label})),
   rows:notInSheet.map(p=>[p.id,p.name,p.designation,String(p.days),p.datesLabel])};
  const summary={name:'Summary',title:site+' · Summary · '+period,plainSerial:true,columns:['Check','Count','Note'].map(label=>({label})),rows:[
   ['Employees in the HR sheet',String(totals.people),'Everyone is compared: staff, helpers and supervisors too.'],

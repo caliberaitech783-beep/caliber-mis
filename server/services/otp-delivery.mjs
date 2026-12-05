@@ -49,7 +49,7 @@ export function telegramOutboxSender(pool,{drain=()=>{},inChannel=async()=>false
    }
    await pool.query('INSERT INTO mis_telegram_outbox(event_key,chat_id,message,parse_mode,photo,document,document_name) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(event_key) DO NOTHING',
     [eventKey||`otp:${login}:${Date.now()}`,rows[0].chat_id,String(message).slice(0,4000),html?'HTML':'',photo?JSON.stringify(photo):null,
-     document?Buffer.from(document.buffer):null,document?String(document.filename||'Pulse-II.pdf').replace(/[\\/:*?"<>|]+/g,'-').slice(0,120):null]);
+     document?Buffer.from(document.buffer):null,document?String(document.filename||'MIS.pdf').replace(/[\\/:*?"<>|]+/g,'-').slice(0,120):null]);
    void Promise.resolve().then(()=>drain()).catch(()=>{});
    return true;
   },

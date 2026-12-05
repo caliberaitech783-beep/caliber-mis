@@ -19,7 +19,7 @@ test('typing filters the site list and arrow/Enter chooses the master ID rather 
 
 // The button asked for a small letter "d" (/d/) instead of a digit (/\d/) from 2 Nov to 23 Nov 2026,
 // so "V9999" never offered the pairing dialog and "dozer" (no number at all) did.
-test('a typed door with a number and no match offers to map it to a Pulse record',async()=>{
+test('a typed door with a number and no match offers to map it to a Uptime record',async()=>{
  const source=fs.readFileSync(new URL('../src/door-combobox.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
  const {code}=await transformWithOxc(source,'door-combobox.jsx',{jsx:{runtime:'classic'}});
  const state=[];let cursor=0;const asked=[];const scope={React,ChevronDown:()=>null,searchSiteDoors,doorLabel,exactTypedOption,useId:()=> 'door-map',useRef:()=>({current:{focus(){},setCustomValidity(){},querySelector(){return null}}}),useEffect:()=>{},useState:initial=>{const i=cursor++;if(!(i in state))state[i]=initial;return [state[i],next=>{state[i]=typeof next==='function'?next(state[i]):next}];}};

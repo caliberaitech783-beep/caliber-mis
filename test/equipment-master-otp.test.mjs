@@ -24,7 +24,7 @@ async function serve({syncError}={}){
  return {calls,syncs,post,close:()=>new Promise(resolve=>server.close(resolve))};
 }
 
-test('Pulse-II ids are translated to Pulse ids and local-only records are refused',async()=>{
+test('MIS ids are translated to Uptime ids and local-only records are refused',async()=>{
  const changes=await toPulseChanges(pool,[
   {operation:'add',record:{id:99,door:'T-9'}},
   {operation:'edit',id:11,record:{id:11,door:'T-1',make:'BEML'}},
@@ -48,7 +48,7 @@ test('direct Equipment master writes are closed; other masters still pass',async
  }finally{await close();}
 });
 
-test('one OTP request goes to Pulse, then the verified set is pulled back at once',async()=>{
+test('one OTP request goes to Uptime, then the verified set is pulled back at once',async()=>{
  const {calls,syncs,post,close}=await serve({syncError:'A master sync is already running.'});
  try{
   const requested=await post('/api/equipment-master/changes',{changes:[{operation:'edit',id:11,record:{door:'T-1'}}]});

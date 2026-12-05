@@ -10,7 +10,7 @@
 // different moment than its fingerprint says.
 //
 // Only the raw rows are kept. The linking of handover trips (which can reach cards of other dates), the masters, the
-// batches, the fleet and the Pulse breakdowns are still read at each open, as before.
+// batches, the fleet and the Uptime breakdowns are still read at each open, as before.
 import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {withVlbTripHandovers,handoverDoorKey} from '../../shared/vlb-trip-handover.mjs';
@@ -146,7 +146,7 @@ export async function readingMarks(client,{from,to,scope={sites:null}}){
 //  share(task)            runs the part every person with the same dates and site access shares (the report lane);
 //  filterSites(scope)     the sites of the caller (handover linking reads partner cards inside them);
 //  readMasters(scope)     {assets,shifts} inside the caller's sites;
-//  readBreakdowns(login,{from,to,siteAllowed})  the Pulse breakdowns for that person, or null when Pulse is not connected.
+//  readBreakdowns(login,{from,to,siteAllowed})  the Uptime breakdowns for that person, or null when Uptime is not connected.
 export async function timingReading(client,{from,to,scope,login},deps={}){
  const share=deps.share||(task=>task());
  const body=await share(async()=>{
@@ -162,9 +162,9 @@ export async function timingReading(client,{from,to,scope,login},deps={}){
   const fleet=staged?(await client.query(FLEET_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
   return {records,assets,shifts,batches,fleet,stats};
  });
- // Loading Equipment-wise Report: the breakdowns in Pulse now, for each person apart (Pulse reads are per sign-in and
+ // Loading Equipment-wise Report: the breakdowns in Uptime now, for each person apart (Uptime reads are per sign-in and
  // reused for a short while), so that a breakdown entered or closed after the ELB was saved still shows.
- const pulse=deps.readBreakdowns?await deps.readBreakdowns(login,{from,to,siteAllowed:site=>siteAllowed(scope,site)}):{pulseBreakdowns:null,pulseBreakdownsError:'Pulse is not connected.'};
+ const pulse=deps.readBreakdowns?await deps.readBreakdowns(login,{from,to,siteAllowed:site=>siteAllowed(scope,site)}):{pulseBreakdowns:null,pulseBreakdownsError:'Uptime is not connected.'};
  return {...body,...pulse};
 }
 

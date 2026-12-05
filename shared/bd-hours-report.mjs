@@ -1,9 +1,9 @@
-// BD hours report (owner, 17 Nov 2026): the breakdown hours of every loading machine shift, taken both from Pulse (the
+// BD hours report (owner, 17 Nov 2026): the breakdown hours of every loading machine shift, taken both from Uptime (the
 // start and end of each breakdown, only the part inside the shift) and from the ELB as the site typed it ("Hours in BD"),
 // side by side, highest first; and the mismatch between the two.
 //
 // It reads the machine shifts the Loading machines report already builds (shared/loading-machine-report.mjs): `bdMinutes`
-// is Pulse inside the shift (a breakdown still open counts to the end of the shift), `bdHours` is the ELB figure, and
+// is Uptime inside the shift (a breakdown still open counts to the end of the shift), `bdHours` is the ELB figure, and
 // `elbEntered` says whether an ELB card was saved for that machine and shift.
 import {groupKey} from './loading-machine-report.mjs';
 
@@ -12,10 +12,10 @@ export const BD_TOLERANCE_MINUTES=30;
 
 // The kinds of a machine shift with a breakdown on either side, worst first.
 export const MISMATCH_KINDS=[
- {key:'pulseonly',label:'BD in Pulse, not on ELB',short:'Pulse only',tone:'red'},
- {key:'elbonly',label:'BD on ELB, not in Pulse',short:'ELB only',tone:'red'},
- {key:'elbmore',label:'ELB more than Pulse',short:'ELB more',tone:'orange'},
- {key:'pulsemore',label:'Pulse more than ELB',short:'Pulse more',tone:'orange'},
+ {key:'pulseonly',label:'BD in Uptime, not on ELB',short:'Uptime only',tone:'red'},
+ {key:'elbonly',label:'BD on ELB, not in Uptime',short:'ELB only',tone:'red'},
+ {key:'elbmore',label:'ELB more than Uptime',short:'ELB more',tone:'orange'},
+ {key:'pulsemore',label:'Uptime more than ELB',short:'Uptime more',tone:'orange'},
  {key:'noelb',label:'ELB not entered',short:'No ELB',tone:'brown'},
  {key:'match',label:'Match',short:'Match',tone:'green'}
 ];
@@ -29,14 +29,14 @@ const num=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:N
 
 // Hours as the site writes them: one decimal (2.5). Null stays a dash.
 export function hoursText(minutes){return minutes===null||minutes===undefined?'—':String(round1(minutes/60));}
-// The difference ELB minus Pulse, in hours with its sign: "+0.8", "-1.2", "0".
+// The difference ELB minus Uptime, in hours with its sign: "+0.8", "-1.2", "0".
 export function differenceText(minutes){
  if(minutes===null||minutes===undefined)return '—';
  const h=round1(minutes/60);
  return h>0?'+'+h:String(h===0?0:h);
 }
 
-// The kind of one machine shift. Null when neither Pulse nor the ELB shows a breakdown (nothing to compare).
+// The kind of one machine shift. Null when neither Uptime nor the ELB shows a breakdown (nothing to compare).
 export function mismatchKind({pulseMinutes=0,elbHours=null,elbEntered=true}={},tolerance=BD_TOLERANCE_MINUTES){
  const pulse=Math.max(0,num(pulseMinutes)||0),elb=num(elbHours);
  const elbMinutes=elb===null?0:Math.max(0,elb*60);
@@ -56,9 +56,9 @@ export function bdLines(entries=[],tolerance=BD_TOLERANCE_MINUTES){
   const kind=mismatchKind({pulseMinutes,elbHours,elbEntered},tolerance);
   if(!kind)continue;
   const elbMinutes=elbHours===null?null:round1(elbHours*60);
-  // Only the Pulse requests that fall inside this shift: the machine's list (bdRequests) holds every request of the
-  // machine in the dates read, so a request of another day would otherwise be named on a shift with 0 Pulse hours
-  // (found on live data, 17 Nov 2026, Gauri Pauni: 4 requests named on a shift whose Pulse hours were 0).
+  // Only the Uptime requests that fall inside this shift: the machine's list (bdRequests) holds every request of the
+  // machine in the dates read, so a request of another day would otherwise be named on a shift with 0 Uptime hours
+  // (found on live data, 17 Nov 2026, Gauri Pauni: 4 requests named on a shift whose Uptime hours were 0).
   const requests=(e.bdRequests||[]).filter(r=>r.shiftMinutes>0);
   out.push({...e,pulseMinutes,elbMinutes,elbEntered,kind,kindLabel:KIND_LABELS[kind],tone:MISMATCH_KINDS[KIND_RANK[kind]].tone,shiftRequests:requests,
    diffMinutes:elbEntered?round1((elbMinutes||0)-pulseMinutes):null,
@@ -86,7 +86,7 @@ function totals(list){
 }
 
 const unique=list=>[...new Set(list.filter(Boolean))];
-// `mode`: 'bd' sorts by Pulse BD hours, highest first; 'mismatch' puts the mismatches first, the biggest difference on top.
+// `mode`: 'bd' sorts by Uptime BD hours, highest first; 'mismatch' puts the mismatches first, the biggest difference on top.
 export function summariseBd(lines=[],group,mode='bd'){
  const groups=new Map();
  for(const l of lines){const key=groupKey(group,l);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(l);}

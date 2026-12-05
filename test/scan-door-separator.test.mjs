@@ -28,7 +28,7 @@ test('the correction stays inside the site and never guesses between two doors',
  assert.equal(separatorCorrectedKey('V 1334','vehicle'),'V334');
 });
 // 15 Nov 2026, Dudhichua East 5 Nov S3: card V/840 read as V1840 linked V-840, but the
-// door box kept V1840, so the door list showed nothing and the Pulse site check
+// door box kept V1840, so the door list showed nothing and the Uptime site check
 // reported "V1840 not registered" and blocked the save.
 const dch=[tipper('840','V-840','Dudhichua East OB'),tipper('841','V-841','Dudhichua East OB')];
 test('V/840 read as V1840 puts the real door V-840 in the box and keeps the writing',()=>{
@@ -42,7 +42,7 @@ test('V/840 read as V1840 puts the real door V-840 in the box and keeps the writ
  assert.equal(canonicalLinkedScanDoor(tipper('1840','V1840','Dudhichua East OB'),'V1840','vehicle'),'V1840');
  assert.equal(doorSuggestion({doorText:'V-840',location:'Dudhichua East OB'},dch),null);
 });
-test('the Pulse site check reads V1840 as V-840 too, unless Pulse has a real V1840',()=>{
+test('the Uptime site check reads V1840 as V-840 too, unless Uptime has a real V1840',()=>{
  const pulse=[{door:'V-840',currentLocation:'Dudhichua East OB'}];
  assert.equal(scanFleetAssignment(pulse,{doorText:'V-840',location:'Dudhichua East OB'}),null);
  assert.equal(scanFleetAssignment(pulse,{doorText:'V1840',location:'Dudhichua East OB'}),null);

@@ -5,8 +5,8 @@ import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {capacityRegionLocations} from './production-report-api.mjs';
 
 // Equipment list check. Every few hours (six by default) the equipment list behind the Equipment
-// Deployment report is compared with the equipment list read from Pulse at that moment. A
-// difference raises a pop-up notice in Pulse-II and a Telegram message (WhatsApp when switched on),
+// Deployment report is compared with the equipment list read from Uptime at that moment. A
+// difference raises a pop-up notice in MIS and a Telegram message (WhatsApp when switched on),
 // and the same check repeats, and so the notice returns, until the two lists agree.
 // One row per time slot with a unique key, so a restart or a second server never repeats a check.
 
@@ -20,7 +20,7 @@ export const EQUIPMENT_MISMATCH_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_equipment_mismatch_seen(
   run_id BIGINT NOT NULL REFERENCES mis_equipment_mismatch_runs(id) ON DELETE CASCADE,login_name TEXT NOT NULL,
   seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(run_id,login_name));`;
-// People are entered on the Automation Centre page as a Pulse-II login or as the mobile number in their
+// People are entered on the Automation Centre page as a MIS login or as the mobile number in their
 // Users & employees record; an empty list means the MIS managers. No number is kept in the code.
 export const DEFAULT_MISMATCH_SETTINGS=Object.freeze({enabled:true,intervalHours:6,popup:true,telegram:true,whatsapp:false,logins:Object.freeze([])});
 const INTERVALS=[1,2,3,4,6,8,12,24];
@@ -39,7 +39,7 @@ export function normalizeMismatchSettings(input={}){
 // A mobile number as people type it: +91 90000 00002, 09000000002, 9000000002. Compared on its last ten digits.
 function mobileKey(value){return text(value).replace(/\D/g,'').slice(-10);}
 function isMobile(value){return /^\+?[\d\s-]{10,16}$/.test(text(value))&&text(value).replace(/\D/g,'').length>=10;}
-// Turns the saved people list into Pulse-II logins: a login stays as it is, a mobile number becomes
+// Turns the saved people list into MIS logins: a login stays as it is, a mobile number becomes
 // the login or logins whose user record carries that number.
 export async function resolveRecipients(pool,entries){
  const people=entries.map(entry=>({entry,mobile:isMobile(entry),logins:isMobile(entry)?[]:[entry]}));
@@ -71,8 +71,8 @@ export function mismatchSlot(nowMs,intervalHours){
  return `scheduled:${parts.year}-${parts.month}-${parts.day}:${intervalHours}h:${Math.floor(Number(parts.hour)/intervalHours)}`;
 }
 
-// Pulse-II equipment with the Pulse record each one is linked to. Vehicles that come from Pulse's
-// separate LMV Master are left out: the Pulse equipment list this check reads does not carry them.
+// MIS equipment with the Uptime record each one is linked to. Vehicles that come from Uptime's
+// separate LMV Master are left out: the Uptime equipment list this check reads does not carry them.
 export async function readLocalEquipment(pool){
  const {rows}=await pool.query(`SELECT m.id,m.record_data,l.master_name AS link_master,l.source_id
   FROM master_records m LEFT JOIN pulse_master_links l ON l.local_id=m.id AND l.master_name IN ('Equipment master','LMV master')
@@ -103,18 +103,18 @@ export function createEquipmentMismatchWorker({pool,pulse,telegram=null,whatsapp
   const {people}=await resolved(settings);
   const linked=new Set((await pool.query('SELECT login_name FROM mis_telegram_links').catch(()=>({rows:[]}))).rows.map(row=>loginOf(row.login_name)));
   return people.map(person=>({entry:person.entry,logins:person.logins,telegramLinked:person.logins.some(name=>linked.has(name)),
-   note:!person.logins.length?'No Pulse-II user has this mobile number. Add it to the Users & employees record, or enter the login.'
-    :(person.mobile?'Pulse-II login '+person.logins.join(', ')+'. ':'')+(person.logins.some(name=>linked.has(name))?'Telegram connected.':'Telegram not connected yet: press Connect my Telegram on the Telegram Integration page.')}));
+   note:!person.logins.length?'No MIS user has this mobile number. Add it to the Users & employees record, or enter the login.'
+    :(person.mobile?'MIS login '+person.logins.join(', ')+'. ':'')+(person.logins.some(name=>linked.has(name))?'Telegram connected.':'Telegram not connected yet: press Connect my Telegram on the Telegram Integration page.')}));
  }
  async function claim(slot,trigger,by){
   const inserted=(await pool.query('INSERT INTO mis_equipment_mismatch_runs(slot_key,trigger_type,requested_by) VALUES($1,$2,$3) ON CONFLICT(slot_key) DO NOTHING RETURNING id',[slot,trigger,by])).rows[0];
   if(inserted)return inserted.id;
-  // A check that could not reach Pulse is tried again after half an hour, inside the same slot.
+  // A check that could not reach Uptime is tried again after half an hour, inside the same slot.
   return (await pool.query("UPDATE mis_equipment_mismatch_runs SET status='running',started_at=NOW(),error='' WHERE slot_key=$1 AND (status='failed' OR status='running') AND started_at<NOW()-($2::text||' milliseconds')::interval RETURNING id",[slot,String(RETRY_MS)])).rows[0]?.id||null;
  }
  async function deliver(settings,result,slot,nowMs){
-  const message='Caliber Pulse-II\n'+equipmentMismatchMessage(result,{checkedAt:indiaStamp(nowMs)})+'\nhttps://pulse-ll.cmll.in/?page=equipment-deployment';
-  const {logins,unknown}=await resolved(settings),notes=unknown.map(entry=>`${entry}: no Pulse-II user has this mobile number`);let telegramSent=0,whatsappSent=0;
+  const message='Caliber 1 MIS\n'+equipmentMismatchMessage(result,{checkedAt:indiaStamp(nowMs)})+'\nhttps://pulse-ll.cmll.in/?page=equipment-deployment';
+  const {logins,unknown}=await resolved(settings),notes=unknown.map(entry=>`${entry}: no MIS user has this mobile number`);let telegramSent=0,whatsappSent=0;
   if(!logins.length&&!unknown.length)notes.push('No recipient is set and no MIS manager was found.');
   for(const to of logins){
    if(settings.telegram&&telegram){
@@ -152,7 +152,7 @@ export function createEquipmentMismatchWorker({pool,pulse,telegram=null,whatsapp
    await ensure();
    const settings=await readMismatchSettings(pool);
    if(!settings.enabled)return {disabled:true};
-   // Without a Pulse connection there is nothing to compare with; the slot stays open for the next tick.
+   // Without a Uptime connection there is nothing to compare with; the slot stays open for the next tick.
    if(pulse.status&&!pulse.status().connected)return {waiting:true};
    return await check({slot:mismatchSlot(now(),settings.intervalHours),trigger:'scheduled',settings});
   }finally{running=false;}
@@ -185,7 +185,7 @@ export function registerEquipmentMismatch(app,{pool,protect,worker}){
  app.post('/api/reports/equipment-pulse-mismatch/check',...guard,handle(async(req,res)=>{
   if(!isMisAdministrator(req.session))return res.status(403).json({error:'Only an administrator can run the check now.'});
   try{res.json(await worker.runNow(login(req)));}
-  catch(e){if(e.status)throw e;res.status(502).json({error:'Pulse could not be read: '+(text(e.message)||'no reply')+' The next automatic check will try again.'});}
+  catch(e){if(e.status)throw e;res.status(502).json({error:'Uptime could not be read: '+(text(e.message)||'no reply')+' The next automatic check will try again.'});}
  }));
  // The pop-up: the newest scheduled check that found a difference, until this user has pressed OK on it.
  app.get('/api/reports/equipment-pulse-mismatch/notice',...guard,handle(async(req,res)=>{

@@ -10,14 +10,14 @@ const key=value=>text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const uuid=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value||'');
 export const EQUIPMENT_CATEGORIES=['Vehicle','Equipment'];
 
-// A new purchase must carry a chassis or registration: that is the key the Pulse master
+// A new purchase must carry a chassis or registration: that is the key the Uptime master
 // sync later uses to link the record instead of creating a duplicate.
 export function normalizeEquipmentDraft(input={},site){
  const draft={door:text(input.door,80),category:EQUIPMENT_CATEGORIES.find(c=>c.toLowerCase()===text(input.category).toLowerCase())||'',equipmentName:text(input.equipmentName),group:text(input.group||input.equipmentGroup),make:text(input.make),model:text(input.model),
   reg:text(input.registration||input.reg,80),chassisNo:text(input.chassis||input.chassisNo,80),manufacturerSerialNo:text(input.manufacturerSerialNo,80),engineNo:text(input.engineNo,80),openingHmr:text(input.openingHmr,20),openingKmr:text(input.openingKmr,20),remarks:text(input.remarks,1000)};
  if(!draft.door||!/\d/.test(draft.door))otpFail('Enter the door number as painted on the asset.');
  if(!draft.category)otpFail('Select whether this is a tipper (Vehicle) or a machine (Equipment).');
- if(!draft.chassisNo&&!draft.reg)otpFail('Enter the chassis number or the registration number. Pulse links the asset by one of them.');
+ if(!draft.chassisNo&&!draft.reg)otpFail('Enter the chassis number or the registration number. Uptime links the asset by one of them.');
  if(!draft.equipmentName)draft.equipmentName=draft.door;
  if(!site)otpFail('Select the site for the new asset.');
  return {...draft,site:displaySiteName(site),currentLocation:displaySiteName(site)};
@@ -37,7 +37,7 @@ export function findExistingEquipment(draft,assets=[]){
 
 export function newEquipmentMessage({draft,requestedBy,batchName,otp}){
  const identity=[draft.make,draft.model].filter(Boolean).join(' '),ids=[draft.chassisNo?'chassis '+draft.chassisNo:'',draft.reg?'reg '+draft.reg:''].filter(Boolean).join(', ');
- return ['Caliber Pulse: new equipment approval',`${requestedBy} wants to add ${draft.door}${identity?' ('+identity+(ids?', '+ids:'')+')':ids?' ('+ids+')':''} to ${draft.site}.`,
+ return ['Caliber 1 MIS: new equipment approval',`${requestedBy} wants to add ${draft.door}${identity?' ('+identity+(ids?', '+ids:'')+')':ids?' ('+ids+')':''} to ${draft.site}.`,
   batchName?`Reason: card in batch ${batchName}.`:'Reason: card entered at the site.',`OTP ${otp}, valid ${OTP_TTL_MINUTES} minutes. Share it only if this is a genuine new asset at your site.`].join('\n');
 }
 

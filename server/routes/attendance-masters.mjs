@@ -5,7 +5,7 @@
 //  POST   /api/attendance-masters                            one record per ticked person (all saved or none)
 //  PUT    /api/attendance-masters/:id                        change dates or details of one record
 //  DELETE /api/attendance-masters/:id                        remove one record, with a reason
-//  …/api/integrations/hr/vtc                                  VTC approved in HR Pulse (see registerAttendanceMasters)
+//  …/api/integrations/hr/vtc                                  VTC approved in HR (see registerAttendanceMasters)
 //
 // Every record writes its arrived days (From to the earlier of To and today, India) into mis_shift_attendance as VTC
 // Training or OD, in TRAINING_SHIFT, marked with master_id, so attendance and the HR feed count them with no change of
@@ -220,28 +220,28 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
   res.json({removed:true});
  }));
 
- // VTC from HR Pulse (owner, 28 Nov 2026: "create the vtc here as new tab", with Form + approvals like OD). HR Pulse
+ // VTC from HR (owner, 28 Nov 2026: "create the vtc here as new tab", with Form + approvals like OD). HR
  // keeps the request and its approvals (VTC Form / VTC approvals on Leave / OD / Gatepass); when the last approver
- // approves, HR Pulse puts it here, so the record lives in this VTC Master and its days are present like any other.
- // HR Pulse calls with the user's Pulse HR grant (requireHr: sets req.logBookScope and req.securitySession):
+ // approves, HR puts it here, so the record lives in this VTC Master and its days are present like any other.
+ // HR calls with the user's Uptime HR grant (requireHr: sets req.logBookScope and req.securitySession):
  //   GET  /api/integrations/hr/vtc?month=YYYY-MM          the VTC records of the month at the user's sites
  //   POST /api/integrations/hr/vtc/check                  {site,employee,fromDate,toDate,…}: would it be taken? (before approval)
  //   PUT  /api/integrations/hr/vtc                        {request,site,employee,fromDate,toDate,course,…}: the approved request
  //   POST /api/integrations/hr/vtc/remove                 {request,reason}: a request cancelled after approval
- // request is HR Pulse's request number: one record per request, so a repeated PUT changes it and never doubles it.
+ // request is HR's request number: one record per request, so a repeated PUT changes it and never doubles it.
  // employee is the Caliber ID or its number (CMPL8812 = CMLL8812 = 8812), found in Employee Master.
  if(requireHr){
   const hrWrap=fn=>async(req,res,next)=>{try{await ensureSchema();res.set('Cache-Control','no-store');await fn(req,res)}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}};
   const hrActor=req=>{const p=req.securitySession||{},id=text(p.login||p.username||p.email||p.userId||p.id).slice(0,120);return {by:'hr:'+id.toLowerCase(),name:text(p.name||p.displayName||id).slice(0,80)};};
-  const hrSite=value=>hrSiteKey(value)||fail('Choose a site of Pulse-II.');
-  const hrRequest=value=>{const code=text(value);return code&&code.length<=80?code:fail('The HR Pulse request number is missing.');};
-  // The Employee Master line of the number: exactly one, or the request waits for HR Pulse's master to be put right.
+  const hrSite=value=>hrSiteKey(value)||fail('Choose a site of MIS.');
+  const hrRequest=value=>{const code=text(value);return code&&code.length<=80?code:fail('The HR request number is missing.');};
+  // The Employee Master line of the number: exactly one, or the request waits for HR's master to be put right.
   const personByNumber=async(client,value)=>{
    const number=employeeNumber(value);
    if(!number)fail('Give the Caliber ID of the driver or operator.');
    const {rows}=await client.query(`SELECT id::text AS id FROM master_records WHERE master_name='Employee master' AND ${RECORD_NUMBER}=$1 ORDER BY id`,[number]);
    if(!rows.length)fail(`No employee with the number ${number} is in Employee Master.`,404);
-   if(rows.length>1)fail(`${rows.length} lines of Employee Master hold the number ${number}. Correct that in HR Pulse first.`,409);
+   if(rows.length>1)fail(`${rows.length} lines of Employee Master hold the number ${number}. Correct that in HR first.`,409);
    return rows[0].id;
   };
   const hrEntry=body=>{const entry=checkMasterEntry('vtc',body||{},{today:today()});if(entry.error)fail(entry.error);return entry;};
@@ -265,14 +265,14 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
   }));
   app.put('/api/integrations/hr/vtc',requireHr,hrWrap(async(req,res)=>{
    const entry=hrEntry(req.body),site=hrSite(req.body?.site),request=hrRequest(req.body?.request),who=hrActor(req);
-   req.audit={eventType:'Approval',module:'VTC from HR Pulse',action:'Approved VTC request put in VTC Master',targetType:'VTC',targetReference:request.slice(0,160),details:{hrUser:who.by}};
+   req.audit={eventType:'Approval',module:'VTC from HR',action:'Approved VTC request put in VTC Master',targetType:'VTC',targetReference:request.slice(0,160),details:{hrUser:who.by}};
    const record=await transaction(async client=>{
     await client.query("SELECT pg_advisory_xact_lock(hashtext('mis-attendance-masters'))");
     const id=await personByNumber(client,req.body?.employee);
     const old=(await client.query(`SELECT ${SELECT_COLUMNS},remarks,hr_request FROM mis_attendance_masters WHERE hr_request=$1 AND deleted_at IS NULL FOR UPDATE`,[request])).rows[0];
-    if(old&&String(old.employee_id)!==id)fail(`Request ${request} is already in VTC Master for ${old.employee_name}. Cancel it in HR Pulse and raise a new one.`,409);
+    if(old&&String(old.employee_id)!==id)fail(`Request ${request} is already in VTC Master for ${old.employee_name}. Cancel it in HR and raise a new one.`,409);
     const {siteKey,chosen}=await checkPeople(client,req,{site,ids:[id],from:entry.from,to:entry.to,except:old?.id||null});
-    const person=chosen.get(id),remarks=masterRemarks('vtc',entry.details)+' · HR Pulse '+request;
+    const person=chosen.get(id),remarks=masterRemarks('vtc',entry.details)+' · HR '+request;
     const {rows:[row]}=old
      ?await client.query(`UPDATE mis_attendance_masters SET site=$2,from_date=$3,to_date=$4,details=$5,remarks=$6,updated_by=$7,updated_name=$8,updated_at=NOW() WHERE id=$1 RETURNING ${SELECT_COLUMNS},remarks,hr_request`,
        [old.id,siteKey,entry.from,entry.to,JSON.stringify(entry.details),remarks,who.by,who.name])
@@ -292,7 +292,7 @@ export function registerAttendanceMasters(app,{pool,requireSession,requireAdmini
     if(!old)return false;
     requireLogBookSite(req.logBookScope,old.site);
     await client.query(DROP_DAYS_SQL,[old.id,MASTER_KINDS.vtc.reason,'',[]]);
-    await client.query('UPDATE mis_attendance_masters SET deleted_at=NOW(),deleted_by=$2,deleted_name=$3,delete_reason=$4 WHERE id=$1',[old.id,who.by,who.name,('HR Pulse: '+reason).slice(0,1000)]);
+    await client.query('UPDATE mis_attendance_masters SET deleted_at=NOW(),deleted_by=$2,deleted_name=$3,delete_reason=$4 WHERE id=$1',[old.id,who.by,who.name,('HR: '+reason).slice(0,1000)]);
     return true;
    });
    res.json({removed});

@@ -4,7 +4,7 @@ import {canonicalSiteName} from './site-location.mjs';
 import {assetBookKind} from './equipment-kind.mjs';
 
 // Browser-safe alias rules shared by the scan review screen and the server.
-// An alias is a written machine label ("L21") that a reviewer mapped once to a Pulse
+// An alias is a written machine label ("L21") that a reviewer mapped once to a Uptime
 // equipment record (DEMO21-00179). Attached to the asset as cardAliases it is matched
 // by the same door index as a real door, so it never has to be picked again.
 const text=value=>String(value??'').normalize('NFKC').trim();
@@ -15,13 +15,13 @@ export const aliasWrittenKey=(value,kind='equipment')=>cardMachineKey(aliasWritt
 export const assetIdentifiers=row=>[row.door,row.doorNo,equipmentDoorNumber(row),row.registration,row.reg,row.name,row.equipmentName].filter(value=>text(value));
 
 // Rule of 23 Nov 2026. A permanent alias is another NAME for the same machine number: the
-// card says L21 and Pulse calls it DEMO21. When the number itself differs (T658 chosen as
+// card says L21 and Uptime calls it DEMO21. When the number itself differs (T658 chosen as
 // TPC65, T52 chosen as TPC57) the reviewer corrected one reading; saved for ever, that
 // correction would send every later misread of the same digits to this machine without
 // review. So the number written must be the number of one of the machine's real doors.
 // A numbered door is a fleet door: letters, then the machine number (VPC150-86636 is VPC150,
 // "M2-MH34BZ 5062" is M2). The label decides, not the field it sits in: on 303 of 1,804 live
-// records Pulse repeats the door in the registration field, and those doors count like any
+// records Uptime repeats the door in the registration field, and those doors count like any
 // other (PR 484 skipped them, so 127 of the 914 mappings with a different number were not
 // listed and the rule did not hold on those machines). A record known only by a road
 // registration (MH34BZ8707) has no fleet number to contradict and may still take an alias.
@@ -71,14 +71,14 @@ export function attachEquipmentAliases(assets=[],aliases=[],{by='local',statuses
 
 // All-site letter rules. Every site runs the same scan engines against one database, so a
 // mapping made at one site must teach the others too. An approved alias whose written number
-// equals the Pulse door number ("L21" -> DEMO21-00179, keys LPC21 and DEMO21) also says what
-// the written letter means: written LPC## is Pulse DEMO## everywhere. The rule is derived from
+// equals the Uptime door number ("L21" -> DEMO21-00179, keys LPC21 and DEMO21) also says what
+// the written letter means: written LPC## is Uptime DEMO## everywhere. The rule is derived from
 // the alias each time it is read, so approval, revoke and suspension of the alias switch the
 // rule on and off at all sites together; nothing is copied per site or per engine.
 const siteKey=row=>canonicalSiteName(row?.currentLocation||row?.site||row?.location);
 const kindOf=row=>row?.kind||assetBookKind(row||{});
 const keyParts=key=>String(key||'').match(/^([A-Z]+)(\d+)$/);
-// Real Pulse door labels only (with a number), never an alias or a registration.
+// Real Uptime door labels only (with a number), never an alias or a registration.
 export const realDoorLabels=row=>[row?.door,row?.doorNo,equipmentDoorNumber(row||{})].filter(value=>text(value)&&/\d/.test(value));
 
 // The letter rule an alias teaches, or null when the numbers differ or the letters already agree.
@@ -88,7 +88,7 @@ export function letterRuleForAlias({kind='equipment',written_key,writtenKey,door
  return {kind,writtenCode:written[1],targetPrefix:target[1]};
 }
 
-// rows: active aliases joined to their Pulse record ({id,kind,written_key,written_text,site,record_data}).
+// rows: active aliases joined to their Uptime record ({id,kind,written_key,written_text,site,record_data}).
 export function deriveLetterRules(rows=[]){
  const rules=new Map();
  for(const row of rows){
@@ -105,7 +105,7 @@ export function deriveLetterRules(rows=[]){
  return list;
 }
 
-// Give each Pulse record the written labels the letter rules imply at its current site. A real
+// Give each Uptime record the written labels the letter rules imply at its current site. A real
 // door or a saved alias of another record at the same site always wins: the rule label is then
 // left off, so a rule can never redirect a machine that is already known by that label.
 export function attachLetterRules(assets=[],rules=[]){

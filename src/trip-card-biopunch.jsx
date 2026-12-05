@@ -1,12 +1,12 @@
 // Trip Card vs Bio-punch (owner, 24 Nov 2026): Reports > Manpower & OT, the tab after Site Sheet vs Trip Card.
 // Step 1  your attendance Excel (optional): the P / A sheet the site keeps by hand
-// Step 2  the site, a log book (VLB / ELB / LMV), a batch, From and To, then Check: Pulse-II's trip cards and the punches
+// Step 2  the site, a log book (VLB / ELB / LMV), a batch, From and To, then Check: MIS's trip cards and the punches
 //         it holds are read once; the log book, the batch and dates inside the ones read change the view at once.
 // Then:   Summary; Date-wise (your sheet P · trip cards scanned / manual / zero-trip · bio-punch · all agree · each
 //         difference), a date pressed opens its people side by side; the trip cards: "100 cards: 85 OK, need no
 //         attention · 15 need attention", only the 15 listed; and a punch with no trip card.
-// The Excel has the same, with the sheet Pulse-II would have written in the layout of yours, coloured against it.
-// Nothing is changed in Pulse-II. Rules: src/trip-card-biopunch-run.mjs, shared/three-way-attendance.mjs.
+// The Excel has the same, with the sheet MIS would have written in the layout of yours, coloured against it.
+// Nothing is changed in MIS. Rules: src/trip-card-biopunch-run.mjs, shared/three-way-attendance.mjs.
 import React,{useEffect,useMemo,useState} from 'react';
 import {Fingerprint,Upload} from 'lucide-react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
@@ -48,7 +48,7 @@ export default function TripCardBioPunch({session,ReportSection}){
   setRun({busy:false,error:'',data:null});setDay({date:'',diff:'',onlyDiffs:true});setFile({busy:true,name:picked.name,sheet:null,error:''});
   try{
    const read=await readAttendanceFile(picked),range=sheetRange(read,today);
-   setFile({busy:false,name:picked.name,sheet:read,error:range?'':'No date of this sheet can be compared: Pulse-II holds attendance from 01-11-2026 up to today.'});
+   setFile({busy:false,name:picked.name,sheet:read,error:range?'':'No date of this sheet can be compared: MIS holds attendance from 01-11-2026 up to today.'});
    if(range)setFilter(f=>({...f,...range,batch:''}));
   }catch(error){setFile({busy:false,name:picked.name,sheet:null,error:error.message});}
  };
@@ -84,7 +84,7 @@ export default function TripCardBioPunch({session,ReportSection}){
  const machine=data?.biometric?.machine;
  const against=view?.sheet?'your sheet and the bio-punch':'the bio-punch';
  return <div className="asc-page ssc-page">
-  <p className="asc-intro">Your attendance Excel, Pulse-II trip cards and the biometric punches Pulse-II holds (machine direct from HR Pulse and files imported on Attendance Management), side by side for drivers and operators. Upload your sheet (or skip it to compare only trip card and bio-punch), choose the site, a log book and the dates, press Check. You get, date by date, your sheet P, the trip cards scanned and manual, the bio-punches and every difference; the trip cards that agree are counted as <b>OK, need no attention</b> and only the ones that need attention are listed. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">Your attendance Excel, MIS trip cards and the biometric punches MIS holds (machine direct from HR and files imported on Attendance Management), side by side for drivers and operators. Upload your sheet (or skip it to compare only trip card and bio-punch), choose the site, a log book and the dates, press Check. You get, date by date, your sheet P, the trip cards scanned and manual, the bio-punches and every difference; the trip cards that agree are counted as <b>OK, need no attention</b> and only the ones that need attention are listed. Nothing is changed in MIS.</p>
   <div className="asc-steps" data-step-no="1">
    <section className="asc-step"><h2>1 · Your attendance Excel (optional)</h2>
     <label className={'asc-upload'+(file.busy?' busy':'')}><Upload size={16}/>{file.busy?'Reading the file…':sheet?'Choose another file':'Choose the Excel file'}<input type="file" accept=".xlsx,.xlsm,.xlk" disabled={file.busy||run.busy} onChange={choose}/></label>
@@ -106,9 +106,9 @@ export default function TripCardBioPunch({session,ReportSection}){
   {run.busy&&<p className="asc-note" role="status">Reading trip cards and biometric punches of these dates. A full month takes up to a minute.</p>}
   {run.error&&<p className="asc-error" role="alert">{run.error}</p>}
   {view&&<>
-   {machine?.asked&&!machine.connected&&<p className="asc-hint">Machine punches could not be read ({machine.error||'HR Pulse did not answer'}); only punches imported on Attendance Management are compared.</p>}
+   {machine?.asked&&!machine.connected&&<p className="asc-hint">Machine punches could not be read ({machine.error||'HR did not answer'}); only punches imported on Attendance Management are compared.</p>}
    <ReportSection key={'tcb-summary-'+view.site+view.from+view.to+choice+Boolean(view.sheet)} title={'Summary · '+view.site+' · '+choice+' · '+period}
-    category="trip-card-biopunch-summary" description={'What was compared, how each attendance came into Pulse-II, and every difference between '+(view.sheet?'your sheet, ':'')+'trip card and bio-punch.'}
+    category="trip-card-biopunch-summary" description={'What was compared, how each attendance came into MIS, and every difference between '+(view.sheet?'your sheet, ':'')+'trip card and bio-punch.'}
     rows={rows} columns={[col('label','Check'),col('value','Count'),col('note','Note')]} rowKey={r=>r.id} rowClassName={r=>r.tone?'tcb-row-'+r.tone:''} showSearch={false} recordDateFilter={false}/>
    <ReportSection key={'tcb-dates-'+view.site+view.from+view.to+choice+Boolean(view.sheet)} title={'Step 2 · Date-wise · '+(view.sheet?'your sheet vs trip card vs bio-punch':'trip card vs bio-punch')+' · '+choice}
     category="trip-card-biopunch-dates" description={'Each figure is people on that date (drivers and operators). Press a coloured number for those people, or "open" for everyone of the date side by side.'+(all?'':' "No trip card" figures show under All log books only: such a day has no card, so no log book.')}
@@ -120,7 +120,7 @@ export default function TripCardBioPunch({session,ReportSection}){
    </ReportSection>:<p className="ssc-notice">Press a date in the date-wise table to see its people side by side.</p>}
    <TripCardVerdict key={'tcb-verdict-'+view.site+view.from+view.to+Boolean(view.sheet)} view={view} ReportSection={ReportSection} withBio withSheet={Boolean(view.sheet)} against={against} site={view.site} period={period}/>
    {all&&<ReportSection key={'tcb-punch-'+view.site+view.from+view.to} title={'Bio-punch, no trip card · '+view.site+' · '+view.punchOnly.length} category="trip-card-biopunch-other-way"
-    description="Punched at this site on a locked date; Pulse-II has no trip card, log book or zero-trip entry for the person that day. Save the missing card or zero-trip entry, or correct the Caliber ID on the card."
+    description="Punched at this site on a locked date; MIS has no trip card, log book or zero-trip entry for the person that day. Save the missing card or zero-trip entry, or correct the Caliber ID on the card."
     rows={view.punchOnly.map(f=>({...f,dateLabel:dmy(f.date)}))} columns={punchColumns} rowKey={r=>r.id} recordDateFilter={false} emptyMessage="Every punch of a driver or operator has its trip card."/>}
   </>}
  </div>;

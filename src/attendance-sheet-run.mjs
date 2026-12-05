@@ -10,7 +10,7 @@ export const todayIst=()=>new Date(Date.now()+330*60000).toISOString().slice(0,1
 export async function sheetApi(url,session,options={}){
  const response=await fetch(url,{...options,headers:{Authorization:'Bearer '+session.token,...(options.body?{'Content-Type':'application/json'}:{})}});
  const payload=await response.json().catch(()=>({}));
- if(!response.ok)throw Error(payload.error||'Pulse-II could not be read. Please try again.');
+ if(!response.ok)throw Error(payload.error||'MIS could not be read. Please try again.');
  return payload;
 }
 
@@ -29,11 +29,11 @@ export async function readAttendanceFile(file,reader){
  throw Error(refused.find(message=>/day numbers|employee line/.test(message))||refused[0]||'No worksheet of this file could be read.');
 }
 
-// Reads Pulse-II for the dates of the sheet, compares, and builds the Excel. Returns {result, range, title, blob, name}.
+// Reads MIS for the dates of the sheet, compares, and builds the Excel. Returns {result, range, title, blob, name}.
 // read, build: the server read and the workbook builder; a test passes its own.
 export async function runSheetCheck({sheet,fileName,site,session,today=todayIst(),read=sheetApi,build=buildXlsxSheetsWorkbook}){
  const range=sheetReadRange(sheet,today);
- if(!range)throw Error('No date of this sheet can be compared: Pulse-II holds attendance from 01-11-2026 up to today.');
+ if(!range)throw Error('No date of this sheet can be compared: MIS holds attendance from 01-11-2026 up to today.');
  const [attendance,master]=await Promise.all([
   read('/api/reports/manpower/attendance?'+new URLSearchParams({from:range.from,to:range.to,view:'attendance'}),session),
   read('/api/reports/manpower/attendance-sheet/people',session,{method:'POST',body:JSON.stringify({site,ids:sheet.people.map(person=>person.id)})}),

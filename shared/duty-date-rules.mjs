@@ -1,4 +1,4 @@
-// When the 1 December rules apply (owner, 1 Dec 2026, "Pulse rules from 1 December", R8, confirmed by the owner the
+// When the 1 December rules apply (owner, 1 Dec 2026, "Uptime rules from 1 December", R8, confirmed by the owner the
 // same day): from 1 December 2026, Shift A onward, by the card's duty date (its book date), never by when the card was
 // uploaded, saved or edited.
 // - The first card under the new rules is the 1 December 2026 Shift A card; every card dated 1 December or later

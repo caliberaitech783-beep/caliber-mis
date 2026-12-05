@@ -1,4 +1,4 @@
-// A paper clearly marked with another shift (Pulse errors 6-10, owner 30 Nov 2026). Jayant V137, 15 Nov, Form 1724: the
+// A paper clearly marked with another shift (Uptime errors 6-10, owner 30 Nov 2026). Jayant V137, 15 Nov, Form 1724: the
 // paper is marked Shift B and both readings said B, but one copy was uploaded into the Shift C entry, took the entry's
 // shift (shared/scan-batch-context.mjs applyScanContext) and was saved as a second card. A scan whose paper is clearly
 // marked with a different shift of the same kind (8-hour I/II/III or 12-hour Day/Night) is stopped: it belongs to the

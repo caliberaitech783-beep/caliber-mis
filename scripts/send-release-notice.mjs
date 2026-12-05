@@ -1,6 +1,6 @@
 // Tells the release-alert people on Telegram that production went live outside the release
 // schedule (06:00, 09:00, 12:00, 15:00, 18:00, 21:00 and 00:00 IST). Runs at the end of a Run workflow release, after
-// Pulse-II is serving the new commit. A window release or a release approved by a tap on
+// MIS is serving the new commit. A window release or a release approved by a tap on
 // Telegram never sends (scripts/release-notice-rule.mjs).
 //
 // The numbers come from the RELEASE_ALERT_MOBILES secret and are never printed: this repository
@@ -46,7 +46,7 @@ const response = await fetch((process.env.RELEASE_NOTICE_BASE_URL || 'https://pu
   body: JSON.stringify(notice), redirect: 'error', signal: AbortSignal.timeout(60000),
 });
 const result = await response.json().catch(() => ({}));
-if (!response.ok) throw Error('Pulse-II refused the release notice (HTTP ' + response.status + '): ' + (result.error || ''));
+if (!response.ok) throw Error('MIS refused the release notice (HTTP ' + response.status + '): ' + (result.error || ''));
 console.log(`Off-schedule release notice: ${result.told} of ${mobiles.length} people told on Telegram.`);
 if (result.noLogin) console.log(`::warning::${result.noLogin} release-alert number(s) match no MIS user in Users & employees.`);
 if (result.noTelegram) console.log(`::warning::${result.noTelegram} release-alert person(s) have not linked Telegram in MIS (My profile > Telegram).`);

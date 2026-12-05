@@ -83,8 +83,8 @@ function tippersKeptWaiting(judged,i,down=[]){
 
 // One entry per loading machine, site, date and shift. `records` are rows from normalise(); `assets`, `fleet` and
 // `batches` come with them from GET /api/reports/operations. `fleet` lists the site machines of a batch with no saved ELB.
-// `pulseBreakdowns` is Pulse's breakdown list read when the report opened (null when Pulse could not be read): when given,
-// a machine's breakdowns come from it, so that a breakdown entered or closed in Pulse after the ELB was saved still shows.
+// `pulseBreakdowns` is Uptime's breakdown list read when the report opened (null when Uptime could not be read): when given,
+// a machine's breakdowns come from it, so that a breakdown entered or closed in Uptime after the ELB was saved still shows.
 // Without it, the breakdowns copied onto the ELB card when it was saved are used.
 export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},pulseBreakdowns=null,now=Date.now()}={}){
  const siteName=siteLabels(records);
@@ -135,7 +135,7 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
  for(const slot of slots.values())for(const m of slot.machines.values())if(m.trips>0||m.loadings.length||m.untimed)loaders.add(m.key);
  const out=[];
  for(const slot of slots.values()){
-  // Which machines of the shift carry each saved Pulse request on their ELB card (used when Pulse cannot be read).
+  // Which machines of the shift carry each saved Uptime request on their ELB card (used when Uptime cannot be read).
   const copyOwners=new Map();
   for(const mm of slot.machines.values())for(const c of mm.cards)for(const b of Array.isArray(c.pulseBreakdowns)?c.pulseBreakdowns:[]){const k=text(b.reference);if(!k)continue;if(!copyOwners.has(k))copyOwners.set(k,new Set());copyOwners.get(k).add(mm.key);}
   const preset=CARD_SHIFTS[normalizeCardShift(slot.code)],shift=mostCommon(slot.names)||slot.code,site=siteName(slot.site)||slot.site||'Unassigned';
@@ -163,7 +163,7 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
     const first=sorted[cut].at;judged=sorted.map(l=>({...l,off:(l.at-first+1440)%1440}));
    }
    judged.sort((a,b)=>a.off-b.off||String(a.book).localeCompare(String(b.book))||a.row-b.row);
-   // Breakdowns of the machine in this shift, as minutes from the start of the shift: from Pulse when it was read (owner,
+   // Breakdowns of the machine in this shift, as minutes from the start of the shift: from Uptime when it was read (owner,
    // 15 Nov 2026: a machine in BD for 15 minutes, an hour or two shows black on the strip, and pressing it gives the
    // reason), otherwise from the copy on the ELB card. Owner, same day: "take BD out of idle".
    const axisStart=start!==null?start:judged[0]?.at??null,shiftAt=start===null?NaN:Date.parse(slot.date+'T'+clockAt(start)+':00+05:30');
@@ -174,18 +174,18 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
     const aliases=new Set(pulseMachineKeys([asset?.door,/\d/.test(text(asset?.name))?asset.name:'',m.roster?.door,last?.door,...m.names])),chassis=pulseMachineKey(asset?.chassis);
     source=(requests.get(canonicalSiteName(slot.site))||[]).filter(r=>chassis&&r.chassisKey?chassis===r.chassisKey:r.keys.some(k=>aliases.has(k)))
      .map(r=>({reference:r.ref,reason:r.reason,status:r.status,start:r.start,end:r.end,ongoing:!r.end}));
-   // Without a Pulse read, the copy saved on the ELB card. A request copied onto the cards of several machines of the shift
+   // Without a Uptime read, the copy saved on the ELB card. A request copied onto the cards of several machines of the shift
    // is a site list saved by mistake (17 Nov 2026: a "-" registration matched every machine), so it is left out.
    }else source=m.cards.flatMap(c=>Array.isArray(c.pulseBreakdowns)?c.pulseBreakdowns:[]).filter(b=>(copyOwners.get(text(b.reference))?.size||0)<=1).map(b=>({reference:b.reference,reason:b.description,status:b.status,start:b.start,end:b.end,ongoing:b.ongoing??!b.end,from:b.shiftStart,to:b.shiftEnd}));
    const seen=new Set(),bdPeriods=!Number.isFinite(shiftAt)?[]:source.map(b=>{
     const a=Date.parse(b.start),z=b.end?Date.parse(b.end):now,from=round1(Math.max(winFrom,(a-shiftAt)/60000)),to=round1(Math.min(winTo,(z-shiftAt)/60000));
     const minutes=round1(to-from);
-    return {from,to,minutes,fromClock:clockAt(start,from),toClock:clockAt(start,to),reference:text(b.reference),reason:text(b.reason)||'Not written in Pulse',status:text(b.status)||(b.ongoing?'Ongoing':'Restored'),ongoing:Boolean(b.ongoing),
+    return {from,to,minutes,fromClock:clockAt(start,from),toClock:clockAt(start,to),reference:text(b.reference),reason:text(b.reason)||'Not written in Uptime',status:text(b.status)||(b.ongoing?'Ongoing':'Restored'),ongoing:Boolean(b.ongoing),
      started:stamp(b.start),ended:b.end?stamp(b.end):'',label:[text(b.reference),text(b.reason),clockAt(start,from)+' to '+clockAt(start,to)].filter(Boolean).join(' · ')};
    }).filter(p=>Number.isFinite(p.from)&&p.to>p.from&&!seen.has(p.reference+'|'+p.from)&&seen.add(p.reference+'|'+p.from)).sort((a,b)=>a.from-b.from);
    const bdSpans=mergePeriods(bdPeriods),bdMinutes=round1(overlap(bdSpans,0,shiftMinutes));
-   // A machine that did not run and that Pulse shows in breakdown for the whole shift is in BD, ELB or not.
-   if(state==='nohours'&&bdMinutes>=shiftMinutes-1){state='breakdown';statusLabel='Breakdown in Pulse';}
+   // A machine that did not run and that Uptime shows in breakdown for the whole shift is in BD, ELB or not.
+   if(state==='nohours'&&bdMinutes>=shiftMinutes-1){state='breakdown';statusLabel='Breakdown in Uptime';}
    // One line per timed loading in the order of the shift, with the gap from the loading before it. The first loading has no gap.
    // The minutes of a gap in breakdown are not idle: the stop is judged on what is left (`minutes`); `gap` is the whole of it.
    const count={b1:0,b2:0,b3:0,b4:0},lines=[],stopList=[],kept=new Set();let longest=null,idleMinutes=0,ok=0;
@@ -207,11 +207,11 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
     state,status,statusLabel,reason:text(last?.statusReason||last?.remark),elbBooks:unique(m.cards.map(c=>text(c.book))).join(', '),
     breakdowns:(bdPeriods.length?bdPeriods.map(b=>[b.reference,b.reason,[b.started,b.ended||'ongoing'].filter(Boolean).join(' to ')].filter(Boolean).join(' · '))
      :source.map(b=>[text(b.reference),text(b.reason),[stamp(b.start),b.end?stamp(b.end):'ongoing'].filter(Boolean).join(' to ')].filter(Boolean).join(' · '))).join('; '),
-    // Each Pulse breakdown of the machine that touches the shift, whole (owner, 16 Nov 2026: pressing Breakdown in Pulse
+    // Each Uptime breakdown of the machine that touches the shift, whole (owner, 16 Nov 2026: pressing Breakdown in Uptime
     // shows its details), with the minutes and clock times it took inside this shift.
     bdRequests:breakdownRequests(source,bdPeriods,now),
     // elbEntered: an ELB card was saved for the machine in this shift (owner, 17 Nov 2026: the BD mismatch report names
-    // the shifts where Pulse shows a breakdown and no ELB was entered).
+    // the shifts where Uptime shows a breakdown and no ELB was entered).
     elbEntered:m.cards.length>0,
     trips:m.trips,tippers:[...m.tippers],hours,shiftHours,percent:percentWorked(hours,shiftHours),bdHours,bdMinutes,
     loadings:judged.length,gaps:Math.max(judged.length-1,0),firstLoading:judged[0]?.clock||'',lastLoading:judged.at(-1)?.clock||'',ok,...count,stops:stopList.length,idleMinutes:round1(idleMinutes),longest,notJudged:m.untimed+outside,delayed:kept.size,stopList,
@@ -302,14 +302,14 @@ export function gapParts(from,to,down=[]){
  if(to>at)run(at,to);
  return parts.map(p=>({from:round1(p.from),to:round1(p.to),tone:p.tone}));
 }
-// The Pulse breakdowns of one machine shift, one line per breakdown (the same reference and start once): when it began
-// and ended in Pulse, its whole length, and the part of it inside this shift (`periods`, minutes from the shift start).
+// The Uptime breakdowns of one machine shift, one line per breakdown (the same reference and start once): when it began
+// and ended in Uptime, its whole length, and the part of it inside this shift (`periods`, minutes from the shift start).
 export function breakdownRequests(source=[],periods=[],now=Date.now()){
  const seen=new Set(),out=[];
  for(const b of source){
   const reference=text(b.reference),key=reference+'|'+text(b.start);if(seen.has(key))continue;seen.add(key);
   const a=Date.parse(b.start),z=b.end?Date.parse(b.end):now,inside=periods.filter(p=>p.reference===reference);
-  out.push({reference,reason:text(b.reason)||'Not written in Pulse',status:text(b.status)||(b.ongoing?'Ongoing':'Restored'),ongoing:Boolean(b.ongoing),
+  out.push({reference,reason:text(b.reason)||'Not written in Uptime',status:text(b.status)||(b.ongoing?'Ongoing':'Restored'),ongoing:Boolean(b.ongoing),
    start:text(b.start),end:b.end?text(b.end):'',started:stamp(b.start),ended:b.end?stamp(b.end):'',
    totalMinutes:Number.isFinite(a)&&Number.isFinite(z)&&z>=a?round1((z-a)/60000):null,
    shiftMinutes:round1(inside.reduce((s,p)=>s+p.minutes,0)),inShift:inside.map(p=>p.fromClock+' to '+p.toClock).join(', ')});
@@ -319,12 +319,12 @@ export function breakdownRequests(source=[],periods=[],now=Date.now()){
 // The wording of a breakdown, for its pop-up and the line under the strip when it is pressed.
 export function breakdownText(b){
  const length=b.minutes>=60?Math.floor(b.minutes/60)+' h '+String(Math.round(b.minutes%60)).padStart(2,'0')+' min':Math.round(b.minutes)+' min';
- return ['Breakdown · '+b.fromClock+' to '+b.toClock+' · '+length+' in this shift',b.reference&&'Pulse '+b.reference,'Reason: '+b.reason,
-  b.ongoing?'Still open in Pulse (started '+b.started+')':b.status+(b.started?' (from '+b.started+' to '+b.ended+')':'')].filter(Boolean).join(' · ');
+ return ['Breakdown · '+b.fromClock+' to '+b.toClock+' · '+length+' in this shift',b.reference&&'Uptime '+b.reference,'Reason: '+b.reason,
+  b.ongoing?'Still open in Uptime (started '+b.started+')':b.status+(b.started?' (from '+b.started+' to '+b.ended+')':'')].filter(Boolean).join(' · ');
 }
 export function shiftTimeline(entry){
  const lines=entry.lines||[],periods=entry.bdPeriods||[];
- // A machine with no timed loading is still drawn when Pulse shows it in breakdown during the shift.
+ // A machine with no timed loading is still drawn when Uptime shows it in breakdown during the shift.
  if(!lines.length&&!(periods.length&&entry.axis.known))return null;
  const start=entry.axis.start,first=lines.length?lines[0].to.off:null,last=lines.length?lines.at(-1).to.off:null;
  const shiftMinutes=entry.axis.known?entry.axis.minutes:Math.max(60,last);
@@ -394,7 +394,7 @@ export function clockTags(t,{width=1,lanes=3,pad=0}={}){
  }
  return placed.sort((a,b)=>a.at-b.at||a.lane-b.lane);
 }
-// The shifts in which a machine did not run, newest first, with what its ELB and Pulse say.
+// The shifts in which a machine did not run, newest first, with what its ELB and Uptime say.
 export function shiftsNotWorked(entries){
  return entries.filter(e=>e.state!=='running').sort((a,b)=>String(b.date).localeCompare(String(a.date))||a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.door.localeCompare(b.door,undefined,{numeric:true}));
 }

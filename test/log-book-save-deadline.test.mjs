@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import {readSaveBreakdownRequests} from '../shared/log-book-save-deadline.mjs';
 import {applyBreakdownHours,prefetchBreakdownRows,lockedReadHours} from '../shared/breakdown-hours-source.mjs';
 
-test('responsive Pulse data and failures pass through the save deadline',async()=>{
+test('responsive Uptime data and failures pass through the save deadline',async()=>{
  const rows=[{id:1}];
  assert.equal(await readSaveBreakdownRequests(()=>rows),rows);
  await assert.rejects(readSaveBreakdownRequests(()=>{throw Error('offline')}),/offline/);
 });
 
-test('stalled Pulse stops blocking saving and uses explicit fallback without treating unknown as zero',async()=>{
+test('stalled Uptime stops blocking saving and uses explicit fallback without treating unknown as zero',async()=>{
  let rejectLate;
  const remote=new Promise((_,reject)=>{rejectLate=reject});
  let failure;
@@ -25,7 +25,7 @@ test('stalled Pulse stops blocking saving and uses explicit fallback without tre
  await new Promise(resolve=>setImmediate(resolve));
 });
 
-test('the production save prefetch returns a timeout and never retries Pulse inside the transaction',async()=>{
+test('the production save prefetch returns a timeout and never retries Uptime inside the transaction',async()=>{
  const started=Date.now();let calls=0;
  const prefetched=await prefetchBreakdownRows(()=>{calls++;return new Promise(()=>{})},'operator');
  assert.match(prefetched.error?.message,/did not respond/);

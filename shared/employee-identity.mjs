@@ -25,7 +25,7 @@ export function employeeReferenceKeys(record){
  return fields.map(field=>String(field||'').trim().toUpperCase().replace(/[\s/-]/g,'')).filter(Boolean);
 }
 // The same person written with the other prefix (owner, 24 Nov 2026): CMPL9040 and CMLL9040 are one Employee ID. HR
-// Pulse writes CMPL, an ERP or login line may hold CMLL or the bare number, and the attendance build reads them all, so
+// Uptime writes CMPL, an ERP or login line may hold CMLL or the bare number, and the attendance build reads them all, so
 // the attendance match (server/rules/manpower-report.mjs) and Caliber ID Re-check take both prefixes as one person.
 // Only the prefix is swapped: a bare number stays as employeeReferenceVariants gives it.
 export function samePersonVariants(value=''){

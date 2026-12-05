@@ -39,11 +39,11 @@ test('MIS bot commands: menu, welcome, help, status, stop with confirmation',asy
  await t.test('a person not connected gets the connect steps',async()=>{
   let replies=await say('/start');
   assert.equal(replies.length,1);assert.equal(replies[0].chat_id,'42');
-  assert.match(replies[0].text,/Welcome to the Caliber Pulse-II MIS bot/);
+  assert.match(replies[0].text,/Welcome to the Caliber 1 MIS MIS bot/);
   assert.match(replies[0].text,/Connect my Telegram/);
   assert.match(replies[0].text,/https:\/\/pulse-ll\.cmll\.in\/\?page=telegram/);
-  replies=await say('/status');assert.match(replies[0].text,/not connected to any Pulse-II login/);
-  replies=await say('/stop');assert.match(replies[0].text,/not connected, so Pulse-II sends nothing/);
+  replies=await say('/status');assert.match(replies[0].text,/not connected to any MIS login/);
+  replies=await say('/stop');assert.match(replies[0].text,/not connected, so MIS sends nothing/);
   replies=await say('/help');assert.equal(replies[0].text,MIS_BOT_HELP);
   assert.match(MIS_BOT_HELP,/\/status/);assert.match(MIS_BOT_HELP,/\/stop/);
  });
@@ -64,7 +64,7 @@ test('MIS bot commands: menu, welcome, help, status, stop with confirmation',asy
   let replies=await say('/start '+link);
   assert.match(replies[0].text,/account is connected/);assert.match(replies[0].text,/\/help/);
   replies=await say('/start');assert.match(replies[0].text,/Welcome back.*PERSON/s);
-  replies=await say('/status');assert.match(replies[0].text,/connected to Pulse-II:\n• PERSON \(since \d{2}-\d{2}-\d{4}\)/);
+  replies=await say('/status');assert.match(replies[0].text,/connected to MIS:\n• PERSON \(since \d{2}-\d{2}-\d{4}\)/);
   replies=await say('/help@CaliberMisTestBot');assert.equal(replies[0].text,MIS_BOT_HELP);
  });
 

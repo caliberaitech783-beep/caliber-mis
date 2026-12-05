@@ -1,5 +1,5 @@
 // Owner, 22 Nov 2026: a card for one site carries a driver of another site. The card waits for a person; on
-// "Fetch from Pulse-II" an OTP is asked and, on the OTP, the driver's site changes permanently, for salary and
+// "Fetch from MIS" an OTP is asked and, on the OTP, the driver's site changes permanently, for salary and
 // everything else. After that the site must never go back by itself: "make a hard code for it".
 //   - the OTP goes to the Project Manager of the site the driver is leaving, and names the driver, both sites, the
 //     card date, the vehicle and who asked;
@@ -113,7 +113,7 @@ const fixture=async({scope={sites:null,label:'All sites'},pm={[canonicalSiteName
  return {db,pool,call,record,lookup,askOtp,verify,sent,audits,state,close:async()=>{server.close();await db.close();}};
 };
 
-test('Fetch from Pulse-II with OTP: asked of the PM of the site being left, then the worker moves from the card date',async()=>{
+test('Fetch from MIS with OTP: asked of the PM of the site being left, then the worker moves from the card date',async()=>{
  const f=await fixture();
  try{
   // The Fetch box is told what the move would be, after the refusal that names the worker.
@@ -132,7 +132,7 @@ test('Fetch from Pulse-II with OTP: asked of the PM of the site being left, then
   assert.equal(JSON.stringify(asked.body).includes(f.sent[0].otp),false,'the OTP itself never comes back to the screen');
   assert.deepEqual(f.sent[0].logins,['majri.pm'],'the Project Manager of the site the worker is leaving');
   assert.match(f.sent[0].eventKey,/^employee-move-otp:[0-9a-f-]{36}$/);
-  assert.equal(f.sent[0].message,['Caliber Pulse: site change of a driver / operator','CMPL1610 MOVING MAN (TIPPER DRIVER) is on a card at Sasti OC but belongs to Majri OC.',
+  assert.equal(f.sent[0].message,['Caliber 1 MIS: site change of a driver / operator','CMPL1610 MOVING MAN (TIPPER DRIVER) is on a card at Sasti OC but belongs to Majri OC.',
    "Move: Majri OC -> Sasti OC, from 20-11-2026 (the card's date), vehicle / machine V942.",'Requested by Sasti Operator.',
    `OTP ${f.sent[0].otp}, valid 10 minutes. Share it only if this person has moved to Sasti OC.`,'On the OTP the site changes for salary and every record, and it does not change back by itself.'].join('\n'));
   assert.equal((await f.record(1)).site,MAJRI,'asking changes nothing');
@@ -240,7 +240,7 @@ test('the hard lock: nothing but an approved move changes a worker\'s site',asyn
   await importEmployees(f.pool,[{caliberId:'CMPL1610',name:'MOVING MAN SR',locationName:'MAJRI OB',currentLocation:MAJRI}]);
   await untouched('Employee Master Report import');
 
-  // 4. (The hourly ERP copy is gone: employees come only from HR Pulse, owner 4 Dec 2026.)
+  // 4. (The hourly ERP copy is gone: employees come only from HR, owner 4 Dec 2026.)
   const rows=(await f.db.query("SELECT id,master_name,record_data FROM master_records WHERE master_name='Employee master'")).rows;
 
   // 5. HR's master Excel, even with "Also take HR's site" ticked.
@@ -285,7 +285,7 @@ test('the move in one transaction: the employee and the register line are writte
 });
 
 // New actions fail closed for MIS logins until they are on the list in shared/mis-application-access.mjs. PR 486 went
-// live without these two, so the site logins that scan the cards could not use Fetch from Pulse-II with OTP.
+// live without these two, so the site logins that scan the cards could not use Fetch from MIS with OTP.
 test('a site MIS login that can scan or enter cards may ask for and confirm the move; other MIS logins may not',()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
  const ask={path:'/api/log-books/employee-site-move',method:'POST'},confirm={path:'/api/log-books/employee-site-move/3f2b8c1e-0000-4000-8000-000000000000/verify',method:'POST'};
@@ -325,7 +325,7 @@ const lookupBox=async({answers,...props})=>{
  return {render,find,calls,resolved,label,buttons:tree=>find(tree,n=>n.type==='button'),inputs:tree=>find(tree,n=>n.type==='input'),notes:tree=>find(tree,n=>n.type==='small').map(label)};
 };
 
-test('the Fetch box: Correct the number first, then Fetch from Pulse-II with OTP',async()=>{
+test('the Fetch box: Correct the number first, then Fetch from MIS with OTP',async()=>{
  const siteMove={employeeId:'CMPL1610',name:'MOVING MAN',designation:'TIPPER DRIVER',from:MAJRI,to:SASTI,fromDate:'2026-11-20'};
  const answers=(url,body)=>url.startsWith('/api/log-books/employee-lookup')?{status:403,body:{error:'This is MOVING MAN, TIPPER DRIVER, Majri OC. This number is not at Sasti OC. Check the number on the card.',siteMove}}
   :url==='/api/log-books/employee-site-move'?{status:201,body:{otp:{id:'otp-1',sentTo:['majri.pm'],channels:['telegram']},move:siteMove}}
@@ -336,9 +336,9 @@ test('the Fetch box: Correct the number first, then Fetch from Pulse-II with OTP
  await box.buttons(tree)[0].props.onClick({});
  assert.deepEqual([box.calls[0].url,box.calls[0].body.bookDate,box.calls[0].body.location],['/api/log-books/employee-lookup?scan=1','2026-11-20',SASTI]);
  tree=box.render();
- assert.deepEqual(box.buttons(tree).map(box.label),['Fetch driver','Correct the number','Fetch from Pulse-II with OTP'],'the correction comes first');
+ assert.deepEqual(box.buttons(tree).map(box.label),['Fetch driver','Correct the number','Fetch from MIS with OTP'],'the correction comes first');
  assert.ok(box.notes(tree).includes('Fetch moves MOVING MAN from Majri OC to Sasti OC from 20-11-2026, for salary and every record. The Project Manager of Majri OC gets the OTP.'));
- assert.equal(box.calls.length,1,'the OTP is not asked for until Fetch from Pulse-II is pressed');
+ assert.equal(box.calls.length,1,'the OTP is not asked for until Fetch from MIS is pressed');
 
  await box.buttons(tree)[2].props.onClick({});
  assert.deepEqual([box.calls[1].url,box.calls[1].body],['/api/log-books/employee-site-move',{caliberId:'CMPL1610',location:SASTI,bookDate:'2026-11-20',card:{door:'V942',cardId:'c1'}}]);

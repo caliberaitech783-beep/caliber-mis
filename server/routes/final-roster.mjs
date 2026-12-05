@@ -16,7 +16,7 @@
 //  GET    /api/final-roster/salary?site=&month=           what goes to payroll; only a locked roster answers
 //
 // Nothing here writes a trip card, a batch or attendance. Roster 1 is read through the attendance register's own read
-// (attendanceRead), Roster 2 from the biometric punches Pulse-II holds (HR Pulse's machines with HR's corrections, and
+// (attendanceRead), Roster 2 from the biometric punches MIS holds (HR's machines with HR's corrections, and
 // the imported ones). A locked roster is kept exactly as it was locked (snapshot) and is what payroll reads.
 // While a month is locked for salary, RHR cannot unlock a day of it (attendance approval asks salaryLocked first).
 import {randomUUID} from 'node:crypto';
@@ -90,13 +90,13 @@ const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteN
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 
 // attendanceRead({from,to,scope}): the register's answer (server/routes/manpower-report-api.mjs).
-// hrPunches({from,to}): HR Pulse's machine punches; readIndex(pool): the employee lists by CMLL number.
+// hrPunches({from,to}): HR's machine punches; readIndex(pool): the employee lists by CMLL number.
 // approvers(): the attendance approvers ([{level,scope,login}]); Level 4 are the Directors who get the unlock OTP.
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // leaveFor({siteKey,site,range}) → {workType,rule,records}: the Leave Master of other staff (server/routes/leave-master.mjs).
 // hrLeaveOd({from,to}) → {leaves,ods,vtc,gatePasses,holidays,gatePassRule}: leave, OD, VTC training, gate passes and
-//   Holiday Master dates from HR Pulse. HR holidays apply to Driver / Operator and Other Staff rosters.
-//   Leave, OD and VTC left Pulse-II's Masters menu on 30 Nov 2026; the Leave Master and OD Master records saved before still count.
+//   Holiday Master dates from HR. HR holidays apply to Driver / Operator and Other Staff rosters.
+//   Leave, OD and VTC left MIS's Masters menu on 30 Nov 2026; the Leave Master and OD Master records saved before still count.
 // salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
  deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now()),
@@ -146,7 +146,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   }
   return people;
  }
- // The biometric days of a range, kept a minute: HR Pulse is asked once however many people open a roster.
+ // The biometric days of a range, kept a minute: HR is asked once however many people open a roster.
  const punchRuns=new Map();
  function punchDays({site,from,to,numbers}){
   const id=canonicalSiteName(site)+'|'+from+'|'+to,held=punchRuns.get(id);
@@ -200,7 +200,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    WHERE m.locked_at IS NOT NULL AND m.site_key<>$1 AND m.month=$2 AND p->>'category'=$3 AND p->>'number'=ANY($4::text[])`,[siteKey,month,STAFF,numbers]);
   return new Set(rows.map(row=>row.number));
  }
- // The leave and OD approved in HR Pulse for the site's people (numbers), as Leave Master records and OD Master lines.
+ // The leave and OD approved in HR for the site's people (numbers), as Leave Master records and OD Master lines.
  // A failed read leaves them out and says so (status.read false): Roster 2 cannot be marked final nor the month locked.
  async function hrLeaveOdOf(range,numbers){
   let answer;
@@ -208,10 +208,10 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   catch(error){return {leaves:[],ods:[],vtc:[],gatePasses:[],holidays:[],joinings:[],gatePassRule:null,status:{read:false,error:clean(error?.message,300),leaves:0,ods:0,vtc:0,gatePasses:0,holidays:0,joinings:0}};}
   const mine=line=>numbers.has(employeeNumber(line?.number||line?.employeeCode));
   const leaves=(answer?.leaves||[]).filter(mine).map(l=>({id:'hr:'+text(l.id),number:employeeNumber(l.number||l.employeeCode),from:text(l.from),to:text(l.to),
-   reason:'HR Pulse'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:text(l.paid),compOff:Boolean(l.compOff),asWorking:l.asWorking===true,halfDay:Boolean(l.halfDay)}));
-  // A leave waiting for approval in HR Pulse (owner, 1 Dec 2026): shown L (leave without pay), never paid.
+   reason:'HR'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:text(l.paid),compOff:Boolean(l.compOff),asWorking:l.asWorking===true,halfDay:Boolean(l.halfDay)}));
+  // A leave waiting for approval in HR (owner, 1 Dec 2026): shown L (leave without pay), never paid.
   const pendingLeaves=(answer?.pendingLeaves||[]).filter(mine).map(l=>({id:'hr:'+text(l.id),number:employeeNumber(l.number||l.employeeCode),from:text(l.from),to:text(l.to),
-   reason:'HR Pulse · waiting for approval'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:'No',pending:true,compOff:false,asWorking:false,halfDay:Boolean(l.halfDay)}));
+   reason:'HR · waiting for approval'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:'No',pending:true,compOff:false,asWorking:false,halfDay:Boolean(l.halfDay)}));
   const ods=(answer?.ods||[]).filter(mine).map(o=>({number:employeeNumber(o.number||o.employeeCode),from:text(o.from),to:text(o.to),source:'hr'}));
   const vtc=(Array.isArray(answer?.vtc)?answer.vtc:[]).filter(mine).map(v=>({number:employeeNumber(v.number||v.employeeCode),from:text(v.from),to:text(v.to),centre:clean(v.centre,120)}));
   const gatePasses=(Array.isArray(answer?.gatePasses)?answer.gatePasses:[]).filter(mine).filter(g=>validDate(text(g.date))&&Number(g.minutes)>0)
@@ -219,7 +219,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const holidays=(Array.isArray(answer?.holidays)?answer.holidays:[]).filter(h=>validDate(text(h.date))&&text(h.site))
    .map(h=>({date:text(h.date),name:clean(h.name,120)||'Public Holiday',scope:text(h.site),hr:true}));
   // Joining dates (owner, 4 Dec 2026): a holiday before the first working day is never paid (creditHolidays).
-  // joinedEarlier: numbers whose HR Pulse joining date is on or before the first date asked (shared/joining-date.mjs).
+  // joinedEarlier: numbers whose HR joining date is on or before the first date asked (shared/joining-date.mjs).
   const joinings=[...(Array.isArray(answer?.joinings)?answer.joinings:[]).filter(mine).map(j=>({number:employeeNumber(j.number||j.employeeCode),date:text(j.date)})).filter(j=>validDate(j.date)),
    ...earlierJoinings(answer?.joinedEarlier,range.from,employeeNumber).filter(j=>numbers.has(j.number))];
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
@@ -236,7 +236,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const roster=row?.locked_at&&row.snapshot?row.snapshot:await liveRoster({site,siteKey,month:prior,range:rosterRange(prior)});
   return lastDayBefore(roster,range.from);
  }
- // The live roster of a site and month, from what Pulse-II holds now.
+ // The live roster of a site and month, from what MIS holds now.
  async function liveRoster({site,siteKey,month,range}){
   const day=today(),to=range.to<day?range.to:day,scope={sites:[siteKey]};
   const started=range.from<=day;
@@ -268,8 +268,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
   return {...roster,biometric,hrLeave:hr.status,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};
  }
- const punchRefusal=roster=>roster.biometric.machineAsked&&!roster.biometric.machineRead?'The machine punches could not be read from HR Pulse just now, so Roster 2 cannot be judged. '+roster.biometric.machineError
-  :roster.hrLeave&&!roster.hrLeave.read?'The leave and OD approved in HR Pulse could not be read just now, so Roster 2 cannot be judged. '+roster.hrLeave.error:'';
+ const punchRefusal=roster=>roster.biometric.machineAsked&&!roster.biometric.machineRead?'The machine punches could not be read from HR just now, so Roster 2 cannot be judged. '+roster.biometric.machineError
+  :roster.hrLeave&&!roster.hrLeave.read?'The leave and OD approved in HR could not be read just now, so Roster 2 cannot be judged. '+roster.hrLeave.error:'';
 
  // Step 1: the sites of the login with their saved state; a locked site carries its locked totals.
  async function overview({month,scope}){

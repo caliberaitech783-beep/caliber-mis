@@ -2,7 +2,7 @@
 // result of the message like the attached ... they will be informed that the task is completed, information, and also the
 // message should reach their respective HR head also as information the work is done, but OTP to Mohit and Manish only";
 // HR head = both the Site HR and the Office HR of the site. Design: docs/superpowers/specs/2026-12-05-critical-otp-results-design.md.
-// The critical OTPs: Absent → Present on the Final Attendance Roster (one person or many), HR Pulse's Absent → Present,
+// The critical OTPs: Absent → Present on the Final Attendance Roster (one person or many), HR's Absent → Present,
 // PH Master, the Mess exemption list and the No-PH list.
 // The result (a PDF on the MIS Telegram bot, one per person and sanction) goes to:
 //   - the OTP people (Mohit Chadda, Manish Chadda) and Rohit Karade, always, even when one of them asked;
@@ -65,7 +65,7 @@ export function holidayResultRecord(row,holidays=[]){
   sanctionedAt:row.used_at,sanctionedBy:sanctionedByOf(row.sent_to)};
 }
 // Absent → Present: rows of mis_roster_day_corrections made live by one OTP (source 'Final Attendance Roster'), or the
-// used mis_hr_attendance_changes row (source 'HR Pulse attendance change', with its shift and duty times).
+// used mis_hr_attendance_changes row (source 'HR attendance change', with its shift and duty times).
 export function correctionResultRecord({requestId,source,site,items,askedBy,askedLogin,askedAt,sentTo,enteredBy,sanctionedAt}){
  const list=(items||[]).map(item=>({date:dmy(item.date),shift:text(item.shift),employeeId:text(item.employeeId),name:text(item.name),times:text(item.times),reason:text(item.reason),remark:text(item.remark)}))
   .sort((a,b)=>a.date.split('-').reverse().join('').localeCompare(b.date.split('-').reverse().join(''))||a.employeeId.localeCompare(b.employeeId,undefined,{numeric:true}));
@@ -77,11 +77,11 @@ export const correctionResultFileName=record=>`Absent-to-Present-${slug(record.s
 // The Telegram caption of the result PDF (at most 1024 letters).
 export function holidayResultCaption(record){
  const shown=record.holidays.slice(0,6).map(h=>`${h.date} · ${h.scopeLabel}`),more=record.holidays.length-shown.length;
- return [`Pulse-II PH Master · holiday ${record.action==='remove'?'removed':'added'}`,`${record.name}`,...shown,...(more>0?[`… and ${more} more`]:[]),
+ return [`MIS PH Master · holiday ${record.action==='remove'?'removed':'added'}`,`${record.name}`,...shown,...(more>0?[`… and ${more} more`]:[]),
   `Sanctioned by the OTP of ${record.sanctionedBy} on ${formatDisplayDateTime(record.sanctionedAt)}`,`Asked by ${record.askedBy}`,'For information: the work is done.'].join('\n').slice(0,1024);
 }
 export function correctionResultCaption(record){
  const n=record.items.length,shown=record.items.slice(0,5).map(i=>`${i.date} · ${i.employeeId} ${i.name}`.trim()),more=n-shown.length;
- return [`Pulse-II Absent → Present · ${record.site}`,`${n} day${n===1?'':'s'} made Present (${record.source})`,...shown,...(more>0?[`… and ${more} more`]:[]),
+ return [`MIS Absent → Present · ${record.site}`,`${n} day${n===1?'':'s'} made Present (${record.source})`,...shown,...(more>0?[`… and ${more} more`]:[]),
   `Sanctioned by the OTP of ${record.sanctionedBy} on ${formatDisplayDateTime(record.sanctionedAt)}`,`Asked by ${record.askedBy}`,'For information: the work is done.'].join('\n').slice(0,1024);
 }

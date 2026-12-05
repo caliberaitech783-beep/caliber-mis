@@ -112,7 +112,7 @@ export async function sendScheduledOemEmails({pool,loadData,now=new Date(),maile
         report=await buildOemEmailWithAttachments({recipient,rows,shifts:data.shifts,now,extraBatch});
         await client.query('UPDATE oem_email_deliveries SET attachments=$3::jsonb,last_attempt_at=NOW(),retry_safe=FALSE WHERE day=$1 AND recipient_key=$2',[oemEmailDay(now),deliveryKey,JSON.stringify(report.attachments.map(file=>({filename:file.filename,bytes:file.content.length})))]);
         sendStarted=true;
-        result=await mailer.transporter.sendMail({from:`Caliber Pulse <${mailer.config.user}>`,to:recipient.email,...(trialCc.length?{cc:trialCc.filter(address=>address!==recipient.email)}:{}),...report});
+        result=await mailer.transporter.sendMail({from:`Caliber 1 MIS <${mailer.config.user}>`,to:recipient.email,...(trialCc.length?{cc:trialCc.filter(address=>address!==recipient.email)}:{}),...report});
         if(!result.accepted?.some(address=>key(address)===recipient.email))throw new Error('SMTP did not accept the recipient');
       }catch(error){
         failed++;
@@ -124,7 +124,7 @@ export async function sendScheduledOemEmails({pool,loadData,now=new Date(),maile
       if(trialCc.length){
         let acknowledgementStatus='SMTP accepted';
         try{
-          const acknowledgement=await mailer.transporter.sendMail({from:`Caliber Pulse <${mailer.config.user}>`,to:trialCc,
+          const acknowledgement=await mailer.transporter.sendMail({from:`Caliber 1 MIS <${mailer.config.user}>`,to:trialCc,
             subject:`Sending confirmation — ${report.subject}`,
             ...(result.messageId?{inReplyTo:result.messageId,references:result.messageId}:{}),
             attachments:report.attachments,

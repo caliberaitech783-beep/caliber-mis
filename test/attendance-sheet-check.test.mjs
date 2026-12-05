@@ -1,4 +1,4 @@
-// Attendance Sheet Mismatch (owner, 23 Nov 2026): the attendance Excel a site keeps by hand against Pulse-II, the
+// Attendance Sheet Mismatch (owner, 23 Nov 2026): the attendance Excel a site keeps by hand against MIS, the
 // corrections given back as an Excel with a colour for each kind of mismatch and the colour key at the top.
 // Every ID and name here is made up.
 import assert from 'node:assert/strict';
@@ -45,8 +45,8 @@ const PEOPLE=[master(901001,'Ram Kumar'),master(901002,'SHYAM LAL'),master(90100
 const duty=(number,n,o={})=>({date:iso(n),shift:'S1',site:SITE,siteKey:KEY,caliberCode:'CMLL'+number,employeeId:'E'+number,employeeName:'N'+number,books:'TC'+number+'-'+n,doors:'V1',...o});
 const LINES=[
  duty(901001,1),duty(901001,2),duty(901001,3),duty(901001,5),
- duty(901002,1),duty(901002,2,{shift:'S3'}),duty(901002,3),               // 2 Nov: A in the sheet, a duty in Pulse-II
- duty(901003,1),duty(901003,2),duty(901003,3),                             // 3 Nov: PL in the sheet, a duty in Pulse-II
+ duty(901002,1),duty(901002,2,{shift:'S3'}),duty(901002,3),               // 2 Nov: A in the sheet, a duty in MIS
+ duty(901003,1),duty(901003,2),duty(901003,3),                             // 3 Nov: PL in the sheet, a duty in MIS
  duty(901004,2),                                                           // a helper: only the day with a duty is judged
  duty(901005,1),duty(901005,2),duty(901005,3),                             // 5 Nov: P in the sheet, no duty
  duty(901007,1),duty(901007,2),duty(901007,3,{site:'Majri OC',siteKey:'majri ob'}),duty(901007,5),
@@ -107,7 +107,7 @@ test('a name mismatch is named by kind: spelling, fuller name, or another name',
  assert.deepEqual(Object.keys(CORRECTION_KINDS).filter(kind=>kind.startsWith('name-')),['name-other','name-fuller','name-spelling'],'the one that matters comes first in every list');
 });
 
-test('a Pulse-II duty belongs to its Employee ID when written as an ID, else to its Caliber ID',()=>{
+test('a MIS duty belongs to its Employee ID when written as an ID, else to its Caliber ID',()=>{
  assert.equal(lineNumber({caliberCode:'CMLL77',employeeId:'CMPL901003'}),'901003','the sheet writes the Employee ID');
  assert.equal(lineNumber({caliberCode:'CMLL901001',employeeId:'55'}),'901001');
  assert.equal(lineNumber({caliberCode:'',employeeId:'cmll 901002'}),'901002');
@@ -119,16 +119,16 @@ test('each kind of mismatch is found, with the correction required',()=>{
  // Same person, same marks: nothing.
  assert.deepEqual([of('CMPL901001').idIssue,of('CMPL901001').nameDiffers,cells('CMPL901001'),of('CMPL901001').corrections],['',false,['','','',''],0]);
  assert.deepEqual([of('CMPL901001').sheetP,of('CMPL901001').pulseP,of('CMPL901001').difference],[4,4,0]);
- // A in the sheet, a duty in Pulse-II.
+ // A in the sheet, a duty in MIS.
  assert.deepEqual(cells('CMPL901002'),['','duty','','']);
  const duty=result.corrections.find(c=>c.kind==='duty'&&c.id==='CMPL901002');
  assert.deepEqual([duty.date,duty.sheetSays,duty.pulseSays,duty.books],[iso(2),'A','Duty in Shift C on V1','TC901002-2']);
  assert.match(duty.correction,/Correct the sheet to P, or correct the Caliber ID on that card/);
  // A leave in the sheet with a duty that day is the same mismatch; the short form of the name is no mismatch.
  assert.deepEqual([cells('CMPL 901003'),of('CMPL 901003').nameDiffers],[['','','duty',''],false]);
- // A helper works on no trip card: his P days are not judged, only a day Pulse-II has a duty for.
+ // A helper works on no trip card: his P days are not judged, only a day MIS has a duty for.
  assert.deepEqual([of('CMPL901004').onCards,of('CMPL901004').judge,cells('CMPL901004'),of('CMPL901004').difference],[false,true,['','','',''],null]);
- assert.match(of('CMPL901004').remark,/Only days with a duty in Pulse-II are compared/);
+ assert.match(of('CMPL901004').remark,/Only days with a duty in MIS are compared/);
  // P in the sheet, no duty; and the name differs.
  assert.deepEqual([cells('CMPL901005'),of('CMPL901005').nameDiffers,of('CMPL901005').difference],[['','','','noDuty'],true,1]);
  const name=result.corrections.find(c=>c.kind==='name-other');assert.deepEqual([name.id,name.label,name.sheetSays,name.pulseSays],['CMPL901005','Name differs: another name','OLD NAME','NEW NAME']);
@@ -156,7 +156,7 @@ test('each kind of mismatch is found, with the correction required',()=>{
  // A driver with no duty on any date is one line, not one per day.
  const never=result.corrections.filter(c=>c.id==='CMPL901013');
  assert.deepEqual([never.length,never[0].kind,never[0].sheetSays,never[0].pulseSays,cells('CMPL901013')],[1,'no-duty','P on 3 dates','No duty on any date',['noDuty','noDuty','noDuty','']]);
- // In Pulse-II with a duty here, not in the sheet; and the date the sheet has no column for.
+ // In MIS with a duty here, not in the sheet; and the date the sheet has no column for.
  assert.deepEqual(result.notInSheet.map(p=>[p.id,p.name,p.dates]),[['CMLL908888','EXTRA DRIVER',[iso(2)]]],'4 Nov has no column, so its duty is not held against the sheet');
  assert.deepEqual(result.listedOnly.map(p=>[p.id,p.name]),[['907777','LISTED ONLY']]);
  assert.deepEqual(result.noColumn,[{date:iso(4),duties:1,locked:true}]);
@@ -167,16 +167,16 @@ test('each kind of mismatch is found, with the correction required',()=>{
  assert.deepEqual(Object.keys(result.counts),Object.keys(CORRECTION_KINDS));
 });
 
-test('only locked dates are compared; later dates and dates before Pulse-II started are left out',()=>{
+test('only locked dates are compared; later dates and dates before MIS started are left out',()=>{
  const unlocked=check({lockedDays:[1,2].map(n=>KEY+'|'+iso(n))});
  assert.deepEqual([unlocked.dates.judged,unlocked.dates.pending],[[iso(1),iso(2)],[iso(3),iso(5)]]);
  assert.deepEqual(unlocked.rows.find(r=>r.id==='CMPL901005').cells.map(c=>c.state),['','','skip','skip'],'a day that is not locked is grey, never a mismatch');
- assert.equal(unlocked.rows.find(r=>r.id==='CMPL909999').cells.every(c=>c.state===''),true,'a person Pulse-II does not know has no day to grey');
+ assert.equal(unlocked.rows.find(r=>r.id==='CMPL909999').cells.every(c=>c.state===''),true,'a person MIS does not know has no day to grey');
  assert.deepEqual(check({today:iso(2)}).dates.compared,[iso(1),iso(2)]);
  const sheet=parseAttendanceSheet(SHEET);
  assert.deepEqual(sheetReadRange(sheet,iso(23)),{from:iso(1),to:iso(5),cut:false});
  assert.deepEqual(sheetReadRange(sheet,iso(2)),{from:iso(1),to:iso(2),cut:false});
- assert.equal(sheetReadRange(parseAttendanceSheet([['EMP ID',new Date(Date.UTC(2026,9,30))],['CMPL901001','P']]),iso(23)),null,'October is before Pulse-II started');
+ assert.equal(sheetReadRange(parseAttendanceSheet([['EMP ID',new Date(Date.UTC(2026,9,30))],['CMPL901001','P']]),iso(23)),null,'October is before MIS started');
  // Another site's lock does not lock this site.
  assert.deepEqual(check({lockedDays:['majri ob|'+iso(1)]}).dates.judged,[]);
 });
@@ -199,12 +199,12 @@ test('the Excel given back: the sheet again, each mismatch in its colour, the co
  assert.deepEqual(grid.headerRows.slice(1),SHEET_LEGEND.map(([,textLine])=>textLine));
  assert.match(grid.headerRows[1],/^RED on EMP\. ID = ID mismatch/);assert.match(grid.headerRows[2],/^YELLOW on NAME = name mismatch/);
  assert.deepEqual(grid.headerFills,{1:'id',2:'name',3:'site',4:'noDuty',5:'uncounted',6:'duty',7:'skip'});
- assert.deepEqual(grid.columns.map(c=>c.label).slice(0,11),['Row in sheet','SR NO','EMP. ID','NAME','Name in Pulse-II','Name mismatch','DESIGNATION','01-11','02-11','03-11','05-11']);
+ assert.deepEqual(grid.columns.map(c=>c.label).slice(0,11),['Row in sheet','SR NO','EMP. ID','NAME','Name in MIS','Name mismatch','DESIGNATION','01-11','02-11','03-11','05-11']);
  assert.match(grid.headerRows[2],/the column "Name mismatch" says which kind: another name, fuller name, or spelling\.$/);
  const at=id=>grid.rows.findIndex(r=>r[2]===id);
  assert.deepEqual(grid.cellFills[at('CMPL901001')],{},'a line with nothing wrong has no colour');
  assert.deepEqual(grid.cellFills[at('CMPL901005')],{3:'name',10:'noDuty'},'name in yellow, the day in orange');
- assert.equal(grid.rows[at('CMPL901005')][4],'NEW NAME');assert.equal(grid.rows[at('CMPL901001')][4],'Same');assert.equal(grid.rows[at('CMPL909999')][4],'Not in Pulse-II');
+ assert.equal(grid.rows[at('CMPL901005')][4],'NEW NAME');assert.equal(grid.rows[at('CMPL901001')][4],'Same');assert.equal(grid.rows[at('CMPL909999')][4],'Not in MIS');
  // One yellow for every name mismatch; the kind is said in the next column.
  assert.deepEqual(['CMPL901001','CMPL901004','CMPL901005','CMPL901007','CMPL909999'].map(id=>grid.rows[at(id)][5]),['','Spelling','Another name','Fuller name','']);
  assert.equal(grid.cellFills[at('CMPL901004')][3],'name');
@@ -212,9 +212,9 @@ test('the Excel given back: the sheet again, each mismatch in its colour, the co
  assert.deepEqual(grid.cellFills[at('CMPL901007')],{2:'site',3:'name',9:'site'});
  assert.deepEqual(grid.cellFills[at('CMPL901002')],{8:'duty'});
  assert.equal(book.sheets.every(s=>s.plainSerial),true,'no red or orange serial number beside the colour key');
- assert.deepEqual(list.columns.map(c=>c.label),['Row in sheet','EMP. ID','Name in sheet','Name in Pulse-II','Designation','Date','Mismatch','Sheet says','Pulse-II says','Correction required','Trip cards / log books']);
+ assert.deepEqual(list.columns.map(c=>c.label),['Row in sheet','EMP. ID','Name in sheet','Name in MIS','Designation','Date','Mismatch','Sheet says','MIS says','Correction required','Trip cards / log books']);
  assert.equal(list.rows.length,check().corrections.length);
- assert.deepEqual(others.rows.map(r=>[r[0],r[3]]),[['CMLL908888','Has a duty at this site in Pulse-II'],['907777','Employee Master holds this person at this site']]);
+ assert.deepEqual(others.rows.map(r=>[r[0],r[3]]),[['CMLL908888','Has a duty at this site in MIS'],['907777','Employee Master holds this person at this site']]);
  assert.ok(summary.rows.some(r=>r[0]==='Dates the sheet has no column for'&&r[1]==='1'&&r[2]==='04-11-2026'));
  // The workbook itself: the colours are in the styles, on the key lines and on the cells; the first columns stay in view.
  const files=await stored(buildXlsxSheetsWorkbook(book.title,book.sheets)),styles=files.get('xl/styles.xml'),sheet1=files.get('xl/worksheets/sheet1.xml');
@@ -300,7 +300,7 @@ test('the first worksheet that is an attendance sheet is read; the others are pa
  await assert.rejects(readAttendanceFile({},{readSheetNames:async()=>{throw Error('not a zip');},default:async()=>[]}),/Save it as Excel Workbook \(\.xlsx\)/);
 });
 
-test('the check reads Pulse-II once for the dates of the sheet and names the Excel by site and dates',async()=>{
+test('the check reads MIS once for the dates of the sheet and names the Excel by site and dates',async()=>{
  const calls=[];
  const read=async(url,session,options)=>{calls.push([url,session.token,options?.method||'GET',options?.body?JSON.parse(options.body):null]);
   return url.includes('/people')?{site:'Sasti OC',people:PEOPLE,sitePeople:[]}:{otDuties:LINES.slice(0,-1),attendanceEquipment:LINES.slice(-1),lockedDays:LOCKED};};
@@ -327,7 +327,7 @@ test('the tab sits after the sheet upload tab, which is beside Attendance Month-
  assert.match(read('../src/operations-reports.jsx'),/'attendance-batch','attendance-month','attendance-sheet','attendance-site-sheet','attendance-trip-bio'\]\.includes\(props\.reportId\)\)return <ManpowerReports/);
  const page=read('../src/attendance-sheet-check.jsx');
  assert.match(page,/accept="\.dat,\.txt,\.csv,\.xlsx,\.xlsm"/,'the device attlog .dat or its export');
- assert.match(page,/Drivers and operators only/);assert.match(page,/Download Excel/);assert.match(page,/Nothing is changed in Pulse-II/);
+ assert.match(page,/Drivers and operators only/);assert.match(page,/Download Excel/);assert.match(page,/Nothing is changed in MIS/);
  assert.match(page,/className="asc-drill-link"/,'employee names and IDs open the detail');
  assert.match(page,/openDrill\(p,'bioDays'\)/);assert.match(page,/openDrill\(p,f\.key\)/,'each numeric count opens its matching detail');
  assert.match(page,/role="dialog" aria-modal="true"/);assert.match(page,/No detail is available for this value/);

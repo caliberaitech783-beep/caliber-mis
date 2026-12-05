@@ -68,14 +68,14 @@ test('restart returns only abandoned cards; a card another reader holds stays wi
  await releaseReadLeases(db,'me');
  assert.equal(await status('mine'),'queued');assert.equal(await status('held'),'reading','a clean stop releases only its own cards');
 });
-test('Pulse-II leaves a site to its running engine and covers sites with no engine',async t=>{
+test('MIS leaves a site to its running engine and covers sites with no engine',async t=>{
  const {db}=await setup(t);
  await beatScanEngine(db,{owner:'sasti',siteLane:'sasti ob'});
  await beatScanEngine(db,{owner:'others',siteLane:'*',excludedLanes:['sasti ob','majri ob']});
  const engines=await liveScanEngines(db);assert.equal(engines.length,2);
  const covered=lane=>engines.some(engine=>engineCovers(engine,lane));
  assert.equal(covered('sasti ob'),true);assert.equal(covered('jayant ob'),true,'the other-sites engine reads Jayant');
- assert.equal(covered('majri ob'),false,'Majri has no running engine, so Pulse-II reads it');
+ assert.equal(covered('majri ob'),false,'Majri has no running engine, so MIS reads it');
  await db.query(`UPDATE mis_scan_engines SET beat_at=NOW()-INTERVAL '2 minutes' WHERE owner='sasti'`);
  assert.equal((await liveScanEngines(db)).some(engine=>engineCovers(engine,'sasti ob')),false,'a silent engine stops counting after a minute');
  await removeScanEngine(db,'others');assert.equal((await liveScanEngines(db)).length,0);

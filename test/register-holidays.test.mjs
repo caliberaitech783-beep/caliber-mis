@@ -66,7 +66,7 @@ test('a holiday not locked yet stays ?; another site\'s holiday and no holiday l
  assert.equal(codes(p),'A A A P1 A');assert.equal(p.payable,1);
 });
 
-test('the holidays read: Pulse-II calendar and HR Pulse Holiday Master, kept a while; HR not answering only leaves HR out',async()=>{
+test('the holidays read: MIS calendar and HR Holiday Master, kept a while; HR not answering only leaves HR out',async()=>{
  let hrCalls=0,fail=false;
  const pool={query:async sql=>/to_regclass/.test(sql)?{rows:[{ok:true}]}:{rows:[{date:'2026-11-08',name:'Diwali',scope:'*'}]}};
  const reader=createRegisterHolidays({pool,hrLeaveOd:async()=>{hrCalls++;if(fail)throw new Error('HR did not answer.');return {holidays:[{date:'2026-11-08',name:'Diwali',site:'Majri OC'},{date:'bad',site:'x'}]};}});

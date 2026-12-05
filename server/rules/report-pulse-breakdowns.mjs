@@ -1,11 +1,11 @@
-// Pulse breakdowns for the Loading Equipment-wise Report: Pulse's breakdown list, read when the report opens, cut down
+// Uptime breakdowns for the Loading Equipment-wise Report: Uptime's breakdown list, read when the report opens, cut down
 // to the breakdowns that touch the chosen dates at the sites the person may see. The report draws them black on the
 // machine's shift time-line and takes their minutes out of idle time (owner, 15 Nov 2026).
-// A breakdown ends when Pulse closes it, or when Pulse moves the machine to idle (standby); one with neither is still open.
+// A breakdown ends when Uptime closes it, or when Uptime moves the machine to idle (standby); one with neither is still open.
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 
 const text=value=>String(value??'').trim();
-// Pulse writes "2026-11-07 08:10" in India time, or a full timestamp.
+// Uptime writes "2026-11-07 08:10" in India time, or a full timestamp.
 const epoch=value=>{const s=text(value);if(!s||s==='—')return NaN;return Date.parse(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(s)?s.replace(' ','T')+'+05:30':s);};
 
 export function reportBreakdowns(rows,{from,to,siteAllowed=()=>true}){
@@ -24,13 +24,13 @@ export function reportBreakdowns(rows,{from,to,siteAllowed=()=>true}){
  return out;
 }
 
-// Pulse must not hold the report up: after `waitMs` the report opens with the breakdowns its ELB cards carry.
+// Uptime must not hold the report up: after `waitMs` the report opens with the breakdowns its ELB cards carry.
 export async function readReportBreakdowns(read,{from,to,siteAllowed,waitMs=8000}){
  let timer;
  try{
-  const rows=await Promise.race([read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Pulse did not answer in time.')),waitMs);})]);
-  if(!Array.isArray(rows))throw new Error('Pulse returned an invalid breakdown list.');
+  const rows=await Promise.race([read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Uptime did not answer in time.')),waitMs);})]);
+  if(!Array.isArray(rows))throw new Error('Uptime returned an invalid breakdown list.');
   return {pulseBreakdowns:reportBreakdowns(rows,{from,to,siteAllowed}),pulseBreakdownsError:''};
- }catch(error){return {pulseBreakdowns:null,pulseBreakdownsError:error?.message||'Pulse could not be read.'};}
+ }catch(error){return {pulseBreakdowns:null,pulseBreakdownsError:error?.message||'Uptime could not be read.'};}
  finally{clearTimeout(timer);}
 }

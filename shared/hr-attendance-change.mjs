@@ -1,18 +1,18 @@
-// Trip card attendance has one master: Pulse-II (owner, 27 Nov 2026).
+// Trip card attendance has one master: MIS (owner, 27 Nov 2026).
 //   "MIS will be the primary master for HR to fetch in the roster. And if MIS gives the data to HR, and if HR makes any
 //    changes, it has to be through OTP. If HR makes absent as present or present as absent, then the same has to be
 //    re-updated in MIS also."
-// HR Pulse shows what Pulse-II sends and keeps no attendance of its own. A change HR wants is asked for here, approved
-// with an OTP, kept here, and counted by every attendance read of Pulse-II, so both sides always say the same.
+// HR shows what MIS sends and keeps no attendance of its own. A change HR wants is asked for here, approved
+// with an OTP, kept here, and counted by every attendance read of MIS, so both sides always say the same.
 //   present: a Present entry is made in mis_shift_attendance (kind HR_PRESENT_KIND, reason HR_PRESENT_REASON). No card.
 //   absent:  the card stays with its trips, hours and production ("Yes, keep the card"); only its attendance is not
 //            counted. The change is a line in mis_hr_attendance_changes and a review item on the card.
 //   card:    an earlier HR change is taken back; attendance is again what the cards say.
 // One person, site, date and shift has one live change. Server: server/routes/hr-attendance-change.mjs.
-// Duty times (owner, 28 Nov 2026: "Yes, send to MIS"): HR Pulse corrected a present duty's times only on its own side, so
-// Pulse-II never knew them. They are asked for here too, with the same OTP, and kept on a track of their own:
+// Duty times (owner, 28 Nov 2026: "Yes, send to MIS"): HR corrected a present duty's times only on its own side, so
+// MIS never knew them. They are asked for here too, with the same OTP, and kept on a track of their own:
 //   times:       the duty's start and end (HH:MM, an end before the start is the next day) replace the Shift Master times
-//                in what Pulse-II sends HR Pulse. The duty's presence does not change.
+//                in what MIS sends HR. The duty's presence does not change.
 //   card-times:  the times are taken back; the duty is again on the Shift Master times.
 // One person, site, date and shift has one live times change, apart from its present / absent change.
 import {createHash} from 'node:crypto';
@@ -44,7 +44,7 @@ export const isHrPresentEntry=entry=>text(entry?.reason)===HR_PRESENT_REASON;
 export const personToken=value=>employeeNumber(value)||text(value).toUpperCase().replace(/[\s/-]/g,'');
 export const dutyToken=({employeeKey,site,siteKey,date,shift})=>[personToken(employeeKey),siteKey||canonicalSiteName(site),date,shift].join('|');
 
-// What HR Pulse sends: {site,date,shift,employeeId,mark,reason}. Returns the cleaned change or throws (status 400).
+// What HR sends: {site,date,shift,employeeId,mark,reason}. Returns the cleaned change or throws (status 400).
 export function hrChangeInput(body,{today=indiaToday()}={}){
  const mark=text(body?.mark).toLowerCase(),date=text(body?.date),shift=text(body?.shift).toUpperCase(),site=clean(body?.site,120),employee=clean(body?.employeeId??body?.employeeKey,60),reason=clean(body?.reason,500);
  if(!HR_MARKS.includes(mark))throw fail(400,'Choose Present, Absent, "as the trip card says" or the duty times.');
@@ -77,35 +77,35 @@ export function hrAbsences(changes){
  for(const c of Array.isArray(changes)?changes:[]){const person=text(c?.person)||personToken(c?.employeeKey);if(person&&c?.siteKey&&c?.date&&c?.shift)out.set([person,c.siteKey,c.date,c.shift].join('|'),c);}
  return out;
 }
-// The review item written on a card whose attendance HR Pulse switched off.
-export const absentNote=change=>'Attendance not counted: marked absent in HR Pulse with OTP'+(change?.by?' by '+change.by:'')+(change?.reason?' ('+change.reason+')':'')+'. The card and its trips are kept.';
-// The remarks of a Present entry HR Pulse made.
-export const presentRemarks=({by,reason,approvedBy=[]})=>clean('HR Pulse'+(by?' · '+by:'')+(approvedBy.length?' · OTP from '+approvedBy.join(', '):'')+' · '+reason,2000);
+// The review item written on a card whose attendance HR switched off.
+export const absentNote=change=>'Attendance not counted: marked absent in HR with OTP'+(change?.by?' by '+change.by:'')+(change?.reason?' ('+change.reason+')':'')+'. The card and its trips are kept.';
+// The remarks of a Present entry HR made.
+export const presentRemarks=({by,reason,approvedBy=[]})=>clean('HR'+(by?' · '+by:'')+(approvedBy.length?' · OTP from '+approvedBy.join(', '):'')+' · '+reason,2000);
 
 const MARK_LINE={
- present:'A Present entry is made in Pulse-II for this shift. No trip card is made.',
+ present:'A Present entry is made in MIS for this shift. No trip card is made.',
  absent:'The trip card stays with its trips and hours; only the attendance of this shift is not counted.',
  card:'The earlier HR change is taken back; attendance is again what the trip cards say.',
- times:'Only the duty times sent to HR Pulse change; the trip card and the attendance stay as they are.',
+ times:'Only the duty times sent to HR change; the trip card and the attendance stay as they are.',
  'card-times':'The corrected duty times are taken back; the duty is again on the Shift Master times.'};
 const MARK_WORD={present:'PRESENT',absent:'ABSENT',card:'as the trip card says'};
 const who=({employeeId,employeeName})=>`${employeeName||employeeId}${employeeName?` (${employeeId})`:''}`;
 const asked=c=>c.mark==='times'?`to set the duty times of ${who(c)} to ${c.start}–${c.end}`:c.mark==='card-times'?`to take back the corrected duty times of ${who(c)}`:`to mark ${who(c)} ${MARK_WORD[c.mark]}`;
 const made=c=>c.mark==='times'?`The duty times of ${who(c)} are now ${c.start}–${c.end}`:c.mark==='card-times'?`The duty times of ${who(c)} are again the Shift Master times`:`${who(c)} is now ${MARK_WORD[c.mark]}`;
 export function hrChangeOtpMessage({site,region,date,shift,requestedBy,reason,otp,minutes=OTP_TTL_MINUTES,...change}){
- return ['🧾 PULSE-II · ATTENDANCE CHANGE FROM HR PULSE',
-  `${requestedBy} (HR Pulse) asks ${asked(change)} · ${site}${region?` (${region})`:''} · ${fmtDate(date)} · ${shift}.`,
+ return ['🧾 MIS · ATTENDANCE CHANGE FROM HR PULSE',
+  `${requestedBy} (HR) asks ${asked(change)} · ${site}${region?` (${region})`:''} · ${fmtDate(date)} · ${shift}.`,
   `Reason: ${reason}`,'',
   `OTP ${otp}, valid ${minutes} minutes. Share it only if this change is right. ${MARK_LINE[change.mark]}`].join('\n');
 }
 export function hrChangeDoneMessage({site,date,shift,requestedBy,reason,approvedBy=[],...change}){
- return ['🧾 PULSE-II · ATTENDANCE CHANGED FROM HR PULSE',
+ return ['🧾 MIS · ATTENDANCE CHANGED FROM HR PULSE',
   `${made(change)} · ${site} · ${fmtDate(date)} · ${shift}.`,
-  `Asked by ${requestedBy} (HR Pulse)${approvedBy.length?', OTP from '+approvedBy.join(', '):''}.`,`Reason: ${reason}`,MARK_LINE[change.mark]].join('\n');
+  `Asked by ${requestedBy} (HR)${approvedBy.length?', OTP from '+approvedBy.join(', '):''}.`,`Reason: ${reason}`,MARK_LINE[change.mark]].join('\n');
 }
 
-// One signature per site and day of what Pulse-II sends HR Pulse (duty and presence lines). HR Pulse keeps a saved day
-// only while its signature is the one Pulse-II gives now, so a card saved, corrected or re-attributed later, a master
+// One signature per site and day of what MIS sends HR (duty and presence lines). HR keeps a saved day
+// only while its signature is the one MIS gives now, so a card saved, corrected or re-attributed later, a master
 // change that moves a card to another person, or an HR change can never leave an old copy on HR's screen.
 // days: the "siteKey|date" keys to sign (a day with no line is signed too, so "nobody" is also a checked answer).
 export function hrDaySignatures(lines,days){

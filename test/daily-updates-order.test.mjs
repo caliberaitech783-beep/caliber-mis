@@ -38,9 +38,9 @@ test("ISO strings and Date objects order with the server's IST stamps", () => {
   assert.equal(order.dailyUpdatesCountLabel(15), "15 updates");
 });
 
-test("author and delayed reason read every field shape the tables, journal and Info Pulse produce", () => {
+test("author and delayed reason read every field shape the tables, journal and Info Uptime produce", () => {
   assert.equal(order.dailyUpdateAuthor({ authorName: "Site team", authorLogin: "site" }), "Site team");
-  assert.equal(order.dailyUpdateAuthor({ author: " Pulse author " }), "Pulse author");
+  assert.equal(order.dailyUpdateAuthor({ author: " Uptime author " }), "Uptime author");
   assert.equal(order.dailyUpdateAuthor({ authorLogin: "mechanic" }), "mechanic");
   assert.equal(order.dailyUpdateAuthor({}), "");
   assert.equal(order.dailyUpdateReason({ delayedReason: "Approved reason", delayReason: "Legacy text" }), "Approved reason");
@@ -96,7 +96,7 @@ test("short histories need no scroll hint, missing fields degrade cleanly, and n
   assert.equal(render({}), "—");
 });
 
-test("the panel stands alone in the journal, time breakdown and Info Pulse with their own labels", () => {
+test("the panel stands alone in the journal, time breakdown and Info Uptime with their own labels", () => {
   const pulseRecords = [{ remark: "Fresh saved note", delayReason: "New delay reason", createdAt: "", author: "mechanic" }, { remark: "Chain inspected", delayReason: "Vendor inspection pending", createdAt: "2026-09-14 18:00", author: "Site team" }];
   const html = render({ remarks: pulseRecords, missingLabel: "Not recorded", className: "pulse-updates-panel", formatDateTime: (value) => `${formatDisplayDateTime(value)} IST` }, DailyUpdatesPanel);
   assert.match(html, /^<div class="daily-remarks-panel pulse-updates-panel" data-order="newest">/);

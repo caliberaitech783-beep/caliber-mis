@@ -37,7 +37,7 @@ test('with the OTP rule on a pair starts pending, does not resolve cards, and be
  const linked=telegramStub(['nitish']);
  const otp=await issueAliasOtp(pool,{aliasId:created.alias.id,route:'nitish',requestedBy:'mohit',requesterName:'Mohit',approver:{login:'nitish'},telegram:linked,site,counts:{rows:9,cards:4,batch:'VLB-DCHE-0111-A',context:'01-11-2026, Shift I A'}});
  assert.equal(otp.route,'nitish');assert.deepEqual(otp.sent_to,['nitish']);assert.deepEqual(otp.channels,['telegram']);
- assert.match(linked.sent[0].message,/^Caliber Pulse: Equipment mapping approval\nMohit asks to map written machine L21 \(LPC · No\. 21\) to DEMO21-00179 at Dudhichua East OC\.\nSeen on 9 row\(s\) across 4 card\(s\) in VLB-DCHE-0111-A \(01-11-2026, Shift I A\)\.\nOTP \d{6}, valid 10 minutes\. Share it only if you approve\./);
+ assert.match(linked.sent[0].message,/^Caliber 1 MIS: Equipment mapping approval\nMohit asks to map written machine L21 \(LPC · No\. 21\) to DEMO21-00179 at Dudhichua East OC\.\nSeen on 9 row\(s\) across 4 card\(s\) in VLB-DCHE-0111-A \(01-11-2026, Shift I A\)\.\nOTP \d{6}, valid 10 minutes\. Share it only if you approve\./);
  await assert.rejects(issueAliasOtp(pool,{aliasId:created.alias.id,route:'nitish',requestedBy:'mohit',approver:{login:'nitish'},telegram:linked}),/less than a minute/,'one request per minute per route');
  assert.equal((await loadEquipmentAliases(pool,{statuses:['pending']}))[0].nitish_otp_count,1);
  await assert.rejects(verifyAliasOtp(pool,{aliasId:created.alias.id,otpId:otp.id,otp:'000000',login:'bob'}),/no longer available/,'only the requester enters the code');
@@ -73,7 +73,7 @@ test('switching the rule on demotes reviewer-saved aliases to pending; the appro
  await writeAliasApprover(pool,{login:'RAVI'});assert.equal((await readAliasApprover(pool)).login,'ravi');
 });
 
-test('every Pulse snapshot retires redundant aliases, suspends shadowed ones with a Telegram line, and restores them when the collision goes',async t=>{
+test('every Uptime snapshot retires redundant aliases, suspends shadowed ones with a Telegram line, and restores them when the collision goes',async t=>{
  const {db,pool}=await database();t.after(()=>db.close());
  const alias=(await createEquipmentAlias(pool,{equipmentId:'1',writtenText:'L21',site,requestedBy:'mohit',otp:false})).alias;
  // A permanent alias keeps the machine's own number (rule of 23 Nov 2026): written D131 for door VPC131.
@@ -98,14 +98,14 @@ test('every Pulse snapshot retires redundant aliases, suspends shadowed ones wit
  await db.query("UPDATE master_records SET record_data=record_data||'{\"currentLocation\":\"Jayant OC\"}' WHERE id=7");
  assert.equal((await reconcileEquipmentAliases(pool,{telegram})).restored,1);
  assert.equal((await db.query('SELECT status FROM mis_equipment_aliases WHERE id=$1',[alias.id])).rows[0].status,'active');
- // Pulse renames the aliased asset itself to the written key: redundant, retire silently.
+ // Uptime renames the aliased asset itself to the written key: redundant, retire silently.
  await db.query("UPDATE master_records SET record_data=record_data||'{\"door\":\"D131\"}' WHERE id=2");
  const retired=await reconcileEquipmentAliases(pool,{telegram});
  assert.equal(retired.retired,1);assert.equal((await db.query('SELECT status FROM mis_equipment_aliases WHERE id=$1',[dozer.id])).rows[0].status,'retired');
  assert.equal(telegram.sent.length,2,'retirement sends no message');
 });
 
-test('the mismatch box lists Pulse records no card names beside written machines no door answers, category by category, ranked by number',()=>{
+test('the mismatch box lists Uptime records no card names beside written machines no door answers, category by category, ranked by number',()=>{
  const assets=[{id:'1',door:'DEMO21-00179',kind:'equipment',category:'Equipment',currentLocation:site,model:'PC210'},{id:'2',door:'VPC131-00123',kind:'equipment',category:'Equipment',currentLocation:site},{id:'3',door:'V 732',kind:'vehicle',category:'Vehicle',currentLocation:site},{id:'4',door:'V 733',kind:'vehicle',category:'Vehicle',currentLocation:site},{id:'5',door:'LPC 21',kind:'equipment',category:'Equipment',currentLocation:'Jayant OC'}];
  const card=(id,ordinal,doorText,trips)=>({id,ordinal,status:'review',draft:{doorText,location:site,trips:trips.map(t=>({equipmentName:t,equipmentNotation:{original:t,resolved:t}}))},raw_fields:{door:doorText}});
  const cards=[card('c1',1,'V 732',['L21','L21','VPC131']),card('c2',2,'V 734',['L21']),card('c3',3,'V 733',['VPC131']),{id:'c4',ordinal:4,status:'rejected',draft:{doorText:'V 999',trips:[{equipmentName:'X9'}]}}];

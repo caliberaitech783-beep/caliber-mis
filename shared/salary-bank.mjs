@@ -104,7 +104,7 @@ export function ledgerReleaseRefusal({status,role,hold,line,bank}){
  return '';
 }
 export function ledgerOtpText({site,month,calcNo,employeeId,name,toPay,remark,heldBy,accountNo,ifsc,bankName,requestedBy,otp,minutes}){
- return ['🔓 PULSE-II · RELEASE A HELD SALARY FOR PAYMENT',
+ return ['🔓 MIS · RELEASE A HELD SALARY FOR PAYMENT',
   `${requestedBy} asks to release the held salary of ${name} (${employeeId}) at ${site} · ${monthLabel(month)} · ${calcNo}, approved sheet.`,
   `To pay: ${rupees(toPay)}`,
   `Hold remark: ${remark} (held by ${heldBy})`,

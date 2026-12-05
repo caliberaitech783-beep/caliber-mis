@@ -15,6 +15,6 @@ try{
  const password=randomBytes(18).toString('base64url');
  const user={login:'erp-admin',employee:'ERP Local Administrator',userType:'Super User',adminLevel:'Super Admin',phone:'',mail:'',passwordHash:hashPassword(password),mustChangePassword:false,site:'',location:''};
  await client.query("INSERT INTO master_records(master_name,record_data) VALUES('Users & employees',$1::jsonb)",[JSON.stringify(user)]);
- await writeFile(path.join(state,'local-login.txt'),`CALIBER ERP — local account only\n\nURL: http://127.0.0.1:4174/\nUser name: erp-admin\nPassword: ${password}\n\nThis is a new local administrator, not a copied Pulse account.\n`,{mode:0o600});
+ await writeFile(path.join(state,'local-login.txt'),`CALIBER ERP — local account only\n\nURL: http://127.0.0.1:4174/\nUser name: erp-admin\nPassword: ${password}\n\nThis is a new local administrator, not a copied Uptime account.\n`,{mode:0o600});
  console.log('Created ERP local administrator. Login details saved privately in CaliberERP/local-login.txt under Local AppData.');
 }finally{await client.end();}

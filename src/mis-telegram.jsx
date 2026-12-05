@@ -68,7 +68,7 @@ export function VlbBatchAlertSettings({session}){
    <label>Batch still open: hours after shift end<input type="number" min="0.25" max="72" step="0.25" value={form.closedByHours} onChange={e=>setForm({...form,closedByHours:e.target.value})}/></label>
    <label>Reminder every (hours)<input type="number" min="0.5" max="24" step="0.5" value={form.reminderHours} onChange={e=>setForm({...form,reminderHours:e.target.value})}/></label>
    <label>Production head logins (comma separated)<input value={form.productionHeadLogins} onChange={e=>setForm({...form,productionHeadLogins:e.target.value})} placeholder="e.g. production.head"/></label>
-   <label>Pulse administrator logins for the daily "Pending in Pulse" reminder (comma separated)<input value={form.pulseAdminLogins} onChange={e=>setForm({...form,pulseAdminLogins:e.target.value})} placeholder="e.g. pulse.admin"/></label>
+   <label>Uptime administrator logins for the daily "Pending in Uptime" reminder (comma separated)<input value={form.pulseAdminLogins} onChange={e=>setForm({...form,pulseAdminLogins:e.target.value})} placeholder="e.g. pulse.admin"/></label>
    <div className="mis-admin-actions"><button type="submit" disabled={busy}>Save alert settings</button><button type="button" disabled={busy} onClick={()=>void runNow()}>Check now</button></div>
   </form>
   <h3>Open alerts ({open.length})</h3>

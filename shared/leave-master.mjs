@@ -102,7 +102,7 @@ export function changeText(change){
   :`work type of ${change.site}: ${change.from} → ${change.workType}`;
 }
 export function changeOtpText({change,requestedBy,reason,otp,minutes}){
- return ['🔐 PULSE-II · LEAVE MASTER CHANGE',
+ return ['🔐 MIS · LEAVE MASTER CHANGE',
   `${requestedBy} asks to change the ${changeText(change)}.`,
   `Reason: ${reason}`,'',
   `OTP: ${otp}`,

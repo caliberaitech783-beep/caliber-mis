@@ -26,7 +26,7 @@ const pr=(extra={})=>({state:'OPEN',isDraft:false,baseRefName:'main',headRefOid:
  statusCheckRollup:[{name:'build',status:'COMPLETED',conclusion:'SUCCESS'},{name:'logbook-layout',status:'COMPLETED',conclusion:'SUCCESS'}],url:'https://github.com/x/pull/300',
  body:'## Why\n- A second trip card sheet joins the saved first sheet\n- The site is told which card it joined\n- Third point\n## Tests\n- x',...extra});
 
-// Pulse-II's Approve / Reject API (server/routes/release-otp.mjs): `answers` are the decisions in turn.
+// MIS's Approve / Reject API (server/routes/release-otp.mjs): `answers` are the decisions in turn.
 async function run({prJson=pr(),answers=[{status:'approved',by:'mohitchadda'}],headNow=HEAD,mergeExit=0,input='300',brief=''}={}){
  const dir=mkdtempSync(path.join(tmpdir(),'merge-release-')),fake=path.join(dir,'bin');mkdirSync(fake);
  writeFileSync(path.join(fake,'gh'),FAKE_GH,{mode:0o755});

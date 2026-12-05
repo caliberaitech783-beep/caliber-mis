@@ -24,7 +24,7 @@ const formatDate=value=>{const m=text(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
 export function approvalOtpMessage({purpose,batch,reason,requestedBy,otp}){
  const what=purpose==='reopen'?'reopen the closed batch':'unlock the VLB side of batch';
  return [
-  `Caliber Pulse: ${APPROVAL_PURPOSES[purpose]?.label||'batch approval'}`,
+  `Caliber 1 MIS: ${APPROVAL_PURPOSES[purpose]?.label||'batch approval'}`,
   `${requestedBy} asks to ${what} ${batch.name} (${displaySiteName(batch.site)}, ${formatDate(batch.report_date||batch.book_date)}, ${batch.shift}).`,
   `Reason: ${reason}`,
   `OTP ${otp}, valid ${OTP_TTL_MINUTES} minutes. Share it only if you approve. Reading out this code is your approval and is recorded in the batch audit.`,

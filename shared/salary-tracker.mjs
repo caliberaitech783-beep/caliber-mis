@@ -163,7 +163,7 @@ export function siteSteps(facts){
   const blocked=SCHEME_KEYS.filter(key=>part(key).incomplete>0&&!has(key));
   const summary=(total?`${persons(total)} ${total===1?'has':'have'} payable days in the locked roster: ${SCHEME_KEYS.filter(key=>key!=='SITE'||part(key).working).map(key=>`${SCHEME_NAME[key]} ${count(part(key).working)}`).join(', ')}${noScheme?`, no scheme ${count(noScheme)}`:''}.`
    :'Nobody has payable days in the locked roster.')+(noBank?` ${count(noBank)} without bank details (their salary goes on hold at approval).`:'');
-  // Until this server has HR Pulse's details, a line they would complete is counted as missing: nothing is called
+  // Until this server has HR's details, a line they would complete is counted as missing: nothing is called
   // stopped, or complete, on such a count.
   if(master.hrWarning&&(blocked.length||noScheme))put(5,'work',`${summary} ${master.hrWarning}`);
   else{

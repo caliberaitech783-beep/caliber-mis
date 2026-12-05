@@ -1,7 +1,7 @@
 // A worker's site, by date, and the one way it changes.
 //
 // Owner, 22 Nov 2026: when a card for one site carries a driver of another site, the card waits for a person. On
-// "Fetch from Pulse-II" an OTP is asked and, on the OTP, the driver's site changes permanently, for salary and
+// "Fetch from MIS" an OTP is asked and, on the OTP, the driver's site changes permanently, for salary and
 // everything else. After that the site must never go back to the old site by itself: only another deliberate,
 // approved move can change it. "Make a hard code for it."
 //
@@ -17,7 +17,7 @@ import {displaySiteSelection,displaySiteName} from './region-scope.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {hrSiteName} from './hr-employee-master.mjs';
 
-export const SITE_CHANGE_REFUSAL="A worker's site changes only by Fetch from Pulse-II with OTP on a card, or from HR's master Excel. The site was not changed.";
+export const SITE_CHANGE_REFUSAL="A worker's site changes only by Fetch from MIS with OTP on a card, or from HR's master Excel. The site was not changed.";
 const text=value=>String(value??'').trim();
 export const isBookDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value??''));
 // The same order every site check reads the fields in (shared/log-book-access.mjs).
@@ -43,7 +43,7 @@ export function employeeSiteOn(record,date){
 }
 
 // The day from which HR's master holds the site this worker has today, when no dated move set it: the day HR's
-// Excel was applied or HR Pulse's copy last wrote the line (India time). '' when HR never set it.
+// Excel was applied or HR's copy last wrote the line (India time). '' when HR never set it.
 export function hrSiteSince(record){
  const at=Date.parse(text(record?.hrImportedAt||record?.hrCopiedAt));
  return Number.isFinite(at)?new Date(at+5.5*60*60*1000).toISOString().slice(0,10):'';

@@ -1,7 +1,7 @@
 // Rules that keep scan uploads from jamming the database pool.
 //
 // 15 November 2026 load test (8 sites, 3,000 trip cards uploaded together):
-// Pulse-II's pool sat at 20/20 with 74-123 requests waiting, 7% of uploads got
+// MIS's pool sat at 20/20 with 74-123 requests waiting, 7% of uploads got
 // "reconnecting to the database" and entry pages took 12-14 s. Each upload took
 // a pool connection first and only then waited for its entry's lock, so the
 // browser's three parallel uploads per entry held three connections to do one

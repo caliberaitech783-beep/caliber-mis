@@ -17,7 +17,7 @@ const dashDoor={id:'4',door:'VPC-123',kind:'equipment',site};
 const tipper={id:'5',door:'V995',kind:'vehicle',site};
 
 test('another name for the same number is a mapping; a different number is not',()=>{
- assert.equal(aliasNumberMatches('L21',demo),true,'card L21, Pulse DEMO21: same number');
+ assert.equal(aliasNumberMatches('L21',demo),true,'card L21, Uptime DEMO21: same number');
  assert.equal(aliasNumberMatches('T658',tpc65),false,'658 is not 65');
  assert.equal(aliasNumberMatches('T52',{door:'TPC57- 05023'}),false,'one digit different');
  assert.equal(aliasNumberMatches('V09',tpc9),true,'leading zeros are the same number');
@@ -28,7 +28,7 @@ test('another name for the same number is a mapping; a different number is not',
  assert.equal(aliasNumberMatches('L',demo),false,'no number written');
 });
 
-test('a machine Pulse knows only by registration has no number to contradict',()=>{
+test('a machine Uptime knows only by registration has no number to contradict',()=>{
  const byRegistration={id:'9',registration:'MH34CD4480',equipmentName:'Hydra crane',category:'Equipment'};
  assert.equal(aliasNumberMatches('H7',byRegistration),true);
  assert.deepEqual(aliasForSelection('H7',byRegistration),{equipmentId:'9',kind:'equipment',writtenText:'H7',writtenKey:'H7'});
@@ -132,11 +132,11 @@ test('only an MIS administrator reaches the list and the removal',()=>{
  assert.equal(misRequestAllowed(admin(['Reports']),remove),false,'an administrator without a scan, log book or Equipment master menu');
 });
 
-// Found on live after PR 484 (23 Nov 2026): on 303 of 1,804 Equipment master records Pulse repeats
+// Found on live after PR 484 (23 Nov 2026): on 303 of 1,804 Equipment master records Uptime repeats
 // the door in the registration field. PR 484 took such a door for a registration, so the rule
 // did not hold on those machines and 127 of the 914 mappings were missing from the cleanup list.
 const repeated={id:'24313',door:'VPC150-86636',equipmentName:'VPC150-86636',reg:'VPC150-86636',chassisNo:'VCEC480DA00286636',kind:'equipment',site};
-test('a door that Pulse repeats in the registration field is still the machine\'s door',()=>{
+test('a door that Uptime repeats in the registration field is still the machine\'s door',()=>{
  assert.equal(aliasNumberMatches('S277',repeated),false,'277 is not 150');
  assert.equal(aliasNumberMatches('V105',repeated),false);
  assert.equal(aliasNumberMatches('T150',repeated),true,'another letter, the same number');

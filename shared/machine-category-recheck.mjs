@@ -1,6 +1,6 @@
 // Machine Category Re-check (owner, 24 Nov 2026): "if any vehicle or equipment is in VLB, ELB or LMV, the cards which are
 // auto scan or manual entry should validate to show error if any category is mismatch". A new card is stopped on save
-// (bookCategoryIssue in shared/equipment-kind.mjs); this rule finds the cards saved before, or whose machine Pulse has
+// (bookCategoryIssue in shared/equipment-kind.mjs); this rule finds the cards saved before, or whose machine Uptime has
 // since moved to another category, so a person can put them right. It reads the Equipment master as it is today.
 //
 // A card is listed when:
@@ -30,7 +30,7 @@ export function machineCategoryIssues(card,assets){
    const machine=assets.get(id);
    if(!machine||categoryOf(machine)==='equipment')continue;
    const label=doorOf(machine)||text(trip.equipmentName);
-   found.push({where:'trip',label,category:categoryLabel(machine),line:'Trip loading machine '+label+' is '+categoryLabel(machine)+' in the Equipment Master; a trip is loaded by an Equipment only. Correct the loading machine on the card, or its category in Pulse.'});
+   found.push({where:'trip',label,category:categoryLabel(machine),line:'Trip loading machine '+label+' is '+categoryLabel(machine)+' in the Equipment Master; a trip is loaded by an Equipment only. Correct the loading machine on the card, or its category in Uptime.'});
   }
  }
  return found;

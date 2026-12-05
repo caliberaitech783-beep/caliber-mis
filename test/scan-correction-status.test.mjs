@@ -13,7 +13,7 @@ test('saved corrections and remaining checks produce one truthful combined statu
  assert.equal((html.match(/role="status"/g)||[]).length,1);
  assert.match(html,/User input needed/);assert.match(html,/1 item needs checking\./);assert.match(html,/Corrections saved; review still required\./);assert.match(html,/<details open="">/);assert.match(html,/Select a shift/);assert.match(html,/scan-warning/);
  const saved=renderToStaticMarkup(React.createElement(Status,{status:'All scan corrections saved to MIS.'}));assert.match(saved,/scan-success/);assert.match(saved,/Corrections saved/);
- const failed=renderToStaticMarkup(React.createElement(Status,{status:'Not saved to MIS: offline',working:'Verifying equipment assignment in Pulse…'}));assert.match(failed,/Not saved to MIS: offline/);assert.doesNotMatch(failed,/System is working/);assert.match(failed,/scan-error/);assert.doesNotMatch(failed,/Corrections saved/);
+ const failed=renderToStaticMarkup(React.createElement(Status,{status:'Not saved to MIS: offline',working:'Verifying equipment assignment in Uptime…'}));assert.match(failed,/Not saved to MIS: offline/);assert.doesNotMatch(failed,/System is working/);assert.match(failed,/scan-error/);assert.doesNotMatch(failed,/Corrections saved/);
 });
 
 test('yellow issue messages use short wording without changing validation details',()=>{
@@ -33,11 +33,11 @@ test('active checks replace stale input prompts and advisory notes do not reques
 });
 
 test('buttons sit inside the yellow box only while input is needed',()=>{
- const button=React.createElement('button',null,'Retry Pulse lookup');
- const html=renderToStaticMarkup(React.createElement(Status,{errors:['BD hours not checked: Pulse did not answer in time.'],actions:button}));
- assert.match(html,/scan-correction-actions/);assert.match(html,/Retry Pulse lookup/);
+ const button=React.createElement('button',null,'Retry Uptime lookup');
+ const html=renderToStaticMarkup(React.createElement(Status,{errors:['BD hours not checked: Uptime did not answer in time.'],actions:button}));
+ assert.match(html,/scan-correction-actions/);assert.match(html,/Retry Uptime lookup/);
  const saved=renderToStaticMarkup(React.createElement(Status,{status:'All scan corrections saved to MIS.',actions:button}));
- assert.doesNotMatch(saved,/Retry Pulse lookup/);
+ assert.doesNotMatch(saved,/Retry Uptime lookup/);
 });
 
  test('edited corrections do not claim to be saved; advisory notes retain their meaning',()=>{

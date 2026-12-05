@@ -1,4 +1,4 @@
-// C-Dir against HR Pulse: the comparison that changes nothing (owner, 5 Dec 2026). Made-up people.
+// C-Dir against HR: the comparison that changes nothing (owner, 5 Dec 2026). Made-up people.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -25,7 +25,7 @@ test('a person is found by the number of the Employee ID and each lands in one g
  assert.deepEqual(out.different[1].differences,[{field:'status',label:'Status',cdir:'RESIGNED',hr:'Working',hrBlank:false}]);
  assert.deepEqual(out.onlyCdir.map(p=>[p.name,p.why]),[['Left Man',ONLY_CDIR_REASONS.left],['Old Erp Man',ONLY_CDIR_REASONS.notListed],['Never Touched',ONLY_CDIR_REASONS.notListed],
   ['Nobody Known',ONLY_CDIR_REASONS.notInMaster],['No Id Man',ONLY_CDIR_REASONS.noId]]);
- assert.deepEqual(out.onlyHr.map(p=>p.empId),['CMPL106','CMPL107'],'a person HR Pulse marks LEFT or does not list is not "only in HR Pulse"');
+ assert.deepEqual(out.onlyHr.map(p=>p.empId),['CMPL106','CMPL107'],'a person HR marks LEFT or does not list is not "only in HR"');
  const s=out.summary;
  assert.deepEqual([s.cdirLines,s.cdirPeople,s.hrPeople,s.matched,s.different,s.onlyCdir,s.onlyHr,s.vacant,s.resigned],[10,7,5,1,2,5,2,1,2]);
  assert.deepEqual(s.onlyHrByCategory,{DRIVER:2});

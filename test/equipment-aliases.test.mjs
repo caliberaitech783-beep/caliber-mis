@@ -46,7 +46,7 @@ test('an alias on the asset resolves written text everywhere a real door would',
  assert.deepEqual(draft.trips.map(r=>tripEquipmentSelectionValue(r,assets,site,2)),['179']);
 });
 
-test('the Pulse fleet hold accepts an alias on the Pulse record in both notations',()=>{
+test('the Uptime fleet hold accepts an alias on the Uptime record in both notations',()=>{
  const fleet=attachEquipmentAliases([{id:'p-179',door:'DEMO21-00179',currentLocation:site},{id:'p-131',door:'VPC131-00123',currentLocation:site},{id:'p-v131',door:'V131',currentLocation:site}],aliasRows,{by:'source'});
  assert.deepEqual(scanFleetIssues(fleet,{doorText:'V 131',location:site,trips:[{equipmentName:'L21'},{equipmentName:'LPC21'}]}),[]);
  const held=scanFleetIssues([{id:'p-179',door:'DEMO21-00179',currentLocation:site},{id:'p-131',door:'VPC131-00123',currentLocation:site},{id:'p-v131',door:'V131',currentLocation:site}],{doorText:'V 131',location:site,trips:[{equipmentName:'LPC21'}]});
@@ -64,7 +64,7 @@ async function database(){
  return pool;
 }
 
-test('aliases persist, attach to local and Pulse ids, refuse to shadow a real door, and can be revoked',async()=>{
+test('aliases persist, attach to local and Uptime ids, refuse to shadow a real door, and can be revoked',async()=>{
  const db=await database();
  const first=await createEquipmentAlias(db,{equipmentId:'1',writtenText:' l 21 ',site,book:'vlb',requestedBy:'mohit'});
  assert.equal(first.created,true);assert.equal(first.alias.written_key,'LPC21');assert.equal(first.alias.written_text,'l 21');

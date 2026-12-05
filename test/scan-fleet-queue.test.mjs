@@ -21,8 +21,8 @@ test('fleet work is bounded to two requests and coalesces queued and active keys
 
 test('failed fleet work releases its key, reports once and continues even if reporting fails',async()=>{
  const errors=[],queue=createScanFleetQueue({concurrency:1,onError:async error=>{errors.push(error.message);throw Error('logger failed');}}),done=[];
- queue.queue('first',()=>{throw Error('Pulse offline');});queue.queue('next',()=>done.push('next'));
- await tick();assert.deepEqual(errors,['Pulse offline']);assert.deepEqual(done,['next']);
+ queue.queue('first',()=>{throw Error('Uptime offline');});queue.queue('next',()=>done.push('next'));
+ await tick();assert.deepEqual(errors,['Uptime offline']);assert.deepEqual(done,['next']);
  assert.equal(queue.queue('first',()=>done.push('retry')),true);await tick();assert.deepEqual(done,['next','retry']);await queue.stop();
 });
 

@@ -2,7 +2,7 @@
 // everything it imports, followed through static and literal dynamic imports.
 // The engine deploy workflow redeploys the engine only when one of these files
 // (or the dependency lock) changed since the commit the engine is running, so
-// report and screen changes to Pulse-II never restart the scan engines.
+// report and screen changes to MIS never restart the scan engines.
 //
 //   node scripts/scan-engine-files.mjs            -> prints the file list
 //   node scripts/scan-engine-files.mjs <changed>  -> prints "changed=true|false"
