@@ -6,7 +6,7 @@ import {attendanceAnswer} from '../server/rules/attendance-read.mjs';
 import {strongest} from '../src/attendance-register-model.mjs';
 
 // Two sites (owner, 28 Nov 2026): dark yellow is back-to-back duties at two different sites, light yellow Shift A and Shift C
-// of one day at two sites. Shown in OT & Multiple Duties at both sites; not OT for HR and never sent to HR Pulse.
+// of one day at two sites. Shown in OT & Multiple Duties at both sites; not OT for HR and never sent to HR.
 const X='Sasti OC',Y='Jayant OC',date='2026-11-10',next='2026-11-11';
 // The sites run different Shift Master times, so a two-site case is judged by the shift code alone.
 const times={[X]:[['A','05:00','13:00'],['B','13:00','21:00'],['C','21:00','05:00']],[Y]:[['A','06:00','14:00'],['B','14:00','22:00'],['C','22:00','06:00']]};
@@ -102,7 +102,7 @@ test('the HR feed is unchanged: no yellow flag, no yellow case, the same lines a
  for(const records of [[card(X,1),card(Y,2)],[card(X,1),card(Y,3)],[card(X,3),card(Y,1,{day:next})]]){
   const hr=build(records,{to:next,parts:'hr-attendance'});
   assert.equal(hr.otDuties.length,2);
-  assert.ok(hr.otDuties.every(d=>d.flag==='normal'&&d.flagLabel==='Normal duty'),'no duty is coloured for HR Pulse');
+  assert.ok(hr.otDuties.every(d=>d.flag==='normal'&&d.flagLabel==='Normal duty'),'no duty is coloured for HR');
   assert.deepEqual(hr.ot,[]);
  }
  // With a same-site red case beside it, HR receives that red case only, as before.

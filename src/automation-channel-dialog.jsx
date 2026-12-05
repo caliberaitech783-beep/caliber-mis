@@ -29,7 +29,7 @@ export default function AutomationChannelDialog({row,request,onClose,onChanged})
   run(()=>request('/channel','DELETE',{key:row.key}),result=>{setView(result);changed.current=true;setNotice('Channel unlinked.');});};
  const copyText=async(value,label)=>{setNotice(await copy(value)?label+' copied.':'Copy did not work here: select the text and copy it by hand.');};
  const linked=view?.linked;
- const share=linked?.inviteLink?`Join the Caliber Pulse-II channel "${linked.title}" on Telegram for ${row.code} ${row.name}: ${linked.inviteLink}`:'';
+ const share=linked?.inviteLink?`Join the Caliber 1 MIS channel "${linked.title}" on Telegram for ${row.code} ${row.name}: ${linked.inviteLink}`:'';
  return <div className="automation-dialog-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)close();}}>
   <section className="automation-dialog" role="dialog" aria-modal="true" aria-labelledby="automation-channel-title">
    <header><h2 id="automation-channel-title"><span className="automation-code">{row.code}</span> {row.name}: Telegram channel</h2>
@@ -37,11 +37,11 @@ export default function AutomationChannelDialog({row,request,onClose,onChanged})
    {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
    {!view&&!error&&<p role="status">Loading…</p>}
    {view&&linked&&!setup&&<>
-    {linked.lost&&<p role="alert">The Pulse-II bot was removed from this channel or can no longer post in it{linked.lostAt?' ('+stamp(linked.lostAt)+' IST)':''}. Nothing is being posted. Make the bot an administrator again, or link another channel.</p>}
+    {linked.lost&&<p role="alert">The MIS bot was removed from this channel or can no longer post in it{linked.lostAt?' ('+stamp(linked.lostAt)+' IST)':''}. Nothing is being posted. Make the bot an administrator again, or link another channel.</p>}
     <dl className="automation-dialog-facts">
      <div><dt>Channel</dt><dd>{linked.title}</dd></div>
      <div><dt>Linked</dt><dd>{stamp(linked.linkedAt)} IST{linked.linkedBy?' by '+linked.linkedBy:''}</dd></div>
-     <div><dt>Join link</dt><dd>{linked.inviteLink?<a href={linked.inviteLink} target="_blank" rel="noreferrer">{linked.inviteLink}</a>:'No join link: give the Pulse-II bot "Invite users via link" in the channel and link it again, or share the channel from Telegram.'}</dd></div>
+     <div><dt>Join link</dt><dd>{linked.inviteLink?<a href={linked.inviteLink} target="_blank" rel="noreferrer">{linked.inviteLink}</a>:'No join link: give the MIS bot "Invite users via link" in the channel and link it again, or share the channel from Telegram.'}</dd></div>
     </dl>
     <p>Share the join link with the people who should follow this automation. Each person chooses in Telegram how it appears for them: sound, mute, pin or a folder. The personal Telegram messages of this automation continue as before.</p>
     <div className="automation-actions">
@@ -52,12 +52,12 @@ export default function AutomationChannelDialog({row,request,onClose,onChanged})
      <button type="button" disabled={busy} onClick={unlink}>Unlink channel</button>
     </div></>}
    {view&&!linked&&!setup&&<>
-    <p>Every {row.code} message is also posted once in a Telegram channel, and anyone you give the join link to can follow it. Telegram does not let a bot create a channel, so it is made once in Telegram; Pulse-II does the rest.</p>
+    <p>Every {row.code} message is also posted once in a Telegram channel, and anyone you give the join link to can follow it. Telegram does not let a bot create a channel, so it is made once in Telegram; MIS does the rest.</p>
     <div className="automation-actions"><button type="submit" disabled={busy} onClick={()=>void start()}>{busy?'Starting…':'Start'}</button></div></>}
    {setup&&<ol className="automation-steps">
     <li><b>Create the channel in Telegram.</b> Menu (or pencil) → New Channel. Name it <code>{setup.suggestedName}</code> <button type="button" className="automation-inline" onClick={()=>void copyText(setup.suggestedName,'Name')}>Copy name</button>. Private or public, as you like.</li>
-    <li><b>Make the Pulse-II bot an administrator.</b> Channel → Administrators → Add Admin → search <code>@{setup.botUsername}</code>. Keep <i>Post messages</i>, <i>Delete messages</i> and <i>Invite users via link</i> on, then Save.</li>
-    <li><b>Post this code in the channel:</b> <code className="automation-link-code">{setup.linkCode}</code> <button type="button" className="automation-inline" onClick={()=>void copyText(setup.linkCode,'Code')}>Copy code</button><br/>Pulse-II links the channel within a few seconds, removes the code and posts a welcome line. The code works once, for {setup.expiresInMinutes} minutes.</li>
+    <li><b>Make the MIS bot an administrator.</b> Channel → Administrators → Add Admin → search <code>@{setup.botUsername}</code>. Keep <i>Post messages</i>, <i>Delete messages</i> and <i>Invite users via link</i> on, then Save.</li>
+    <li><b>Post this code in the channel:</b> <code className="automation-link-code">{setup.linkCode}</code> <button type="button" className="automation-inline" onClick={()=>void copyText(setup.linkCode,'Code')}>Copy code</button><br/>MIS links the channel within a few seconds, removes the code and posts a welcome line. The code works once, for {setup.expiresInMinutes} minutes.</li>
     <li role="status" className="automation-waiting">Waiting for the code to be posted in the channel…</li>
    </ol>}
   </section>

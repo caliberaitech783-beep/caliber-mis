@@ -98,7 +98,7 @@ test('rescanned cards are skipped at upload across entries for the same date and
  // A genuinely new card is accepted and queued.
  const fresh=await upload(b02.id,drawCard({seed:4,writing:'NEW'}),4);
  assert.equal(fresh.status,201,JSON.stringify(fresh));assert.equal(fresh.data.duplicateSuspect,undefined);
- // Owner, 30 Nov 2026 (Pulse errors 6-10): the same paper in another shift's entry of the day is still the same paper.
+ // Owner, 30 Nov 2026 (Uptime errors 6-10): the same paper in another shift's entry of the day is still the same paper.
  const otherShift=await upload(other.id,drawCard({seed:1,writing:'S1',shiftX:3,noise:5}),1);
  assert.equal(otherShift.status,200,JSON.stringify(otherShift));assert.equal(otherShift.data.duplicateSkipped,true);assert.equal(otherShift.data.original.cardId,originals[0]);
  const view=await call('/api/scan-batches/'+b02.id);assert.equal(view.status,200,JSON.stringify(view));

@@ -1,5 +1,5 @@
 // Equipment master changes (add, edit, delete, import) are approved by one shared OTP sent to the
-// authorised mobiles. The same file is used by Pulse and Pulse-II; both servers expose
+// authorised mobiles. The same file is used by Uptime and MIS; both servers expose
 // POST /api/equipment-master/changes and POST /api/equipment-master/changes/:id/verify.
 export const validEquipmentOtp = code => /^\d{6}$/.test(String(code || '').trim());
 

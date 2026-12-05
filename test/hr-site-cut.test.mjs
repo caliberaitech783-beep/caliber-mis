@@ -1,18 +1,18 @@
-// Owner, 28 Nov 2026: "find why one MIS trip-card day takes 14 seconds and fix it", then "Yes, build it" for: Pulse-II
-// sends HR Pulse the chosen site only, so HR Pulse can read a site's whole week in one request.
-// Measured on live that day (HR Pulse Attendance roster, Majri OC, 1 to 28 Nov): 28 requests, each three days of all seven
-// sites (15.9 MB), 191 seconds, 94% of them spent in Pulse-II.
+// Owner, 28 Nov 2026: "find why one MIS trip-card day takes 14 seconds and fix it", then "Yes, build it" for: MIS
+// sends HR the chosen site only, so HR can read a site's whole week in one request.
+// Measured on live that day (HR Attendance roster, Majri OC, 1 to 28 Nov): 28 requests, each three days of all seven
+// sites (15.9 MB), 191 seconds, 94% of them spent in MIS.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sameSite,cutHrAnswerToSite,HR_FEED_SUPPORTS} from '../shared/hr-site-cut.mjs';
 
 const date='2026-11-16';
 const line=(site,employeeId,shift='S1',extra={})=>({date,site,siteKey:site.toLowerCase(),shift,employeeId,employeeKey:employeeId,employeeName:employeeId,...extra});
-// The same made-up answer as HR Pulse's own test of its copy of the rule (caliber-hr server/mis-attendance.test.mjs).
+// The same made-up answer as HR's own test of its copy of the rule (caliber-hr server/mis-attendance.test.mjs).
 const whole=()=>({
  attendanceEquipment:[line('Majri OC','CMLL1'),line('Sasti OC','CMLL9')],
  attendanceShifts:[{siteKey:'majri oc',date,shift:'S1',state:'closed',batch:'B1'},{siteKey:'sasti oc',date,shift:'S1',state:'closed',batch:'B2'}],
- // CMLL2 has a card at both sites in the same shift: HR Pulse must still see both to mark them.
+ // CMLL2 has a card at both sites in the same shift: HR must still see both to mark them.
  otDuties:[line('Majri OC','CMLL1'),line('Majri OC','CMLL2','S2'),line('Sasti OC','CMLL2','S2'),line('Sasti OC','CMLL9'),line('Jayant OC','CMLL7')],
  ot:[{site:'Sasti OC',siteKey:'sasti oc',employeeId:'CMLL9',schedule:''},{site:'Majri OC',siteKey:'majri oc',employeeId:'CMLL1',schedule:''}],
  performance:[line('Majri OC','CMLL1'),line('Jayant OC','CMLL7')],details:[line('Sasti OC','CMLL9')],exceptions:[line('Jayant OC','CMLL7','S1',{reason:'x'})],
@@ -36,7 +36,7 @@ test('the answer cut to one site keeps that site, the same person\'s same shift 
  assert.deepEqual(cut.ot.map(e=>e.employeeId),['CMLL1']);
  assert.deepEqual(cut.days,[{siteKey:'majri oc',date,lines:2,signature:'m'}]);
  assert.deepEqual(cut.pendingDays.map(d=>d.siteKey),['majri oc']);
- // HR Pulse is told the answer is cut, and which sites had lines before the cut.
+ // HR is told the answer is cut, and which sites had lines before the cut.
  assert.equal(cut.cut,'site');
  assert.deepEqual(cut.misSiteDays,{[date]:['Jayant OC','Majri OC','Sasti OC']});
  assert.deepEqual(cut.supports,['site-cut']);
@@ -54,7 +54,7 @@ test('a duty is kept whole: its card, its equipment lines and its details, even 
  assert.deepEqual(cut.details.map(d=>d.site+' '+d.employeeId),['Sasti OC CMLL2']);
 });
 
-test('what HR Pulse changed stays with the site, and an absence still names the site in misSiteDays',()=>{
+test('what HR changed stays with the site, and an absence still names the site in misSiteDays',()=>{
  const full=whole();
  full.hrChanges=[{...line('Majri OC','CMLL1'),id:'c1',mark:'absent',by:'hr',reason:'r',at:'t'},{...line('Jayant OC','CMLL7'),id:'c2',mark:'absent',by:'hr',reason:'r',at:'t'},{...line('Dudhichua OC','CMLL5'),id:'c3',mark:'absent',by:'hr',reason:'r',at:'t'}];
  const cut=cutHrAnswerToSite(full,'Majri OC');

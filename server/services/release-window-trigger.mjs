@@ -1,5 +1,5 @@
 // Backup trigger for the production release windows (06:00, 09:00, 12:00, 15:00, 18:00, 21:00, 00:00 IST).
-// GitHub starts timed workflow runs late or not at all, so Pulse-II, which runs all
+// GitHub starts timed workflow runs late or not at all, so MIS, which runs all
 // day, starts the release workflow itself in each window with the choice
 // "Scheduled window now". The workflow then runs the same checks as a timed run
 // (scripts/release-window.sh): nothing new on main, or past the window's hour,

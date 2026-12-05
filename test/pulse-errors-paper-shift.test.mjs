@@ -1,4 +1,4 @@
-// Pulse errors 6-10 (owner, 30 Nov 2026), case 10: Jayant V137, 15 Nov, Form 1724. One Shift B paper was saved twice,
+// Uptime errors 6-10 (owner, 30 Nov 2026), case 10: Jayant V137, 15 Nov, Form 1724. One Shift B paper was saved twice,
 // as Shift B (record 88545) and as Shift C (record 60432).
 import test from 'node:test';
 import assert from 'node:assert/strict';

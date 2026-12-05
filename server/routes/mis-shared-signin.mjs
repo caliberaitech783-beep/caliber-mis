@@ -14,7 +14,7 @@ export function misSignInAllowed(profile){
 const publicProfile=profile=>({role:profile.role,name:profile.name,login:profile.login,userType:profile.userType,assignedRole:profile.assignedRole,permissions:profile.permissions||{},preferredLanguage:profile.preferredLanguage||'en',secondaryLanguage:profile.secondaryLanguage||''});
 
 // Fixed endpoints, single-use authorization codes, S256 PKCE, server-held state,
-// and a separate MIS session. Pulse passwords/tokens never reach the MIS client.
+// and a separate MIS session. Uptime passwords/tokens never reach the MIS client.
 export function registerMisSharedSignIn(app,{pool,sessionStore,requireSession,mode=process.env.MIS_SSO_MODE||'off',issuer='https://pulse.cmll.in',client='https://pulse-ll.cmll.in',fetcher=fetch}){
   if(!['off','issuer','client'].includes(mode))throw Error('Invalid MIS sign-in mode.');
   const callback=client+'/api/mis-sso/callback';
@@ -29,7 +29,7 @@ export function registerMisSharedSignIn(app,{pool,sessionStore,requireSession,mo
   };
   app.get('/api/mis-sso/config',safe(async(_req,res)=>res.json({mode})));
   if(mode==='issuer'){
-    // An HttpOnly first-party cookie lets a new Pulse tab recognize an existing
+    // An HttpOnly first-party cookie lets a new Uptime tab recognize an existing
     // login even when the original tab uses sessionStorage instead of Remember me.
     app.use((req,res,next)=>{
       if(['/api/login','/api/change-initial-password','/api/password-reset/confirm'].includes(req.path)){
@@ -52,7 +52,7 @@ export function registerMisSharedSignIn(app,{pool,sessionStore,requireSession,mo
         const login=new URL('/',issuer);login.searchParams.set('misSignIn','1');login.searchParams.set('state',state);login.searchParams.set('code_challenge',challenge);
         return res.redirect(303,login.toString());
       }
-      if(!misSignInAllowed(profile))return res.status(403).json({error:'Your Pulse account is not assigned to MIS. Contact your administrator.'});
+      if(!misSignInAllowed(profile))return res.status(403).json({error:'Your Uptime account is not assigned to MIS. Contact your administrator.'});
       await pool.query('DELETE FROM mis_sso_codes WHERE expires_at<NOW()');
       const code=random();
       await pool.query("INSERT INTO mis_sso_codes(code_hash,challenge,session_token,expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '60 seconds')",[digest(code),challenge,token]);
@@ -80,13 +80,13 @@ export function registerMisSharedSignIn(app,{pool,sessionStore,requireSession,mo
     }));
   }
   if(mode==='client'){
-    app.post('/api/login',safe(async(_req,res)=>res.status(403).json({error:'Use shared Pulse sign-in for MIS.'})));
+    app.post('/api/login',safe(async(_req,res)=>res.status(403).json({error:'Use shared Uptime sign-in for MIS.'})));
     app.get('/api/mis-sso/start',safe(async(_req,res)=>{
       const state=random(),verifier=random();
       await pool.query('DELETE FROM mis_sso_pending WHERE expires_at<NOW()');
       await pool.query("INSERT INTO mis_sso_pending(state_hash,verifier,expires_at) VALUES($1,$2,NOW()+INTERVAL '5 minutes')",[digest(state),verifier]);
       res.cookie(stateCookie,state,{...cookieOptions,maxAge:300000});
-      // Reuse the existing Pulse session; its issuer prompts only when expired.
+      // Reuse the existing Uptime session; its issuer prompts only when expired.
       const target=new URL('/api/mis-sso/authorize',issuer);target.searchParams.set('state',state);target.searchParams.set('code_challenge',digest(verifier));
       res.redirect(303,target.toString());
     }));
@@ -97,7 +97,7 @@ export function registerMisSharedSignIn(app,{pool,sessionStore,requireSession,mo
       const {rows}=await pool.query('DELETE FROM mis_sso_pending WHERE state_hash=$1 AND expires_at>NOW() RETURNING verifier',[digest(state)]);
       if(!rows[0])return res.status(400).json({error:'Shared sign-in request has expired. Start again from MIS.'});
       const result=await request('/api/mis-sso/exchange',{code,verifier:rows[0].verifier});
-      if(!result||!valid(result.grant)||!misSignInAllowed(result.profile))return res.status(401).json({error:'Pulse could not authorize MIS access.'});
+      if(!result||!valid(result.grant)||!misSignInAllowed(result.profile))return res.status(401).json({error:'Uptime could not authorize MIS access.'});
       const token=randomUUID();
       await sessionStore.create({token,...publicProfile(result.profile)});
       await pool.query('INSERT INTO mis_sso_sessions(session_token,grant_token) VALUES($1,$2)',[token,result.grant]);
@@ -115,7 +115,7 @@ export function registerMisSharedSignIn(app,{pool,sessionStore,requireSession,mo
     if(mode!=='client'||!session)return session;
     const {rows}=await pool.query('SELECT grant_token FROM mis_sso_sessions WHERE session_token=$1',[token]);
     if(!rows[0])return null;
-    // Recheck Pulse on every authenticated request: logout/revocation never
+    // Recheck Uptime on every authenticated request: logout/revocation never
     // leaves an independent, long-lived MIS session authorized accidentally.
     const result=await request('/api/mis-sso/validate',{grant:rows[0].grant_token});
     return result&&misSignInAllowed(result.profile)?{...session,...publicProfile(result.profile)}:null;

@@ -83,7 +83,7 @@ test('every Trip Timing step, with and without the exception time and the filter
  assert.ok(compared>150,compared+' answers compared');
 });
 
-test('every Loading (Chart) step and BD tab, with Pulse read now and the filters, is the screen\'s own working',()=>{
+test('every Loading (Chart) step and BD tab, with Uptime read now and the filters, is the screen\'s own working',()=>{
  const engine=engineFor();
  let compared=0;
  const check=(filters,state,pulse=null)=>{
@@ -130,7 +130,7 @@ test('an open breakdown keeps counting: the held machine shifts are worked out a
  const open=state=>json(engine.answer({key:'k',id:'loading',filters:FILTERS,state}));
  const five=open({mode:'idle',site:EVERY,category:{key:EVERY},item:{key:EVERY}});
  const down=five.view.notWorked.find(e=>(e.bdRequests||[]).some(r=>r.ongoing));
- assert.ok(down,'the made-up reading has a breakdown still open in Pulse');
+ assert.ok(down,'the made-up reading has a breakdown still open in Uptime');
  const state={mode:'idle',site:EVERY,category:{key:EVERY},item:{key:EVERY},bdShift:down.id};
  const before=open(state).view.bdRows.find(r=>r.ongoing).totalMinutes;
  clock.now+=10*60000;

@@ -39,7 +39,7 @@ test('the summary: the site on top, one line per sheet, and the tab to open',()=
  const text=noticeMessage({site:'Majri OC',items:[
   {kind:'saved',month:'2026-11',calcNo:'SC-0003',details:{by:'Office <HR>',employees:112,toPay:3842610}},
   {kind:'returned-rhr',month:'2026-11',calcNo:'SC-0003',details:{by:'Director One',role:'Director',remark:'Two advances entered twice'}}]});
- assert.match(text,/^<blockquote>💰 <b>PULSE-II · SALARY<\/b>\nWaiting for you<\/blockquote>\n📍 <b>MAJRI OC<\/b>\n/);
+ assert.match(text,/^<blockquote>💰 <b>MIS · SALARY<\/b>\nWaiting for you<\/blockquote>\n📍 <b>MAJRI OC<\/b>\n/);
  assert.match(text,/• <b>SC-0003 · November 2026<\/b>: saved by Office &lt;HR&gt; · 112 employees · to pay ₹38,42,610\. Waiting for your review/);
  assert.match(text,/sent back to you by Director One \(Director\): “Two advances entered twice”\. Review it again\./);
  assert.match(text,/Open: Masters › Salary Processing › Review and approval$/);

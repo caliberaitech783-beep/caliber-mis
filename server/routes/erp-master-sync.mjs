@@ -1,10 +1,10 @@
 import {MASTER_SYNC_INTERVAL_MS} from '../rules/master-sync-schedule.mjs';
 import {validateAttachment} from '../rules/attachment-validation.mjs';
 import {readErpSnapshot} from '../services/erp-master-source.mjs';
-// Owner, 4 Dec 2026: HR Pulse is the only employee master; Pulse-II synchronises two ways with it and with nothing else.
+// Owner, 4 Dec 2026: HR is the only employee master; MIS synchronises two ways with it and with nothing else.
 // The Oracle / ERP connection copies only the masters in ERP_MASTER_FIELDS (Work Order, Financial Year, Company);
 // any other name, an employee list included, is refused before Oracle is read.
-export const ERP_ONLY_MASTERS='Only Work Order, Financial Year and Company masters come from Oracle. Employees come only from HR Pulse.';
+export const ERP_ONLY_MASTERS='Only Work Order, Financial Year and Company masters come from Oracle. Employees come only from HR.';
 import {ERP_MASTER_FIELDS,WORK_BASIC_FIELDS} from '../../shared/erp-master-fields.mjs';
 import {randomUUID} from 'node:crypto';
 export const ERP_MASTER_SCHEMA=`CREATE TABLE IF NOT EXISTS erp_master_links(master_name TEXT NOT NULL,source_key TEXT NOT NULL,local_id BIGINT NOT NULL REFERENCES master_records(id) ON DELETE CASCADE,PRIMARY KEY(master_name,source_key),UNIQUE(local_id));CREATE TABLE IF NOT EXISTS erp_master_sync_state(id INTEGER PRIMARY KEY CHECK(id=1),last_success TIMESTAMPTZ,counts JSONB,error TEXT);CREATE TABLE IF NOT EXISTS erp_master_attachments(id BIGSERIAL PRIMARY KEY,master_id BIGINT NOT NULL REFERENCES master_records(id) ON DELETE CASCADE,attribute TEXT NOT NULL,filename TEXT NOT NULL,content BYTEA NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`;

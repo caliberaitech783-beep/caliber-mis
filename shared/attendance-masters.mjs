@@ -5,7 +5,7 @@
 // One record is one person on one VTC course or one OD, From date to To date, at a site of the login. Every day of it
 // that has arrived (up to today, India) is present: the record writes one entry per day into mis_shift_attendance with
 // the reason VTC_TRAINING_REASON or OD_REASON in TRAINING_SHIFT (shared/vtc-training.mjs), so Attendance Batch-wise /
-// Month-wise, the HR feed (HR Pulse's muster) and the sheet checks count it as they count VTC Training. A VTC still
+// Month-wise, the HR feed (HR's muster) and the sheet checks count it as they count VTC Training. A VTC still
 // running may end after today; each later day is written on its own date (server/routes/attendance-masters.mjs).
 // A day on which the person also has a card counts once, as that duty (server/rules/manpower-report.mjs).
 import {VTC_TRAINING_REASON,OD_REASON,indiaToday} from './vtc-training.mjs';

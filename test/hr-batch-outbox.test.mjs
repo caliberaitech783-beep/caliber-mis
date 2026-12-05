@@ -1,10 +1,10 @@
 // Asked for on 29 Nov 2026: a closed batch is approved on Telegram by Site HR → Office HR → RHR → Director. The bot
-// is in HR Pulse; Pulse-II tells it when a batch is closed or reopened.
+// is in HR; MIS tells it when a batch is closed or reopened.
 //   - Close batch and Reopen each write one line with the batch, in their own transaction; the line is sent to
-//     HR Pulse at once and again every minute until HR Pulse answers;
+//     HR at once and again every minute until HR answers;
 //   - it is off until HR_BATCH_APPROVAL=1, a fault never stops a batch from closing, and a line that waited two
 //     days is given up instead of being sent late;
-//   - the approval holds nothing back in Pulse-II.
+//   - the approval holds nothing back in MIS.
 // The batch, people and numbers below are made up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,7 +40,7 @@ async function fixture({enabled=true}={}){
  return {db,pool,outbox,hr,state,posted,errors,card,closing,lines,close:()=>db.close()};
 }
 
-test('what HR Pulse is told: the batch, its closing number, and its cards',async()=>{
+test('what HR is told: the batch, its closing number, and its cards',async()=>{
  const f=await fixture();
  try{
   await f.card('vehicle',{employeeId:'cmll101',assetId:'11',completedTrips:20},{batchEntry:'vlb'});
@@ -96,25 +96,25 @@ test('a close writes its line in the same transaction, and a fault never stops t
  }finally{await f.close();}
 });
 
-test('a line is sent until HR Pulse answers, then never again; one that waited two days is given up',async()=>{
+test('a line is sent until HR answers, then never again; one that waited two days is given up',async()=>{
  const f=await fixture();
  try{
   await f.outbox.ensure();
   await f.closing(batch);
   f.state.connected=false;
   assert.deepEqual(await f.outbox.flush(),{sent:0,failed:0,skipped:'not connected'});
-  f.state.connected=true;f.state.fail='HR Pulse refused the batch (503).';
+  f.state.connected=true;f.state.fail='HR refused the batch (503).';
   assert.deepEqual(await f.outbox.flush(),{sent:0,failed:1});
   let status=await f.outbox.status();
-  assert.deepEqual([status.waiting,status.notSent[0].batch,status.notSent[0].tries,status.notSent[0].detail],[1,batch.name,1,'HR Pulse refused the batch (503).']);
-  // HR Pulse answers that the Site HR has not linked the bot yet: taken, and shown until they do.
+  assert.deepEqual([status.waiting,status.notSent[0].batch,status.notSent[0].tries,status.notSent[0].detail],[1,batch.name,1,'HR refused the batch (503).']);
+  // HR answers that the Site HR has not linked the bot yet: taken, and shown until they do.
   f.state.fail='';f.state.answers.push({received:true,outcome:'waiting',detail:'Site HR of Sasti is not linked on Telegram yet.'});
   const [first,second]=await Promise.all([f.outbox.flush(),f.outbox.flush()]);
   assert.deepEqual([first,second,f.posted.length],[{sent:1,failed:0},{sent:1,failed:0},2],'two callers share one send');
   assert.deepEqual(await f.outbox.flush(),{sent:0,failed:0});
   status=await f.outbox.status();
   assert.deepEqual([status.waiting,status.notReached.map(line=>line.outcome)],[0,['waiting']]);
-  // Two days without HR Pulse: the old line is not sent late.
+  // Two days without HR: the old line is not sent late.
   await f.closing({...batch,closure_revision:2});
   await f.db.query(`UPDATE mis_hr_batch_outbox SET created_at=NOW()-INTERVAL '${BATCH_EVENT_KEEP_HOURS+1} hours' WHERE event_id=$1`,[ID+':2:closed']);
   const before=f.posted.length;
@@ -124,7 +124,7 @@ test('a line is sent until HR Pulse answers, then never again; one that waited t
  }finally{await f.close();}
 });
 
-test('the call to HR Pulse is signed with Pulse-II\'s key',async()=>{
+test('the call to HR is signed with MIS\'s key',async()=>{
  const calls=[];
  const request=async(url,init)=>{calls.push({url:String(url),init});return new Response(JSON.stringify({received:true,outcome:'sent',detail:'ok'}),{status:200,headers:{'Content-Type':'application/json'}});};
  const hr=createHrEmployeeSync({pool:{query:async()=>({rows:[]})},key:'k'.repeat(40),base:'https://hr.example',request});
@@ -132,8 +132,8 @@ test('the call to HR Pulse is signed with Pulse-II\'s key',async()=>{
  assert.deepEqual(await hr.sendBatchEvent(event),{received:true,outcome:'sent',detail:'ok'});
  assert.equal(calls[0].url,'https://hr.example/api/integrations/mis/trip-batch');
  assert.deepEqual([calls[0].init.method,calls[0].init.headers['X-MIS-Sync-Key'],JSON.parse(calls[0].init.body).eventId],['POST','k'.repeat(40),ID+':1:closed']);
- const refused=createHrEmployeeSync({pool:{},key:'k'.repeat(40),base:'https://hr.example',request:async()=>new Response('{"error":"Invalid Pulse-II sync key"}',{status:401})});
- await assert.rejects(refused.sendBatchEvent(event),/HR Pulse refused the batch \(401: Invalid Pulse-II sync key\)/);
+ const refused=createHrEmployeeSync({pool:{},key:'k'.repeat(40),base:'https://hr.example',request:async()=>new Response('{"error":"Invalid MIS sync key"}',{status:401})});
+ await assert.rejects(refused.sendBatchEvent(event),/HR refused the batch \(401: Invalid MIS sync key\)/);
  await assert.rejects(createHrEmployeeSync({pool:{},key:''}).sendBatchEvent(event),{status:503});
 });
 

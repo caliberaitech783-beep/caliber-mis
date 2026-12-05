@@ -48,7 +48,7 @@ test("an impossible same-day AM ETC is recovered as PM before alerts are calcula
   assert.equal(alerts.find(alert => alert.type === "etc-overdue")?.detail, "Expected back on road 1 hour ago and the request is still Open.");
 });
 
-test("an accepted request is never described as Open in Info Pulse alerts", () => {
+test("an accepted request is never described as Open in Info Uptime alerts", () => {
   const request = {ref: "REQ-ACCEPTED", status: "Open", acceptedAt: "2026-09-15 11:00:00", start: "2026-09-15 10:00:00", expectedCompletionAt: "2026-09-15 12:00:00"};
   const alerts = aiFeederAlerts([request], {role: "Admin", now: parseIstTimestamp("2026-09-15 13:00")});
   assert.equal(alerts.find(alert => alert.type === "etc-overdue")?.detail, "Expected back on road 1 hour ago and the request is still Accepted.");
@@ -161,7 +161,7 @@ test("the full feed is counted even when more than sixty alerts exist", () => {
   assert.equal(new Set(alerts.map(alert => alert.ref)).size, 100);
 });
 
-test("Info Pulse request scope follows operational, manager, admin, and Director access", () => {
+test("Info Uptime request scope follows operational, manager, admin, and Director access", () => {
   const requests = [
     {ref:"REQ-S",site:"Sasti OC"},
     {ref:"REQ-M",site:"Majri OC"},
@@ -184,13 +184,13 @@ test("Info Pulse request scope follows operational, manager, admin, and Director
   assert.equal(infoPulseRequestScope(directorSession,{managerSites:"Sasti OC"}).label,"All regions");
 });
 
-test("Info Pulse fails closed when an operational user has no assigned location", () => {
+test("Info Uptime fails closed when an operational user has no assigned location", () => {
   const scope=infoPulseRequestScope({role:"normal",assignedRole:"Production User"},{});
   assert.equal(scope.label,"No location assigned");
   assert.deepEqual(scopeInfoPulseRequests([{ref:"REQ-1",site:"Sasti OC"}],scope),[]);
 });
 
-test("Info Pulse retains its scoped countdown behavior while staying absent from MIS chrome", () => {
+test("Info Uptime retains its scoped countdown behavior while staying absent from MIS chrome", () => {
   const mainSource = fs.readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
   const styles = fs.readFileSync(new URL("../src/ai-feeder.css", import.meta.url), "utf8");
   const serverSource = fs.readFileSync(new URL("../server.mjs", import.meta.url), "utf8");
@@ -222,7 +222,7 @@ test("Info Pulse retains its scoped countdown behavior while staying absent from
   assert.match(styles, /\.ai-feeder-trigger\s*\{[^}]*font-size:\s*14px;[^}]*font-weight:\s*800;/s);
   assert.match(styles, /\.ai-feeder-kicker\s*\{[^}]*font-size:\s*11px;[^}]*font-weight:\s*800;/s);
   assert.match(mainSource, /className="ai-feeder-dot"/);
-  // MIS no longer mounts Info Pulse in any application shell.
+  // MIS no longer mounts Info Uptime in any application shell.
   assert.equal((mainSource.match(/<AiFeeder\b/g) || []).length, 0);
   // \b keeps <AiFeederPanel out of this count; the panel takes a session of its own.
   assert.equal((mainSource.match(/<AiFeeder\b[^>]*session=\{session\}/g) || []).length, 0);

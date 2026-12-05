@@ -1,8 +1,8 @@
-// Owner, 23 Nov 2026: "Pulse HR is now the final authority for employee master. All the creation, edit, and delete
-// will only happen from Pulse HR ... any data entered in Pulse HR should be auto synchronized on minute to minute
-// basis with Pulse 2."
-//   - HR Pulse says which employee numbers changed and gives every line those people have now;
-//   - Pulse-II applies only those people: details taken, a new person added, LEFT and removed people switched off
+// Owner, 23 Nov 2026: "Uptime HR is now the final authority for employee master. All the creation, edit, and delete
+// will only happen from Uptime HR ... any data entered in Uptime HR should be auto synchronized on minute to minute
+// basis with Uptime 2."
+//   - HR says which employee numbers changed and gives every line those people have now;
+//   - MIS applies only those people: details taken, a new person added, LEFT and removed people switched off
 //     (never deleted), another site as a dated move;
 //   - what could put a wrong person on a number is held and nothing changes for it;
 //   - the copy starts only after a person applied a Preview, and stops itself when one minute would switch off
@@ -39,7 +39,7 @@ test('the same person, and two people',()=>{
  assert.equal(nameKey(' ram  kumar-yadav '),'RAM KUMAR YADAV');
 });
 
-test('one line in HR Pulse: the details are taken, a person Pulse-II does not have is added, and an unchanged person is not written',()=>{
+test('one line in HR: the details are taken, a person MIS does not have is added, and an unchanged person is not written',()=>{
  const existing=[row(1,person(7001,'OLD SPELLING MAN',MAJRI)),row(2,person(7002,'SAME MAN',MAJRI))];
  const plan=planHrChanges(existing,['7001','7002','22501'],[
   hrLine(7001,'OLD SPELING MAN','Majri OB',{designation:'VOLVO DRIVER',reportingTo:'A MANAGER',contact:'9000000001'}),
@@ -54,7 +54,7 @@ test('one line in HR Pulse: the details are taken, a person Pulse-II does not ha
  assert.deepEqual(plan.summary,{people:3,added:1,updated:1,unchanged:1,removed:0,left:0,moved:0,held:0,switchedOff:0});
 });
 
-test('Working Hours set in HR Pulse is copied as "12 hours", and an unchanged or unset value writes nothing',()=>{
+test('Working Hours set in HR is copied as "12 hours", and an unchanged or unset value writes nothing',()=>{
  assert.deepEqual([12,8,9,10,11,'12',null,undefined,'',0,7,24].map(hrWorkingHours),['12 hours','8 hours','9 hours','10 hours','11 hours','12 hours','','','','','','']);
  assert.ok(HR_CHANGE_EXISTING_FIELDS.includes('hrWorkingHours'),'the saved value is read, so the nightly match does not write it again');
  const existing=[row(1,person(7001,'HOURS MAN',MAJRI)),row(2,person(7002,'SAME HOURS',MAJRI,{hrWorkingHours:'12 hours'})),row(3,person(7003,'NO HOURS',MAJRI))];
@@ -63,15 +63,15 @@ test('Working Hours set in HR Pulse is copied as "12 hours", and an unchanged or
   hrLine(7003,'NO HOURS','Majri OB',{workingHours:null}),hrLine(22502,'NEW HOURS','Sasti OB',{workingHours:8})],{now:'2026-11-28T09:00:00.000Z'});
  assert.deepEqual(plan.updates,[{id:'1',patch:{hrWorkingHours:'12 hours',hrCopiedAt:'2026-11-28T09:00:00.000Z'}}]);
  assert.equal(plan.inserts[0].hrWorkingHours,'8 hours');
- // An HR Pulse that does not send the field yet changes nobody.
+ // An HR that does not send the field yet changes nobody.
  assert.deepEqual(planHrChanges([row(3,person(7003,'NO HOURS',MAJRI))],['7003'],[hrLine(7003,'NO HOURS')]).updates,[]);
 });
 
-test('LEFT and removed in HR Pulse: the person is switched off, never deleted',()=>{
+test('LEFT and removed in HR: the person is switched off, never deleted',()=>{
  const existing=[row(1,person(7001,'LEAVING MAN',MAJRI)),row(2,person(7002,'REMOVED MAN',MAJRI)),row(3,person(7003,'ALREADY OFF',MAJRI,{hrListed:false}))];
  const plan=planHrChanges(existing,['7001','7002','7003'],[hrLine(7001,'LEAVING MAN','Majri OB',{status:'left',leavingDate:'2026-11-20T00:00:00Z'})],{now:'2026-11-23T09:00:00.000Z'});
  assert.deepEqual(plan.updates,[{id:'1',patch:{hrStatus:'LEFT',status:'Left',hrLeft:true,hrLeavingDate:'2026-11-20',hrCopiedAt:'2026-11-23T09:00:00.000Z'}}]);
- assert.deepEqual(plan.offIds,['2'],'the line HR Pulse no longer holds; a person already off is left alone');
+ assert.deepEqual(plan.offIds,['2'],'the line HR no longer holds; a person already off is left alone');
  assert.deepEqual([plan.summary.left,plan.summary.removed,plan.summary.switchedOff],[1,1,2]);
  assert.equal(employeeOnHrList({...existing[0].record_data,...plan.updates[0].patch}),false,'a LEFT person is never matched on a new card');
 });
@@ -82,22 +82,22 @@ test('what could put a wrong person on a number is held, and nothing changes for
  const plan=planHrChanges(existing,['7001','7002','7003','7004'],lines);
  assert.deepEqual([plan.updates,plan.inserts,plan.offIds,plan.moves],[[],[],[],[]]);
  assert.deepEqual(plan.held.map(item=>[item.number,item.employeeId,item.reason]),[['7001','CMLL7001','other-name'],['7002','CMLL7002','old-person'],['7003','CMLL7003','two-lines'],['7004','CMLL7004','no-name']]);
- assert.match(plan.held[0].detail,/WORKING DRIVER in Pulse-II, COMPLETELY OTHER in HR Pulse/);
+ assert.match(plan.held[0].detail,/WORKING DRIVER in MIS, COMPLETELY OTHER in HR/);
  assert.match(plan.held[1].detail,/belongs to OLD ERP PERSON, who is not on HR's list/);
- assert.match(plan.held[2].detail,/CMLL7003 is on 2 lines in HR Pulse/);
+ assert.match(plan.held[2].detail,/CMLL7003 is on 2 lines in HR/);
  assert.equal(plan.summary.held,4);
  // A name an administrator has looked at and accepted is taken.
  const accepted=planHrChanges(existing,['7001'],lines,{accepted:{7001:nameKey('COMPLETELY OTHER')}});
  assert.deepEqual([accepted.held,accepted.updates[0].patch.name,accepted.clear],[[],'COMPLETELY OTHER',['7001']]);
 });
 
-test('another site in HR Pulse is a move; a site set by an OTP in Pulse-II is never pulled back',()=>{
+test('another site in HR is a move; a site set by an OTP in MIS is never pulled back',()=>{
  const existing=[row(1,person(7001,'MOVING MAN',MAJRI)),row(2,person(7002,'OTP MOVED MAN',SASTI,{siteLockedAt:'2026-11-23T05:00:00Z',siteLockedBy:'sasti.operator'})),
   row(3,person(7003,'HR MOVED MAN',SASTI,{siteLockedAt:'2026-11-23T05:00:00Z',siteLockedBy:'hr-transfer'})),row(4,person(7004,'OFFICE BOUND',MAJRI)),row(5,person(7005,'NO SITE MAN',''))];
  const plan=planHrChanges(existing,['7001','7002','7003','7004','7005'],[hrLine(7001,'MOVING MAN','Sasti OB'),hrLine(7002,'OTP MOVED MAN','Majri OB'),hrLine(7003,'HR MOVED MAN','Majri OB'),hrLine(7004,'OFFICE BOUND','Nagpur CO'),hrLine(7005,'NO SITE MAN','Sasti OB')]);
  assert.deepEqual(plan.moves.map(move=>[move.id,move.from,move.to]),[['1',MAJRI,SASTI],['3',SASTI,MAJRI]]);
  assert.deepEqual(plan.held.map(item=>[item.number,item.reason]),[['7002','site-by-otp'],['7004','site-not-ours']]);
- assert.match(plan.held[0].detail,/moved this worker to Sasti OC with an OTP; HR Pulse still shows Majri OB/);
+ assert.match(plan.held[0].detail,/moved this worker to Sasti OC with an OTP; HR still shows Majri OB/);
  const placed=plan.updates.find(update=>update.id==='5').patch;
  assert.deepEqual([placed.site,placed.currentLocation],[SASTI,SASTI],'a worker with no site takes HR\'s');
  assert.equal(plan.updates.some(update=>'site' in update.patch&&update.id!=='5'),false,'a site is never changed by a plain patch');
@@ -135,7 +135,7 @@ async function fixture({people=[],locked=true}={}){
  };
  const pool={query,connect:async()=>({query,release(){}})};
  const state={now:START,locked,feeds:[],fail:null,ready:true,all:[]},asked=[],alerts=[];
- // HR Pulse: each call hands out the next prepared answer; with none prepared, nothing changed.
+ // HR: each call hands out the next prepared answer; with none prepared, nothing changed.
  const hr={configured:()=>true,
   changes:async after=>{asked.push(String(after));if(state.fail)throw Object.assign(new Error(state.fail),{status:502});if(!state.ready)return {ready:false,after,latest:after,more:false,numbers:[],employees:[]};
    const next=state.feeds.shift();return next?{ready:true,after,more:false,...next}:{ready:true,after,latest:String(after),more:false,numbers:[],employees:[]};},
@@ -162,7 +162,7 @@ test('it starts only after a person applied the Preview; then one minute copies 
  try{
   f.state.feeds.push({latest:'5',numbers:['7001'],employees:[hrLine(7001,'FIRST MAN RENAMED')]});
   assert.deepEqual(await f.minute(),{skipped:'not started'});
-  assert.deepEqual([f.asked,(await f.all())[0].name],[[],'FIRST MAN'],'HR Pulse is not even asked before the start');
+  assert.deepEqual([f.asked,(await f.all())[0].name],[[],'FIRST MAN'],'HR is not even asked before the start');
   await f.copy.start({by:'owner'});
   assert.deepEqual([(await f.copy.status()).started,(await f.saved()).startedBy],[true,'owner']);
 
@@ -172,7 +172,7 @@ test('it starts only after a person applied the Preview; then one minute copies 
    hrLine(7004,'MOVING MAN','Sasti OB'),hrLine(22501,'NEW JOINER','Sasti OB')]});
   const done=await f.minute();
   assert.deepEqual([done.ok,done.changed,done.held],[true,5,0]);
-  // The moved worker counts as updated too: the site HR Pulse writes is noted on the line.
+  // The moved worker counts as updated too: the site HR writes is noted on the line.
   assert.deepEqual(done.summary,{people:5,added:1,updated:3,unchanged:0,removed:1,left:1,moved:1,held:0,switchedOff:2});
   const [first,leaving,removed,moving,joiner]=await f.all();
   assert.deepEqual([first.currentDesignationName,first.employeeMasterRevision,first.panNo],['VOLVO DRIVER',4,'KEEP7001'],'details taken, everything else of the record kept');
@@ -211,7 +211,7 @@ test('it stops itself when one minute would switch off more than 50 people, and 
   assert.match(state.stopped.reason,/would switch off 51 people \(removed 51, marked LEFT 0\)\. Nothing was applied\. Open Preview on Sync all masters, check and apply\./);
   assert.equal(state.seq,undefined,'the change number is not moved on');
   assert.deepEqual(f.alerts.map(a=>a.key.split(':').slice(0,2).join(':')),['hr-employee-copy:stopped']);
-  assert.match(f.alerts[0].message,/stopped the Employee Master copy from HR Pulse at 14:31 IST/);
+  assert.match(f.alerts[0].message,/stopped the Employee Master copy from HR at 14:31 IST/);
   // Stopped: later minutes do nothing until a person has applied the Preview again.
   const asked=f.asked.length;
   assert.deepEqual(await f.minute(),{skipped:'stopped'});
@@ -226,7 +226,7 @@ test('it stops itself when one minute would switch off more than 50 people, and 
  }finally{await f.close();}
 });
 
-test('a held change is told once, stays on the list until HR Pulse corrects it, and a changed name can be accepted',async()=>{
+test('a held change is told once, stays on the list until HR corrects it, and a changed name can be accepted',async()=>{
  const f=await fixture({people:[person(7001,'WORKING DRIVER',MAJRI),person(7003,'TWICE MAN',MAJRI)]});
  try{
   await f.copy.start({by:'owner'});
@@ -240,12 +240,12 @@ test('a held change is told once, stays on the list until HR Pulse corrects it, 
   f.state.feeds.push({latest:'3',numbers:['7001','7003'],employees:[clash,hrLine(7003,'TWICE MAN','Majri OB'),hrLine(7003,'TWICE MAN','Sasti OB')]});
   await f.minute();
   assert.equal(f.alerts.length,1);
-  // HR Pulse removes the second line of 7003: it is copied and leaves the held list.
+  // HR removes the second line of 7003: it is copied and leaves the held list.
   f.state.feeds.push({latest:'4',numbers:['7003'],employees:[hrLine(7003,'TWICE MAN','Majri OB',{contact:'9000000003'})]});
   await f.minute();
   assert.deepEqual((await f.copy.status()).held.map(item=>item.number),['7001']);
   assert.equal((await f.all())[1].hrContact,'9000000003');
-  // Only a changed name can be accepted here; the administrator's yes copies it from HR Pulse's list.
+  // Only a changed name can be accepted here; the administrator's yes copies it from HR's list.
   await assert.rejects(f.copy.accept('7003',{by:'admin'}),{status:404});
   f.state.all=[clash,hrLine(7003,'TWICE MAN')];
   assert.deepEqual(await f.copy.accept('CMLL7001',{by:'admin'}),{accepted:true,name:'COMPLETELY OTHER',stillHeld:false});
@@ -256,7 +256,7 @@ test('a held change is told once, stays on the list until HR Pulse corrects it, 
  }finally{await f.close();}
 });
 
-test('HR Pulse not answering: nothing changes, the owner is told once after ten minutes, and it carries on by itself',async()=>{
+test('HR not answering: nothing changes, the owner is told once after ten minutes, and it carries on by itself',async()=>{
  const f=await fixture({people:[person(7001,'FIRST MAN',MAJRI)]});
  try{
   await f.copy.start({by:'owner'});
@@ -265,13 +265,13 @@ test('HR Pulse not answering: nothing changes, the owner is told once after ten 
   assert.equal(f.alerts.length,0,'not within the first ten minutes');
   await f.minute();await f.minute();
   assert.deepEqual(f.alerts.map(a=>a.key.split(':').slice(0,2).join(':')),['hr-employee-copy:silent']);
-  assert.match(f.alerts[0].message,/has not been able to copy Employee Master from HR Pulse since 14:31 IST/);
+  assert.match(f.alerts[0].message,/has not been able to copy Employee Master from HR since 14:31 IST/);
   assert.equal((await f.copy.status()).error,'HR did not answer. Existing data retained.');
   f.state.fail=null;
   f.state.feeds.push({latest:'2',numbers:['7001'],employees:[hrLine(7001,'FIRST MAN','Majri OB',{contact:'9'})]});
   assert.equal((await f.minute()).ok,true);
   assert.deepEqual([(await f.copy.status()).error,(await f.all())[0].hrContact],['','9']);
-  // HR Pulse without its change list yet: said plainly, nothing else happens.
+  // HR without its change list yet: said plainly, nothing else happens.
   f.state.ready=false;
   assert.deepEqual(await f.minute(),{ok:false,notReady:true});
   assert.match((await f.copy.status()).error,/change list is not ready yet/);
@@ -293,7 +293,7 @@ test('one server at a time, and not twice in one minute',async()=>{
  }finally{await f.close();}
 });
 
-test('Pulse-II asks HR Pulse for the changes after the number it holds, with its own key',async()=>{
+test('MIS asks HR for the changes after the number it holds, with its own key',async()=>{
  const calls=[];
  const sync=createHrEmployeeSync({pool:{query:async()=>({rows:[]})},key:'s'.repeat(40),base:'https://hr.test',request:async(url,options)=>{calls.push([String(url),options.headers['X-MIS-Sync-Key'].length]);return new Response(JSON.stringify({ready:true,latest:'12',numbers:[],employees:[]}),{status:200,headers:{'Content-Type':'application/json'}});}});
  assert.equal((await sync.changes('12')).latest,'12');
@@ -311,7 +311,7 @@ test('every minute: a newly approved HR transfer is copied at once, a waiting on
   const copy={status:async()=>({started:true,held:[]}),tick:async()=>{ticks.push(1);return {ok:true,changed:0};},start:async()=>{},accept:async()=>({})};
   const sync=registerMasterSync(express(),{pool:f.pool,pulse:{status:()=>({connected:true,busy:false})},erp:{status:async()=>({configured:false})},hr,copy,requireSession:(q,s,n)=>n(),requireAdministrator:(q,s,n)=>n()});
   assert.deepEqual(await sync.minute(),{transfers:null,employees:{ok:true,changed:0}},'with no outbox set up, nothing about moves');
-  assert.deepEqual([synced,ticks.length],[[],1],'every approved transfer is already in Pulse-II: nothing is read');
+  assert.deepEqual([synced,ticks.length],[[],1],'every approved transfer is already in MIS: nothing is read');
   approved=[{id:'t-done'},{id:'t-new'}];
   assert.equal((await sync.minute()).transfers.ok,true);
   assert.deepEqual(synced,[['Employee transfer',HR_MINUTE_ACTOR]]);
@@ -335,7 +335,7 @@ test('the alert is a line of the Automation Centre, and the server and the page 
  assert.ok(page.includes('{!row.minute&&<button onClick={()=>sync(row.name)}'),'Employee Master has no Sync button: only Preview, then Apply');
  assert.ok(page.includes("call('/api/master-sync/employee-copy/accept',{number:item.number})"));
  const panel=readFileSync(new URL('../src/hr-employee-copy-panel.jsx',import.meta.url),'utf8');
- for(const words of ['Copied every minute.','Not started.','Accept this name','Correct in HR Pulse'])assert.ok(panel.includes(words),words);
+ for(const words of ['Copied every minute.','Not started.','Accept this name','Correct in HR'])assert.ok(panel.includes(words),words);
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
  assert.equal(misRequestAllowed(login(['Pulse Master Sync']),{path:'/api/master-sync/employee-copy/accept',method:'POST'}),true);
  assert.equal(misRequestAllowed(login(['Reports']),{path:'/api/master-sync/employee-copy/accept',method:'POST'}),false);

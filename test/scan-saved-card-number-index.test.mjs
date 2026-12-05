@@ -114,7 +114,7 @@ test('an index another server is still building is not dropped',async()=>{
  assert.ok(sql.some(text=>text.includes('pg_advisory_unlock')),'the lock is given back');
 });
 
-test('Pulse-II builds the index in the background when it starts and shows it on /api/health',()=>{
+test('MIS builds the index in the background when it starts and shows it on /api/health',()=>{
  const source=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
  assert.ok(source.includes("const ensureIndex=(tries=0)=>void ensureSavedCardNumberIndex(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped)"));
  assert.ok(source.includes('savedCardNumberIndex:savedCardNumberIndexState()'));

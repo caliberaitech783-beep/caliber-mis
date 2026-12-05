@@ -1,6 +1,6 @@
 // Part 3 of machine coverage (owner, 25 Nov 2026: "close pe rok"). From STOP_FROM (India time) a batch whose report
 // date is that day or later is stopped until every machine of its site has an answer (shared/batch-fleet-coverage.mjs):
-// - Lock VLB: every VLB machine (card, whole-shift breakdown in Pulse-1, or an idle reason);
+// - Lock VLB: every VLB machine (card, whole-shift breakdown in Uptime, or an idle reason);
 // - Lock LMV: every LMV machine, the same way;
 // - Close batch: every VLB, ELB and LMV machine (an ELB machine is also answered on the ELB fleet list).
 // Batches of earlier dates close as before, so nobody has to fill in old shifts. Before that day the batch page only warns.
@@ -47,7 +47,7 @@ export function coverageBlockers(coverage,books,stop){
   const how=key==='elb'?'Save its ELB on the Equipment ELB list, or tick it under Machine roster and give the answer.':'Add the card, or tick it under Machine roster and give the answer.';
   out.push(`Every ${book.label} machine needs an answer: ${book.answered}/${book.total} answered; no answer yet: ${shown.join(', ')}${more>0?` and ${more} more`:''}. ${how}`);
  }
- // Machines in breakdown or idle in Pulse-1 are answered from it; when it could not be read they may be among those listed.
- if(out.length&&coverage.pulseRead&&!coverage.pulseRead.ok)out.push('Pulse-1 could not be read just now ('+coverage.pulseRead.error+'), so machines in breakdown or idle there are not counted: try again in a minute.');
+ // Machines in breakdown or idle in Uptime are answered from it; when it could not be read they may be among those listed.
+ if(out.length&&coverage.pulseRead&&!coverage.pulseRead.ok)out.push('Uptime could not be read just now ('+coverage.pulseRead.error+'), so machines in breakdown or idle there are not counted: try again in a minute.');
  return out;
 }

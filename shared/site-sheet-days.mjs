@@ -1,15 +1,15 @@
-// Site Sheet vs Trip Card (owner, 23 Nov 2026): the attendance Excel a site keeps by hand against Pulse-II trip cards,
+// Site Sheet vs Trip Card (owner, 23 Nov 2026): the attendance Excel a site keeps by hand against MIS trip cards,
 // date by shift, both ways, with a drill-down: "where the trip card has calculated a present but the sheet has not,
 // shift wise with drill down, and secondly the opposite way".
 //
 // It reads the result of checkAttendanceSheet (shared/attendance-sheet-check.mjs): one cell per person and date, with its
 // state and the duties of that date. One line here is one person on one date (and one shift):
-//   card    the sheet says A, PL, - or blank; Pulse-II has a trip card, log book or zero-trip entry at this site (blue)
-//   noCard  the sheet says P; Pulse-II has no duty that date at all (orange)
-//   away    the sheet says P; Pulse-II has that date's duty at another site (purple)
+//   card    the sheet says A, PL, - or blank; MIS has a trip card, log book or zero-trip entry at this site (blue)
+//   noCard  the sheet says P; MIS has no duty that date at all (orange)
+//   away    the sheet says P; MIS has that date's duty at another site (purple)
 //   uncounted the sheet says P; a trip card of that date is saved but attendance does not count it: its driver matches no
 //           single Employee Master person, or its shift or date conflicts (pink). Corrected on Caliber ID Re-check.
-// The site's sheet has dates only, no shift. A line takes the shift of its Pulse-II duty; a "sheet P, no trip card" line
+// The site's sheet has dates only, no shift. A line takes the shift of its MIS duty; a "sheet P, no trip card" line
 // has no duty, so its shift is not known and it sits in its own column. Its nearest worked shift at this site is given as a
 // hint for finding the missing card; it is never counted as that shift.
 import {dmy} from './attendance-sheet-check.mjs';
@@ -50,10 +50,10 @@ const shiftRank=shift=>{const at=SHIFT_ORDER.indexOf(shift);return shift===UNKNO
 export const byDateShift=(a,b)=>String(a.date).localeCompare(String(b.date))||shiftRank(a.shift)-shiftRank(b.shift)||(Number(a.row)||0)-(Number(b.row)||0);
 
 const ADVICE={
- card:'The sheet does not say P; Pulse-II has a duty saved for this date and shift. Correct the sheet to P, or correct the Caliber ID on that card if another person worked.',
- noCard:'The sheet says P; Pulse-II has no trip card, log book or zero-trip entry for this date. Save the missing card or zero-trip entry, or correct the sheet to A.',
- away:'The sheet says P here; Pulse-II has the duty of this date at another site. Correct the sheet, or correct the site or the Caliber ID on that card.',
- uncounted:'A trip card of this date is saved, but attendance does not count it. Open Masters > Caliber ID Re-check: put the right person on the card, or correct the duplicate line in HR Pulse Employee Master, or save the shift. Not a missing card.',
+ card:'The sheet does not say P; MIS has a duty saved for this date and shift. Correct the sheet to P, or correct the Caliber ID on that card if another person worked.',
+ noCard:'The sheet says P; MIS has no trip card, log book or zero-trip entry for this date. Save the missing card or zero-trip entry, or correct the sheet to A.',
+ away:'The sheet says P here; MIS has the duty of this date at another site. Correct the sheet, or correct the site or the Caliber ID on that card.',
+ uncounted:'A trip card of this date is saved, but attendance does not count it. Open Masters > Caliber ID Re-check: put the right person on the card, or correct the duplicate line in HR Employee Master, or save the shift. Not a missing card.',
 };
 
 // The nearest dates before and after `date` with a duty at this site, with their shifts: a hint for a missing card.
@@ -122,7 +122,7 @@ export function kindTotals(lines){
  return Object.fromEntries(DAY_KINDS.map(k=>{const own=lines.filter(l=>l.kind===k.key);return [k.key,{lines:own.length,people:new Set(own.map(l=>l.id)).size}];}));
 }
 
-// One person day by day: the sheet's mark beside Pulse-II for every date of the sheet that is filled.
+// One person day by day: the sheet's mark beside MIS for every date of the sheet that is filled.
 const STATE_WORDS={duty:'Trip card present, sheet not P',noDuty:'Sheet P, no trip card',site:'Sheet P, trip card at another site',uncounted:'Sheet P, trip card saved but not counted',book:'Sheet P, belongs to another log book',skip:'Not compared',
  '':'Same in both'};
 // A duty of another log book on a date (only when the sheet was uploaded as one log book): "ELB card in Shift A".
@@ -180,13 +180,13 @@ export function sheetDaySheets(result,lines=sheetDayLines(result)){
  const gridRow=date=>[date?dmy(date):'All dates',...cols.map(c=>String(count(date,c.shift,c.kind))),...dayKinds.map(k=>String(count(date,'',k.key))),String(count(date,'',''))];
  const grid={name:'Date x shift',title:result.site+' · Trip card against the sheet · date by shift · '+period,plainSerial:true,
   headerRows:[result.site+' · Trip card against the sheet · date by shift · '+period,
-   'Each figure is people on that date and shift. Trip card, sheet not P: Pulse-II has a duty, the sheet says A, PL, - or blank. Sheet P, no trip card: the sheet says P, Pulse-II has no duty that date.',
+   'Each figure is people on that date and shift. Trip card, sheet not P: MIS has a duty, the sheet says A, PL, - or blank. Sheet P, no trip card: the sheet says P, MIS has no duty that date.',
    'The site sheet has dates only, no shift: a "sheet P, no trip card" line has no duty to take a shift from, so it is under "Shift not in sheet".',
    'Sheet P, card not counted: a trip card of that date is saved, but attendance does not count it (its driver matches no single person in Employee Master, or its shift conflicts). Correct it on Caliber ID Re-check; it is not a missing card.'],
   columns:['Date',...cols.map(c=>c.label),...dayKinds.map(k=>'Day · '+k.short),'Day · all'].map(label=>({label})),
   rows:[...dates.map(gridRow),gridRow('')],highlightedRows:new Set([dates.length])};
  const detail=(kinds,name,title,withNearest)=>({name,title:result.site+' · '+title+' · '+period,plainSerial:true,
-  columns:['Date','Shift','Row in sheet','EMP. ID','Name in sheet','Name in Pulse-II','Designation','Sheet says','Pulse-II says',...(withNearest?['Nearest shift worked here']:[]),'Trip cards / log books','Equipment','Correction required'].map(label=>({label})),
+  columns:['Date','Shift','Row in sheet','EMP. ID','Name in sheet','Name in MIS','Designation','Sheet says','MIS says',...(withNearest?['Nearest shift worked here']:[]),'Trip cards / log books','Equipment','Correction required'].map(label=>({label})),
   rows:lines.filter(l=>kinds.includes(l.kind)).map(l=>[dmy(l.date),shiftName(l.shift),String(l.row),l.id,l.name,l.pulseName,l.designation,l.sheetSays,l.pulseSays,...(withNearest?[l.nearest]:[]),l.books,l.equipment,l.correction])});
  return [grid,
   detail(['card'],'Trip card, sheet not P','Trip card present, sheet not P',false),
@@ -202,6 +202,6 @@ export function otherBookSheet(result){
    'These people are marked P in the '+book+' sheet, but they belong to another log book. They are present: nothing is counted against '+book+', and nothing is listed as a missing card.',
    '"Some days": the trip card of those dates is in another log book. "Every trip card": the person has no '+book+' trip card on any compared date, so he is not compared under '+book+' at all.',
    '"By designation, no trip card": the person has no trip card in any log book; the others in this sheet with the same designation have their trip cards in another log book, or, when none of them has a card, the designation belongs there by the VLB / ELB / LMV rule (a drill operator to ELB). The missing cards are counted under that tab. Check these people under the tab of their own log book.'],
-  columns:['Row in sheet','EMP. ID','Name in sheet','Name in Pulse-II','Designation','Belongs to log book','Which days','P days in the sheet','With a trip card there','With no trip card','Dates','Trip cards / log books'].map(label=>({label})),
+  columns:['Row in sheet','EMP. ID','Name in sheet','Name in MIS','Designation','Belongs to log book','Which days','P days in the sheet','With a trip card there','With no trip card','Dates','Trip cards / log books'].map(label=>({label})),
   rows:otherBookRows(result).map(p=>[String(p.row),p.id,p.name,p.pulseName,p.designation,p.books,p.which,String(p.days),String(p.cardDays),String(p.noCardDays),p.datesLabel,p.cards])};
 }

@@ -1,5 +1,5 @@
 // Owner, 25 Nov 2026 (part 3, "close pe rok"): from the stop date a batch cannot Lock VLB, Lock LMV or Close until
-// every machine of its site has an answer (a card, a whole-shift breakdown in Pulse-1, or an idle reason).
+// every machine of its site has an answer (a card, a whole-shift breakdown in Uptime, or an idle reason).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -52,7 +52,7 @@ test('Lock VLB and Lock LMV wait for every machine of their book; DLB precedes E
  const ids={};for(const [name,data] of masters){const {rows}=await db.query('INSERT INTO master_records(master_name,record_data) VALUES($1,$2) RETURNING id',[name,JSON.stringify(data)]);ids[data.door||data.login||data.shiftName]=String(rows[0].id);}
  const query=(sql,args)=>sql.includes('pg_advisory_xact_lock')?Promise.resolve({rows:[]}):!args&&sql.includes(';')?db.exec(sql):db.query(sql,args);
  const pool={query,connect:async()=>({query,release(){}})};
- // Pulse-1 for the shift (20 Nov, 05:00-13:00): V2 in breakdown all shift, L1 idle (approved), nothing for V3 and L2.
+ // Uptime for the shift (20 Nov, 05:00-13:00): V2 in breakdown all shift, L1 idle (approved), nothing for V3 and L2.
  const pulseRequests=[
   {ref:'BD-501',site:'Sasti OC',door:'V2',start:'2026-11-20 03:00',closedAt:'2026-11-20 15:00',description:'Gearbox'},
   {ref:'BD-502',site:'Sasti OC',door:'L1',start:'2026-11-19 10:00',closedAt:'—',vehicleIdle:true,idealApprovedAt:'2026-11-19 12:00',idleReason:'No work'},
@@ -70,7 +70,7 @@ test('Lock VLB and Lock LMV wait for every machine of their book; DLB precedes E
  const card=await call('/api/log-books/vehicle','POST',{bookDate:'2026-11-20',location:'Sasti OC',assetId:ids.V1,employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips:[{equipmentName:'VPC 019',tripCount:3}],requestKey:randomUUID()});
  assert.equal(card.status,201,JSON.stringify(card.data));
 
- // Pulse-1 answers V2 (breakdown) and L1 (idle) by itself; V3 has nothing, so Lock VLB is refused, naming only V3.
+ // Uptime answers V2 (breakdown) and L1 (idle) by itself; V3 has nothing, so Lock VLB is refused, naming only V3.
  let view=await call(batch);
  const coverage=view.data.fleetCoverage;
  assert.equal(coverage.mode,'stop');
@@ -90,7 +90,7 @@ test('Lock VLB and Lock LMV wait for every machine of their book; DLB precedes E
  lock=await call(batch+'/lock-vlb','POST',{});
  assert.equal(lock.status,200,JSON.stringify(lock.data));assert.equal(lock.data.stage,'lmv_open');
 
- // L1 is idle in Pulse-1; L2 has nothing: Lock LMV waits for L2 only.
+ // L1 is idle in Uptime; L2 has nothing: Lock LMV waits for L2 only.
  view=await call(batch);
  assert.equal(view.data.canLockLmv,false);
  lock=await call(batch+'/lock-lmv','POST',{});
@@ -109,7 +109,7 @@ test('Lock VLB and Lock LMV wait for every machine of their book; DLB precedes E
  const close=await call(batch+'/close','POST',{});
  assert.equal(close.status,409);assert.match(close.data.error,/VPC-019/);
 
- // Clearing an answer brings the warning back on the page; Fetch Pulse-1 by hand is gone.
+ // Clearing an answer brings the warning back on the page; Fetch Uptime by hand is gone.
  assert.deepEqual((await call(batch+'/machines/'+ids.V3+'/answer','DELETE')).data,{cleared:true});
  view=await call(batch);
  assert.deepEqual(view.data.fleetCoverage.books.vlb.missing.map(row=>row.door),['V3']);

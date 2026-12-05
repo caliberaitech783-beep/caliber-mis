@@ -73,7 +73,7 @@ test('opening a review replaces a stored legacy master-sync denial with a fresh 
  assert.fail('Fleet review did not refresh');
 });
 
-test('a slow Pulse fleet response does not hold the only extraction worker',async t=>{
+test('a slow Uptime fleet response does not hold the only extraction worker',async t=>{
  let releaseFleet,startFleet;
  const gate=new Promise(resolve=>releaseFleet=resolve),started=new Promise(resolve=>startFleet=resolve);
  let reads=0;

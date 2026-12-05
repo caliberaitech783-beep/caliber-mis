@@ -1,9 +1,9 @@
-// HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the RHR's hold and the Directors' release of the
-// salary sheet, from HR Pulse, on the same holds as Salary Processing › Review and approval (server/routes/salary-approval.mjs).
-// HR Pulse's server calls these with the key both servers share (HR_SYNC_KEY here, MIS_SYNC_KEY there), in the header
-// X-HR-Pulse-Key, and the Pulse login it signed in (X-HR-Pulse-Login, X-HR-Pulse-Name, URI-encoded). Only the six
+// HR › Payroll Management › Salary Hold (owner, 1 Dec 2026): the RHR's hold and the Directors' release of the
+// salary sheet, from HR, on the same holds as Salary Processing › Review and approval (server/routes/salary-approval.mjs).
+// HR's server calls these with the key both servers share (HR_SYNC_KEY here, MIS_SYNC_KEY there), in the header
+// X-HR-Pulse-Key, and the Uptime login it signed in (X-HR-Pulse-Login, X-HR-Pulse-Name, URI-encoded). Only the six
 // named logins (shared/salary-approval.mjs SALARY_HOLD_LOGINS) are taken; their role is the one they have everywhere.
-// The browser never calls these: a release OTP comes back in the answer so HR Pulse can send it on its CALIBER HR bot.
+// The browser never calls these: a release OTP comes back in the answer so HR can send it on its CALIBER HR bot.
 //
 //  GET  /api/integrations/hr/salary-hold/sheets?month=             the saved sheets of the month, every location
 //  GET  /api/integrations/hr/salary-hold/review?site=&month=&scheme= the sheet with its holds (as Review and approval)
@@ -25,7 +25,7 @@ export function keyMatches(given,expected){
  const a=Buffer.from(given),b=Buffer.from(String(expected));
  return a.length===b.length&&timingSafeEqual(a,b);
 }
-// The acting login from HR Pulse's headers: one of the six, or refused.
+// The acting login from HR's headers: one of the six, or refused.
 export function hrSalaryUser(headers,named=SALARY_HOLD_LOGINS){
  const login=lower(headers['x-hr-pulse-login']);
  let name='';try{name=decodeURIComponent(String(headers['x-hr-pulse-name']||''));}catch{name='';}
@@ -38,16 +38,16 @@ export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_K
  // Key first, then the login; the rest of the request sees a trusted session of that login at every location.
  const guard=(needUser=true)=>(req,res,next)=>{
   res.set('Cache-Control','private, no-store');
-  if(!keyMatches(req.get('x-hr-pulse-key'),key())){req.audit=false;return res.status(401).json({error:'HR Pulse key required.'});}
+  if(!keyMatches(req.get('x-hr-pulse-key'),key())){req.audit=false;return res.status(401).json({error:'HR key required.'});}
   if(!needUser){req.audit=false;return next();}
   try{req.hrSalaryUser=hrSalaryUser(req.headers);}catch(error){return res.status(error.status||403).json({error:error.message});}
-  req.session={login:req.hrSalaryUser.login,name:req.hrSalaryUser.name,assignedRole:'HR Pulse Salary Hold'};
+  req.session={login:req.hrSalaryUser.login,name:req.hrSalaryUser.name,assignedRole:'HR Salary Hold'};
   req.securitySession=req.session;
   req.logBookScope={sites:null};
   return next();
  };
  const wrap=fn=>async(req,res,next)=>{try{await fn(req,res);}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}};
- const audit=(req,action,reference,details)=>{req.audit={eventType:'Payroll',module:'Salary approval',action:action+' (HR Pulse Salary Hold)',targetType:'Salary',targetReference:String(reference).slice(0,160),details};};
+ const audit=(req,action,reference,details)=>{req.audit={eventType:'Payroll',module:'Salary approval',action:action+' (HR Salary Hold)',targetType:'Salary',targetReference:String(reference).slice(0,160),details};};
  const sheet=req=>{const body=req.body||{};return {site:body.site,month:String(body.month||''),scheme:body.scheme,calcNo:body.calcNo,user:req.hrSalaryUser};};
 
  app.get(base+'/sheets',guard(),wrap(async(req,res)=>{req.audit=false;res.json(await approval.sheets({month:String(req.query.month||'')}));}));
@@ -72,11 +72,11 @@ export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_K
   audit(req,'Director approves the salary sheet',`${result.calcNo} ${result.site} ${result.month}`,{passing:result.passing,passAmount:result.passAmount,onHold:result.onHold,holdAmount:result.holdAmount});
   res.json(result);
  }));
- // The OTP is not sent from here: it goes back to HR Pulse's server, which sends it on the CALIBER HR bot to the
+ // The OTP is not sent from here: it goes back to HR's server, which sends it on the CALIBER HR bot to the
  // Directors (the logins it was asked for) with ✅ Release / ✖ Do not release buttons.
  app.post(base+'/otp',guard(),wrap(async(req,res)=>{
   let sent=null;
-  // Owner: "only approved by directors whose Pulse username are …": from Salary Hold the OTP goes to the named Directors only.
+  // Owner: "only approved by directors whose Uptime username are …": from Salary Hold the OTP goes to the named Directors only.
   const deliver=async({message,otp,request})=>{const logins=[...NAMED_DIRECTORS];sent={logins,message,otp,request};return {sentTo:logins,channels:['CALIBER HR bot'],failures:[]};};
   const request=await approval.requestOtp({...sheet(req),purpose:'release',number:req.body?.number,deliver});
   audit(req,'Ask a Director for the OTP to release a held salary',`${String(req.body?.calcNo||'').slice(0,20)} ${String(req.body?.site||'').slice(0,80)} ${String(req.body?.month||'').slice(0,7)}`,{employee:request.name,sentTo:request.sentTo,channels:request.channels});

@@ -261,7 +261,7 @@ const WhatsAppReportSettingsButton=createLazyFeature(()=>import("./whatsapp-repo
 const RecoveryGuide=createLazyFeature(()=>import("./recovery-guide.jsx"),undefined,{loadingLabel:"Loading recovery guide…"});
 const HelpTraining=createLazyFeature(()=>import("./help-training.jsx"),undefined,{compact:true,silent:true});
 const DashboardRecordBrowser=createLazyFeature(()=>import("./dashboard-record-browser.jsx"),undefined,{loadingLabel:"Loading records…"});
-const InfoPulseContent=createLazyFeature(()=>import("./info-pulse-content.jsx"),undefined,{loadingLabel:"Loading Info Pulse…"});
+const InfoPulseContent=createLazyFeature(()=>import("./info-pulse-content.jsx"),undefined,{loadingLabel:"Loading Info Uptime…"});
 
 const navigationFeaturePreloads = new Map([
   ["Backup", BackupAdministration],
@@ -663,10 +663,10 @@ function CaliberBrand({ subtitle = "All Departments Linked In One Place", classN
   return (
     <div className={`caliber-app-brand ${className}`.trim()}>
       <span className="caliber-logo-frame">
-        <img src="/pulse-ii-icon.png" alt="Caliber Pulse-II" />
+        <img src="/pulse-ii-icon.png" alt="Caliber 1 MIS" />
       </span>
       <span className="caliber-app-name">
-        <strong>Caliber Pulse-II</strong>
+        <strong>Caliber 1 MIS</strong>
         <small>{subtitle}</small>
       </span>
     </div>
@@ -798,7 +798,7 @@ function Login({ onLogin, theme, toggleTheme }) {
         body: JSON.stringify({ username, password, portal:accountsPortal?'accounts':'operations', selectedRole:selectedLoginRole }),
       });
       if(response.status===403){
-        // This server signs in through Pulse only: go there instead of leaving the user on a form that cannot work.
+        // This server signs in through Uptime only: go there instead of leaving the user on a form that cannot work.
         const refusal=await response.clone().json().catch(()=>null);
         if(refusal?.code==='PULSE_SIGNIN_REQUIRED'){window.location.assign('/api/mis-credentials/start');return;}
       }
@@ -875,7 +875,7 @@ function Login({ onLogin, theme, toggleTheme }) {
   };
   return (
     <div className={`login${accountsPortal?' accounts-login':''}`}>
-      <section className="login-visual" aria-label="Caliber Pulse-II All Departments Linked In One Place">
+      <section className="login-visual" aria-label="Caliber 1 MIS All Departments Linked In One Place">
         <div className="login-grid" aria-hidden="true" />
         <div className="login-schematic" aria-hidden="true">
           <i /><i /><i /><i />
@@ -3702,7 +3702,7 @@ function CaliberActivityOverlay({ message = "", className = "" }) {
       <div className="caliber-activity-panel">
         <CaliberActivityMark size="large" />
         <strong>{message}</strong>
-        <span>Please wait while Caliber Pulse-II prepares your file.</span>
+        <span>Please wait while Caliber 1 MIS prepares your file.</span>
       </div>
     </div>,
     reportPortalTarget(),
@@ -3828,7 +3828,7 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
       usedLabels.add(label.toLowerCase());
       return label;
     });
-    const summaryRows = headerRows?.length ? headerRows.map(row=>Array.isArray(row)?row:[row]) : [[sheetTitle || title || "Caliber Pulse-II report"], [recordCountLine(exportRows.length, formatDisplayDateTime(new Date()))]];
+    const summaryRows = headerRows?.length ? headerRows.map(row=>Array.isArray(row)?row:[row]) : [[sheetTitle || title || "Caliber 1 MIS report"], [recordCountLine(exportRows.length, formatDisplayDateTime(new Date()))]];
     const firstDataRow = summaryRows.length + 1;
     const bodyRows = xlsxTableRows(serial.rows, labels.length);
     const worksheetRows = [...summaryRows, labels, ...bodyRows];
@@ -3857,12 +3857,12 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
     // discard) the complete worksheet when these otherwise valid elements are reversed.
     return { name: sheetName(name, sheetIndex), part: `xl/worksheets/sheet${sheetIndex + 1}.xml`, tableRange: filterRange, printLastCell: lastCell, printHeaderRows: firstDataRow, tableLabels: labels, content: `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastCell}"/><sheetViews><sheetView workbookViewId="0">${freezeColumns > 0 && freezeColumns < labels.length ? `<pane xSplit="${freezeColumns}" ySplit="${firstDataRow}" topLeftCell="${excelCellReference(freezeColumns, firstDataRow)}" activePane="bottomRight" state="frozen"/>` : `<pane ySplit="${firstDataRow}" topLeftCell="A${firstDataRow+1}" activePane="bottomLeft" state="frozen"/>`}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${widths}</cols><sheetData>${sheetData}</sheetData>${labels.length > 1 ? `<mergeCells count="${summaryRows.length}">${summaryRows.map((_,i)=>`<mergeCell ref="A${i+1}:${mergedTo}${i+1}"/>`).join('')}</mergeCells>` : ""}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>${XLSX_PAGE_SETUP}${xlsxFooter(sheetTitle || title)}<tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>` };
   });
-  const workbookTitle = escapeXlsxText(title || "Caliber Pulse-II report");
+  const workbookTitle = escapeXlsxText(title || "Caliber 1 MIS report");
   return zipStoredFiles([
     { name: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${worksheets.map((sheet) => `<Override PartName="/${sheet.part}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}${worksheets.map((_, index) => `<Override PartName="/xl/tables/table${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
     { name: "_rels/.rels", content: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
-    { name: "docProps/core.xml", content: `<?xml version="1.0" encoding="UTF-8"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${workbookTitle}</dc:title><dc:creator>Caliber Pulse-II</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:created></cp:coreProperties>` },
-    { name: "docProps/app.xml", content: `<?xml version="1.0" encoding="UTF-8"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Caliber Pulse-II</Application></Properties>` },
+    { name: "docProps/core.xml", content: `<?xml version="1.0" encoding="UTF-8"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${workbookTitle}</dc:title><dc:creator>Caliber 1 MIS</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:created></cp:coreProperties>` },
+    { name: "docProps/app.xml", content: `<?xml version="1.0" encoding="UTF-8"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Caliber 1 MIS</Application></Properties>` },
     { name: "xl/_rels/workbook.xml.rels", content: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${worksheets.map((sheet, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("")}<Relationship Id="rId${worksheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
     { name: "xl/styles.xml", content: withFillStyles(`<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="7"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF10284C"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><i/><sz val="10"/><color rgb="FF65758B"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FFB91C1C"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FF15803D"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF8CACA"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF10284C"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDC2626"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEA580C"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF16A34A"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="2" borderId="1" applyBorder="1" xfId="0" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" applyBorder="1" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="3" borderId="1" applyBorder="1" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="0" fontId="4" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="0" fontId="5" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="0" fontId="6" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf><xf numFmtId="0" fontId="6" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf><xf numFmtId="0" fontId="6" fillId="7" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><tableStyles count="0" defaultTableStyle="TableStyleLight15" defaultPivotStyle="PivotStyleLight16"/></styleSheet>`) },
     { name: "xl/workbook.xml", content: `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${worksheets.map((sheet, index) => `<sheet name="${escapeXlsxText(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join("")}</sheets><definedNames>${worksheets.map((sheet,index)=>{const name="'"+sheet.name.replaceAll("'","''")+"'";const cell=sheet.printLastCell.replace(/^([A-Z]+)([0-9]+)$/,(match,col,row)=>String.fromCharCode(36)+col+String.fromCharCode(36)+row);return `<definedName name="_xlnm.Print_Area" localSheetId="${index}">${escapeXlsxText(name+'!$A$1:'+cell)}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="${index}">${escapeXlsxText(name+'!$1:$'+sheet.printHeaderRows)}</definedName>`;}).join('')}</definedNames></workbook>` },
@@ -4044,7 +4044,7 @@ setSmartPrintPrinterSource(async () => (await printHelperAvailable({ token: () =
 function PrintButton({ title, columns = [], rows = [], className = "secondary", highlightRow }) {
   return <ExportMenu title={title} columns={columns} rows={rows} className={`${className} print-table-trigger`} highlightRow={highlightRow} />;
 }
-// portalClassName reaches the export menu and the "preparing file" overlay, both portaled to the body: a caller inside a higher overlay (Info Pulse) uses it to raise them above itself.
+// portalClassName reaches the export menu and the "preparing file" overlay, both portaled to the body: a caller inside a higher overlay (Info Uptime) uses it to raise them above itself.
 // printSection: Smart Print captures the dashboard section (.mine-panel) holding the menu, as it is on screen.
 // excelSheets: a function returning [{name, title, columns, rows}]; Excel then has one sheet per table.
 // source: for a table drawn by hand, a function that reads {columns, rows} from the screen when an item is clicked.
@@ -4989,7 +4989,7 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
   const chooseFile = (file) => {
     if (!file) return;
     if (!/\.csv$/i.test(file.name) && !(onLmvImported && /\.xlsx$/i.test(file.name))) {
-      alert(onLmvImported ? "Please select a Pulse CSV or Excel export." : "Please select a CSV file.");
+      alert(onLmvImported ? "Please select a Uptime CSV or Excel export." : "Please select a CSV file.");
       return;
     }
     setSelectedFile(file);
@@ -5309,7 +5309,7 @@ function MasterActions({ name, onLmvImported, records = [], onAdd, onDeleteAll, 
                 <Upload />
                 <Download />
               </div>
-              <h3>{onLmvImported ? "Drop your Pulse LMV export here" : "Drop your CSV file here"}</h3>
+              <h3>{onLmvImported ? "Drop your Uptime LMV export here" : "Drop your CSV file here"}</h3>
               <p>
                 or{" "}
                 <button type="button" onClick={() => fileInput.current?.click()}>
@@ -5409,7 +5409,7 @@ function Equipment({
     [editing, setEditing] = useState(null),
     [savingEdit, setSavingEdit] = useState(false),
     [actionsToolbarTarget, setActionsToolbarTarget] = useState(null);
-  // ALIAS column: written card labels mapped to this record (Pulse-II overlay keyed by equipment id), with revoke by the same OTP routes.
+  // ALIAS column: written card labels mapped to this record (MIS overlay keyed by equipment id), with revoke by the same OTP routes.
   const aliasSession = { token: authToken }, aliasData = useEquipmentAliases(authToken), [aliasRevoke, setAliasRevoke] = useState(null), aliasAdmin = isMisAdministrator(storedSession) || (storedSession?.role === 'super' && storedSession?.permissions?.adminLevel !== 'Manager');
   const isLmvView = pageTitle === "LMV Master";
   const standardColumns = [
@@ -7305,7 +7305,7 @@ function UserSessionsPage({session}) {
     {error&&<div className="user-session-error" role="alert"><AlertTriangle /> <span>{error}</span><button type="button" onClick={()=>load()}>Retry</button></div>}
     {messageNotice&&<div className="user-session-sent" role="status"><CheckCircle2 /><span>{messageNotice}</span><button type="button" aria-label="Dismiss message confirmation" onClick={()=>setMessageNotice("")}><X /></button></div>}
     {status==='Never logged in'?<UserLoginActivity token={session?.token||authToken} Table={ActionsTable} formatDate={formatTwelveHourDateTime} query={query} />:<div className="user-session-table-wrap" data-session-view={status}><ActionsTable className="user-session-table" exportTitle={`User Sessions · ${status}`} toolbarTarget={actionsToolbarTarget} toolbarPortal><thead><tr><th>User</th><th>Status</th><th>Message</th><th>Action</th><th>Role</th><th>Location</th><th>Assistance</th><th>Device</th><th>IP address</th><th>Signed in</th><th>Last activity</th><th>Session age</th></tr></thead><tbody>{visible.length?visible.map(row=>{const device=auditDeviceDetails(row.userAgent);const DeviceIcon=device.type==='Mobile'?Smartphone:Monitor;return <tr key={row.sessionId} className={row.current?'current-session':''}><td><div className="session-user-cell"><span><UserRound /></span><div><b>{row.name||'Unknown user'}</b><small>{row.login||'No login name'}{row.application==='Tender'?' · Tender':''}{row.current?' · Current session':''}</small></div></div></td><td><button type="button" className={`session-state ${row.online?'online':'inactive'}`} disabled={!row.login} aria-label={`View last 24 hours of login sessions for ${row.name||row.login}`} onClick={()=>setHistoryTarget(row)}><i />{row.online?'Online':'Inactive'}</button></td><td>{viewOnly?"View only":<button type="button" className="session-message-button" onClick={()=>setMessageTarget(row)} disabled={!row.online||row.current}><MessageCircle />{row.current?'Current':row.online?'Message':'Offline'}</button>}</td><td>{viewOnly?<span>View only</span>:row.current?<span className="current-session-label"><ShieldCheck /> Protected</span>:<button type="button" className="force-close-session" onClick={()=>forceClose(row)} disabled={closingId===row.sessionId}><LogOut />{closingId===row.sessionId?'Closing...':'Force close'}</button>}</td><td><b>{row.roleLabel||row.assignedRole||row.userType||'User'}</b><small>{row.userType||'Application user'}</small></td><td><span className="session-location"><MapPin />{row.location||'Not assigned'}</span></td><td>{row.application==='Tender'?<span>BDMS workspace only</span>:viewOnly?"View only":<RemoteAssistanceAction row={row} token={session?.token||authToken} onChanged={()=>load({quiet:true})} />}</td><td><div className="session-device"><DeviceIcon /><div><b>{device.type}</b><small>{device.platform} · {device.browser}</small><code>{row.deviceId||'Device ID unavailable'}</code></div></div></td><td><code>{row.ipAddress||'Unavailable'}</code></td><td>{formatTwelveHourDateTime(row.createdAt)}</td><td>{formatTwelveHourDateTime(row.lastSeenAt)}</td><td>{sessionAgeLabel(row.createdAt)}</td></tr>}):<tr><td colSpan="12" className="empty-state">{loading?'Loading user sessions...':'No sessions match this view.'}</td></tr>}</tbody></ActionsTable></div>}
-    <footer className="user-session-note"><ShieldCheck /><span>Remote assistance starts only after user approval, stays inside the Caliber Pulse-II tab, and ends automatically after the selected duration. Inactivity does not sign users out.</span></footer>
+    <footer className="user-session-note"><ShieldCheck /><span>Remote assistance starts only after user approval, stays inside the Caliber 1 MIS tab, and ends automatically after the selected duration. Inactivity does not sign users out.</span></footer>
     {historyTarget&&<UserLoginHistory token={session?.token||authToken} row={historyTarget} Modal={Modal} Table={ActionsTable} formatDate={formatTwelveHourDateTime} deviceDetails={auditDeviceDetails} onClose={()=>setHistoryTarget(null)} />}
     {messageTarget&&<SessionMessageComposer row={messageTarget} session={session} onClose={()=>setMessageTarget(null)} onSent={(row)=>{setMessageTarget(null);setMessageNotice(`Message sent to ${row.name||row.login||'the active user'}.`);}} />}
     {announcing&&<AnnouncementComposer session={session} onClose={()=>setAnnouncing(false)} onSent={()=>{setAnnouncing(false);setMessageNotice('Announcement sent to all users. Each user will see it until they close it.');}} />}
@@ -8747,14 +8747,14 @@ function useMasterRecords(name, seed = [], {enabled = true} = {}) {
       controller.abort();
     };
   }, [name, loadAttempt, authToken, enabled]);
-  // Equipment master is shared with Pulse: every change needs the one OTP sent to the
-  // authorised mobiles, then the list reloads with what Pulse applied.
+  // Equipment master is shared with Uptime: every change needs the one OTP sent to the
+  // authorised mobiles, then the list reloads with what Uptime applied.
   const isEquipmentMaster = name === "Equipment master";
   const approveEquipment = async (changes, { silent = false } = {}) => {
     if (!changes.length) throw new Error("No saved equipment records were selected.");
     const result = await approveEquipmentChanges({ token: authToken, changes });
     setLoadAttempt((attempt) => attempt + 1);
-    if (!silent) alert(`Equipment master updated in Pulse: ${equipmentChangeText(result.summary)}.${result.synced === false ? " Pulse-II shows it after the next one-minute sync." : ""}`);
+    if (!silent) alert(`Equipment master updated in Uptime: ${equipmentChangeText(result.summary)}.${result.synced === false ? " MIS shows it after the next one-minute sync." : ""}`);
     return result;
   };
   const add = async (incoming, { silent = false } = {}) => {
@@ -9127,8 +9127,8 @@ function WhatsAppReport({type, requests = []}) {
     ? rows.filter((row) => locationMatchesRegion(row.locations, oemRegion))
     : rows;
   const reportText = isSite
-    ? [`*SITE: ${visibleRows.map(r=>r.name).join(", ") || "No sites selected"}*`, `*Caliber Pulse-II | Daily site report*`, `*Date:* ${today}`, ...visibleRows.map((r) => `\n*${r.name}*\n*Total:* ${r.total} | *On Road:* ${r.onRoad} | *Off Road:* ${r.offRoad}\n*Idle:* ${r.idle} | *Open breakdowns:* ${r.breakdowns}`)].join("\n")
-    : [`*SITE: ${[...new Set(visibleRows.flatMap(r=>String(r.locations||"").split(", ")).filter(Boolean))].join(", ") || "Not assigned"}*`, `*Caliber Pulse-II | Daily OEM report${oemRegion === "all" ? "" : ` - ${oemRegion}`}*`, `*Date:* ${today}`, ...visibleRows.map((r) => `\n*OEM:* ${r.name}\n*Contacts:* ${r.contacts} | *Levels:* ${r.levels || "N/A"}\n*Sites:* ${r.locations || "Not assigned"}`)].join("\n");
+    ? [`*SITE: ${visibleRows.map(r=>r.name).join(", ") || "No sites selected"}*`, `*Caliber 1 MIS | Daily site report*`, `*Date:* ${today}`, ...visibleRows.map((r) => `\n*${r.name}*\n*Total:* ${r.total} | *On Road:* ${r.onRoad} | *Off Road:* ${r.offRoad}\n*Idle:* ${r.idle} | *Open breakdowns:* ${r.breakdowns}`)].join("\n")
+    : [`*SITE: ${[...new Set(visibleRows.flatMap(r=>String(r.locations||"").split(", ")).filter(Boolean))].join(", ") || "Not assigned"}*`, `*Caliber 1 MIS | Daily OEM report${oemRegion === "all" ? "" : ` - ${oemRegion}`}*`, `*Date:* ${today}`, ...visibleRows.map((r) => `\n*OEM:* ${r.name}\n*Contacts:* ${r.contacts} | *Levels:* ${r.levels || "N/A"}\n*Sites:* ${r.locations || "Not assigned"}`)].join("\n");
   const share = () => window.open(`https://wa.me/?text=${encodeURIComponent(reportText)}`, "_blank", "noopener,noreferrer");
   const dummyReportTypes = ["A/B", "B/C", "C/D"];
   const oemReportLevels = ["Daily", "L1", "L2", "L3", "L4"];
@@ -9167,7 +9167,7 @@ function WhatsAppReport({type, requests = []}) {
     if (phone.length === 10) phone = `91${phone}`;
     const message = [
       `*SITE: ${site.name}*`,
-      "*Caliber Pulse-II | Daily site report*",
+      "*Caliber 1 MIS | Daily site report*",
       `*Date:* ${today}`,
       `*Report:* ${reportType}`,
       `*Total equipment:* ${site.total}`,
@@ -9203,12 +9203,12 @@ function WhatsAppReport({type, requests = []}) {
     if (phone.length === 10) phone = `91${phone}`;
     const message = [
       `*SITE: ${oem.locations || "Not assigned"}*`,
-      "*Caliber Pulse-II | Daily OEM report*",
+      "*Caliber 1 MIS | Daily OEM report*",
       `*Date:* ${today}`,
       `*OEM:* ${oem.name}`,
       `*Level:* ${reportLevel}`,
       `*Contacts:* ${oem.contacts}`,
-      "Generated from the current Caliber Pulse-II fleet data.",
+      "Generated from the current Caliber 1 MIS fleet data.",
     ].join("\n");
     try{
       if(!phone)throw new Error(`No WhatsApp phone number is assigned for ${oem.name} ${reportLevel}.`);
@@ -10818,8 +10818,8 @@ function AiFeederPanel({ breakdowns = [], firstTripPending = [], session = null,
       <header className="mis-popup-close-header">
         <div className="pulse-title"><div className="ai-feeder-heading-line"><span className="ai-feeder-kicker"><PulseIcon /> INFO PULSE</span><span className="pulse-scope"><MapPin aria-hidden="true" /> Scope: {scope?.label || "Assigned location"}</span></div><div className="pulse-birthday-heading"><h2 id="ai-feeder-title">Open breakdowns</h2><InfoPulseBirthday token={session?.token} now={now} /></div></div>
         <div className="ai-feeder-actions">
-          {closeAvailableAt > 0 && <span className="ai-feeder-countdown" role="timer" aria-live="off" aria-label={remainingSeconds > 0 ? "Time until Info Pulse can be closed" : "Info Pulse can now be closed"}><small>{remainingSeconds > 0 ? "Close available in" : "You can close"}</small><b>{String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:{String(remainingSeconds % 60).padStart(2, "0")}</b></span>}
-          {remainingSeconds === 0 && <button type="button" onClick={() => closeRef.current()} aria-label="Close Info Pulse" className="mis-popup-close">× Close</button>}
+          {closeAvailableAt > 0 && <span className="ai-feeder-countdown" role="timer" aria-live="off" aria-label={remainingSeconds > 0 ? "Time until Info Uptime can be closed" : "Info Uptime can now be closed"}><small>{remainingSeconds > 0 ? "Close available in" : "You can close"}</small><b>{String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:{String(remainingSeconds % 60).padStart(2, "0")}</b></span>}
+          {remainingSeconds === 0 && <button type="button" onClick={() => closeRef.current()} aria-label="Close Info Uptime" className="mis-popup-close">× Close</button>}
         </div>
       </header>
       <InfoPulseContent breakdowns={breakdowns} firstTripPending={firstTripPending} session={session} scope={scope} now={now} updatedAt={updatedAt} ready={ready} error={error} refreshing={refreshing} onRefresh={onRefresh} ExportMenu={ExportMenu} renderRequestReference={(reference) => <RequestTimelineButton reference={reference} token={session?.token} Dialog={InfoPulseTimelineModal} />} />
@@ -10858,9 +10858,9 @@ function AiFeeder({ role = "", session }) {
               setScope({kind: "location", label: "Assigned location", sites: []});
               setLoadState(current => ({...current, ready: false, updatedAt: 0}));
             }
-            throw new Error(body.error || "Could not load Info Pulse");
+            throw new Error(body.error || "Could not load Info Uptime");
           }
-          if (!Array.isArray(body.requests) || !body.scope?.label) throw new Error("Incomplete Info Pulse response");
+          if (!Array.isArray(body.requests) || !body.scope?.label) throw new Error("Incomplete Info Uptime response");
           responseEtag = response.headers?.get?.("etag") || "";
           return body;
         })
@@ -10913,7 +10913,7 @@ function AiFeeder({ role = "", session }) {
   const breakdowns = useMemo(() => ready ? buildInfoPulseBreakdowns(requests) : [], [requests, ready]);
   const firstTripPending = useMemo(() => ready ? buildInfoPulseFirstTripPending(requests, {now}) : [], [requests, ready, now]);
   return <>
-    <button type="button" className="ai-feeder-trigger" onClick={() => setOpenMode(current => current || "manual")} title="Info Pulse" aria-label={`Info Pulse, ${ready ? "BD balance " + breakdowns.length : "BD balance unavailable"}`}>
+    <button type="button" className="ai-feeder-trigger" onClick={() => setOpenMode(current => current || "manual")} title="Info Uptime" aria-label={`Info Uptime, ${ready ? "BD balance " + breakdowns.length : "BD balance unavailable"}`}>
       <PulseIcon /><span>INFO PULSE</span>{ready && breakdowns.length > 0 && <><b className="ai-feeder-trigger-count">{breakdowns.length}</b><i className="ai-feeder-dot" aria-hidden="true" /></>}
     </button>
     {openMode && <AiFeederPanel key={`${session?.token}:${openMode}`} closeAvailableAt={openMode === "login" ? loginCloseAvailableAt : 0} breakdowns={breakdowns} firstTripPending={firstTripPending} session={session} scope={scope} now={now} updatedAt={loadState.updatedAt} ready={ready} error={loadState.error} refreshing={loadState.refreshing} onRefresh={() => refreshRef.current()} onClose={closePanel} />}
@@ -11620,7 +11620,7 @@ function App() {
   const changeSidebarAuto=on=>{setSidebarAuto(on);setSidebarPeek(true);if(!on)changeSidebarHidden(false);try{localStorage.setItem("caliberSidebarAutoHide",String(on));}catch{}};
   const [sharedSignedOut,setSharedSignedOut]=useState(false);
   const sharedSignIn=useMisSharedSignIn(session,{autoStart:true,paused:sharedSignedOut});
-  // Caliber One's "Sign out all" signs this tab out exactly as the Sign out button does.
+  // Caliber 1's "Sign out all" signs this tab out exactly as the Sign out button does.
   useEffect(()=>{const onMessage=event=>{if(isCaliberOneSignOut(event))logout();};window.addEventListener('message',onMessage);return()=>window.removeEventListener('message',onMessage);},[session]);
   const accountSecurity=useAccountSecurity(session,{enabled:sharedSignIn.mode==='client'||Boolean(session?.browserSession||session?.permissions?.separateMisCredentials)});
   const locationGate=useSignInLocationGate(session?.token);
@@ -11732,7 +11732,7 @@ function App() {
     if(name==='Machine Category Re-check')return canOpenAdminPage('Caliber ID Re-check');
     // Machine Roster: the site-wise machine list, for the same people, read only.
     if(name==='Machine Roster')return canOpenAdminPage('Caliber ID Re-check');
-    // Trip Exception Time (spec 2026-12-03, 5.7): Vehicle Log Book, Trip Card Bulk Scan or Reports rights (a site MIS login) or a Pulse administrator, as the link and the routes (shared canAskTripException).
+    // Trip Exception Time (spec 2026-12-03, 5.7): Vehicle Log Book, Trip Card Bulk Scan or Reports rights (a site MIS login) or a Uptime administrator, as the link and the routes (shared canAskTripException).
     if(name==='Trip Exception Time')return canAskTripException(session,responsiveMobile?'mobile':'desktop');
     // Final Attendance Roster, for salary (owner, 28 Nov 2026): the same people, each for the sites of their login.
     if(name==='Final Attendance Roster')return canOpenAdminPage('Caliber ID Re-check');
@@ -12252,8 +12252,8 @@ function App() {
         onPointerInside={inside=>{if(sidebarAuto&&(inside||document.activeElement?.getAttribute("aria-label")!=="Search menu"))setSidebarPeek(inside);}}
         onHide={()=>{if(sidebarAuto)setSidebarPeek(false);else changeSidebarHidden(true);requestAnimationFrame(()=>document.getElementById("erp-sidebar-toggle")?.focus());}}
         groups={[
-          // Final Attendance Roster and Salary Processing moved to HR Pulse (owner, 30 Nov 2026: "final attendence roaster and salary
-          // processing should move from MIS to HR"): no sidebar entry here; HR Pulse › Payroll Management opens ?page= of them.
+          // Final Attendance Roster and Salary Processing moved to HR (owner, 30 Nov 2026: "final attendence roaster and salary
+          // processing should move from MIS to HR"): no sidebar entry here; HR › Payroll Management opens ?page= of them.
           {name:'Masters',pages:[...['Users & employees','Employee master','A Form Master','Employee Current Location','Caliber ID Re-check','Caliber Punch Re-check','Machine Category Re-check','Equipment master','Machine Roster','Attendance approval','Capacity master','Region master','Shift Master'].filter(canOpenAdminPage).map(page=>page==='Users & employees'?{label:'Login Details',page}:page==='Attendance approval'?{label:'Attendance Approval (Trip Cards)',page}:page==='Region master'?{label:regionMasterTitle,page}:page==='Machine Roster'?{label:'Machine Roster (Trip Card)',page}:page),...['Work Order master','Financial Year master','Company master'].filter(canOpenAdminPage).map(page=>({label:page==='Work Order master'?'Work Contract master':page,page})),...(canOpenAdminPage('Pulse Master Sync')?[{label:'Sync all masters',page:'Pulse Master Sync'}]:[])]},
           {name:'WhatsApp Integration',pages:whatsappNav.map(([name])=>name).filter(canOpenAdminPage)},
           {name:'MIS',pages:[...(canOpenAdminPage('Batch reopening approvals')?[{label:'Batch reopening approvals',page:'Batch reopening approvals'}]:[]),{label:'Create Batch',page:'Create VLB Batch'},{label:'Vehicle Log Book (VLB)',page:'Vehicle Log Book Options',activePages:['Vehicle Log Book','Trip Card Bulk Scan','Saved VLB']},{label:'LMV Log Book (LMV)',page:'LMV Log Book',activePages:['LMV Manual','LMV Scan']},{label:'Drill Log Book (DLB)',page:'Drill Log Book'},{label:'Trip Exception Time',page:'Trip Exception Time'},{label:'Equipment Log Book (ELB)',page:'Equipment Log Book Options',activePages:['Equipment Log Book','Job Card Bulk Scan','Create VLB Batch']}].filter(item=>canOpenAdminPage(item.page))},

@@ -38,7 +38,7 @@ test('the record of a sanctioned change: every person after it, who was added, w
  assert.equal(payListRecord({...usedRow,kind:'no-ph',sent_to:['viratsingh','mohitchadda']},{added:[],removed:[]}).sanctionedBy,'RHR (viratsingh) / Mohit Chadda','the Majri OC No-PH list of 5 Dec 2026');
  assert.equal(payListPdfName(record),'Mess-exemption-list-Majri-OC-2026-12-05-0055.pdf');
  const caption=payListPdfCaption(record);
- assert.match(caption,/^Pulse-II Mess exemption list · Majri OC\nSanctioned by the OTP of Mohit Chadda on 05-12-26 12:55:56 AM\n3 people on the list · 2 added, 1 removed\nAsked by HR One/);
+ assert.match(caption,/^MIS Mess exemption list · Majri OC\nSanctioned by the OTP of Mohit Chadda on 05-12-26 12:55:56 AM\n3 people on the list · 2 added, 1 removed\nAsked by HR One/);
  assert.match(caption,/\nFor information: the work is done\.$/);
  assert.ok(caption.length<=1024);
  assert.throws(()=>payListRecord({...usedRow,status:'sent'}),/not sanctioned/);
@@ -164,9 +164,9 @@ test('the MIS Telegram outbox sends a PDF as a document',async t=>{
  await service.initialize();t.after(()=>service.stop());
  await db.query("INSERT INTO mis_telegram_links(login_name,chat_id) VALUES('mohitchadda','42')");
  const sender=telegramOutboxSender(pool),pdf=Buffer.from('%PDF-1.3 made up');
- assert.equal(await sender.send('mohitchadda','Pulse-II Mess exemption list · Majri OC','pay-list-result:1:mohitchadda',{document:{buffer:pdf,filename:'List.pdf'}}),true);
+ assert.equal(await sender.send('mohitchadda','MIS Mess exemption list · Majri OC','pay-list-result:1:mohitchadda',{document:{buffer:pdf,filename:'List.pdf'}}),true);
  await service.drain();
- assert.deepEqual(calls,[{method:'sendDocument',body:{chat_id:'42',caption:'Pulse-II Mess exemption list · Majri OC',document:{type:'application/pdf',name:'List.pdf',size:pdf.length}}}]);
+ assert.deepEqual(calls,[{method:'sendDocument',body:{chat_id:'42',caption:'MIS Mess exemption list · Majri OC',document:{type:'application/pdf',name:'List.pdf',size:pdf.length}}}]);
  refuse=true;calls.length=0;
  await sender.send('mohitchadda','Second','pay-list-result:2:mohitchadda',{document:{buffer:pdf,filename:'Second.pdf'}});
  await service.drain();
@@ -187,5 +187,5 @@ test('the PDF can be downloaded by the same people as the lists; Send result is 
  assert.match(panel,/\/api\/final-roster\/pay-lists\/result/);assert.match(panel,/data\.canSendResult&&/);assert.match(panel,/'Send result'/);
  assert.match(page,/<PayLists ask=\{ask\} askFile=\{askFile\}/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
- assert.equal((server.match(/sendPdf:sendSanctionResultPdf/g)||[]).length,4,'pay lists, the roster (holidays and Absent to Present), HR Pulse changes and Send a PDF on Telegram (5 Dec 2026)');
+ assert.equal((server.match(/sendPdf:sendSanctionResultPdf/g)||[]).length,4,'pay lists, the roster (holidays and Absent to Present), HR changes and Send a PDF on Telegram (5 Dec 2026)');
 });

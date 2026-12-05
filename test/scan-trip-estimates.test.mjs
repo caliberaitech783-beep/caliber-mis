@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {estimateMissingTripTimes,previousScanShift,completePreviousShiftMachines,fillScanTripEstimates,tripEstimateNote} from '../shared/scan-trip-estimates.mjs';
 const draft={bookDate:'2026-12-29',cardShift:'II',assetId:'645',location:'Sasti OC',timeMode:'with',trips:[{equipmentName:'',loadingTime:'',unloadingTime:'08:22'}]};
 const source=(name='VPC28',id=1)=>({id,book_no:'PREV/'+id,data:{bookDate:'2026-12-29',cardShift:'I',trips:[{equipmentName:name,loadingTime:'07:20',unloadingTime:'07:40'}]}});
-// Owner, 30 Nov 2026 (Pulse errors 6-10): the 22-minute estimate is a hint only. The field stays blank.
+// Owner, 30 Nov 2026 (Uptime errors 6-10): the 22-minute estimate is a hint only. The field stays blank.
 test('08:22 unloading leaves loading blank and shows 08:00 only as a hint',()=>{
  const next=estimateMissingTripTimes(draft),row=next.trips[0];assert.equal(row.loadingTime,'');assert.equal(row.timeEstimates.loadingTime.value,'08:00');assert.equal(row.timeEstimates.loadingTime.hint,true);assert.match(tripEstimateNote(row,'loadingTime'),/Not read from the card.*about 08:00.*not saved/);
  assert.deepEqual(estimateMissingTripTimes(next),next);

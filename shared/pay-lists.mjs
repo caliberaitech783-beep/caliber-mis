@@ -57,7 +57,7 @@ const named=(people,sign)=>{const shown=people.slice(0,OTP_LINES),more=people.le
 // The OTP message: the list, the site, how many people it adds and removes, and who they are.
 export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=0,otp}){
  const list=PAY_LISTS[kind];
- return [`Pulse-II ${list.label}`,`${site} · ${total} ${total===1?'person':'people'} after this change`,`For these people ${list.effect}.`,`Asked by: ${requestedBy}`,'',
+ return [`MIS ${list.label}`,`${site} · ${total} ${total===1?'person':'people'} after this change`,`For these people ${list.effect}.`,`Asked by: ${requestedBy}`,'',
   `Added: ${added.length}`,...named(added,'+'),`Removed: ${removed.length}`,...named(removed,'−'),'',
   `OTP: ${otp}`,`Valid ${PAY_LIST_OTP_MINUTES} minutes, single use. Give it only if the list above is right.`].join('\n');
 }
@@ -91,7 +91,7 @@ export function payListPdfName(record){
  return `${record.label}-${record.site}`.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'')+`-${part('year')}-${part('month')}-${part('day')}-${part('hour')}${part('minute')}.pdf`;
 }
 export function payListPdfCaption(record){
- return [`Pulse-II ${record.label} · ${record.site}`,`Sanctioned by the OTP of ${record.sanctionedBy} on ${formatDisplayDateTime(record.sanctionedAt)}`,
+ return [`MIS ${record.label} · ${record.site}`,`Sanctioned by the OTP of ${record.sanctionedBy} on ${formatDisplayDateTime(record.sanctionedAt)}`,
   `${record.total} ${record.total===1?'person':'people'} on the list · ${record.addedCount} added, ${record.removedCount} removed`,`Asked by ${record.askedBy}`,
   `For these people ${record.effect}.`,'For information: the work is done.'].join('\n').slice(0,1024);
 }

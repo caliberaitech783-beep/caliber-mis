@@ -31,7 +31,7 @@ export const TABLE_LABELS = Object.freeze({
   remote_assistance_commands: "Remote assistance commands",
   audit_log_export_runs: "Audit Trail export runs",
   audit_log_export_deliveries: "Audit Trail export deliveries",
-  info_pulse_prompts: "Info Pulse prompts",
+  info_pulse_prompts: "Info Uptime prompts",
   telegram_user_links: "Telegram connections",
   telegram_link_tokens: "Telegram connect links",
   admin_lock_incidents: "Admin lock incidents",

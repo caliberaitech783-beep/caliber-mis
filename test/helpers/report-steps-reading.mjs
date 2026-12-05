@@ -1,7 +1,7 @@
 // A made-up reading for the step views of Trip Timing & Gap and Loading (Chart) (test/trip-timing-steps.test.mjs,
 // test/loading-machine-steps.test.mjs): three sites, three days, two shifts; every tipper with trips in each band, rows
 // with only an unloading time, rows with several trips on one line, the same driver on two cards at the same time, and
-// loading machines running, in breakdown (on the ELB and in Pulse), part-time in breakdown and with no ELB.
+// loading machines running, in breakdown (on the ELB and in Uptime), part-time in breakdown and with no ELB.
 import assert from 'node:assert/strict';
 import {normalise} from '../../src/operations-report-model.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
@@ -50,7 +50,7 @@ export function reading(){
    const elb=(x,extra)=>records.push({id:String(++id),book_no:'ELB_'+id,book_type:'equipment',data:{...common,assetId:500+s*10+x,door:'EX'+x,
     assetName:'SAMPLE EXCAVATOR',employeeName:'OPERATOR '+s+x,openingHmr:100,closingHmr:106,breakdownHours:0,trips:[],...extra}});
    elb(1,{});
-   // EX2 loads and was down for an hour in Pulse; EX3 never loaded and was in breakdown; EX4 has no ELB at all on day 2.
+   // EX2 loads and was down for an hour in Uptime; EX3 never loaded and was in breakdown; EX4 has no ELB at all on day 2.
    elb(2,{closingHmr:105,breakdownHours:1,shiftStatus:'working_partial_breakdown',statusReason:'Hose',
     pulseBreakdowns:[{reference:'BD-'+s+d+h,description:'Hose burst',start:at(date,start+90),end:at(date,start+150)}]});
    elb(3,{openingHmr:0,closingHmr:0,breakdownHours:8,shiftStatus:'breakdown',statusReason:'Engine',

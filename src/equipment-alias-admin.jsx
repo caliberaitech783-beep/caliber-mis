@@ -42,11 +42,11 @@ export function EquipmentAliasRevokeDialog({session,alias,otpEnabled,approver,ap
  </dialog>;
 }
 
-// All-site letter rules: learnt from approved aliases whose written number equals the Pulse
+// All-site letter rules: learnt from approved aliases whose written number equals the Uptime
 // door number, applied by every site's scan engine. A real door or a saved alias at the site
 // always wins, and two machines answering one written label go to review.
 // Its headings sort it (Learnt from by the first mapping it lists); it opens in the order served.
-const letterRuleColumns=[['written','Written letter'],['target','Pulse letter'],['source','Learnt from'],['note','Note']];
+const letterRuleColumns=[['written','Written letter'],['target','Uptime letter'],['source','Learnt from'],['note','Note']];
 const letterRuleNote=rule=>(rule.kind==='vehicle'?'Tipper header':'Equipment')+(rule.conflicts?.length?' · also '+rule.writtenCode+' → '+rule.conflicts.join(', ')+': both are checked, a double match goes to review':'');
 export const letterRuleValue=(rule={},key)=>key==='written'?rule.writtenCode:key==='target'?rule.targetPrefix:key==='source'?(rule.sources||[]).map(s=>s.writtenText).join(' '):key==='note'?letterRuleNote(rule):'';
 export function EquipmentLetterRules({rules=[]}){
@@ -60,7 +60,7 @@ export function EquipmentLetterRules({rules=[]}){
 }
 
 // The alias list's headings sort it (When by date and time); History and the revoke buttons do not sort.
-const aliasColumns=[['written','Written'],['record','Pulse record'],['site','Site'],['status','Status'],['route','Route'],['requestedBy','Requested by'],['when','When']];
+const aliasColumns=[['written','Written'],['record','Uptime record'],['site','Site'],['status','Status'],['route','Route'],['requestedBy','Requested by'],['when','When']];
 const aliasReportColumns=({open,setOpen,aliasActions})=>[
  ...aliasColumns.map(([key,label])=>({key,label,blanksLast:true,value:a=>key==='when'?formatDisplayDateTime(a.approvedAt||a.createdAt):aliasSortValue(a,key),sortValue:a=>aliasSortValue(a,key),
   render:key==='written'?a=><>{a.writtenText}<br/><small>{a.writtenKey}</small></>:key==='record'?a=><>{a.equipmentDoor||a.equipmentId}{a.equipmentName&&a.equipmentName!==a.equipmentDoor?<><br/><small>{a.equipmentName}</small></>:null}</>
@@ -87,7 +87,7 @@ function NumberMismatchCleanup({session,otpEnabled,shown,onList,onRemoved}){
  const load=async()=>{setBusy(true);setError('');setNotice('');setSure(false);try{const data=await aliasApi(session)('/api/equipment-aliases/number-mismatch');setList(data);onList?.(new Set((data.aliases||[]).map(a=>a.id)));}catch(e){setError(e.message)}finally{setBusy(false)}};
  const remove=async()=>{if(!list?.count||busy)return;setBusy(true);setError('');try{const result=await aliasApi(session)('/api/equipment-aliases/number-mismatch/revoke',{expected:list.count});setNotice(result.revoked+' mapping(s) removed. Cards already saved are not changed.');setList({count:0,aliases:[]});setSure(false);onList?.(null);await onRemoved?.();}catch(e){setError(e.message)}finally{setBusy(false)}};
  return <div className="equipment-alias-number-cleanup"><h3>Mappings where the number differs</h3>
-  <p className="scan-alias-note">A mapping is another name for the same machine number (card L21, Pulse DEMO21). A pair with a different number (card T658, machine TPC65) is a corrected reading: from 23 Nov 2026 it applies to that card only and is not saved. Mappings of that kind saved earlier can be listed and removed here.</p>
+  <p className="scan-alias-note">A mapping is another name for the same machine number (card L21, Uptime DEMO21). A pair with a different number (card T658, machine TPC65) is a corrected reading: from 23 Nov 2026 it applies to that card only and is not saved. Mappings of that kind saved earlier can be listed and removed here.</p>
   <div className="equipment-alias-filters"><button type="button" disabled={busy} onClick={load}>{busy&&!list?'Checking…':list?'Check again':'Show these mappings'}</button>
    {/* One button that changes its words, so Remove never slides under the pointer after a click. */}
    {list&&list.count>0&&<button type="button" disabled={busy} aria-pressed={shown} onClick={()=>onList?.(shown?null:new Set(list.aliases.map(a=>a.id)))}>{shown?'Show all mappings':'Show only these '+list.count}</button>}
@@ -113,7 +113,7 @@ export default function EquipmentAliasAdminPanel({session,isAdmin,ReportSection}
  const rows=aliases.filter(a=>(!site||sameSite(a.equipmentSite||a.site,site))&&(!status||a.status===status)&&(!mismatch||mismatch.has(a.id)));
  const saveApprover=async event=>{event.preventDefault();setSaveError('');setNotice('');try{await aliasApi(session)('/api/equipment-aliases/settings',{approver:{login}},'PUT');await refresh();setNotice('Equipment mapping approver saved.');}catch(e){setSaveError(e.message)}};
  return <section className="panel equipment-alias-admin"><h2>Equipment aliases</h2>
-  <p className="scan-alias-note">Written card labels mapped to Pulse records. Approval by OTP is {otpEnabled?'ON':'OFF'} on this server{approver?.login?' · approver '+approver.login.toUpperCase()+(approverTelegramLinked?' (Telegram linked)':' (Telegram NOT linked: only the emergency PM route works)'):''}.</p>
+  <p className="scan-alias-note">Written card labels mapped to Uptime records. Approval by OTP is {otpEnabled?'ON':'OFF'} on this server{approver?.login?' · approver '+approver.login.toUpperCase()+(approverTelegramLinked?' (Telegram linked)':' (Telegram NOT linked: only the emergency PM route works)'):''}.</p>
   {error&&<p role="alert" className="logbook-message error">{error}</p>}
   {isAdmin&&<form className="equipment-alias-approver" onSubmit={saveApprover}><label>Equipment mapping approver (MIS login)<input value={login} onChange={e=>setLogin(e.target.value)} aria-label="Equipment mapping approver login"/></label><button type="submit">Save approver</button>{notice&&<span role="status">{notice}</span>}{saveError&&<span role="alert">{saveError}</span>}</form>}
   <EquipmentLetterRules rules={letterRules}/>

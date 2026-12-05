@@ -1,5 +1,5 @@
 // Site Sheet vs Trip Card (owner, 23 Nov 2026): Reports > Manpower & OT, the tab beside Attendance Month-wise.
-// The attendance Excel a site keeps by hand is uploaded (file, site, Check) and compared with Pulse-II trip cards of the
+// The attendance Excel a site keeps by hand is uploaded (file, site, Check) and compared with MIS trip cards of the
 // locked dates. On screen, in the owner's step pattern:
 //   Step 1  the site, with the people-days found each way
 //   Step 2  date by shift: in each box the people, a blue box for "trip card present, sheet not P", an orange one for
@@ -8,8 +8,8 @@
 //   Step 3  the people of the box pressed
 //   Step 4  one person day by day
 // The Excel has the site's sheet coloured, the date by shift counts, the lines of each way, and the corrections.
-// Nothing is saved in Pulse-II. Rules: shared/attendance-sheet-check.mjs and shared/site-sheet-days.mjs.
-// Owner, 24 Nov 2026 (morning): a batch and From / To choose what is seen, at once, without reading Pulse-II again; every
+// Nothing is saved in MIS. Rules: shared/attendance-sheet-check.mjs and shared/site-sheet-days.mjs.
+// Owner, 24 Nov 2026 (morning): a batch and From / To choose what is seen, at once, without reading MIS again; every
 // trip card of the selection is judged against the sheet: the OK ones are only counted ("need no attention") and only
 // the ones that need attention are listed, each with its problem (TripCardVerdict).
 // Owner, 24 Nov 2026 (same morning, PR 517): the three steps stand one under the other; Step 2 holds the site with
@@ -114,7 +114,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const noteOf=key=>{
   const t=tabs[key],v=views[key];
   if(t.file.busy)return {tone:'wait',text:'Reading the file…'};
-  if(t.run.busy)return {tone:'wait',text:'Comparing with Pulse-II…'};
+  if(t.run.busy)return {tone:'wait',text:'Comparing with MIS…'};
   if(v){const cards=v.summary.attention,missing=v.lines.filter(l=>l.kind==='noCard').length,uncounted=v.lines.filter(l=>l.kind==='uncounted').length;
    return {tone:cards||missing||uncounted?'bad':'ok',text:cards||missing||uncounted?cards+(cards===1?' trip card needs':' trip cards need')+' attention · '+missing+' sheet P, no trip card'+(uncounted?' · '+uncounted+' card not counted':''):'Checked: nothing needs attention'};}
   if(t.file.error||t.run.error)return {tone:'bad',text:'Could not be checked: open this tab'};
@@ -127,17 +127,17 @@ export default function SiteSheetTripCard({session,ReportSection}){
   ...(isAll?[]:[{key:'book',label:'Sheet P, belongs to another log book',value:r=>r.book,render:r=><button type="button" className="ssc-num ssc-teal" disabled={!r.book} aria-pressed={pick.others} aria-label={'Sheet P, belongs to another log book · '+many(r.book,'person','people')} onClick={()=>setPick(p=>({...p,others:!p.others}))}>{r.book}<small>{r.book===1?'person':'people'}</small></button>}])];
  const exported=dateShiftExport(grid,{count:r=>r.total,countLabel:'people',boxes,shiftLabel:shiftName,dayColumns});
  // A box is one date and shift: those two columns show only when every date is open.
- const step3Columns=[...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
-  col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[])];
+ const step3Columns=[...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in MIS'),col('designation','Designation'),
+  col('sheetSays','Sheet says'),col('pulseSays','MIS says'),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[])];
  // The correction is one sentence per way: said once above the table (the Excel keeps it on every line).
  const advice=[...new Set(listed.map(l=>l.correction))];
- const step4Columns=[col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('result','Result'),col('books','Trip cards / log books'),col('equipment','Equipment')];
- const otherColumns=[col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),col('books','Belongs to log book'),col('which','Which days'),
+ const step4Columns=[col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','MIS says'),col('result','Result'),col('books','Trip cards / log books'),col('equipment','Equipment')];
+ const otherColumns=[col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in MIS'),col('designation','Designation'),col('books','Belongs to log book'),col('which','Which days'),
   col('days','P days in the sheet'),col('cardDays','With a trip card there'),col('noCardDays','With no trip card'),col('datesLabel','Dates')];
  const where=pick.all?'All dates':dmy(pick.date)+' · '+shiftName(pick.shift);
 
  return <div className="asc-page ssc-page">
-  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. MIS compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Nothing is changed in MIS.</p>
   <section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
    <div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">
@@ -171,10 +171,10 @@ export default function SiteSheetTripCard({session,ReportSection}){
    </section>
    <section className="asc-step"><h2>3 · Check</h2>
     <div className="ssc-run-row">
-     <button type="button" className="asc-run" disabled={!ready} onClick={check}><Download size={16}/>{run.busy?'Comparing with Pulse-II…':'Check '+name+' and download Excel'}</button>
+     <button type="button" className="asc-run" disabled={!ready} onClick={check}><Download size={16}/>{run.busy?'Comparing with MIS…':'Check '+name+' and download Excel'}</button>
      {view&&<button type="button" className="asc-run light" disabled={run.busy} onClick={download}><Download size={16}/>Download Excel of this selection</button>}
     </div>
-    {run.busy&&<p className="asc-note" role="status">Reading Pulse-II attendance of these dates. A full month takes up to a minute.</p>}
+    {run.busy&&<p className="asc-note" role="status">Reading MIS attendance of these dates. A full month takes up to a minute.</p>}
     {!sheet&&!file.busy&&<p className="asc-hint">Choose the {name} Excel file first.</p>}{sheet&&!site&&<p className="asc-hint">Select the site.</p>}
    </section>
   </div>
@@ -189,9 +189,9 @@ export default function SiteSheetTripCard({session,ReportSection}){
     {view.batch&&<p className="asc-hint">These counts are the whole {name} sheet from {dmy(view.from)} to {dmy(view.to)}, every batch. The trip card lines and the date by shift below are batch {view.batch} only; "Sheet P, no trip card" has no card, so no batch: it shows under All batches.</p>}
     <table className="asc-counts"><tbody>
      <tr><th scope="row">Employees in the {name} sheet</th><td>{result.totals.people}</td></tr>
-     <tr><th scope="row">Compared day by day with {name} trip cards (drivers and operators, or anyone with a duty on {name} in Pulse-II)</th><td>{result.totals.judged}</td></tr>
-     <tr><th scope="row">Dates compared (locked in Pulse-II)</th><td>{result.dates.judged.length}</td></tr>
-     <tr><th scope="row">Dates not locked in Pulse-II yet</th><td>{result.dates.pending.length}</td></tr>
+     <tr><th scope="row">Compared day by day with {name} trip cards (drivers and operators, or anyone with a duty on {name} in MIS)</th><td>{result.totals.judged}</td></tr>
+     <tr><th scope="row">Dates compared (locked in MIS)</th><td>{result.dates.judged.length}</td></tr>
+     <tr><th scope="row">Dates not locked in MIS yet</th><td>{result.dates.pending.length}</td></tr>
      {kinds.map(([kind,label])=><tr key={kind}><th scope="row">{label}</th><td>{result.counts[kind]}</td></tr>)}
      {!isAll&&<tr><th scope="row">Marked P in this sheet, belongs to another log book: its trip cards are there, or by designation (people, listed apart, not a correction)</th><td>{others.length}</td></tr>}
     </tbody></table>
@@ -208,11 +208,11 @@ export default function SiteSheetTripCard({session,ReportSection}){
     <DateShiftGrid grid={grid} count={r=>r.total} countLabel="people" boxes={boxes} dayColumns={dayColumns} shiftLabel={shiftName}
      onOpen={(r,box)=>setPick(p=>({...p,date:r.date,shift:r.shift,box,all:false,person:''}))} onOpenAll={()=>setPick(p=>({...p,date:'',shift:'',box:'',all:true,person:''}))}
      isPicked={r=>!pick.all&&pick.date===r.date&&pick.shift===r.shift} pickedBox={pick.box} allPicked={pick.all} ariaLabel={name+' trip card against the sheet by date and shift'}
-     emptyMessage={lines.length?'Nothing this way.':'No date of this sheet differs from Pulse-II '+name+' trip cards.'}/>
+     emptyMessage={lines.length?'Nothing this way.':'No date of this sheet differs from MIS '+name+' trip cards.'}/>
    </ReportSection>
    {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
     :lines.length?<p className="ssc-notice">Press a box in the date by shift table to see its people, then a person for his days.</p>:null}
-   {person&&<ReportSection key={'ssc-person-'+book+'-'+done.name+'-'+person.row} title={'Step 4 · '+(person.name||person.id)+' · '+person.id+' · day by day'} category="site-sheet-trip-card-person" description={(person.designation||'')+' · Row '+person.row+' of the '+name+' sheet · every date of the sheet, the mark beside Pulse-II.'} rows={days} columns={step4Columns} rowKey={r=>r.id} rowClassName={r=>STATE_TONE[r.state]?'ssc-row-'+STATE_TONE[r.state]:''} recordDateFilter={false}/>}
+   {person&&<ReportSection key={'ssc-person-'+book+'-'+done.name+'-'+person.row} title={'Step 4 · '+(person.name||person.id)+' · '+person.id+' · day by day'} category="site-sheet-trip-card-person" description={(person.designation||'')+' · Row '+person.row+' of the '+name+' sheet · every date of the sheet, the mark beside MIS.'} rows={days} columns={step4Columns} rowKey={r=>r.id} rowClassName={r=>STATE_TONE[r.state]?'ssc-row-'+STATE_TONE[r.state]:''} recordDateFilter={false}/>}
   </>}
  </div>;
 }

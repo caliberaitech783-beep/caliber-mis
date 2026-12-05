@@ -29,12 +29,12 @@ export async function batchReportCard(report){
  const H=HEAD+40+60+info*58+30+ROW*(rows+2)+30+footer*58+50;
  const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
  ctx.fillStyle=C.page;ctx.fillRect(0,0,W,H);
- // Header: logo, Pulse-II, site name, log book kind and full batch name.
+ // Header: logo, MIS, site name, log book kind and full batch name.
  ctx.fillStyle=C.head;ctx.fillRect(0,0,W,HEAD);
  const image=await pulseLogo();
  if(image){ctx.save();ctx.beginPath();ctx.roundRect(PAD,46,96,96,22);ctx.clip();ctx.drawImage(image,PAD,46,96,96);ctx.restore();}
  ctx.textBaseline='middle';
- ctx.fillStyle=C.headSoft;ctx.font=`34px ${BOLD}`;ctx.fillText('CALIBER PULSE-II',PAD+124,78);
+ ctx.fillStyle=C.headSoft;ctx.font=`34px ${BOLD}`;ctx.fillText('CALIBER 1 MIS',PAD+124,78);
  ctx.fillStyle=C.headText;ctx.font=`30px ${REG}`;ctx.fillText('Site-wise batch completion report',PAD+124,118);
  const site=String(report.site||'Site not set').toUpperCase();
  ctx.fillStyle='#ffffff';ctx.font=`${fit(ctx,site,W-2*PAD,76,40,BOLD)}px ${BOLD}`;ctx.fillText(site,PAD,206);

@@ -108,7 +108,7 @@ test('the Excel of a log book names it, colours the other-log-book days and list
  assert.deepEqual(book.blob.sheets.map(s=>s.name),['Attendance check','Needs attention','OK cards','Date x shift','Trip card, sheet not P','Sheet P, no trip card','Another log book','Corrections','Not in sheet','Summary']);
  const [grid]=book.blob.sheets,other=book.blob.sheets[6],summary=book.blob.sheets.at(-1);
  assert.match(grid.headerRows[0],/^Sasti OC · VLB sheet · Attendance sheet mismatch · 01-11-2026 to 03-11-2026 · compared with VLB trip cards only · file: vlb\.xlsx/);
- assert.equal(grid.headerRows.length,SHEET_LEGEND.length+2);assert.match(grid.headerRows.at(-1),/^TEAL on a date = the sheet says P and Pulse-II has no VLB trip card/);
+ assert.equal(grid.headerRows.length,SHEET_LEGEND.length+2);assert.match(grid.headerRows.at(-1),/^TEAL on a date = the sheet says P and MIS has no VLB trip card/);
  assert.equal(grid.headerFills[SHEET_LEGEND.length+1],'book');assert.deepEqual(grid.fills,{...SHEET_FILLS,book:BOOK_FILL});
  assert.deepEqual(grid.cellFills[2],{7:'book',8:'book',9:'book'},'the operator: three teal days');
  assert.deepEqual(grid.cellFills[1],{8:'duty',9:'book'});

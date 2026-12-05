@@ -80,7 +80,7 @@ const people={site:'Majri OC',siteKey:'majri ob',date:'2026-11-08',counted:true,
  {key:'d|k1',open:'e8812',employeeId:'CMPL8812',employeeName:'RAM KUMAR',shift:'Shift A',cameFrom:'VLB card',machine:'D-14 · BEML BH60',trips:14,hours:7.5,entered:'Scanned',batch:'Majri Shift A',note:'',counted:true,cards:'VLB-0811-0001; VLB-0811-0002'},
  {key:'d|k2',open:'e8812',employeeId:'CMPL8812',employeeName:'RAM KUMAR',shift:'Shift B',cameFrom:'VLB card',machine:'D-14 · BEML BH60',trips:9,hours:8,entered:'Manual',batch:'Majri Shift B',note:'ORANGE — two shifts back to back',counted:true,cards:'VLB-0811-0031'},
  {key:'p|e3040|Shift A|D-20',open:'e3040',employeeId:'CMPL3040',employeeName:'MOHAN DAS',shift:'Shift A',cameFrom:'Present — 0 trips',machine:'D-20',trips:0,hours:null,entered:'Manual',batch:'',note:'',counted:true,cards:''},
- {key:'x|VLB-0811-0044',open:'card:VLB-0811-0044',employeeId:'CMPL9090',employeeName:'GOPAL RAO',shift:'Shift C',cameFrom:'Card VLB-0811-0044',machine:'D-31',trips:null,hours:null,entered:'',batch:'Majri Shift C',note:'Not counted: Attendance not counted: marked absent in HR Pulse with OTP by HR ONE.',counted:false,cards:'VLB-0811-0044'}]};
+ {key:'x|VLB-0811-0044',open:'card:VLB-0811-0044',employeeId:'CMPL9090',employeeName:'GOPAL RAO',shift:'Shift C',cameFrom:'Card VLB-0811-0044',machine:'D-31',trips:null,hours:null,entered:'',batch:'Majri Shift C',note:'Not counted: Attendance not counted: marked absent in HR with OTP by HR ONE.',counted:false,cards:'VLB-0811-0044'}]};
 const cards={site:'Majri OC',date:'2026-11-08',employeeId:'CMPL8812',employeeName:'RAM KUMAR',entries:[],cards:[
  {cardNo:'VLB-0811-0001',book:'VLB',shift:'Shift A',machine:'D-14',openingHmr:1200.5,closingHmr:1204,openingKmr:8000,closingKmr:8061,trips:8,entered:'Scanned',savedBy:'MAKER ONE',savedAt:at(9,5),changedAt:null,revision:1,batch:'Majri Shift A',review:'Equipment master match is missing.'},
  {cardNo:'VLB-0811-0002',book:'VLB',shift:'Shift A',machine:'D-14',openingHmr:1204,closingHmr:1208,openingKmr:null,closingKmr:null,trips:6,entered:'Manual',savedBy:'maker.two',savedAt:at(9,5),changedAt:at(9,5,30),revision:3,batch:'Majri Shift A',review:''}]};
@@ -107,7 +107,7 @@ test('a date opens to the end: Step 3 its approvals, Step 4 the people on duty, 
  assert.deepEqual(cells(duty,0),['Emp. ID','Employee','Shift','Came from','Machine','Trips','Hours','Entered','Batch','Cards','Counted','Note']);
  assert.deepEqual(cells(duty,1),['CMPL8812','RAM KUMAR','Shift A','VLB card','D-14 · BEML BH60','14','7.5','Scanned','Majri Shift A','VLB-0811-0001; VLB-0811-0002','Yes','']);
  assert.deepEqual(cells(duty,3),['CMPL3040','MOHAN DAS','Shift A','Present — 0 trips','D-20','0','','Manual','','','Yes','']);
- assert.deepEqual(cells(duty,4),['CMPL9090','GOPAL RAO','Shift C','Card VLB-0811-0044','D-31','','','','Majri Shift C','VLB-0811-0044','No','Not counted: Attendance not counted: marked absent in HR Pulse with OTP by HR ONE.']);
+ assert.deepEqual(cells(duty,4),['CMPL9090','GOPAL RAO','Shift C','Card VLB-0811-0044','D-31','','','','Majri Shift C','VLB-0811-0044','No','Not counted: Attendance not counted: marked absent in HR with OTP by HR ONE.']);
  assert.match(duty,/<tr data-press="yes" class="pd-left">/);
  // A person pressed: every line of that person is marked, and the cards open under the people, as they are saved.
  const person=people.lines[0];
@@ -162,7 +162,7 @@ test('Sr 3 · Step 1: one line per site, a column for each kind of exception, th
  const {ExceptionsView}=await exceptions();
  const draw=props=>renderToStaticMarkup(h(ExceptionsView,{ReportSection:Section,month,data:shown,onOpen(){},onOpenDay(){},onRefresh(){},...props}));
  const html=draw({pick:{site:'Majri OC',siteKey:'majri ob',group:'holds'}}),table=step(html,'Step 1 · Sites · exceptions · November 2026');
- assert.deepEqual(cells(table,0),['Site','No work at site','Reopened by OTP','Sent back or taken back','Batches changed after approval','Locked, not counted','Changed from HR Pulse','Punch and OT decided by HR','Roster taken back or unlocked','Sheets saved again, sent back, reopened','Holds put and taken off','All']);
+ assert.deepEqual(cells(table,0),['Site','No work at site','Reopened by OTP','Sent back or taken back','Batches changed after approval','Locked, not counted','Changed from HR','Punch and OT decided by HR','Roster taken back or unlocked','Sheets saved again, sent back, reopened','Holds put and taken off','All']);
  assert.deepEqual(cells(table,1),['Majri OC','1','1','0','0','0','0','1','0','0','1','4']);
  assert.deepEqual(cells(table,2),['Sasti OC','0','0','1','0','0','0','0','0','0','0','1']);
  assert.deepEqual(cells(table,3),['All 2 sites','1','1','1','0','0','0','1','0','0','1','5']);

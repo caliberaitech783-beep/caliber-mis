@@ -8,7 +8,7 @@ assert.equal(newEmployee.currentLocation,'MAJRI');
 assert.equal(newEmployee.site,'MAJRI');assert.equal((await db.query("SELECT record_data FROM master_records WHERE master_name='Users & employees'")).rows[0].record_data.login,'unchanged');await assert.rejects(()=>importEmployees(pool,[rows[0],rows[0]]),/Duplicate/);assert.throws(()=>normalizeEmployee({caliberId:'A'}),/required/);}finally{await db.close()}});
 
 // Since 23 Nov 2026 (owner's rule of 22 Nov) this screen only gives a site to a worker who has none: a worker's site
-// changes by Fetch from Pulse-II with OTP on a card, or from HR's master Excel (shared/employee-site-moves.mjs).
+// changes by Fetch from MIS with OTP on a card, or from HR's master Excel (shared/employee-site-moves.mjs).
 test('signed-in users can place an employee who has no site, and cannot move one from site to site',async()=>{
  const db=new PGlite();
  const app=express();
@@ -37,7 +37,7 @@ test('signed-in users can place an employee who has no site, and cannot move one
    assert.equal((await fetch(base+'/location/1',update)).status,409);
    const moved=await fetch(base+'/location/1',{method:'PUT',headers,body:JSON.stringify({currentLocation:'SASTI',revision:2})});
    assert.equal(moved.status,409);
-   assert.equal((await moved.json()).error,"A worker's site changes only by Fetch from Pulse-II with OTP on a card, or from HR's master Excel. The site was not changed.");
+   assert.equal((await moved.json()).error,"A worker's site changes only by Fetch from MIS with OTP on a card, or from HR's master Excel. The site was not changed.");
    assert.equal((await fetch(base+'/location/1',{method:'PUT',headers,body:JSON.stringify({currentLocation:'',revision:2})})).status,409,'the site cannot be cleared either');
    const {rows:[{record_data:record}]}=await db.query('SELECT record_data FROM master_records');
    assert.equal(record.site,'MAJRI');assert.equal(record.currentLocation,'MAJRI');assert.equal(record.employeeMasterRevision,2);

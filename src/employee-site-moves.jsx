@@ -1,4 +1,4 @@
-// The register of site moves, for HR (owner, 22 Nov 2026). A worker's site changes only by Fetch from Pulse-II
+// The register of site moves, for HR (owner, 22 Nov 2026). A worker's site changes only by Fetch from MIS
 // with OTP on a card (server/routes/employee-site-move.mjs); every such move is one line here: who moved, from
 // which site to which, from which date, who asked, whose OTP approved it and which card it was.
 import React,{useEffect,useState} from 'react';
@@ -29,7 +29,7 @@ export default function EmployeeSiteMoves({session}){
  const download=()=>downloadBlob(buildXlsxSheetsWorkbook('Site moves approved by OTP',siteMoveSheets(listed)),`Employee-site-moves-${new Date().toISOString().slice(0,10)}.xlsx`,{title:'Site moves approved by OTP'});
  return <details className="employee-site-moves">
   <summary>Site moves approved by OTP{moves?` (${moves.length.toLocaleString('en-IN')})`:''}</summary>
-  <p>A worker's site changes only by Fetch from Pulse-II with OTP on a card, or from HR's master Excel. Each OTP move is one line here. The site does not change back by itself.</p>
+  <p>A worker's site changes only by Fetch from MIS with OTP on a card, or from HR's master Excel. Each OTP move is one line here. The site does not change back by itself.</p>
   {error&&<p className="employee-error" role="alert">{error}</p>}
   {moves&&!moves.length&&<p>No worker has been moved yet.</p>}
   {moves&&moves.length>0&&<><button type="button" onClick={download}>Download the register (Excel)</button>

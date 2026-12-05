@@ -17,7 +17,7 @@ import './final-roster.css';
 const count=value=>Number(value||0).toLocaleString('en-IN');
 const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
 const fullDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(0,4):'';
-const JOINED_SHORT={hr:'HR Pulse',earlier:'HR Pulse, or earlier',assumed:'Assumed'};
+const JOINED_SHORT={hr:'HR',earlier:'HR, or earlier',assumed:'Assumed'};
 const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 // After a critical OTP the server sends the result PDF on Telegram (shared/sanction-results.mjs); the notice says to how many.
@@ -83,7 +83,7 @@ export default function FinalRoster({session,ReportSection}){
  const holidayDates=new Set((roster?.holidays||[]).map(h=>h.date));
  const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
-  // Joining date (owner, 4 Dec 2026): HR Pulse's, else the ERP Excel's, else 1 Nov 2026 assumed (shared/joining-date.mjs).
+  // Joining date (owner, 4 Dec 2026): HR's, else the ERP Excel's, else 1 Nov 2026 assumed (shared/joining-date.mjs).
   {key:'joined',label:'Joined',value:r=>r.joinedOn||'',render:r=>r.joinedOn?<span>{fullDate(r.joinedOn)}<span className="cr-sub">{JOINED_SHORT[r.joinedFrom]||''}</span></span>:''},
   ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
   ...DAY_COLUMNS,...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
@@ -101,7 +101,7 @@ export default function FinalRoster({session,ReportSection}){
   <header className="cr-head">
    <div><h1>Final Attendance Roster</h1>
     <p>The attendance salary is paid on: one line per employee, one mark per day. Roster 1 is drivers and operators, from the trip cards of the days the Directors locked. Roster 2 is other staff, from the biometric punches.
-     Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. A public holiday worked (PH-W, also OD or VTC on the holiday) is one working day, and its PH day is shown apart in the PH day column: Total days = working days + PH days (worked 26 days with the PH = 26 working days + 1 PH day = 27). Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
+     Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. A public holiday worked (PH-W, also OD or VTC on the holiday) is one working day, and its PH day is shown apart in the PH day column: Total days = working days + PH days (worked 26 days with the PH = 26 working days + 1 PH day = 27). Leave and OD come from HR (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
    <div className="am-head-tools">
     <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close PH Master':`PH Master (public holidays)${(list?.holidayRequests||[]).length?` · ${list.holidayRequests.length} waiting for the OTP`:''}`}</button>
@@ -124,8 +124,8 @@ export default function FinalRoster({session,ReportSection}){
   {site&&!roster&&<p className="cr-progress" role="status">{reading?`Reading the roster of ${site}…`:''}</p>}
   {roster&&<>
    {roster.closesOn&&<p className="am-note" role="note">Testing: this month's roster closes on {shortDate(roster.closesOn)}. It holds the days up to that date only, and can be marked final and locked for salary from the next day.</p>}
-   {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="cr-error" role="alert">The machine punches could not be read from HR Pulse just now, so other staff may show absent. {roster.biometric.machineError} Press Refresh.</p>}
-   {!roster.locked&&roster.hrLeave&&!roster.hrLeave.read&&<p className="cr-error" role="alert">The leave and OD approved in HR Pulse could not be read just now, so other staff on leave or OD may show absent. {roster.hrLeave.error} Press Refresh.</p>}
+   {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="cr-error" role="alert">The machine punches could not be read from HR just now, so other staff may show absent. {roster.biometric.machineError} Press Refresh.</p>}
+   {!roster.locked&&roster.hrLeave&&!roster.hrLeave.read&&<p className="cr-error" role="alert">The leave and OD approved in HR could not be read just now, so other staff on leave or OD may show absent. {roster.hrLeave.error} Press Refresh.</p>}
    <div className="cr-summary" aria-label="Summary">
     <span><strong>{count(summary.drivers)}</strong> drivers / operators</span><span><strong>{count(summary.staff)}</strong> other staff</span>
     <span><strong>{count(workingDays(summary))}</strong> working days</span><span className="fr-phday-chip"><strong>{count(phDays(summary))}</strong> PH days</span><span><strong>{count(totalDays(summary))}</strong> total days (working + PH)</span>{OT_PAID&&<span><strong>{count(summary.otDays)}</strong> OT days</span>}
@@ -463,7 +463,7 @@ function Holidays({ask,month,list,onChanged}){
      <td>{site in picked?<input type="date" required min="2026-11-01" aria-label={'Date at '+site} value={picked[site]} onChange={e=>setPicked(now=>({...now,[site]:e.target.value}))}/>:<span className="am-note">not ticked</span>}</td></tr>)}</tbody></table>
    <button type="submit" disabled={busy||!ready||name.trim().length<3}>{busy?'Sending…':`Send one OTP to ${PH_OTP_NAME} for ${ticked.length} site${ticked.length===1?'':'s'}`}</button>
   </form>
-  <p className="am-note">{sentTo} A holiday is added, and removed, only with that OTP; to change a date, remove the holiday and add it again. The person who asked, or {PH_OTP_NAME}, enters the OTP here. A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">{sentTo} A holiday is added, and removed, only with that OTP; to change a date, remove the holiday and add it again. The person who asked, or {PH_OTP_NAME}, enters the OTP here. A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. Nothing changes in a month that is locked for salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }

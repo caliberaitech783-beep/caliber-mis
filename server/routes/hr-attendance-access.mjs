@@ -10,7 +10,7 @@ const hrSiteAliases = new Map([
   ['wcl lalpeth', 'lalpeth ob']
 ]);
 
-// A site as HR Pulse writes it ("WCL Sasti", "Dudhichua OB East"), as Pulse-II's site key; '' when it is not one of ours.
+// A site as HR writes it ("WCL Sasti", "Dudhichua OB East"), as MIS's site key; '' when it is not one of ours.
 export const hrSiteKey = value => {const site = canonicalSiteName(value); return site ? hrSiteAliases.get(site) || site : '';};
 
 export function hrAttendanceScope(profile) {
@@ -34,18 +34,18 @@ export const requireHrAttendance = (fetcher = fetch) => async (req, res, next) =
   res.set('Cache-Control', 'private, no-store');
   req.audit = false;
   const grant = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-  if (!grant) return res.status(401).json({error: 'A Pulse HR grant is required.'});
+  if (!grant) return res.status(401).json({error: 'A Uptime HR grant is required.'});
   let profile;
   try {
     const response = await fetcher(pulseValidation, {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({grant}),
       redirect: 'error', signal: AbortSignal.timeout(10_000)
     });
-    if (response.status === 401 || response.status === 403) return res.status(401).json({error: 'Your Pulse HR session has expired.'});
-    if (!response.ok) throw new Error('Pulse HR validation unavailable');
+    if (response.status === 401 || response.status === 403) return res.status(401).json({error: 'Your Uptime HR session has expired.'});
+    if (!response.ok) throw new Error('Uptime HR validation unavailable');
     ({profile} = await response.json());
   } catch {
-    return res.status(503).json({error: 'Pulse HR validation is temporarily unavailable.'});
+    return res.status(503).json({error: 'Uptime HR validation is temporarily unavailable.'});
   }
   const scope = hrAttendanceScope(profile);
   if (!scope) return res.status(403).json({error: 'Employee Master access is required.'});

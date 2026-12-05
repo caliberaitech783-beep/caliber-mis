@@ -76,7 +76,7 @@ function footer(doc,generatedAt){
   for(let index=0;index<pages.count;index++){
     doc.switchToPage(index);
     doc.image(pulseReportLogo,doc.page.margins.left,doc.page.height-62,{fit:[72,28]});
-    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7.5).text(`Caliber Pulse | Generated ${formatDisplayDateTime(generatedAt??new Date())} | Page ${index+1} of ${pages.count}`,doc.page.margins.left,doc.page.height-47,{width:doc.page.width-doc.page.margins.left-doc.page.margins.right,align:'center',lineBreak:false});
+    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7.5).text(`Caliber 1 MIS | Generated ${formatDisplayDateTime(generatedAt??new Date())} | Page ${index+1} of ${pages.count}`,doc.page.margins.left,doc.page.height-47,{width:doc.page.width-doc.page.margins.left-doc.page.margins.right,align:'center',lineBreak:false});
   }
 }
 
@@ -119,7 +119,7 @@ function drawTable(doc,{title,columns=[],rows=[],highlights=[]},drawHeading=()=>
 }
 
 function createTableDocument(title,generatedAt,pageSize){
-  const info={Title:clean(title),Author:'Caliber Pulse'};
+  const info={Title:clean(title),Author:'Caliber 1 MIS'};
   if(generatedAt!==undefined)info.CreationDate=new Date(generatedAt);
   // A3 stays the default; Smart Print exports may ask for A4 and the columns are fitted to that width.
   const doc=new PDFDocument({size:'A3',layout:'landscape',margin:28,bufferPages:true,compress:false,info,...(String(pageSize).toUpperCase()==='A4'?{size:'A4'}:{})});
@@ -127,14 +127,14 @@ function createTableDocument(title,generatedAt,pageSize){
   return doc;
 }
 
-export async function buildTableExportPdf({title='Caliber Pulse report',columns=[],rows=[],highlights=[],pageSize='A3'}={}){
+export async function buildTableExportPdf({title='Caliber 1 MIS report',columns=[],rows=[],highlights=[],pageSize='A3'}={}){
   const doc=createTableDocument(title,undefined,pageSize),result=collect(doc);
   drawTable(doc,{title,columns,rows,highlights});
   footer(doc);doc.end();return result;
 }
 
 /** One site PDF: title identifies the site; subtitle carries its reporting window. */
-export async function buildTableBundlePdf({title='Caliber Pulse report',subtitle='',tables=[],generatedAt=new Date(),pageSize='A3'}={}){
+export async function buildTableBundlePdf({title='Caliber 1 MIS report',subtitle='',tables=[],generatedAt=new Date(),pageSize='A3'}={}){
   const sections=tables.length?tables.filter((table,index)=>index===0||table.rows?.length):[{title:'Report',columns:[],rows:[]}];
   const doc=createTableDocument(title,generatedAt,pageSize),result=collect(doc);
   sections.forEach((table,index)=>{

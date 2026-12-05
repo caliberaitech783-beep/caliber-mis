@@ -65,7 +65,7 @@ export const isDummyNumber=number=>DUMMY_NUMBERS.has(String(number));
 // A file with a problem line gives no records, so nothing can be applied from it, unless leaveOut is asked
 // (owner, 23 Nov 2026: three numbers stayed on two lines in HR's file and held the whole master back). Then the
 // problem lines are left out, and leftAsIs names the people on them: planHrMaster keeps those people exactly as
-// they are in Pulse-II instead of marking them "not on HR's list".
+// they are in MIS instead of marking them "not on HR's list".
 export function readHrMasterSheet(rows,{leaveOut=false}={}){
  const sheet=Array.isArray(rows)?rows:[];
  const columnsOf=row=>{const cells=(Array.isArray(row)?row:[]).map(heading),at={};for(const [field,names] of Object.entries(HEADINGS)){const index=cells.findIndex(cell=>names.includes(cell));if(index>=0)at[field]=index;}return at;};
@@ -80,7 +80,7 @@ export function readHrMasterSheet(rows,{leaveOut=false}={}){
   const line=headerAt+index+2,employeeId=cell(row,'employeeId').toUpperCase(),name=cell(row,'name'),site=cell(row,'site');
   const number=employeeNumber(employeeId),siteName=hrSiteName(site),status=cell(row,'status').toUpperCase();
   const record={line,employeeId,number,name,region:cell(row,'region'),site,siteName,siteKey:canonicalSiteName(siteName),department:cell(row,'department'),designation:cell(row,'designation'),category:cell(row,'category'),status,left:status==='LEFT'};
-  const problem=!number?'No usable Employee ID. Write the CMLL number.':!name?'Name is blank.':!siteName?'Site is not one of the Pulse-II sites.':'';
+  const problem=!number?'No usable Employee ID. Write the CMLL number.':!name?'Name is blank.':!siteName?'Site is not one of the MIS sites.':'';
   if(problem)problems.push({line,employeeId:employeeId||'(blank)',name,site,problem});
   else records.push(record);
  });
@@ -110,7 +110,7 @@ export const HR_MASTER_EXISTING_FIELDS=['caliberId','employeeId','caliberCode','
 // The result holds, for each person on HR's list, only the fields that change (`patch`), the new people
 // (`inserts`), and the ids of the people who are not on HR's list (`notListedIds`).
 // applySites: HR's site replaces the site held for a person who is already on HR's list. It is always so
-// on the first import; a later import keeps the site Pulse-II holds unless it is asked for. A person whose
+// on the first import; a later import keeps the site MIS holds unless it is asked for. A person whose
 // site was set by an approved move (siteLockedAt) keeps it either way.
 // leftAsIs: the numbers named on lines of the file that were left out; those people are not touched at all.
 export function planHrMaster(existing,records,{applySites=true,now=new Date().toISOString(),fileName='',leftAsIs=[]}={}){
@@ -141,7 +141,7 @@ export function planHrMaster(existing,records,{applySites=true,now=new Date().to
   const siteDiffers=canonicalSiteName(siteOf(saved))!==record.siteKey;
   const takeSite=siteDiffers&&!saved.siteLockedAt&&(applySites||saved.hrListed!==true);
   if(takeSite){hr.currentLocation=record.siteName;hr.site=record.siteName;counts.siteChanged++;lists.siteChanged.push({...before,to:record.siteName});}
-  else if(siteDiffers)lists.siteKept.push({...before,hrSite:record.siteName,reason:saved.siteLockedAt?'Site set by an approved move':'Site held in Pulse-II kept'});
+  else if(siteDiffers)lists.siteKept.push({...before,hrSite:record.siteName,reason:saved.siteLockedAt?'Site set by an approved move':'Site held in MIS kept'});
   if(!same(before.name,record.name))lists.nameChanged.push({...before,to:record.name});
   if(!record.left&&!working(saved))lists.workingAgain.push({...before,resignedOn:text(saved.resignationAcceptenceDate)});
   if(record.left)lists.left.push(before);

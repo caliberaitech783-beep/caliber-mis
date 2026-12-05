@@ -1,13 +1,13 @@
-// HR Pulse › Dashboard › Working now (owner, 3 Dec 2026, on HR Pulse's Dashboard: "also show how many users are working
-// on which site"; asked what to count, he chose the logins signed in right now, in both softwares). HR Pulse's server
-// asks for Pulse-II's half with the key both servers share (HR_SYNC_KEY here, MIS_SYNC_KEY there), in the header
+// HR › Dashboard › Working now (owner, 3 Dec 2026, on HR's Dashboard: "also show how many users are working
+// on which site"; asked what to count, he chose the logins signed in right now, in both softwares). HR's server
+// asks for MIS's half with the key both servers share (HR_SYNC_KEY here, MIS_SYNC_KEY there), in the header
 // X-HR-Pulse-Key. The browser never calls this, and it only reads.
 //
 //  GET /api/integrations/hr/working-now → {asOf,withinSeconds,logins:[{login,name,scope,sites,place,lastSeenAt}]}
 //
-// A login is working now when one of its sessions was seen in the last 3 minutes: an open Pulse-II tab reports itself
+// A login is working now when one of its sessions was seen in the last 3 minutes: an open MIS tab reports itself
 // every minute (/api/session-heartbeat) and every request touches its session. One line a login, its latest session.
-// Tender tracking sessions are not Pulse-II's and are left out. The place is the one the User Sessions screen shows
+// Tender tracking sessions are not MIS's and are left out. The place is the one the User Sessions screen shows
 // (userSessionLocationName): scope says whether it is one site, several, every location or none.
 import {keyMatches} from './salary-hold-hr.mjs';
 import {assignedUserSiteName,userSessionLocationName} from '../../shared/site-location.mjs';
@@ -19,13 +19,13 @@ const text=value=>String(value??'').trim();
 const clean=(value,max)=>text(value).replace(/[\u0000-\u001f\u007f]+/g,' ').slice(0,max);
 const list=value=>(Array.isArray(value)?value:text(value).split('|')).map(item=>clean(item,80)).filter(Boolean);
 
-// Where a login is placed, in the words of the User Sessions screen and as a list of sites HR Pulse can count by.
+// Where a login is placed, in the words of the User Sessions screen and as a list of sites HR can count by.
 export function workingPlace(user={},roleLabel=''){
  const place=userSessionLocationName(user||{},roleLabel);
  if(place==='All locations')return {scope:'all',sites:[],place};
  if(place==='Not assigned')return {scope:'none',sites:[],place};
  const assigned=list(assignedUserSiteName(user||{})),sites=assigned.length?assigned:list(user?.managerSites);
- // A region with no sites named is several sites that HR Pulse cannot list: it shows the place as written.
+ // A region with no sites named is several sites that HR cannot list: it shows the place as written.
  if(!sites.length)return {scope:'several',sites:[],place};
  return {scope:sites.length>1?'several':'site',sites,place};
 }
@@ -65,11 +65,11 @@ export function createWorkingNowHr({pool,now=Date.now,locate=workingPlace}){
 }
 
 export function registerWorkingNowHr(app,{working,key=()=>process.env.HR_SYNC_KEY}){
- // The key and nothing else: no login is acting, and the read is not written to the audit trail (HR Pulse asks twice a minute).
+ // The key and nothing else: no login is acting, and the read is not written to the audit trail (HR asks twice a minute).
  const guard=(req,res,next)=>{
   res.set('Cache-Control','private, no-store');
   req.audit=false;
-  if(!keyMatches(req.get('x-hr-pulse-key'),key()))return res.status(401).json({error:'HR Pulse key required.'});
+  if(!keyMatches(req.get('x-hr-pulse-key'),key()))return res.status(401).json({error:'HR key required.'});
   return next();
  };
  app.get('/api/integrations/hr/working-now',guard,async(req,res,next)=>{

@@ -86,7 +86,7 @@ export async function sendTelegramWelcomeAudio({buffer,chatId},{env=process.env,
   assertReady(telegramConfiguration({...env,TELEGRAM_DEFAULT_CHAT_ID:String(chatId)}),'',undefined);
   const form=new FormData();
   form.append('chat_id',String(chatId));
-  form.append('title','Welcome to Caliber Pulse · Select your language');
+  form.append('title','Welcome to Caliber 1 MIS · Select your language');
   form.append('audio',new Blob([buffer],{type:'audio/mpeg'}),'caliber-pulse-welcome.mp3');
   return telegramRequest('sendAudio',{env,fetchImpl,form});
 }
@@ -149,7 +149,7 @@ export async function telegramBotUsername({env=process.env,fetchImpl=fetch}={}){
   return cachedBotUsername;
 }
 
-// Join requests let the bot admit only Caliber Pulse administrators to the admin group.
+// Join requests let the bot admit only Caliber 1 MIS administrators to the admin group.
 export const TELEGRAM_WEBHOOK_UPDATES=['message','my_chat_member','chat_join_request'];
 
 export async function ensureTelegramWebhook(baseUrl,{env=process.env,fetchImpl=fetch}={}){
@@ -174,7 +174,7 @@ export async function telegramStatus({env=process.env,fetchImpl=fetch}={}){
 }
 
 // The admin group invite asks to join; the bot then approves administrators only.
-export async function createTelegramJoinRequestLink(chatId,{env=process.env,fetchImpl=fetch,name='Caliber Pulse administrators'}={}){
+export async function createTelegramJoinRequestLink(chatId,{env=process.env,fetchImpl=fetch,name='Caliber 1 MIS administrators'}={}){
   const result=await telegramRequest('createChatInviteLink',{env,fetchImpl,json:{chat_id:chatId,name:name.slice(0,32),creates_join_request:true}});
   return clean(result?.invite_link);
 }
@@ -193,6 +193,6 @@ export async function telegramSiteGroupDetails(chatId,{env=process.env,fetchImpl
   const chat=await telegramRequest('getChat',{env,fetchImpl,json:{chat_id:chatId}});
   if(!['group','supergroup'].includes(chat?.type))throw new Error('Choose a Telegram group.');
   const member=await telegramRequest('getChatMember',{env,fetchImpl,json:{chat_id:chatId,user_id:bot.id}});
-  if(member?.status!=='administrator'||member.can_invite_users!==true)throw new Error('Make the Caliber Pulse bot a group administrator with permission to invite users first.');
+  if(member?.status!=='administrator'||member.can_invite_users!==true)throw new Error('Make the Caliber 1 MIS bot a group administrator with permission to invite users first.');
   return {title:clean(chat.title)};
 }

@@ -1,23 +1,23 @@
 // The HR feed cut down to one site (owner, 28 Nov 2026: "find why one MIS trip-card day takes 14 seconds and fix it").
 //
-// HR Pulse's Attendance roster shows one site. Measured on live on 28 Nov 2026: for one day of Majri OC it was sent three
+// HR's Attendance roster shows one site. Measured on live on 28 Nov 2026: for one day of Majri OC it was sent three
 // days of all seven sites (15.9 MB), 28 times for a month, and 94% of the 191 seconds were spent here building and sending
-// what HR Pulse then threw away. With cut=site&site=<HR's name of the site> the answer holds that site only, so HR Pulse
+// what HR then threw away. With cut=site&site=<HR's name of the site> the answer holds that site only, so HR
 // can ask for a whole week of it in one request.
 //
-// What is kept is what HR Pulse's reading of the feed uses to make the lines of the site (caliber-hr
+// What is kept is what HR's reading of the feed uses to make the lines of the site (caliber-hr
 // server/mis-trim.mjs, the same rule, kept the same in both programs):
 //  - every line of the site;
-//  - a duty of ANOTHER site by the same person in the same date and shift: HR Pulse marks both "Same shift recorded at
+//  - a duty of ANOTHER site by the same person in the same date and shift: HR marks both "Same shift recorded at
 //    multiple sites", so that duty has to stay or the mark would silently disappear;
 //  - the signatures of the site's days.
-// misSiteDays names, per date, the sites that had lines before the cut: HR Pulse shows them when it finds none for the
+// misSiteDays names, per date, the sites that had lines before the cut: HR shows them when it finds none for the
 // chosen site (a site written differently in the two programs).
 //
-// HR Pulse cuts the answer again with its own copy of this rule, so the two can only differ in the safe direction: a line
-// too many here is dropped there; nothing HR Pulse would keep may be dropped here.
+// HR cuts the answer again with its own copy of this rule, so the two can only differ in the safe direction: a line
+// too many here is dropped there; nothing HR would keep may be dropped here.
 
-// HR Pulse's site names and Pulse-II's are written differently ("Jayant" / "Jayant OB"): letters and digits only.
+// HR's site names and MIS's are written differently ("Jayant" / "Jayant OB"): letters and digits only.
 const siteWords=site=>String(site||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 // Words that only say what kind of site it is: "Sasti OC", "Sasti OCP" and "Sasti" are the same site.
 const SITE_KIND=new Set(['ob','oc','ocp','ocm','opencast','coal','mine','mines','project','site','colliery']);
@@ -31,12 +31,12 @@ export function sameSite(hrSite,misSite){
  return pa.every(w=>pb.includes(w))||pb.every(w=>pa.includes(w));
 }
 
-// What this feed can do, sent with every answer so HR Pulse asks for a cut only once Pulse-II gives it.
+// What this feed can do, sent with every answer so HR asks for a cut only once MIS gives it.
 export const HR_FEED_SUPPORTS=['site-cut'];
 
 const list=value=>Array.isArray(value)?value:[];
 const siteKeyOf=site=>String(site||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-// HR Pulse's two keys: a duty, and a person's shift whatever the site.
+// HR's two keys: a duty, and a person's shift whatever the site.
 const dutyKey=entry=>JSON.stringify([siteKeyOf(entry.siteKey||entry.site),entry.date,entry.shift,String(entry.employeeId||'').trim().toUpperCase()]);
 const slotKey=(employeeKey,entry)=>JSON.stringify([employeeKey,entry.date,entry.shift]);
 
@@ -48,7 +48,7 @@ export function cutHrAnswerToSite(answer,site){
  const duties=list(answer.otDuties),lines=list(answer.attendanceEquipment),changes=list(answer.hrChanges);
  const misSiteDays={};
  for(const entry of [...duties,...lines,...changes.filter(c=>c?.mark==='absent')])if(entry?.site&&entry.date)(misSiteDays[entry.date]??=new Set()).add(entry.site);
- // A person's shifts at this site, by every key HR Pulse may give the line (the card's, a line's, a change's).
+ // A person's shifts at this site, by every key HR may give the line (the card's, a line's, a change's).
  const slots=new Set();
  for(const entry of [...duties,...lines])if(mine(entry))slots.add(slotKey(entry.employeeKey,entry));
  for(const change of changes)if(mine(change))slots.add(slotKey(change.employeeKey||change.employeeId,change));

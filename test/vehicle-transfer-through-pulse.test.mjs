@@ -25,7 +25,7 @@ async function setup(){
 const acceptance={acceptedAt:'2026-11-16T05:00:00.000Z',acceptedBy:'PM Majri',acceptedLogin:'pm.majri'};
 const tx=async(pool,fn)=>{const c=await pool.connect();await c.query('BEGIN');try{const r=await fn(c);await c.query('COMMIT');return r;}catch(e){await c.query('ROLLBACK');throw e;}};
 
-test('the writer sends the transfer through the Pulse bridge with Pulse\'s own vehicle id and every stage',async()=>{
+test('the writer sends the transfer through the Uptime bridge with Uptime\'s own vehicle id and every stage',async()=>{
  const t=await setup();
  try{
   const calls=[];
@@ -46,7 +46,7 @@ test('the writer sends the transfer through the Pulse bridge with Pulse\'s own v
  }finally{await t.db.close();}
 });
 
-test('switch OFF refuses Pulse writes; the switch is kept in app_settings and starts ON',async()=>{
+test('switch OFF refuses Uptime writes; the switch is kept in app_settings and starts ON',async()=>{
  const t=await setup();
  try{
   const transferSwitch=createPulseTransferSwitch({pool:t.pool,cacheMs:0});
@@ -61,15 +61,15 @@ test('switch OFF refuses Pulse writes; the switch is kept in app_settings and st
  }finally{await t.db.close();}
 });
 
-test('Pulse refusals are final, missing answers are retried',()=>{
- for(const status of [400,404,409,422]){const e=classifyPulseTransferError(Object.assign(Error('Pulse shows VPC40 at Majri OC, not Sasti OC.'),{status}));assert.equal(e.retryable,false);assert.equal(e.extra.code,'pulse_refused');assert.match(e.message,/Pulse shows/);}
- assert.equal(classifyPulseTransferError(Error('Pulse is temporarily unavailable')).retryable,true);
- assert.match(classifyPulseTransferError(Object.assign(Error('Your assigned MIS menus do not allow this Pulse connection action.'),{status:403})).message,/not ready/);
+test('Uptime refusals are final, missing answers are retried',()=>{
+ for(const status of [400,404,409,422]){const e=classifyPulseTransferError(Object.assign(Error('Uptime shows VPC40 at Majri OC, not Sasti OC.'),{status}));assert.equal(e.retryable,false);assert.equal(e.extra.code,'pulse_refused');assert.match(e.message,/Uptime shows/);}
+ assert.equal(classifyPulseTransferError(Error('Uptime is temporarily unavailable')).retryable,true);
+ assert.match(classifyPulseTransferError(Object.assign(Error('Your assigned MIS menus do not allow this Uptime connection action.'),{status:403})).message,/not ready/);
  assert.match(classifyPulseTransferError(Object.assign(Error('Sign in'),{status:401})).message,/seven days/);
  assert.equal(classifyPulseTransferError(Object.assign(Error('x'),{status:503})).retryable,true);
 });
 
-test('acceptance moves only after Pulse answered and records Pulse\'s reference',async()=>{
+test('acceptance moves only after Uptime answered and records Uptime\'s reference',async()=>{
  const t=await setup();
  try{
   const result=await tx(t.pool,c=>completeAcceptance(c,{id:t.transfer,acceptance,pulse:{mode:'pulse',pulseTransferId:'77'}}));
@@ -79,13 +79,13 @@ test('acceptance moves only after Pulse answered and records Pulse\'s reference'
  }finally{await t.db.close();}
 });
 
-test('an acceptance Pulse could not take waits, is retried, and finishes when Pulse answers',async()=>{
+test('an acceptance Uptime could not take waits, is retried, and finishes when Uptime answers',async()=>{
  const t=await setup();
  try{
   let clock=Date.parse('2026-11-16T05:00:00Z');const now=()=>clock;
-  await tx(t.pool,c=>queueAcceptance(c,{id:t.transfer,acceptance,error:Error('Pulse did not answer.'),now}));
+  await tx(t.pool,c=>queueAcceptance(c,{id:t.transfer,acceptance,error:Error('Uptime did not answer.'),now}));
   await assert.rejects(tx(t.pool,c=>queueAcceptance(c,{id:t.transfer,acceptance,error:Error('again'),now})),/already accepted/);
-  let answer=()=>{throw Object.assign(Error('Pulse is temporarily unavailable'),{retryable:true,extra:{code:'pulse_unavailable'}});};
+  let answer=()=>{throw Object.assign(Error('Uptime is temporarily unavailable'),{retryable:true,extra:{code:'pulse_unavailable'}});};
   const done=[];
   const writer={transferMode:async()=>'bridge',completeTransfer:async()=>answer()};
   const queue=createTransferPulseQueue({pool:t.pool,writer,now,onCompleted:async r=>{done.push(r.updated.transferNo);}});
@@ -94,7 +94,7 @@ test('an acceptance Pulse could not take waits, is retried, and finishes when Pu
   assert.equal((await queue.runOnce()).waiting,1);
   const waiting=await t.record(t.transfer);
   assert.equal(waiting.pulseQueue.attempts,2);assert.equal(Date.parse(waiting.pulseQueue.nextAt),clock+nextPulseRetryDelay(2));
-  assert.equal((await t.record(t.vehicle)).currentLocation,'Sasti OC','nothing moved while Pulse is silent');
+  assert.equal((await t.record(t.vehicle)).currentLocation,'Sasti OC','nothing moved while Uptime is silent');
   assert.equal(await queue.waiting(),1);
   answer=()=>({mode:'pulse',pulseTransferId:'77'});
   clock+=nextPulseRetryDelay(2);
@@ -105,14 +105,14 @@ test('an acceptance Pulse could not take waits, is retried, and finishes when Pu
  }finally{await t.db.close();}
 });
 
-test('a queued acceptance Pulse refuses is stopped with the reason; switching OFF finishes it locally',async()=>{
+test('a queued acceptance Uptime refuses is stopped with the reason; switching OFF finishes it locally',async()=>{
  const t=await setup();
  try{
   let clock=Date.parse('2026-11-16T05:00:00Z');const now=()=>clock;
   await tx(t.pool,c=>queueAcceptance(c,{id:t.transfer,acceptance,error:Error('no answer'),now}));
   clock+=nextPulseRetryDelay(1);
   const refusals=[];
-  const refusing={transferMode:async()=>'bridge',completeTransfer:async()=>{throw Object.assign(Error('Pulse shows VPC40 at Dudhichua East OC, not Sasti OC.'),{retryable:false,extra:{code:'pulse_refused'}});}};
+  const refusing={transferMode:async()=>'bridge',completeTransfer:async()=>{throw Object.assign(Error('Uptime shows VPC40 at Dudhichua East OC, not Sasti OC.'),{retryable:false,extra:{code:'pulse_refused'}});}};
   assert.equal((await createTransferPulseQueue({pool:t.pool,writer:refusing,now,onRefused:async r=>{refusals.push(r.error);}}).runOnce()).refused,1);
   const refused=await t.record(t.transfer);
   assert.equal(refused.pulseQueue,undefined);assert.match(refused.pulseRefused.error,/Dudhichua/);assert.equal(refused.status,'Awaiting destination PM acceptance','the PM can accept again after a correction');
@@ -127,12 +127,12 @@ test('a queued acceptance Pulse refuses is stopped with the reason; switching OF
  }finally{await t.db.close();}
 });
 
-test('the sign-in bridge keeps Pulse\'s own 404 answer and its timeout option',async()=>{
+test('the sign-in bridge keeps Uptime\'s own 404 answer and its timeout option',async()=>{
  const pool={query:async()=>({rows:[{grant_token:'g'}]})};
- const answers=[{status:404,body:{error:'Majri X is not a site in Pulse. Nothing was changed.'}},{status:404,body:null}];
+ const answers=[{status:404,body:{error:'Majri X is not a site in Uptime. Nothing was changed.'}},{status:404,body:null}];
  const seen=[];
  const bridge=createPulseSignInBridge({pool,fetchImpl:async(url,options)=>{seen.push(options.signal);const a=answers.shift();return {ok:false,status:a.status,json:async()=>{if(!a.body)throw Error('html');return a.body;}};}});
- await assert.rejects(bridge.request('vehicle-transfer-complete',{},null,{menu:'Pulse Master Sync',timeoutMs:15000}),e=>e.status===404&&/not a site in Pulse/.test(e.message));
+ await assert.rejects(bridge.request('vehicle-transfer-complete',{},null,{menu:'Pulse Master Sync',timeoutMs:15000}),e=>e.status===404&&/not a site in Uptime/.test(e.message));
  await assert.rejects(bridge.request('masters',{}),e=>e.status===503&&/still being applied/.test(e.message));
  assert.ok(seen[0]);
 });

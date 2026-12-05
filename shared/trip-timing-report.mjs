@@ -91,7 +91,7 @@ export function tripEntries(records,{assets=[]}={}){
   if(record.kind!=='vehicle')continue;
   // Times are read on the card's shift clock (owner, 17 Nov 2026): "12:50" on a Shift C card is 00:50.
   const r=cardOnShiftClock(record),shiftWindow=shiftWindowOf(record),window=shiftWindow?.label||'';
-  // A time that is still the 22-minute estimate was never on the card (owner, 30 Nov 2026, Pulse errors 6-10): it is
+  // A time that is still the 22-minute estimate was never on the card (owner, 30 Nov 2026, Uptime errors 6-10): it is
   // treated as not written, so the trip and the gap that depend on it are not judged and never meet an overlap.
   const timed=r.timeMode!=='without',estimated=(r.trips||[]).map(t=>['loadingTime','unloadingTime'].filter(key=>estimatedTime(t,key))),trips=(r.trips||[]).map(withoutEstimatedTimes);
   // The card's shift as a code (I, II, III, Day, Night; '' when none), which an approved exception rule is matched on.

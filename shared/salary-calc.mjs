@@ -18,7 +18,7 @@ import {monthRange,daySpan} from './attendance-masters.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
 import {OT_PAID} from './ot-switch.mjs';
 
-// SITE: Site Staff (owner, 4 Dec 2026, HR Pulse's SITE_STAFF: "as similar to NON-HPC salary ... the PH (public holiday)
+// SITE: Site Staff (owner, 4 Dec 2026, HR's SITE_STAFF: "as similar to NON-HPC salary ... the PH (public holiday)
 // should not be calculated", then "I need the tab for salary scheme for Site_staff to generate the salary differently").
 // A fixed salary as Non-HPC in every rule, with no public holiday: a PH not worked is not a payable day and a PH worked is
 // paid as the day worked, with no ex-gratia. Its own tab, sheet, RHR review, Director approval and bank file.
@@ -309,11 +309,11 @@ export function sitePtState(regionState){return regionState==='MH'?'Maharashtra'
 
 // ---- The salary master builds itself (owner, 30 Nov 2026: "i need not need the excel file to generate and upload ...
 // take the details of every employee from masters and build the salary generation form") ----
-// Scheme and category come from the person's own joining record in HR Pulse when it has them, else from the Designation
-// Salary Rule; bank, PAN and UAN from HR Pulse (caliber-hr server/mis-salary-details.mjs). A line Office HR entered or
-// imported (origin 'manual') is never changed by this, except that its blank bank, PAN or UAN is filled from HR Pulse.
+// Scheme and category come from the person's own joining record in HR when it has them, else from the Designation
+// Salary Rule; bank, PAN and UAN from HR (caliber-hr server/mis-salary-details.mjs). A line Office HR entered or
+// imported (origin 'manual') is never changed by this, except that its blank bank, PAN or UAN is filled from HR.
 export const ORIGINS=Object.freeze(['manual','rule','hr']);
-export const ORIGIN_LABEL={manual:'Entered by HR',rule:'Designation rule',hr:'HR Pulse (Employee Master category or joining form)'};
+export const ORIGIN_LABEL={manual:'Entered by HR',rule:'Designation rule',hr:'HR (Employee Master category or joining form)'};
 // "ASST. MECHANIC TIPPER" and "ASST MECHANIC TIPPER" are one designation.
 export const designationKey=value=>text(value).toUpperCase().replace(/[^A-Z0-9]+/g,'');
 // A Designation Salary Rule line: {designation, key, scheme, skill, fixedSalary} or {error}. Scheme '' removes the rule.
@@ -331,10 +331,10 @@ export function checkRule(row={}){
 }
 const BUILT_FIELDS=['scheme','skill','fixedSalary','monthlyOtherIncome','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','origin'];
 export const sameMaster=(a,b)=>Boolean(a&&b)&&BUILT_FIELDS.every(key=>String(a[key]??'')===String(b[key]??''));
-// person: {number, designation}; rule: the designation's rule or null; hr: the person's HR Pulse details or null;
+// person: {number, designation}; rule: the designation's rule or null; hr: the person's HR details or null;
 // existing: the saved master line or null; ptState: the site's default. Returns the line to keep, or null (nothing to build).
-// The mess HR Pulse works out from its Mess Master and the person's joining record (owner, 2 Dec 2026: the Mess Master in
-// salary; caliber-hr server/mess-rule.mjs), or null when HR Pulse sends none (no Camp / Non-Camp or mess plan saved there).
+// The mess HR works out from its Mess Master and the person's joining record (owner, 2 Dec 2026: the Mess Master in
+// salary; caliber-hr server/mess-rule.mjs), or null when HR sends none (no Camp / Non-Camp or mess plan saved there).
 export function hrMess(h){
  const unit=text(h?.messUnit).toLowerCase(),amount=Number(h?.messAmount);
  if(!MESS_UNITS.includes(unit))return null;
@@ -344,17 +344,17 @@ export function hrMess(h){
 export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={}){
  const h=hr||{},bank=h.accountNo&&h.ifsc?{bankName:text(h.bankName),accountNo:text(h.accountNo),ifsc:text(h.ifsc)}:null,mess=hrMess(h);
  if(existing&&(existing.origin||'manual')==='manual'){
-  // HR's own line: only what it leaves blank is filled, except the mess: HR Pulse's Mess Master decides it when it sends one.
+  // HR's own line: only what it leaves blank is filled, except the mess: HR's Mess Master decides it when it sends one.
   const fill={...existing};
   if(!existing.accountNo&&!existing.ifsc&&bank)Object.assign(fill,bank);
   if(!existing.pan&&h.pan)fill.pan=h.pan;
   if(!existing.uan&&h.uan)fill.uan=h.uan;
   if(mess)Object.assign(fill,mess);
-  // Non-HPC or Site Staff on a fixed salary: HR Pulse's Salary Type decides which (SITE_STAFF sends phPaid false).
+  // Non-HPC or Site Staff on a fixed salary: HR's Salary Type decides which (SITE_STAFF sends phPaid false).
   if(hr&&h.scheme==='FIX'&&fixedScheme(existing.scheme))fill.scheme=h.phPaid===false?'SITE':'FIX';
   return fill;
  }
- // HR Pulse sends its SITE_STAFF as FIX with phPaid false (caliber-hr mis-salary-details.mjs): Site Staff here.
+ // HR sends its SITE_STAFF as FIX with phPaid false (caliber-hr mis-salary-details.mjs): Site Staff here.
  const hrScheme=h.scheme==='FIX'&&h.phPaid===false?'SITE':SCHEMES.includes(h.scheme)?h.scheme:'';
  const hrSkill=SKILLS.includes(h.skill)?h.skill:'';
  const scheme=hrScheme||rule?.scheme||'';

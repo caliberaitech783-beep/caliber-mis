@@ -12,7 +12,7 @@ test('the entry is read every 4 s only while the server is still changing it',()
  assert.equal(scanProgressActive([{status:'posted'},{status:'review'}]),false);
  assert.equal(scanProgressActive([{status:'posted'},{status:'queued'}]),true);
  assert.equal(scanProgressActive([{status:'reading'}]),true);
- assert.equal(scanProgressActive([{status:'review',validationPending:true}]),true,'a pending Pulse equipment check keeps the fast read');
+ assert.equal(scanProgressActive([{status:'review',validationPending:true}]),true,'a pending Uptime equipment check keeps the fast read');
  assert.equal(scanProgressActive([],{uploading:true}),true);
  assert.equal(scanProgressActive(null),false);
 });

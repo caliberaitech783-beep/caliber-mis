@@ -16,7 +16,7 @@ export const NO_TRIP_VEHICLE_MESSAGE='Water Tanker, Diesel Tanker, Service Van, 
 // Owner, 24 Nov 2026: a VLB, ELB or LMV card, scanned or entered by hand, takes only a machine whose Equipment
 // category in the Equipment master is that book's: VLB a Vehicle, ELB an Equipment, LMV an LMV. A machine of another
 // category is an error that names both, never a guess. (From 9 Nov 2026 an LMV was accepted in every book.)
-// The category is read as Pulse keeps it; a record with no category of the three is judged by its group and name, as before.
+// The category is read as Uptime keeps it; a record with no category of the three is judged by its group and name, as before.
 export const BOOK_LABELS=Object.freeze({vehicle:'VLB',equipment:'ELB',lmv:'LMV'});
 const CATEGORY_LABELS={vehicle:'Vehicle',equipment:'Equipment',lmv:'LMV'};
 const onCard=kind=>(kind==='vehicle'?'a ':'an ')+BOOK_LABELS[kind]+' card';
@@ -34,11 +34,11 @@ export function bookCategoryIssue(asset,kind){
  const category=masterCategory(asset),label=assetLabel(asset);
  if(category){
   if(category===kind)return '';
-  return label+' is '+CATEGORY_LABELS[category]+' in the Equipment Master, so it cannot be on '+onCard(kind)+' ('+BOOK_LABELS[kind]+' takes '+CATEGORY_LABELS[kind]+' only). Enter it on the '+BOOK_LABELS[category]+' card, or correct the category in Pulse.';
+  return label+' is '+CATEGORY_LABELS[category]+' in the Equipment Master, so it cannot be on '+onCard(kind)+' ('+BOOK_LABELS[kind]+' takes '+CATEGORY_LABELS[kind]+' only). Enter it on the '+BOOK_LABELS[category]+' card, or correct the category in Uptime.';
  }
  if(kind==='lmv')return label+' is not LMV in the Equipment Master. An LMV card takes only an LMV machine.';
  const guessed=assetBookKind(asset);
- return guessed===kind?'':label+' has no Equipment category in the Equipment Master and its group reads as '+CATEGORY_LABELS[guessed]+', so it cannot be on '+onCard(kind)+'. Set its category in Pulse.';
+ return guessed===kind?'':label+' has no Equipment category in the Equipment Master and its group reads as '+CATEGORY_LABELS[guessed]+', so it cannot be on '+onCard(kind)+'. Set its category in Uptime.';
 }
 export const allowsLogBookKind=(asset,kind)=>!bookCategoryIssue(asset,kind);
 export function assetBookKind(asset={}){

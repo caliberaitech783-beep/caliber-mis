@@ -3,7 +3,7 @@
 // machines a batch of the site has to answer for (the batch page's machine coverage reads the same rule).
 //
 // Drawn in the owner's report steps: Step 1 one line per site, every figure opens Step 2 under it with those machines.
-// The roster has no dates, so there is no date by shift step. Read only: a machine is changed in Pulse.
+// The roster has no dates, so there is no date by shift step. Read only: a machine is changed in Uptime.
 // Rule: shared/machine-roster.mjs; route GET /api/caliber-recheck/roster.
 import React,{useEffect,useRef,useState} from 'react';
 import {ROSTER_VIEWS,machinesOf} from '../shared/machine-roster.mjs';
@@ -48,7 +48,7 @@ export default function MachineRoster({session,ReportSection}){
  return <section className="caliber-recheck">
   <header className="cr-head">
    <div><h1>Machine Roster (Trip Card)</h1>
-    <p>Every vehicle and equipment the Equipment Master puts at each site, by book: a VLB takes a Vehicle, an ELB an Equipment, an LMV an LMV. These are the machines every batch of the site has to answer for (a card, Pulse-1 breakdown or an idle reason). A machine is moved or changed in Pulse; this page only reads.</p></div>
+    <p>Every vehicle and equipment the Equipment Master puts at each site, by book: a VLB takes a Vehicle, an ELB an Equipment, an LMV an LMV. These are the machines every batch of the site has to answer for (a card, Uptime breakdown or an idle reason). A machine is moved or changed in Uptime; this page only reads.</p></div>
    <button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Reading…':'Refresh'}</button>
   </header>
   {error&&<p className="cr-error" role="alert">{error}</p>}

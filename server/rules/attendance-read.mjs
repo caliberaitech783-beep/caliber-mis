@@ -12,7 +12,7 @@ import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr-attendance-change.mjs';
 import {cutHrAnswerToSite,HR_FEED_SUPPORTS} from '../../shared/hr-site-cut.mjs';
-// duty-times: HR Pulse may ask for corrected duty times with an OTP (mark times / card-times), 28 Nov 2026.
+// duty-times: HR may ask for corrected duty times with an OTP (mark times / card-times), 28 Nov 2026.
 const FEED_SUPPORTS=[...HR_FEED_SUPPORTS,'duty-times'];
 
 // What the register reads of a duty line and of a presence line.
@@ -31,7 +31,7 @@ const pick=(row,fields)=>Object.fromEntries(fields.map(k=>[k,row[k]]));
 // punched: who punched the biometric machine in the week (server/services/attendance-punches.mjs).
 // now: the time of the read that keyed the week or day (none: the time it is built), as in buildManpowerWeek.
 export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,mastersJson,attendance=[],batches=[],filters,hr=false,scope,punched=[],hrChanges=[],build=buildManpowerReport,now}){
- // hrChanges: the live "absent" changes HR Pulse made with an OTP (shared/hr-attendance-change.mjs).
+ // hrChanges: the live "absent" changes HR made with an OTP (shared/hr-attendance-change.mjs).
  const rows=(cards??cardsJson.flatMap(text=>JSON.parse(text))).filter(r=>siteAllowed(scope,r.site));
  const of=links??(linksJson?JSON.parse(linksJson):null);
  const withBatches=hr||!of?rows:rows.map(r=>Object.hasOwn(of,String(r.id))?{...r,batches:of[String(r.id)]}:r);
@@ -42,16 +42,16 @@ export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,
 
 // The answer of the register (hr=false) or of the HR feed (hr=true) from the joined weeks.
 // locked: the locked site-days ("siteKey|date") of the whole range, as a Set or an array.
-// The HR feed also carries (owner, 27 Nov 2026: Pulse-II is the master of trip card attendance, shared/hr-attendance-change.mjs):
-//  days: one signature per locked site-day of the dates, of exactly the duty and presence lines sent for it. HR Pulse keeps
+// The HR feed also carries (owner, 27 Nov 2026: MIS is the master of trip card attendance, shared/hr-attendance-change.mjs):
+//  days: one signature per locked site-day of the dates, of exactly the duty and presence lines sent for it. HR keeps
 //        a saved day only while its signature is the one given now. only:'days' sends just this list, for that check.
-//  hrChanges: what HR Pulse changed with an OTP in these dates (absent: the card is kept; present: a Present entry).
-//  supports: what the feed can do (shared/hr-site-cut.mjs), so HR Pulse asks for a cut only once Pulse-II gives it.
-// site (the HR feed, 28 Nov 2026): HR Pulse's name of the one site its roster shows; the answer is cut to it
+//  hrChanges: what HR changed with an OTP in these dates (absent: the card is kept; present: a Present entry).
+//  supports: what the feed can do (shared/hr-site-cut.mjs), so HR asks for a cut only once MIS gives it.
+// site (the HR feed, 28 Nov 2026): HR's name of the one site its roster shows; the answer is cut to it
 // (shared/hr-site-cut.mjs). The signatures are made before the cut, so a site's day is signed the same either way.
-// hrTimes (HR feed, 28 Nov 2026): the live duty times HR Pulse corrected with an OTP (readHrTimes). A duty they belong to
+// hrTimes (HR feed, 28 Nov 2026): the live duty times HR corrected with an OTP (readHrTimes). A duty they belong to
 // carries hrTimes {id,start,end,window:{start,end},by,reason,at}, which is part of the day's signature, so a saved day in
-// HR Pulse is read again after a times change. performance keeps the Shift Master times: HR Pulse reads two different
+// HR is read again after a times change. performance keeps the Shift Master times: HR reads two different
 // times in one shift there as a Shift Master conflict and would hold the whole shift's attendance and OT.
 // otPay (MIS-HR OT Report, Payroll tab, 28 Nov 2026): the register answer also carries each duty's Shift Master times
 // (sched), HR's corrected duty times (hrTimes) and the locked days from the day before the dates, so an OT shift gets its
@@ -112,7 +112,7 @@ export function trimAttendanceWeek(report){
 export const attendanceWeekJson=input=>JSON.stringify(trimAttendanceWeek(buildAttendanceWeek(input)));
 // Built days (owner, 28 Nov 2026: "Yes, build it", for sharing built work between neighbouring days of the HR feed).
 //
-// HR Pulse's roster asks for one day at a time, each with the day before and after (it needs them for its own OT rule),
+// HR's roster asks for one day at a time, each with the day before and after (it needs them for its own OT rule),
 // so a month was 28 builds of three days of every site: the work of 84 days. Measured on live after the first speed
 // change (PR 593), the build was 3.9 of the 5.2 seconds of such a read.
 // A build of several dates is now cut into one piece per date, and each piece is kept by a key made of everything that
@@ -126,10 +126,10 @@ export const attendanceWeekJson=input=>JSON.stringify(trimAttendanceWeek(buildAt
 // tested against one build of the dates asked, line for line (test/hr-attendance-day-pieces.test.mjs).
 // Two things are listed in another order than one build gives them; the lines themselves are the same:
 //  - the review notes come date by date (within a date in the same order), because a piece holds its own date's notes.
-//    HR Pulse reads them per duty.
+//    HR reads them per duty.
 //  - OT cases of one person on the same dates at two sites: a build lists them in the order it first met that person at
 //    each site, which depends on the dates built together. A piece lists them in one fixed order (by the case's id).
-//    HR Pulse reads each case by its own site and duty.
+//    HR reads each case by its own site and duty.
 export function sliceAttendanceDay(report,date){
  const on=row=>row.date===date;
  // filters and otSites are the piece's own (its date, the bare site list), not those of the build it was cut from: the

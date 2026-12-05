@@ -12,7 +12,7 @@ import {scanLaneOf} from './scan-lanes.mjs';
 // Instead the card goes back to the queue, the lane stops reading, one card is
 // tried every OUTAGE_PROBE_MS, and reading carries on by itself as soon as
 // Google accepts a request again. The outage is written to the database so the
-// scan screen (served by Pulse-II) can say why cards are waiting even when a
+// scan screen (served by MIS) can say why cards are waiting even when a
 // separate scan engine does the reading.
 export const OUTAGE_PROBE_MS=60000;
 // A row nobody has refreshed for this long belongs to a reader that stopped.

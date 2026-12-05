@@ -1,22 +1,22 @@
 // Employee Master and Employee Transfer, copied from HR (hrpulse.cmll.in) (owner, 23 Nov 2026).
-// Owner, later the same day: HR Pulse is the final authority for Employee Master and Pulse-II copies every change
+// Owner, later the same day: HR is the final authority for Employee Master and MIS copies every change
 // within a minute. That replaces his morning order "do not sync Employee Master, sync only Employee Transfer".
 // The whole-list copy below is what a person looks at (Preview) and applies once on Sync all masters; after that
 // server/services/hr-employee-minute-copy.mjs takes the changes every minute.
 //
 // HR serves both, read only, at /api/integrations/mis/employees and /transfers (caliber-hr repo,
-// server/mis-employee-sync.mjs). Pulse-II signs in with HR_SYNC_KEY, the same value as HR's MIS_SYNC_KEY.
+// server/mis-employee-sync.mjs). MIS signs in with HR_SYNC_KEY, the same value as HR's MIS_SYNC_KEY.
 //
 // Employee Master: HR's lines go through exactly the rules of HR's master Excel (shared/hr-employee-master.mjs):
 // a person is found by the number of the Employee ID, takes HR's name, department, designation, category and status,
 // a person HR marks LEFT or who is not on HR's list stays but is never matched on a card, and nothing is deleted.
 // A line HR holds that cannot be placed (no usable ID, a number on two lines, a site that is not ours) is left out
-// and its people are left as they are. The site Pulse-II holds is kept, as on a later Excel import; a site
+// and its people are left as they are. The site MIS holds is kept, as on a later Excel import; a site
 // changes through a transfer (below) or an approved move.
 // An hourly copy is not looked at by anyone, so it stops itself when HR's list would take many people off
 // (HR_SYNC_LIMITS). Then Preview on Sync all masters shows the change, and Apply there writes it.
 //
-// Employee Transfer: a transfer HR has approved moves the worker in Pulse-II from the transfer date, as an approved
+// Employee Transfer: a transfer HR has approved moves the worker in MIS from the transfer date, as an approved
 // move (server/routes/employee-site-move.mjs applyEmployeeSiteMove): it is kept in the site history and on the
 // Employee site moves register, and HR's master and the Excel import never move the site back. Each HR transfer
 // is applied once (hr_transfer_sync). One whose employee is not in Employee Master yet, or whose site is not one
@@ -55,7 +55,7 @@ export function hrEmployeeSheet(employees){
 // Stops a copy nobody looked at when HR's list would take many people off it at once (a half-loaded HR list).
 export function hrSyncGuard(plan,{first}={}){
  const {notListed,left}=plan.summary;
- if(first)throw fail(409,"HR's master has not been applied in Pulse-II yet. Open Preview, check it and apply.");
+ if(first)throw fail(409,"HR's master has not been applied in MIS yet. Open Preview, check it and apply.");
  if(notListed>HR_SYNC_LIMITS.notListed||left>HR_SYNC_LIMITS.left)throw fail(409,`Stopped: this copy would take ${notListed.toLocaleString('en-IN')} people off HR's list and mark ${left.toLocaleString('en-IN')} LEFT. Nothing was changed. Open Preview, check and apply.`);
 }
 
@@ -72,10 +72,10 @@ export function planHrTransfers(transfers,employees,done=new Set()){
   const id=text(transfer.id),number=employeeNumber(transfer.employeeId),to=hrSiteName(transfer.toSite),date=text(transfer.transferDate).slice(0,10);
   const base={id,code:text(transfer.code),employeeId:text(transfer.employeeId),name:text(transfer.name),fromSite:text(transfer.fromSite),toSite:text(transfer.toSite),transferDate:date};
   if(!id)continue;
-  if(done.has(id)){items.push({...base,outcome:'Already in Pulse-II'});continue;}
+  if(done.has(id)){items.push({...base,outcome:'Already in MIS'});continue;}
   const employee=number&&byNumber.get(number);
   if(!employee){items.push({...base,outcome:'Waiting: not in Employee Master'});continue;}
-  if(!to){items.push({...base,outcome:'Waiting: To site is not a Pulse-II site'});continue;}
+  if(!to){items.push({...base,outcome:'Waiting: To site is not a MIS site'});continue;}
   if(!isBookDate(date)){items.push({...base,outcome:'Waiting: no transfer date'});continue;}
   const record=employee.record_data,held=sites.get(String(employee.id));
   const now=held&&date>=held.date?held.site:employeeSiteOn(record,date);
@@ -84,7 +84,7 @@ export function planHrTransfers(transfers,employees,done=new Set()){
   items.push({...base,employeeRecordId:String(employee.id),to,from:now,outcome:moves?'Will move':'Already at that site'});
  }
  const count=outcome=>items.filter(item=>item.outcome===outcome).length;
- return {items,summary:{transfers:items.length,move:count('Will move'),atSite:count('Already at that site'),done:count('Already in Pulse-II'),waiting:items.filter(item=>item.outcome.startsWith('Waiting')).length}};
+ return {items,summary:{transfers:items.length,move:count('Will move'),atSite:count('Already at that site'),done:count('Already in MIS'),waiting:items.filter(item=>item.outcome.startsWith('Waiting')).length}};
 }
 
 export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=process.env.HR_SYNC_URL||'https://hr-api-cmll-783.azurewebsites.net',request=fetch}={}){
@@ -100,46 +100,46 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   if(!response.ok||!body)throw fail(502,`HR refused the copy (${response.status}${body?.error?': '+body.error:''}). Existing data retained.`);
   return body;
  }
- // A site move made here with an OTP on a card, told to HR Pulse (caliber-hr server/mis-site-move.mjs).
+ // A site move made here with an OTP on a card, told to HR (caliber-hr server/mis-site-move.mjs).
  async function sendSiteMove(move){
   if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
   let response;
   try{response=await request(new URL('/api/integrations/mis/site-move',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(move),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
+  catch{throw fail(502,'HR did not answer.');}
   const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the site move (${response.status}${body?.error?': '+body.error:''}).`);
+  if(!response.ok||!body)throw fail(502,`HR refused the site move (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
- // The site-days that changed here after HR Pulse saved them (caliber-hr server/mis-trip-card-days.mjs): HR Pulse marks
- // its saved copies and reads those days from Pulse-II again. Telling a day twice is harmless.
+ // The site-days that changed here after HR saved them (caliber-hr server/mis-trip-card-days.mjs): HR marks
+ // its saved copies and reads those days from MIS again. Telling a day twice is harmless.
  async function tripCardDaysChanged(change){
   if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
   let response;
   try{response=await request(new URL('/api/integrations/mis/trip-card-days/changed',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(change),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
+  catch{throw fail(502,'HR did not answer.');}
   const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the changed days (${response.status}${body?.error?': '+body.error:''}).`);
+  if(!response.ok||!body)throw fail(502,`HR refused the changed days (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
- // What an approved salary deducted for HR Pulse's loans, or its taking back when the sheet is opened again
+ // What an approved salary deducted for HR's loans, or its taking back when the sheet is opened again
  // (caliber-hr server/mis-loan-dues.mjs; server/routes/salary-hr-loans.mjs queues it). Sending a record twice is harmless.
  async function sendLoanRecoveries(recoveries){
   if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
   let response;
   try{response=await request(new URL('/api/integrations/mis/loan-recoveries',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(recoveries),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
+  catch{throw fail(502,'HR did not answer.');}
   const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the loan recoveries (${response.status}${body?.error?': '+body.error:''}).`);
+  if(!response.ok||!body)throw fail(502,`HR refused the loan recoveries (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
- // A batch closed or reopened here, told to HR Pulse for its approval on Telegram (caliber-hr server/trip-batch-bot.mjs).
+ // A batch closed or reopened here, told to HR for its approval on Telegram (caliber-hr server/trip-batch-bot.mjs).
  async function sendBatchEvent(event){
   if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
   let response;
   try{response=await request(new URL('/api/integrations/mis/trip-batch',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(event),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
+  catch{throw fail(502,'HR did not answer.');}
   const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the batch (${response.status}${body?.error?': '+body.error:''}).`);
+  if(!response.ok||!body)throw fail(502,`HR refused the batch (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
  const sheetOf=async()=>{const data=await read('employees');return readHrMasterSheet(hrEmployeeSheet(data.employees),{leaveOut:true});};
@@ -165,7 +165,7 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
  async function previewTransfers(){
   await ensure();
   const {plan}=await transferPlan(pool);
-  return {master:HR_EMPLOYEE_TRANSFER,summary:plan.summary,items:plan.items.filter(item=>item.outcome!=='Already in Pulse-II').slice(-LIST_LIMIT).reverse()};
+  return {master:HR_EMPLOYEE_TRANSFER,summary:plan.summary,items:plan.items.filter(item=>item.outcome!=='Already in MIS').slice(-LIST_LIMIT).reverse()};
  }
  async function syncTransfers({by=''}={}){
   await ensure();
@@ -181,7 +181,7 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
     await client.query('SAVEPOINT hr_transfer');
     let result;
     try{result=await applyEmployeeSiteMove(client,{employeeId:item.employeeRecordId,to:item.to,fromDate:item.transferDate,
-     requestedBy:'hr-transfer',requestedName:`HR transfer ${item.code||item.id}${by?' (sync by '+by+')':''}`,approvedBy:['HR Pulse'],card:{hrTransfer:item.code||item.id}});}
+     requestedBy:'hr-transfer',requestedName:`HR transfer ${item.code||item.id}${by?' (sync by '+by+')':''}`,approvedBy:['HR'],card:{hrTransfer:item.code||item.id}});}
     catch(error){if(!error.status)throw error;await client.query('ROLLBACK TO SAVEPOINT hr_transfer');failed++;continue;}
     const outcome=result.move?'Moved':'Already at that site';
     if(result.move)moved++;else atSite++;
@@ -195,16 +195,16 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
 
  return {
   configured,
-  // What changed in HR Pulse's Employee Master after change number `after`, and the whole list (read only).
+  // What changed in HR's Employee Master after change number `after`, and the whole list (read only).
   changes:after=>read('employee-changes?after='+encodeURIComponent(/^\d{1,18}$/.test(String(after??''))?String(after):'0')),
   employees:()=>read('employees'),
   // The approved transfers HR holds, for a cheap look before the whole transfer copy.
   transfers:()=>read('transfers'),
   // The site machines' punches of up to 31 days (caliber-hr server/mis-biometric-punches.mjs), for Attendance Sheet Mismatch.
   biometricPunches:({from,to})=>read('biometric-punches?'+new URLSearchParams({from,to})),
-  // HR Pulse's locked Final Attendance, authoritative for Other Staff in the Final Roster.
+  // HR's locked Final Attendance, authoritative for Other Staff in the Final Roster.
   finalAttendance:({from,to})=>read('final-attendance?'+new URLSearchParams({from,to})),
-  // The leave and OD approved in HR Pulse, up to 31 dates (caliber-hr server/mis-leave-od.mjs), for the Final Attendance Roster.
+  // The leave and OD approved in HR, up to 31 dates (caliber-hr server/mis-leave-od.mjs), for the Final Attendance Roster.
   leaveOd:({from,to})=>read('leave-od?'+new URLSearchParams({from,to})),
   // Each employee's bank, PAN, UAN and joining salary details, for the salary master only (caliber-hr server/mis-salary-details.mjs).
   salaryDetails:()=>read('salary-details'),
@@ -213,7 +213,7 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   sendLoanRecoveries,
   sendSiteMove,
   sendBatchEvent,
-  // HR Pulse's saved trip card days of up to 62 days, without their cards (site, day, the signature it was saved with).
+  // HR's saved trip card days of up to 62 days, without their cards (site, day, the signature it was saved with).
   tripCardDays:({from,to})=>read('trip-card-days?'+new URLSearchParams({from,to})),
   tripCardDaysChanged,
   async count(name){

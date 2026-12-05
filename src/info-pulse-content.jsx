@@ -39,7 +39,7 @@ function ChipRow({name, label, allLabel, options, value, choose}) {
   </div>;
 }
 
-// Info Pulse: dashboard-style filters (region tabs, site and equipment/vehicle
+// Info Uptime: dashboard-style filters (region tabs, site and equipment/vehicle
 // chips, an optional started-date range), four standing-time KPI cards
 // and one ranked list of open breakdowns, longest standing first.
 export default function InfoPulseContent({breakdowns = [], firstTripPending = [], session = null, scope, now, updatedAt, ready, error, refreshing, onRefresh, ExportMenu = null, renderRequestReference = null}) {
@@ -80,13 +80,13 @@ export default function InfoPulseContent({breakdowns = [], firstTripPending = []
   const regionLabel = view.selection.region === 'all' && regions.length === 1 ? regions[0].label : view.regionLabel;
   const placeCaption = [regionLabel, siteLabel, view.selection.category].filter(Boolean).join(' · ');
   // Export beside Refresh: PDF, Excel and Smart Print of every breakdown in the current selection (tier, filters and order), through the app's shared ExportMenu when the panel passes it in.
-  const exportTitle = `Info Pulse ${selected.label} ${firstTripSelected ? 'records' : 'breakdowns'} · ${placeCaption} · ${dateCaption}`;
+  const exportTitle = `Info Uptime ${selected.label} ${firstTripSelected ? 'records' : 'breakdowns'} · ${placeCaption} · ${dateCaption}`;
   return <div className="pulse-content">
     <div className="pulse-toolbar">
       <p className="pulse-lede">{firstTripSelected ? <>Every pending first-trip entry in <b>{siteLabel || (view.selection.region !== 'all' && view.regionLabel) || scopeLabel}</b>, oldest on-road action first. These are vehicles/equipment made on road by Maintenance and waiting for Production entry.</> : <>Every open breakdown in <b>{siteLabel || (view.selection.region !== 'all' && view.regionLabel) || scopeLabel}</b>, longest standing first. Idle, closed and verified requests are not counted.</>} Dates and times in IST.</p>
       <div className="pulse-refresh-group"><span className="pulse-updated">{updatedAt ? `Updated ${formatDisplayDateTime(updatedAt)} IST` : 'Not refreshed yet'}</span>
         {ExportMenu && ready && <ExportMenu title={exportTitle} columns={pulseExportColumns(now)} rows={shown} className="pulse-refresh pulse-export" portalClassName="pulse-export-layer" />}
-        <button type="button" className="pulse-refresh" onClick={onRefresh} disabled={refreshing} aria-label="Refresh Info Pulse"><RefreshCw size={16} />{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+        <button type="button" className="pulse-refresh" onClick={onRefresh} disabled={refreshing} aria-label="Refresh Info Uptime"><RefreshCw size={16} />{refreshing ? 'Refreshing…' : 'Refresh'}</button>
       </div>
     </div>
     <details className={`pulse-filter-panel${cue ? ' pulse-filter-hint' : ''}`} open={filtersOpen} onToggle={event => setFiltersOpen(event.currentTarget.open)}>
@@ -102,9 +102,9 @@ export default function InfoPulseContent({breakdowns = [], firstTripPending = []
       <div className="pulse-filter-dates">
         <b className="pulse-record-count" role="status">{shown.length} of {view.total} records</b>
         <span className="pulse-filter-dates-label">{firstTripSelected ? 'Made on road' : 'Started'}</span>
-        <label><span>From</span><DateInput aria-label="Info Pulse from date" value={filters.from} max={filters.to || undefined} onChange={event => choose('from', event.target.value)} /></label>
-        <label><span>To</span><DateInput aria-label="Info Pulse to date" value={filters.to} min={filters.from || undefined} onChange={event => choose('to', event.target.value)} /></label>
-        <div className="pulse-period" role="group" aria-label="Info Pulse period"><button type="button" aria-pressed={untilToday} className={untilToday ? 'active' : ''} onClick={() => { setRowLimit(INITIAL_VISIBLE_ROWS); setFilters(current => ({...current, from: '', to: today})); }}>Until today</button>{PERIODS.map(days => <button type="button" key={days} aria-pressed={periodDays === days} className={periodDays === days ? 'active' : ''} onClick={() => preset(days)}>{days === 1 ? 'Today' : `${days}D`}</button>)}<button type="button" aria-pressed={!filters.from && !filters.to} className={!filters.from && !filters.to ? 'active' : ''} onClick={() => { setRowLimit(INITIAL_VISIBLE_ROWS); setFilters(current => ({...current, from: '', to: ''})); }}>All dates</button></div>
+        <label><span>From</span><DateInput aria-label="Info Uptime from date" value={filters.from} max={filters.to || undefined} onChange={event => choose('from', event.target.value)} /></label>
+        <label><span>To</span><DateInput aria-label="Info Uptime to date" value={filters.to} min={filters.from || undefined} onChange={event => choose('to', event.target.value)} /></label>
+        <div className="pulse-period" role="group" aria-label="Info Uptime period"><button type="button" aria-pressed={untilToday} className={untilToday ? 'active' : ''} onClick={() => { setRowLimit(INITIAL_VISIBLE_ROWS); setFilters(current => ({...current, from: '', to: today})); }}>Until today</button>{PERIODS.map(days => <button type="button" key={days} aria-pressed={periodDays === days} className={periodDays === days ? 'active' : ''} onClick={() => preset(days)}>{days === 1 ? 'Today' : `${days}D`}</button>)}<button type="button" aria-pressed={!filters.from && !filters.to} className={!filters.from && !filters.to ? 'active' : ''} onClick={() => { setRowLimit(INITIAL_VISIBLE_ROWS); setFilters(current => ({...current, from: '', to: ''})); }}>All dates</button></div>
         <span className="pulse-filter-caption">{dateCaption}</span>
       </div>
     </details>

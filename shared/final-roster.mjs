@@ -17,11 +17,11 @@
 //     there are no hours, then it should not allow OT working. That is very mandate."
 //   - a locked roster is unlocked only by a Director, with an OTP.
 // The hours of a full day for staff are a sample HR may change (STAFF_RULES).
-// From HR Pulse after its final approval (owner, 1 Dec 2026, caliber-hr server/mis-leave-od.mjs), besides leave and OD:
+// From HR after its final approval (owner, 1 Dec 2026, caliber-hr server/mis-leave-od.mjs), besides leave and OD:
 //   - VTC: an OD request of duty type VTC training. The day is OD (paid), for drivers and other staff alike; a day
 //     worked stays P.
 //   - Gate pass: only a Personal pass is cut (owner, 1 Dec 2026: "only cut personal gate passes"); Official duty and
-//     Medical passes are written on the day, never cut. HR Pulse's Attendance Policy rule: up to gatePassRule.freeMinutes
+//     Medical passes are written on the day, never cut. HR's Attendance Policy rule: up to gatePassRule.freeMinutes
 //     of Personal pass in a day is free; above it the FULL time out is cut at a day ÷ hoursPerDay per hour, from the payable share of a worked day (P, HD, PH-W). The cut is
 //     written on the day and taken from the person's payable days (gatePassCut).
 // This file holds the pure rules; server/routes/final-roster.mjs holds the tables and routes; src/final-roster.jsx the screen.
@@ -55,8 +55,8 @@ export const MARKS=Object.freeze([
  {mark:'P',label:'Present',paid:1},
  {mark:'PH-W',label:'Public Holiday worked',paid:1},
  {mark:'PH-P',label:'Public Holiday paid: present the day before or after',paid:1},
- {mark:'OD',label:'On Duty (OD, approved in HR Pulse)',paid:1},
- {mark:'L',show:'PL',label:'PL: paid leave (approved in HR Pulse)',paid:1},
+ {mark:'OD',label:'On Duty (OD, approved in HR)',paid:1},
+ {mark:'L',show:'PL',label:'PL: paid leave (approved in HR)',paid:1},
  {mark:'HD',label:'Half day',paid:0.5},
  {mark:'PH',label:'Public Holiday, not worked',paid:0},
  {mark:'VTC',label:'VTC Training (rosters saved before 1 Dec 2026, not paid)',paid:0},
@@ -137,7 +137,7 @@ export const otDaysOf=duties=>Math.max(0,separateDuties((duties||[]).filter(duty
 const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return work.length-separateDuties(work).length;};
 
 // A roster presence is valid without a duty line only when it is still tied to a saved card (for example a second
-// operator) or HR Pulse made it with the Director/RHR OTP flow. A standalone "Present — 0 trips" entry is not a job,
+// operator) or HR made it with the Director/RHR OTP flow. A standalone "Present — 0 trips" entry is not a job,
 // trip or vehicle-logbook card and must not turn a no-card day into P.
 const cardBackedPresence=line=>Array.isArray(line?.logBooks)&&line.logBooks.length>0||Boolean(text(line?.books));
 const hrPresentEntry=line=>text(line?.reason)==='Marked present in HR Pulse';
@@ -150,13 +150,13 @@ const sourceOf=line=>{
 
 // state: 'locked' (the Directors locked the site's day), 'pending' (not yet) or 'future'.
 // duties: the person's duty lines of the date at the site; presence: his presence lines there (Present — 0 trips,
-// VTC Training, OD, a second operator, a Present marked by HR Pulse with an OTP).
-// hrOd: the day is in an OD approved in HR Pulse (owner, 1 Dec 2026: "i need the od master working for Driver/ Operator
+// VTC Training, OD, a second operator, a Present marked by HR with an OTP).
+// hrOd: the day is in an OD approved in HR (owner, 1 Dec 2026: "i need the od master working for Driver/ Operator
 // category also ... it should fetch the details in final attendence roaster"). A day worked on a trip card stays P.
-// hrVtc: the day is in a VTC training approved in HR Pulse (an OD request of duty type VTC training).
+// hrVtc: the day is in a VTC training approved in HR (an OD request of duty type VTC training).
 export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,hrVtc=false}){
  if(state==='future')return {mark:'',ot:0};
- if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':'')};
+ if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR.':hrVtc?' VTC training approved in HR.':'')};
  const ordinary=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),work=ordinary.filter(validWorkPresence),ignored=ordinary.filter(p=>!validWorkPresence(p)),worked=duties.length>0||work.length>0;
  const od=hrOd||presence.some(p=>p.flag===OD_FLAG),vtc=hrVtc||presence.some(p=>p.flag===TRAINING_FLAG);
  // OT of a second shift is paid, a hard rule (owner, 5 Dec 2026; shared/ot-switch.mjs): A + B, B + C, A + C each give 1 OT day.
@@ -194,18 +194,18 @@ export function punchMark(punch,rules=STAFF_RULES){
  if(!punch)return '';
  const hours=punchHours(punch);
  if(hours!==null)return hours>=rules.fullDayHours?'P':'HD';
- // HR Pulse marked the day present with no times (Manual Biometric): present by HR's word.
+ // HR marked the day present with no times (Manual Biometric): present by HR's word.
  if(punch.presentByHr)return 'P';
  if(outOnlyPunch(punch))return 'P';
  return minutes(punch.inTime)!==null||minutes(punch.outTime)!==null?'MP':'';
 }
 const punchText=punch=>{
  const hours=punchHours(punch),times=[punch.inTime&&'In '+punch.inTime,punch.outTime&&'Out '+punch.outTime].filter(Boolean).join(', ');
- return (times||'Marked present in HR Pulse')+(hours!==null?` (${hours} h)`:'')+(punch.site?` · ${punch.site}`:'')+(punch.corrected?' · corrected in HR Pulse':'');
+ return (times||'Marked present in HR Pulse')+(hours!==null?` (${hours} h)`:'')+(punch.site?` · ${punch.site}`:'')+(punch.corrected?' · corrected in HR':'');
 };
 // punch: the person's biometric day ({inTime,outTime,site,presentByHr,corrected}) or null.
 // sanction: HR's decision on a single punch of that day ({decision:'P'|'HD'|'A',by,name,at,reason}) or null.
-// od: the day is in an OD Master record of the person; vtc: in a VTC training approved in HR Pulse.
+// od: the day is in an OD Master record of the person; vtc: in a VTC training approved in HR.
 export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,sanction=null,rules=STAFF_RULES}){
  if(today&&date>today)return {mark:''};
  const raw=punchMark(punch,rules),single=raw==='MP',outOnly=outOnlyPunch(punch);
@@ -219,47 +219,47 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,
  // OD or VTC on a PH counts as the PH worked (owner, 4 Dec 2026, see driverDay).
  if(holiday&&(od||vtc))return {...out,mark:'PH-W',onDuty:true,...(od?{}:{vtc:true}),note:`${holiday.name}: worked · On Duty (OD)${od?'':': VTC training'} on the PH`+(punch?' · '+note:'')};
  if(od)return {...out,mark:'OD',note:'On Duty (OD)'+(punch?' · '+note:'')};
- if(vtc)return {...out,mark:'OD',vtc:true,note:'On Duty (OD): VTC training approved in HR Pulse'+(punch?' · '+note:'')};
+ if(vtc)return {...out,mark:'OD',vtc:true,note:'On Duty (OD): VTC training approved in HR'+(punch?' · '+note:'')};
  if(base==='MP')return {...out,mark:'MP',note:note+' · only one punch: HR decides Present, Half day or Absent'};
  if(holiday)return {...out,mark:'PH',note:holiday.name+': not worked'+by};
  return {...out,mark:'A',note:note+by};
 }
 
-// A locked day from HR Pulse's Final Attendance is already judged there. Only marks the MIS roster already supports
+// A locked day from HR's Final Attendance is already judged there. Only marks the MIS roster already supports
 // are accepted here; calendar marks retain their existing MIS rules until HR has locked them under a supported mark.
-// On a public holiday of the site a day HR Pulse locked as worked or on duty (P, P*, HD, OD, VTC) is PH-W: the working day
+// On a public holiday of the site a day HR locked as worked or on duty (P, P*, HD, OD, VTC) is PH-W: the working day
 // and the PH day are shown apart (owner, 4 Dec 2026).
 const FINAL_WORKED=new Set(['P','HD','OD']);
 export function finalStaffDay({date,today,attendance=null,holiday=null}){
  if(today&&date>today)return {mark:''};
  const source=text(attendance?.status).toUpperCase().replace(/\*$/,''),mark=['P','HD','A','OD','PH','L','LWP'].includes(source)?source:source==='CO'||source==='PL'?'L':source==='VTC'?'OD':'';
- if(mark&&holiday&&FINAL_WORKED.has(mark))return {mark:'PH-W',final:true,hrMark:source,note:`${holiday.name}: worked · Final Attendance from HR Pulse: ${source}`};
- return mark?{mark,final:true,hrMark:source,note:`Final Attendance from HR Pulse: ${source}`} : null;
+ if(mark&&holiday&&FINAL_WORKED.has(mark))return {mark:'PH-W',final:true,hrMark:source,note:`${holiday.name}: worked · Final Attendance from HR: ${source}`};
+ return mark?{mark,final:true,hrMark:source,note:`Final Attendance from HR: ${source}`} : null;
 }
 
-// What a leave day with no punch becomes. A Leave Master entry, and a leave approved in HR Pulse of a paid (or not
+// What a leave day with no punch becomes. A Leave Master entry, and a leave approved in HR of a paid (or not
 // configured) leave type, goes through the site's leave rule: L while it can be paid, else LWP. A leave of a type HR
-// Pulse marks unpaid (Leave Types › Paid: No) is LWP. A comp off is a paid day earned by working, so L without using the
-// leave balance, and so is a leave HR Pulse sends as paid as working (asWorking). A half-day leave from HR Pulse is not a whole paid day: the day keeps its own mark (A) and says so.
+// Uptime marks unpaid (Leave Types › Paid: No) is LWP. A comp off is a paid day earned by working, so L without using the
+// leave balance, and so is a leave HR sends as paid as working (asWorking). A half-day leave from HR is not a whole paid day: the day keeps its own mark (A) and says so.
 export function leaveDecision(leave,account){
  if(leave?.source==='hr'){
   if(leave.halfDay)return null;
-  // Waiting for approval in HR Pulse (owner, 1 Dec 2026: leave not approved is L, not paid): never paid, never from the balance.
-  if(leave.pending)return {mark:'LWP',why:'leave waiting for approval in HR Pulse: not paid'};
-  if(leave.compOff)return {mark:'L',why:'comp off approved in HR Pulse, not from the leave balance'};
+  // Waiting for approval in HR (owner, 1 Dec 2026: leave not approved is L, not paid): never paid, never from the balance.
+  if(leave.pending)return {mark:'LWP',why:'leave waiting for approval in HR: not paid'};
+  if(leave.compOff)return {mark:'L',why:'comp off approved in HR, not from the leave balance'};
   // Paid as working (owner, 1 Dec 2026, Majri OB's approved leave of Nov-26: "make the leave as working", "this are paid
-  // leave"): HR Pulse imported it as approved paid leave; every day is paid, without using the leave balance.
+  // leave"): HR imported it as approved paid leave; every day is paid, without using the leave balance.
   // Every approved leave of a paid type is paid (owner, 1 Dec 2026: "jo bhi leave approve hota hai, wo days as PL"):
-  // HR Pulse sends it asWorking, so it is paid without using the leave balance.
-  if(leave.asWorking)return {mark:'L',why:'approved leave paid as working in HR Pulse, not from the leave balance'};
-  if(leave.paid==='No')return {mark:'LWP',why:'a leave type HR Pulse marks unpaid'};
+  // HR sends it asWorking, so it is paid without using the leave balance.
+  if(leave.asWorking)return {mark:'L',why:'approved leave paid as working in HR, not from the leave balance'};
+  if(leave.paid==='No')return {mark:'LWP',why:'a leave type HR marks unpaid'};
  }
  return account.decide(leave.id);
 }
 
-// ---- Gate pass (HR Pulse's Attendance Policy rule) ----
+// ---- Gate pass (HR's Attendance Policy rule) ----
 const CUT_MARKS=new Set(['P','HD','PH-W']);
-// A pass is cut when HR Pulse says so (cut), else when its type is Personal.
+// A pass is cut when HR says so (cut), else when its type is Personal.
 export const personalPass=pass=>typeof pass?.cut==='boolean'?pass.cut:text(pass?.type).toLowerCase()==='personal';
 // minutes: the person's gate pass minutes of the day; rule: {freeMinutes,hoursPerDay}. Returns the share of a day cut, at
 // most the day's own payable share; 0 up to the free minutes, on a day not worked, or without a rule.
@@ -306,7 +306,7 @@ export function asPresent(day,date,until){
  const what=single?`single punch${day.mark==='MP'?'':` (HR had decided ${day.mark})`}`:PRESENT_LABEL[day.mark];
  return {...day,mark:'P',asPresent:day.mark,note:`${text(day.note)} · ${what} counted present, up to ${monthLabel(until)}`};
 }
-// HR Pulse's locked Final Attendance normally wins over raw punches. The owner's later unmatched-OUT rule is the
+// HR's locked Final Attendance normally wins over raw punches. The owner's later unmatched-OUT rule is the
 // exception: an A / MP whose raw day is OUT-only is P in every month, while the HR result stays in asPresent for audit.
 export function outOnlyAsPresent(day,punch){
  if(!day||!outOnlyPunch(punch)||!['A','MP'].includes(day.mark))return day;
@@ -315,7 +315,7 @@ export function outOnlyAsPresent(day,punch){
 }
 // Half day is present, every month (owner, 3 Dec 2026: "MAKE HD TO P FOR EVERY USER ATTENDENCE WHERE U SEE THIS";
 // asked, he chose "P + full day paid"): an HD day of anyone (a short punch, HR's decision on a single punch, or HR
-// Pulse's locked Final Attendance) is P, a whole payable day, in every month. The day keeps HD in asPresent and its
+// Uptime's locked Final Attendance) is P, a whole payable day, in every month. The day keeps HD in asPresent and its
 // note says so. The Azure setting FINAL_ROSTER_HD_PRESENT=off gives HD its half day back.
 export function halfDayPresentOn(env=process.env){
  return text(env?.FINAL_ROSTER_HD_PRESENT).toLowerCase()!=='off';
@@ -324,11 +324,11 @@ export function halfDayAsPresent(day,on=true){
  if(!on||day?.mark!=='HD')return day;
  return {...day,mark:'P',asPresent:'HD',note:`${text(day.note)} · half day counted present (full day)`};
 }
-// Over one hour worked is present for OB staff (owner, 3 Dec 2026, Majri OC, 13247: HR Pulse's locked Final Attendance
+// Over one hour worked is present for OB staff (owner, 3 Dec 2026, Majri OC, 13247: HR's locked Final Attendance
 // showed A on days his punch was shorter than half his shift: "if any user had worked less than half day also, more than
 // 1 hrs -- it should mark present ... in biomatric attendence for OB staff only"). For other staff (Roster 2) at a site
 // whose work type is OB, a day that comes out A while the biometric has both In and Out more than the hours set
-// here apart is P, a whole payable day; HR Pulse's mark is kept in asPresent. One hour or less, a single punch, drivers /
+// here apart is P, a whole payable day; HR's mark is kept in asPresent. One hour or less, a single punch, drivers /
 // operators and Coal sites are not touched. The Azure setting FINAL_ROSTER_SHORT_PUNCH_HOURS=<hours> moves the limit,
 // =off ends it.
 export const SHORT_PUNCH_HOURS_DEFAULT=1;
@@ -361,7 +361,7 @@ export function shortPunchPresent(day,punch,limit){
 // person's first working day is never paid, whatever days are around it. See firstWorkingDay.
 const AROUND_PRESENT=new Set(['P','PH-W','OD','HD','L']);
 const DAY=/^\d{4}-\d{2}-\d{2}$/;
-// The first working day: the joining date (joinedOn, YYYY-MM-DD; HR Pulse's, else 1 Nov 2026 assumed,
+// The first working day: the joining date (joinedOn, YYYY-MM-DD; HR's, else 1 Nov 2026 assumed,
 // shared/joining-date.mjs), or an earlier day the person worked
 // (a working day of `days`, or `before` of the month before), so a late or wrong joining date never takes away a holiday
 // the person earned by working before it. No joining date known: '' (no stop, Rule 2 as before).
@@ -411,7 +411,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 // duties:   duty lines of the attendance read at the site (otDuties); presence: its presence lines (attendanceEquipment)
 // locked:   Set of the dates of the month the Directors locked at the site
 // punches:  biometric days of the month: [{caliberCode,date,inTime,outTime,site,presentByHr,corrected}]
-// holidays: the Public Holiday calendar; odStaff: OD Master records of staff, and the OD approved in HR Pulse of
+// holidays: the Public Holiday calendar; odStaff: OD Master records of staff, and the OD approved in HR of
 //           anyone, drivers and operators too: [{number,from,to}]
 // corrections: the live Present ↔ Absent corrections: [{number,date,to,reason,remark,by,name,at}] (shared/roster-correction.mjs)
 // sanctions: the live single-punch decisions: [{number,date,decision,by,name,at,reason}]
@@ -420,15 +420,15 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           paid leave for the site's work type); leaveOpening: Map number → what the earlier months of the leave year
 //           left ({earnedDays,paidTaken,spellPaid}). A leave day with no punch is L while it can be paid, else LWP;
 //           a day worked, on OD, a holiday or an undecided single punch keeps its own mark.
-//           Leave approved in HR Pulse comes in the same list (source 'hr', owner, 1 Dec 2026): see leaveDecision.
+//           Leave approved in HR comes in the same list (source 'hr', owner, 1 Dec 2026): see leaveDecision.
 // A person on a trip card of the site in the month is a driver / operator whatever the designation says; everyone else
 // of the site is other staff. A person of another site who drove here is listed for the days driven here.
-// vtcDays:  VTC training approved in HR Pulse: [{number,from,to,centre}]
-// gatePasses: gate passes approved (back in) in HR Pulse: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
-// joinings: joining dates HR Pulse holds: [{number,date}] (and {number,date,earlier:true}: HR Pulse's date is on or before
+// vtcDays:  VTC training approved in HR: [{number,from,to,centre}]
+// gatePasses: gate passes approved (back in) in HR: [{number,date,minutes,out,back,type,cut}]; gatePassRule: {freeMinutes,hoursPerDay}
+// joinings: joining dates HR holds: [{number,date}] (and {number,date,earlier:true}: HR's date is on or before
 //           that date); the latest of a number is read (a rejoin). A holiday before the
-//           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
-//           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
+//           first working day is not paid (creditHolidays). With no HR date, 1 Nov 2026 is assumed (owner,
+//           4 Dec 2026: joining date only from HR; shared/joining-date.mjs). Every line says its date and source.
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
  vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
@@ -441,7 +441,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const onCard=new Map();
  for(const line of [...duties,...presence].filter(inMonth)){const n=lineNumber(line);if(n&&!onCard.has(n))onCard.set(n,line);}
  const punchOf=new Map(punches.map(p=>[lineNumber(p)+'|'+p.date,p]));
- // In and Out of a day HR Pulse locked as A (machineDays' lockedWorked): read only by the OB staff rule below.
+ // In and Out of a day HR locked as A (machineDays' lockedWorked): read only by the OB staff rule below.
  const lockedPunchOf=new Map(lockedPunches.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const finalOf=new Map(finalAttendance.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const correctionOf=new Map(corrections.map(c=>[text(c.number)+'|'+c.date,c]));
@@ -467,8 +467,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    let day=category===DRIVER
     ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null,holiday})||staffDay({date,today,punch,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
-   // Owner, 3 Dec 2026 ("Haan, P karo"): a day HR Pulse locked as A over a single punch is a single punch too, so in the
-   // months of the rule above it is P like every other single punch. Only the punch is looked at; HR Pulse's mark is kept in asPresent.
+   // Owner, 3 Dec 2026 ("Haan, P karo"): a day HR locked as A over a single punch is a single punch too, so in the
+   // months of the rule above it is P like every other single punch. Only the punch is looked at; HR's mark is kept in asPresent.
    if(day.final&&!day.single&&presentUpTo&&date.slice(0,7)<=presentUpTo&&punchMark(punch,rules)==='MP')day={...day,single:true};
    if(category===STAFF)day=outOnlyAsPresent(day,punch);
    day=asPresent(day,date,presentUpTo);
@@ -479,7 +479,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
-     :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
+     :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
    }
    day=capPaidLeave(day,plTaken,plMax);
    if(day.plCapped&&account&&day.leaveId)account.unpay(day.leaveId);
@@ -570,7 +570,7 @@ export function sanctionReport(rows=[]){
 }
 
 export function unlockOtpText({site,month,requestedBy,reason,otp,minutes}){
- return ['🔓 PULSE-II · SALARY ROSTER UNLOCK',
+ return ['🔓 MIS · SALARY ROSTER UNLOCK',
   `${requestedBy} asks to unlock the Final Attendance Roster of ${site} · ${monthLabel(month)}, which is locked for salary.`,
   `Reason: ${reason}`,'',
   `OTP: ${otp}`,

@@ -1,11 +1,11 @@
-// "Send vehicle transfers to Pulse" switch (Pulse Master Sync page).
+// "Send vehicle transfers to Uptime" switch (Pulse Master Sync page).
 //
-// ON (the default): a transfer accepted in Pulse-II is completed in Pulse first, through the MIS
-// bridge, and the vehicle moves in Pulse-II only after Pulse answers; the Oracle transfer import
+// ON (the default): a transfer accepted in MIS is completed in Uptime first, through the MIS
+// bridge, and the vehicle moves in MIS only after Uptime answers; the Oracle transfer import
 // keeps transfers as history and no longer changes a vehicle's site.
-// OFF: the behaviour before 16 Nov 2026 returns: acceptance moves the vehicle in Pulse-II only,
-// the transfer is listed under "Pending in Pulse", and the next hourly copy from Pulse puts the
-// vehicle back until someone enters the transfer in Pulse.
+// OFF: the behaviour before 16 Nov 2026 returns: acceptance moves the vehicle in MIS only,
+// the transfer is listed under "Pending in Uptime", and the next hourly copy from Uptime puts the
+// vehicle back until someone enters the transfer in Uptime.
 // Kept in app_settings and read again after 15 seconds, so every server follows a change.
 export const PULSE_TRANSFER_SETTING_KEY='pulse_transfer_write';
 const CACHE_MS=15_000;

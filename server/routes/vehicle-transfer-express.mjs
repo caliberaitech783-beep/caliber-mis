@@ -12,12 +12,12 @@ const formatDate=value=>{const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2
 
 export function expressTransferMessage({transfer,equipment,requestedBy,batchName,otp}){
  return [
-  'Caliber Pulse: vehicle transfer approval',
+  'Caliber 1 MIS: vehicle transfer approval',
   `${equipment.door||equipment.equipmentName} is being logged at ${displaySiteName(transfer.destination)} but is assigned to ${displaySiteName(transfer.source)}.`,
   `Transfer ${transfer.transferNo}: ${displaySiteName(transfer.source)} -> ${displaySiteName(transfer.destination)}, date ${formatDate(transfer.transferDate)}`,
   `Requested by ${requestedBy}${batchName?', batch '+batchName:''}`,
   `OTP ${otp}, valid ${OTP_TTL_MINUTES} minutes. Share it only if you release ${equipment.door||equipment.equipmentName} to ${displaySiteName(transfer.destination)}.`,
-  'Raise the site transfer in Pulse so this stops being asked.',
+  'Raise the site transfer in Uptime so this stops being asked.',
  ].join('\n');
 }
 
@@ -28,8 +28,8 @@ export async function completeExpressTransfer(client,{transferId,approvedBy,requ
  const {rows}=await client.query(`SELECT id,record_data FROM master_records WHERE id=$1 AND master_name='Vehicle transfers' FOR UPDATE`,[transferId]);
  const before=rows[0]?.record_data;if(!before)otpFail('Vehicle transfer not found.',404);
  if(!PENDING.includes(vehicleTransferStatus(before)))otpFail('This transfer is no longer pending.',409);
- // Only this asset's row is locked: Pulse is asked inside this transaction, and locking the whole
- // Equipment master would hold up the hourly copy and other transfers while Pulse answers.
+ // Only this asset's row is locked: Uptime is asked inside this transaction, and locking the whole
+ // Equipment master would hold up the hourly copy and other transfers while Uptime answers.
  const equipmentRows=await client.query(`SELECT id,record_data FROM master_records WHERE master_name='Equipment master'`);
  const match=equipmentRows.rows.find(row=>transferMatchesEquipment(before,{id:row.id,...row.record_data}));
  if(!match)otpFail('The matching asset was not found in the Equipment master. Correct the master identity before transferring.',409);

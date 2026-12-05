@@ -1,11 +1,11 @@
 // Owner, 23 Nov 2026: "If a caliber ID is not found in HR employee list, caliber plus HR employee list, then it should
 // say ID not found. Please contact your HR team. And there one refresh button should be there. If [it] is added and
-// then the refresh button is done and it is showing from HR Pulse, then it should allow to move further."
+// then the refresh button is done and it is showing from HR, then it should allow to move further."
 //   - the line a person sees for such a number is "ID not found. Please contact your HR team.";
-//   - Refresh asks HR Pulse for that one number now (the rules of the minute copy, for that person alone);
-//   - when HR Pulse holds the person, Employee Master takes him and the ordinary lookup answers, so the card goes on;
-//   - a number HR Pulse does not hold changes nothing: a Refresh never switches anyone off;
-//   - nothing is created or edited in Pulse-II by a person.
+//   - Refresh asks HR for that one number now (the rules of the minute copy, for that person alone);
+//   - when HR holds the person, Employee Master takes him and the ordinary lookup answers, so the card goes on;
+//   - a number HR does not hold changes nothing: a Refresh never switches anyone off;
+//   - nothing is created or edited in MIS by a person.
 // The people and numbers below are made up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ async function fixture(people){
  for(const record of people)await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1)",[JSON.stringify(record)]);
  const query=(sql,params)=>/pg_advisory/.test(sql)?Promise.resolve({rows:[]}):!params&&sql.includes(';')?db.exec(sql).then(()=>({rows:[]})):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- // HR Pulse: `all` is its whole list at this moment; `reads` counts how often it was asked.
+ // HR: `all` is its whole list at this moment; `reads` counts how often it was asked.
  const state={now:START,all:[],reads:0,fail:null,connected:true};
  const hr={configured:()=>state.connected,changes:async after=>({ready:true,after,latest:String(after),more:false,numbers:[],employees:[]}),
   employees:async()=>{state.reads++;if(state.fail)throw Object.assign(new Error(state.fail),{status:502});return {employees:state.all};}};
@@ -59,20 +59,20 @@ test('the line for a number HR does not carry: ID not found, contact your HR tea
  assert.deepEqual(HR_REFRESH_REASONS,['unknown','not-listed','left']);
  for(const reason of Object.keys(RECHECK_REASONS))assert.equal(canRefreshFromHr({reason}),HR_REFRESH_REASONS.includes(reason),reason);
  assert.equal(canRefreshFromHr(null),false);
- assert.equal(canConfirmSaved({reason:'not-listed'}),false,'such a card is never settled with a tick: only HR Pulse settles it');
+ assert.equal(canConfirmSaved({reason:'not-listed'}),false,'such a card is never settled with a tick: only HR settles it');
 });
 
-test("Refresh asks HR Pulse for one number: nothing changes until HR has it, then the person is taken at once",async()=>{
+test("Refresh asks HR for one number: nothing changes until HR has it, then the person is taken at once",async()=>{
  const f=await fixture([person(7001,'WORKING MAN',MAJRI,{hrListed:false}),person(7002,'LISTED MAN',MAJRI)]);
  try{
-  // HR Pulse does not hold the number: nothing is written, and a Refresh never switches anyone off.
+  // HR does not hold the number: nothing is written, and a Refresh never switches anyone off.
   f.state.all=[hrLine(7009,'SOMEBODY ELSE')];
   assert.deepEqual(await f.copy.person('CMPL7001',{by:'site.operator'}),{found:false,changed:false,blocked:null});
   assert.deepEqual(await f.copy.person('7002'),{found:false,changed:false,blocked:null});
-  assert.deepEqual((await f.all()).map(row=>[row.caliberId,row.hrListed]),[['CMPL7001',false],['CMPL7002',true]],'a listed person HR Pulse does not show is left alone');
-  assert.equal(f.state.reads,1,"presses within a few seconds share one read of HR Pulse's list");
+  assert.deepEqual((await f.all()).map(row=>[row.caliberId,row.hrListed]),[['CMPL7001',false],['CMPL7002',true]],'a listed person HR does not show is left alone');
+  assert.equal(f.state.reads,1,"presses within a few seconds share one read of HR's list");
   assert.deepEqual(await f.saved(),{},'nothing was written');
-  // HR adds the person in HR Pulse.
+  // HR adds the person in HR.
   f.hrNow([hrLine(7001,'WORKING MAN','Majri OB',{designation:'VOLVO DRIVER'})]);
   const taken=await f.copy.person('CMLL7001',{by:'site.operator'});
   assert.deepEqual([taken.found,taken.changed,taken.added,taken.blocked],[true,true,false,null]);assert.equal(f.state.reads,2);
@@ -98,16 +98,16 @@ test('Refresh adds a new joiner, and never puts another name on a number',async(
   assert.deepEqual((await f.saved()).held.map(item=>[item.number,item.reason]),[['7001','old-person']],'what is held shows on Sync all masters, as after a minute copy');
   assert.equal((await f.copy.person('7005')).blocked.reason,'two-lines');
   assert.deepEqual(HR_REFRESH_BLOCKS,['bad-id','two-lines','no-name','other-name','old-person']);
-  assert.equal(hrRefreshBlockLine({reason:'old-person',name:'QUITE ANOTHER'}),'HR Pulse has this ID under another name (QUITE ANOTHER). Please contact your HR team.');
-  assert.equal(hrRefreshBlockLine({reason:'two-lines'}),'HR Pulse has this ID on more than one line. Please contact your HR team.');
-  assert.equal(hrRefreshBlockLine({reason:'bad-id'}),'HR Pulse holds this ID in a form Pulse-II cannot use. Please contact your HR team.');
+  assert.equal(hrRefreshBlockLine({reason:'old-person',name:'QUITE ANOTHER'}),'HR has this ID under another name (QUITE ANOTHER). Please contact your HR team.');
+  assert.equal(hrRefreshBlockLine({reason:'two-lines'}),'HR has this ID on more than one line. Please contact your HR team.');
+  assert.equal(hrRefreshBlockLine({reason:'bad-id'}),'HR holds this ID in a form MIS cannot use. Please contact your HR team.');
   await assert.rejects(f.copy.person('EMP-X'),error=>error.status===400);
   f.state.connected=false;
   await assert.rejects(f.copy.person('7001'),error=>error.status===503);
  }finally{await f.close();}
 });
 
-test('the Refresh of the Fetch box: ID not found until HR Pulse has it, then the card goes on as after a Fetch',async()=>{
+test('the Refresh of the Fetch box: ID not found until HR has it, then the card goes on as after a Fetch',async()=>{
  const f=await fixture([person(7001,'WORKING MAN',MAJRI,{hrListed:false}),person(7003,'OTHER SITE MAN',SASTI),person(7004,'GONE MAN',MAJRI,{hrLeft:true,status:'Left'})]);
  const app=express();app.use(express.json());
  const audits=[];let scope={sites:null,label:'All sites'},copy=f.copy;
@@ -126,38 +126,38 @@ test('the Refresh of the Fetch box: ID not found until HR Pulse has it, then the
   const elsewhere=await lookup('7003');
   assert.equal(elsewhere.status,403);assert.equal(elsewhere.body.refresh,undefined,'a worker of another site is the OTP move, not HR');
 
-  // HR Pulse does not have it yet: the same line, nothing written.
+  // HR does not have it yet: the same line, nothing written.
   assert.deepEqual(await refresh('7001'),{status:404,body:{error:ID_NOT_FOUND,refresh:true}});
   assert.equal(audits.length,0);assert.equal((await f.all())[0].hrListed,false);
 
-  // HR adds the person in HR Pulse. Refresh takes him and answers as a Fetch does.
+  // HR adds the person in HR. Refresh takes him and answers as a Fetch does.
   f.hrNow([hrLine(7001,'WORKING MAN'),hrLine(7999,'SOMEONE NEW'),hrLine(7004,'GONE MAN','Majri OB',{status:'LEFT'})]);
   const taken=await refresh('7001');
   assert.equal(taken.status,200,JSON.stringify(taken.body));
   assert.deepEqual([taken.body.id,taken.body.name,taken.body.caliberId,taken.body.site],['1','WORKING MAN','CMPL7001',MAJRI]);
-  assert.deepEqual(audits.map(audit=>[audit.action,audit.targetReference,audit.details.added]),[['Refresh from HR Pulse','7001',false]]);
+  assert.deepEqual(audits.map(audit=>[audit.action,audit.targetReference,audit.details.added]),[['Refresh from HR','7001',false]]);
   assert.equal((await lookup('7001')).status,200,'and the ordinary Fetch finds him from now on');
   const joiner=await refresh('CMLL7999');
   assert.deepEqual([joiner.status,joiner.body.name,joiner.body.caliberId],[200,'SOMEONE NEW','CMPL7999']);
-  // HR Pulse still says LEFT: the line stays, with its Refresh.
+  // HR still says LEFT: the line stays, with its Refresh.
   const still=await refresh('7004');
   assert.deepEqual([still.status,still.body.refresh],[403,true]);assert.match(still.body.error,/has left\. Please contact your HR team\.$/);
-  // Taken from HR Pulse but working at another site: the answer is the ordinary one for another site.
+  // Taken from HR but working at another site: the answer is the ordinary one for another site.
   const away=await refresh('7001',SASTI);
   assert.equal(away.status,403);assert.equal(away.body.refresh,undefined);assert.equal(away.body.siteMove.from,MAJRI);
 
-  // HR Pulse gives the number to another name: nobody is changed.
+  // HR gives the number to another name: nobody is changed.
   f.hrNow([hrLine(7003,'QUITE ANOTHER','Sasti OB')]);
-  assert.deepEqual(await refresh('7003',SASTI),{status:409,body:{error:'HR Pulse has this ID under another name (QUITE ANOTHER). Please contact your HR team.',refresh:true}});
+  assert.deepEqual(await refresh('7003',SASTI),{status:409,body:{error:'HR has this ID under another name (QUITE ANOTHER). Please contact your HR team.',refresh:true}});
   assert.equal((await f.all())[1].name,'OTHER SITE MAN');
 
-  // HR Pulse does not answer, or is not connected: said plainly, the button stays.
+  // HR does not answer, or is not connected: said plainly, the button stays.
   f.state.fail='HR did not answer. Existing data retained.';f.state.now+=HR_REFRESH_KEEP_MS;
-  assert.deepEqual(await refresh('7001'),{status:502,body:{error:'HR Pulse did not answer. Press Refresh again in a minute.',refresh:true}});
+  assert.deepEqual(await refresh('7001'),{status:502,body:{error:'HR did not answer. Press Refresh again in a minute.',refresh:true}});
   f.state.fail=null;copy=null;
   const off=await refresh('7001');
   // Not connected is not for HR to settle: the person is sent to the MIS administrator (test/hr-pulse-not-connected-alert.test.mjs).
-  assert.deepEqual([off.status,off.body.refresh],[503,true]);assert.match(off.body.error,/^Pulse-II is not connected to HR Pulse right now.*Please tell your MIS administrator\.$/);
+  assert.deepEqual([off.status,off.body.refresh],[503,true]);assert.match(off.body.error,/^MIS is not connected to HR right now.*Please tell your MIS administrator\.$/);
 
   // The same guards as the lookup beside it: the site of the login, and a number that can be one.
   copy=f.copy;scope={sites:['sasti ob'],label:SASTI};
@@ -207,10 +207,10 @@ test('the Fetch box: a number that is not found shows the line and Refresh; Refr
  assert.equal(box.words(box.find(tree,node=>node.props?.className==='employee-id-refresh')[0].props.children[1]),REFRESH_HINT,'the hint under it is the shared one');
  await refresh.props.onClick();tree=box.render();
  assert.deepEqual(box.calls.map(call=>[call.url,call.body.caliberId,call.body.location,call.body.bookDate]),[['/api/log-books/employee-lookup','7001',MAJRI,'2026-11-20'],['/api/log-books/employee-refresh','7001',MAJRI,'2026-11-20']]);
- assert.equal(box.alert(tree),ID_NOT_FOUND,'HR Pulse does not have it yet: the same line');assert.ok(box.button(tree,'Refresh'));assert.equal(box.resolved.length,0);
+ assert.equal(box.alert(tree),ID_NOT_FOUND,'HR does not have it yet: the same line');assert.ok(box.button(tree,'Refresh'));assert.equal(box.resolved.length,0);
  inHr=true;
  await box.button(tree,'Refresh').props.onClick();tree=box.render();
- assert.deepEqual(box.resolved,[worker],'HR Pulse has him now: the card goes on');
+ assert.deepEqual(box.resolved,[worker],'HR has him now: the card goes on');
  assert.equal(box.input(tree).props.value,'CMPL7001');assert.equal(box.button(tree,'Refresh'),undefined);assert.equal(box.find(tree,node=>node.props?.role==='alert').length,0);
 
  // Caliber ID Re-check (Submit mode): Refresh shows whose number it is, and Submit puts him on the card.
@@ -243,8 +243,8 @@ test('the screens: the Re-check line and the scan review offer Refresh where HR 
  assert.ok(page.includes("api('/api/log-books/employee-refresh',{method:'POST',body:JSON.stringify({caliberId:row.savedId,location:row.site,bookDate:row.date,kind:row.kind})})"));
  assert.ok(page.includes("{row.canRefresh&&<div className=\"employee-id-refresh cr-refresh\">"));
  assert.ok(page.includes('<small>{REFRESH_HINT}</small>'));
- assert.equal(page.includes('send to HR'),false,'there is no HR button: HR Pulse itself settles the card');
+ assert.equal(page.includes('send to HR'),false,'there is no HR button: HR itself settles the card');
  assert.ok(scan.includes("refreshFirst={['unknown','not-listed','left'].includes(card?.raw_fields?.caliberCheck?.reason)&&!draft.employeeId}"));
- assert.ok(server.includes('hrCopy:()=>hrEmployeeCopy'),'the Fetch box reaches the copy from HR Pulse');
+ assert.ok(server.includes('hrCopy:()=>hrEmployeeCopy'),'the Fetch box reaches the copy from HR');
  for(const name of ['src/caliber-recheck.css','src/bulk-card-scanning.css'])assert.ok(readFileSync(new URL('../'+name,import.meta.url),'utf8').includes('.employee-id-refresh-button{'),name);
 });

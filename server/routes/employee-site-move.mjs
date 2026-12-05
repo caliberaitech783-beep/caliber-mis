@@ -1,4 +1,4 @@
-// Fetch from Pulse-II with OTP: the one way a worker's site changes (shared/employee-site-moves.mjs).
+// Fetch from MIS with OTP: the one way a worker's site changes (shared/employee-site-moves.mjs).
 //
 // A card for one site carries a driver or operator of another site. The person at the card asks for the move;
 // a six-digit OTP goes to the Project Manager of the site the worker is leaving (the same rule as a vehicle
@@ -13,7 +13,7 @@ import {hrSiteName} from '../../shared/hr-employee-master.mjs';
 import {employeeDesignation,employeeLeft} from '../../shared/caliber-id-check.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,otpFail,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {EMPLOYEE_FIND_SQL,fetchedEmployee} from './erp-employee-source.mjs';
-// The outbox table for HR Pulse is made with the tables above (the same statement as HR_SITE_MOVE_OUTBOX_SCHEMA in that file).
+// The outbox table for HR is made with the tables above (the same statement as HR_SITE_MOVE_OUTBOX_SCHEMA in that file).
 import {QUEUE_SITE_MOVE_SQL,siteMovePayload} from '../services/hr-site-move-outbox.mjs';
 
 export const EMPLOYEE_SITE_MOVE_SCHEMA=`
@@ -42,7 +42,7 @@ const cardOf=input=>Object.fromEntries(['batchId','cardId','door','cardNo','book
 
 export function siteMoveMessage({employeeId,name,designation,from,to,fromDate,requestedBy,door,otp}){
  return [
-  'Caliber Pulse: site change of a driver / operator',
+  'Caliber 1 MIS: site change of a driver / operator',
   `${employeeId} ${name}${designation?' ('+designation+')':''} is on a card at ${siteName(to)} but belongs to ${siteName(from)}.`,
   `Move: ${siteName(from)} -> ${siteName(to)}, from ${formatDate(fromDate)} (the card's date)${door?', vehicle / machine '+door:''}.`,
   `Requested by ${requestedBy}.`,
@@ -67,14 +67,14 @@ export async function applyEmployeeSiteMove(client,{employeeId,to,fromDate,reque
  const identity=employeeIdentity(row.record_data);
  const updated=(await client.query(UPDATE_EMPLOYEE_SQL,[row.id,JSON.stringify(plan.patch),at])).rows[0];
  const registerId=(await client.query(INSERT_MOVE_SQL,[row.id,identity.employeeId,text(row.record_data.name||row.record_data.employee),employeeDesignation(row.record_data),plan.move.from,plan.move.to,fromDate,text(requestedBy),text(requestedName),approvedBy,at,JSON.stringify(card||{}),otpId])).rows[0].id;
- // Two-way (owner, 23 Nov 2026): a move made in Pulse-II that changes the site held today is told to HR Pulse
- // (server/services/hr-site-move-outbox.mjs). A move that came from HR Pulse, or one that only fills in history, is not.
+ // Two-way (owner, 23 Nov 2026): a move made in MIS that changes the site held today is told to HR
+ // (server/services/hr-site-move-outbox.mjs). A move that came from HR, or one that only fills in history, is not.
  if(plan.latest&&!/^hr-/i.test(text(requestedBy)))await client.query(QUEUE_SITE_MOVE_SQL,[registerId,JSON.stringify(siteMovePayload({moveId:registerId,employeeId:identity.employeeId,name:row.record_data.name||row.record_data.employee,
   from:plan.move.from,to:plan.move.to,fromDate,requestedBy,requestedName,approvedBy,card}))]);
  return {row:updated,move:{...plan.move,id:String(registerId),latest:plan.latest}};
 }
 
-// afterMove: called once a move is saved, to send it to HR Pulse without waiting for the next minute.
+// afterMove: called once a move is saved, to send it to HR without waiting for the next minute.
 export function registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),pmLogins,deliver,afterMove=null}){
  let schema=null;
  const ensureSchema=()=>schema??=pool.query(EMPLOYEE_SITE_MOVE_SCHEMA).catch(error=>{schema=null;throw error;});

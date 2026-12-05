@@ -26,9 +26,9 @@ const click=(tree,key)=>{const header=nodes(tree,node=>node.type===SortableHeade
 // Audit number, file, the column list and the sort state each table now uses.
 const tables=[
  [18,'drill-log-book.jsx','savedColumns','savedSort',[['bookNo','Book NO'],['bookDate','Date'],['location','Location'],['rigNo','Rig NO'],['operator','Operator'],['shift','Shift'],['compressor','Compressor HMR'],['machine','Machine HMR']]],
- [21,'equipment-alias-admin.jsx','letterRuleColumns','ruleSort',[['written','Written letter'],['target','Pulse letter'],['source','Learnt from'],['note','Note']]],
- [22,'equipment-pulse-mismatch.jsx','countColumns','countSort',[['equipment','Equipment'],['site','Site'],['pulseII','Pulse-II'],['pulse','Pulse'],['difference','Difference']]],
- [23,'equipment-pulse-mismatch.jsx','machineColumns','machineSort',[['machine','Machine'],['model','Make / model'],['kind','What differs'],['pulseIISide','In Pulse-II'],['pulseSide','In Pulse']]],
+ [21,'equipment-alias-admin.jsx','letterRuleColumns','ruleSort',[['written','Written letter'],['target','Uptime letter'],['source','Learnt from'],['note','Note']]],
+ [22,'equipment-pulse-mismatch.jsx','countColumns','countSort',[['equipment','Equipment'],['site','Site'],['pulseII','MIS'],['pulse','Uptime'],['difference','Difference']]],
+ [23,'equipment-pulse-mismatch.jsx','machineColumns','machineSort',[['machine','Machine'],['model','Make / model'],['kind','What differs'],['pulseIISide','In MIS'],['pulseSide','In Uptime']]],
  [33,'log-book-dashboard.jsx','siteColumns','siteSort',[['site','Site'],['vehicle','VLB'],['equipment','ELB']]],
  [40,'previous-elb-entries.jsx','previousColumns','previousSort',[['bookNo','Book number'],['source','Source'],['operator','Operator'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR'],['workingHmr','Working HMR']]],
  [41,'pulse-master-sync.jsx','masterColumns','masterSort',[['label','Master name'],['source','Sync source'],['count','Local records'],['lastSuccess','Last successful sync'],['status','Status']]],
@@ -37,7 +37,7 @@ const tables=[
  [47,'vlb-batch-deletion.jsx','deletedColumns','deletedSort',[['name','Batch'],['cards','Cards / scans'],['deletedAt','Deleted by / when'],['restoreUntil','Restore deadline'],['status','Status']]],
  [48,'vlb-batch-governance.jsx','auditColumns','auditSort',[['time','Time'],['actor','User'],['action','Action'],['details','Details']]],
  [49,'vlb-batch-holds.jsx','holdColumns','holdSort',[['asset','Asset'],['site','Current site'],['cards','Cards'],['trips','Trips'],['roles','Named as']]],
- [50,'vlb-fleet-stepper.jsx','breakdownColumns','breakdownSort',[['reference','Pulse reference'],['description','Breakdown description'],['start','Start · IST'],['end','End · IST'],['status','Status'],['hours','Hours in shift']]],
+ [50,'vlb-fleet-stepper.jsx','breakdownColumns','breakdownSort',[['reference','Uptime reference'],['description','Breakdown description'],['start','Start · IST'],['end','End · IST'],['status','Status'],['hours','Hours in shift']]],
 ];
 
 test('every group B table draws its headings with SortableHeader and the one-click rule',()=>{
@@ -77,7 +77,7 @@ test('saved Drill Log Books sort HMR as numbers and dates as dates, blanks last 
  assert.deepEqual(ids({key:'',direction:'asc'}),[1,2,3,4],'unsorted is the order served');
 });
 
-test('Pulse breakdowns sort hours as numbers and an ongoing breakdown ends last',async()=>{
+test('Uptime breakdowns sort hours as numbers and an ongoing breakdown ends last',async()=>{
  const {breakdownValue}=await compile('vlb-fleet-stepper.jsx',{React,useState(){},useEffect(){},SortableHeader,sortRowsBlanksLast,nextSort},['breakdownValue']);
  const events=[{reference:'BD-3',start:'2026-11-02T05:00:00Z',end:null,hours:'0.5'},{reference:'BD-1',start:'2026-11-02T03:30:00Z',end:'2026-11-02T05:00:00Z',hours:1.5},{reference:'BD-2',start:'2026-11-02T01:00:00Z',end:'2026-11-02T02:15:00Z',hours:10.25}];
  const refs=sort=>sortRowsBlanksLast(events,sort,breakdownValue).map(event=>event.reference);

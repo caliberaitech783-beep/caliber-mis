@@ -6,8 +6,8 @@ import {isSingleReportPurpose} from '../../shared/whatsapp-template-catalog.mjs'
 // follows its own settings exactly as before. Every automation starts ON.
 //
 // The check sits where messages leave the application, not in each automation:
-//  - the Pulse-II Telegram outbox and the approval-code sender look at the message's event key;
-//  - the Pulse Telegram bot and WhatsApp senders look at the message purpose;
+//  - the MIS Telegram outbox and the approval-code sender look at the message's event key;
+//  - the Uptime Telegram bot and WhatsApp senders look at the message purpose;
 //  - the Audit Trail export and OEM email jobs ask for their own key.
 // Switch states are read from app_settings and kept for 15 seconds, so a change made on another
 // server instance is followed within that time.
@@ -15,14 +15,14 @@ import {isSingleReportPurpose} from '../../shared/whatsapp-template-catalog.mjs'
 export const AUTOMATION_SWITCHES_SETTING_KEY='automation_switches';
 const CACHE_MS=15_000;
 
-// Event key prefix of a Pulse-II Telegram outbox message -> automation key.
+// Event key prefix of a MIS Telegram outbox message -> automation key.
 const EVENT_PREFIX={
  'equipment-mismatch':'equipment-mismatch','pulse-pending':'pulse-pending',
  'alias-otp':'alias-otp','alias-shadow':'alias-suspended','alias-weekly':'alias-weekly',
  'transfer-otp':'transfer-otp','equipment-otp':'equipment-otp','vlb-approval-otp':'vlb-approval-otp','employee-move-otp':'employee-move-otp','trip-exception-otp':'trip-exception-otp','hr-employee-copy':'hr-employee-copy','drive-space':'drive-space','hr-trip-card-days':'hr-trip-card-days','salary-stage':'salary-stage','shift-rule-pending':'shift-rule-pending',
  created:'mis-ticket',resolved:'mis-ticket','scan-batch-report':'scan-batch-report','health-report':'health-report',
 };
-// Pulse Telegram / WhatsApp message purpose -> automation key.
+// Uptime Telegram / WhatsApp message purpose -> automation key.
 const PURPOSE={
  requestOpened:'request-opened',requestClosed:'request-closed',requestVerified:'request-verified',requestIdle:'request-idle',
  offRoadEscalation:'request-reminders',idleReminder:'request-reminders',dailyUpdate:'daily-update',

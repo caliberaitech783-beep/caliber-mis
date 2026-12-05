@@ -85,7 +85,7 @@ export function readAFormSheet(rows){
   lines++;
   const line=headerAt+index+2,employeeId=text(row[at.employeeId]).toUpperCase(),aFormNo=text(row[at.aForm]).slice(0,60),site=text(row[at.site]);
   const number=employeeNumber(employeeId),siteName=hrSiteName(site),siteKey=canonicalSiteName(siteName);
-  const problem=!number?'No usable Employee ID. Write the CMLL number.':!siteName?'Site is not one of the Pulse-II sites.':seen.has(lineKey(siteKey,number))?`CMLL${number} is on two lines for this site. The first line is kept.`:'';
+  const problem=!number?'No usable Employee ID. Write the CMLL number.':!siteName?'Site is not one of the MIS sites.':seen.has(lineKey(siteKey,number))?`CMLL${number} is on two lines for this site. The first line is kept.`:'';
   if(problem){problems.push({line,employeeId:employeeId||'(blank)',aFormNo,site,problem});return;}
   seen.add(lineKey(siteKey,number));
   records.push({line,number,employeeId:aFormEmployeeId(number),aFormNo,keys:aFormKeys(aFormNo),site,siteName,siteKey});

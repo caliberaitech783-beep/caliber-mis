@@ -29,7 +29,7 @@ test('the category in the master decides the book, and an LMV is no longer taken
 
 test('a record with no category is judged by its group, and the message says the category is missing',()=>{
  assert.equal(bookCategoryIssue(blankLoader,'equipment'),'');
- assert.match(bookCategoryIssue(blankLoader,'vehicle'),/PL05 has no Equipment category in the Equipment Master .* Set its category in Pulse/);
+ assert.match(bookCategoryIssue(blankLoader,'vehicle'),/PL05 has no Equipment category in the Equipment Master .* Set its category in Uptime/);
 });
 
 test('a trip is loaded only by an Equipment of the master, whatever its group says',()=>{

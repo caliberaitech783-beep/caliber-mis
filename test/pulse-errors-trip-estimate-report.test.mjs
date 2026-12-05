@@ -1,4 +1,4 @@
-// Pulse errors 6-10 (owner, 30 Nov 2026), case 9: Jayant V118, 1 Nov Shift C, record 7224, trip 15. The paper has no
+// Uptime errors 6-10 (owner, 30 Nov 2026), case 9: Jayant V118, 1 Nov Shift C, record 7224, trip 15. The paper has no
 // unloading time; the stored 22-minute estimate was counted as an orange 20-30 minute delay. It is not judged now.
 import test from 'node:test';
 import assert from 'node:assert/strict';

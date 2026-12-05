@@ -66,7 +66,7 @@ function EquipmentDeployment({data,session,ReportSection}){
   ...[...data.sites,{key:null,label:'Total'}].map(({key,label})=>({key:JSON.stringify([key,'population']),label,value:row=>key===null?row.total:row.population[key]||0}))];
  return <section className="production-reports">
   <ReportSection title="Equipment Deployment" category="equipment-deployment"
-   description="Current equipment population by category, equipment group and location. Category is the Equipment category of each machine in the Equipment master, as Pulse keeps it; each category ends with its subtotal and the grand total is on the last line."
+   description="Current equipment population by category, equipment group and location. Category is the Equipment category of each machine in the Equipment master, as Uptime keeps it; each category ends with its subtotal and the grand total is on the last line."
    columns={columns} rows={lines} rowKey={row=>row.id} isTotalRow={row=>row.kind==='total'} isSubtotalRow={row=>row.kind==='subtotal'}
    rowClassName={row=>row.kind==='subtotal'?'fleet-population-subtotal':row.kind==='total'?'fleet-population-total':undefined}/>
   <EquipmentPulseMatch session={session}/>

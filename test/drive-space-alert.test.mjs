@@ -34,7 +34,7 @@ test('told at 400 GB, then every 6 hours while it stays above, never in between'
   assert.equal(f.alerts[0].message,[
    '⚠️ Server drive nearly full: 400 GB of 500 GB used, 100 GB free (alert line 400 GB).',
    'Crossed 400 GB since 24 Nov, 11:30 IST.',
-   'Pulse-II, its test slot and Pulse share this drive. When it is full, releases fail at the upload (Kudu 409) and files cannot be saved.',
+   'MIS, its test slot and Uptime share this drive. When it is full, releases fail at the upload (Kudu 409) and files cannot be saved.',
    'What fills it: Azure portal > App Service plan > File system storage.',
    'Told again every 6 hours while it stays above 400 GB.'].join('\n'));
 

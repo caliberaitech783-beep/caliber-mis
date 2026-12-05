@@ -1,9 +1,9 @@
 // Attendance Sheet Mismatch (owner, 23 Nov 2026): Reports > Manpower & OT, the tab beside Attendance Month-wise.
 // Drivers and operators only: their biometric punches are set beside trip card attendance (saved trip cards, log books and
 // zero-trip entries) of the same dates. Staff and other users keep no log book, so no mismatch is shown for them; they are
-// only counted. The punches are those Pulse-II already has: the site machines' punches from HR Pulse (machine direct) and
+// only counted. The punches are those MIS already has: the site machines' punches from HR (machine direct) and
 // the device files imported on Attendance Management. A device file can still be uploaded here for a machine that is
-// not connected. The mismatches are shown on screen and come back as an Excel. Nothing is changed in Pulse-II.
+// not connected. The mismatches are shown on screen and come back as an Excel. Nothing is changed in MIS.
 // The rules are in shared/trip-biometric-check.mjs, the runs in src/trip-biometric-run.mjs, the server reads in
 // server/routes/attendance-sheet-check.mjs.
 import React,{useEffect,useMemo,useState} from 'react';
@@ -85,7 +85,7 @@ export default function AttendanceSheetCheck({session}){
  const shownFindings=sortRows(findings,findingSort,findingValue,false),shownPeople=sortRows(people,peopleSort,cellOf,false),shownDays=sortRows(drillRows,drillSort,drillValue,false);
  const drillTitle=drill?(FINDINGS.find(f=>f.key===drill.scope)?.label||({bioDays:'Biometric days',tripDays:'Log book days',both:'Days on both',all:'All attendance details'}[drill.scope])):'';
  return <div className="asc-page">
-  <p className="asc-intro">Drivers and operators only: their biometric punches set beside their log book (saved VLB, ELB and LMV trip cards and zero-trip entries). Staff, supervisors, helpers, mechanics and other users keep no log book, so no mismatch is shown for them. The punches are those the site machines send to HR Pulse (machine direct) and the device files imported on Attendance Management. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">Drivers and operators only: their biometric punches set beside their log book (saved VLB, ELB and LMV trip cards and zero-trip entries). Staff, supervisors, helpers, mechanics and other users keep no log book, so no mismatch is shown for them. The punches are those the site machines send to HR (machine direct) and the device files imported on Attendance Management. Nothing is changed in MIS.</p>
   <div className="asc-filters">
    <label>From<input type="date" value={pick.from} max={pick.to||undefined} disabled={run.busy||useFile} onChange={e=>set({from:e.target.value})}/></label>
    <label>To<input type="date" value={pick.to} min={pick.from||undefined} disabled={run.busy||useFile} onChange={e=>set({to:e.target.value})}/></label>
@@ -108,13 +108,13 @@ export default function AttendanceSheetCheck({session}){
    <summary>Machine not connected? Upload its device file instead</summary>
    <div className="asc-file-body">
     <label className={'asc-upload'+(file.busy?' busy':'')}><Upload size={16}/>{file.busy?'Reading the file…':file.bio?'Choose another file':'Choose the biometric file'}<input type="file" accept=".dat,.txt,.csv,.xlsx,.xlsm" disabled={file.busy||run.busy} onChange={choose}/></label>
-    {file.bio&&<p className="asc-note" role="status"><strong>{file.name}</strong> · {many(file.bio.punches,'punch','punches')} · {many(new Set(file.bio.days.map(d=>d.caliberCode)).size,'employee no.','employee nos.')}{file.bio.bad?` · ${many(file.bio.bad,'line')} not readable`:''}. Check now uses this file for the chosen site; close this box to use the punches Pulse-II holds.</p>}
+    {file.bio&&<p className="asc-note" role="status"><strong>{file.name}</strong> · {many(file.bio.punches,'punch','punches')} · {many(new Set(file.bio.days.map(d=>d.caliberCode)).size,'employee no.','employee nos.')}{file.bio.bad?` · ${many(file.bio.bad,'line')} not readable`:''}. Check now uses this file for the chosen site; close this box to use the punches MIS holds.</p>}
     {file.error&&<p className="asc-error" role="alert">{file.name}: {file.error}</p>}
    </div>
   </details>
   {run.busy&&<p className="asc-note" role="status">Reading punches and trip card attendance of these dates. A full month takes up to a minute.</p>}
   {run.error&&<p className="asc-error" role="alert">{run.error}</p>}
-  {bioRead&&<p className="asc-hint">Biometric read: {bioRead.machine.asked?(bioRead.machine.connected?`${many(bioRead.machine.punches,'machine punch','machine punches')} from HR Pulse`:'machine punches not read'):'machine punches not asked'}{bioRead.imported.asked?` · ${many(bioRead.imported.lines,'imported day')}`:''}.</p>}
+  {bioRead&&<p className="asc-hint">Biometric read: {bioRead.machine.asked?(bioRead.machine.connected?`${many(bioRead.machine.punches,'machine punch','machine punches')} from HR`:'machine punches not read'):'machine punches not asked'}{bioRead.imported.asked?` · ${many(bioRead.imported.lines,'imported day')}`:''}.</p>}
   {bioRead?.machine.error&&<p className="asc-error" role="alert">{bioRead.machine.error} The imported punches are compared.</p>}
   {result&&<section className="asc-result" aria-label="Result of the check">
    <div className="asc-head"><h2>{result.site} · {dmy(result.from)} to {dmy(result.to)} · {many(result.totals.findings,'mismatch','mismatches')} for {many(result.totals.peopleWithFindings,'driver/operator','drivers/operators')}</h2></div>

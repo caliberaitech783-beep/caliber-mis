@@ -127,7 +127,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  const live=useRecentActivity({session,fetcher,refresh,active:shown(1)});
  useEffect(()=>{const abort=new AbortController();setLoading(true);setError('');setData(null);setSelection(null);fetcher('/api/dashboard/log-books?'+query(applied),{signal:abort.signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token}}).then(async response=>{const body=await response.json();if(!response.ok)throw Error(body.error||'Dashboard could not be loaded.');if(!abort.signal.aborted)setData(body)}).catch(e=>{if(!abort.signal.aborted)setError(e.message)}).finally(()=>{if(!abort.signal.aborted)setLoading(false)});return ()=>abort.abort()},[applied,refresh,session.token,fetcher]);
  const choose=(kind,extra={})=>setSelection({kind,...extra});
- const printTitle='Caliber Pulse-II dashboard · '+displayDay(applied.from)+' to '+displayDay(applied.to);
+ const printTitle='Caliber 1 MIS dashboard · '+displayDay(applied.from)+' to '+displayDay(applied.to);
  // What a print or PDF holds besides the cards: the Sr No on screen, by number and name.
  const printedPanel=sr===ALL_PANELS?'every Sr No':'Sr '+sr+' ('+(DASHBOARD_PANELS.find(panel=>panel.sr===sr)?.name||'')+')';
  const exportPdf=async()=>{
@@ -151,7 +151,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
    }});
  };
  // A sheet for the cards and one for each report on screen. A Sr No that is hidden is not printed.
- return <div className="lb-print-root" data-print-fit="" data-print-pages=".lb-dashboard, .lb-reports > .lb-sr:not([hidden]) > *" data-print-brand="Caliber Pulse-II" data-print-logo="/pulse-ii-icon.png" ref={printRoot}><section className="lb-dashboard" aria-label="VLB, LMV, DLB and ELB dashboard" aria-busy={loading} data-print-title="VLB, LMV, DLB & ELB Dashboard" data-print-subtitle={shown(1)?'Saved log book cards and shifts completed':'Saved log book cards'} data-print-note={displayDay(applied.from)+' to '+displayDay(applied.to)+' · '+(applied.location||'All permitted sites')+' · '+(applied.shift||'All shifts')}>
+ return <div className="lb-print-root" data-print-fit="" data-print-pages=".lb-dashboard, .lb-reports > .lb-sr:not([hidden]) > *" data-print-brand="Caliber 1 MIS" data-print-logo="/pulse-ii-icon.png" ref={printRoot}><section className="lb-dashboard" aria-label="VLB, LMV, DLB and ELB dashboard" aria-busy={loading} data-print-title="VLB, LMV, DLB & ELB Dashboard" data-print-subtitle={shown(1)?'Saved log book cards and shifts completed':'Saved log book cards'} data-print-note={displayDay(applied.from)+' to '+displayDay(applied.to)+' · '+(applied.location||'All permitted sites')+' · '+(applied.shift||'All shifts')}>
   <form className="lb-filters lb-range" aria-label="Dashboard dates" onSubmit={e=>{e.preventDefault();if(rangeValid(range))setApplied(a=>({...a,from:range.from,to:range.to}));}}>
    <label>From<input type="date" required min={OPERATIONAL_START} max={range.to||todayIst()} value={range.from} onChange={e=>setRange(r=>({...r,from:e.target.value}))}/></label>
    <label>To<input type="date" required min={range.from||OPERATIONAL_START} max={todayIst()} value={range.to} onChange={e=>setRange(r=>({...r,to:e.target.value}))}/></label>

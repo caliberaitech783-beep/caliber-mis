@@ -1,4 +1,4 @@
-// Site Sheet vs Trip Card (owner, 23 Nov 2026): the site's hand-kept attendance Excel against Pulse-II trip cards,
+// Site Sheet vs Trip Card (owner, 23 Nov 2026): the site's hand-kept attendance Excel against MIS trip cards,
 // date by shift, both ways, with a drill-down to the people and to one person day by day. Every ID and name is made up.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -59,7 +59,7 @@ test('the date by shift boxes count each way, and the totals count people-days a
  assert.deepEqual(DAY_KINDS.map(k=>k.label),['Trip card present, sheet not P','Sheet P, no trip card','Sheet P, trip card at another site','Sheet P, trip card saved but not counted']);
 });
 
-test('one person day by day: the mark beside Pulse-II for every date of the sheet',()=>{
+test('one person day by day: the mark beside MIS for every date of the sheet',()=>{
  const r=result(),of=id=>r.rows.find(x=>x.id===id);
  assert.deepEqual(personDays(of('CMPL902001')).map(d=>[d.date,d.sheetSays,d.pulseSays,d.result]),[
   [iso(1),'P','Duty in Shift A','Same in both'],[iso(2),'A','Duty in Shift B','Trip card present, sheet not P'],[iso(3),'P','No duty','Sheet P, no trip card']]);
@@ -79,7 +79,7 @@ test('the Excel gets the date by shift counts and the lines of each way',()=>{
  assert.deepEqual(sheetP.rows.map(row=>[row[0],row[1],row[3]]),[['02-11-2026','Shift A','CMPL902002'],['03-11-2026','Shift not in sheet','CMPL902001']]);
 });
 
-test('the run reads Pulse-II once and puts the new sheets after the site sheet',async()=>{
+test('the run reads MIS once and puts the new sheets after the site sheet',async()=>{
  const calls=[];
  const read=async(url,session,options)=>{calls.push([url,session.token,options?.method||'GET']);
   return url.includes('/people')?{site:SITE,people:PEOPLE,sitePeople:[]}:{otDuties:LINES,attendanceEquipment:[],lockedDays:LOCKED};};
@@ -100,7 +100,7 @@ test('the tab sits just beside Attendance Month-wise; Attendance Sheet Mismatch 
  assert.match(screen,/:siteSheet\?<SiteSheetTripCard session=\{session\} ReportSection=\{ReportSection\}\/>:<AttendanceSheetMismatch session=\{session\} ReportSection=\{ReportSection\}\/>/);
  assert.match(screen,/sheetCheck=reportId==='attendance-sheet'\|\|siteSheet\|\|tripBio/,'neither upload tab starts the Manpower read');
  const page=read('../src/site-sheet-trip-card.jsx');
- assert.match(page,/accept="\.xlsx,\.xlsm,\.xlk"/);assert.match(page,/Nothing is changed in Pulse-II/);
+ assert.match(page,/accept="\.xlsx,\.xlsm,\.xlk"/);assert.match(page,/Nothing is changed in MIS/);
  for(const step of ["'Step 1 · '","'Step 2 · '","'Step 3 · '","'Step 4 · '"])assert.ok(page.includes(step),step);
  assert.match(page,/<DateShiftGrid /);
 });

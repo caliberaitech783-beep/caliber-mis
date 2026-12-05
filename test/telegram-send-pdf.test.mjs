@@ -77,7 +77,7 @@ test('the file name and message as Telegram shows them',()=>{
  assert.equal(pdfFileName('C:\\Users\\me\\Critical OTP guide (English).PDF'),'Critical OTP guide-English.pdf');
  assert.equal(pdfFileName('../../etc/passwd'),'passwd.pdf');
  assert.equal(pdfFileName('गाइड हिंदी.pdf'),'गाइड हिंदी.pdf','Hindi names stay');
- assert.equal(pdfFileName(''),'Pulse-II.pdf');
+ assert.equal(pdfFileName(''),'MIS.pdf');
  assert.equal(pdfFileName('a'.repeat(300)+'.pdf').length,114);
  assert.equal(pdfCaption('','Guide.pdf'),'Guide');
  assert.equal(pdfCaption('Hello',''),'Hello');

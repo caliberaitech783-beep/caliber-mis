@@ -1,7 +1,7 @@
-// C-Dir against HR Pulse: the comparison that changes nothing (owner, 5 Dec 2026; rule: shared/cdir-hr-compare.mjs).
+// C-Dir against HR: the comparison that changes nothing (owner, 5 Dec 2026; rule: shared/cdir-hr-compare.mjs).
 //  GET /api/employee-master/cdir-compare   administrators only; the path is under Employee Master, so an MIS login that
 //                                           may open Employee Master may read it (shared/mis-application-access.mjs).
-// Reads the C-Dir Employee and Contact masters and the Employee Master lines HR Pulse's copy fills. No old ERP list is read.
+// Reads the C-Dir Employee and Contact masters and the Employee Master lines HR's copy fills. No old ERP list is read.
 import {compareCdirWithHr,CDIR_COMPARE_MASTERS} from '../../shared/cdir-hr-compare.mjs';
 import {CDIR_MASTERS} from '../../shared/cdir-masters.mjs';
 

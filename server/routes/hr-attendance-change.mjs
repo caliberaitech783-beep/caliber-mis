@@ -1,12 +1,12 @@
-// A change HR Pulse makes to trip card attendance is made here, with an OTP (owner, 27 Nov 2026).
-// Rules: shared/hr-attendance-change.mjs. HR Pulse calls these with the user's Pulse HR grant (requireHrAttendance):
+// A change HR makes to trip card attendance is made here, with an OTP (owner, 27 Nov 2026).
+// Rules: shared/hr-attendance-change.mjs. HR calls these with the user's Uptime HR grant (requireHrAttendance):
 //   POST /api/integrations/hr/attendance/change         {site,date,shift,employeeId,mark,reason,start?,end?} → the OTP goes to RHR;
-//   POST /api/integrations/hr/attendance/change/verify  {id,otp} → the change is made in Pulse-II;
+//   POST /api/integrations/hr/attendance/change/verify  {id,otp} → the change is made in MIS;
 //   GET  /api/integrations/hr/attendance/changes?from=&to=  the changes of the dates (made, and waiting for an OTP).
 // mark: present (a Present entry, kind 'hr', in mis_shift_attendance), absent (the card stays, only its attendance is not
 // counted) or card (an earlier HR change is taken back). One person, site, date and shift has one live change.
 // mark times {start,end} / card-times (28 Nov 2026): the corrected duty times of a present duty, on a track of their own
-// (one live times change per duty, whatever its present / absent change); they reach HR Pulse in the feed (readHrTimes).
+// (one live times change per duty, whatever its present / absent change); they reach HR in the feed (readHrTimes).
 // The OTP goes to the RHR of the site's region (Level 3 on Masters › Attendance Approval (Trip Cards)): six digits, 10 minutes, single
 // use, five wrong attempts, one request a minute. A day frozen by attendance approval (from Site HR's approval on, owner
 // 29 Nov 2026) is not changed; a Director reopens it with an OTP first.
@@ -89,11 +89,11 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const {rows}=await db.query(`SELECT id::text AS id,master_name,record_data->>'name' AS name,record_data->>'caliberId' AS caliber,record_data->>'employeeId' AS employee
    FROM master_records WHERE master_name=ANY($2::text[]) AND ${RECORD_NUMBER}=$1 ORDER BY id`,[change.person,EMPLOYEE_LISTS]);
   const own=rows.filter(r=>r.master_name==='Employee master');
-  if(!own.length)throw fail(404,`No employee with the number ${change.person} is in Employee Master. Add the person in HR Pulse first.`);
-  if(own.length>1)throw fail(409,`${own.length} lines of Employee Master hold the number ${change.person}. Correct that in HR Pulse first.`);
+  if(!own.length)throw fail(404,`No employee with the number ${change.person} is in Employee Master. Add the person in HR first.`);
+  if(own.length>1)throw fail(409,`${own.length} lines of Employee Master hold the number ${change.person}. Correct that in HR first.`);
   return {record:own[0].id,name:text(own[0].name),employeeId:text(own[0].caliber||own[0].employee)||change.employee,ids:rows.map(r=>r.id)};
  }
- // What Pulse-II holds for the person at that site on that date: a card (any shift), the Present entries of the shift.
+ // What MIS holds for the person at that site on that date: a card (any shift), the Present entries of the shift.
  async function held(db,change,person){
   const cards=(await db.query(`SELECT site,data->>'caliberId' AS caliber,data->>'employeeId' AS employee,data->'operatorSplit'->>'secondOperatorId' AS second,
     data->'operatorSplit'->>'secondOperatorCaliberId' AS second_caliber FROM mis_log_books
@@ -106,24 +106,24 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
  function refuse(change,person,state){
   const who=`${person.name||person.employeeId} (${person.employeeId})`,when=`${siteLabel(change.site)} · ${change.date.slice(8,10)}-${change.date.slice(5,7)}-${change.date.slice(0,4)} · ${change.shift}`;
   if(change.mark==='absent'){
-   if(state.live?.mark==='absent')throw fail(409,`${who} is already marked absent from HR Pulse · ${when}.`);
-   if(!state.card&&!state.entry)throw fail(409,`Pulse-II holds no trip card and no Present entry of ${who} · ${when}. There is nothing to mark absent.`);
+   if(state.live?.mark==='absent')throw fail(409,`${who} is already marked absent from HR · ${when}.`);
+   if(!state.card&&!state.entry)throw fail(409,`MIS holds no trip card and no Present entry of ${who} · ${when}. There is nothing to mark absent.`);
   }
   if(change.mark==='present'){
-   if(state.live?.mark==='absent')throw fail(409,`${who} was marked absent from HR Pulse · ${when}. Choose "as the trip card says" to take that back.`);
-   if(state.entry)throw fail(409,`${who} already has a Present entry in Pulse-II · ${when}.`);
+   if(state.live?.mark==='absent')throw fail(409,`${who} was marked absent from HR · ${when}. Choose "as the trip card says" to take that back.`);
+   if(state.entry)throw fail(409,`${who} already has a Present entry in MIS · ${when}.`);
   }
-  if(change.mark==='card'&&!state.live&&!state.hrEntry)throw fail(409,`HR Pulse changed nothing for ${who} · ${when}. There is nothing to take back.`);
+  if(change.mark==='card'&&!state.live&&!state.hrEntry)throw fail(409,`HR changed nothing for ${who} · ${when}. There is nothing to take back.`);
   // Duty times belong to a duty that is present: a card or a Present entry, and not marked absent.
   if(change.mark==='times'){
-   if(state.live?.mark==='absent')throw fail(409,`${who} is marked absent from HR Pulse · ${when}. Duty times are set only on a present duty.`);
-   if(!state.card&&!state.entry)throw fail(409,`Pulse-II holds no trip card and no Present entry of ${who} · ${when}. Duty times are set only on a present duty.`);
+   if(state.live?.mark==='absent')throw fail(409,`${who} is marked absent from HR · ${when}. Duty times are set only on a present duty.`);
+   if(!state.card&&!state.entry)throw fail(409,`MIS holds no trip card and no Present entry of ${who} · ${when}. Duty times are set only on a present duty.`);
   }
-  if(change.mark==='card-times'&&!state.liveTimes)throw fail(409,`HR Pulse corrected no duty times of ${who} · ${when}. There is nothing to take back.`);
+  if(change.mark==='card-times'&&!state.liveTimes)throw fail(409,`HR corrected no duty times of ${who} · ${when}. There is nothing to take back.`);
  }
  const lockedError=change=>fail(423,`Attendance of ${siteLabel(change.site)} on ${change.date.slice(8,10)}-${change.date.slice(5,7)}-${change.date.slice(0,4)} is frozen by attendance approval (Site HR approved it). Ask a Director to reopen the day with an OTP on Masters › Attendance Approval (Trip Cards) first.`);
 
- // HR Pulse asks; the RHR of the region gets the OTP. Nothing changes yet.
+ // HR asks; the RHR of the region gets the OTP. Nothing changes yet.
  async function request({input,scope=null,actor,actorName}){
   const change=hrChangeInput(input,today?{today:today()}:{});
   if(!siteAllowed(scope,change.site))throw fail(403,'This site is outside your assigned access.');
@@ -152,7 +152,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   return publicChange(saved);
  }
 
- // The OTP entered in HR Pulse. Right: the change is made in Pulse-II; wrong: counted, five at most.
+ // The OTP entered in HR. Right: the change is made in MIS; wrong: counted, five at most.
  async function verify({id,otp,scope=null,actor}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
@@ -171,17 +171,17 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
    }
    const change={siteKey:row.site_key,site:row.site,date:row.date,shift:row.shift,person:row.person,mark:row.mark,reason:row.reason};
    if(await dayLocked(client,change)){await client.query("UPDATE mis_hr_attendance_changes SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');throw lockedError(change);}
-   // One live change per duty and track: whatever HR Pulse set before on the same track is replaced by this one.
+   // One live change per duty and track: whatever HR set before on the same track is replaced by this one.
    await client.query(`UPDATE mis_hr_attendance_changes SET replaced_at=$5,replaced_by=$6 WHERE ${DUTY} AND status='used' AND replaced_at IS NULL AND mark=ANY($7::text[])`,[...dutyArgs(change),at,row.id,marksOfTrack(change.mark)]);
    const person=await personOf(client,change);
-   // A Present entry HR Pulse made earlier goes with every new present / absent change; "present" writes it again below.
+   // A Present entry HR made earlier goes with every new present / absent change; "present" writes it again below.
    // A times change leaves the duty's presence as it is.
    if(!HR_TIME_MARKS.includes(change.mark))await client.query(`DELETE FROM mis_shift_attendance WHERE book_date=$1::date AND shift=$2 AND kind=$3 AND employee_id=ANY($4::bigint[]) AND site=$5`,[change.date,change.shift,HR_PRESENT_KIND,person.ids,change.siteKey]);
    if(change.mark==='present'){
     const made=await client.query(`INSERT INTO mis_shift_attendance(book_date,site,shift,employee_id,asset_id,kind,reason,remarks,recorded_by)
      VALUES($1::date,$2,$3,$4::bigint,NULL,$5,$6,$7,$8) ON CONFLICT (book_date,site,shift,employee_id) DO NOTHING`,
      [change.date,change.siteKey,change.shift,person.record,HR_PRESENT_KIND,HR_PRESENT_REASON,presentRemarks({by:row.requested_name||row.requested_by,reason:row.reason,approvedBy:row.sent_to||[]}),'hr-pulse:'+who]);
-    if(!made.rowCount){await client.query('ROLLBACK');throw fail(409,`${person.name||person.employeeId} already has a Present entry in Pulse-II for this shift. Nothing was changed; ask for a new OTP if a change is still needed.`);}
+    if(!made.rowCount){await client.query('ROLLBACK');throw fail(409,`${person.name||person.employeeId} already has a Present entry in MIS for this shift. Nothing was changed; ask for a new OTP if a change is still needed.`);}
    }
    done=(await client.query("UPDATE mis_hr_attendance_changes SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1 RETURNING *,book_date::text AS date",[row.id,at,who,check.attempts])).rows[0];
    await client.query('COMMIT');
@@ -205,7 +205,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   if(!sendPdf)return [];
   try{
    const times=done.start_time||done.end_time?`${done.start_time||'?'} - ${done.end_time||'?'}`:'';
-   const record=correctionResultRecord({requestId:done.id,source:'HR Pulse attendance change',site:done.site,
+   const record=correctionResultRecord({requestId:done.id,source:'HR attendance change',site:done.site,
     items:[{date:done.date,shift:done.shift,employeeId:done.employee_id,name:done.employee_name,times,reason:done.reason}],
     askedBy:done.requested_name||done.requested_by,askedLogin:done.requested_by,askedAt:done.requested_at,sentTo:done.sent_to||[],enteredBy:done.used_by,sanctionedAt:done.used_at});
    const logins=sanctionResultLogins(await approvers(),[done.site],{askedBy:done.requested_by});
@@ -220,7 +220,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   for(const chat of chats){try{await sendText(String(chat.chat_id),message,{});}catch{/* the next one is tried */}}
  }
 
- // The changes of the dates for HR Pulse's screen: made (live or since replaced) and those still waiting for an OTP.
+ // The changes of the dates for HR's screen: made (live or since replaced) and those still waiting for an OTP.
  async function list({from,to,scope=null}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(from||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(to||''))||to<from)throw fail(400,'Choose the dates.');
   await ensure();
@@ -231,19 +231,19 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
  return {request,verify,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
 }
 
-// requireHr: the Pulse HR grant check (requireHrAttendance()); it sets req.logBookScope and req.securitySession.
+// requireHr: the Uptime HR grant check (requireHrAttendance()); it sets req.logBookScope and req.securitySession.
 export function registerHrAttendanceChange(app,{changes,requireHr}){
  const wrap=fn=>async(req,res,next)=>{try{await fn(req,res);}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}};
  const actorOf=req=>{const p=req.securitySession||{},identity=p.login||p.username||p.email||p.userId||p.id;return {actor:clean(identity,120),actorName:clean(p.name||p.displayName||identity,80)};};
  app.post('/api/integrations/hr/attendance/change',requireHr,wrap(async(req,res)=>{
   const who=actorOf(req);
-  req.audit={eventType:'Approval',module:'Attendance from HR Pulse',action:'Ask RHR for the attendance change OTP',targetType:'Duty',
+  req.audit={eventType:'Approval',module:'Attendance from HR',action:'Ask RHR for the attendance change OTP',targetType:'Duty',
    targetReference:clean([req.body?.site,req.body?.date,req.body?.shift,req.body?.employeeId].filter(Boolean).join(' '),160),details:{mark:clean(req.body?.mark,20),reason:clean(req.body?.reason,500),hrUser:who.actor}};
   res.status(201).json(await changes.request({input:req.body,scope:req.logBookScope,...who}));
  }));
  app.post('/api/integrations/hr/attendance/change/verify',requireHr,wrap(async(req,res)=>{
   const who=actorOf(req);
-  req.audit={eventType:'Approval',module:'Attendance from HR Pulse',action:'Attendance changed from HR Pulse with OTP',targetType:'Duty',targetReference:clean(req.body?.id,60),details:{hrUser:who.actor}};
+  req.audit={eventType:'Approval',module:'Attendance from HR',action:'Attendance changed from HR with OTP',targetType:'Duty',targetReference:clean(req.body?.id,60),details:{hrUser:who.actor}};
   const done=await changes.verify({id:req.body?.id,otp:req.body?.otp,scope:req.logBookScope,actor:who.actor});
   req.audit.targetReference=clean([done.site,done.date,done.shift,done.employeeId].join(' '),160);req.audit.details={...req.audit.details,mark:done.mark,reason:done.reason,otpFrom:done.sentTo};
   res.json(done);

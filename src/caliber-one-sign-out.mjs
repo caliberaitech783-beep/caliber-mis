@@ -1,6 +1,6 @@
-// Caliber One (pulse.cmll.in/one, owner 28 Nov 2026) shows Pulse-II as a tab. Its "Sign out all"
-// button asks this tab to sign out of Pulse-II, by a message that only Caliber One itself can send:
-// from https://pulse.cmll.in, from the window that holds this tab, never from Pulse-II opened alone.
+// Caliber 1 (pulse.cmll.in/one, owner 28 Nov 2026) shows MIS as a tab. Its "Sign out all"
+// button asks this tab to sign out of MIS, by a message that only Caliber 1 itself can send:
+// from https://pulse.cmll.in, from the window that holds this tab, never from MIS opened alone.
 export const CALIBER_ONE_ORIGIN = 'https://pulse.cmll.in';
 export const CALIBER_ONE_SIGN_OUT = 'caliber-one:sign-out';
 

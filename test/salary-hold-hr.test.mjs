@@ -1,5 +1,5 @@
-// HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the named RHR hold and the named Directors release
-// at every location, from HR Pulse with the shared key; the release OTP is sent by HR Pulse's CALIBER HR bot, and a
+// HR › Payroll Management › Salary Hold (owner, 1 Dec 2026): the named RHR hold and the named Directors release
+// at every location, from HR with the shared key; the release OTP is sent by HR's CALIBER HR bot, and a
 // Director's ✅ Release tap there releases the hold while the sheet is with the Directors.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,7 +46,7 @@ test('the six named logins: RHR and Director at every location, on top of the le
  assert.equal(salaryRole(APPROVERS,'someone.else','Majri OC').view,false);
 });
 
-test('named RHR holds and passes; a named Director releases by an OTP HR Pulse delivers, or by a Telegram tap; the feed tells HR Pulse',async t=>{
+test('named RHR holds and passes; a named Director releases by an OTP HR delivers, or by a Telegram tap; the feed tells HR',async t=>{
  const {db,approval,otps,who,at,save,tick}=await fixture();
  t.after(()=>db.close());
  const start=await approval.events({});
@@ -69,7 +69,7 @@ test('named RHR holds and passes; a named Director releases by an OTP HR Pulse d
  assert.deepEqual(feed.steps.map(s=>[s.action,s.by,s.employeeId]),[['held','Vinod Pinjarkar','CMPL2602'],['held','Vinod Pinjarkar','CMPL3301'],['rhr-passed','Vinod Pinjarkar','']]);
  const holds=feed.steps.at(-1).holds;
  assert.deepEqual(holds.map(h=>[h.employeeId,h.remark,h.role,h.by]),[['CMPL2602','Attendance query','RHR','Vinod Pinjarkar'],['CMPL3301','Docs pending','RHR','Vinod Pinjarkar']]);
- // The OTP goes back to the caller (HR Pulse) instead of this server's Telegram.
+ // The OTP goes back to the caller (HR) instead of this server's Telegram.
  let sent=null;
  const request=await approval.requestOtp({...at,calcNo,purpose:'release',number:'2602',user:who.mohit,deliver:async d=>{sent=d;return {sentTo:[...NAMED_DIRECTORS],channels:['CALIBER HR bot'],failures:[]};}});
  assert.equal(otps.length,0,'this server sent nothing');
@@ -94,7 +94,7 @@ test('named RHR holds and passes; a named Director releases by an OTP HR Pulse d
  assert.deepEqual(feed.steps.map(s=>[s.action,s.by]),[['approved','Manish Chadda']]);
 });
 
-test('the HR Pulse routes: the shared key and one of the six logins, never the browser',async()=>{
+test('the HR routes: the shared key and one of the six logins, never the browser',async()=>{
  assert.equal(keyMatches('k'.repeat(40),'k'.repeat(40)),true);
  assert.equal(keyMatches('k'.repeat(40),''),false);
  assert.equal(keyMatches(undefined,'abc'),false);

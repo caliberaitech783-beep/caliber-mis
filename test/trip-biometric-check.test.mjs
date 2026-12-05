@@ -61,7 +61,7 @@ test('drivers and operators only; each mismatch kind is found',()=>{
  assert.ok(buildXlsxSheetsWorkbook(book.title,book.sheets),'the Excel builds');
 });
 
-test('the run reads the file dates from Pulse-II and asks Employee Master for every number',async()=>{
+test('the run reads the file dates from MIS and asks Employee Master for every number',async()=>{
  const bio=await readBiometricFile({name:'CEXJ_attlog.dat',text:async()=>DAT});
  assert.deepEqual(biometricRange(bio.days,'2026-11-23'),{from:'2026-11-02',to:'2026-11-03',cut:false});
  const asked=[];

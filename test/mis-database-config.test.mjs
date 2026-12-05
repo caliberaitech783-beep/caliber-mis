@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {misDatabaseConfig, databasePoolMax} from '../server/rules/mis-database-config.mjs';
 
-test('MIS refuses missing or shared Pulse database configuration', () => {
+test('MIS refuses missing or shared Uptime database configuration', () => {
   for (const DATABASE_URL of ['', 'postgresql://u:p@server.postgres.database.azure.com/postgres', 'postgresql://u:p@server.postgres.database.azure.com/tender_tracker']) {
     assert.throws(() => misDatabaseConfig({DATABASE_URL}));
   }

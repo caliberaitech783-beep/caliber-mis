@@ -59,7 +59,7 @@ async function fixture(t){
  return {db,pool,card:{...saved,data:card.data},image};
 }
 
-test('saved scan → durable queue → Pulse API verification; retry after timeout reconciles without a second write',async t=>{
+test('saved scan → durable queue → Uptime API verification; retry after timeout reconciles without a second write',async t=>{
  const {db,pool,card}=await fixture(t),secrets=new Map();let source=request(),writes=0,reads=0,expired=false,loseResponse=true,logins=0;
  const pulse=createPulseMasterSync({pool,credentialStore:{read:async k=>secrets.get(k),write:async(k,v)=>secrets.set(k,v)},fetchImpl:async(url,options)=>{
   const path=new URL(url).pathname;
@@ -114,5 +114,5 @@ test('status and retry endpoints require admin access and enforce the saved card
  assert.equal((await fetch(base+'/api/pulse-trip-verification',{headers:{Authorization:'normal'}})).status,403);
  const status=await (await fetch(base+'/api/pulse-trip-verification',{headers:{Authorization:'admin'}})).json();assert.deepEqual(status.jobs,[]);assert.deepEqual(status.counts,{});
  assert.equal((await fetch(base+`/api/pulse-trip-verification/${card.id}/retry`,{method:'POST',headers:{Authorization:'admin'}})).status,403);
- assert.equal((await db.query('SELECT reason FROM mis_pulse_trip_verifications')).rows[0].reason,'Waiting for Pulse');
+ assert.equal((await db.query('SELECT reason FROM mis_pulse_trip_verifications')).rows[0].reason,'Waiting for Uptime');
 });

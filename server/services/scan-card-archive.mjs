@@ -15,7 +15,7 @@ export function archiveRelativePath(batch,card){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)throw Error('A valid card date is required for the archive.');
  return path.join(batch.kind==='vehicle'?'Trip Card':'Job Card',date,segment(card.draft.location),batch.id);
 }
-// Writes to a local test folder or the persistent Pulse-II App Service volume.
+// Writes to a local test folder or the persistent MIS App Service volume.
 // No credentials enter the archive; folders retain originals and saved data.
 export function createLocalCardArchive(root,{target:storageTarget='local'}={}){
  if(!['local','azure'].includes(storageTarget))throw Error('Invalid archive target.');

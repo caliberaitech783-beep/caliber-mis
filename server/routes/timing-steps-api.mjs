@@ -17,7 +17,7 @@
 // step thread wrote. A reading is read and answered in one step, so a press can no longer find it let go in between.
 // The database reads go through the report lane, never kept there: the step thread keeps what it read.
 //
-// Loading (Chart) also needs Pulse's breakdowns. They are read for each person when the report opens (the press that asks
+// Loading (Chart) also needs Uptime's breakdowns. They are read for each person when the report opens (the press that asks
 // for the filter choices, or Refresh) and kept for that person's next presses, as the browser kept them before.
 import {createHash} from 'node:crypto';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
@@ -37,7 +37,7 @@ const notKept=()=>Object.assign(new Error('The report reading could not be kept.
 // readDayList(req,{from,to})        the site-days of the dates in req.logBookScope with their fingerprints, the partner
 //                                   cards, masters, batches and fleet (timingDayList);
 // readDays(req,{days,live})         those site-days' cards, stored piece or text (timingDays);
-// readBreakdowns(login,{from,to,siteAllowed})  Pulse's breakdowns for that person, or null when Pulse is not connected.
+// readBreakdowns(login,{from,to,siteAllowed})  Uptime's breakdowns for that person, or null when Uptime is not connected.
 // approvedRules({from,to,scope})    the approved exception rules (stops and breakfast versions) of the dates for that scope; read
 //                                   only for the approved view of the timing report, at every press (not part of the held reading).
 export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directLane,readMarks,readDayList,readDays,readBreakdowns=null,approvedRules=async()=>[],now=()=>Date.now(),runner=createTimingRunner()}){
@@ -74,7 +74,7 @@ export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directL
   throw notKept();
  }
  const pulseFor=async(req,{from,to,sites,scope,refresh})=>{
-  if(!readBreakdowns){const pulse={pulseBreakdowns:null,pulseBreakdownsError:'Pulse is not connected.'};return {pulse,mark:pulseMark(pulse)};}
+  if(!readBreakdowns){const pulse={pulseBreakdowns:null,pulseBreakdownsError:'Uptime is not connected.'};return {pulse,mark:pulseMark(pulse)};}
   const login=req.session?.login||req.session?.name||'',key=JSON.stringify([login,from,to,sites]);
   if(!refresh&&pulseHeld.has(key))return pulseHeld.get(key);
   const pulse=await readBreakdowns(login,{from,to,siteAllowed:site=>siteAllowed(scope,site)});

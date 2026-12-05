@@ -143,7 +143,7 @@ test('the result of a holiday OTP goes as a PDF to the OTP people, Rohit Karade 
  const to=['mohitchadda','manishchadda','rohitkarade','majri.site','majri.office','rhr.wcl','sasti.office'];
  assert.deepEqual([done.resultSentTo,pdfs.length,pdfs[0].logins,pdfs[0].eventKey],[to,1,to,'ph-master-result:'+waiting.id],'not the asker, not Jayant OC, not an All sites line, not Level 4');
  assert.deepEqual([pdfs[0].filename,pdfs[0].buffer.subarray(0,5).toString()],['PH-Master-Diwali-added-2026-12-04-1130.pdf','%PDF-']);
- assert.match(pdfs[0].caption,/^Pulse-II PH Master · holiday added\nDiwali\n08-12-2026 · Majri OC\n09-12-2026 · Sasti OC\nSanctioned by the OTP of Mohit Chadda \/ Manish Chadda on [^\n]+\nAsked by HR One\nFor information: the work is done\.$/);
+ assert.match(pdfs[0].caption,/^MIS PH Master · holiday added\nDiwali\n08-12-2026 · Majri OC\n09-12-2026 · Sasti OC\nSanctioned by the OTP of Mohit Chadda \/ Manish Chadda on [^\n]+\nAsked by HR One\nFor information: the work is done\.$/);
  // A removal is told the same way, for the site it leaves.
  clock.now+=61_000;
  const majri=done.holidays.find(h=>h.scope==='Majri OC');

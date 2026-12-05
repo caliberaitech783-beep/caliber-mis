@@ -16,6 +16,6 @@ test("application chrome uses the approved Caliber transformation branding", () 
   assert.match(theme, /--brand-green:\s*#007d3f/i);
   assert.match(theme, /--brand-red:\s*#f04e53/i);
   assert.match(theme, /linear-gradient\(125deg,\s*#522e90[^;]+#f04e53/i);
-  assert.match(manifest, /"short_name": "Caliber Pulse-II"/);
+  assert.match(manifest, /"short_name": "Caliber 1 MIS"/);
   assert.match(manifest, /"theme_color": "#522e90"/i);
 });

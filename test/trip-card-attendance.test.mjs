@@ -97,7 +97,7 @@ test('Trip Card vs Bio-punch: each card beside its punch, the other way, and the
  assert.equal(vlb.summary.total,6);assert.equal(vlb.punchOnly.length,0);
  assert.equal(Object.fromEntries(bioPunchSummary(vlb).map(r=>[r.id,r.value]))['no-trip-card'],'—');
  const book=bioPunchWorkbook(vlb,{build:(title,sheets)=>({title,sheets}),checkedAt:'x'});
- assert.deepEqual(book.blob.sheets.map(s=>s.name),['Summary','Date-wise','Pulse-II sheet','Every person-day difference','Needs attention','OK cards','Every difference','Per employee']);
+ assert.deepEqual(book.blob.sheets.map(s=>s.name),['Summary','Date-wise','MIS sheet','Every person-day difference','Needs attention','OK cards','Every difference','Per employee']);
 });
 
 test('the dates first offered and the limits',()=>{
@@ -141,7 +141,7 @@ test('a batch name keeps its "+" and its letters; log books split on "+"',()=>{
  assert.deepEqual(cards[0].batches,['GP2 Shifts A+B','Spares']);
 });
 
-test('Trip Card vs Bio-punch with your sheet: date-wise, person-days side by side, and the sheet Pulse-II would write',async()=>{
+test('Trip Card vs Bio-punch with your sheet: date-wise, person-days side by side, and the sheet MIS would write',async()=>{
  const punches=[
   {caliberCode:'903001',date:iso(1),inTime:'06:00',outTime:'14:05',site:SITE},   // all three agree
   {caliberCode:'903002',date:iso(1),inTime:'14:00',outTime:'22:00',site:SITE},   // all three agree
@@ -172,7 +172,7 @@ test('Trip Card vs Bio-punch with your sheet: date-wise, person-days side by sid
  const rows=Object.fromEntries(bioPunchSummary(view).map(r=>[r.id,r.value]));
  assert.equal(rows.sheetPeople,4);assert.equal(rows.agree3,view.dateTotal.agree);
  const book=bioPunchWorkbook(view,{build:(title,sheets)=>({title,sheets}),checkedAt:'x'});
- assert.deepEqual(book.blob.sheets.map(s=>s.name),['Summary','Date-wise','Pulse-II sheet','Every person-day difference','Needs attention','OK cards','Every difference','Per employee']);
+ assert.deepEqual(book.blob.sheets.map(s=>s.name),['Summary','Date-wise','MIS sheet','Every person-day difference','Needs attention','OK cards','Every difference','Per employee']);
  const pulse=book.blob.sheets[2],ram=pulse.rows.findIndex(r=>r[0]==='CMPL903001');
  assert.deepEqual(pulse.rows[ram].slice(4,7),['P-S B','P-M','P-S']);
  assert.equal(pulse.cellFills[ram][4],'same');

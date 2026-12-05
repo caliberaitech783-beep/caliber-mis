@@ -24,8 +24,8 @@ test('dismissed and transfer-pending cards do not reopen on polling; other cards
  assert.equal(nextFleetReviewPrompt([first,second],dismissed),undefined);
 });
 
-test('stale checks, unavailable Pulse and saved or rejected cards do not trigger equipment choices',()=>{
- for(const patch of [row=>row.status='posted',row=>row.status='rejected',row=>row.draft.location='Majri OC',row=>row.raw_fields.fleetReview.error='Pulse offline',row=>row.raw_fields.fleetReview.issues=[]]){
+test('stale checks, unavailable Uptime and saved or rejected cards do not trigger equipment choices',()=>{
+ for(const patch of [row=>row.status='posted',row=>row.status='rejected',row=>row.draft.location='Majri OC',row=>row.raw_fields.fleetReview.error='Uptime offline',row=>row.raw_fields.fleetReview.issues=[]]){
   const row=card();patch(row);assert.equal(nextFleetReviewPrompt([row],new Set()),undefined);
  }
 });

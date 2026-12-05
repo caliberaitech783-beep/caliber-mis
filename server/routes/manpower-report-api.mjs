@@ -55,7 +55,7 @@ export const REPORT_EMPLOYEE_FIELDS=['caliberId','employeeId','caliberCode','emp
 export const REPORT_ASSET_FIELDS=['door','doorNo','lmvDoor','reg','registration','registrationNumber','chassisNo','chassis','manufacturerSerialNo','engineNo',
  'equipmentName','equipment','name','model','modelNo','modelName','itemName','group','equipmentGroup','category','equipmentCategory','kind','lmv',
  'make','makeName','currentLocation','site','location','sourceMissing'];
-// One hash per list (4 Dec 2026). HR Pulse's minute copy (hr-employee-minute-copy.mjs) writes hrCopiedAt and a new
+// One hash per list (4 Dec 2026). HR's minute copy (hr-employee-minute-copy.mjs) writes hrCopiedAt and a new
 // employeeMasterRevision on every person it copies, so a key made of the whole text changed with every HR edit and no kept
 // OT or register piece was found again. Each line here is its row id and only the fields above, as canonical jsonb text
 // (Shift Master: the whole line), joined in id order. Param: [MASTER_NAMES]; rows {master_name, hash} in a fixed order.
@@ -97,7 +97,7 @@ export async function reportMastersText(client){
 }
 
 // Built days of the HR feed (owner, 28 Nov 2026: "Yes, build it"; server/rules/attendance-read.mjs, sliceAttendanceDay).
-// HR Pulse's roster asks one day at a time, each with the day before and after, so a month built the work of 84 days.
+// HR's roster asks one day at a time, each with the day before and after, so a month built the work of 84 days.
 // Every read of the HR feed is now put together from one piece per date. A piece is kept by a key made of everything its
 // lines come from (the cards and batches of its date and the day on either side, its zero-trip entries, punches, HR
 // changes, the masters and the sites), so it is used again only while all of that is unchanged, by whichever read needs
@@ -173,7 +173,7 @@ export function createKeptMasters({read=reportMastersText,narrow=true}={}){
 // Now every date is kept as its own piece (server/rules/manpower-week.mjs, sliceOtDay), packed, by a key made of
 // everything its lines come from: the login's sites and the sites read, the date and the filters, the masters, and of the
 // date and the day on either side: the batches, the fingerprint of every saved site-day (count, ids and revisions of its
-// cards, with its batches' lock counts), the batches each of those cards sits in (CARD_BATCH_MARKS_SQL) and what HR Pulse
+// cards, with its batches' lock counts), the batches each of those cards sits in (CARD_BATCH_MARKS_SQL) and what HR
 // marked absent; and the date's own zero-trip entries. A card saved or edited, a batch locked, reopened or renamed, a card
 // moved to another batch builds the three dates beside it again; a master changed builds every date again.
 // Dates that are missing and lie next to each other are built together, at most a week at a time, each build with a day
@@ -247,7 +247,7 @@ export function otKeyChange(before,now){
  for(const [k,n] of sitesOn)why.push(k+' ('+n+(n===1?' site)':' sites)'));
  if(before.batches!==now.batches&&![...sitesOn.keys()].some(k=>k.startsWith('a batch')))why.push('a batch changed');
  if(before.entries!==now.entries)why.push('zero-trip entries changed');
- if(before.changes!==now.changes)why.push('HR Pulse absences changed');
+ if(before.changes!==now.changes)why.push('HR absences changed');
  return why.length?why:['no longer kept (time or room)'];
 }
 
@@ -326,7 +326,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    [filters.from,filters.to,filters.site?[canonicalSiteName(filters.site)]:req.logBookScope.sites]);
    if(attendance.length>50000)throw Object.assign(new Error('This range contains too many attendance entries. Select a shorter date range.'),{status:400});
    const linked=await withHandovers(client,visible.filter(r=>r.book_type==='vehicle'),sites);
-   // What HR Pulse marked absent with an OTP: the card stays, its attendance is not counted (shared/hr-attendance-change.mjs).
+   // What HR marked absent with an OTP: the card stays, its attendance is not counted (shared/hr-attendance-change.mjs).
    const hrChanges=(await readHrAbsences(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey));
    const masters=(await client.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[]) ORDER BY id",[['Equipment master','Shift Master','Employee master','ERP Employee master','C-Dir Employee master','Users & employees']])).rows;
    const fromMaster=names=>masters.filter(r=>names.includes(r.master_name)).map(r=>({...r.record_data,id:String(r.id)}));
@@ -525,16 +525,16 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  const readAttendance=hr=>async(req,res,next)=>{
   try{
    const filters=manpowerFilters({from:req.query.from,to:req.query.to});
-   // HR Pulse asks only=days to check its saved days against the signatures (shared/hr-attendance-change.mjs).
+   // HR asks only=days to check its saved days against the signatures (shared/hr-attendance-change.mjs).
    const only=hr&&req.query.only==='days'?'days':'';
-   // HR Pulse's roster shows one site and asks for that site only: cut=site&site=<HR's name of it> (shared/hr-site-cut.mjs).
-   // Without cut=site the answer holds every site of the login, as before (an HR Pulse from before 28 Nov 2026 sends site alone).
+   // HR's roster shows one site and asks for that site only: cut=site&site=<HR's name of it> (shared/hr-site-cut.mjs).
+   // Without cut=site the answer holds every site of the login, as before (an HR from before 28 Nov 2026 sends site alone).
    const cutSite=hr&&!only&&req.query.cut==='site'&&typeof req.query.site==='string'&&req.query.site.trim()&&req.query.site.length<=200?req.query.site.trim():'';
    // MIS-HR OT Report, Payroll tab (28 Nov 2026): with=ot-pay adds Shift Master times, HR's corrected duty times and the
    // locked day before the dates to the register answer (server/rules/attendance-read.mjs attendanceAnswer otPay).
    const otPay=!hr&&req.query.with==='ot-pay';
    await ensureBooks();
-   // The register's site list is noted for the 4 a.m. warm; the warm's own reads (req.warm) and HR Pulse's are not.
+   // The register's site list is noted for the 4 a.m. warm; the warm's own reads (req.warm) and HR's are not.
    if(!hr&&!req.warm)scopes?.note(req.logBookScope?.sites??null);
    // steps: where this read's time went (server/services/attendance-read-times.mjs); none when another read's answer is shared.
    let steps=null;
@@ -543,7 +543,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    let client,building=null,claims=[];
    const watch=readTimes.start(),about={feed:hr?'hr':'register',days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1,cut:Boolean(cutSite),only:Boolean(only)};
    try{
-   // Who punched (machine and imported), read once for the whole range before a database connection is held (HR Pulse
+   // Who punched (machine and imported), read once for the whole range before a database connection is held (HR
    // is waited for at most a few seconds); a failed read counts no punch.
    // A short read of the HR feed may build up to two dates ahead (see HR_BUILD_DAYS): their punches are read here too.
    const punched=await readPunches({from:filters.contextFrom,to:hr&&about.days<=HR_AHEAD_MAX_ASK?nextReportDate(filters.contextTo,HR_BUILD_DAYS-1):filters.contextTo}).catch(()=>[]);
@@ -562,9 +562,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const batches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.contextFrom,filters.contextTo])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites};
-   // What HR Pulse marked absent with an OTP; a change makes a new key, so no kept week or answer outlives it.
+   // What HR marked absent with an OTP; a change makes a new key, so no kept week or answer outlives it.
    const hrAbsent=(await readHrAbsences(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey));
-   // The duty times HR Pulse corrected with an OTP (28 Nov 2026): only the HR feed sends them; they are put on the duties
+   // The duty times HR corrected with an OTP (28 Nov 2026): only the HR feed sends them; they are put on the duties
    // when the answer is written, so a times change makes a new answer key and moves the day's signature.
    const hrTimes=hr||otPay?(await readHrTimes(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey)):[];
    // Only locked site-days are read (the rest is left out of the report anyway): from the stored locked days where a
@@ -735,7 +735,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  app.get('/api/reports/manpower/attendance',...protect,readAttendance(false));
  app.get('/api/integrations/hr/attendance',requireHrAttendance(),readAttendance(true));
  // What the HR feed signs now for every site, at most 31 days, asked by this server itself (no request, so every site):
- // exactly the answer HR Pulse gets for only=days. The nightly check sets HR Pulse's saved days against it
+ // exactly the answer HR gets for only=days. The nightly check sets HR's saved days against it
  // (server/services/hr-attendance-day-watch.mjs).
  const hrFeedDays=({from,to})=>new Promise((resolve,reject)=>{
   const refused=(status,body)=>reject(Object.assign(new Error(body?.error||'The attendance feed could not be read.'),{status}));
@@ -755,7 +755,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  });
  // The 4 a.m. warm (server/services/report-scopes.mjs): the reads people make, for a site list (null: every site), as the
  // dashboard's Sr 3 OT & Multiple Duties, Sr 6 Attendance Shift-wise (the Equipment Wise view) and Sr 5 / the menu's
- // attendance register make them, and the HR feed as HR Pulse reads it. What is missing is built and kept under the same
+ // attendance register make them, and the HR feed as HR reads it. What is missing is built and kept under the same
  // keys; OT and Shift-wise put no answer together, the register keeps its answer in memory for the first open here.
  const warmRequest=sites=>({query:{},logBookScope:{sites},warm:true});
  const warm={

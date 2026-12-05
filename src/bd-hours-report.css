@@ -1,5 +1,5 @@
-/* BD hours (Pulse + ELB) and BD mismatch tabs of the Loading machines report (owner, 17 Nov 2026).
-   Pulse vs ELB: green Match, red BD on one side only, orange more than 30 minutes apart, brown no ELB entered.
+/* BD hours (Uptime + ELB) and BD mismatch tabs of the Loading machines report (owner, 17 Nov 2026).
+   Uptime vs ELB: green Match, red BD on one side only, orange more than 30 minutes apart, brown no ELB entered.
    Solid boxes with white figures, as the idle bands (owner, 16 Nov 2026). */
 .bd-report .bd-kind{display:inline-block;padding:3px 8px;border-radius:6px;font-weight:700;font-size:12px;line-height:1.25;white-space:nowrap;color:#fff}
 .bd-report .bd-kind-red{background:#c92c2c}

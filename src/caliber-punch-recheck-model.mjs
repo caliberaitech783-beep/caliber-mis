@@ -58,7 +58,7 @@ export const linesOfSlot=(lines,slot)=>!slot||slot.key===EVERY?lines:lines.filte
 export const firstCard=line=>line.cards?.[0]?.id||'';
 // What the line can do with the chosen card:
 //  'shift'   the person's own card names no shift (or two): choose the shift and Save shift;
-//  'refresh' the person's own card waits for HR (ID not found, or left): Refresh asks HR Pulse;
+//  'refresh' the person's own card waits for HR (ID not found, or left): Refresh asks HR;
 //  'other'   another person's card that names no shift: its driver stands, so it is not this person's card;
 //  'submit'  put this person on the card (Submit).
 export function cardAction(line,card){

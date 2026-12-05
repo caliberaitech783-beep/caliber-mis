@@ -13,7 +13,7 @@ test('the HR attendance feed only accepts Employee Master access and keeps its l
   assert.deepEqual(hrAttendanceScope({permissions: {...employeeMaster, adminLevel: 'Site HR'}}), {sites: []});
 });
 
-test('a request cannot supply its own site scope or bypass Pulse HR validation', async () => {
+test('a request cannot supply its own site scope or bypass Uptime HR validation', async () => {
   const grant = 'x'.repeat(43);
   let checked = false;
   const guard = requireHrAttendance(async (url, options) => {

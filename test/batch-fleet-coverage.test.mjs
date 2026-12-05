@@ -1,5 +1,5 @@
 // Owner, 25 Nov 2026: when a batch closes, every VLB, ELB and LMV machine of the site needs an answer for
-// the shift: a card, its breakdown in Pulse-1, or an idle reason. The batch page counts and lists them. It only warns.
+// the shift: a card, its breakdown in Uptime, or an idle reason. The batch page counts and lists them. It only warns.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -77,7 +77,7 @@ test('the batch page gets the coverage from the stage details and shows it',()=>
 
 
 // Part 2 (owner, 25 Nov 2026): "if any vehicle or equipment is in maintenance or idle it should fetch from pulse.cmll.in".
-// What Pulse-1 holds for the shift is read by itself for every VLB and LMV machine; only the rest take a reason by hand.
+// What Uptime holds for the shift is read by itself for every VLB and LMV machine; only the rest take a reason by hand.
 const window=shiftWindow('2026-11-20','05:00:00',8);// 05:00-13:00 IST
 const NOW=Date.parse('2026-11-21T00:00:00+05:30');
 const request=(door,start,closedAt,extra={})=>({ref:'BD-'+door,site:'Sasti OC',door,start,closedAt,description:'Engine work',...extra});
@@ -90,7 +90,7 @@ test('the shift window is the report date and Shift Master start in India, for i
  assert.ok(Number.isNaN(pulseTime('—')));
 });
 
-test('Pulse-1: a breakdown covering the shift is whole; part of it is not; an idle request gives its reason; other sites and machines do not count',()=>{
+test('Uptime: a breakdown covering the shift is whole; part of it is not; an idle request gives its reason; other sites and machines do not count',()=>{
  const requests=sitePulseRequests([
   request('DT-01','2026-11-19 22:00','2026-11-20 14:00'),
   request('DT-02','2026-11-20 07:00','2026-11-20 09:30'),
@@ -117,25 +117,25 @@ test('a shift still running counts a breakdown from its start until now as whole
  assert.deepEqual([status.breakdownHours,status.wholeShift],[4,true]);
 });
 
-test('coverage: Pulse-1 answers a whole-shift breakdown and an idle request; a part-shift breakdown and a card stay as they are',()=>{
+test('coverage: Uptime answers a whole-shift breakdown and an idle request; a part-shift breakdown and a card stay as they are',()=>{
  const rows=[request('DT-02','2026-11-19 22:00','2026-11-20 14:00'),request('DT-03','2026-11-20 06:00','2026-11-20 07:00'),
   request('LMV-01','2026-11-19 10:00','—',{vehicleIdle:true,idleReason:'Standby'}),request('DT-01','2026-11-19 22:00','2026-11-20 14:00')];
  const coverage=batchFleetCoverage({assets,site:'Sasti OC',vlbRecords:[{asset_id:'1',data:{}}],pulse:{rows,window,now:NOW,readAt:NOW}});
  const {vlb,lmv}=coverage.books;
  assert.equal(coverage.pulseRead.ok,true);
- assert.equal(vlb.rows.find(r=>r.door==='DT-01').answer,'card','a card wins over Pulse-1');
- assert.equal(vlb.rows.find(r=>r.door==='DT-01').pulse.wholeShift,true,'Pulse-1 is still shown beside it');
+ assert.equal(vlb.rows.find(r=>r.door==='DT-01').answer,'card','a card wins over Uptime');
+ assert.equal(vlb.rows.find(r=>r.door==='DT-01').pulse.wholeShift,true,'Uptime is still shown beside it');
  assert.equal(vlb.rows.find(r=>r.door==='DT-02').answer,'pulse');
  assert.equal(vlb.rows.find(r=>r.door==='DT-03').answer,'');
  assert.match(vlb.rows.find(r=>r.door==='DT-03').note,/card needed/);
  assert.deepEqual([vlb.total,vlb.cards,vlb.pulse,vlb.idle,vlb.remaining],[3,1,1,0,1]);
  assert.equal(lmv.rows.find(r=>r.door==='LMV-01').answer,'pulse_idle');
  assert.deepEqual([lmv.idle,lmv.remaining],[1,1]);
- // A reason saved by hand wins over Pulse-1; without the Pulse copy, nothing is taken from it and the page says so.
+ // A reason saved by hand wins over Uptime; without the Uptime copy, nothing is taken from it and the page says so.
  const byHand=batchFleetCoverage({assets,site:'Sasti OC',pulse:{rows,window,now:NOW},answers:[{book:'vlb',assetId:'2',status:'no_work',reason:'Face closed'}]});
  assert.equal(byHand.books.vlb.rows.find(r=>r.door==='DT-02').answer,'no_work');
- const unread=batchFleetCoverage({assets,site:'Sasti OC',pulse:{error:'Pulse-1 did not answer in time.'}});
- assert.deepEqual(unread.pulseRead,{ok:false,error:'Pulse-1 did not answer in time.'});
+ const unread=batchFleetCoverage({assets,site:'Sasti OC',pulse:{error:'Uptime did not answer in time.'}});
+ assert.deepEqual(unread.pulseRead,{ok:false,error:'Uptime did not answer in time.'});
  assert.equal(unread.books.vlb.remaining,3);
 });
 
@@ -143,7 +143,7 @@ test('an idle reason needs a VLB / LMV book, a listed reason and written details
  assert.equal(idleAnswerIssue({book:'elb',status:'no_work',reason:'abc'}),'','an ELB machine takes an answer by hand too (26 Nov 2026)');
  assert.match(idleAnswerIssue({book:'dumper',status:'no_work',reason:'abc'}),/VLB, ELB or LMV/);
  assert.equal(idleAnswerIssue({book:'vlb',status:'breakdown_not_in_pulse',reason:'Tyre burst'}),'');
- assert.deepEqual(Object.values(HAND_ANSWERS),['No operator','Not in use','No work','Standby','Transferred out / at another site','Breakdown not in Pulse-1','Already used in shift 1 for 12 HRS','Custom']);
+ assert.deepEqual(Object.values(HAND_ANSWERS),['No operator','Not in use','No work','Standby','Transferred out / at another site','Breakdown not in Uptime','Already used in shift 1 for 12 HRS','Custom']);
  assert.match(idleAnswerIssue({book:'vlb',status:'holiday',reason:'abc'}),/Choose why/);
  assert.match(idleAnswerIssue({book:'vlb',status:'no_work',reason:'  '}),/Write the reason/);
  assert.equal(idleAnswerIssue({book:'vlb',status:'no_work',reason:'No face'}),'');
@@ -202,24 +202,24 @@ test('an LMV Diesel Generator saves without a written reason, while other and mi
  await db.close();
 });
 
-test('the batch routes read the Pulse-1 copy before the batch lock, with a time limit, for the page, Lock VLB, Lock LMV and Close',()=>{
+test('the batch routes read the Uptime copy before the batch lock, with a time limit, for the page, Lock VLB, Lock LMV and Close',()=>{
  const route=read('server/routes/vlb-batches.mjs');
- assert.doesNotMatch(route,/machines\/:assetId\/pulse/,'no Fetch Pulse-1 by hand any more');
+ assert.doesNotMatch(route,/machines\/:assetId\/pulse/,'no Fetch Uptime by hand any more');
  assert.match(route,/const coveragePulseRows=async req=>\{[\s\S]*?Promise\.race\(\[prefetchFleetBreakdownRows\(req\.batchActor\?\.login\)[\s\S]*?5000/);
- for(const action of ['close','lock-vlb','lock-lmv'])assert.ok(route.includes("app.post('/api/vlb-batches/:id/"+action+"',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction("),action+' reads Pulse-1 before its lock');
+ for(const action of ['close','lock-vlb','lock-lmv'])assert.ok(route.includes("app.post('/api/vlb-batches/:id/"+action+"',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction("),action+' reads Uptime before its lock');
  assert.match(route,/app\.put\('\/api\/vlb-batches\/:id\/machines\/:assetId\/answer'[\s\S]*?machine_answer_idle/);
  assert.match(route,/app\.delete\('\/api\/vlb-batches\/:id\/machines\/:assetId\/answer'[\s\S]*?machine_answer_cleared/);
  assert.match(route,/await pool\.query\(BATCH_MACHINE_ANSWER_SCHEMA\)/);
  const stages=read('server/rules/vlb-batch-stages.mjs');
  assert.match(stages,/answers:await readBatchMachineAnswers\(client,batch\),pulse\}/);
  const panel=read('src/batch-fleet-coverage.jsx');
- assert.doesNotMatch(panel,/Fetch Pulse-1/);
- for(const label of ["label:'Pulse-1 (this shift)'",'Answer for ticked…','Save for ticked','Tick all NA','Clear answer','are read from Pulse-1 (pulse.cmll.in)'])assert.ok(panel.includes(label),label);
+ assert.doesNotMatch(panel,/Fetch Uptime/);
+ for(const label of ["label:'Uptime (this shift)'",'Answer for ticked…','Save for ticked','Tick all NA','Clear answer','are read from Uptime (pulse.cmll.in)'])assert.ok(panel.includes(label),label);
 });
 
 // Machine roster (owner, 26 Nov 2026): every machine shows T / BD / ID / NA; the MIS user ticks machines of a book and
-// gives one answer to all of them; ELB machines take an answer here too and are read from Pulse-1 like VLB and LMV.
-test('roster codes: T card, BD breakdown (Pulse-1, ELB list or by hand), ID idle, NA nothing',()=>{
+// gives one answer to all of them; ELB machines take an answer here too and are read from Uptime like VLB and LMV.
+test('roster codes: T card, BD breakdown (Uptime, ELB list or by hand), ID idle, NA nothing',()=>{
  assert.equal(rosterCode({answer:''}),'NA');
  assert.equal(rosterCode({answer:'card'}),'T');
  assert.equal(rosterCode({answer:'card',fleetStatus:'working_partial_breakdown'}),'T');
@@ -231,7 +231,7 @@ test('roster codes: T card, BD breakdown (Pulse-1, ELB list or by hand), ID idle
  assert.equal(rosterCode({answer:'standby'}),'ID');
 });
 
-test('an ELB machine is answered by Pulse-1 or by hand; a breakdown by hand is BD and not idle',()=>{
+test('an ELB machine is answered by Uptime or by hand; a breakdown by hand is BD and not idle',()=>{
  const rows=[request('EX-01','2026-11-19 22:00','2026-11-20 14:00')];
  const coverage=batchFleetCoverage({assets,site:'Sasti OC',pulse:{rows,window,now:NOW},
   answers:[{book:'elb',assetId:'5',status:'no_operator',reason:'Operator on leave'},{book:'vlb',assetId:'2',status:'breakdown_not_in_pulse',reason:'Tyre burst'}]});
@@ -240,7 +240,7 @@ test('an ELB machine is answered by Pulse-1 or by hand; a breakdown by hand is B
  assert.equal(elb.complete,true);
  assert.deepEqual(vlb.codes,{T:0,BD:1,ID:0,NA:2});
  assert.equal(vlb.idle,0,'a breakdown by hand is not counted as idle');
- assert.equal(coverage.idleReasons.breakdown_not_in_pulse,'Breakdown not in Pulse-1');
+ assert.equal(coverage.idleReasons.breakdown_not_in_pulse,'Breakdown not in Uptime');
 });
 
 test('one answer for several ticked machines: all saved or none; an ELB machine too; cleared together',async()=>{

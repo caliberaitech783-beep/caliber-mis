@@ -2,7 +2,7 @@
 // of his photo read live: one line per site with the days locked and waiting, the roster, the salary sheets and the
 // salary master's counts (shared/payroll-dashboard.mjs).
 // Reads only. It never calls the Salary master screen's read (that one saves the lines it builds), never waits for
-// HR Pulse, and no bank detail or amount leaves it. The answer of all sites is worked out once and kept for a minute;
+// HR, and no bank detail or amount leaves it. The answer of all sites is worked out once and kept for a minute;
 // each login gets the sites whose salary it may see (Office HR, RHR, Director of the site, or an MIS administrator).
 // "Waiting with" (owner, 2 Dec 2026: "add waiting with column in Sr 1") is never worked out here: it is the Salary
 // Tracker's own line of the site (tracker.places), so Sr 1 and Sr 2 cannot say different things.
@@ -10,7 +10,7 @@
 // note serial no wise where are we making some exceptions". A date of Sr 1 opens its approvals (day), the people on
 // duty (dayPeople) and one person's cards (cards); Sr 3 lists every exception of the month, site-wise (exceptions,
 // exceptionsOf). People on duty and the cards are the attendance register's own answer (attendanceRead, the read the
-// Final Attendance Roster uses): they are the one place where the dashboard may wait for HR Pulse, as the register
+// Final Attendance Roster uses): they are the one place where the dashboard may wait for HR, as the register
 // does for the biometric punches. Every other read here still never waits for it.
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
@@ -22,7 +22,7 @@ import {dayTrailLines,dayWords,dutyLines,cardLines,cardReviews,monthExceptions,e
 import {lockedSiteDays} from '../rules/manpower-report.mjs';
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
-// Payroll in Pulse-II starts with November 2026: no date before it is opened.
+// Payroll in MIS starts with November 2026: no date before it is opened.
 const PAYROLL_FIRST_DATE='2026-11-01';
 export const PAYROLL_DASHBOARD_KEEP_MS=60_000;
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -195,7 +195,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
    trail:dayTrailLines(listed?listed.trail:saved?.trail),batches,summary:detail?.summary||null,marks,words:dayWords({stands:box?.label||'',batches,summary:detail?.summary||null,marks})};
  }
  // The attendance register's answer for one site and date, kept for a minute. It is the register's own read: it asks
- // who punched (HR Pulse is waited for a few seconds at most, as the register waits) and takes its place in the lane.
+ // who punched (HR is waited for a few seconds at most, as the register waits) and takes its place in the lane.
  const registerOf=(siteKey,date)=>{
   if(!attendanceRead)throw fail(503,'The attendance register cannot be read from this page just now.');
   return keep('people:'+siteKey+'|'+date,()=>attendanceRead({from:date,to:date,scope:{sites:[siteKey]}}));

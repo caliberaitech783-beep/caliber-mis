@@ -1,4 +1,4 @@
-// Attendance Sheet Mismatch on the punches Pulse-II already holds (owner, 23 Nov 2026): machine direct from HR Pulse and
+// Attendance Sheet Mismatch on the punches MIS already holds (owner, 23 Nov 2026): machine direct from HR and
 // imported on Attendance Management, drivers and operators only. Every ID and name here is made up.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -21,7 +21,7 @@ const duty=(id,date,shift,site='Sasti OC')=>({date,shift,site,siteKey:site,emplo
 const LINES=[duty(9001,'2026-11-02','S1'),duty(9002,'2026-11-02','S3'),duty(9003,'2026-11-02','S1'),duty(9006,'2026-11-02','S1','Dhoptala OB 2nd'),duty(9007,'2026-11-03','S1')];
 const LOCKED=['2026-11-02','2026-11-03'].map(d=>canonicalSiteName('Sasti OC')+'|'+d);
 
-// As HR Pulse sends them: [employee code, machine user ID, time, site index, punch type].
+// As HR sends them: [employee code, machine user ID, time, site index, punch type].
 const HR={sites:['Sasti OC','Dhoptala OB 2nd'],punches:[
  ['CMLL9001','55','2026-11-02 05:50',0,'255'],['CMLL9001','55','2026-11-02 05:51',0,'255'],['CMLL9001','55','2026-11-02 14:05',0,'255'],
  ['','9002','2026-11-02 21:40',0,'0'],['','9002','2026-11-03 06:10',0,'1'],
@@ -57,7 +57,7 @@ test('imported and machine punches of a day are one line: earliest IN, latest OU
  assert.equal(merged.find(x=>x.caliberCode==='9005').source,'imported');
 });
 
-test('the server sends the days of the site and the days elsewhere of people on a card here; HR Pulse away is said',async()=>{
+test('the server sends the days of the site and the days elsewhere of people on a card here; HR away is said',async()=>{
  const both=await readBiometricDays({pool:importedPool,hrPunches:async()=>HR,...RANGE,numbers:['CMLL9006']});
  assert.deepEqual(both.days.map(d=>d.caliberCode).sort(),['9001','9002','9003','9004','9005','9006']);
  assert.deepEqual([both.machine.connected,both.machine.punches,both.imported.lines],[true,13,1]);
@@ -65,7 +65,7 @@ test('the server sends the days of the site and the days elsewhere of people on 
  assert.ok(away.days.some(d=>d.caliberCode==='9008'));
  const down=await readBiometricDays({pool:importedPool,hrPunches:async()=>{throw Object.assign(Error('HR connection is not set up'),{status:503});},...RANGE});
  assert.deepEqual([down.machine.connected,down.days.length],[false,1]);
- assert.match(down.machine.error,/not connected to HR Pulse/);
+ assert.match(down.machine.error,/not connected to HR/);
  const machineOnly=await readBiometricDays({pool:{query:async()=>{throw Error('not asked');}},hrPunches:async()=>HR,...RANGE,source:'machine'});
  assert.equal(machineOnly.imported.asked,false);
  const noTable=await readBiometricDays({pool:{query:async()=>{throw Object.assign(Error('no table'),{code:'42P01'});}},hrPunches:async()=>{throw Error('not asked');},...RANGE,source:'imported'});

@@ -302,7 +302,7 @@ function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
   {sheet.elsewhere?.length>0&&<p className="am-note">{sheet.elsewhere.length} {label} {sheet.elsewhere.length===1?'person is':'people are'} already in the other scheme's calculation of {monthLabel(month)} and {sheet.elsewhere.length===1?'is':'are'} paid there, not here: {sheet.elsewhere.slice(0,20).map(p=>`${p.employeeId} ${p.name} (${p.calcNo})`).join(', ')}.</p>}
   {sheet.noBank>0&&<p className="cr-refused">{sheet.noBank} {sheet.noBank===1?'person has':'people have'} no bank account no. or IFSC in the salary master. The salary can be worked out, but the bank file cannot pay them: at the Director's approval such a salary is put on hold by the system until the account is entered.</p>}
   {/* Owner, 30 Nov 2026: Maharashtra PT has a slab for women (nil up to ₹25,000 a month), read from the gender in Employee Master. */}
-  {sheet.noGender?.length>0&&<p className="cr-refused">{sheet.noGender.length} {sheet.noGender.length===1?'person':'people'} with Maharashtra Professional Tax {sheet.noGender.length===1?'has':'have'} no gender in Employee Master, so {sheet.noGender.length===1?'is':'are'} taxed on the general slab, not the slab for women: {sheet.noGender.slice(0,20).map(p=>`${p.employeeId} ${p.name}`).join(', ')}{sheet.noGender.length>20?` and ${sheet.noGender.length-20} more`:''}. HR fills in the gender in HR Pulse.</p>}
+  {sheet.noGender?.length>0&&<p className="cr-refused">{sheet.noGender.length} {sheet.noGender.length===1?'person':'people'} with Maharashtra Professional Tax {sheet.noGender.length===1?'has':'have'} no gender in Employee Master, so {sheet.noGender.length===1?'is':'are'} taxed on the general slab, not the slab for women: {sheet.noGender.slice(0,20).map(p=>`${p.employeeId} ${p.name}`).join(', ')}{sheet.noGender.length>20?` and ${sheet.noGender.length-20} more`:''}. HR fills in the gender in HR.</p>}
   {scheme==='ALL'&&<div className="am-actions">{[['HPC','HPC sheet'],['FIX','Non-HPC (fixed) sheet'],['BOTH','Salary report (HPC + Non-HPC)']].map(([key,name])=><button type="button" key={key} className={view===key?'cr-run':''} onClick={()=>setView(key)}>{name}</button>)}</div>}
   <ReportSection key={'sp-sheet-'+view} reportKey={'Salary sheet '+view} title={`Step 2 · ${view==='BOTH'?'Salary report – HPC and Non-HPC':'Salary sheet – '+SCHEME_LABEL[view]} · ${site.site} · ${monthLabel(month)}`} category={'salary-sheet-'+view} recordDateFilter={false}
    description={view==='BOTH'?'A – Basic = wage rate × Basic days (payable days up to 26; unit days for a salary below the HPC rate). B – Other allowance = earning − Basic. EPF = 12% of Basic, ₹3,000 above ₹25,000.'
@@ -321,7 +321,7 @@ function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
 
 // The salary master of the location's people: the list, the Excel import and one line's edit.
 // Designation Salary Rule (owner, 30 Nov 2026): one scheme and category per designation, for every site. The salary
-// master builds each person's line from it (or from the person's own HR Pulse joining record) by itself.
+// master builds each person's line from it (or from the person's own HR joining record) by itself.
 const IMPORT_PREVIEW_FIELDS=[['employeeId','Emp. ID'],['name','Name'],['scheme','Scheme'],['skill','Skill'],['fixedSalary','Fixed salary'],['ptState','PT state'],['bankName','Bank'],['ifsc','IFSC']];
 // data: the location's salary master list, read once by the page; only the chosen scheme's people are listed here
 // (Scheme not set: the people with no scheme, to give them one).
@@ -401,11 +401,11 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
   </div>}
   {data&&<p className="sp-tiles-note">{drill.group?<>{byLabel} <strong>{drill.group}</strong> · {label} · {site.site}. <button type="button" className="sp-link" onClick={()=>narrow({group:null},false)}>Show all {label} people</button></>
    :<>{scheme==='ALL'?'All people':scheme==='NONE'?'The people with no salary scheme':`The ${label} people`} of {site.site} in Employee Master{scheme==='ALL'?'':` (${people.length.toLocaleString('en-IN')} of ${everyone.length.toLocaleString('en-IN')})`}. Press a tile, a group or any figure to see the people behind it.</>}
-   {data.origins&&<> Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR.</>}</p>}
+   {data.origins&&<> Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR.</>}</p>}
   {data?.hrWarning&&<p className="cr-error" role="status">{data.hrWarning}</p>}
-  {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so salary and bank details cannot be filled from Employee Master.</p>}
+  {data&&data.hrConnected===false&&<p className="am-note">HR is not connected here, so salary and bank details cannot be filled from Employee Master.</p>}
   {site.role.prepare&&<details className="am-form">
-   <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
+   <summary>Import the salary master from Excel (optional: the master builds itself from HR and the designation rule)</summary>
    <p className="am-note">Columns: EMP ID, SCHEME (HPC, FIX or SITE_STAFF), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. Employee ID and Scheme are needed; Skill is needed only for HPC, and Fixed Salary only for Non-HPC. A file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
   </details>}
@@ -446,7 +446,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
     {fixedScheme(form.scheme)&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
     <label>Other income per month (₹, paid pro rata)<input type="number" min={0} step={1} value={form.monthlyOtherIncome} onChange={set('monthlyOtherIncome')}/></label>
     <label>PT state<select value={form.ptState} onChange={set('ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>
-    <label>Mess deduction<select value={form.messUnit} onChange={set('messUnit')}>{MESS_UNITS.map(u=><option key={u} value={u}>{u==='none'?'None':'Per '+u}</option>)}</select><small>HR Pulse's Mess Master sets it when the joining form names Camp / Non-Camp or the mess plan</small></label>
+    <label>Mess deduction<select value={form.messUnit} onChange={set('messUnit')}>{MESS_UNITS.map(u=><option key={u} value={u}>{u==='none'?'None':'Per '+u}</option>)}</select><small>HR's Mess Master sets it when the joining form names Camp / Non-Camp or the mess plan</small></label>
     {form.messUnit!=='none'&&<label>Mess amount (₹)<input type="number" required min={1} step="0.5" value={form.messAmount} onChange={set('messAmount')}/></label>}
     <label>PF applicable<select value={form.pfApplicable} onChange={set('pfApplicable')}><option>Yes</option><option>No</option></select></label>
     <label>PAN<input value={form.pan} maxLength={10} onChange={set('pan')}/></label>
@@ -473,7 +473,7 @@ function Adjustments({ask,site,month,scheme,people:everyone,ReportSection,onChan
  const columns=[{key:'number',label:'Emp. ID',value:r=>'CMPL'+r.number},{key:'name',label:'Name',value:r=>r.name},money('otherIncome','Other income'),money('otherDeduction','Other deduction'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),
   {key:'remark',label:'Remark',value:r=>r.remark},{key:'by',label:'Entered by',value:r=>r.by},{key:'at',label:'Entered on',value:r=>stamp(r.at)}];
  const set=key=>event=>setForm({...form,[key]:event.target.value});
- // A person with a loan in HR Pulse › Loan and Advances: the two boxes show HR Pulse's amounts and are not typed here (owner, 1 Dec 2026).
+ // A person with a loan in HR › Loan and Advances: the two boxes show HR's amounts and are not typed here (owner, 1 Dec 2026).
  const fromHr=form.number?hrLoans?.people?.[String(form.number)]:null;
  const hrCount=Object.keys(hrLoans?.people||{}).filter(n=>scheme==='ALL'||mine.has(n)).length;
  const pick=number=>{const old=(entries||[]).find(e=>e.number===number),hr=hrLoans?.people?.[String(number)];setForm(old?{number,otherIncome:old.otherIncome||'',otherDeduction:old.otherDeduction||'',salaryAdvance:hr?'':old.salaryAdvance||'',loanAdvance:hr?'':old.loanAdvance||'',remark:old.remark}:{number,otherIncome:'',otherDeduction:'',salaryAdvance:'',loanAdvance:'',remark:''});};
@@ -486,19 +486,19 @@ function Adjustments({ask,site,month,scheme,people:everyone,ReportSection,onChan
   <ReportSection key="sp-adjust" reportKey="Other income and deductions" title={`Step 2 · Other income and deductions · ${schemeName(scheme)} · ${site.site} · ${monthLabel(month)}`} category="salary-adjustments" dataReady={Boolean(entries)} recordDateFilter={false}
    description="Optional: arrears, canteen dues, a salary advance or a loan instalment. With nothing to enter, go straight to the salary sheet. Press a line to change it."
    rows={entries||[]} columns={columns} rowKey={r=>r.number} rowClassName={r=>r.number===form.number?'report-row-picked':''} onRowClick={site.role.prepare?r=>pick(r.number):null} emptyMessage={entries?'Nothing entered for this month.':'Reading…'}/>
-  {hrLoans?.problem&&<p className="cr-error" role="alert">{hrLoans.problem} The salary sheet cannot be saved until HR Pulse answers.</p>}
-  {hrCount>0&&<p className="am-note">{hrCount} employee{hrCount===1?' has':'s have'} a loan or salary advance in HR Pulse › Loan and Advances: the month's due is deducted from there in the salary sheet.</p>}
+  {hrLoans?.problem&&<p className="cr-error" role="alert">{hrLoans.problem} The salary sheet cannot be saved until HR answers.</p>}
+  {hrCount>0&&<p className="am-note">{hrCount} employee{hrCount===1?' has':'s have'} a loan or salary advance in HR › Loan and Advances: the month's due is deducted from there in the salary sheet.</p>}
   {site.role.prepare&&<form className="am-form" onSubmit={submit}>
    <h2>New entry · {schemeName(scheme)} · {site.site} · {monthLabel(month)}</h2>
    <div className="am-grid">
     <label>Employee<select required value={form.number} onChange={e=>pick(e.target.value)}><option value="">Choose…</option>{people.map(p=><option key={p.number} value={p.number}>{p.name} · {p.employeeId}</option>)}</select></label>
     <label>Other income (₹)<input type="number" min={0} step={1} value={form.otherIncome} onChange={set('otherIncome')}/></label>
     <label>Other deduction (₹)<input type="number" min={0} step={1} value={form.otherDeduction} onChange={set('otherDeduction')}/></label>
-    <label>Salary advance recovery (₹){fromHr?<input readOnly value={fromHr.salaryAdvance} title="From HR Pulse › Loan and Advances"/>:<input type="number" min={0} step={1} value={form.salaryAdvance} onChange={set('salaryAdvance')}/>}</label>
-    <label>Loan instalment (₹){fromHr?<input readOnly value={fromHr.loanAdvance} title="From HR Pulse › Loan and Advances"/>:<input type="number" min={0} step={1} value={form.loanAdvance} onChange={set('loanAdvance')}/>}</label>
+    <label>Salary advance recovery (₹){fromHr?<input readOnly value={fromHr.salaryAdvance} title="From HR › Loan and Advances"/>:<input type="number" min={0} step={1} value={form.salaryAdvance} onChange={set('salaryAdvance')}/>}</label>
+    <label>Loan instalment (₹){fromHr?<input readOnly value={fromHr.loanAdvance} title="From HR › Loan and Advances"/>:<input type="number" min={0} step={1} value={form.loanAdvance} onChange={set('loanAdvance')}/>}</label>
     <label>Remark<input value={form.remark} minLength={REMARK_MIN} maxLength={300} placeholder="e.g. arrears, canteen dues" onChange={set('remark')}/></label>
    </div>
-   {fromHr&&<p className="am-note">This employee has a loan in HR Pulse › Loan and Advances: this month's salary advance and loan instalment come from there and are deducted in full. Change the loan in HR Pulse (Change EMI, Foreclose).</p>}
+   {fromHr&&<p className="am-note">This employee has a loan in HR › Loan and Advances: this month's salary advance and loan instalment come from there and are deducted in full. Change the loan in HR (Change EMI, Foreclose).</p>}
    <p className="am-note">Saving all four amounts as 0 clears the person's entry. Entries cannot change once RHR has passed the saved calculation, unless the sheet is sent back to Office HR.</p>
    {error&&<p className="cr-error" role="alert">{error}</p>}
    <button type="submit" disabled={busy}>{busy?'Saving…':'Save entry'}</button>

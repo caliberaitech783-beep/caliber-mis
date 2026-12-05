@@ -47,7 +47,7 @@ test('explicit shift labels and provider variants match numeric and named locati
  assert.equal(selectedMasterShift(rows,'Sasti OC','II'),null);
 });
 
-test('Dudhichua East scanned Shift I links equivalent seed and Pulse shifts and follows card-date revisions',async()=>{
+test('Dudhichua East scanned Shift I links equivalent seed and Uptime shifts and follows card-date revisions',async()=>{
  const {selectedMasterShift,cardShiftLabel}=await import('../shared/trip-card-rules.mjs');
  const seed={id:'10',site:'Dudhichua East OC',shiftName:'Shift A',shiftCode:'A',startTime:'05:00:00',endTime:'13:00:00'};
  const imported={...seed,id:'20',shiftName:'I',shiftCode:'I',startTime:'05:00',endTime:'13:00'};

@@ -403,7 +403,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  const lastSample=new Map();
  async function sendSample({login}){
   const who=lower(login);
-  if(!sendButtons)throw fail(503,'The Pulse-II Telegram bot is not set up on this server.');
+  if(!sendButtons)throw fail(503,'The MIS Telegram bot is not set up on this server.');
   const at=now();if(at-(lastSample.get(who)||0)<30000)throw fail(429,'A sample was sent less than 30 seconds ago. Look in Telegram.');
   await ensure();
   const chats=await chatsOf(pool,[who]);
@@ -567,7 +567,7 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   const client=await pool.connect().catch(()=>null);
   try{
    if(!client)return;
-   // One server at a time (both Pulse-II slots run this timer).
+   // One server at a time (both MIS slots run this timer).
    const got=(await client.query('SELECT pg_try_advisory_lock(709224127) AS ok')).rows[0]?.ok;
    if(!got)return;
    try{await reconcile();await notifyDue();}

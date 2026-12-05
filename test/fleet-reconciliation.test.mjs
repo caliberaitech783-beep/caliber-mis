@@ -74,7 +74,7 @@ test('100 assets of each type reconcile as 80 working + 10 breakdown + 10 unused
  }
 });
 
-test('ELB breakdown statuses and Pulse idle reasons remain visible without inventing work',()=>{
+test('ELB breakdown statuses and Uptime idle reasons remain visible without inventing work',()=>{
  const assets=[asset(1,'equipment'),asset(2,'equipment'),asset(3,'equipment'),{...asset(4,'equipment'),sourceMissing:true}];
  const books=[{...book(1,{shiftStatus:'breakdown',statusReason:'Engine failure'}),book_type:'equipment'},{...book(2,{shiftStatus:'working_partial_breakdown',totalWorkingHmr:3,statusReason:'Hydraulics'}),book_type:'equipment'}];
  const result=run({assets,books,breakdowns:[bd(3,{vehicleIdle:true,idleReason:'Operator unavailable',description:'Absent'})]});
@@ -93,7 +93,7 @@ test('night shift uses next-day breakdowns and half-open boundaries',()=>{
  const r=run({assets:[asset(1)],shift:'S3',window:w,breakdowns:[bd(1,{start:'2026-11-03 01:00:00',closedAt:'2026-11-03 02:00:00'}),bd(1,{ref:'Boundary',start:'2026-11-03 05:00:00',closedAt:'2026-11-03 06:00:00'})]});
  assert.equal(w.end-w.start,8*3600000);assert.equal(r.rows[0].breakdowns.length,1);
 });
-test('open, archived and idle Pulse requests are handled separately',()=>{
+test('open, archived and idle Uptime requests are handled separately',()=>{
  const r=run({assets:[asset(1)],breakdowns:[bd(1,{ref:'Open',closedAt:null}),bd(1,{ref:'Archived',archivedAt:now}),bd(1,{ref:'Idle',vehicleIdle:true})]});
  assert.deepEqual(r.rows[0].breakdowns.map(b=>b.reference),['Open']);
 });

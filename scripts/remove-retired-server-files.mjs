@@ -95,8 +95,8 @@ async function main() {
     return 'https://' + host;
   };
   const targets = [
-    {label: 'Pulse-II production slot', host: () => scm(app, ['-g', group, '-n', app])},
-    {label: `Pulse-II ${slot} slot`, host: () => scm(app, ['-g', group, '-n', app, '--slot', slot])},
+    {label: 'MIS production slot', host: () => scm(app, ['-g', group, '-n', app])},
+    {label: `MIS ${slot} slot`, host: () => scm(app, ['-g', group, '-n', app, '--slot', slot])},
   ];
   if (engine) targets.push({label: 'Scan engine server', host: () => {
     const engineGroup = az(['webapp', 'list', '--query', `[?name=='${engine}'].resourceGroup | [0]`, '-o', 'tsv']);

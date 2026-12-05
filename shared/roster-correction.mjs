@@ -12,7 +12,7 @@
 // A month locked for salary is not changed: a Director unlocks it with an OTP first (server/routes/final-roster.mjs).
 // The correction sits on the roster's day (drivers, operators and other staff alike); the trip card, its trips and hours
 // and the machine punches stay as they are. One live correction per person and day; every earlier one is kept for audit.
-// The critical OTPs (this one, PH Master, the No-PH and Mess exemption lists, HR Pulse's Absent → Present) all read these two.
+// The critical OTPs (this one, PH Master, the No-PH and Mess exemption lists, HR's Absent → Present) all read these two.
 export const CORRECTION_OTP_LOGINS=Object.freeze(['mohitchadda','manishchadda']);
 export const CORRECTION_OTP_NAME='Mohit Chadda / Manish Chadda';
 const OTP_PEOPLE=Object.freeze({mohitchadda:'Mohit Chadda',manishchadda:'Manish Chadda'});
@@ -64,9 +64,9 @@ export const CORRECTION_OTP_LINES=25;
 const dmy=date=>`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(0,4)}`;
 export function correctionBatchOtpText({site,requestedBy,otp,present=[],absent=0}){
  const shown=present.slice(0,CORRECTION_OTP_LINES),more=present.length-shown.length,reasons=[...new Set(present.map(p=>text(p.reason)))],remarks=[...new Set(present.map(p=>text(p.remark)))];
- return ['Pulse-II Final Attendance Roster',`Absent → Present · ${present.length} day${present.length===1?'':'s'} · ${site}`,`Asked by: ${requestedBy}`,'',...shown.map((p,i)=>`${i+1}. ${dmy(p.date)} · ${p.employee}`),...(more>0?[`… and ${more} more`]:[]),'',
+ return ['MIS Final Attendance Roster',`Absent → Present · ${present.length} day${present.length===1?'':'s'} · ${site}`,`Asked by: ${requestedBy}`,'',...shown.map((p,i)=>`${i+1}. ${dmy(p.date)} · ${p.employee}`),...(more>0?[`… and ${more} more`]:[]),'',
   ...reasons.map(r=>`Reason: ${r}`),...remarks.map(r=>`Remark: ${r}`),...(absent?[`(${absent} Present → Absent day${absent===1?' was':'s were'} saved with this request, without an OTP.)`]:[]),'',
   `OTP: ${otp}`,`Valid ${CORRECTION_OTP_MINUTES} minutes, single use. This ONE OTP makes all ${present.length} day${present.length===1?'':'s'} Present. Give it only if every day above should be Present.`].join('\n');
 }
 export const correctionOtpText=({site,date,employee,requestedBy,reason,remark,otp})=>
- `Pulse-II Final Attendance Roster\nAbsent → Present\n${site} · ${date}\n${employee}\nAsked by: ${requestedBy}\nReason: ${reason}\nRemark: ${remark}\n\nOTP: ${otp}\nValid ${CORRECTION_OTP_MINUTES} minutes, single use. Give it only if this day should be Present.`;
+ `MIS Final Attendance Roster\nAbsent → Present\n${site} · ${date}\n${employee}\nAsked by: ${requestedBy}\nReason: ${reason}\nRemark: ${remark}\n\nOTP: ${otp}\nValid ${CORRECTION_OTP_MINUTES} minutes, single use. Give it only if this day should be Present.`;

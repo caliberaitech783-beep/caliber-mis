@@ -221,7 +221,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  ocrForLane=lane=>localCardOcr({getGroqConfig,site:lane||'',concurrency:lanePerSite,shareGateByKey:true})}){
  if(!Number.isInteger(scanConcurrency)||scanConcurrency<1||scanConcurrency>MAX_GEMINI_CONCURRENCY)throw Error(`Scan concurrency must be between 1 and ${MAX_GEMINI_CONCURRENCY}.`);
  const prefetchAutoSaveBreakdownRows=createBreakdownRowsPrefetchCache(readBreakdownRows);
- // Pulse fleet rows carry the saved card aliases of their linked local record, so an aliased written label is not held as "not registered".
+ // Uptime fleet rows carry the saved card aliases of their linked local record, so an aliased written label is not held as "not registered".
  if(readPulseFleet){const readSourceFleet=readPulseFleet;readPulseFleet=async (actor,site,options)=>withEquipmentAliases(pool,await readSourceFleet(actor,site,options),{by:'source'});}
  let workers=0,timer,leaseTimer,stopped=false,readTotal=0,liveEngineCount=0;const activeReads=new Set();const lanes=new Map(),singleLane={name:null,ocr,concurrency:scanConcurrency,workers:0,batchIds:null};const protect=[requireSession,requireAdministrator,async(req,res,next)=>{try{
  req.logBookScope=await getSiteScope(req.session);
@@ -286,7 +286,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   res.set('Cache-Control','no-store').type('pdf').attachment((report.vehicle?'VLB':'ELB')+'-batch-'+report.batchId+'.pdf').send(pdf);
  }));
  const fleetChecks=createScanFleetQueue({concurrency:2,onError:error=>console.error('Fleet review unavailable:',error.message)});
- // fresh makes the fleet read go to Pulse now instead of reusing a recent snapshot (recheck).
+ // fresh makes the fleet read go to Uptime now instead of reusing a recent snapshot (recheck).
  async function enforceFleet(card,draft=card.draft,raw=card.raw_fields,actor,{fresh=false,readFleet=readPulseFleet}={}){
   if(!readPulseFleet||['posted','rejected','queued','reading'].includes(card.status)||card.raw_fields?.fleetRejection)return null;
   const expected=(await pool.query('SELECT expected_context FROM mis_scan_batches WHERE id=$1',[card.batch_id])).rows[0]?.expected_context;
@@ -310,7 +310,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  }
  async function requireFleet(card,draft,actor,readFleet){
   if(card.raw_fields?.fleetRejection)fail(card.raw_fields.fleetRejection.message,409);
-  // The card reached automatic save only after its current draft passed the Pulse
+  // The card reached automatic save only after its current draft passed the Uptime
   // fleet review. Reuse that signed result instead of downloading the same fleet
   // again for every card in the entry. A changed draft has a different signature
   // and still performs a fresh check before it can save.
@@ -318,7 +318,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const review=prior?.signature===scanFleetSignature(draft)&&!prior.error&&!prior.issues?.length
    ?prior
    :await enforceFleet(card,draft,card.raw_fields,actor,{readFleet});
-  if(review?.error||review?.issues.length)fail(review.error||'Equipment is not assigned to this site. Choose Reject card or complete the existing transfer in Pulse.',409);
+  if(review?.error||review?.issues.length)fail(review.error||'Equipment is not assigned to this site. Choose Reject card or complete the existing transfer in Uptime.',409);
   if(card.raw_fields?.fleetBlock&&review&&!review.error&&!review.issues.length)await pool.query("UPDATE mis_scan_cards SET raw_fields=raw_fields-'fleetBlock' WHERE id=$1 AND revision=$2 AND status IN('review','approved','error')",[card.id,card.revision]);
  }
  registerSelectedScanAbort(app,{pool,protect,wrap,getBatch,getCard});
@@ -373,7 +373,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   }catch(error){await c.query('ROLLBACK');throw error}finally{c.release()}
  }));
  app.post('/api/scan-cards/:id/fleet-review',...protect,wrap(async(req,res)=>{
-  if(!readPulseFleet)fail('Pulse fleet verification is not configured.',503);
+  if(!readPulseFleet)fail('Uptime fleet verification is not configured.',503);
   if(!['reject','delete','transfer-pending','recheck'].includes(req.body.action))fail('Choose reject, existing transfer or recheck.');
   const initial=await getCard(pool,req.params.id);if(!['review','approved','error'].includes(initial.status))fail('Only unsaved review cards can be changed here.',409);
   if(initial.revision!==req.body.revision)fail('Card changed. Reload and retry.',409);
@@ -385,7 +385,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   if(!review.issues.length)fail('Equipment now matches the site. Recheck and continue.',409);
   const c=await pool.connect();try{await c.query('BEGIN');const card=await getCard(c,initial.id,true);if(card.revision!==req.body.revision||!['review','approved','error'].includes(card.status))fail('Card changed. Reload and retry.',409);
    const rejected=req.body.action==='reject';const next={...review,decision:rejected?'rejected':'transfer-pending',decidedBy:req.session.login||req.session.name,decidedAt:new Date().toISOString()};
-   await c.query("UPDATE mis_scan_cards SET raw_fields=raw_fields||jsonb_build_object('fleetReview',$2::jsonb),status=$3,review_note=$4,revision=revision+1 WHERE id=$1",[card.id,JSON.stringify(encodeScanJson(next)),rejected?'rejected':'review',rejected?'Rejected by user: equipment not present at selected site':'Awaiting completion of existing equipment transfer in Pulse']);await c.query('COMMIT');res.json({review:next,rejected,pulseUrl:'https://pulse.cmll.in/'});
+   await c.query("UPDATE mis_scan_cards SET raw_fields=raw_fields||jsonb_build_object('fleetReview',$2::jsonb),status=$3,review_note=$4,revision=revision+1 WHERE id=$1",[card.id,JSON.stringify(encodeScanJson(next)),rejected?'rejected':'review',rejected?'Rejected by user: equipment not present at selected site':'Awaiting completion of existing equipment transfer in Uptime']);await c.query('COMMIT');res.json({review:next,rejected,pulseUrl:'https://pulse.cmll.in/'});
   }catch(error){await c.query('ROLLBACK');throw error}finally{c.release()}
  }));
  app.get('/api/scan-batches',...protect,wrap(async(req,res)=>{const offset=Number(req.query.offset||0);if(!Number.isSafeInteger(offset)||offset<0)fail('Invalid batch history offset.');const bookDate=req.query.bookDate??null;if(bookDate!==null&&(typeof bookDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(bookDate)))fail('Invalid batch history date.');const {rows}=await pool.query(`SELECT b.*,count(c.id) FILTER(WHERE c.review_note<>'Removed from batch: wrong date, site or shift' AND c.review_note NOT LIKE 'Card deleted manually by user%' AND c.duplicate_of IS NULL)::int AS cards,count(c.id) FILTER(WHERE c.duplicate_of IS NOT NULL)::int AS duplicates,count(c.id) FILTER(WHERE c.status='approved')::int AS approved,count(c.id) FILTER(WHERE c.status='posted' AND c.review_note NOT LIKE 'Card deleted manually by user%')::int AS posted FROM mis_scan_batches b LEFT JOIN mis_scan_cards c ON c.batch_id=b.id AND ${operationalScanSql('c')} WHERE COALESCE(NULLIF(b.expected_context->>'bookDate',''),to_char(b.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD'))>=$$2026-11-01$$ AND NOT(COALESCE(b.expected_context,'{}'::jsonb) ?| ARRAY['deletedVlbBatch','deletedScanEntry']) AND b.kind=ANY($1::text[]) AND (COALESCE(b.expected_context->>'logBookKind','')='lmv')=$4 AND ($2::uuid[] IS NULL OR b.id=ANY($2::uuid[])) AND ($5::text IS NULL OR b.expected_context->>'bookDate'=$5) GROUP BY b.id ORDER BY b.created_at DESC,b.id DESC LIMIT 100 OFFSET $3`,[req.misAllowedScanKinds||['vehicle','equipment'],req.allowedSiteBatches,offset,req.query.logBookKind==='lmv',bookDate]);const tripTotals=await scanEntryTripTotals(pool,rows.map(b=>b.id));res.set('Cache-Control','no-store').json({batches:rows.map(b=>({...b,trip_total:tripTotals.get(b.id)??0})),nextOffset:rows.length===100?offset+rows.length:null});}));
@@ -413,7 +413,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  }));
  app.post('/api/scan-batches',...protect,wrap(async(req,res)=>{if(!['vehicle','equipment'].includes(req.body.kind))fail('Choose Trip Cards or Job Cards.');let context;try{context=requireScanUploadContext(req.body.kind,req.body.expectedContext)}catch(e){fail(e.message)}{const strict=scanContextShiftIssue(req.body.kind,context);if(strict)fail(strict);}if(context)requireLogBookSite(req.logBookScope,context.location);const batch=await createScanBatch(pool,{id:randomUUID(),kind:req.body.kind,name:req.body.name,user:req.session.login||req.session.name,expectedContext:context||undefined});res.status(201).json(batch);}));
  app.post('/api/scan-batches/:id/remove',...protect,wrap(async(req,res)=>{const batch=await getBatch(pool,req.params.id);const c=await pool.connect();let blobs=[];try{await c.query('BEGIN');await c.query('SELECT id FROM mis_scan_batches WHERE id=$1 FOR UPDATE',[batch.id]);const cards=(await c.query('SELECT status,image_blob_key FROM mis_scan_cards WHERE batch_id=$1 FOR UPDATE',[batch.id])).rows;if(cards.some(card=>card.status==='posted'))fail('This batch contains saved log-book records and cannot be removed here.',409);blobs=cards.map(card=>card.image_blob_key).filter(Boolean);await c.query('DELETE FROM mis_scan_cards WHERE batch_id=$1',[batch.id]);await c.query('DELETE FROM mis_scan_batches WHERE id=$1',[batch.id]);await c.query('COMMIT');}catch(error){await c.query('ROLLBACK');throw error}finally{c.release()}if(imageStorage?.remove)for(const key of blobs)try{await imageStorage.remove(key)}catch{}res.json({removed:true});}));
- // Section 3 of the equipment alias spec: written machines no Pulse door answers, beside the Pulse
+ // Section 3 of the equipment alias spec: written machines no Uptime door answers, beside the Uptime
  // equipment at the site that no card names, category by category. Pairing applies the choice to the
  // batch's unsaved cards at once as a card-only selection; permanence waits for the OTP.
  const batchAssets=async(client,batch)=>withEquipmentAliases(client,scanMastersForBook((await client.query(MASTER_SQL,[['Equipment master']])).rows,batch).map(r=>({...r.record_data,id:String(r.id),kind:assetBookKind(r.record_data),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||''})));
@@ -466,9 +466,9 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  app.post('/api/scan-batches/:id/apply-pair',...protect,wrap(async(req,res)=>{
   const batch=await getBatch(pool,req.params.id);const kind=req.body?.kind==='vehicle'?'vehicle':'equipment';
   const writtenKey=String(req.body?.writtenKey||'').trim(),equipmentId=String(req.body?.equipmentId||'').trim();
-  if(!writtenKey||!/^\d+$/.test(equipmentId))fail('Choose one written machine and one Pulse record to pair.');
+  if(!writtenKey||!/^\d+$/.test(equipmentId))fail('Choose one written machine and one Uptime record to pair.');
   const site=batch.expected_context?.location||'';const assets=await batchAssets(pool,batch);const asset=assets.find(a=>a.id===equipmentId&&a.kind===kind);
-  if(!asset)fail('The Pulse record is not available for this pair.',404);
+  if(!asset)fail('The Uptime record is not available for this pair.',404);
   const c=await pool.connect();let rows=0,touched=new Set();
   try{await c.query('BEGIN');
    for(const card of await liveCards(c,batch.id)){
@@ -648,7 +648,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     lap('card-other');
     const check=checked(row)?await checkCard(row,rawKey):{errors:[],warnings:[]};
     lap('card-check');
-    if(readPulseFleet&&checked(row)){if(!row.raw_fields?.fleetReview?.equipmentReadDenied&&row.raw_fields?.fleetReview?.error==='Your Pulse account is not authorised to sync all four masters.')delete row.raw_fields.fleetReview;const message=scanFleetBlockingMessage(row);if(message==='Pulse equipment site verification pending.'&&batch.kind==='vehicle')row.validationPending=row.status!=='error';else if(message)check.errors.push(message);if(scanFleetReviewNeedsRefresh(row,req.session.login||req.session.name))queueFleetCheck(row,req.session.login||req.session.name);}
+    if(readPulseFleet&&checked(row)){if(!row.raw_fields?.fleetReview?.equipmentReadDenied&&row.raw_fields?.fleetReview?.error==='Your Pulse account is not authorised to sync all four masters.')delete row.raw_fields.fleetReview;const message=scanFleetBlockingMessage(row);if(message==='Uptime equipment site verification pending.'&&batch.kind==='vehicle')row.validationPending=row.status!=='error';else if(message)check.errors.push(message);if(scanFleetReviewNeedsRefresh(row,req.session.login||req.session.name))queueFleetCheck(row,req.session.login||req.session.name);}
     cards.push({...publicCard(row),validationPending:Boolean(row.validationPending),checks:row.validationPending?null:{errors:check.errors,warnings:check.warnings}});
    }
    const gateCards=only?(await db.query(`SELECT c.status FROM mis_scan_cards c WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') AND NOT (c.raw_fields ? 'manualDeletion') AND c.review_note NOT LIKE 'Card deleted manually by user%'`,[batch.id])).rows:cards;
@@ -807,7 +807,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  app.post('/api/scan-cards/:id/auto-save',...protect,wrap(logAutoSaveRefusal(async(req,res)=>{
   if(!Number.isSafeInteger(req.body.revision))fail('Reload the card before automatic saving.',409);
   const initial=await getCard(pool,req.params.id,false,{image:false});if(initial.raw_fields?.fleetRestoration&&initial.raw_fields?.fleetBlock)fail('Review this restored card and save corrections before automatic saving.',409);
-  // Pulse is read before any lock; inside the transaction the saved feed answers without a remote call.
+  // Uptime is read before any lock; inside the transaction the saved feed answers without a remote call.
   // The fleet check, the breakdown feed and the masters do not depend on each other, so they are read together.
   const actor=req.session.login||req.session.name,[,prefetched,issueMasters,masters]=await Promise.all([requireFleet(initial,initial.draft,actor),prefetchAutoSaveBreakdownRows(actor),readScanIssueMasters(),readSaveEquipment()]);const c=await pool.connect();let batch,record;
   try{
@@ -825,7 +825,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode:'automatic-validation',autoSavedBy:actor,autoSavedAt:new Date().toISOString()};
     const hours={readHours:lockedReadHours(input=>readHours({...input,client:c}),prefetched),actor};
     await applyBreakdownHours(data,hours);
-    if(data.breakdownHours===null&&(!isLmvScan(batch)||data.masterShiftStart))fail('Pulse BD hours unavailable. Enter BD hours manually to finish automatic saving.',409);
+    if(data.breakdownHours===null&&(!isLmvScan(batch)||data.masterShiftStart))fail('Uptime BD hours unavailable. Enter BD hours manually to finish automatic saving.',409);
     const sheetTarget=scanBookKind(batch)==='vehicle'?await findVlbSheetTarget(c,data):null;
     record=sheetTarget?await joinVlbCardSheet(c,sheetTarget,data,{actor,applyHours:joined=>applyBreakdownHours(joined,hours)}):await insertLogBook(c,scanBookKind(batch),data,card.id,actor);
     await c.query("UPDATE mis_scan_cards SET status='posted',logbook_id=$1,revision=revision+1,checked_by=$2,checked_at=NOW(),draft=$4::jsonb WHERE id=$3",[record.id,actor,card.id,JSON.stringify(encodeScanJson({...card.draft,scanSaveMode:'automatic-validation',meterReviewFields:[],extractionReviewFields:[]}))]);
@@ -900,7 +900,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   let outage=null;try{outage=await readerOutageFor(client,batch.expected_context?.location);}catch{}
   return {provider:'gemini',model:MODEL,...(outage?{outage}:{})};
  };
- // Pulse-II keeps the list for /api/health and tells the administrators once per outage.
+ // MIS keeps the list for /api/health and tells the administrators once per outage.
  async function watchOutages(){
   try{
    knownOutages=await liveReaderOutages(pool);
@@ -915,7 +915,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   let grouped=groupBatchesByLane(await queuedScanBatches(pool));
   if(role==='engine'){const self={site_lane:engineLane??'*',excluded_lanes:engineExcluded};grouped=new Map([...grouped].filter(([lane])=>engineCovers(self,lane)));}
   else if(enginesExternal){
-   // Sites whose engine is running are left to it; Pulse-II reads the rest,
+   // Sites whose engine is running are left to it; MIS reads the rest,
    // so a stopped or missing engine never leaves a site's cards waiting.
    const engines=await liveScanEngines(pool);liveEngineCount=engines.length;
    grouped=new Map([...grouped].filter(([lane])=>!engines.some(engine=>engineCovers(engine,lane))));
@@ -932,7 +932,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  // Every 30 s: keep the hold on cards being read here, return cards whose
  // reader stopped, and (engines) report that this engine is alive.
  async function keepLeases(){try{await renewReadLeases(pool,undefined,[...activeReads]);await requeueExpiredReads(pool);if(role==='engine')await beatScanEngine(pool,{siteLane:engineLane??'*',excludedLanes:engineExcluded,version:engineVersion,keySource:geminiKeySource(process.env,engineLane||''),reading:workers,readTotal});}catch(error){console.error('Scan lease upkeep failed:',error?.code||error?.message||'Error');}if(role==='app')await watchOutages();}
- async function waitForSchema(){for(;;){const r=await pool.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name='mis_scan_cards' AND column_name IN('read_lease_owner','read_lease_until')");if(r.rows[0].n===2&&(await pool.query("SELECT to_regclass('mis_scan_engines') AS t")).rows[0].t)return;console.log('Scan engine waiting for Pulse-II to add the scan lease columns.');await new Promise(r=>setTimeout(r,10000));if(stopped)return;}}
+ async function waitForSchema(){for(;;){const r=await pool.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name='mis_scan_cards' AND column_name IN('read_lease_owner','read_lease_until')");if(r.rows[0].n===2&&(await pool.query("SELECT to_regclass('mis_scan_engines') AS t")).rows[0].t)return;console.log('Scan engine waiting for MIS to add the scan lease columns.');await new Promise(r=>setTimeout(r,10000));if(stopped)return;}}
  return {async start(){
   if(role==='engine'){await waitForSchema();if(stopped)return;await pruneScanEngines(pool);}
   else{await pool.query(SCAN_SCHEMA);if(geminiEnabled(process.env)&&!localDrafts)await recoverMissingEquipmentNumbers(pool);}
@@ -962,7 +962,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   entryReadSteps:entryReadSteps.stats(),savedCardNumberIndex:savedCardNumberIndexState(),
   // The scan screen's progress polls: running, waiting, served, and how many shared another tab's read.
   progressReadLane:progressLane.stats(),
-  // Reading held because the account failed: Pulse-II reports every reader's hold (from the database), an engine its own.
+  // Reading held because the account failed: MIS reports every reader's hold (from the database), an engine its own.
   outages:role==='app'?knownOutages.map(({detail,...outage})=>outage):[singleLane,...lanes.values()].filter(lane=>lane.outage).map(lane=>({lane:outageLaneKey(lane.name),reason:lane.outage.reason,httpStatus:lane.outage.status,since:lane.outage.since}))}),
  activeReads:()=>workers};
 }

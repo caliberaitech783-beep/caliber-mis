@@ -1,8 +1,8 @@
 import {displaySiteName} from '../../shared/region-scope.mjs';
 
-// Express transfers and express-created assets that reached only Pulse-II (pulseWrite.mode =
-// local-only) and still have to be applied in Pulse by hand. This list is the replay queue
-// for the day the Pulse integration endpoints go live.
+// Express transfers and express-created assets that reached only MIS (pulseWrite.mode =
+// local-only) and still have to be applied in Uptime by hand. This list is the replay queue
+// for the day the Uptime integration endpoints go live.
 const text=value=>String(value??'').trim();
 export const PULSE_PENDING_REMINDER_KEY='pulse_pending_reminder';
 
@@ -19,23 +19,23 @@ export async function listPendingPulseWrites(pool){
 
 export async function markPulseWriteApplied(pool,{kind,id,by,note=''}){
  const master=kind==='transfer'?'Vehicle transfers':kind==='equipment'?'Equipment master':null;
- if(!master||!/^\d+$/.test(String(id)))throw Object.assign(new Error('Invalid pending Pulse item.'),{status:400});
+ if(!master||!/^\d+$/.test(String(id)))throw Object.assign(new Error('Invalid pending Uptime item.'),{status:400});
  const {rows}=await pool.query(`UPDATE master_records SET record_data=record_data||jsonb_build_object('pulseWrite',jsonb_build_object('mode','applied-manually','by',$3::text,'at',$4::text,'note',$5::text))
   WHERE id=$1 AND master_name=$2 AND record_data->'pulseWrite'->>'mode'='local-only' RETURNING id`,[id,master,text(by).toLowerCase(),new Date().toISOString(),text(note).slice(0,300)]);
- if(!rows.length)throw Object.assign(new Error('This item is no longer pending in Pulse.'),{status:409});
+ if(!rows.length)throw Object.assign(new Error('This item is no longer pending in Uptime.'),{status:409});
  return {kind,id:String(id)};
 }
 
 export function pendingPulseMessage(items){
  const transfers=items.filter(i=>i.kind==='transfer'),equipment=items.filter(i=>i.kind==='equipment');
- const lines=[`Pulse-II: ${items.length} change${items.length===1?'':'s'} approved by OTP still need${items.length===1?'s':''} to be applied in Pulse.`];
+ const lines=[`MIS: ${items.length} change${items.length===1?'':'s'} approved by OTP still need${items.length===1?'s':''} to be applied in Uptime.`];
  if(transfers.length)lines.push(`Transfers (${transfers.length}): `+transfers.slice(0,8).map(t=>`${t.door||t.reference} ${t.from} → ${t.to}`).join('; ')+(transfers.length>8?'; …':''));
  if(equipment.length)lines.push(`New assets (${equipment.length}): `+equipment.slice(0,8).map(e=>`${e.door} at ${e.to}`).join('; ')+(equipment.length>8?'; …':''));
- lines.push('Open Pulse-II → Pulse Master Sync → Pending in Pulse, apply each in Pulse, then mark it applied.');
+ lines.push('Open MIS → Pulse Master Sync → Pending in Uptime, apply each in Uptime, then mark it applied.');
  return lines.join('\n');
 }
 
-// Once per India calendar day, at or after 09:00, to the configured Pulse administrators.
+// Once per India calendar day, at or after 09:00, to the configured Uptime administrators.
 export async function remindPendingPulse({pool,telegram,logins=[],nowMs=Date.now()}){
  if(!logins.length||!telegram)return {sent:0,skipped:'no recipients'};
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hour12:false}).formatToParts(new Date(nowMs)).map(p=>[p.type,p.value]));
@@ -55,7 +55,7 @@ export function registerPulsePending(app,{pool,requireSession,requireAdministrat
  app.get('/api/pulse-pending',...guard,async(req,res,next)=>{try{req.audit=false;res.set('Cache-Control','no-store').json({mode:writer?.mode?.()||'off',transferMode:writer?.transferMode?await writer.transferMode():'off',items:await listPendingPulseWrites(pool)});}catch(e){next(e);}});
  app.post('/api/pulse-pending/:kind/:id/applied',...guard,async(req,res,next)=>{try{
   const result=await markPulseWriteApplied(pool,{kind:req.params.kind,id:req.params.id,by:req.session.login||req.session.name,note:req.body?.note});
-  req.audit={eventType:'Master data',module:'Pulse Master Sync',action:'Mark express change applied in Pulse',targetType:req.params.kind==='transfer'?'Vehicle transfer':'Equipment',targetReference:String(req.params.id),changedFields:[],details:{note:text(req.body?.note)}};
+  req.audit={eventType:'Master data',module:'Pulse Master Sync',action:'Mark express change applied in Uptime',targetType:req.params.kind==='transfer'?'Vehicle transfer':'Equipment',targetReference:String(req.params.id),changedFields:[],details:{note:text(req.body?.note)}};
   res.json(result);
  }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 }

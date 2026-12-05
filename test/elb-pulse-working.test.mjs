@@ -28,16 +28,16 @@ function fixture({bd=0,trips=0,unavailable=false,surfaceMiner=false,secondSite='
   writes.push({sql,args});return {rows:[]};
  }};
  const pulse={breakdownHours:bd,breakdowns:bd?[{reference:'BD-1',description:'Engine fault',hours:bd}]:[],source:'https://pulse.cmll.in'};
- const ops={async readHours(input){assert.equal(input.assetId,'19');assert.equal(input.bookDate,'2026-11-02');assert.equal(input.location,'Sasti OC');assert.equal(input.shiftHours,shiftHours);if(unavailable)throw Error('Pulse disconnected');return pulse;},resolve:async(c,k,input)=>({...input}),insert:async(c,k,data)=>({id:1,book_no:'ELB1',data})};
+ const ops={async readHours(input){assert.equal(input.assetId,'19');assert.equal(input.bookDate,'2026-11-02');assert.equal(input.location,'Sasti OC');assert.equal(input.shiftHours,shiftHours);if(unavailable)throw Error('Uptime disconnected');return pulse;},resolve:async(c,k,input)=>({...input}),insert:async(c,k,data)=>({id:1,book_no:'ELB1',data})};
  return {client,ops,writes,pulse};
 }
-test('Working-only saves use authoritative Pulse hours and preserve event details without trusting manual BD totals',async()=>{
+test('Working-only saves use authoritative Uptime hours and preserve event details without trusting manual BD totals',async()=>{
  const f=fixture({bd:2,trips:5,shiftHours:12});
  const record=await saveFleetEntry(f.client,batch,'19',{entryMode:'working-only',manualShift:'batch',shiftHours:8,shiftStatus:'working',employeeId:'7',openingHmr:100,closingHmr:105,manualBreakdownHours:99,shiftHours:12,requestKey:'test'},'mis',f.ops);
  assert.equal(record.data.shiftStatus,'working_partial_breakdown');assert.equal(record.data.breakdownHours,2);assert.equal(record.data.shiftHours,12);assert.equal(record.data.manualBreakdownHours,null);assert.equal(record.data.statusReason,'Engine fault');assert.equal(record.data.hoursSource.breakdownHours,2);assert.equal(record.data.pulseBreakdowns[0].reference,'BD-1');assert.equal(record.data.breakdownHoursSource,'pulse');
 });
 
-test('Conflicting Pulse and working hours leave ELB idle hours unset and preserve the source values',async()=>{
+test('Conflicting Uptime and working hours leave ELB idle hours unset and preserve the source values',async()=>{
  const f=fixture({bd:8});
  const record=await saveFleetEntry(f.client,batch,'19',{entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',openingHmr:3731.4,closingHmr:3737.5,shiftHours:8},'mis',f.ops);
  assert.equal(record.data.totalWorkingHmr,6.1);
@@ -92,8 +92,8 @@ test('full-shift breakdown and zero-work machines save through Working without r
   assert.equal(record.data.shiftStatus,status);assert.equal(record.data.employeeId,null);assert.equal(record.data.breakdownHours,bd);assert.equal(record.data.idleHours,idle);assert.equal(record.data.totalWorkingHmr,0);
  }
 });
-test('Pulse failure and invalid Pulse totals never save an invented zero; loaded trips still require positive working hours',async()=>{
- const f=fixture({unavailable:true});await assert.rejects(()=>saveFleetEntry(f.client,batch,'19',{entryMode:'working-only',manualShift:'batch',shiftHours:8,openingHmr:100,closingHmr:100},'mis',f.ops),/Pulse disconnected/);assert.equal(f.writes.length,0);
+test('Uptime failure and invalid Uptime totals never save an invented zero; loaded trips still require positive working hours',async()=>{
+ const f=fixture({unavailable:true});await assert.rejects(()=>saveFleetEntry(f.client,batch,'19',{entryMode:'working-only',manualShift:'batch',shiftHours:8,openingHmr:100,closingHmr:100},'mis',f.ops),/Uptime disconnected/);assert.equal(f.writes.length,0);
  const bad=fixture({bd:9});await assert.rejects(()=>readFleetBreakdowns(bad.client,batch,'19',bad.ops.readHours,'mis'),/invalid breakdown/);
  const loaded=fixture({trips:2});await assert.rejects(()=>saveFleetEntry(loaded.client,batch,'19',{entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',openingHmr:100,closingHmr:100},'mis',loaded.ops),/greater than zero/);
 });

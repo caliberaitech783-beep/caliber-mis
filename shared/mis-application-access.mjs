@@ -5,7 +5,7 @@ import {normalizedMisSelection,MIS_PERMISSION_OPTIONS} from './mis-permissions.m
 export const ATTENDANCE_PAGE_NAMES=['Biometric integration','Mismatch attendance','Late come / early going','Miss punch'];
 export const TRIP_EXCEPTION_RIGHTS=['Vehicle Log Book','Trip Card Bulk Scan','Reports'];
 // The Trip Timing screen shows its "Ask for an exception time" link only to a login that may open the page: a site MIS login
-// by its rights, a Pulse administrator (the routes are administrator routes) by role.
+// by its rights, a Uptime administrator (the routes are administrator routes) by role.
 // The menu, the link and the page share this one rule; `view` is the screen the login is on ('desktop' or 'mobile').
 export function canAskTripException(session,view){
  if(!session)return false;
@@ -92,7 +92,7 @@ export function misRequestAllowed(session,req){
  if(['/api/print-helper/setup','/api/print-helper/setup/override.crt'].includes(route))return isMisAdministrator(session)&&(read||req.method==='POST'&&route==='/api/print-helper/setup');
  if(route==='/api/user-sessions'||route==='/api/user-login-history'||route==='/api/audit-events'||route==='/api/log-retention'||route==='/api/storage-overview'||route==='/api/diagnostics'||route==='/api/diagnostics/performance'||route==='/api/diagnostics/speed-test')return read&&isMisAdministrator(session);
  if(route==='/api/backups'||/^\/api\/backups\/[a-f0-9-]{36}\/download$/.test(route))return read&&isMisAdministrator(session);
- // ELB BD hours repair after the Pulse machine match fix (PR 414): dry run (GET) and apply (POST), MIS administrators only.
+ // ELB BD hours repair after the Uptime machine match fix (PR 414): dry run (GET) and apply (POST), MIS administrators only.
  // 17 Nov 2026: the owner's MIS login got "This MIS menu is not assigned to your login" because PR 414 left it off this list.
  if(route==='/api/admin/elb-pulse-repair')return (read||req.method==='POST')&&isMisAdministrator(session);
  // 18 Nov 2026: the list of sites with Pulse-filled cards, read only, same administrators.
@@ -137,7 +137,7 @@ export function misRequestAllowed(session,req){
  if(route==='/api/exports/pdf')return req.method==='POST'&&['Reports','Trip Card Bulk Scan','Job Card Bulk Scan','Vehicle Log Book','Equipment Log Book','Dashboard'].some(allowed);
  if(route==='/api/saved-reports')return (read||req.method==='POST')&&['Reports','Trip Card Bulk Scan','Job Card Bulk Scan','Vehicle Log Book','Equipment Log Book','Dashboard'].some(allowed);
  if(/^\/api\/saved-reports\/[^/]+$/.test(route))return req.method==='DELETE'&&['Reports','Trip Card Bulk Scan','Job Card Bulk Scan','Vehicle Log Book','Equipment Log Book','Dashboard'].some(allowed);
- // Equipment aliases (written card label -> Pulse record) are learned in scan review and manual
+ // Equipment aliases (written card label -> Uptime record) are learned in scan review and manual
  // book entry and listed under Equipment master. Changing the approver and direct revoke stay
  // administrator actions; the route itself also requires an administrator for those.
  if(route==='/api/equipment-aliases'||route.startsWith('/api/equipment-aliases/')){
@@ -208,9 +208,9 @@ export function misRequestAllowed(session,req){
  if(route==='/api/pulse-trip-verification'&&read||/^\/api\/pulse-trip-verification\/\d+\/retry$/.test(route)&&req.method==='POST')return ['Pulse Master Sync','Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
  if(route.startsWith('/api/log-book-deletions'))return allowed('Deletion');
  if(route.startsWith('/api/scan-backups'))return allowed('Scan Backup');
- // employee-refresh is the Refresh button of the same Fetch box as the lookup (an ID not found: HR Pulse is asked), so the same menus.
+ // employee-refresh is the Refresh button of the same Fetch box as the lookup (an ID not found: HR is asked), so the same menus.
  if(route.startsWith('/api/log-books/options')||route==='/api/log-books/hours'||route==='/api/log-books/employee-lookup'||route==='/api/log-books/employee-refresh')return ['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
- // Fetch from Pulse-II with OTP on a card (server/routes/employee-site-move.mjs): asked and confirmed from the same
+ // Fetch from MIS with OTP on a card (server/routes/employee-site-move.mjs): asked and confirmed from the same
  // Fetch box as the lookup above, so the same menus. 23 Nov 2026: PR 486 left these two off this list, so a site
  // MIS login pressing the button got "This MIS menu is not assigned to your login".
  if(route==='/api/log-books/employee-site-move'||/^\/api\/log-books\/employee-site-move\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);

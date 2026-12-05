@@ -5,7 +5,7 @@ import {identifyCardMachine} from './scan-machine-rules.mjs';
 import {estimatedTime} from './trip-time-estimate.mjs';
 
 const empty=value=>value==null||String(value).trim()==='';
-// Owner, 30 Nov 2026 (Pulse errors 6-10): the 22-minute estimate is a hint on the review screen only. The time field
+// Owner, 30 Nov 2026 (Uptime errors 6-10): the 22-minute estimate is a hint on the review screen only. The time field
 // stays blank (an estimate filled in by an older draft is cleared) and `timeEstimates[field].hint` holds the suggestion.
 export function estimateMissingTripTimes(input={},raw={}){
  if(input.timeMode==='without'||!input.trips?.length)return input;

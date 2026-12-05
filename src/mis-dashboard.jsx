@@ -6,9 +6,9 @@ export default function MisDashboard({title='MIS dashboard',session,goto,ReportS
   return (
     <section aria-label={title} className="erp-mis-dashboard" data-print-fit="">
       <header className="erp-front-banner">
-        <span className="erp-brand-icon"><img src="/pulse-ii-icon.png" alt="Caliber Pulse-II" /></span>
+        <span className="erp-brand-icon"><img src="/pulse-ii-icon.png" alt="Caliber 1 MIS" /></span>
         <div>
-          <h1>{title==='MIS dashboard'?'Caliber Pulse-II':title}</h1>
+          <h1>{title==='MIS dashboard'?'Caliber 1 MIS':title}</h1>
         </div>
       </header>
       {title==='MIS dashboard'&&canReadLogbooks&&<LogBookDashboard key={session.token} session={session} goto={goto} ReportSection={ReportSection} printDashboard={printDashboard}/>}

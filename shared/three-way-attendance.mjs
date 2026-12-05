@@ -4,8 +4,8 @@
 //
 // Three sources, one person on one date at the site:
 //   your sheet  the P / A attendance Excel the site keeps by hand (parseAttendanceSheet, shared/attendance-sheet-check.mjs)
-//   trip card   Pulse-II trip card attendance (scanned card, manual card, zero-trip entry), locked dates only
-//   bio-punch   the punches Pulse-II holds (machine direct + imported)
+//   trip card   MIS trip card attendance (scanned card, manual card, zero-trip entry), locked dates only
+//   bio-punch   the punches MIS holds (machine direct + imported)
 // Drivers and operators only, as in the rest of this report: helpers, mechanics and staff keep no trip card.
 // Nothing is saved. Screens: src/trip-card-biopunch.jsx; the run: src/trip-card-biopunch-run.mjs.
 import {markKind,dmy} from './attendance-sheet-check.mjs';
@@ -43,7 +43,7 @@ export function sheetFromFile(sheet){
 // cards:   cardAttendances() of the selection (log book / batch already chosen)
 // sheet:   sheetFromFile() or null; punches: punchDays(); people: Employee Master answer ({number,name,designation,found})
 // all:     true when every log book and batch is chosen ("no trip card" can only be said then)
-// locked:  Set of the dates locked in Pulse-II at the site
+// locked:  Set of the dates locked in MIS at the site
 export function personDays({cards,sheet=null,punches,people=[],dates,locked,all=true}){
  const master=new Map(people.map(p=>[String(p.number),p]));
  const cardsOf=new Map();
@@ -110,7 +110,7 @@ export const dateTotals=rows=>{
 
 // ---- The Excel --------------------------------------------------------------------------------------------------------
 export const PULSE_FILLS={missing:'FFFFC78A',extra:'FF9EC9FF',punch:'FFFFE066',same:'FFC9F2D4'};
-// The sheet Pulse-II would have written, in the layout of yours: one line per person, one column per date.
+// The sheet MIS would have written, in the layout of yours: one line per person, one column per date.
 //   P-S scanned trip card · P-M manual trip card · P-Z zero-trip entry · B bio-punch here · A nothing · ? date not locked
 // Coloured against your sheet: green same, orange your P with no trip card, blue a trip card where your sheet is not P,
 // yellow a bio-punch with no trip card.
@@ -139,14 +139,14 @@ export function pulseSheet({lines,sheet=null,dates,locked,title}){
    String(dates.filter(d=>p.days.get(d)?.card).length),String(dates.filter(d=>p.days.get(d)?.bioAny).length)]);
   cellFills.push(fills);
  }
- return {name:'Pulse-II sheet',title,plainSerial:true,fills:PULSE_FILLS,
-  headerRows:[title,'P-S scanned trip card · P-M manual trip card · P-Z zero-trip entry · B bio-punch at this site · A nothing in Pulse-II · ? date not locked yet',
+ return {name:'MIS sheet',title,plainSerial:true,fills:PULSE_FILLS,
+  headerRows:[title,'P-S scanned trip card · P-M manual trip card · P-Z zero-trip entry · B bio-punch at this site · A nothing in MIS · ? date not locked yet',
    ...(sheet?['Colours against your sheet: GREEN same · ORANGE your sheet P, no trip card · BLUE trip card, your sheet not P · YELLOW bio-punch, no trip card']:[])],
   columns:['EMP. ID','Name','Designation','In your sheet',...dates.map(dmy),'Trip card days','Bio-punch days'].map(label=>({label})),rows,cellFills};
 }
 export function dateSheet(rows,{sheet,title}){
  const total=dateTotals(rows);
- const cols=[['dateLabel','Date'],['locked','Locked in Pulse-II'],...(sheet?[['sheetP','Your sheet P']]:[]),['cards','Trip card attendances'],['scanned','Trip card – scanned'],['manual','Trip card – manual'],['zeroTrip','Zero-trip entry'],
+ const cols=[['dateLabel','Date'],['locked','Locked in MIS'],...(sheet?[['sheetP','Your sheet P']]:[]),['cards','Trip card attendances'],['scanned','Trip card – scanned'],['manual','Trip card – manual'],['zeroTrip','Zero-trip entry'],
   ['bio','Bio-punch present'],['agree',sheet?'All three agree':'Card and punch agree'],...DAY_DIFFERENCES.filter(d=>sheet||!d.key.startsWith('sheet')&&d.key!=='cardNotP'&&d.key!=='cardNotInSheet').map(d=>[d.key,d.label])];
  return {name:'Date-wise',title,plainSerial:true,columns:cols.map(([,label])=>({label})),
   rows:[...rows,total].map(r=>cols.map(([k])=>String(r[k]??''))),highlightedRows:new Set([rows.length])};

@@ -21,9 +21,9 @@ async function database(t){
  return {db,pool};
 }
 const fakeTelegram=()=>{const calls=[];return {calls,call:async(method,body)=>{calls.push({method,body});return method==='createChatInviteLink'?{invite_link:'https://t.me/+abcDEF123'}:true;}};};
-const post=(code,over={})=>({message_id:7,chat:{id:Number(CHANNEL),type:'channel',title:'Pulse-II A25 Speed report'},text:code,...over});
+const post=(code,over={})=>({message_id:7,chat:{id:Number(CHANNEL),type:'channel',title:'MIS A25 Speed report'},text:code,...over});
 
-test('only Pulse-II bot lines can have a channel; approval codes never',()=>{
+test('only MIS bot lines can have a channel; approval codes never',()=>{
  for(const key of ['alias-otp','transfer-otp','equipment-otp','vlb-approval-otp','password-otp','deletion-otp'])assert.equal(CHANNEL_AUTOMATION_KEYS.has(key),false,key);
  for(const key of ['equipment-mismatch','vlb-batch-not-created','vlb-batch-not-closed','pulse-pending','alias-suspended','alias-weekly','mis-ticket','scan-batch-report','health-report'])assert.equal(CHANNEL_AUTOMATION_KEYS.has(key),true,key);
  // A stored OTP channel is dropped whatever is saved.
@@ -32,7 +32,7 @@ test('only Pulse-II bot lines can have a channel; approval codes never',()=>{
  const rows=automationRows({misTelegram:{enabled:true},pulseTelegram:{configured:true},pulseTelegramPurpose:()=>true,vlbAlerts:{pulseAdminLogins:[]},mismatch:{logins:[]},whatsappSettings:{},switches:{}});
  for(const row of rows)assert.ok(row.channel.allowed||row.channel.note,row.code);
  assert.match(rows.find(row=>row.key==='transfer-otp').channel.note,/never posted in a channel/);
- assert.match(rows.find(row=>row.key==='request-opened').channel.note,/Pulse bot/);
+ assert.match(rows.find(row=>row.key==='request-opened').channel.note,/Uptime bot/);
 });
 
 test('the channel copy is queued once per event, not once per person',()=>{
@@ -87,7 +87,7 @@ test('a posted code links the channel; messages then go to it once; removal stop
  await db.query("DELETE FROM mis_telegram_outbox WHERE event_key LIKE '%r9%' OR event_key LIKE 'transfer-otp:%'");
 
  // The bot removed from the channel: nothing more is posted there until it is an administrator again.
- assert.equal(await noteChannelMembership(pool,{chat:{id:Number(CHANNEL),type:'channel',title:'Pulse-II A25 Speed report'},new_chat_member:{status:'left'}}),true);
+ assert.equal(await noteChannelMembership(pool,{chat:{id:Number(CHANNEL),type:'channel',title:'MIS A25 Speed report'},new_chat_member:{status:'left'}}),true);
  assert.ok((await readAutomationChannels(pool))['health-report'].lostAt);
  assert.equal(await queueChannelCopy(pool,{eventKey:'health-report:r2:anil',login:'anil',message:'x'}),false);
  await noteChannelMembership(pool,{chat:{id:Number(CHANNEL),type:'channel'},new_chat_member:{status:'administrator',can_post_messages:true}});
@@ -120,7 +120,7 @@ test('webhook and Automation Centre routes: code, link by channel post, test pos
  assert.equal((await call('/api/mis-telegram/webhook','POST',{channel_post:post(started.body.linkCode)})).status,403);
  assert.equal((await call('/api/mis-telegram/webhook','POST',{update_id:1,channel_post:post(started.body.linkCode)},{'X-Telegram-Bot-Api-Secret-Token':'secret-1'})).status,200);
  const view=await call('/api/automation-centre/channel?key=scan-batch-report');
- assert.equal(view.body.linked.title,'Pulse-II A25 Speed report');assert.equal(view.body.linked.inviteLink,'https://t.me/+join');
+ assert.equal(view.body.linked.title,'MIS A25 Speed report');assert.equal(view.body.linked.inviteLink,'https://t.me/+join');
  assert.ok(!JSON.stringify(view.body).includes(CHANNEL),'the chat id stays on the server');
  assert.equal((await call('/api/automation-centre/channel/test','POST',{key:'scan-batch-report'})).status,200);
  assert.ok(sends.some(entry=>entry.method==='sendMessage'&&entry.body.chat_id===CHANNEL&&/Test post: A24/.test(entry.body.text)));

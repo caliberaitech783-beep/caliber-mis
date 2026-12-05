@@ -1,12 +1,12 @@
 // Where the time of an Attendance read goes (owner, 28 Nov 2026: "plz make the MIS read faster also").
 //
-// Measured on live that day through HR Pulse, one day of one site: 21 s the first time, 3 to 5 s when the answer was
+// Measured on live that day through HR, one day of one site: 21 s the first time, 3 to 5 s when the answer was
 // already kept, 7.5 s when only the answer had to be written again. Only the total could be seen from outside; which
 // step took it had to be worked out with three reads minutes apart. Each read now records its steps:
-//  punches     who punched (HR Pulse's machines and the imported punches)
+//  punches     who punched (HR's machines and the imported punches)
 //  entries     the connection, the sites and the zero-trip entries
 //  masters     the master lists (kept until one of them changes)
-//  batches     the batches and what HR Pulse changed with an OTP
+//  batches     the batches and what HR changed with an OTP
 //  signatures  the card fingerprints of every saved site-day
 //  keys        the keys of the weeks and of the answer
 //  cards       reading the cards of the weeks that were not kept

@@ -115,7 +115,7 @@ test('Employee Master decides an ambiguous ID: an Employee Code or another list 
 test('a card saved with only an Employee ID finds its master by the written forms of that ID, as the one-by-one check did',()=>{
  const only=(caliberId,list=employees)=>report([card(1,1,{employeeId:undefined,caliberId})],{employees:list});
  for(const written of ['101','CMLL101','CMLL-101','cmll 101'])assert.equal(only(written).details[0].employeeName,'Driver One',written);
- // Owner, 24 Nov 2026: CMPL101 and CMLL101 are one person (HR Pulse writes CMPL), so CMPL101 finds the CMLL101 line.
+ // Owner, 24 Nov 2026: CMPL101 and CMLL101 are one person (HR writes CMPL), so CMPL101 finds the CMLL101 line.
  assert.equal(only('CMPL101').details[0].employeeName,'Driver One');
  assert.match(only('CMPL102',[employees[0]]).exceptions[0].reason,/cannot be resolved/,'another number stays unresolved');
  // The same person in two masters: the first master record in order is used.
@@ -325,7 +325,7 @@ test('a date built again says what changed in its key',()=>{
  assert.deepEqual(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','3:6:3|b1@1','moved'],['Majri OC','2026-11-05','2:9:2|b7@1',''],['Sasti OC','2026-11-06','1:4:1|b2@1','']))),['cards moved between batches 2026-11-05 (1 site)']);
  assert.deepEqual(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','3:6:3|b1@1',''],['Majri OC','2026-11-05','2:9:2|b7@1','']))),['cards saved or corrected 2026-11-06 (1 site)'],'the first or the last card of a site-day');
  assert.deepEqual(otKeyChange(parts(),parts({batches:[{id:'1',closure_revision:1,name:'renamed'}]})),['a batch changed']);
- assert.deepEqual(otKeyChange(parts(),parts({mastersKey:'n',entries:[{id:1}],changes:[{id:'c'}]})),['a master changed','zero-trip entries changed','HR Pulse absences changed']);
+ assert.deepEqual(otKeyChange(parts(),parts({mastersKey:'n',entries:[{id:1}],changes:[{id:'c'}]})),['a master changed','zero-trip entries changed','HR absences changed']);
  assert.ok(!JSON.stringify(otKeyChange(parts(),parts(days(['Sasti OC','2026-11-05','9:9:9|',''])))).includes('Sasti'),'no site name');
 });
 // Stage 2 of "every report ready at 4 a.m." (4 Dec 2026): the four Manpower views keep their weeks by a key made of
@@ -436,7 +436,7 @@ test('the 4 a.m. warm builds what the first opens need, notes no site list, and 
  for(const r of [ot,shiftWise,register])assert.equal(r.status,200,JSON.stringify(r.result));
  assert.deepEqual(builds.slice(before),['manpower-ot-answer','manpower-view-answer'],'only the answers are put together; the register\'s was ready');
  assert.deepEqual(noted,[null,null,null],'each open notes its site list');
- // The HR feed is HR Pulse's: it notes no site list.
+ // The HR feed is HR's: it notes no site list.
  await h.run(range,'/api/integrations/hr/attendance');assert.equal(noted.length,3);
 });
 test('Manpower by Category, Reconciliation, Shift Performance and Equipment Wise over a month are read a week at a time and match one build',async()=>{
@@ -833,14 +833,14 @@ test('an answer with recent days is kept five minutes; weeks stay until one of t
  assert.deepEqual(builds.slice(5),['attendance-week','attendance-answer']);
 });
 
-// Owner, 28 Nov 2026: HR Pulse's roster shows one site. With cut=site the HR feed holds that site only (shared/hr-site-cut.mjs).
-test('the HR feed is cut to one site only when HR Pulse asks for it, and each answer is kept under its own key',async()=>{
+// Owner, 28 Nov 2026: HR's roster shows one site. With cut=site the HR feed holds that site only (shared/hr-site-cut.mjs).
+test('the HR feed is cut to one site only when HR asks for it, and each answer is kept under its own key',async()=>{
  const on=(id,day,shift,patch={})=>card(id,shift,{bookDate:day,...patch});
  const cards=[on(1,'2026-11-10',1),on(2,'2026-11-10',2,{employeeId:22,caliberId:'102'})],range={from:'2026-11-09',to:'2026-11-11'};
  const h=apiHarness({sites:null},cards,{batches:lockedBatches()}),path='/api/integrations/hr/attendance';
  const whole=(await h.run(range,path)).result;
  assert.equal(whole.cut,undefined);assert.deepEqual(whole.supports,['site-cut','duty-times']);assert.equal(whole.otDuties.length,2);
- // HR Pulse writes the site its own way; an HR Pulse from before this change sends site without cut and gets every site.
+ // HR writes the site its own way; an HR from before this change sends site without cut and gets every site.
  assert.equal((await h.run({...range,site:'Majri OC'},path)).result.cut,undefined);
  const sasti=(await h.run({...range,site:'Sasti',cut:'site'},path)).result;
  assert.equal(sasti.cut,'site');assert.deepEqual(sasti.otDuties,whole.otDuties);assert.deepEqual(sasti.attendanceEquipment,whole.attendanceEquipment);
@@ -848,16 +848,16 @@ test('the HR feed is cut to one site only when HR Pulse asks for it, and each an
  assert.deepEqual(sasti.misSiteDays,{'2026-11-10':[site]});
  const majri=(await h.run({...range,site:'Majri OC',cut:'site'},path)).result;
  assert.equal(majri.cut,'site');assert.deepEqual([majri.otDuties.length,majri.attendanceEquipment.length,majri.days.length],[0,0,0]);
- assert.deepEqual(majri.misSiteDays,{'2026-11-10':[site]},'HR Pulse is told where the lines were');
+ assert.deepEqual(majri.misSiteDays,{'2026-11-10':[site]},'HR is told where the lines were');
  // The signature check is not cut and says what the feed can do.
  const days=(await h.run({...range,only:'days',site:'Majri OC',cut:'site'},path)).result;
  assert.deepEqual(Object.keys(days).sort(),['days','generatedAt','pendingDays','supports']);assert.deepEqual(days.days,whole.days);
- // The nightly check of HR Pulse's saved days (28 Nov 2026) asks this server itself and gets the same signatures, for every site.
+ // The nightly check of HR's saved days (28 Nov 2026) asks this server itself and gets the same signatures, for every site.
  assert.ok(whole.days.length>0);assert.deepEqual(await h.hrFeedDays(range),whole.days);
  await assert.rejects(h.hrFeedDays({from:'2026-10-01',to:'2026-10-02'}),error=>error.status===400&&/1 November 2026/.test(error.message));
  // The whole answer is still served whole after the cut ones were kept.
  assert.equal((await h.run(range,path)).result.otDuties.length,2);
- // Pulse-II's own register is never cut.
+ // MIS's own register is never cut.
  const register=(await h.run({...range,site:'Majri OC',cut:'site',view:'attendance'},'/api/reports/manpower/attendance')).result;
  assert.equal(register.cut,undefined);assert.equal(register.otDuties.length,2);
 });
@@ -876,7 +876,7 @@ test('the register read the server makes itself gives the same answer as the rou
  await assert.rejects(h.attendanceRead({from:'2026-10-01',to:'2026-10-02',scope:{sites:null}}),error=>error.status===400&&/1 November 2026/.test(error.message));
 });
 
-// Owner, 28 Nov 2026: "plz make the MIS read faster also". Measured on live that day through HR Pulse, one day of one site:
+// Owner, 28 Nov 2026: "plz make the MIS read faster also". Measured on live that day through HR, one day of one site:
 // 21 s the first time, 3 to 5 s when the answer was already kept, and the store of kept texts full (190 of 200 MB, 24
 // texts) with 6 hits against 73 misses.
 test('the master lists are read again only when one of them has changed',async()=>{
@@ -902,7 +902,7 @@ test('the master lists are read again only when one of them has changed',async()
  assert.deepEqual([reads,none.kept],[5,false]);
 });
 
-// 4 Dec 2026, live after Stage 2: OT asked 176 kept dates and found 0. HR Pulse's minute copy writes hrCopiedAt and a new
+// 4 Dec 2026, live after Stage 2: OT asked 176 kept dates and found 0. HR's minute copy writes hrCopiedAt and a new
 // employeeMasterRevision on every person it copies; the reports read neither, but the whole-text key moved with them.
 test('a master edit outside the report fields keeps the text and the key, and one inside them reads again',async()=>{
  const {createKeptMasters,MASTERS_MARK_SQL,MASTERS_KEY_SQL}=await import('../server/routes/manpower-report-api.mjs');
@@ -1213,7 +1213,7 @@ test('the day reads share built days also when the database answers in a changin
 
 // 29 Nov 2026 (owner: "Yes, build it"). Measured on live the morning the built days worked: one date of every site is about
 // 5 MB of text, and the built days sat in the store of the kept weeks (160 MB), so about thirty dates filled it. One month
-// read for HR Pulse's roster could push out the weeks the Pulse-II attendance screens keep. The live server had no clear
+// read for HR's roster could push out the weeks the MIS attendance screens keep. The live server had no clear
 // room for a second store of that size (2.7 to 4.4 GB in use that noon), so the built days are kept packed, in a store of
 // their own.
 test('a store keeps packed bytes as it keeps text, by their size',()=>{
@@ -1287,7 +1287,7 @@ test('the HR feed\'s built days go to their own store, packed, and never push ou
  // The weeks store was not touched: its two weeks are still there, and no read of the feed looked into it.
  assert.deepEqual(weeks.stats(),{entries:2,megabytes:0,kilobytes:2,maxMegabytes:0,hits:0,misses:0});
  assert.equal(weeks.get('week-1'),'w'.repeat(1000));assert.equal(weeks.get('week-2'),'x'.repeat(1000));
- // The register (Attendance Batch-wise and the other Pulse-II screens) keeps its weeks where it did, as text.
+ // The register (Attendance Batch-wise and the other MIS screens) keeps its weeks where it did, as text.
  const registerWeeks=createTextCache(),before=put.length;
  const r=apiHarness({sites:null},cards,{batches:lockedBatches(),answerCache:registerWeeks,today:'2026-11-30',more:{readyAnswers:createTextCache(),dayPieces:days}});
  assert.equal((await r.run({from:day(3),to:day(14),view:'attendance'},'/api/reports/manpower/attendance')).status,200);

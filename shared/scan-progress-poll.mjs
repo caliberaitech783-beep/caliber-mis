@@ -1,12 +1,12 @@
 /**
  * The scan screen re-reads its open entry so cards appear as handwriting is
- * read and as Pulse confirms equipment. That read used to run every 4 s for as
+ * read and as Uptime confirms equipment. That read used to run every 4 s for as
  * long as the screen was open, in every tab and at every site, even when every
  * card had long been read. Each read takes a database connection, and the
  * 10-connection pool queued saves behind them.
  *
  * Now: every 4 s while something is still changing on the server (cards
- * queued or being read, a Pulse equipment check pending, an upload running),
+ * queued or being read, a Uptime equipment check pending, an upload running),
  * otherwise every 15 s. A hidden tab keeps reading only while that work is
  * still running, because automatic saving depends on seeing the result.
  */

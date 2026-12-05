@@ -121,7 +121,7 @@ test('what the page says before the figures arrive, when a read fails, and to a 
  assert.match(text(await draw({data:null,busy:true})),/Reading the salary status…/);
  assert.match(await draw({data:null,error:'The Payroll Dashboard is unavailable.'}),/<p class="cr-error" role="alert">The Payroll Dashboard is unavailable\.<\/p>/);
  assert.match(text(await draw({data:{...data,sites:[],total:null}})),/No site's salary is given to your login\./);
- assert.match(text(await draw({data:{...data,hrWarning:'HR Pulse\'s salary details are being read.'}})),/HR Pulse's salary details are being read\./);
+ assert.match(text(await draw({data:{...data,hrWarning:'HR\'s salary details are being read.'}})),/HR's salary details are being read\./);
  // The Salary Tracker could not be read: the column is empty, the page says so, and the other columns are still drawn.
  const unread=await draw({data:{...data,waitingWarning:'"Waiting with" could not be read just now; the other columns are as they stand. Press Refresh in a minute.',sites:data.sites.map(line=>({...line,waitingWith:''}))}});
  assert.match(unread,/<p class="am-note" role="note">&quot;Waiting with&quot; could not be read just now; the other columns are as they stand\. Press Refresh in a minute\.<\/p>/);
@@ -161,7 +161,7 @@ test('the page reads only its own two routes, by itself only while Sr 1 is on sc
  for(const title of ['`Step 1 · Sites · salary status · ${monthLabel(month)}`','`Step 2 · Days of ${pick.site} · ${monthLabel(month)}`','`Step 2 · Not on the salary master · ${pick.site}`','`Step 2 · No bank details · ${pick.site}`'])assert.ok(page.includes(title),title);
 });
 
-test('the page is opened by its address from HR Pulse: no Pulse-II sidebar entry, every signed-in login, MIS logins too',async()=>{
+test('the page is opened by its address from HR: no MIS sidebar entry, every signed-in login, MIS logins too',async()=>{
  const main=read('src/main.jsx'),nav=read('src/mis-navigation.mjs');
  assert.match(nav,/'payroll-dashboard':'Payroll Dashboard'/);
  assert.match(main,/const PayrollDashboard=createLazyFeature\(\(\)=>import\("\.\/payroll-dashboard\.jsx"\)/);

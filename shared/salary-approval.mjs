@@ -39,7 +39,7 @@ const rupees=value=>'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 // "It is only up to the director" (owner, 28 Nov 2026, on unlocking a salary roster).
 // Finance (step 4: "Finance Dept receives bank sheet only") is a login an MIS administrator names for the site on
 // Salary Processing › Bank file. It gives no view of the salary: only the bank files (shared/salary-bank.mjs).
-// Owner, 1 Dec 2026 (HR Pulse › Payroll Management › Salary Hold): these Pulse logins are the RHR and the Directors of
+// Owner, 1 Dec 2026 (HR › Payroll Management › Salary Hold): these Uptime logins are the RHR and the Directors of
 // the salary sheet at every location, on top of Levels 3 and 4 of Masters › Attendance Approval (Trip Cards).
 export const NAMED_RHR=Object.freeze(['vinodpinjarkar','viratsing','rohitkarade']);
 export const NAMED_DIRECTORS=Object.freeze(['mohitchadda','manishchadda','rahulchadda']);
@@ -138,7 +138,7 @@ export function staleRefusal({calcNo,site,month,savedLock,liveLock}){
 }
 
 export function releaseOtpText({site,month,calcNo,employeeId,name,toPay,remark,heldBy,requestedBy,otp,minutes}){
- return ['🔓 PULSE-II · RELEASE A HELD SALARY',
+ return ['🔓 MIS · RELEASE A HELD SALARY',
   `${requestedBy} asks to release the salary of ${name} (${employeeId}) at ${site} · ${monthLabel(month)} · ${calcNo}.`,
   `To pay: ${rupees(toPay)}`,
   `Hold remark: ${remark} (held by ${heldBy})`,'',
@@ -146,7 +146,7 @@ export function releaseOtpText({site,month,calcNo,employeeId,name,toPay,remark,h
   `Valid for ${minutes} minutes, one use. Give it only if this salary should be paid.`].join('\n');
 }
 export function reopenOtpText({site,month,calcNo,requestedBy,reason,otp,minutes}){
- return ['🔓 PULSE-II · OPEN AN APPROVED SALARY SHEET',
+ return ['🔓 MIS · OPEN AN APPROVED SALARY SHEET',
   `${requestedBy} asks to open the approved salary sheet ${calcNo} of ${site} · ${monthLabel(month)} again.`,
   `Reason: ${reason}`,'',
   `OTP: ${otp}`,

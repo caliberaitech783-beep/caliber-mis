@@ -105,8 +105,8 @@ test('rosters and lock: Sr 1 to 3',()=>{
 });
 
 // The salary master of a locked site as Salary Processing judges it: [working, incomplete, without bank] per scheme, the
-// people with payable days and no scheme, and HR Pulse's warning while its details are still being read.
-const WARMING='HR Pulse\'s salary details are being read. Until they arrive the salary master is counted as it is saved.';
+// people with payable days and no scheme, and HR's warning while its details are still being read.
+const WARMING='HR\'s salary details are being read. Until they arrive the salary master is counted as it is saved.';
 const master=(hpc=[0,0,0],fix=[0,0,0],noScheme=0,hrWarning='')=>({schemes:{HPC:{working:hpc[0],incomplete:hpc[1],noBank:hpc[2]},FIX:{working:fix[0],incomplete:fix[1],noBank:fix[2]}},noScheme,hrWarning});
 const BANK_FILE={fileNo:'BF-0001',kind:'main',calcNo:'SC-0002',employees:705,total:14800000,exportedBy:'Finance WCL',exportedAt:'2026-12-03T06:00:00.000Z'};
 const PAID={roster:LOCKED_ROSTER,sheets:[sheet({status:'approved',rhr:{by:'RHR West',at:'2026-12-02T04:00:00.000Z'},director:{by:'Director One',at:'2026-12-02T09:00:00.000Z'}})],
@@ -184,14 +184,14 @@ test('people with payable days and no scheme are told at every stage; they stop 
  assert.deepEqual(stepOf(siteSteps(none),5).stops,['1 person with payable days has no scheme (HPC or Non-HPC) in the salary master. No salary is calculated for them until Office HR chooses one.']);
 });
 
-test('while HR Pulse\'s details are still being read, nothing is called stopped or complete on a count they may change',()=>{
+test('while HR\'s details are still being read, nothing is called stopped or complete on a count they may change',()=>{
  const warming=facts({roster:LOCKED_ROSTER,master:master([700,7,0],[334,12,0],3,WARMING)}),step=stepOf(siteSteps(warming),5);
  assert.deepEqual([step.state,step.stops],['work',[]]);
  assert.equal(step.text,'1,037 people have payable days in the locked roster: HPC 700, Non-HPC 334, no scheme 3. '+WARMING);
  assert.equal(siteLine(warming).standsAt.sr,5);
  const paid=facts({...PAID,master:master([707,0,0],[0,0,0],2,WARMING)});
  assert.deepEqual([siteLine(paid).standsAt.sr,siteLine(paid).stops],[5,[]]);
- // With every person on a saved line there is nothing HR Pulse could change.
+ // With every person on a saved line there is nothing HR could change.
  assert.equal(stateOf(siteSteps(facts({roster:LOCKED_ROSTER,master:master([707,0,0],[334,0,0],0,WARMING)})),5),'done');
 });
 
@@ -412,7 +412,7 @@ test('plain words for a payroll request and for a trail entry',()=>{
 // ---- The screen ----
 const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 
-test('the screen opens as ?page=salary-tracker, like the other payroll pages HR Pulse links to',()=>{
+test('the screen opens as ?page=salary-tracker, like the other payroll pages HR links to',()=>{
  const main=source('src/main.jsx'),nav=source('src/mis-navigation.mjs');
  assert.ok(main.includes('const SalaryTracker=createLazyFeature(()=>import("./salary-tracker.jsx"),undefined,{loadingLabel:"Loading Salary Tracker…"});'));
  assert.ok(main.includes("if(name==='Salary Tracker')return Boolean(session?.token);"));

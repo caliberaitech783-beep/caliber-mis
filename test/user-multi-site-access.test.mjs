@@ -47,7 +47,7 @@ test('All sites saves explicit assignments and deselecting a site removes its ac
   assert.equal(scope.reportScopeIncludesSite(scope.userSiteScope(saved),'Majri II'),false);
   assert.equal(scope.reportScopeIncludesSite(scope.userSiteScope(saved),'Future site'),false);
 });
-test('equipment, dashboard, Info Pulse and scheduled reports agree on both assigned sites',()=>{
+test('equipment, dashboard, Info Uptime and scheduled reports agree on both assigned sites',()=>{
   for(const role of ['General User','Production User','Maintenance User','MIS User']){
     const session=sessionFor(role),profile={sessionRole:'normal'};
     assert.deepEqual(dashboardEquipmentScope(session,user).allowedSites,['sasti ob','jayant ob']);

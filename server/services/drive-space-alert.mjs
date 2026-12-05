@@ -2,7 +2,7 @@
 // 470 GB of data is crossed out of 500 GB, and ... after 470, if it is upward, then every 6 hours we should get that
 // message", to Mohit Chadda and Anup both. Owner, 24 Nov 2026 (later): "change the alarm from 470 to 400 gb".
 //
-// Why: Pulse-II, its test slot and Pulse share one 500 GB drive (/home of the App Service plan). On 13 and 24 Nov 2026
+// Why: MIS, its test slot and Uptime share one 500 GB drive (/home of the App Service plan). On 13 and 24 Nov 2026
 // it was full, and every release failed at the upload (Kudu 409) until space was freed.
 //  - Only the live server checks (both slots see the same drive), every DRIVE_CHECK_MINUTES.
 //  - At or above DRIVE_ALERT_USED_GB used, the owner's logins and Mr Mohit Chadda (the release approvers) are told at
@@ -42,7 +42,7 @@ export function driveAlertMessage({totalGb,usedGb,freeGb},aboveSince,first){
  return [
   `⚠️ Server drive nearly full: ${usedGb} GB of ${totalGb} GB used, ${freeGb} GB free (alert line ${DRIVE_ALERT_USED_GB} GB).`,
   `${first?'Crossed':'Above'} ${DRIVE_ALERT_USED_GB} GB since ${istClock(aboveSince)} IST.`,
-  'Pulse-II, its test slot and Pulse share this drive. When it is full, releases fail at the upload (Kudu 409) and files cannot be saved.',
+  'MIS, its test slot and Uptime share this drive. When it is full, releases fail at the upload (Kudu 409) and files cannot be saved.',
   'What fills it: Azure portal > App Service plan > File system storage.',
   `Told again every ${DRIVE_REMIND_HOURS} hours while it stays above ${DRIVE_ALERT_USED_GB} GB.`,
  ].join('\n');

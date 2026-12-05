@@ -1,4 +1,4 @@
-// Owner, 17 Nov 2026: ELBs saved by the two-stage machine entry took their BD hours from Pulse with a match that put every
+// Owner, 17 Nov 2026: ELBs saved by the two-stage machine entry took their BD hours from Uptime with a match that put every
 // "-" registration request of the site on every machine. The repair works each such card out again with the fixed match
 // over the same shift window, shows old and new (dry run), and writes only the cards the owner approves.
 import test from 'node:test';
@@ -18,7 +18,7 @@ const pulseRow=(ref,door,start,closedAt)=>({ref,site,door,reg:'-',chassis:'-',st
 const rows=[pulseRow('SITE-1','JPC18-32182','2026-11-13 05:30:00',null),pulseRow('OWN','TPC100-50251','2026-11-14 09:00:00','2026-11-14 10:30:00')];
 const now=Date.parse('2026-11-17T12:00:00Z');
 
-test('a card filled from Pulse is worked out again with only its own breakdowns, over its saved shift window',()=>{
+test('a card filled from Uptime is worked out again with only its own breakdowns, over its saved shift window',()=>{
  assert.ok(isPulseFilledElb(card('TPC100-50251')));
  const {data,change}=recomputePulseElb(card('TPC100-50251'),{rows,asset,shift,now,at:'2026-11-17T12:00:00.000Z',by:'mohitchadda'});
  assert.equal(data.breakdownHours,1.5);
@@ -26,7 +26,7 @@ test('a card filled from Pulse is worked out again with only its own breakdowns,
  assert.deepEqual(change.references,[['SITE-1'],['OWN']]);
  assert.equal(data.shiftStatus,'working_partial_breakdown','status follows the new BD hours when the save worked it out');
  assert.equal(data.idleHours,1.5,'8 h shift - 5 h worked - 1.5 h BD');
- assert.equal(data.statusReason,'Breakdown recorded in Pulse','the reason the save wrote follows too');
+ assert.equal(data.statusReason,'Breakdown recorded in Uptime','the reason the save wrote follows too');
  assert.deepEqual(data.pulseRepair.previous,{breakdownHours:8,shiftStatus:'working',statusReason:'Air compressor leakage',idleHours:0,references:['SITE-1']});
  assert.equal(data.pulseRepair.by,'mohitchadda');
 });
@@ -46,7 +46,7 @@ test('the status rule is the one the machine entry uses',()=>{
  assert.equal(fleetStatusFor({actualHours:0,trips:0,breakdownHours:0,scheduledHours:8}),'not_in_use');
  assert.equal(fleetStatusFor({actualHours:5,trips:3,breakdownHours:2,scheduledHours:8}),'working_partial_breakdown');
  assert.equal(fleetStatusFor({actualHours:5,trips:3,breakdownHours:0,scheduledHours:8}),'working');
- assert.equal(pulseReasonFor([],0),'');assert.equal(pulseReasonFor([],2),'Breakdown recorded in Pulse');
+ assert.equal(pulseReasonFor([],0),'');assert.equal(pulseReasonFor([],2),'Breakdown recorded in Uptime');
 });
 
 function harness(books,pulseRows=rows){
@@ -112,7 +112,7 @@ test('an MIS administrator\'s separate MIS login may run the dry run and the rep
 });
 
 // 18 Nov 2026 (owner: "repair everything, all sites"): the ELB form, VLB / LMV cards and scanned cards fill BD hours from
-// Pulse through the same match, so they are worked out again too; what a person chose stays.
+// Uptime through the same match, so they are worked out again too; what a person chose stays.
 test('a form or scanned card is repaired too: BD hours and the idle hours the save worked out; the status a person chose stays',()=>{
  const form=card('TPC100-50251',{elbEntryMode:undefined,shiftStatus:'working',statusReason:'Typed by site',totalWorkingHmr:5,idleHours:-5});
  const {data,patch}=recomputePulseElb(form,{rows,asset,shift,now});
@@ -124,7 +124,7 @@ test('a form or scanned card is repaired too: BD hours and the idle hours the sa
  assert.equal(typedIdle.idleHours,2,'idle hours someone typed stay');
 });
 
-test('a VLB card is repaired through the same route; a card whose old requests left Pulse\'s list is left as saved',async()=>{
+test('a VLB card is repaired through the same route; a card whose old requests left Uptime\'s list is left as saved',async()=>{
  const vlb=book(7,card('TPC100-50251',{elbEntryMode:undefined,shiftStatus:undefined,statusReason:undefined}),{book_type:'vehicle',book_no:'CAL/VLB/14-11-26/7'});
  const gone=book(8,card('TPC100-50251',{pulseBreakdowns:[{reference:'DELETED-1'}]}));
  const {call,writes}=harness([vlb,gone]);
@@ -136,11 +136,11 @@ test('a VLB card is repaired through the same route; a card whose old requests l
  assert.equal(onlyEquipment.body.cards,1);
  await call('POST /api/admin/elb-pulse-repair',{session:admin,body:{from:'2026-11-14',to:'2026-11-14',site,ids:['7','8']}});
  assert.ok(!writes.some(w=>w[0]==='UPDATE mis_vlb_batch_fleet SET'),'a VLB card has no machine status line');
- assert.equal(writes.filter(w=>w[0]==='UPDATE mis_log_books SET').length,1,'the card Pulse no longer knows is not written');
+ assert.equal(writes.filter(w=>w[0]==='UPDATE mis_log_books SET').length,1,'the card Uptime no longer knows is not written');
  const sites=await call('GET /api/admin/elb-pulse-repair/sites',{session:admin,query:{from:'2026-11-01',to:'2026-11-17'}});
  assert.deepEqual(sites.body.sites.map(s=>[s.cards,s.byKind]),[[2,{vehicle:1,equipment:1}]]);
 });
-// 18 Nov 2026: the first live dry run held the server for minutes (every card checked every site's Pulse requests).
+// 18 Nov 2026: the first live dry run held the server for minutes (every card checked every site's Uptime requests).
 test('requests of other sites neither change the answer nor slow the dry run',async()=>{
  const others=Array.from({length:30000},(_,i)=>({ref:'X'+i,site:'Sasti OC',door:'TPC100-50251',reg:'-',chassis:'-',start:'2026-11-14 08:00:00',closedAt:'2026-11-14 09:00:00'}));
  const many=Array.from({length:150},(_,i)=>book(100+i,card('TPC100-50251')));

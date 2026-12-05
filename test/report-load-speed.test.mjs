@@ -9,7 +9,7 @@ import {registerFleetReconciliation,FLEET_BREAKDOWN_COPY_MS} from '../server/rou
 import {createPulseBreakdownMirror} from '../server/services/pulse-breakdown-mirror.mjs';
 
 // 18 Nov 2026: the 18-day Operations reading took up to 4 min 45 s on live, while 18 Fleet Reconciliation
-// readings (each a live read of Pulse's whole breakdown list) ran 170 s each and kept the server busy.
+// readings (each a live read of Uptime's whole breakdown list) ran 170 s each and kept the server busy.
 
 const card=(id,door,trips,extra={})=>({id,book_no:'B'+id,book_type:'vehicle',data:{bookDate:'2026-11-16',location:'Sasti OB',door,shiftId:'1',employeeId:'E'+id,trips,hoursSource:{big:'x'.repeat(50)},...extra}});
 
@@ -43,7 +43,7 @@ test('the Operations reading lets the database leave out unread card fields, and
  assert.match(route,/registerFleetReconciliation\(app,\{[^}]*breakdownMirror\}\)/);
 });
 
-test('Fleet Reconciliation reads Pulse-II\'s copy of the breakdown list while it is fresh, and Pulse live only when it is not',async t=>{
+test('Fleet Reconciliation reads MIS\'s copy of the breakdown list while it is fresh, and Uptime live only when it is not',async t=>{
  const pool=new PGlite();t.after(()=>pool.close());
  await pool.exec(`CREATE TABLE master_records(id BIGINT,master_name TEXT,record_data JSONB);CREATE TABLE mis_log_books(id BIGINT,book_no TEXT,book_type TEXT,asset_id BIGINT,site TEXT,data JSONB,book_date DATE,deleted_at TIMESTAMPTZ);`);
  const site='Sasti OC',date='2026-11-02';
@@ -60,11 +60,11 @@ test('Fleet Reconciliation reads Pulse-II\'s copy of the breakdown list while it
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
  const url=`http://127.0.0.1:${server.address().port}/api/reports/fleet-reconciliation?`+new URLSearchParams({site,date,shift:'S1'});
  let body=await(await fetch(url)).json();
- assert.equal(liveReads,0,'a fresh copy answers without asking Pulse');
+ assert.equal(liveReads,0,'a fresh copy answers without asking Uptime');
  assert.equal(body.breakdownsReadAt,new Date(clock).toISOString());
  const withCopy=body.rows.map(r=>[r.door,r.breakdown]);
  clock+=FLEET_BREAKDOWN_COPY_MS+1000;
  body=await(await fetch(url)).json();
- assert.equal(liveReads,1,'an old copy is not trusted: Pulse is read live');
+ assert.equal(liveReads,1,'an old copy is not trusted: Uptime is read live');
  assert.deepEqual(body.rows.map(r=>[r.door,r.breakdown]),withCopy,'both give the same fleet');
 });

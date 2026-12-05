@@ -32,12 +32,12 @@ export function installMisCredentialClient(app,{pool,sessionStore,fetcher=fetch}
  return {
   async openHr(token){
    const {rows}=await pool.query('SELECT grant_token FROM mis_credential_sessions WHERE session_token=$1',[token]);
-   if(!rows[0])return {status:401,data:{error:'Sign in through Pulse to open HR.'}};
+   if(!rows[0])return {status:401,data:{error:'Sign in through Uptime to open HR.'}};
    return request('open-hr',{grant:rows[0].grant_token});
   },
   async revokeSession(token){
    const {rows}=await pool.query('SELECT grant_token FROM mis_credential_sessions WHERE session_token=$1',[token]);
-   if(rows[0]&&(await request('logout',{grant:rows[0].grant_token})).status!==200)throw Error('Pulse sign-out could not be completed.');
+   if(rows[0]&&(await request('logout',{grant:rows[0].grant_token})).status!==200)throw Error('Uptime sign-out could not be completed.');
   },
   async validateSession(token,session){
    if(!session?.permissions?.separateMisCredentials)return null;
@@ -47,7 +47,7 @@ export function installMisCredentialClient(app,{pool,sessionStore,fetcher=fetch}
   },
   async initialize(){
    await pool.query('CREATE TABLE IF NOT EXISTS mis_credential_sessions(session_token UUID PRIMARY KEY REFERENCES auth_sessions(token) ON DELETE CASCADE,grant_token TEXT NOT NULL)');
-   // "Remember me" sign-ins hold a 40-day Pulse grant instead of 7 days.
+   // "Remember me" sign-ins hold a 40-day Uptime grant instead of 7 days.
    await pool.query('ALTER TABLE mis_credential_sessions ADD COLUMN IF NOT EXISTS remembered BOOLEAN NOT NULL DEFAULT false');
   }
  };

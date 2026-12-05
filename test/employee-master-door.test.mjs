@@ -1,7 +1,7 @@
-// Owner, 23 Nov 2026: "Pulse HR is now the final authority for employee master. All the creation, edit, and delete
-// will only happen from Pulse HR, not from Pulse 2", and of Pulse-II's own doors: "Stop it and switch it off till the
-// time I don't allow from my Telegram. No approval, no addition or deletion will be done in Pulse 2."
-//   - every Pulse-II route that adds or edits an employee is refused while the door is closed, and it is closed
+// Owner, 23 Nov 2026: "Uptime HR is now the final authority for employee master. All the creation, edit, and delete
+// will only happen from Uptime HR, not from Uptime 2", and of MIS's own doors: "Stop it and switch it off till the
+// time I don't allow from my Telegram. No approval, no addition or deletion will be done in Uptime 2."
+//   - every MIS route that adds or edits an employee is refused while the door is closed, and it is closed
 //     unless the owner has tapped Allow on Telegram;
 //   - Allow opens it for 30 minutes, then it closes by itself; only the owner's login can allow;
 //   - the general master routes never write an employee, open door or not;
@@ -46,7 +46,7 @@ const fixture=async({owners=['owner.one'],links=[['owner.one','900'],['site.admi
  const button=which=>sent.at(-1).buttons[0][which==='allow'?0:1].callback_data;
  return {db,pool,door,state,sent,audits,call,record,count,button,close:()=>new Promise(resolve=>server.close(resolve))};
 };
-// Every Pulse-II route that adds or edits an employee, with a body that would be accepted.
+// Every MIS route that adds or edits an employee, with a body that would be accepted.
 const WRITES=[
  ['New employee','/api/employee-master',{caliberId:'CMPL9200',name:'NEW MAN'},'POST'],
  ['Edit employee','/api/employee-master/1',{caliberId:'CMPL9101',name:'RENAMED MAN',currentLocation:'Majri OC',employeeMasterRevision:3},'PUT'],
@@ -69,10 +69,10 @@ test('the door is closed unless the owner has opened it, and it closes by itself
  assert.deepEqual([shown.open,shown.openUntil,shown.asked.status,shown.asked.by,shown.message],[false,null,'awaiting','Site Admin',EMPLOYEE_MASTER_LOCKED]);
  assert.equal(JSON.stringify(shown).includes('0123456789abcdef'),false,'the button id never reaches a screen');
  assert.equal(doorStatus(asked,START+21*MINUTE).asked.status,'expired');
- assert.match(EMPLOYEE_MASTER_LOCKED,/only in HR Pulse/);assert.match(EMPLOYEE_MASTER_LOCKED,/owner allows it on Telegram/);
+ assert.match(EMPLOYEE_MASTER_LOCKED,/only in HR/);assert.match(EMPLOYEE_MASTER_LOCKED,/owner allows it on Telegram/);
 });
 
-test('closed: every Pulse-II route that adds or edits an employee is refused, and nothing is written',async()=>{
+test('closed: every MIS route that adds or edits an employee is refused, and nothing is written',async()=>{
  const f=await fixture();
  try{
   for(const [name,path,body,method] of WRITES){
@@ -95,7 +95,7 @@ test('the general master routes never write an employee, open door or not',async
   const tryAll=async()=>{
    for(const master of ['Employee master','ERP Employee master'])for(const [path,method] of [['',"POST"],['/1','PUT'],['/1','DELETE'],['/all','DELETE'],['/selected','DELETE']]){
     const answer=await f.call('/api/masters/'+encodeURIComponent(master)+path,{name:'X'},method);
-    assert.deepEqual([answer.status,answer.body.error],[409,'Employees are created, edited and deleted only in HR Pulse.'],master+' '+method+' '+path);
+    assert.deepEqual([answer.status,answer.body.error],[409,'Employees are created, edited and deleted only in HR.'],master+' '+method+' '+path);
    }
   };
   await tryAll();
@@ -119,7 +119,7 @@ test('asking: a reason is needed, the buttons go only to the owner, and not twic
   assert.equal(message.options.parse_mode,'HTML');
   assert.match(message.text,/EMPLOYEE MASTER/);assert.match(message.text,/<b>Site Admin<\/b> \(site\.admin\)/);
   assert.match(message.text,/A new driver &lt;joined&gt; at Majri/,'what the administrator typed is escaped');
-  assert.match(message.text,/opens Employee Master in Pulse-II for 30 minutes/);
+  assert.match(message.text,/opens Employee Master in MIS for 30 minutes/);
   assert.deepEqual(message.buttons[0].map(b=>b.text),['✅ Allow 30 minutes','❌ Refuse']);
   assert.match(message.buttons[0][0].callback_data,/^emd:[0-9a-f]{16}:a$/);assert.match(message.buttons[0][1].callback_data,/^emd:[0-9a-f]{16}:r$/);
   assert.equal(f.audits.at(-1).action,'Ask the owner to open Employee Master');
@@ -156,7 +156,7 @@ test('only the owner can allow; Allow opens the doors for 30 minutes, then they 
   f.state.now=START+2*MINUTE;
   const allowed=await f.door.handleTelegramCallback({data:f.button('allow'),logins:['OWNER.ONE']});
   assert.equal(allowed.done,true);
-  assert.equal(allowed.answer,'✅ Allowed by owner.one at 12:32 IST. Employee Master is open in Pulse-II until 13:02 IST, then it closes by itself.');
+  assert.equal(allowed.answer,'✅ Allowed by owner.one at 12:32 IST. Employee Master is open in MIS until 13:02 IST, then it closes by itself.');
   const status=(await f.call('/api/employee-master/door')).body;
   assert.deepEqual([status.open,status.allowedBy,status.openUntil,status.asked.status],[true,'owner.one',new Date(START+32*MINUTE).toISOString(),'allowed']);
   assert.equal((await f.door.handleTelegramCallback({data:f.button('allow'),logins:['owner.one']})).answer,'Already allowed by owner.one.','a second tap changes nothing');
@@ -183,7 +183,7 @@ test('Refuse keeps it closed, an unanswered request lapses, and an open door can
  try{
   await f.call('/api/employee-master/door/ask',{reason:'A new driver joined at Majri'});
   const refused=await f.door.handleTelegramCallback({data:f.button('refuse'),logins:['owner.one']});
-  assert.equal(refused.answer,'❌ Refused by owner.one at 12:30 IST. Employee Master stays closed in Pulse-II.');
+  assert.equal(refused.answer,'❌ Refused by owner.one at 12:30 IST. Employee Master stays closed in MIS.');
   assert.deepEqual([(await f.call('/api/employee-master/door')).body.open,(await f.call('/api/employee-master/door')).body.asked.status],[false,'refused']);
   assert.equal((await f.door.handleTelegramCallback({data:f.button('allow'),logins:['owner.one']})).answer,'Already refused by owner.one.','Allow after Refuse opens nothing');
   assert.equal((await f.call('/api/employee-master',{caliberId:'CMPL9200',name:'NEW MAN'})).status,423);
@@ -250,7 +250,7 @@ test('the Employee Master page shows the lock and greys out the buttons that add
  assert.ok(page.includes('disabled={busy||!doorOpen} title={closedTitle}>Import CSV / JSON</button>'));
  assert.ok(page.includes('disabled={!doorOpen} title={closedTitle}>Edit employee</button>'));
  assert.ok(page.includes('<HrMasterImport session={session} onApplied={load} locked={!doorOpen}/>'));
- assert.ok(page.includes('It is switched off: employees are changed only in HR Pulse'));
+ assert.ok(page.includes('It is switched off: employees are changed only in HR'));
  assert.ok(source('src/hr-master-import.jsx').includes("disabled={Boolean(busy)||locked}"));
  const panel=source('src/employee-master-door.jsx');
  assert.ok(panel.includes('Ask the owner on Telegram'));assert.ok(panel.includes('Close now'));

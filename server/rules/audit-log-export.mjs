@@ -31,9 +31,9 @@ export function buildAuditLogExportEmail({url,auditUrl=url,userActivityUrl='',ge
   const users=Number(userCount||0).toLocaleString('en-IN');
   const worked=Number(totalWorkedMinutes||0).toLocaleString('en-IN',{maximumFractionDigits:2});
   return {
-    subject:`Caliber Pulse - Two-day Audit Trail export and User Activity report - ${generated}`,
+    subject:`Caliber 1 MIS - Two-day Audit Trail export and User Activity report - ${generated}`,
     text:[
-      'Caliber Pulse Audit Trail and User Activity reports',
+      'Caliber 1 MIS Audit Trail and User Activity reports',
       `Generated: ${generated}`,
       `Recorded events: ${count}`,
       `Users: ${users}`,
@@ -64,7 +64,7 @@ export async function sendAuditLogExportEmail({to,url,auditUrl,userActivityUrl,g
   if(!transporter)return {sent:false,reason:'Email is not configured'};
   const message=buildAuditLogExportEmail({url,auditUrl,userActivityUrl,generatedAt,rowCount,userCount,totalWorkedMinutes});
   const result=await transporter.sendMail({
-    from:`Caliber Pulse Audit Trail <${config.user}>`,
+    from:`Caliber 1 MIS Audit Trail <${config.user}>`,
     to:recipient,
     ...message,
   });

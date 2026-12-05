@@ -1,5 +1,5 @@
 // People who get the A25 speed report besides the owner (owner, 16 Nov 2026: "PULSE USER" sheet, "add this in
-// automation"). The list lives in app_settings, not in this public code: each entry is a Pulse-II login or a mobile
+// automation"). The list lives in app_settings, not in this public code: each entry is a MIS login or a mobile
 // number, matched like A01's people (resolveRecipients). Telegram cannot write to a number by itself, so each person
 // must once press Connect my Telegram on the Telegram Integration page; the Automation Centre shows who has.
 import {resolveRecipients} from '../routes/equipment-pulse-mismatch.mjs';
@@ -43,8 +43,8 @@ export async function healthReportPeopleCheck(pool,settings){
   people:resolved.map(person=>{
    const ready=person.logins.some(name=>linked.has(name));
    return {entry:person.entry,logins:person.logins,telegramLinked:ready,
-    note:!person.logins.length?'No Pulse-II user has this mobile number. Add it to the Users & employees record, or enter the login.'
-     :(person.mobile?'Pulse-II login '+person.logins.join(', ')+'. ':'')+(ready?'Telegram connected.':'Telegram not connected yet: press Connect my Telegram on the Telegram Integration page.')};
+    note:!person.logins.length?'No MIS user has this mobile number. Add it to the Users & employees record, or enter the login.'
+     :(person.mobile?'MIS login '+person.logins.join(', ')+'. ':'')+(ready?'Telegram connected.':'Telegram not connected yet: press Connect my Telegram on the Telegram Integration page.')};
   }),
  };
 }

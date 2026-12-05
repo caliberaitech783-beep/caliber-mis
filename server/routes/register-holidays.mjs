@@ -2,11 +2,11 @@
 // Processing paid 23 days, 22 duties from 9 to 30 Nov and the PH of 8 Nov by Rule 2, while the month-wise register
 // showed only "Duties 22". Asked, he chose "23 is right": the register must show the PH the salary pays).
 //   GET /api/reports/manpower/holidays?from=&to=   → {holidays:[{date,name,scope}],joinings,hrRead,error}
-// joinings: [{number,date}] of the login's sites, HR Pulse's joining dates (shared/joining-date.mjs: joining date only
-// from HR Pulse, else 1 Nov 2026 assumed).
-// The same two lists the Final Attendance Roster reads (server/routes/final-roster.mjs): Pulse-II's Public Holiday
-// calendar (mis_public_holidays) and HR Pulse's Holiday Master (the leave-od feed). The register then applies the same
-// rule (creditHolidays in shared/final-roster.mjs). HR Pulse not answering never stops the register: its holidays are
+// joinings: [{number,date}] of the login's sites, HR's joining dates (shared/joining-date.mjs: joining date only
+// from HR, else 1 Nov 2026 assumed).
+// The same two lists the Final Attendance Roster reads (server/routes/final-roster.mjs): MIS's Public Holiday
+// calendar (mis_public_holidays) and HR's Holiday Master (the leave-od feed). The register then applies the same
+// rule (creditHolidays in shared/final-roster.mjs). HR not answering never stops the register: its holidays are
 // left out and the answer says so.
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
@@ -28,14 +28,14 @@ export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({poo
   const {rows}=await pool.query(`SELECT holiday_date::text AS date,name,scope FROM mis_public_holidays WHERE deleted_at IS NULL AND holiday_date BETWEEN $1::date AND $2::date ORDER BY holiday_date,scope`,[from,to]);
   return rows.map(r=>({date:r.date,name:text(r.name)||'Public Holiday',scope:text(r.scope)}));
  }
- // HR Pulse's holidays, and its joining dates (owner, 4 Dec 2026: a holiday before the first working day is never paid).
+ // HR's holidays, and its joining dates (owner, 4 Dec 2026: a holiday before the first working day is never paid).
  async function hrHolidays(from,to){
   const answer=await hrLeaveOd({from,to});
   const holidays=(Array.isArray(answer?.holidays)?answer.holidays:[]).filter(h=>validDate(text(h.date))&&text(h.site))
    .map(h=>({date:text(h.date),name:text(h.name).slice(0,120)||'Public Holiday',scope:text(h.site),hr:true}));
   const joinings=(Array.isArray(answer?.joinings)?answer.joinings:[]).map(j=>({number:employeeNumber(j?.number||j?.employeeCode),date:text(j?.date),site:text(j?.site)}))
    .filter(j=>j.number&&validDate(j.date));
-  // Numbers whose HR Pulse joining date is on or before `from` (shared/joining-date.mjs); they carry no site.
+  // Numbers whose HR joining date is on or before `from` (shared/joining-date.mjs); they carry no site.
   joinings.push(...earlierJoinings(answer?.joinedEarlier,from,employeeNumber));
   return {holidays,joinings};
  }
@@ -54,7 +54,7 @@ export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({poo
 }
 
 export const holidaysOfScope=(holidays,scope)=>holidays.filter(h=>h.scope===ALL_SITES||REGION_DATA.some(r=>r.code===h.scope)||siteAllowed(scope,h.scope));
-// The joining dates of the login's sites only (the site HR Pulse holds for the person); a line with no site is not sent.
+// The joining dates of the login's sites only (the site HR holds for the person); a line with no site is not sent.
 export const joiningsOfScope=(joinings=[],scope)=>joinings.filter(j=>j.earlier===true||j.site&&siteAllowed(scope,hrSiteName(j.site)||j.site)).map(({number,date,earlier})=>earlier===true?{number,date,earlier:true}:{number,date});
 
 export function registerRegisterHolidays(app,{pool,protect,holidays=createRegisterHolidays({pool})}){

@@ -129,7 +129,7 @@ export function normalizeDrillLogBook(input={}){
  return {docType:'DLB',batchId:text(input.batchId),bookDate,location,projectName:text(input.projectName||location,200),assetId,employeeId,shiftId,workOrderId,shiftPeriod,shiftHours,drillCardNo:text(input.drillCardNo,100),compressorOpening,compressorClosing,compressorRunning,machineOpening,machineClosing,machineRunning,jobs,breakdowns,requestKey:text(input.requestKey||randomUUID())};
 }
 
-// Pulse errors 6-10 (owner, 30 Nov 2026): a trip time that cannot be true stops every save of a Vehicle Log Book,
+// Uptime errors 6-10 (owner, 30 Nov 2026): a trip time that cannot be true stops every save of a Vehicle Log Book,
 // not only the scan auto-save. Times are judged on the card's shift clock (shared/shift-clock.mjs tripTimeConflicts).
 export function assertTripTimesInOrder(data){
  if(!data||data.timeMode==='without')return;
@@ -463,7 +463,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        share:task=>lane.run(reportKey('operations',req,{withScans}),task),
        filterSites:scope=>filterLogBookSites(pool,scope),
        readMasters:readOperationsMasters,
-       // 17 Nov 2026: the per-person live read came back empty while the ELB saves read Pulse-II's stored copy of Pulse's
+       // 17 Nov 2026: the per-person live read came back empty while the ELB saves read MIS's stored copy of Uptime's
        // breakdown list; the report reads the same stored copy first and the live read only when there is no copy.
        readBreakdowns:pulseMasterSync?(login,options)=>readReportBreakdowns(()=>readBreakdownRows(login),options):null});
       res.set('Cache-Control','no-store');
@@ -491,7 +491,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      const scans=await readOperationsScanCards({from,to},req.logBookScope);
      return {records,assets,shifts,batches,fleet,cards:scans.cards,scanConnected:scans.scanConnected};
      });
-     // Only the log-books-only reading above reads the Pulse breakdowns.
+     // Only the log-books-only reading above reads the Uptime breakdowns.
      const pulse={pulseBreakdowns:null,pulseBreakdownsError:''};
      // Written in pieces so that a month of cards does not stop the server for seconds (chunked-json.mjs).
      res.set('Cache-Control','no-store');
@@ -501,7 +501,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // The step reading (owner, 18 Nov 2026, second stage): the twelve step reports get only the lines of the steps open.
  registerOperationsSteps(app,{pool,protect,ensure,lane,readMasters:readOperationsMasters,readScanCards:readOperationsScanCards});
  // 3 Dec 2026: Trip Timing & Gap and Loading (Chart) ask the server for their open steps (timing-steps-api.mjs). The
- // reading is the same log-books-only reading as /api/reports/operations?parts=logbooks, Pulse read apart per person.
+ // reading is the same log-books-only reading as /api/reports/operations?parts=logbooks, Uptime read apart per person.
  // Since the review of 3 Dec 2026 it is read by site-day (the list with fingerprints, then only the site-days the step
  // thread does not hold) and the step thread does the rest; this thread passes the bytes on.
  // readBreakdownRows is defined further down; it is called only when a report opens, after this function has run.
@@ -565,14 +565,14 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  });
  // input.breakdownRows carries a feed read before the caller's advisory lock, and input.client
  // the caller's transaction connection, so a save holds no second pool connection while locked.
- // BD hours read Pulse-II's stored copy of Pulse's breakdown list first (pulse-breakdown-mirror.mjs),
- // so a slow Pulse or an old Pulse sign-in no longer holds cards; the live per-user read is the fallback.
- const readBreakdownRows=async actor=>{if(!pulseMasterSync)throw new Error('Pulse breakdown connection unavailable.');return readBreakdownRowsWithMirror(breakdownMirror,()=>pulseMasterSync.readBreakdownRequests({actor}))};
- const readHours=async(input)=>{requireOperationalDate(input.bookDate);if(!pulseMasterSync)throw new Error('Pulse breakdown connection unavailable.');const db=input.client||pool;const assetId=number(input.assetId,'Door number',{integer:true}),shiftId=number(input.shiftId,'Shift',{integer:true});const rows=(await db.query('SELECT id,master_name,record_data FROM master_records WHERE id=ANY($1::bigint[])',[[assetId,shiftId]])).rows;const asset=rows.find(r=>String(r.id)===String(assetId)&&r.master_name==='Equipment master')?.record_data,lmv=Boolean(asset&&isLmv(asset)),baseShift=rows.find(r=>String(r.id)===String(shiftId)&&r.master_name==='Shift Master')?.record_data,shift=input.manualEntry||input.manualShiftOverride||isManualShift(input.manualShift)?manualShiftWindow(input,baseShift,['day','night'].includes(input.manualShift)?(await db.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)})):[],{flexible:lmv}):baseShift;if(!asset||!baseShift||!shift)fail('Select valid vehicle and shift masters.');let assetMatches=canonicalSiteName(asset.currentLocation||asset.site||asset.location)===canonicalSiteName(input.location);let portion=null;{const all=(await db.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])",[['Equipment master','Vehicle transfers']])).rows;const historical=attachTransferHistory(all.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),all.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)).find(r=>r.id===String(assetId));assetMatches ||= Boolean(historical&&assetAtSiteOnDate(historical,historical.transferHistory,input.location,input.bookDate));const windows=historical?assignmentWindows(historical,historical.transferHistory):[];portion=lmv?null:logBookAssignment(windows,input.location,input.bookDate,shift.startTime||shift.start,input.shiftHours);if(portion)assetMatches=true;}if(!assetMatches||!lmv&&canonicalSiteName(shift.site||shift.siteName)!==canonicalSiteName(input.location))fail('Vehicle and shift must belong to this location.');const breakdownRows=input.breakdownRows??await readBreakdownRows(input.actor),copyAt=mirrorReadAt(breakdownRows);const summary=summarizePulseHours({rows:breakdownRows,date:input.bookDate,site:input.location,asset,shift,shiftHours:Number(input.shiftHours),runningHours:input.runningHours==null?null:Number(input.runningHours),portion,...(copyAt?{now:Math.min(copyAt,Date.now())}:{})});return copyAt?withPulseCopyTime(summary,copyAt):summary;};
-  // Owner, 17 Nov 2026: ELB BD hours filled from Pulse worked out again after the machine match fix (dry run first).
+ // BD hours read MIS's stored copy of Uptime's breakdown list first (pulse-breakdown-mirror.mjs),
+ // so a slow Uptime or an old Uptime sign-in no longer holds cards; the live per-user read is the fallback.
+ const readBreakdownRows=async actor=>{if(!pulseMasterSync)throw new Error('Uptime breakdown connection unavailable.');return readBreakdownRowsWithMirror(breakdownMirror,()=>pulseMasterSync.readBreakdownRequests({actor}))};
+ const readHours=async(input)=>{requireOperationalDate(input.bookDate);if(!pulseMasterSync)throw new Error('Uptime breakdown connection unavailable.');const db=input.client||pool;const assetId=number(input.assetId,'Door number',{integer:true}),shiftId=number(input.shiftId,'Shift',{integer:true});const rows=(await db.query('SELECT id,master_name,record_data FROM master_records WHERE id=ANY($1::bigint[])',[[assetId,shiftId]])).rows;const asset=rows.find(r=>String(r.id)===String(assetId)&&r.master_name==='Equipment master')?.record_data,lmv=Boolean(asset&&isLmv(asset)),baseShift=rows.find(r=>String(r.id)===String(shiftId)&&r.master_name==='Shift Master')?.record_data,shift=input.manualEntry||input.manualShiftOverride||isManualShift(input.manualShift)?manualShiftWindow(input,baseShift,['day','night'].includes(input.manualShift)?(await db.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)})):[],{flexible:lmv}):baseShift;if(!asset||!baseShift||!shift)fail('Select valid vehicle and shift masters.');let assetMatches=canonicalSiteName(asset.currentLocation||asset.site||asset.location)===canonicalSiteName(input.location);let portion=null;{const all=(await db.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])",[['Equipment master','Vehicle transfers']])).rows;const historical=attachTransferHistory(all.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),all.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)).find(r=>r.id===String(assetId));assetMatches ||= Boolean(historical&&assetAtSiteOnDate(historical,historical.transferHistory,input.location,input.bookDate));const windows=historical?assignmentWindows(historical,historical.transferHistory):[];portion=lmv?null:logBookAssignment(windows,input.location,input.bookDate,shift.startTime||shift.start,input.shiftHours);if(portion)assetMatches=true;}if(!assetMatches||!lmv&&canonicalSiteName(shift.site||shift.siteName)!==canonicalSiteName(input.location))fail('Vehicle and shift must belong to this location.');const breakdownRows=input.breakdownRows??await readBreakdownRows(input.actor),copyAt=mirrorReadAt(breakdownRows);const summary=summarizePulseHours({rows:breakdownRows,date:input.bookDate,site:input.location,asset,shift,shiftHours:Number(input.shiftHours),runningHours:input.runningHours==null?null:Number(input.runningHours),portion,...(copyAt?{now:Math.min(copyAt,Date.now())}:{})});return copyAt?withPulseCopyTime(summary,copyAt):summary;};
+  // Owner, 17 Nov 2026: ELB BD hours filled from Uptime worked out again after the machine match fix (dry run first).
   registerElbPulseRepair(app,{pool,protect,readBreakdownRows});
   // Zero-trip attendance (owner, 24 Nov 2026): the driver's biometric punch for a card entered with 0 trips
-  // (shared/zero-trip-attendance.mjs). HR Pulse answers with every punch of the dates, so one answer is kept for a
+  // (shared/zero-trip-attendance.mjs). HR answers with every punch of the dates, so one answer is kept for a
   // minute and shared by every card of that date.
   const punchReads=new Map();
   const sharedPunches=range=>{const key=range.from+'|'+range.to,now=Date.now();for(const [k,v] of punchReads)if(now-v.at>60_000)punchReads.delete(k);
@@ -749,7 +749,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      requireLogBookSite(req.logBookScope,text(req.body?.location));
      const requestKey=text(req.body.requestKey||randomUUID());if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestKey))fail('Invalid save reference.');
      if(updating&&!/^\d+$/.test(req.params.id))fail('Invalid log book ID.');
-     // Pulse is read before any lock, so the remote call never runs while other users queue.
+     // Uptime is read before any lock, so the remote call never runs while other users queue.
      mark('prepare');
      const actor=req.session.login||req.session.name,prefetched=await prefetchBreakdownRows(readBreakdownRows,actor);mark('breakdown_feed');
      client=await pool.connect();mark('connection');await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock_shared(709224102)');mark('transaction_lock');
@@ -877,7 +877,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // every site list in use (Stage 2), and again once an hour in the day while the lane is idle. After the every-site OT warm
  // the OT step thread joins that reading (otWarmReads, Stage 2b), so the first OT press of the morning is held.
  const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));},scopes:reportScopes,warmReads:otWarmReads(manpowerReports.warm,otSteps),kept:manpowerReports.kept});
- // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
+ // hrFeedDays: what the HR feed signs now, for the nightly check of HR's saved days (hr-attendance-day-watch.mjs).
  return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
   // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).
   attendanceRead:manpowerReports.attendanceRead,

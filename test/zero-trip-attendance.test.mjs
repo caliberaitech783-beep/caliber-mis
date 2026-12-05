@@ -24,6 +24,6 @@ test('an overnight card reads the next date and counts only a lone morning Out f
 });
 
 test('a machine read that failed is passed on beside the imported punches',()=>{
- const r=zeroTripAttendance({days:[],code:'1234',bookDate:'2026-11-24',machine:{asked:true,connected:false,error:'HR Pulse did not give the machine punches.'}});
- assert.equal(r.machineNote,'HR Pulse did not give the machine punches.');
+ const r=zeroTripAttendance({days:[],code:'1234',bookDate:'2026-11-24',machine:{asked:true,connected:false,error:'HR did not give the machine punches.'}});
+ assert.equal(r.machineNote,'HR did not give the machine punches.');
 });

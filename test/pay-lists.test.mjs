@@ -21,7 +21,7 @@ test('the rule: two lists, both sanctioned by the OTP of Mohit or Manish Chadda,
  const change=payListChange([{number:'101',name:'Ram'},{number:'102',name:'Sita'}],[{number:'102',name:'Sita'},{number:'103',name:'Anil'}]);
  assert.deepEqual([change.added.map(p=>p.number),change.removed.map(p=>p.number),change.kept.map(p=>p.number)],[['103'],['101'],['102']]);
  const message=payListOtpText({kind:'no-ph',site:'Majri OC',requestedBy:'HR One',added:change.added,removed:change.removed,total:2,otp:'123456'});
- assert.match(message,/Pulse-II No-PH list\nMajri OC · 2 people after this change\nFor these people no public holiday is paid\.[\s\S]*Added: 1\n\+ CMPL103 Anil\nRemoved: 1\n− CMPL101 Ram[\s\S]*OTP: 123456\nValid 60 minutes/);
+ assert.match(message,/MIS No-PH list\nMajri OC · 2 people after this change\nFor these people no public holiday is paid\.[\s\S]*Added: 1\n\+ CMPL103 Anil\nRemoved: 1\n− CMPL101 Ram[\s\S]*OTP: 123456\nValid 60 minutes/);
  for(const [method,path] of [['GET','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists/verify'],['POST','/api/final-roster/pay-lists/result']]){
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misAccess:['Employee master'],misMobileAccess:[]}},{path,method}),true,path);
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misAccess:['Reports'],misMobileAccess:[]}},{path,method}),false,path);

@@ -1,17 +1,17 @@
 // Attendance Sheet Mismatch (owner, 23 Nov 2026): the attendance Excel a site keeps by hand (one line per employee, one
-// column per date, P / A marks) against what Pulse-II holds, with the corrections needed given back as an Excel.
+// column per date, P / A marks) against what MIS holds, with the corrections needed given back as an Excel.
 //
 // The sheet:    SR NO | EMP. ID | NAME | DESIGNATION | one column per date | totals. The first rows may be titles.
-// Pulse-II:     Employee Master (who an EMP. ID is, his name, his site, whether HR marks him LEFT) and the attendance the
+// MIS:     Employee Master (who an EMP. ID is, his name, his site, whether HR marks him LEFT) and the attendance the
 //               Attendance Month-wise register reads: saved VLB, ELB and LMV cards and zero-trip entries of locked days.
 // Both sides meet on the number of the EMP. ID (CMPL7191, CMLL7191 and 7191 are one person) and the date.
 //
 // What is compared, and what is not:
 //  - Every line: is the EMP. ID in Employee Master, is it the same name, is the person held at this site, is he LEFT.
-//  - A day counts only when the site's day is locked in Pulse-II (every batch closed), as in the register.
-//  - "P in the sheet, no duty in Pulse-II" is judged only for a driver or an operator (by designation): a helper, a
-//    mechanic or a supervisor works on no trip card, so Pulse-II holds no day of his to compare.
-//  - "Not P in the sheet, a duty in Pulse-II" is judged for everyone.
+//  - A day counts only when the site's day is locked in MIS (every batch closed), as in the register.
+//  - "P in the sheet, no duty in MIS" is judged only for a driver or an operator (by designation): a helper, a
+//    mechanic or a supervisor works on no trip card, so MIS holds no day of his to compare.
+//  - "Not P in the sheet, a duty in MIS" is judged for everyone.
 import {canonicalSiteName} from './site-location.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
 import {readDate} from './attendance-mismatch.mjs';
@@ -22,24 +22,24 @@ export const SHEET_MAX_PEOPLE=5000;
 // The colours of the Excel given back (ARGB). One colour per kind of mismatch; the key is written at the top of the sheet.
 export const SHEET_FILLS={id:'FFFF9E9E',name:'FFFFE066',site:'FFD9B8FF',noDuty:'FFFFC78A',uncounted:'FFF7A8CB',duty:'FF9EC9FF',skip:'FFD9D9D9'};
 export const SHEET_LEGEND=[
- ['id','RED on EMP. ID = ID mismatch: the ID is not in Pulse-II Employee Master, cannot be read, is written twice in the sheet, or HR marks the person LEFT.'],
- ['name','YELLOW on NAME = name mismatch: the name in the sheet differs from Pulse-II. The Pulse-II name is in the column "Name in Pulse-II"; the column "Name mismatch" says which kind: another name, fuller name, or spelling.'],
- ['site','PURPLE = another site: Pulse-II holds this person at another site (on EMP. ID), or his duty of that date is at another site (on the date).'],
- ['noDuty','ORANGE on a date = the sheet says P, Pulse-II has no trip card, log book or zero-trip entry for that date.'],
- ['uncounted','PINK on a date = the sheet says P and a trip card of that date IS saved, but Pulse-II does not count it as attendance: its driver matches no single person in Employee Master (two lines hold the ID, or the Employee ID and Caliber ID name different people), or its shift or date conflicts. Not a missing card: correct it on Masters > Caliber ID Re-check.'],
- ['duty','BLUE on a date = the sheet says A, PL, - or blank, Pulse-II has a duty saved for that date.'],
- ['skip','GREY on a date = not compared: the date is not locked in Pulse-II yet, or the mark is blank or not understood.'],
+ ['id','RED on EMP. ID = ID mismatch: the ID is not in MIS Employee Master, cannot be read, is written twice in the sheet, or HR marks the person LEFT.'],
+ ['name','YELLOW on NAME = name mismatch: the name in the sheet differs from MIS. The MIS name is in the column "Name in MIS"; the column "Name mismatch" says which kind: another name, fuller name, or spelling.'],
+ ['site','PURPLE = another site: MIS holds this person at another site (on EMP. ID), or his duty of that date is at another site (on the date).'],
+ ['noDuty','ORANGE on a date = the sheet says P, MIS has no trip card, log book or zero-trip entry for that date.'],
+ ['uncounted','PINK on a date = the sheet says P and a trip card of that date IS saved, but MIS does not count it as attendance: its driver matches no single person in Employee Master (two lines hold the ID, or the Employee ID and Caliber ID name different people), or its shift or date conflicts. Not a missing card: correct it on Masters > Caliber ID Re-check.'],
+ ['duty','BLUE on a date = the sheet says A, PL, - or blank, MIS has a duty saved for that date.'],
+ ['skip','GREY on a date = not compared: the date is not locked in MIS yet, or the mark is blank or not understood.'],
 ];
 // A sheet uploaded as one log book (owner, 24 Nov 2026: the VLB, ELB and LMV sheets are uploaded and checked apart). A P
 // whose trip card is in another log book is neither a match nor a missing card: it has its own colour and its own list.
 export const BOOK_FILL='FF9FE0D6';
-export const bookLegend=logBook=>['book','TEAL on a date = the sheet says P and Pulse-II has no '+logBook+' trip card for it: the trip card of that date, or every trip card of this person, is in another log book; or the person has no trip card in any log book and others with the same designation have their cards in another log book (or, when none of them has a card, the designation belongs there: a drill operator to ELB). Listed on the sheet "Another log book"; not counted as a missing card.'];
+export const bookLegend=logBook=>['book','TEAL on a date = the sheet says P and MIS has no '+logBook+' trip card for it: the trip card of that date, or every trip card of this person, is in another log book; or the person has no trip card in any log book and others with the same designation have their cards in another log book (or, when none of them has a card, the designation belongs there: a drill operator to ELB). Listed on the sheet "Another log book"; not counted as a missing card.'];
 export const CORRECTION_KINDS={
- 'no-id':'No EMP. ID','id-unreadable':'EMP. ID not readable','id-not-found':'EMP. ID not in Pulse-II','id-twice':'EMP. ID twice in the sheet','id-left':'HR marks LEFT',
+ 'no-id':'No EMP. ID','id-unreadable':'EMP. ID not readable','id-not-found':'EMP. ID not in MIS','id-twice':'EMP. ID twice in the sheet','id-left':'HR marks LEFT',
  // A name mismatch is one colour in the sheet and three kinds in the lists, the one that matters first (nameDifference).
  'name-other':'Name differs: another name','name-fuller':'Name differs: fuller name on one side','name-spelling':'Name differs: spelling or initials',
- 'site':'Held at another site','no-duty':'P in the sheet, no duty in Pulse-II','card-not-counted':'P in the sheet, trip card saved but not counted','duty':'Not P in the sheet, duty in Pulse-II',
- 'other-site':'Duty at another site','mark':'Mark not understood','blank':'Blank mark','no-column':'Date missing in the sheet','not-in-sheet':'In Pulse-II, not in the sheet',
+ 'site':'Held at another site','no-duty':'P in the sheet, no duty in MIS','card-not-counted':'P in the sheet, trip card saved but not counted','duty':'Not P in the sheet, duty in MIS',
+ 'other-site':'Duty at another site','mark':'Mark not understood','blank':'Blank mark','no-column':'Date missing in the sheet','not-in-sheet':'In MIS, not in the sheet',
 };
 
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -170,7 +170,7 @@ export function nameDifference(sheetName,masterName){
 }
 const NAME_KIND_WORDS={other:'Another name',fuller:'Fuller name',spelling:'Spelling'};
 const NAME_ADVICE={
- other:'Pulse-II has another name for this EMP. ID. First check that the ID belongs to this person: it may be wrong in the sheet. If the ID is right, ask HR to correct the name in Employee Master.',
+ other:'MIS has another name for this EMP. ID. First check that the ID belongs to this person: it may be wrong in the sheet. If the ID is right, ask HR to correct the name in Employee Master.',
  fuller:"The same name, written fuller on one side (a surname or a father's name). Write the name in the sheet as Employee Master has it, or ask HR to correct Employee Master.",
  spelling:'The same name in another spelling. Write the name in the sheet as Employee Master has it, or ask HR to correct the spelling in Employee Master.',
 };
@@ -193,7 +193,7 @@ export function designationLogBook(designation){
  const words=' '+text(designation).toUpperCase().replace(/[^A-Z]+/g,' ')+' ';
  return BOOK_WORDS.find(([,pattern])=>pattern.test(words))?.[0]||'';
 }
-// The number a Pulse-II duty line belongs to. The sheet's EMP. ID is the Employee ID, so the line's Employee ID decides
+// The number a MIS duty line belongs to. The sheet's EMP. ID is the Employee ID, so the line's Employee ID decides
 // when it is written as an ID (CMPL or CMLL and a number); a bare code could be another person's number, so then the
 // Caliber ID is taken. Employee Master answers by the same number (recordNumber in shared/hr-employee-master.mjs).
 const writtenAsId=value=>/^(?:CMPL|CMLL)[\s/-]*\d/i.test(text(value));
@@ -228,7 +228,7 @@ function uncountedNotes(list){
 
 // sheet:      parseAttendanceSheet's result.
 // site:       the site chosen on the screen.
-// lines:      Pulse-II attendance of the dates (otDuties and attendanceEquipment of /api/reports/manpower/attendance).
+// lines:      MIS attendance of the dates (otDuties and attendanceEquipment of /api/reports/manpower/attendance).
 // lockedDays: its locked site-days ('siteKey|date').
 // people:     Employee Master's answer for the numbers of the sheet ({number,found,name,designation,siteLabel,atSite,working,left}).
 // sitePeople: the people Employee Master holds working at this site ({number,name,designation}).
@@ -260,7 +260,7 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
  // The log book of a driver or operator who has no trip card at all, for a sheet of one log book: where the cards of the
  // others of the sheet with the same designation are (most people; a tie keeps this log book), else the owner's rule
  // (designationLogBook). At Sasti on 24 Nov 2026 the water tanker, diesel tanker, service van, bus and LMV drivers had
- // their cards mostly in VLB (Pulse-II files those machines as vehicles), and no drill operator had a card anywhere.
+ // their cards mostly in VLB (MIS files those machines as vehicles), and no drill operator had a card anywhere.
  const designationKey=value=>text(value).toUpperCase().replace(/[^A-Z]+/g,' ').trim();
  const booksByDesignation=new Map();
  if(logBook)for(const p of sheet.people){
@@ -291,12 +291,12 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
   const onCards=drives(p.designation)||drives(pulse?.designation),hasDuties=known&&active.has(p.number);
   const add=(kind,extra)=>corrections.push({kind,label:CORRECTION_KINDS[kind],row:p.row,id:p.id,name:p.name,pulseName:pulse?.name||'',designation:p.designation,date:'',sheetSays:'',pulseSays:'',books:'',pulseSite:'',...extra});
   if(idIssue==='id-unreadable')add('id-unreadable',{sheetSays:p.id,correction:'This EMP. ID cannot be read as a Caliber ID (CMPL or CMLL and a number). Write the correct ID in the sheet.'});
-  if(idIssue==='id-not-found')add('id-not-found',{sheetSays:p.id,pulseSays:'Not in Employee Master',correction:'This EMP. ID is not in Pulse-II Employee Master. Correct the ID in the sheet, or ask HR to add the employee to Employee Master.'});
+  if(idIssue==='id-not-found')add('id-not-found',{sheetSays:p.id,pulseSays:'Not in Employee Master',correction:'This EMP. ID is not in MIS Employee Master. Correct the ID in the sheet, or ask HR to add the employee to Employee Master.'});
   if(idIssue==='id-twice')add('id-twice',{sheetSays:'Rows '+rowsOf.get(p.number).join(', '),correction:'This EMP. ID is written on rows '+rowsOf.get(p.number).join(' and ')+' of the sheet. Keep one line, or correct the ID of the other person.'});
   if(idIssue==='id-left')add('id-left',{sheetSays:'P marked',pulseSays:pulse.left?'HR marks LEFT':"Not on HR's list",correction:(pulse.left?'HR marks this person LEFT':"This person is not on HR's list")+', but the sheet marks P. Remove the P marks, or ask HR to correct Employee Master.'});
   if(nameKind)add('name-'+nameKind,{sheetSays:p.name,pulseSays:pulse.name,correction:NAME_ADVICE[nameKind]});
-  if(siteIssue)add('site',{sheetSays:site,pulseSays:pulse.siteLabel||'No site',pulseSite:pulse.siteLabel||'',correction:'Pulse-II Employee Master holds this person at '+(pulse.siteLabel||'no site')+'. Correct the site on Employee Current Location, or remove the person from this sheet.'});
-  // The days. A person Pulse-II does not know has no day to compare. A person whose every trip card is in another log
+  if(siteIssue)add('site',{sheetSays:site,pulseSays:pulse.siteLabel||'No site',pulseSite:pulse.siteLabel||'',correction:'MIS Employee Master holds this person at '+(pulse.siteLabel||'no site')+'. Correct the site on Employee Current Location, or remove the person from this sheet.'});
+  // The days. A person MIS does not know has no day to compare. A person whose every trip card is in another log
   // book is not compared under this one: he belongs to that log book's sheet. A driver or operator with no trip card in
   // any log book is placed by his designation (bookOfDesignation): a drill operator belongs to ELB, so under VLB he is
   // listed apart, and under ELB his P days are missing ELB cards.
@@ -319,14 +319,14 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
    if(kind==='present'){
     if(here.length)return cell;
     if(away.length){cell.state='site';add('other-site',{date,sheetSays:mark,pulseSays:'Duty at '+joined(away,'site')+' (Shift '+[...new Set(away.map(l=>shiftLetter(l.shift)))].join(', ')+')',books:joined(away,'books'),pulseSite:joined(away,'site'),
-     correction:'The sheet says P here; Pulse-II has the duty of this date at '+joined(away,'site')+'. Correct the sheet, or correct the site or the Caliber ID on that card.'});return cell;}
+     correction:'The sheet says P here; MIS has the duty of this date at '+joined(away,'site')+'. Correct the sheet, or correct the site or the Caliber ID on that card.'});return cell;}
     // P with a trip card saved that attendance does not count: the card is there, its driver or shift is wrong.
     const notCounted=uncountedByDay.has(p.number+'|'+date)?uncountedNotes(uncountedByDay.get(p.number+'|'+date)):[];
     if(notCounted.length){
      for(const n of notCounted)n.here=n.siteKey===siteKey;
      cell.state='uncounted';cell.uncounted=notCounted;cell.pulse='Card not counted';
      add('card-not-counted',{date,sheetSays:mark,pulseSays:notCounted.map(n=>(n.books||'Trip card')+(n.shift?' (Shift '+n.shift+')':'')+': '+n.reason).join(' | '),books:joined(notCounted,'books'),pulseSite:joined(notCounted,'site'),
-      correction:'A trip card of this date is saved, but attendance does not count it. Open Masters > Caliber ID Re-check: put the right person on the card, or correct the duplicate line in HR Pulse Employee Master, or save the shift. Not a missing card.'});
+      correction:'A trip card of this date is saved, but attendance does not count it. Open Masters > Caliber ID Re-check: put the right person on the card, or correct the duplicate line in HR Employee Master, or save the shift. Not a missing card.'});
      return cell;
     }
     // P with the trip card in another log book: present, so not a missing card, and not a match of this log book either.
@@ -336,15 +336,15 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
     return cell;
    }
    if(here.length){cell.state='duty';add('duty',{date,sheetSays:mark||'(blank)',pulseSays:'Duty in Shift '+[...new Set(here.map(l=>shiftLetter(l.shift)))].join(', ')+(joined(here,'doors')?' on '+joined(here,'doors'):''),books:joined(here,'books')||joined(here,'logBook'),
-    correction:'The sheet does not say P; Pulse-II has a duty saved for this date. Correct the sheet to P, or correct the Caliber ID on that card if another person worked.'});return cell;}
+    correction:'The sheet does not say P; MIS has a duty saved for this date. Correct the sheet to P, or correct the Caliber ID on that card if another person worked.'});return cell;}
    if(kind==='blank'){cell.state='skip';blanks.push(date);}
    return cell;
   });
   // A driver with no duty on any locked date is one line, not one line per day: the cause is one (cards never saved, or
   // saved under another ID).
   if(noDuty.length&&pulseP===0&&noDuty.length>1)add('no-duty',{date:dmy(noDuty[0].date)+' to '+dmy(noDuty.at(-1).date),sheetSays:'P on '+many(noDuty.length,'date'),pulseSays:'No duty on any date',
-   correction:'The sheet marks P on '+many(noDuty.length,'date')+'; Pulse-II has no trip card, log book or zero-trip entry for this person on any of them. Check the Caliber ID written on his cards, or save the missing cards.'});
-  else for(const cell of noDuty)add('no-duty',{date:cell.date,sheetSays:cell.mark,pulseSays:'No duty saved',correction:'The sheet says P; Pulse-II has no trip card, log book or zero-trip entry for this date. Save the missing card or zero-trip entry, or correct the sheet to A.'});
+   correction:'The sheet marks P on '+many(noDuty.length,'date')+'; MIS has no trip card, log book or zero-trip entry for this person on any of them. Check the Caliber ID written on his cards, or save the missing cards.'});
+  else for(const cell of noDuty)add('no-duty',{date:cell.date,sheetSays:cell.mark,pulseSays:'No duty saved',correction:'The sheet says P; MIS has no trip card, log book or zero-trip entry for this date. Save the missing card or zero-trip entry, or correct the sheet to A.'});
   if(blanks.length)add('blank',{date:blanks.length===1?blanks[0]:'',sheetSays:'(blank)',pulseSays:blanks.length===1?'A':'',correction:(blanks.length===1?'This date is':many(blanks.length,'date')+' ('+blanks.map(dayMonth).join(', ')+') are')+' blank in the sheet. Write P, A, PL or - .'});
   const own=corrections.filter(c=>c.row===p.row);
   // One line per person for the days in another log book: they are not corrections of this log book.
@@ -357,13 +357,13 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
   }
   const bookNote=otherDays.length&&!elsewhere?'P on '+many(otherDays.length,'date')+' with the trip card in '+books+': not counted here.':'';
   return {...p,pulse,idIssue,siteIssue,nameDiffers,nameKind,onCards,hasDuties,judge,elsewhere,byDesignation:placed,otherBooks:books||(placed?byDesignation:''),bookDays:otherDays.length,cells,sheetP:judge?sheetP:null,pulseP:judge?pulseP:null,difference:judge&&onCards?sheetP-pulseP:null,corrections:own.length,
-   remark:!p.number||!known?'Days not compared: the EMP. ID is not in Pulse-II.'
+   remark:!p.number||!known?'Days not compared: the EMP. ID is not in MIS.'
     :placed?'Days not compared under '+logBook+': no trip card in any log book, and the designation belongs to '+byDesignation+'. Check this person under the '+byDesignation+' tab.'
     :elsewhere?'Days not compared under '+(logBook||'this log book')+': every trip card of this person is '+books+'.'
-    :!judge?'Days not compared: not a driver or operator, and no duty in Pulse-II.':[!onCards?'Only days with a duty in Pulse-II are compared: not a driver or operator.':'',bookNote].filter(Boolean).join(' ')};
+    :!judge?'Days not compared: not a driver or operator, and no duty in MIS.':[!onCards?'Only days with a duty in MIS are compared: not a driver or operator.':'',bookNote].filter(Boolean).join(' ')};
  });
  for(const line of sheet.noId)corrections.push({kind:'no-id',label:CORRECTION_KINDS['no-id'],row:line.row,id:'',name:line.name,pulseName:'',designation:'',date:'',sheetSays:'(blank)',pulseSays:'',books:'',pulseSite:'',correction:'This line has no EMP. ID. Write the ID, or the line cannot be compared.'});
- // In Pulse-II, not in the sheet: people with a duty at this site on a compared date, then people Employee Master holds here.
+ // In MIS, not in the sheet: people with a duty at this site on a compared date, then people Employee Master holds here.
  const inSheet=new Set(sheet.people.map(p=>p.number).filter(Boolean)),judgedSet=new Set(judged),dutyPeople=new Map();
  for(const [key,list] of byDay){
   const [number,date]=key.split('|');if(inSheet.has(number)||!judgedSet.has(date))continue;
@@ -375,7 +375,7 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
  const notInSheet=[...dutyPeople.values()].map(p=>({...p,dates:[...new Set(p.dates)].sort(),books:p.books.filter(Boolean).join('; '),designation:designationOf.get(p.number)||'',kind:'duty'}))
   .sort((a,b)=>b.dates.length-a.dates.length||a.name.localeCompare(b.name));
  for(const p of notInSheet)corrections.push({kind:'not-in-sheet',label:CORRECTION_KINDS['not-in-sheet'],row:'',id:p.id,name:'',pulseName:p.name,designation:p.designation,date:p.dates.length===1?p.dates[0]:dmy(p.dates[0])+' to '+dmy(p.dates.at(-1)),sheetSays:'Not in the sheet',pulseSays:many(p.dates.length,'duty date')+' at this site',books:p.books,pulseSite:site,
-  correction:'Pulse-II has '+many(p.dates.length,'duty date')+' at this site for this person, who is not in the sheet. Add the person to the sheet, or correct the Caliber ID on those cards.'});
+  correction:'MIS has '+many(p.dates.length,'duty date')+' at this site for this person, who is not in the sheet. Add the person to the sheet, or correct the Caliber ID on those cards.'});
  // The sheet of one log book is not meant to hold everyone of the site: Employee Master's other people are not listed then.
  const listedOnly=logBook?[]:sitePeople.filter(p=>!inSheet.has(String(p.number))&&!dutyPeople.has(String(p.number))).map(p=>({number:String(p.number),id:String(p.number),name:text(p.name),designation:text(p.designation),dates:[],books:'',kind:'listed'}))
   .sort((a,b)=>a.name.localeCompare(b.name));
@@ -394,7 +394,7 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
    peopleWithCorrections:rows.filter(r=>r.corrections>0).length,corrections:corrections.length}};
 }
 
-// The dates Pulse-II must be read for: every date that is compared or missing from the sheet (at most 31 days).
+// The dates MIS must be read for: every date that is compared or missing from the sheet (at most 31 days).
 export function sheetReadRange(sheet,today){
  const dates=[...sheet.filledDates,...sheet.missingDates].filter(date=>date>=OPERATIONAL_START&&(!today||date<=today)).sort();
  if(!dates.length)return null;
@@ -412,7 +412,7 @@ export function attendanceSheetWorkbook(result,{fileName='',checkedAt=''}={}){
  const title=site+(logBook?' · '+logBook+' sheet':'')+' · Attendance sheet mismatch · '+period;
  // The sheet of one log book has one more colour: a P with the trip card in another log book.
  const legendKey=logBook?[...SHEET_LEGEND,bookLegend(logBook)]:SHEET_LEGEND,fillColours=logBook?{...SHEET_FILLS,book:BOOK_FILL}:SHEET_FILLS;
- const gridColumns=['Row in sheet','SR NO','EMP. ID','NAME','Name in Pulse-II','Name mismatch','DESIGNATION',...dates.filled.map(dayMonth),'P days in sheet (locked dates)','P days in Pulse-II (locked dates)','Difference','Corrections','Remark'].map(label=>({label}));
+ const gridColumns=['Row in sheet','SR NO','EMP. ID','NAME','Name in MIS','Name mismatch','DESIGNATION',...dates.filled.map(dayMonth),'P days in sheet (locked dates)','P days in MIS (locked dates)','Difference','Corrections','Remark'].map(label=>({label}));
  const cellFills=[];
  const grid=rows.map((r,index)=>{
   const fills={};
@@ -421,36 +421,36 @@ export function attendanceSheetWorkbook(result,{fileName='',checkedAt=''}={}){
   r.cells.forEach((cell,i)=>{if(cell.state)fills[7+i]=cell.state;});
   cellFills[index]=fills;
   const blank=value=>value===null||value===undefined?'':String(value);
-  return [String(r.row),r.sr,r.id,r.name,r.pulse?.found?(r.nameDiffers?r.pulse.name:'Same'):'Not in Pulse-II',NAME_KIND_WORDS[r.nameKind]||'',r.designation,...r.cells.map(cell=>cell.mark),blank(r.sheetP),blank(r.pulseP),blank(r.difference),String(r.corrections),r.remark];
+  return [String(r.row),r.sr,r.id,r.name,r.pulse?.found?(r.nameDiffers?r.pulse.name:'Same'):'Not in MIS',NAME_KIND_WORDS[r.nameKind]||'',r.designation,...r.cells.map(cell=>cell.mark),blank(r.sheetP),blank(r.pulseP),blank(r.difference),String(r.corrections),r.remark];
  });
  const legend=legendKey.map(([,line])=>line);
  const first={name:'Attendance check',title,plainSerial:true,freezeColumns:5,fills:fillColours,cellFills,
   headerRows:[title+(logBook?' · compared with '+logBook+' trip cards only':'')+(fileName?' · file: '+fileName:'')+(checkedAt?' · checked '+checkedAt:''),...legend],headerFills:Object.fromEntries(legendKey.map(([fill],index)=>[index+1,fill])),columns:gridColumns,rows:grid};
  const list={name:'Corrections',title:site+' · Corrections required · '+period,plainSerial:true,
-  columns:['Row in sheet','EMP. ID','Name in sheet','Name in Pulse-II','Designation','Date','Mismatch','Sheet says','Pulse-II says','Correction required','Trip cards / log books'].map(label=>({label})),
+  columns:['Row in sheet','EMP. ID','Name in sheet','Name in MIS','Designation','Date','Mismatch','Sheet says','MIS says','Correction required','Trip cards / log books'].map(label=>({label})),
   rows:corrections.map(c=>[String(c.row),c.id,c.name,c.pulseName,c.designation,/^\d{4}-\d{2}-\d{2}$/.test(c.date)?dmy(c.date):c.date,c.label,c.sheetSays,c.pulseSays,c.correction,c.books])};
  const absent=[...result.notInSheet,...result.listedOnly];
- const others={name:'Not in sheet',title:site+' · In Pulse-II, not in the sheet · '+period,plainSerial:true,
-  columns:['EMP. ID','Name in Pulse-II','Designation','Why listed','Duty dates at this site','Dates','Trip cards / log books'].map(label=>({label})),
-  rows:absent.map(p=>[p.id,p.name,p.designation,p.kind==='duty'?'Has a duty at this site in Pulse-II':'Employee Master holds this person at this site',p.dates.length?String(p.dates.length):'',p.dates.map(dayMonth).join(', '),p.books]),
+ const others={name:'Not in sheet',title:site+' · In MIS, not in the sheet · '+period,plainSerial:true,
+  columns:['EMP. ID','Name in MIS','Designation','Why listed','Duty dates at this site','Dates','Trip cards / log books'].map(label=>({label})),
+  rows:absent.map(p=>[p.id,p.name,p.designation,p.kind==='duty'?'Has a duty at this site in MIS':'Employee Master holds this person at this site',p.dates.length?String(p.dates.length):'',p.dates.map(dayMonth).join(', '),p.books]),
   highlightedRows:new Set(result.notInSheet.map((_,index)=>index))};
  const say=list=>list.length?list.map(dmy).join(', '):'None';
  const summaryRows=[
   ['Employees in the sheet',String(totals.people),''],
-  ['Found in Pulse-II Employee Master',String(totals.known),''],
-  ['Compared day by day (a driver or operator, or a duty in Pulse-II)',String(totals.judged),''],
-  ['Not compared day by day (no trip card work: helpers, mechanics, supervisors, staff)',String(totals.notJudged),'Pulse-II holds attendance only from trip cards, log books and zero-trip entries.'],
+  ['Found in MIS Employee Master',String(totals.known),''],
+  ['Compared day by day (a driver or operator, or a duty in MIS)',String(totals.judged),''],
+  ['Not compared day by day (no trip card work: helpers, mechanics, supervisors, staff)',String(totals.notJudged),'MIS holds attendance only from trip cards, log books and zero-trip entries.'],
   ['Employees with at least one correction',String(totals.peopleWithCorrections),''],
   ['Corrections in all',String(totals.corrections),'Listed one by one on the sheet "Corrections".'],
   ...Object.entries(CORRECTION_KINDS).map(([kind,label])=>['· '+label,String(counts[kind]||0),'']),
   ...(logBook?[['In this sheet, belongs to another log book (people)',String(result.otherBook.length),'Their trip cards are there, or they have none and the designation belongs there ('+result.otherBook.filter(p=>p.byDesignation).length+' by designation). Listed on the sheet "Another log book". Not counted as corrections of '+logBook+'.'],
    ['Compared with',logBook+' trip cards only','A sheet of one log book: the other people Employee Master holds at this site are not listed.']]
-   :[['In Pulse-II Employee Master at this site, not in the sheet',String(result.listedOnly.length),'Listed on the sheet "Not in sheet".']]),
-  ['Dates compared (locked in Pulse-II)',String(dates.judged.length),say(dates.judged)],
-  ['Dates not locked in Pulse-II yet (not compared)',String(dates.pending.length),say(dates.pending)],
+   :[['In MIS Employee Master at this site, not in the sheet',String(result.listedOnly.length),'Listed on the sheet "Not in sheet".']]),
+  ['Dates compared (locked in MIS)',String(dates.judged.length),say(dates.judged)],
+  ['Dates not locked in MIS yet (not compared)',String(dates.pending.length),say(dates.pending)],
   ['Dates with no mark in the sheet (not compared)',String(dates.unfilled.length),say(dates.unfilled)],
   ['Dates the sheet has no column for',String(result.noColumn.length),say(result.noColumn.map(d=>d.date))],
-  ...(dates.early.length?[['Dates before Pulse-II started (not compared)',String(dates.early.length),say(dates.early)]]:[]),
+  ...(dates.early.length?[['Dates before MIS started (not compared)',String(dates.early.length),say(dates.early)]]:[]),
   ...(dates.later.length?[['Dates after today (not compared)',String(dates.later.length),say(dates.later)]]:[]),
  ];
  const summary={name:'Summary',title:site+' · Summary of the check · '+period,plainSerial:true,columns:['Check','Count','Note'].map(label=>({label})),rows:summaryRows};

@@ -1,4 +1,4 @@
-// Smart search for the Pulse-II menu, built on the same word matching as Pulse 1
+// Smart search for the MIS menu, built on the same word matching as Uptime 1
 // (shared/smart-search.mjs): any word order, case and brackets ignored, joined
 // words found ("lmvlog"). On top of that it knows the short forms people type
 // (VLB, ELB, OT, BD), matches a page's initials ("cb" = Create Batch), ranks the

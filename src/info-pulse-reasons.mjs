@@ -47,7 +47,7 @@ export function pulseSeverityCounts(cases = []) {
   return result;
 }
 
-// The delay reason to show on an Info Pulse row, when one is recorded: the
+// The delay reason to show on an Info Uptime row, when one is recorded: the
 // overdue reason entered against the ETC, else the latest daily-update delay
 // reason, else the closure delay reason. Nothing is invented when none exists.
 export function pulseDelayReason(request = {}) {

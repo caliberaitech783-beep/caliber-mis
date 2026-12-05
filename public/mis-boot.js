@@ -37,7 +37,7 @@
 
     const root=document.getElementById('root');
     if(!root)return;
-    root.innerHTML='<main class="boot-status" role="alert"><div class="boot-card"><b>Caliber Pulse-II could not finish loading.</b><p>Your data is safe. Refresh to load the current application files.</p><button type="button">Refresh application</button></div></main>';
+    root.innerHTML='<main class="boot-status" role="alert"><div class="boot-card"><b>Caliber 1 MIS could not finish loading.</b><p>Your data is safe. Refresh to load the current application files.</p><button type="button">Refresh application</button></div></main>';
     root.querySelector('button').addEventListener('click',reload);
   };
   window.addEventListener('error',event=>{

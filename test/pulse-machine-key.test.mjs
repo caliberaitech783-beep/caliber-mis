@@ -1,5 +1,5 @@
 // Found on live data, 17 Nov 2026: 74 machines at Gauri Pauni carry "-" as their registration; "-" became an empty key
-// that matched every Pulse request with the same "-", so every breakdown of the site was put on every such machine (ELB
+// that matched every Uptime request with the same "-", so every breakdown of the site was put on every such machine (ELB
 // BD hours of about 8 h on nearly every machine). A blank or placeholder key never names a machine.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +27,7 @@ test('ELB save: a "-" registration or chassis no longer puts another machine\'s 
  const result=summarizePulseHours({...base,asset,rows});
  assert.deepEqual(result.references,['MINE']);
  assert.equal(result.breakdownHours,2);
- // A machine whose own Pulse request carries its chassis is still found by the chassis.
+ // A machine whose own Uptime request carries its chassis is still found by the chassis.
  const byChassis=summarizePulseHours({...base,asset,rows:[request('CHASSIS','',{chassis:'THEJAEL0H00050251',door:''})]});
  assert.deepEqual(byChassis.references,['CHASSIS']);
  // Nothing that names the machine: no breakdown, not 8 hours of everyone else's.
@@ -42,7 +42,7 @@ const assets=[{id:'1',door:'TPC100-50251',site:'Gauri Pauni OC (2nd)',kind:'equi
  {id:'2',door:'TPC101-50255',site:'Gauri Pauni OC (2nd)',kind:'equipment',group:'Excavator',name:'TPC101-50255',chassis:'-'},
  {id:'3',door:'VPC13 - 76685',site:'Gauri Pauni OC (2nd)',kind:'equipment',group:'Excavator',name:'VPC13 - 76685',chassis:'-'}];
 
-test('report without a Pulse read: a request copied onto several machines\' ELB cards of the shift is left out',()=>{
+test('report without a Uptime read: a request copied onto several machines\' ELB cards of the shift is left out',()=>{
  const site=[copy('SITE-1','2026-11-14T02:00:00.000Z','2026-11-14T04:00:00.000Z'),copy('SITE-2','2026-11-14T05:00:00.000Z','2026-11-14T06:00:00.000Z')];
  const own=copy('OWN','2026-11-14T03:00:00.000Z','2026-11-14T03:30:00.000Z');
  const records=normalise([elb(1,1,'TPC100-50251',[...site,own]),elb(2,2,'TPC101-50255',site),elb(3,3,'VPC13 - 76685',site)]);
@@ -53,7 +53,7 @@ test('report without a Pulse read: a request copied onto several machines\' ELB 
  assert.deepEqual([byDoor['TPC101-50255'].bdRequests.length,byDoor['TPC101-50255'].bdMinutes],[0,0],'the site list is not put on every machine');
 });
 
-test('report with a Pulse read: a "-" registration or chassis does not match every request of the site',()=>{
+test('report with a Uptime read: a "-" registration or chassis does not match every request of the site',()=>{
  const records=normalise([elb(1,1,'TPC100-50251'),elb(2,2,'TPC101-50255')]);
  const pulseBreakdowns=[{ref:'A',site:'Gauri Pauni OC (2nd)',door:'',equipment:'',reg:'-',chassis:'-',start:'2026-11-14T02:00:00.000Z',end:'2026-11-14T03:00:00.000Z',status:'Restored',reason:'Site list'},
   {ref:'B',site:'Gauri Pauni OC (2nd)',door:'TPC101-50255',equipment:'',reg:'-',chassis:'-',start:'2026-11-14T04:00:00.000Z',end:'2026-11-14T05:00:00.000Z',status:'Restored',reason:'Own'}];
@@ -63,7 +63,7 @@ test('report with a Pulse read: a "-" registration or chassis does not match eve
  assert.deepEqual(byDoor['TPC101-50255'].bdRequests.map(r=>r.reference),['B']);
 });
 
-test('the report reads Pulse-II\'s stored copy of the breakdown list first, as the ELB saves do',()=>{
+test('the report reads MIS\'s stored copy of the breakdown list first, as the ELB saves do',()=>{
  const route=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
  // Since 3 Dec 2026 the route hands timingReading (server/services/logbook-pieces.mjs) the signed-in person and this read.
  assert.match(route,/login:req\.session\.login\|\|req\.session\.name\}/);

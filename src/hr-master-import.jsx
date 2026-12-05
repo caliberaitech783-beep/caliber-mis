@@ -13,7 +13,7 @@ const count=value=>Number(value||0).toLocaleString('en-IN');
 // The lines to correct and the result by site sort by a heading (owner, 30 Nov 2026, sorting audit); All sites stays last.
 const cellOf=(row,key)=>row[key];
 const PROBLEM_HEADINGS=[['line','Line in the sheet'],['employeeId','Employee ID'],['name','Name'],['site','Site'],['problem','What to correct']];
-const SITE_HEADINGS=[['site','Site'],['listed',"On HR's list"],['added','New to Pulse-II'],['siteChanged','Site changed to this site'],['left','HR marks LEFT'],['notListed',"Listed here today, not on HR's list"]];
+const SITE_HEADINGS=[['site','Site'],['listed',"On HR's list"],['added','New to MIS'],['siteChanged','Site changed to this site'],['left','HR marks LEFT'],['notListed',"Listed here today, not on HR's list"]];
 const when=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 const columns=labels=>labels.map(label=>({label}));
 const cells=value=>value instanceof Date?value.toISOString().slice(0,10):value;
@@ -22,15 +22,15 @@ const cells=value=>value instanceof Date?value.toISOString().slice(0,10):value;
 export function hrMasterChangeSheets(preview){
  const {summary:s,lists:l}=preview;
  const people=(rows,extra=[])=>rows.map(row=>[row.employeeId,row.name,row.site,row.designation,row.status,...extra.map(key=>row[key])]);
- const head=['Employee ID','Name','Site in Pulse-II today','Designation','Status in Pulse-II today'];
+ const head=['Employee ID','Name','Site in MIS today','Designation','Status in MIS today'];
  return [
-  {name:'Summary',title:"HR's master against Employee Master: what Apply will change",columns:columns(['Site','On HR\'s list','New to Pulse-II','Site changed to this site','HR marks LEFT','Listed here today, not on HR\'s list']),
+  {name:'Summary',title:"HR's master against Employee Master: what Apply will change",columns:columns(['Site','On HR\'s list','New to MIS','Site changed to this site','HR marks LEFT','Listed here today, not on HR\'s list']),
    rows:[...s.sites.map(row=>[row.site,row.listed,row.added,row.siteChanged,row.left,row.notListed]),['All sites',s.lines,s.added,s.siteChanged,s.left,s.notListedAtSites]],highlightedRows:new Set([s.sites.length])},
   {name:'Site changed',title:"Site taken from HR's master",columns:columns([...head,'Site after Apply']),rows:people(l.siteChanged,['to'])},
-  {name:'Site kept',title:"HR's site differs, but the site held in Pulse-II is kept",columns:columns([...head,'Site in HR\'s master','Why kept']),rows:people(l.siteKept,['hrSite','reason'])},
-  {name:'New people',title:"On HR's list, not in Pulse-II today",columns:columns(['Employee ID','Name','Site','Designation','Status in HR\'s master']),rows:l.added.map(row=>[row.employeeId,row.name,row.site,row.designation,row.status])},
+  {name:'Site kept',title:"HR's site differs, but the site held in MIS is kept",columns:columns([...head,'Site in HR\'s master','Why kept']),rows:people(l.siteKept,['hrSite','reason'])},
+  {name:'New people',title:"On HR's list, not in MIS today",columns:columns(['Employee ID','Name','Site','Designation','Status in HR\'s master']),rows:l.added.map(row=>[row.employeeId,row.name,row.site,row.designation,row.status])},
   {name:'Name changed',title:"Name taken from HR's master",columns:columns([...head,'Name after Apply']),rows:people(l.nameChanged,['to'])},
-  {name:'Working again',title:"Marked Resigned or Left in Pulse-II today, working on HR's list",columns:columns([...head,'Resigned on (Pulse-II)']),rows:people(l.workingAgain,['resignedOn'])},
+  {name:'Working again',title:"Marked Resigned or Left in MIS today, working on HR's list",columns:columns([...head,'Resigned on (MIS)']),rows:people(l.workingAgain,['resignedOn'])},
   {name:'HR marks LEFT',title:"HR marks LEFT: kept in the list, never matched on a card",columns:columns(head),rows:people(l.left)},
   {name:"Not on HR's list",title:"Not on HR's list: kept in the list, never matched on a card",columns:columns(head),rows:people(l.notListed)},
  ];
@@ -85,7 +85,7 @@ export default function HrMasterImport({session,onApplied,locked=false}){
  return <section className="hr-master-import" aria-label="HR master import">
   <header><div><strong>HR's master Excel</strong>
    {reconciliation&&<p>Latest full HR comparison: {count(reconciliation.hrLines)} source rows, {count(reconciliation.hrPeople)} identifiable employees, checked {when(reconciliation.at)}. {reconciliation.stopped?'Comparison stopped; synchronization needs review.':`${count(reconciliation.held)} identity changes held for review.`} The last full import below is historical.</p>}
-   <p>{owner?`Employee Master is kept from HR's master since ${when(owner.since)}. Last file: ${owner.fileName||'not named'}, ${count(owner.lines)} lines, applied ${when(owner.lastImportAt)} by ${owner.by||'an administrator'}.`:"The copy from Oracle / ERP is switched off: Employee Master changes only in Pulse-II. HR's master is not applied yet. Choose HR's Excel, look at the changes and apply it to make it the Employee Master."}</p></div>
+   <p>{owner?`Employee Master is kept from HR's master since ${when(owner.since)}. Last file: ${owner.fileName||'not named'}, ${count(owner.lines)} lines, applied ${when(owner.lastImportAt)} by ${owner.by||'an administrator'}.`:"The copy from Oracle / ERP is switched off: Employee Master changes only in MIS. HR's master is not applied yet. Choose HR's Excel, look at the changes and apply it to make it the Employee Master."}</p></div>
    <button type="button" onClick={()=>file.current.click()} disabled={Boolean(busy)}>Choose HR's master Excel</button></header>
   <input hidden type="file" ref={file} accept=".xlsx" onChange={choose}/>
   {busy&&<p role="status">{busy}</p>}
@@ -94,7 +94,7 @@ export default function HrMasterImport({session,onApplied,locked=false}){
   {problems&&<div className="hr-master-problems"><p>{count(problems.problemCount)} of {count(problems.lines)} lines cannot be placed{problems.problemCount>problems.problems.length?` (the first ${count(problems.problems.length)} are shown)`:''}.</p>
    <ActionsTable exportTitle="Employee Master · HR master lines that cannot be placed" printTitle="Employee Master · HR master lines that cannot be placed" preserveColumnOrder recordDateFilter={false}><thead><tr>{PROBLEM_HEADINGS.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={problemSort} onSort={changeProblemSort} filterIcon={false}/>)}</tr></thead>
    <tbody>{sortRows(problems.problems,problemSort,cellOf,false).map((row,index)=><tr key={row.line+'-'+index}><td>{row.line}</td><td>{row.employeeId}</td><td>{row.name}</td><td>{row.site}</td><td>{row.problem}</td></tr>)}</tbody></ActionsTable>
-   <div className="employee-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>{leaveOut.current=true;void look(false);}}>Apply the rest without these lines</button><small>The people named on these lines stay exactly as they are in Pulse-II until HR corrects the file.</small></div></div>}
+   <div className="employee-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>{leaveOut.current=true;void look(false);}}>Apply the rest without these lines</button><small>The people named on these lines stay exactly as they are in MIS until HR corrects the file.</small></div></div>}
   {s&&<div className="hr-master-preview">
    <p><strong>{sheet.current?.fileName}</strong> · {count(s.lines)} people on HR's list. Nothing is changed yet.</p>
    <TableSmartPrint row title="Employee Master · HR master import preview by site"/>
@@ -103,7 +103,7 @@ export default function HrMasterImport({session,onApplied,locked=false}){
    <tr className="hr-master-total"><td>All sites</td><td>{count(s.lines)}</td><td>{count(s.added)}</td><td>{count(s.siteChanged)}</td><td>{count(s.left)}</td><td>{count(s.notListedAtSites)}</td></tr></tbody></table>
    <ul>
     <li><strong>{count(s.updated)}</strong> employees take HR's details ({count(s.unchanged)} already the same), <strong>{count(s.added)}</strong> are added.</li>
-    <li><strong>{count(s.siteChanged)}</strong> take HR's site{s.siteKept?<>; <strong>{count(s.siteKept)}</strong> keep the site held in Pulse-II although HR's differs</>:null}.</li>
+    <li><strong>{count(s.siteChanged)}</strong> take HR's site{s.siteKept?<>; <strong>{count(s.siteKept)}</strong> keep the site held in MIS although HR's differs</>:null}.</li>
     <li><strong>{count(s.workingAgain)}</strong> marked Resigned today are working on HR's list; <strong>{count(s.nameChanged)}</strong> names change.</li>
     <li><strong>{count(s.notListed)}</strong> are not on HR's list ({count(s.notListedAtSites)} at these sites, {count(s.notListed-s.notListedAtSites)} elsewhere; {count(s.notListedResigned)} already Resigned). They and the <strong>{count(s.left)}</strong> HR marks LEFT stay in the list but can never be matched on a card.</li>
     {s.sitesNotInFile.map(row=><li key={row.site}><strong>{row.site}</strong> has no line in HR's file: its {count(row.people)} people are left as they are.</li>)}
@@ -113,7 +113,7 @@ export default function HrMasterImport({session,onApplied,locked=false}){
    {!preview.first&&<label className="hr-master-sites"><input type="checkbox" checked={preview.applySites} disabled={Boolean(busy)} onChange={event=>look(event.target.checked)}/> Also take HR's site for the people whose site differs</label>}
    <div className="employee-actions">
     <button type="button" onClick={download} disabled={Boolean(busy)}>Download the list of changes (Excel)</button>
-    {!sure?<button type="button" onClick={()=>setSure(true)} disabled={Boolean(busy)||locked} title={locked?'Switched off: employees are changed only in HR Pulse.':undefined}>Apply to Employee Master</button>
+    {!sure?<button type="button" onClick={()=>setSure(true)} disabled={Boolean(busy)||locked} title={locked?'Switched off: employees are changed only in HR.':undefined}>Apply to Employee Master</button>
      :<><button type="button" className="hr-master-apply" onClick={apply} disabled={Boolean(busy)}>Yes, apply HR's master now</button><button type="button" onClick={()=>setSure(false)} disabled={Boolean(busy)}>Not now</button></>}
    </div>
   </div>}

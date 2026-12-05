@@ -1,5 +1,5 @@
 // Attendance Sheet Mismatch › HR sheet vs Biometric (owner, 25 Nov 2026): the attendance Excel HR makes by hand against
-// the biometric HR Pulse holds (or a device file). Every ID and name here is made up.
+// the biometric HR holds (or a device file). Every ID and name here is made up.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -87,7 +87,7 @@ test('the Excel: the HR sheet coloured, mismatches, ID and name, punched not in 
  assert.equal(hrPersonDays(r.rows[0]).at(1).result,'HR sheet P, miss punch (IN or OUT missing)');
 });
 
-test('the run: punches held in Pulse-II, or a device file; a trip card read that fails does not stop the check',async()=>{
+test('the run: punches held in MIS, or a device file; a trip card read that fails does not stop the check',async()=>{
  const asked=[];
  const read=async(url,session,options={})=>{
   asked.push(url.split('?')[0]);
@@ -113,5 +113,5 @@ test('the screen: two checks on the tab, HR sheet first, the steps in the report
  for(const n of [1,2,3,4])assert.match(page,new RegExp("title=\\{'Step "+n+' · '),'Step '+n);
  assert.match(page,/'Step 2 · '[^\n]* · date by shift · '/);
  assert.match(page,/accept="\.xlsx,\.xlsm"/);assert.match(page,/accept="\.dat,\.txt,\.csv,\.xlsx,\.xlsm"/);
- assert.match(page,/Nothing is changed in Pulse-II/);
+ assert.match(page,/Nothing is changed in MIS/);
 });

@@ -20,8 +20,8 @@ const groupNames=new Map(groups.map(group=>[groupKey(group),group]));
 for(const name of ['dumper','tipper','tippers','dumpers','tipperdumper'])groupNames.set(name,'Dumper/Tipper');
 
 // Equipment Deployment by category (owner, 13 Nov 2026): the Equipment category of each machine in the Equipment master,
-// as Pulse keeps it (EQUIPMENT, VEHICLE, and LMV once Pulse moves a machine there), with a subtotal under each category.
-// The category is read, never guessed: a machine moved to another category in Pulse moves here with the next sync.
+// as Uptime keeps it (EQUIPMENT, VEHICLE, and LMV once Uptime moves a machine there), with a subtotal under each category.
+// The category is read, never guessed: a machine moved to another category in Uptime moves here with the next sync.
 const CATEGORY_ORDER=['EQUIPMENT','VEHICLE','LMV'];
 const CATEGORY_LABELS={EQUIPMENT:'Equipment',VEHICLE:'Vehicle',LMV:'LMV'};
 const NO_CATEGORY='';

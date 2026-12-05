@@ -17,7 +17,7 @@ async function runHook(search,session=null){
   return {requests,redirects,events};
 }
 
-test('opening MIS with an existing Pulse session automatically starts the shared Pulse session handoff',async()=>{
+test('opening MIS with an existing Uptime session automatically starts the shared Uptime session handoff',async()=>{
   const result=await runHook('');
   assert.deepEqual(result.requests,['/api/mis-sso/config']);
   assert.deepEqual(result.redirects,['/api/mis-credentials/start']);assert.deepEqual(result.events,[]);
@@ -73,7 +73,7 @@ test('a failed sign-in mode read during a restart is retried and never opens the
   assert.deepEqual(redirects,['/api/mis-credentials/start']);
 });
 
-test('the main app shows the old password form only when the server says shared sign-in is off, and that form hands over to Pulse when refused',()=>{
+test('the main app shows the old password form only when the server says shared sign-in is off, and that form hands over to Uptime when refused',()=>{
   const app=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8');
   assert.match(app,/sharedSignIn\.mode==='client'\|\|sharedSignIn\.mode==='checking'\)\) return <MisSharedLogin/);
   assert.match(app,/refusal\?\.code==='PULSE_SIGNIN_REQUIRED'\)\{window\.location\.assign\('\/api\/mis-credentials\/start'\)/);
@@ -96,7 +96,7 @@ async function runHandoffThroughRestart(statuses,{search='?misCredentialReady='+
   return {requests,redirects,events,states,sessionCalls};
 }
 
-test('a Pulse hand-over that meets a restarting MIS (503, 502, dropped connection) waits and completes sign-in',async()=>{
+test('a Uptime hand-over that meets a restarting MIS (503, 502, dropped connection) waits and completes sign-in',async()=>{
   const result=await runHandoffThroughRestart([503,502,'network',504]);
   assert.equal(result.requests.filter(url=>url.startsWith('/api/mis-credentials/session')).length,5);
   assert.equal(result.events[0]?.type,'mis-shared-signin');
@@ -108,7 +108,7 @@ test('a real refusal from MIS is not repeated and is shown to the user',async()=
   const result=await runHandoffThroughRestart([401]);
   assert.equal(result.requests.filter(url=>url.startsWith('/api/mis-credentials/session')).length,1);
   assert.deepEqual(result.events,[]);
-  assert.match(result.states.at(-1)?.error||'',/Pulse could not complete MIS sign-in/);
+  assert.match(result.states.at(-1)?.error||'',/Uptime could not complete MIS sign-in/);
 });
 
 test('waiting for a restart stops within the 60-second life of the hand-over cookie',()=>{

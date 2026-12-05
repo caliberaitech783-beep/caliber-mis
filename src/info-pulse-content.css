@@ -1,4 +1,4 @@
-/* Info Pulse: full-screen panel with dashboard-style filters, four
+/* Info Uptime: full-screen panel with dashboard-style filters, four
    standing-time KPI cards and one ranked list of open breakdowns. */
 .ai-feeder-overlay.pulse-overlay { padding: 0; }
 .ai-feeder-panel.pulse-panel { width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; box-shadow: none; }
@@ -20,7 +20,7 @@
 .pulse-updates-history[hidden] { display: none; }
 .pulse-updates-history h4 { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 10px; color: #56318f; }
 .pulse-updates-history h4 span { color: #637089; font-size: 12px; font-weight: 400; }
-/* Shared daily-updates panel in Info Pulse colours; dark overrides follow below. */
+/* Shared daily-updates panel in Info Uptime colours; dark overrides follow below. */
 .pulse-panel .pulse-updates-history .daily-remarks-panel { margin-top: 0; border-color: #e5def0; background: #faf7fe; color: #1e293b; }
 .pulse-panel .pulse-updates-history .daily-remarks-order { border-color: #e5def0; color: #637089; }
 .pulse-panel .pulse-updates-history .daily-remarks-order button { background: #fff; border-color: #d6c7ec; color: #56318f; }
@@ -44,7 +44,7 @@
 .pulse-refresh:hover:not(:disabled) { background: #f1ecf8; }
 /* Export (PDF, Excel, Smart Print) sits beside Refresh in the same button style. Its menu and the
    "preparing file" overlay are portaled to the body, so both are raised above the full-screen
-   Info Pulse overlay (z-index 10000 in ai-feeder.css). */
+   Info Uptime overlay (z-index 10000 in ai-feeder.css). */
 .pulse-export svg:first-child { width: 16px; height: 16px; }
 .export-menu-popover.pulse-export-layer, .caliber-activity-overlay.pulse-export-layer { z-index: 10001; }
 .overlay.pulse-timeline-overlay { z-index: 10002; }
@@ -163,7 +163,7 @@
 .pulse-date span { font-size: 12px; color: #536179; }
 .pulse-missing { font-style: italic; color: #8b95a8; }
 
-/* Keep every Info Pulse surface and its text readable in the selected dark theme. */
+/* Keep every Info Uptime surface and its text readable in the selected dark theme. */
 :root[data-theme="dark"] .pulse-panel { color-scheme: dark; background: #171219; color: #f2edf7; }
 :root[data-theme="dark"] .pulse-panel .pulse-content { background: #171219; color: #f2edf7; }
 :root[data-theme="dark"] .pulse-panel :is(.pulse-filter-panel, .pulse-kpi, .pulse-breakdown-row, .pulse-empty) { background: #261f2d; border-color: #594963; color: #f2edf7; }

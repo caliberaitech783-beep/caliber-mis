@@ -51,15 +51,15 @@ export function RemoteAssistanceRequestDialog({row,token,onClose,onRequested}){
   };
   return createPortal(<div className="remote-assistance-overlay" data-remote-assistance-ui>
     <section className="remote-assistance-dialog" role="dialog" aria-modal="true" aria-labelledby="remote-request-title">
-      <header className="mis-popup-close-header"><button type="button" className="modal-back-button" onClick={onClose} disabled={sending} aria-label="Back" title="Back"><span aria-hidden="true">←</span></button><span><MonitorUp /></span><div><small>Secure in-app assistance</small><h2 id="remote-request-title">Request access to {row.name||row.login||"user"}&apos;s Caliber Pulse tab</h2></div><button type="button" onClick={onClose} aria-label="Close" disabled={sending} className="mis-popup-close">× Close</button></header>
+      <header className="mis-popup-close-header"><button type="button" className="modal-back-button" onClick={onClose} disabled={sending} aria-label="Back" title="Back"><span aria-hidden="true">←</span></button><span><MonitorUp /></span><div><small>Secure in-app assistance</small><h2 id="remote-request-title">Request access to {row.name||row.login||"user"}&apos;s Caliber 1 MIS tab</h2></div><button type="button" onClick={onClose} aria-label="Close" disabled={sending} className="mis-popup-close">× Close</button></header>
       <form onSubmit={submit}>
         <div className="remote-assistance-recipient"><b>{row.name||"Unknown user"}</b><span>{row.login||"No login"} · {row.location||"Not assigned"}</span><i>Online</i></div>
         <div className="remote-assistance-fields">
-          <label><span>Access level</span><SmartSelect value={accessLevel} onChange={(event)=>setAccessLevel(event.target.value)}><option value="control">Control this Caliber Pulse tab</option><option value="view">View this Caliber Pulse tab only</option></SmartSelect></label>
+          <label><span>Access level</span><SmartSelect value={accessLevel} onChange={(event)=>setAccessLevel(event.target.value)}><option value="control">Control this Caliber 1 MIS tab</option><option value="view">View this Caliber 1 MIS tab only</option></SmartSelect></label>
           <label><span>Maximum duration</span><SmartSelect value={durationMinutes} onChange={(event)=>setDurationMinutes(Number(event.target.value))}><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></SmartSelect></label>
           <label className="wide"><span>Reason for assistance</span><textarea autoFocus maxLength="500" rows="4" value={reason} onChange={(event)=>{setReason(event.target.value);setError("");}} placeholder="Describe why access is required..." /></label>
         </div>
-        <div className="remote-assistance-boundary"><ShieldCheck /><p><b>User approval is required.</b> Access is restricted to the open Caliber Pulse tab. Other applications, device files, passwords, file inputs, and operating-system controls are not available.</p></div>
+        <div className="remote-assistance-boundary"><ShieldCheck /><p><b>User approval is required.</b> Access is restricted to the open Caliber 1 MIS tab. Other applications, device files, passwords, file inputs, and operating-system controls are not available.</p></div>
         {error&&<p className="remote-assistance-error" role="alert"><AlertTriangle />{error}</p>}
         <footer><button type="button" onClick={onClose} disabled={sending}>Cancel</button><button type="submit" className="primary" disabled={sending}>{sending?"Sending request...":"Send approval request"}</button></footer>
       </form>
@@ -178,17 +178,17 @@ export function RemoteAssistanceAgent({session}){
   if(!assistance)return null;
   if(assistance.status==="Pending")return createPortal(<div className="remote-assistance-overlay" data-remote-assistance-ui>
     <section className="remote-approval-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remote-approval-title"><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={()=>respond("decline")} disabled={Boolean(responding)} aria-label="Close window">× Close</button></div>
-      <header><small>Caliber Pulse assistance request</small><h2 id="remote-approval-title">{assistance.requesterName||assistance.requesterLogin||"Administrator"} is requesting {assistance.accessLevel==="control"?"control":"a live view"}</h2></header>
+      <header><small>Caliber 1 MIS assistance request</small><h2 id="remote-approval-title">{assistance.requesterName||assistance.requesterLogin||"Administrator"} is requesting {assistance.accessLevel==="control"?"control":"a live view"}</h2></header>
       <div className="remote-approval-body">
-        <dl><div><dt>Requested by</dt><dd>{assistance.requesterName||assistance.requesterLogin}</dd></div><div><dt>Access</dt><dd>{assistance.accessLevel==="control"?"Click, type, scroll and navigate":"View only"}</dd></div><div><dt>Duration</dt><dd>{assistance.durationMinutes} minutes maximum</dd></div><div><dt>Scope</dt><dd>This Caliber Pulse tab only</dd></div></dl>
+        <dl><div><dt>Requested by</dt><dd>{assistance.requesterName||assistance.requesterLogin}</dd></div><div><dt>Access</dt><dd>{assistance.accessLevel==="control"?"Click, type, scroll and navigate":"View only"}</dd></div><div><dt>Duration</dt><dd>{assistance.durationMinutes} minutes maximum</dd></div><div><dt>Scope</dt><dd>This Caliber 1 MIS tab only</dd></div></dl>
         <blockquote>{assistance.reason}</blockquote>
         <div className="remote-assistance-boundary"><ShieldCheck /><p>The administrator cannot access other apps, files, passwords, your camera, microphone, or device settings. You can end assistance at any time.</p></div>
         {error&&<p className="remote-assistance-error" role="alert"><AlertTriangle />{error}</p>}
       </div>
-      <footer><button type="button" className="danger" onClick={()=>respond("decline")} disabled={Boolean(responding)}>{responding==="decline"?"Declining...":"Decline"}</button><button type="button" className="primary" onClick={()=>respond("approve")} disabled={Boolean(responding)}>{responding==="approve"?"Approving...":"Approve Caliber Pulse assistance"}</button></footer>
+      <footer><button type="button" className="danger" onClick={()=>respond("decline")} disabled={Boolean(responding)}>{responding==="decline"?"Declining...":"Decline"}</button><button type="button" className="primary" onClick={()=>respond("approve")} disabled={Boolean(responding)}>{responding==="approve"?"Approving...":"Approve Caliber 1 MIS assistance"}</button></footer>
     </section>
   </div>,document.body);
-  return createPortal(<aside className="remote-assistance-active" data-remote-assistance-ui role="status"><span><CheckCircle2 /></span><div><b>{assistance.accessLevel==="control"?"Caliber Pulse control active":"Caliber Pulse view active"}</b><small>{assistance.requesterName||assistance.requesterLogin||"Administrator"} · This tab only</small></div><time>{remainingLabel(assistance.expiresAt)}</time><button type="button" onClick={end} disabled={responding==="end"}><X />{responding==="end"?"Ending...":"End"}</button>{error&&<em>{error}</em>}</aside>,document.body);
+  return createPortal(<aside className="remote-assistance-active" data-remote-assistance-ui role="status"><span><CheckCircle2 /></span><div><b>{assistance.accessLevel==="control"?"Caliber 1 MIS control active":"Caliber 1 MIS view active"}</b><small>{assistance.requesterName||assistance.requesterLogin||"Administrator"} · This tab only</small></div><time>{remainingLabel(assistance.expiresAt)}</time><button type="button" onClick={end} disabled={responding==="end"}><X />{responding==="end"?"Ending...":"End"}</button>{error&&<em>{error}</em>}</aside>,document.body);
 }
 
 function remoteNodePayload(replayer,target){
@@ -274,9 +274,9 @@ export function RemoteAssistanceControlRoom({assistance,token,onClose,onEnded}){
   };
   return createPortal(<div className="remote-control-overlay" data-remote-assistance-ui>
     <section className="remote-control-room" role="dialog" aria-modal="true" aria-labelledby="remote-control-title">
-      <header className="mis-popup-close-header"><span><MousePointer2 /></span><div><h2 id="remote-control-title">Live Caliber Pulse Assistance · {assistance.targetName||assistance.targetLogin}</h2><p>{canControl?"Click, type and scroll inside the mirrored Caliber Pulse tab":"Secure view-only session"}</p></div><i className={connected?"connected":"waiting"}>{connected?"Live":"Waiting for screen"}</i><time>{remainingLabel(expiresAt)}</time><button type="button" onClick={onClose} title="Close viewer" className="mis-popup-close">× Close</button><button type="button" className="end" onClick={end}>End assistance</button></header>
-      <div className="remote-control-stage"><div className="remote-control-canvas" ref={root}>{!connected&&<div className="remote-control-waiting"><MonitorUp /><b>{status==="Pending"?"Waiting for user approval":"Connecting to the user’s Caliber Pulse tab"}</b><span>The live view appears here after the user approves.</span></div>}</div></div>
-      <footer><span><ShieldCheck /> Restricted to the approved Caliber Pulse tab</span><span>{canControl?<><Hand /> Control enabled</>:<><Eye /> View only</>}</span>{error&&<b role="alert"><AlertTriangle />{error}</b>}</footer>
+      <header className="mis-popup-close-header"><span><MousePointer2 /></span><div><h2 id="remote-control-title">Live Caliber 1 MIS Assistance · {assistance.targetName||assistance.targetLogin}</h2><p>{canControl?"Click, type and scroll inside the mirrored Caliber 1 MIS tab":"Secure view-only session"}</p></div><i className={connected?"connected":"waiting"}>{connected?"Live":"Waiting for screen"}</i><time>{remainingLabel(expiresAt)}</time><button type="button" onClick={onClose} title="Close viewer" className="mis-popup-close">× Close</button><button type="button" className="end" onClick={end}>End assistance</button></header>
+      <div className="remote-control-stage"><div className="remote-control-canvas" ref={root}>{!connected&&<div className="remote-control-waiting"><MonitorUp /><b>{status==="Pending"?"Waiting for user approval":"Connecting to the user’s Caliber 1 MIS tab"}</b><span>The live view appears here after the user approves.</span></div>}</div></div>
+      <footer><span><ShieldCheck /> Restricted to the approved Caliber 1 MIS tab</span><span>{canControl?<><Hand /> Control enabled</>:<><Eye /> View only</>}</span>{error&&<b role="alert"><AlertTriangle />{error}</b>}</footer>
     </section>
   </div>,document.body);
 }

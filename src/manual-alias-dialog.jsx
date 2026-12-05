@@ -4,8 +4,8 @@ import {aliasForSelection,aliasNumberNote} from '../shared/equipment-alias-rules
 import {searchSiteDoors,doorLabel} from './door-search.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 
-// Manual VLB / ELB entry: the operator typed a machine the Pulse master does not list at this
-// site. Pair it with one Pulse record; the card continues with that record at once and the
+// Manual VLB / ELB entry: the operator typed a machine the Uptime master does not list at this
+// site. Pair it with one Uptime record; the card continues with that record at once and the
 // alias becomes permanent after the OTP (or at once when the OTP rule is off).
 export default function ManualAliasDialog({session,kind,written,site,assets=[],otpEnabled,onPaired,onDismiss}){
  const dialog=useRef(null),[choice,setChoice]=useState(''),[alias,setAlias]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[settings,setSettings]=useState(null);
@@ -29,9 +29,9 @@ export default function ManualAliasDialog({session,kind,written,site,assets=[],o
   }catch(e){setError(e.message)}finally{setBusy(false)}
  };
  return <dialog ref={dialog} className="scan-equipment-dialog scan-alias-dialog" aria-labelledby="manual-alias-title" onCancel={event=>{event.preventDefault();onDismiss?.()}}><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={()=>onDismiss?.()} disabled={busy} aria-label="Close window">× Close</button></div>
-  <h2 id="manual-alias-title">Written machine not in Pulse</h2>
-  <p><strong>{written}</strong> is not a door of any {kind==='vehicle'?'tipper':'machine'} at {site||'the selected site'}. Pair it with the Pulse record it stands for. The card continues with that record now; the pair becomes a permanent alias {otpEnabled?'after the OTP':'at once'} when the machine number is the same. A different number is used for this card only.</p>
-  {!alias&&<><ul className="scan-alias-list">{ranked.map((a,i)=><li key={a.id} className={i===0?'scan-alias-suggested':''}><label><input type="radio" name="manual-alias-choice" disabled={busy} checked={choice===String(a.id)} onChange={()=>setChoice(String(a.id))}/> <strong>{doorLabel(a)}</strong>{i===0?<em> suggested by number</em>:null}</label></li>)}{!ranked.length&&<li>No Pulse {kind==='vehicle'?'tippers':'machines'} at this site.</li>}</ul>
+  <h2 id="manual-alias-title">Written machine not in Uptime</h2>
+  <p><strong>{written}</strong> is not a door of any {kind==='vehicle'?'tipper':'machine'} at {site||'the selected site'}. Pair it with the Uptime record it stands for. The card continues with that record now; the pair becomes a permanent alias {otpEnabled?'after the OTP':'at once'} when the machine number is the same. A different number is used for this card only.</p>
+  {!alias&&<><ul className="scan-alias-list">{ranked.map((a,i)=><li key={a.id} className={i===0?'scan-alias-suggested':''}><label><input type="radio" name="manual-alias-choice" disabled={busy} checked={choice===String(a.id)} onChange={()=>setChoice(String(a.id))}/> <strong>{doorLabel(a)}</strong>{i===0?<em> suggested by number</em>:null}</label></li>)}{!ranked.length&&<li>No Uptime {kind==='vehicle'?'tippers':'machines'} at this site.</li>}</ul>
    <div className="vlb-batch-actions"><button type="button" className="vlb-approval-primary" disabled={busy||!chosen} onClick={pair}>{busy?'Pairing…':chosen&&aliasNumberNote(written,chosen,kind)?'Use for this card only':otpEnabled?'Pair and continue to OTP':'Pair and save alias'}</button></div></>}
   {alias&&alias.status!=='active'&&otpEnabled&&<><p className="scan-alias-pair">Pair: <strong>{doorLabel(chosen)}</strong> ⇄ <strong>{written}</strong> · applied to this card</p><EquipmentAliasOtpPanel session={session} alias={alias} site={site} approver={settings?.approver||null} approverTelegramLinked={settings?settings.approverTelegramLinked:true} onAlias={setAlias} onApproved={async()=>{await onPaired?.(chosen);}}/></>}
   {alias&&alias.status==='active'&&<p role="status" className="vlb-approval-feedback">Approved. {written} now maps to {doorLabel(chosen)}.</p>}

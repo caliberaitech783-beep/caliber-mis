@@ -69,9 +69,9 @@ const trailOut=row=>({at:row.at,action:row.action,calcNo:row.calc_no,role:row.ro
 // bank: the Finance bank file (server/routes/salary-bank.mjs). The approval writes the lines it pays, a release from the
 // hold salary ledger writes its own, and a sheet whose bank file was exported is not opened again.
 // notices: the Telegram notice of each salary stage (server/routes/salary-notices.mjs), written in the stage's transaction.
-// hrLoans: HR Pulse's loans (server/routes/salary-hr-loans.mjs; owner, 1 Dec 2026). The Director's approval queues what the
+// hrLoans: HR's loans (server/routes/salary-hr-loans.mjs; owner, 1 Dec 2026). The Director's approval queues what the
 // passing salaries deducted for them, a release from the hold salary ledger queues that salary's, and opening the approved
-// sheet again queues taking it all back; each is written in the stage's transaction and sent to HR Pulse after it.
+// sheet again queues taking it all back; each is written in the stage's transaction and sent to HR after it.
 export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],deliverOtp=null,bank=null,notices=null,hrLoans=null,now=()=>Date.now()}){
  let schema=null;
  const ensure=()=>schema??=Promise.resolve(salary?.ensure?.()).then(()=>pool.query(SALARY_APPROVAL_SCHEMA)).then(()=>bank?.ensure?.()).then(()=>hrLoans?.ensure?.()).catch(error=>{schema=null;throw error;});
@@ -219,7 +219,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    const details={...figures(summary),autoHeld:noBank.length,...paid};
    await note(client,run,{action:'approved',role:'Director',by,at:at_,details});
    if(paid.bankEmployees>0)await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'approved',actor:by.login,details:{by:by.name,scheme:schemeName(at),bankEmployees:paid.bankEmployees,bankTotal:paid.bankTotal}});
-   // HR Pulse's loans: what the salaries not on hold deducted is now recovered there.
+   // HR's loans: what the salaries not on hold deducted is now recovered there.
    await loanSync(client,run,'record',recoveryLines(run.lines,{skip:new Set(holds.map(h=>String(h.number)))}));
    return {site:at.site,month,calcNo:run.calc_no,status:'approved',stage:STAGE.approved,...details};
   });
@@ -247,7 +247,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  async function requestOtp({site,month,scheme,calcNo,purpose,number,reason,user,deliver=null}){
   const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),asked=String(purpose||''),ledger=asked==='ledger',kind=ledger?'release':asked;
   if(!['release','reopen'].includes(kind))throw fail(400,'Choose what the OTP is for.');
-  // deliver: another way to send it for this one request (HR Pulse's CALIBER HR bot); else this server's.
+  // deliver: another way to send it for this one request (HR's CALIBER HR bot); else this server's.
   const send=deliver||deliverOtp;
   if(!send)throw fail(503,'OTP delivery is not set up on this server.');
   await ensure();
@@ -324,7 +324,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     await note(client,run,{action:'ledger-released',role:'Director\'s OTP',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
      details:{...details,heldBy:held.held_name||held.held_by,heldRole:held.held_role,toPay:pay.amount,paidTo:`a/c ${maskAccount(pay.accountNo)} · IFSC ${maskIfsc(pay.ifsc)}`}});
     await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'released',actor:by.login,details:{scheme:schemeName(at),name:held.employee_name,amount:pay.amount}});
-    // The released salary's HR Pulse loans are recovered now.
+    // The released salary's HR loans are recovered now.
     await loanSync(client,run,'record',recoveryLines([line]));
     result={purpose:'ledger',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:pay.amount,directors:row.sent_to||[]};
    }else if(row.purpose==='release'){
@@ -341,7 +341,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     if(exported)await lapse(checkReopen({status:'approved',role:{view:true},reason:row.reason,exported}).error);
     if(bank)await bank.onReopened(client,run,{at:at_});
     await client.query("UPDATE mis_salary_runs SET status='rhr_passed' WHERE id=$1",[run.id]);
-    // What the approval told HR Pulse is taken back until the sheet is approved again.
+    // What the approval told HR is taken back until the sheet is approved again.
     await loanSync(client,run,'withdraw');
     await note(client,run,{action:'reopened',role:'Director',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,remark:row.reason,details});
     await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'reopened',actor:by.login,details:{scheme:schemeName(at),by:row.requested_name||row.requested_by,reason:row.reason}});
@@ -383,9 +383,9 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     return {...row,hold:{...row.hold,byLogin:undefined},bankReady:ready,paidTo:ready?`${master.bankName?master.bankName+' ':''}a/c ${maskAccount(master.accountNo)} · IFSC ${maskIfsc(master.ifsc)}`:''};}),
    summary:sheet.summary,released,requests,directors:salaryDirectors(await approvers(),at.site),can:{release:Boolean(bank)&&(role.rhr||role.director)}};
  }
- // ---- HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026) ----
+ // ---- HR › Payroll Management › Salary Hold (owner, 1 Dec 2026) ----
  // A Director taps ✅ Release under a held salary on the CALIBER HR bot. The tap comes from the Director's own linked
- // Telegram (HR Pulse checks that), so it releases the hold as the OTP would: only while the sheet is with the Directors.
+ // Telegram (HR checks that), so it releases the hold as the OTP would: only while the sheet is with the Directors.
  async function releaseByHold({holdId,user,via='CALIBER HR bot'}){
   const id=Number(holdId);
   if(!Number.isSafeInteger(id)||id<1)throw fail(400,'Unknown held salary.');
@@ -399,7 +399,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    if(!role.director)throw fail(403,'Only a Director releases a held salary.');
    const run=await liveRun(client,at,true);
    if(!run)throw fail(409,'The salary sheet of this hold is not saved any more.');
-   if(run.status==='approved')throw fail(409,'This sheet is already approved. Release it from the hold salary ledger (Pulse-II › Salary Processing).');
+   if(run.status==='approved')throw fail(409,'This sheet is already approved. Release it from the hold salary ledger (MIS › Salary Processing).');
    if(run.status!=='rhr_passed')throw fail(409,'The sheet is not with the Directors now. A hold is released once RHR has passed the sheet.');
    await client.query("UPDATE mis_salary_holds SET ended_at=$2,ended_how='released',ended_by=$3,ended_name=$4 WHERE id=$1",[held.id,at_,by.login,by.name]);
    await client.query("UPDATE mis_salary_otps SET status='cancelled' WHERE hold_id=$1 AND status='sent'",[held.id]);
@@ -417,7 +417,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   return {month,monthLabel:monthLabel(month),sheets:rows.map(row=>({site:row.site,scheme:row.scheme,schemeLabel:RUN_SCHEME_LABEL[row.scheme]||'',calcNo:row.calc_no,status:row.status,stage:STAGE[row.status]||row.status,
    employees:Number(row.totals?.employees)||0,toPay:Number(row.totals?.toPay)||0,onHold:Number(row.on_hold)||0,savedAt:row.saved_at}))};
  }
- // What happened since HR Pulse last asked, for its CALIBER HR bot: the steps of the trail after trailAfter and the
+ // What happened since HR last asked, for its CALIBER HR bot: the steps of the trail after trailAfter and the
  // sheets saved after runAfter (ids). With no cursor it answers only the newest ids, so nothing old is told.
  const FEED_ACTIONS=['held','released','ledger-released','rhr-passed','approved','sent-back','reopened'];
  async function events({trailAfter,runAfter}){

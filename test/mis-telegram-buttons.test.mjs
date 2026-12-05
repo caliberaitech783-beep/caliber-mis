@@ -17,7 +17,7 @@ test('a tapped button reaches the release approval with the logins linked to tha
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
  t.after(async()=>{service.stop();await new Promise(resolve=>server.close(resolve));await db.close()});
  const hook=async(body,secret='s3cret')=>(await fetch(`http://127.0.0.1:${server.address().port}/api/mis-telegram/webhook`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Bot-Api-Secret-Token':secret},body:JSON.stringify(body)})).status;
- const tap=(chat,from,type='private')=>({callback_query:{id:'cb1',data:'rel:0123456789abcdef:a',from:{id:from},message:{message_id:5,text:'Pulse-II urgent production release',chat:{id:chat,type}}}});
+ const tap=(chat,from,type='private')=>({callback_query:{id:'cb1',data:'rel:0123456789abcdef:a',from:{id:from},message:{message_id:5,text:'MIS urgent production release',chat:{id:chat,type}}}});
 
  assert.equal(await hook(tap(42,42),'wrong'),403);
  assert.equal(taps.length,0);
@@ -26,7 +26,7 @@ test('a tapped button reaches the release approval with the logins linked to tha
  assert.equal(await hook(tap(42,42)),200);
  assert.deepEqual(taps,[{data:'rel:0123456789abcdef:a',logins:['anoop'],chatId:'42'}]);
  const edit=calls.find(c=>c.method==='editMessageText'),answer=calls.find(c=>c.method==='answerCallbackQuery');
- assert.match(edit.body.text,/Pulse-II urgent production release\n\n✅ Approved by anoop/);
+ assert.match(edit.body.text,/MIS urgent production release\n\n✅ Approved by anoop/);
  assert.equal(answer.body.callback_query_id,'cb1');
 
  // A summary of several attendance days: only the tapped day's row goes, the other days keep their buttons.

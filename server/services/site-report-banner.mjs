@@ -2,7 +2,7 @@ import {createCanvas,loadImage,GlobalFonts} from '@napi-rs/canvas';
 import {fileURLToPath} from 'node:url';
 
 // Site picture sent first with every site-wise batch completion report on
-// Telegram (owner, 15 Nov 2026): the site name on a Pulse-II card, so a chat
+// Telegram (owner, 15 Nov 2026): the site name on a MIS card, so a chat
 // full of reports shows which site each one is for at a glance.
 const asset=path=>fileURLToPath(new URL('../../'+path,import.meta.url));
 let fontsReady=false;
@@ -24,7 +24,7 @@ export async function siteReportBanner({site,kind='VLB',batch='',subtitle='Site-
  const image=await pulseLogo();
  if(image){ctx.save();ctx.beginPath();ctx.roundRect(60,60,120,120,24);ctx.clip();ctx.drawImage(image,60,60,120,120);ctx.restore();}
  ctx.fillStyle='#c4b5fd';ctx.font='34px PulseBannerBold, sans-serif';ctx.textBaseline='middle';
- ctx.fillText('CALIBER PULSE-II',210,104);
+ ctx.fillText('CALIBER 1 MIS',210,104);
  ctx.fillStyle='#e9d5ff';ctx.font='28px PulseBanner, sans-serif';ctx.fillText(subtitle,210,146);
  const name=String(site||'Site not set').toUpperCase();
  const size=fit(ctx,name,W-120,104,44,'PulseBannerBold, sans-serif');
@@ -51,7 +51,7 @@ export async function speedReportBanner({good=true,period='',reasons=[]}={}){
  ctx.fillStyle='rgba(255,255,255,0.07)';ctx.beginPath();ctx.arc(W-90,70,260,0,Math.PI*2);ctx.fill();
  const image=await pulseLogo();
  if(image){ctx.save();ctx.beginPath();ctx.roundRect(60,50,96,96,20);ctx.clip();ctx.drawImage(image,60,50,96,96);ctx.restore();}
- ctx.textBaseline='middle';ctx.fillStyle='#ffffff';ctx.font='32px PulseBannerBold, sans-serif';ctx.fillText('CALIBER PULSE-II · SPEED REPORT',182,82);
+ ctx.textBaseline='middle';ctx.fillStyle='#ffffff';ctx.font='32px PulseBannerBold, sans-serif';ctx.fillText('CALIBER 1 MIS · SPEED REPORT',182,82);
  ctx.fillStyle='rgba(255,255,255,0.85)';ctx.font='26px PulseBanner, sans-serif';ctx.fillText(String(period),182,120);
  const headline=good?'SPEED GOOD':'SPEED SLOW';
  const size=fit(ctx,headline,W-120,150,60,'PulseBannerBold, sans-serif');

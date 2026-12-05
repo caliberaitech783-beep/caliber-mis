@@ -1,5 +1,5 @@
 // Owner's note of 16 Nov 2026 (REQUIREMENT.docx): Excel still not downloading in Smart Print, a Download History in the
-// top bar, Breakdown in Pulse opening its details, and Gap time on the trip card.
+// top bar, Breakdown in Uptime opening its details, and Gap time on the trip card.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -110,7 +110,7 @@ test("Open shows a kept CSV file as a table", async () => {
   assert.deepEqual(await readCsvRows(new Blob(['Card,Site\r\n"V-1, A",Majri OB\n"say ""hi""",x'])), [["Card", "Site"], ["V-1, A", "Majri OB"], ['say "hi"', "x"]]);
 });
 
-test("Breakdown in Pulse details: one line per breakdown, whole length and the part inside the shift", () => {
+test("Breakdown in Uptime details: one line per breakdown, whole length and the part inside the shift", () => {
   const source = [
     { reference: "REQ-1794", reason: "Hydraulic hose burst", status: "Restored", start: "2026-11-15T01:30:00.000Z", end: "2026-11-15T05:00:00.000Z" },
     { reference: "REQ-1794", reason: "Hydraulic hose burst", status: "Restored", start: "2026-11-15T01:30:00.000Z", end: "2026-11-15T05:00:00.000Z" },
@@ -120,7 +120,7 @@ test("Breakdown in Pulse details: one line per breakdown, whole length and the p
   const rows = breakdownRequests(source, periods, Date.parse("2026-11-15T06:00:00.000Z"));
   assert.equal(rows.length, 2);
   assert.deepEqual([rows[0].reference, rows[0].totalMinutes, rows[0].shiftMinutes, rows[0].inShift], ["REQ-1794", 210, 150, "08:30 to 11:00"]);
-  assert.deepEqual([rows[1].reference, rows[1].reason, rows[1].status, rows[1].totalMinutes, rows[1].end], ["REQ-1801", "Not written in Pulse", "Ongoing", 120, ""]);
+  assert.deepEqual([rows[1].reference, rows[1].reason, rows[1].status, rows[1].totalMinutes, rows[1].end], ["REQ-1801", "Not written in Uptime", "Ongoing", 120, ""]);
 });
 
 test("the trip cards carry Site, Date and the Gap time from loading to unloading, in order", () => {

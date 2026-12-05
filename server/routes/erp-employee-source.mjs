@@ -11,15 +11,15 @@ export const EMPLOYEE_FIND_SQL="SELECT id,record_data FROM master_records WHERE 
 const CONFIRM_DRIVER_SQL="UPDATE master_records SET record_data=record_data||$2::jsonb WHERE id=$1 AND master_name='Employee master'";
 // What the Fetch box gets back for an employee it may put on the card.
 export const fetchedEmployee=row=>{const identity=employeeIdentity(row.record_data);return {id:String(row.id),name:row.record_data.name||row.record_data.employee,caliberId:identity.employeeId,employeeId:identity.employeeId,caliberCode:identity.caliberCode,site:row.record_data.site||row.record_data.currentLocation||row.record_data.location,source:'Employee master'};};
-// What the person at the card is told when HR Pulse holds the number in a way that changes nothing here
+// What the person at the card is told when HR holds the number in a way that changes nothing here
 // (shared/hr-employee-changes.mjs holds it for a person to look at on Sync all masters).
 export function hrRefreshBlockLine(held){
- if(['other-name','old-person'].includes(held?.reason))return 'HR Pulse has this ID under another name'+(held.name?' ('+held.name+')':'')+'.'+CONTACT_HR;
- if(held?.reason==='two-lines')return 'HR Pulse has this ID on more than one line.'+CONTACT_HR;
- return 'HR Pulse holds this ID in a form Pulse-II cannot use.'+CONTACT_HR;
+ if(['other-name','old-person'].includes(held?.reason))return 'HR has this ID under another name'+(held.name?' ('+held.name+')':'')+'.'+CONTACT_HR;
+ if(held?.reason==='two-lines')return 'HR has this ID on more than one line.'+CONTACT_HR;
+ return 'HR holds this ID in a form MIS cannot use.'+CONTACT_HR;
 }
-export const REFRESH_NOT_CONNECTED='Pulse-II is not connected to HR Pulse right now, so it could not be asked. Please tell your MIS administrator.';
-// hrCopy: () => the copy from HR Pulse (server/services/hr-employee-minute-copy.mjs), asked when a person presses Refresh.
+export const REFRESH_NOT_CONNECTED='MIS is not connected to HR right now, so it could not be asked. Please tell your MIS administrator.';
+// hrCopy: () => the copy from HR (server/services/hr-employee-minute-copy.mjs), asked when a person presses Refresh.
 // readAFormMasters: the employee lists and A Form Master, from the copy card matching already keeps in memory.
 export function registerErpEmployees(app,{pool,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),hrCopy=()=>null,readAFormMasters=async()=>(await readScanMasters(pool,SCAN_MASTER_NAMES)).rows}){
  // refresh:true on a refusal tells the Fetch box to offer Refresh: the number is one HR settles (not found, or left).
@@ -68,7 +68,7 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
    return res.set('Cache-Control','no-store').json(fetchedEmployee(r));
   }
   // The number belongs to someone at another site. Say who: the number is most often a misread. When it is
-  // not, the card's site and date allow the one approved way to move that person: Fetch from Pulse-II with OTP
+  // not, the card's site and date allow the one approved way to move that person: Fetch from MIS with OTP
   // (server/routes/employee-site-move.mjs). siteMove tells the Fetch box what that move would be.
   if(listed.length){
    const owner=listed[0].record_data,from=employeeSiteOn(owner,bookDate),identity=employeeIdentity(owner);
@@ -79,26 +79,26 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
  };
  app.post('/api/log-books/employee-lookup',requireSession,requireAdministrator,answered(lookup));
  // Refresh (owner, 23 Nov 2026): "ID not found. Please contact your HR team. And there one refresh button should be
- // there. If [it] is added and then the refresh button is done and it is showing from HR Pulse, then it should allow
- // to move further." HR Pulse is asked for this one number now; when it holds the person, Employee Master takes him
+ // there. If [it] is added and then the refresh button is done and it is showing from HR, then it should allow
+ // to move further." HR is asked for this one number now; when it holds the person, Employee Master takes him
  // by the rules of the minute copy and the ordinary lookup answers, so the card goes on exactly as after a Fetch.
- // Nothing is created or edited in Pulse-II by a person: only what HR Pulse holds is taken.
+ // Nothing is created or edited in MIS by a person: only what HR holds is taken.
  app.post('/api/log-books/employee-refresh',requireSession,requireAdministrator,answered(async(req,res)=>{
   const scope=await getSiteScope(req.session),location=String(req.body.location||'').trim();
   if(scope.sites!==null||location)requireLogBookSite(scope,location);
   const id=String(req.body.caliberId||'').trim().toUpperCase();
   if(!/^[A-Z0-9-]{1,40}$/.test(id))return res.status(400).json({error:'Enter a valid Employee ID or Caliber ID.'});
   const copy=hrCopy();
-  // 503: this server has no connection to HR Pulse at all (its key is missing), so pressing again will not help and
+  // 503: this server has no connection to HR at all (its key is missing), so pressing again will not help and
   // HR cannot help either: the person is sent to the MIS administrator. (23 Nov 2026: the line said "did not answer.
-  // Press Refresh again in a minute" while the key was gone.) 502: HR Pulse was asked and did not answer in time.
+  // Press Refresh again in a minute" while the key was gone.) 502: HR was asked and did not answer in time.
   if(!copy)return res.status(503).json({error:REFRESH_NOT_CONNECTED,refresh:true});
   let asked;
   try{asked=await copy.person(id,{by:String(req.session?.login||req.session?.name||'')});}
-  catch(e){if(!e.status)throw e;return res.status(e.status).json({error:e.status===503?REFRESH_NOT_CONNECTED:e.status>=500?'HR Pulse did not answer. Press Refresh again in a minute.':e.message,refresh:true});}
+  catch(e){if(!e.status)throw e;return res.status(e.status).json({error:e.status===503?REFRESH_NOT_CONNECTED:e.status>=500?'HR did not answer. Press Refresh again in a minute.':e.message,refresh:true});}
   if(!asked.found)return res.status(404).json({error:ID_NOT_FOUND,refresh:true});
   if(asked.blocked)return res.status(409).json({error:hrRefreshBlockLine(asked.blocked),refresh:true});
-  if(asked.changed)req.audit={eventType:'Master data',module:'Employee master',action:'Refresh from HR Pulse',targetType:'Employee',targetReference:id,details:{added:asked.added===true,site:location}};
+  if(asked.changed)req.audit={eventType:'Master data',module:'Employee master',action:'Refresh from HR',targetType:'Employee',targetReference:id,details:{added:asked.added===true,site:location}};
   return lookup(req,res);
  }));
 }

@@ -22,7 +22,7 @@ const istTime=date=>new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day
 
 export function releaseNoticeMessage({commit,subject,actor,runUrl,liveAt}){
  return [
-  'Pulse-II MIS: released OUTSIDE the release schedule',
+  'MIS: released OUTSIDE the release schedule',
   'Schedule: 06:00, 09:00, 12:00, 15:00, 18:00, 21:00 and 00:00 IST',
   `Live at: ${istTime(liveAt)}`,
   `Version: ${text(commit).slice(0,7)}${subject?` - ${text(subject).slice(0,200)}`:''}`,

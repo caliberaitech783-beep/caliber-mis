@@ -1,7 +1,7 @@
 import {createPublicKey,verify} from 'node:crypto';
 
 // Verifies a GitHub Actions OIDC token (RS256 JWT signed by GitHub). The release
-// workflow presents one, so Pulse-II can trust a request without a shared secret:
+// workflow presents one, so MIS can trust a request without a shared secret:
 // only a run of the named workflow file, in this repository, on main, can mint it.
 export const GITHUB_OIDC_ISSUER='https://token.actions.githubusercontent.com';
 const JWKS_URL=`${GITHUB_OIDC_ISSUER}/.well-known/jwks`;

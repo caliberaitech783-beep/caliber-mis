@@ -1,4 +1,4 @@
-// Pulse errors 6-10 (owner, 30 Nov 2026), case 9 forward rule: "for the unfinished trip we will not change anything in
+// Uptime errors 6-10 (owner, 30 Nov 2026), case 9 forward rule: "for the unfinished trip we will not change anything in
 // back but I don't want this thing to continue further".
 import test from 'node:test';
 import assert from 'node:assert/strict';

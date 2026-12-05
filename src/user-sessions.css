@@ -147,7 +147,7 @@ header > button.modal-back-button { display: inline-flex; align-items: center; j
 [data-theme="dark"] .announcement-image img,[data-theme="dark"] .announcement-image-picker figure img{border-color:#44536c}
 [data-theme="dark"] .announcement-image-picker>button{border-color:#4a5b76;color:#d6e0ee;background:#17243a}
 
-/* The responsive login banner already carries the full Pulse logo. */
+/* The responsive login banner already carries the full Uptime logo. */
 .login > main .login-mobile-brand { display: none; }
 @media (max-width: 560px) { .login > main .loginbox { padding-top: 48px; } }
 .sign-in-location{font-weight:700}.sign-in-location.shared{color:#147a59}.sign-in-location.refused{color:#b42318}.sign-in-location.unavailable,.sign-in-location.none{color:#7b8798}.sign-in-location a{font-weight:800}

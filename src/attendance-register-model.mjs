@@ -52,8 +52,8 @@ const batchState=state=>state==='closed'?'locked':/_open$/.test(String(state))?'
 // is not a duty line (a zero-trip entry without a card, or the second operator of a split card) also counts as present.
 // `shifts`: the server's batch list per site, date and shift. `today` (YYYY-MM-DD, IST) blanks later dates.
 // `lockedDays`: the server's locked site-days ("siteKey|date"); when given, it alone decides whether a day is locked.
-// joinings: the joining dates HR Pulse sends ([{number,date}]); with none, 1 Nov 2026 is assumed (shared/joining-date.mjs:
-// joining date only from HR Pulse). A holiday before the first working day stays PH, not paid (owner, 4 Dec 2026), as in
+// joinings: the joining dates HR sends ([{number,date}]); with none, 1 Nov 2026 is assumed (shared/joining-date.mjs:
+// joining date only from HR). A holiday before the first working day stays PH, not paid (owner, 4 Dec 2026), as in
 // the Final Attendance Roster.
 export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null,holidays=[],joinings=[]}){
  const joinedOf=latestJoinings(joinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);

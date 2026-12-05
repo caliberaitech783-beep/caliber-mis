@@ -54,7 +54,7 @@ export function noticeMessage({site,items=[]}){
  const kinds=[...new Set(items.map(item=>item.kind))].filter(kind=>NOTICE_KINDS[kind]);
  const where=[...new Set(kinds.map(kind=>NOTICE_KINDS[kind].where))].join(', ');
  return [
-  `<blockquote>💰 <b>PULSE-II · SALARY</b>\nWaiting for you</blockquote>`,
+  `<blockquote>💰 <b>MIS · SALARY</b>\nWaiting for you</blockquote>`,
   `📍 <b>${html(String(site||'').toUpperCase())}</b>`,
   ...items.map(item=>'• '+noticeLine(item)),
   '',

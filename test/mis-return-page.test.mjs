@@ -11,7 +11,7 @@ const {rememberReturnPage,returnAddress}=new Function('React','useState','useEff
 
 const memory=()=>{const values=new Map();return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};};
 
-test('a page opened by address from HR Pulse comes back after the Pulse sign-in, once',()=>{
+test('a page opened by address from HR comes back after the Uptime sign-in, once',()=>{
  const store=memory();
  rememberReturnPage('?page=final-attendance-roster',store);
  assert.equal(returnAddress(store),'/?page=final-attendance-roster');

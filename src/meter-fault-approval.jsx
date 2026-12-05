@@ -28,7 +28,7 @@ export default function MeterFaultApproval({api,card,approvalId,onApproved,disab
    <option value="">{list?'Choose who approves':'Loading approvers…'}</option>
    {(list?.approvers||[]).map(row=><option key={row.login} value={row.login}>{row.name} · {row.group}</option>)}
   </select></label>
-  {list?.unmapped?.length>0&&<small>Not linked to one Pulse-II login yet: {list.unmapped.join(', ')}.</small>}
+  {list?.unmapped?.length>0&&<small>Not linked to one MIS login yet: {list.unmapped.join(', ')}.</small>}
   {!request&&<button type="button" onClick={send} disabled={busy||!meters.length||reason.trim().length<5||!approver}>Send OTP to the approver</button>}
   {request&&<><label>OTP sent to {request.approver.name} (valid {request.expiresInMinutes} minutes)<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))} autoComplete="one-time-code"/></label>
    <button type="button" onClick={verify} disabled={busy||otp.length!==6}>Verify OTP</button> <button type="button" onClick={()=>{setRequest(null);setOtp('');}} disabled={busy}>Ask again</button></>}

@@ -1,6 +1,6 @@
-// What Pulse-1 (pulse.cmll.in) holds for one machine in one shift (owner, 25 Nov 2026: "if any vehicle or equipment is in
-// maintenance or idle it should fetch from pulse.cmll.in"). Read from Pulse-II's copy of Pulse's breakdown list, so the
-// batch page never waits on Pulse.
+// What Uptime (pulse.cmll.in) holds for one machine in one shift (owner, 25 Nov 2026: "if any vehicle or equipment is in
+// maintenance or idle it should fetch from pulse.cmll.in"). Read from MIS's copy of Uptime's breakdown list, so the
+// batch page never waits on Uptime.
 // - Breakdown / maintenance: the hours of the shift covered by a request that is not an idle request, overlaps merged
 //   (the same matching as a card's BD hours, server/rules/log-book-hours.mjs).
 // - Idle: a request marked vehicle idle whose idle time (from its idle approval, else its request, else its start) falls in
@@ -11,7 +11,7 @@ import {equipmentDoorNumber} from './equipment-door.mjs';
 
 const text=value=>String(value??'').trim();
 const round=n=>Math.round(n*100)/100;
-// Pulse times are India time without a zone.
+// Uptime times are India time without a zone.
 export const pulseTime=value=>{const s=text(value);if(!s||s==='—')return NaN;return Date.parse(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(s)?s.replace(' ','T')+'+05:30':s);};
 
 // The shift as times: report date + Shift Master start, for its hours.
@@ -22,7 +22,7 @@ export function shiftWindow(date,startTime,hours){
  return Number.isFinite(start)?{start,end:start+Number(hours)*3600000,hours:Number(hours)}:null;
 }
 
-// The machine keys Pulse requests are matched on (door, registration, equipment name for non-vehicles; chassis apart).
+// The machine keys Uptime requests are matched on (door, registration, equipment name for non-vehicles; chassis apart).
 export function pulseKeysOf(asset={}){
  const equipmentName=text(asset.category).toLowerCase()==='vehicle'?null:asset.equipmentName;
  return {doors:pulseMachineKeys([asset.door,asset.doorNo,equipmentDoorNumber(asset),equipmentName,asset.registration,asset.reg]),chassis:pulseMachineKeys([asset.chassisNo,asset.chassis])};

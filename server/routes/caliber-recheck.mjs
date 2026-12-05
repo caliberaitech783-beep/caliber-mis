@@ -195,7 +195,7 @@ export async function undoCaliberCorrection(client,correction,{by,byName='',at=n
  return {undone:true,bookNo:card.book_no,from:text(data.caliberId),fromName:text(data.employeeName),to:patch.caliberId,toName:patch.employeeName};
 }
 
-// hrPunches: ({from,to}) => HR Pulse's machine punches (Caliber Punch Re-check); a test passes its own.
+// hrPunches: ({from,to}) => HR's machine punches (Caliber Punch Re-check); a test passes its own.
 export function registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),readMasters=client=>readScanMasters(client,SCAN_MASTER_NAMES),hrPunches=createHrEmployeeSync({pool}).biometricPunches}){
  let schema=null;
  const ensureSchema=()=>schema??=pool.query(CALIBER_RECHECK_SCHEMA).catch(error=>{schema=null;throw error;});
@@ -265,7 +265,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
    listed.push({id:String(row.id),bookNo:row.book_no,book:kindLabel(row.book_type),kind:row.book_type==='equipment'?'equipment':'vehicle',date:row.date,shift:shiftOf(row),siteKey:key,site:site.site,door:row.door,
     cardNo:row.book_type==='equipment'?row.job_card:row.a_form,scanned:Boolean(row.scan_card_id),scanCardId:row.scan_card_id||'',savedId:row.caliber_id,savedName:row.employee_name,
     reason:verdict.reason,reasonLabel:RECHECK_REASONS[verdict.reason],line:verdict.line,lookAlikes:verdict.lookAlikes||[],more:verdict.more||0,aForm:verdict.aForm||null,canConfirm:canConfirmSaved(verdict),
-    // HR settles this one: the line says so and has a Refresh that asks HR Pulse for the saved number.
+    // HR settles this one: the line says so and has a Refresh that asks HR for the saved number.
     canRefresh:canRefreshFromHr(verdict),pickShift:SHIFT_REASONS.includes(verdict.reason),pick});
    keep(row,key,site.site,'error',listed.at(-1));
   }
@@ -284,15 +284,15 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
 
  // Caliber Punch Re-check (owner, 24 Nov 2026): the drivers and operators who punched on the biometric machine but get
  // no attendance from a card, set beside the cards with an error at the site of the punch on that date
- // (shared/caliber-punch-recheck.mjs). The punches are the site machines' (from HR Pulse) and the imported ones; a
+ // (shared/caliber-punch-recheck.mjs). The punches are the site machines' (from HR) and the imported ones; a
  // machine read that fails is said, and the imported punches are still used. The cards are put right through /pick
  // and /shift, so the same people and sites may do it.
- // The punches of the dates: the site machines' (from HR Pulse) and the imported ones. A machine read that fails is said.
+ // The punches of the dates: the site machines' (from HR) and the imported ones. A machine read that fails is said.
  const readPunches=async(from,to)=>{
   const machine={connected:false,error:''};
   const [machineList,importedList]=await Promise.all([
    Promise.resolve().then(()=>readHrPunchesWithDayBefore(hrPunches,{from,to})).then(answer=>{machine.connected=true;return machineDays(answer,{siteName:name=>hrSiteName(name)||name}).days;},
-    error=>{machine.error=error?.status===503?'Pulse-II is not connected to HR Pulse, so the machine punches could not be read.':'HR Pulse did not give the machine punches ('+(error?.message||'no answer')+').';return [];}),
+    error=>{machine.error=error?.status===503?'MIS is not connected to HR, so the machine punches could not be read.':'HR did not give the machine punches ('+(error?.message||'no answer')+').';return [];}),
    pool.query(IMPORTED_PUNCHES_SQL,[from,to]).then(result=>importedDays(result.rows.map(row=>({caliberCode:row.caliber_code,date:row.date,inTime:row.in_time,outTime:row.out_time,site:row.site})))).catch(error=>{if(error.code==='42P01'||/does not exist/.test(error.message))return [];throw error;}),
   ]);
   return {machine,machineList,importedList,days:mergeBiometricDays(machineList,importedList).filter(day=>day.date>=from&&day.date<=to)};
@@ -305,7 +305,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   for(const one of judgedSites.values())if(!list.some(site=>site.key===one.key))list.push({key:one.key,site:one.site});
   return list;
  };
- // What HR Pulse sent, by its site names (the machines that send), for the login's sites.
+ // What HR sent, by its site names (the machines that send), for the login's sites.
  const hrSitesOf=(scope,machineList)=>{const fromHr=new Map();for(const day of machineList){const name=day.site||'(no site)';fromHr.set(name,(fromHr.get(name)||0)+1);}
   return [...fromHr].filter(([site])=>siteAllowed(scope,siteNameOf(site))).map(([site,days])=>({site,days})).sort((a,b)=>b.days-a.days);};
 
@@ -353,7 +353,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  // The site names the right driver for one listed card. The employee comes from the Fetch box (its master line id).
  // Machine Category Re-check (owner, 24 Nov 2026): the saved VLB, ELB and LMV cards whose machine, or a trip's loading
  // machine, is of another category in the Equipment master than the book takes (shared/machine-category-recheck.mjs).
- // Read only: the card is put right on its own page (or the category in Pulse); the line leaves once it fits.
+ // Read only: the card is put right on its own page (or the category in Uptime); the line leaves once it fits.
  app.get('/api/caliber-recheck/machines',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session),{from,to}=period(req.query),started=Date.now();
   const [masters,cards]=await Promise.all([readMasters(pool).then(result=>result.rows),pool.query(MACHINE_CARDS_SQL,[from,to]).then(result=>result.rows)]);
@@ -375,7 +375,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  }));
 
  // Machine Roster (owner, 25 Nov 2026): every machine the Equipment master puts at each site of the login, by book
- // (shared/machine-roster.mjs). Read only: a machine is changed in Pulse.
+ // (shared/machine-roster.mjs). Read only: a machine is changed in Uptime.
  app.get('/api/caliber-recheck/roster',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session),started=Date.now();
   const masters=(await readMasters(pool)).rows.filter(row=>row.master_name==='Equipment master');

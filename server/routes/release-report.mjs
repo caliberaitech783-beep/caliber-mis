@@ -12,7 +12,7 @@ const istTime=date=>new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day
 // How the release was started, from the workflow event and its Run workflow choice.
 export function releaseTrigger(eventName,when){
  if(eventName==='schedule')return 'Scheduled window (GitHub timer)';
- if(String(when||'').startsWith('Scheduled window'))return 'Scheduled window (Pulse-II trigger)';
+ if(String(when||'').startsWith('Scheduled window'))return 'Scheduled window (MIS trigger)';
  if(String(when||'').startsWith('Urgent'))return 'Urgent release (approved by the owner on Telegram or by OTP)';
  return 'Run workflow';
 }
@@ -21,7 +21,7 @@ export function releaseReportMessage({status,trigger,commit,previous,live,change
  const done=status==='success';
  const short=value=>sha(value).slice(0,7)||'unknown';
  const lines=[
-  done?'✅ Pulse-II production release DONE':'❌ Pulse-II production release FAILED',
+  done?'✅ MIS production release DONE':'❌ MIS production release FAILED',
   `How: ${trigger}`,
   `${done?'Live at':'Ended at'}: ${istTime(at)}`,
   done?`Version: ${short(commit)} (before: ${short(previous)})`

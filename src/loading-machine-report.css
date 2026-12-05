@@ -106,7 +106,7 @@
 .lm-report .lm-tl-openable{margin:0 -6px;padding:3px 6px;border-radius:8px;cursor:pointer}
 .lm-report .lm-tl-openable:hover,.lm-report .lm-tl-openable:focus-visible{background:#f4f0fb;outline:none}
 .lm-report .lm-tl-picked,.lm-report .lm-tl-picked:hover{background:#ebe2fa;box-shadow:inset 4px 0 0 #5b3fa0}
-/* Owner, 15 Nov 2026: a breakdown in Pulse is black on the strip, over whatever colour is under it, and is not idle. */
+/* Owner, 15 Nov 2026: a breakdown in Uptime is black on the strip, over whatever colour is under it, and is not idle. */
 .lm-report .lm-part-bd{background:#141414}
 .lm-report .lm-bd{position:absolute;top:0;bottom:0;z-index:2;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#141414;border-left:2px solid #000;border-right:2px solid #000;color:#fff;font-size:12px;font-weight:800;white-space:nowrap;cursor:pointer}
 .lm-report .lm-tl-single .lm-bd{font-size:14px}
@@ -144,7 +144,7 @@
  .lm-report tr.lm-row-breakdown>td,.lm-report tr.lm-row-nohours>td,.lm-report tr.lm-line>td,.lm-report .lm-timeline,.lm-report .lm-timeline *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .lm-report .lm-tl-scroll{overflow:visible}
 }
-/* Breakdown in Pulse opens its details (owner, 16 Nov 2026): the status and the Pulse reference are buttons. */
+/* Breakdown in Uptime opens its details (owner, 16 Nov 2026): the status and the Uptime reference are buttons. */
 .lm-report .lm-bd-open{display:inline-flex;align-items:center;max-width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .lm-report .lm-bd-open:not(:has(.lm-status)){color:#8a1c1c;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .lm-report .lm-bd-open:hover .lm-status,.lm-report .lm-bd-open:focus-visible .lm-status{box-shadow:0 0 0 3px #b4232340}

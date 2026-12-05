@@ -1,7 +1,7 @@
-// Employee Master copied from HR Pulse every minute (owner, 23 Nov 2026: "Pulse HR is now the final authority for
-// employee master ... any data entered in Pulse HR should be auto synchronized on minute to minute basis").
+// Employee Master copied from HR every minute (owner, 23 Nov 2026: "Uptime HR is now the final authority for
+// employee master ... any data entered in Uptime HR should be auto synchronized on minute to minute basis").
 //
-// Every minute Pulse-II asks HR Pulse one small question, "what changed after number N?", and applies only those
+// Every minute MIS asks HR one small question, "what changed after number N?", and applies only those
 // people (shared/hr-employee-changes.mjs has the rules). When nothing changed, nothing is read from the database.
 //  - It starts only after a person has looked at the whole Preview on Sync all masters and applied it.
 //  - It stops by itself when one minute would switch off more than HR_COPY_STOP_LIMIT people, and waits for a
@@ -11,7 +11,7 @@
 //    change, or has not been able to copy for HR_COPY_SILENT_MINUTES.
 //  - Every night, from HR_MATCH_HOUR in India, both whole lists are matched once: whatever the minute copy missed
 //    is corrected, and the result ("the same" or what was corrected) is kept for the screen and told on Telegram
-//    when the lists were not the same. A site HR Pulse has no line for (Lalpeth) is left as it is.
+//    when the lists were not the same. A site HR has no line for (Lalpeth) is left as it is.
 import {planHrChanges,HR_CHANGE_EXISTING_FIELDS,HR_COPY_STOP_LIMIT,nameKey} from '../../shared/hr-employee-changes.mjs';
 import {recordNumber,employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
@@ -20,10 +20,10 @@ import {applyEmployeeSiteMove,EMPLOYEE_SITE_MOVE_SCHEMA} from '../routes/employe
 export const HR_COPY_STATE_KEY='hr_employee_copy';
 export const HR_COPY_INTERVAL_MS=60*1000;
 export const HR_COPY_SILENT_MINUTES=10;
-// While no server can reach HR Pulse (the key is missing), the people are told again this often.
+// While no server can reach HR (the key is missing), the people are told again this often.
 export const HR_COPY_DISCONNECTED_REMIND_MINUTES=60;
-export const HR_COPY_NOT_CONNECTED='Pulse-II is not connected to HR Pulse: the server setting HR_SYNC_KEY is missing. Nothing is being copied.';
-// A Refresh at a card reads HR Pulse's whole list; several presses within this time share one read.
+export const HR_COPY_NOT_CONNECTED='MIS is not connected to HR: the server setting HR_SYNC_KEY is missing. Nothing is being copied.';
+// A Refresh at a card reads HR's whole list; several presses within this time share one read.
 export const HR_REFRESH_KEEP_MS=20*1000;
 // What is held for a number and changes nothing for it: the person at the card is sent to HR.
 export const HR_REFRESH_BLOCKS=['bad-id','two-lines','no-name','other-name','old-person'];
@@ -41,7 +41,7 @@ const numberOf=field=>`NULLIF(substring(regexp_replace(upper(COALESCE(record_dat
 export const EXISTING_FOR_SQL=`SELECT id,master_name,jsonb_build_object(${HR_CHANGE_EXISTING_FIELDS.map(field=>`'${field}',record_data->'${field}'`).join(',')}) AS record_data
  FROM master_records WHERE master_name IN('Employee master','ERP Employee master')
  AND COALESCE(${numberOf('caliberId')},${numberOf('employeeId')},${numberOf('caliberCode')})=ANY($1::text[]) ORDER BY id`;
-// The people Pulse-II lists as on HR's list, with their site: the other half of the nightly match.
+// The people MIS lists as on HR's list, with their site: the other half of the nightly match.
 export const LISTED_SQL=`SELECT COALESCE(${numberOf('caliberId')},${numberOf('employeeId')},${numberOf('caliberCode')}) AS number,
  COALESCE(NULLIF(record_data->>'site',''),NULLIF(record_data->>'currentLocation',''),record_data->>'location','') AS site
  FROM master_records WHERE master_name IN('Employee master','ERP Employee master') AND COALESCE(record_data->>'hrListed','')<>'false'`;
@@ -88,11 +88,11 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
    for(let from=0;from<plan.updates.length;from+=CHUNK)await client.query(UPDATE_SQL,[JSON.stringify(plan.updates.slice(from,from+CHUNK).map(row=>({id:row.id,d:row.patch})))]);
    for(let from=0;from<plan.inserts.length;from+=CHUNK)await client.query(INSERT_SQL,[JSON.stringify(plan.inserts.slice(from,from+CHUNK))]);
    if(plan.offIds.length)await client.query(OFF_SQL,[plan.offIds,at]);
-   // Another site in HR Pulse: a dated move from today, kept in the site history and on the register of moves.
+   // Another site in HR: a dated move from today, kept in the site history and on the register of moves.
    const notMoved=[];
    for(const move of plan.moves){
     await client.query('SAVEPOINT hr_copy_move');
-    try{await applyEmployeeSiteMove(client,{employeeId:move.id,to:move.to,fromDate:istDate(now()),requestedBy:'hr-master',requestedName:'HR Pulse Employee Master',approvedBy:['HR Pulse'],card:{hrMaster:true},at});}
+    try{await applyEmployeeSiteMove(client,{employeeId:move.id,to:move.to,fromDate:istDate(now()),requestedBy:'hr-master',requestedName:'HR Employee Master',approvedBy:['HR'],card:{hrMaster:true},at});}
     catch(error){if(!error.status)throw error;await client.query('ROLLBACK TO SAVEPOINT hr_copy_move');notMoved.push({number:move.number,employeeId:move.employeeId,name:move.name,reason:'site-not-moved',detail:`The site could not be moved to ${move.to}: ${error.message}`});}
    }
    await client.query('COMMIT');
@@ -108,9 +108,9 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
   return [...kept,...nowHeld.map(item=>({...item,since:since.get(item.number+'|'+item.reason)||at}))].slice(-HELD_LIMIT);
  };
 
- // This server has no key for HR Pulse (the Azure setting HR_SYNC_KEY), so it can copy nothing.
+ // This server has no key for HR (the Azure setting HR_SYNC_KEY), so it can copy nothing.
  // On 23 Nov 2026 a release moved that key off the live server: the copy stood still for 22 minutes, Refresh at a
- // card could not ask HR Pulse, and nobody was told, because a server without the key simply skipped its minute.
+ // card could not ask HR, and nobody was told, because a server without the key simply skipped its minute.
  // Only the live server speaks (the test slot is never told about), and it speaks for itself: once it has been
  // without the key for HR_COPY_SILENT_MINUTES the release approvers are told on Telegram, and again every
  // HR_COPY_DISCONNECTED_REMIND_MINUTES while it lasts. The other slot may still be copying Employee Master at that
@@ -122,13 +122,13 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
   if(!keyMissingSince)keyMissingSince=now();
   if(now()-keyMissingSince<HR_COPY_SILENT_MINUTES*60*1000)return {skipped:'not connected'};
   const state=await readState();
-  // Before the copy from HR Pulse was ever started there is no connection to lose.
+  // Before the copy from HR was ever started there is no connection to lose.
   if(!state.started)return {skipped:'not connected'};
   const told=Date.parse(state.disconnected?.toldAt);
   if(Number.isFinite(told)&&now()-told<HR_COPY_DISCONNECTED_REMIND_MINUTES*60*1000)return {skipped:'not connected'};
   const toldAt=iso(),copied=Date.parse(state.lastOkAt),copying=Number.isFinite(copied)&&now()-copied<HR_COPY_SILENT_MINUTES*60*1000;
   await saveState({disconnected:{since:new Date(keyMissingSince).toISOString(),toldAt},...(copying?{}:{error:HR_COPY_NOT_CONNECTED})});
-  await tell(`hr-employee-copy:not-connected:${toldAt.slice(0,16)}`,`⛔ The live server of Pulse-II has not been connected to HR Pulse since ${istClock(keyMissingSince)} IST. Refresh at a card cannot ask HR Pulse${copying?'. Employee Master is still being copied by the other server':', and Employee Master changes and transfers are not coming'}.\nCause: the server setting HR_SYNC_KEY is missing on the live server. It must be saved on both slots and kept with each slot (Azure, App Service settings).`);
+  await tell(`hr-employee-copy:not-connected:${toldAt.slice(0,16)}`,`⛔ The live server of MIS has not been connected to HR since ${istClock(keyMissingSince)} IST. Refresh at a card cannot ask HR${copying?'. Employee Master is still being copied by the other server':', and Employee Master changes and transfers are not coming'}.\nCause: the server setting HR_SYNC_KEY is missing on the live server. It must be saved on both slots and kept with each slot (Azure, App Service settings).`);
   return {skipped:'not connected',told:true};
  }
  // The live server copied again: a later loss of the key is a new one, told afresh.
@@ -156,17 +156,17 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
    const numbers=new Set(),lines=[];
    do{
     feed=await hr.changes(after);
-    if(feed.ready===false){await saveState({lastRunAt:at,error:"HR Pulse's change list is not ready yet. The nightly match of both lists still runs."});return {ok:false,notReady:true};}
+    if(feed.ready===false){await saveState({lastRunAt:at,error:"HR's change list is not ready yet. The nightly match of both lists still runs."});return {ok:false,notReady:true};}
     for(const number of feed.numbers||[])numbers.add(String(number));
     lines.push(...(feed.employees||[]));
     latest=text(feed.latest)||after;after=latest;rounds++;
    }while(feed.more&&rounds<MAX_ROUNDS);
    if(!numbers.size){await saveState({lastRunAt:at,lastOkAt:at,seq:latest,error:'',failingSince:null,failureTold:false,...connectedAgain(state)});return {ok:true,changed:0};}
    const {plan,refusal,notMoved}=await copyPeople([...numbers],lines,{accepted:state.accepted||{},
-    decide:made=>made.summary.switchedOff>HR_COPY_STOP_LIMIT?`This minute's changes from HR Pulse would switch off ${count(made.summary.switchedOff)} people (removed ${count(made.summary.removed)}, marked LEFT ${count(made.summary.left)}). Nothing was applied. Open Preview on Sync all masters, check and apply.`:''});
+    decide:made=>made.summary.switchedOff>HR_COPY_STOP_LIMIT?`This minute's changes from HR would switch off ${count(made.summary.switchedOff)} people (removed ${count(made.summary.removed)}, marked LEFT ${count(made.summary.left)}). Nothing was applied. Open Preview on Sync all masters, check and apply.`:''});
    if(refusal){
     await saveState({lastRunAt:at,stopped:{at,reason:refusal,switchedOff:plan.summary.switchedOff},error:''});
-    await tell(`hr-employee-copy:stopped:${at}`,`⛔ Pulse-II stopped the Employee Master copy from HR Pulse at ${istClock(at)} IST.\n${refusal}`);
+    await tell(`hr-employee-copy:stopped:${at}`,`⛔ MIS stopped the Employee Master copy from HR at ${istClock(at)} IST.\n${refusal}`);
     return {ok:false,stopped:true,summary:plan.summary};
    }
    const nowHeld=[...plan.held,...notMoved],before=Array.isArray(state.held)?state.held:[];
@@ -174,13 +174,13 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
    const fresh=nowHeld.filter(item=>!before.some(old=>old.number===item.number&&old.reason===item.reason));
    const wrote=plan.updates.length+plan.inserts.length+plan.offIds.length+plan.moves.length>0;
    await saveState({lastRunAt:at,lastOkAt:at,seq:latest,held,error:'',failingSince:null,failureTold:false,...connectedAgain(state),...(wrote?{lastChangeAt:at,lastSummary:plan.summary}:{})});
-   if(fresh.length)await tell(`hr-employee-copy:held:${at}`,`⚠️ Employee Master copy from HR Pulse: ${count(fresh.length)} change${fresh.length===1?' is':'s are'} held for a person to look at (Sync all masters).\n${fresh.slice(0,5).map(item=>`${item.employeeId} ${item.name}: ${item.detail}`).join('\n')}`);
+   if(fresh.length)await tell(`hr-employee-copy:held:${at}`,`⚠️ Employee Master copy from HR: ${count(fresh.length)} change${fresh.length===1?' is':'s are'} held for a person to look at (Sync all masters).\n${fresh.slice(0,5).map(item=>`${item.employeeId} ${item.name}: ${item.detail}`).join('\n')}`);
    return {ok:true,changed:numbers.size,summary:plan.summary,held:nowHeld.length};
   }catch(error){
-   const at=iso(),since=state.failingSince||at,message=error?.status?error.message:'The copy from HR Pulse failed. Existing data retained.';
+   const at=iso(),since=state.failingSince||at,message=error?.status?error.message:'The copy from HR failed. Existing data retained.';
    const silent=now()-Date.parse(since)>=HR_COPY_SILENT_MINUTES*60*1000;
    await saveState({lastRunAt:at,error:message,failingSince:since,...(silent&&!state.failureTold?{failureTold:true}:{})}).catch(()=>{});
-   if(silent&&!state.failureTold)await tell(`hr-employee-copy:silent:${since}`,`⚠️ Pulse-II has not been able to copy Employee Master from HR Pulse since ${istClock(since)} IST.\n${message}`);
+   if(silent&&!state.failureTold)await tell(`hr-employee-copy:silent:${since}`,`⚠️ MIS has not been able to copy Employee Master from HR since ${istClock(since)} IST.\n${message}`);
    return {ok:false,error:message};
   }finally{
    if(locked)await guard.query('SELECT pg_advisory_unlock(709224112)').catch(()=>{});
@@ -188,7 +188,7 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
   }
  }
 
- // Both whole lists matched: HR Pulse's people, and the people Pulse-II lists at the sites HR Pulse covers. What the
+ // Both whole lists matched: HR's people, and the people MIS lists at the sites HR covers. What the
  // minute copy missed is corrected by the same rules. `force`: a person asked for it now.
  async function match({by='',force=false}={}){
   if(!hr.configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
@@ -200,27 +200,27 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
    const at=iso(),day=istDate(now());
    try{
     const lines=(await hr.employees()).employees||[];
-    if(!lines.length)throw fail(502,'HR Pulse returned no Employee Master. Nothing was changed.');
+    if(!lines.length)throw fail(502,'HR returned no Employee Master. Nothing was changed.');
     const covered=new Set(lines.map(line=>canonicalSiteName(hrSiteName(line.site))).filter(Boolean));
     const numbers=new Set(lines.map(line=>employeeNumber(line.employeeId)).filter(Boolean)),hrPeople=numbers.size;
     let listedHere=0;
-    // A site of ours that HR Pulse has no line for is not covered by it: its people are left as they are.
+    // A site of ours that HR has no line for is not covered by it: its people are left as they are.
     for(const row of (await pool.query(LISTED_SQL)).rows){if(row.number&&covered.has(canonicalSiteName(text(row.site)))){listedHere++;numbers.add(String(row.number));}}
     const {plan,refusal,notMoved}=await copyPeople([...numbers],lines,{accepted:state.accepted||{},
      decide:made=>made.summary.switchedOff>HR_COPY_STOP_LIMIT?`The match of both lists would switch off ${count(made.summary.switchedOff)} people (removed ${count(made.summary.removed)}, marked LEFT ${count(made.summary.left)}). Nothing was applied. Open Preview on Sync all masters, check and apply.`:''});
     if(refusal){
      await saveState({matchTriedAt:at,stopped:{at,reason:refusal,switchedOff:plan.summary.switchedOff},lastMatch:{at,day,by:text(by).slice(0,120),stopped:true,hrLines:lines.length,hrPeople,listedHere}});
-     await tell(`hr-employee-copy:stopped:${at}`,`⛔ Pulse-II stopped the Employee Master copy from HR Pulse at ${istClock(at)} IST.\n${refusal}`);
+     await tell(`hr-employee-copy:stopped:${at}`,`⛔ MIS stopped the Employee Master copy from HR at ${istClock(at)} IST.\n${refusal}`);
      return {ok:false,stopped:true,summary:plan.summary};
     }
     const nowHeld=[...plan.held,...notMoved],held=heldAfter(state.held,[...numbers],nowHeld,at),s=plan.summary;
     const corrected=s.added+s.updated+s.removed+s.left+s.moved,same=corrected===0;
     const lastMatch={at,day,by:text(by).slice(0,120),same,hrLines:lines.length,hrPeople,listedHere,summary:s,held:nowHeld.length};
     await saveState({matchTriedAt:at,lastMatch,held,...(same?{}:{lastChangeAt:at,lastSummary:s})});
-    if(!same&&!force)await tell(`hr-employee-copy:match:${day}`,`⚠️ Employee Master, nightly match with HR Pulse (${day}): the two lists were not the same. Corrected in Pulse-II: ${count(s.added)} added, ${count(s.updated)} updated, ${count(s.removed)} removed, ${count(s.left)} marked LEFT, ${count(s.moved)} moved. Held for a person: ${count(nowHeld.length)}.`);
+    if(!same&&!force)await tell(`hr-employee-copy:match:${day}`,`⚠️ Employee Master, nightly match with HR (${day}): the two lists were not the same. Corrected in MIS: ${count(s.added)} added, ${count(s.updated)} updated, ${count(s.removed)} removed, ${count(s.left)} marked LEFT, ${count(s.moved)} moved. Held for a person: ${count(nowHeld.length)}.`);
     return {ok:true,...lastMatch};
    }catch(error){
-    await saveState({matchTriedAt:at,matchError:error?.status?error.message:'The match with HR Pulse failed. Existing data retained.'}).catch(()=>{});
+    await saveState({matchTriedAt:at,matchError:error?.status?error.message:'The match with HR failed. Existing data retained.'}).catch(()=>{});
     throw error;
    }
   })().finally(()=>{matching=null;});
@@ -229,15 +229,15 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
  // A person has looked at the whole Preview and applied it: the minute copy starts, or starts again after a stop.
  const start=async({by=''}={})=>{const at=iso(),state=await readState();return saveState({started:true,startedAt:state.startedAt||at,startedBy:state.startedBy||text(by).slice(0,120),stopped:null,resumedAt:state.stopped?at:state.resumedAt||null,error:'',failingSince:null,failureTold:false});};
 
- // An administrator has looked at a changed name and accepts it: that person is copied now, from HR Pulse's list.
+ // An administrator has looked at a changed name and accepts it: that person is copied now, from HR's list.
  async function accept(number,{by=''}={}){
   const wanted=employeeNumber(number);
   if(!wanted)throw fail(400,'Choose a held change.');
   const state=await readState(),item=(state.held||[]).find(entry=>entry.number===wanted);
   if(!item)throw fail(404,'This change is no longer held.');
-  if(!['other-name','old-person'].includes(item.reason))throw fail(409,'This one is corrected in HR Pulse; it cannot be accepted here.');
+  if(!['other-name','old-person'].includes(item.reason))throw fail(409,'This one is corrected in HR; it cannot be accepted here.');
   const lines=((await hr.employees()).employees||[]).filter(line=>employeeNumber(line.employeeId)===wanted);
-  if(lines.length!==1)throw fail(409,lines.length?`CMLL${wanted} is on ${lines.length} lines in HR Pulse. It has to be corrected there.`:`HR Pulse no longer holds CMLL${wanted}.`);
+  if(lines.length!==1)throw fail(409,lines.length?`CMLL${wanted} is on ${lines.length} lines in HR. It has to be corrected there.`:`HR no longer holds CMLL${wanted}.`);
   const accepted={...(state.accepted||{}),[wanted]:nameKey(lines[0].name)};
   const {plan,notMoved}=await copyPeople([wanted],lines,{accepted});
   const at=iso(),held=heldAfter(state.held,[wanted],[...plan.held,...notMoved],at);
@@ -247,10 +247,10 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
 
  // One person now, asked for at a card (owner, 23 Nov 2026: "ID not found. Please contact your HR team. And there one
  // refresh button should be there. If [it] is added and then the refresh button is done and it is showing from HR
- // Pulse, then it should allow to move further"). The rules are the minute copy's own, for that number alone, on HR
- // Pulse's list as it is at this moment: the person at the card does not wait for the minute, and Refresh works
+ // Uptime, then it should allow to move further"). The rules are the minute copy's own, for that number alone, on HR
+ // Uptime's list as it is at this moment: the person at the card does not wait for the minute, and Refresh works
  // before the minute copy has been started or while it is stopped (the stop is about many people at once).
- // A number HR Pulse does not hold changes nothing here: a Refresh never switches anyone off.
+ // A number HR does not hold changes nothing here: a Refresh never switches anyone off.
  let list=null;
  const hrLines=()=>{
   if(!list||now()-list.at>=HR_REFRESH_KEEP_MS){
@@ -263,7 +263,7 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
  async function person(number,{by=''}={}){
   const wanted=employeeNumber(number);
   if(!wanted)throw fail(400,'Enter a valid Employee ID or Caliber ID.');
-  if(!hr.configured())throw fail(503,'HR Pulse is not connected to Pulse-II yet, so it could not be asked.');
+  if(!hr.configured())throw fail(503,'HR is not connected to MIS yet, so it could not be asked.');
   const lines=(await hrLines()).filter(line=>employeeNumber(line.employeeId)===wanted);
   if(!lines.length)return {found:false,changed:false,blocked:null};
   const state=await readState();
@@ -281,7 +281,7 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
    held:Array.isArray(state.held)?state.held:[],stopped:state.stopped||null,error:text(state.error),stopLimit:HR_COPY_STOP_LIMIT,everySeconds:HR_COPY_INTERVAL_MS/1000,connected:hr.configured(),
    lastMatch:state.lastMatch||null,matchHour:HR_MATCH_HOUR};
  };
- const run=()=>void tick().catch(error=>console.error('Employee Master copy from HR Pulse failed',error?.message));
+ const run=()=>void tick().catch(error=>console.error('Employee Master copy from HR failed',error?.message));
  return {tick,start,accept,person,match,notConnected,status,
   startTimer({firstDelayMs=90*1000}={}){if(timer||first)return;first=setTimeout(()=>{first=null;run();timer=setInterval(run,HR_COPY_INTERVAL_MS);timer.unref?.();},firstDelayMs);first.unref?.();},
   stopTimer(){clearTimeout(first);clearInterval(timer);first=null;timer=null;}};

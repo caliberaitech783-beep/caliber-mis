@@ -44,7 +44,7 @@ test('ticket target visibility matches creator, Manager role and site, or Admin 
   assert.match(route,/res\.json\(\{kind:'ticket',reference,record:ticket\}\)/);
 });
 
-test('request target visibility is rebuilt from the live profile and uses Info Pulse scope',()=>{
+test('request target visibility is rebuilt from the live profile and uses Info Uptime scope',()=>{
   assert.match(route,/currentDashboardAuthorization\(req\.session\)/);
   assert.match(route,/infoPulseRequestScope\(authorization\.session,authorization\.user\)/);
   assert.match(route,/authorization\.session\.assignedRole==='Production User'[\s\S]*requesterLogin[\s\S]*===login/);

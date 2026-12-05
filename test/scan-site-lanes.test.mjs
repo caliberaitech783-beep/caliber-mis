@@ -35,7 +35,7 @@ test('one site waiting on Gemini does not hold up another site',async t=>{
  releaseSasti();
 });
 
-test('Pulse-II leaves a site to its live engine and reads the others itself',async t=>{
+test('MIS leaves a site to its live engine and reads the others itself',async t=>{
  const started=[];
  const ocrForLane=lane=>({async recognize(){started.push(lane);throw Object.assign(Error('test reader'),{provider:'gemini'});},close(){}});
  const {db,scans,addCard}=await scanServer(t,{enginesExternal:true,scanLanes:true,lanePerSite:1,ocrForLane});

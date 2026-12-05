@@ -7,7 +7,7 @@ const state=path.join(process.env.LOCALAPPDATA,'CaliberERP');
 const config=JSON.parse(await readFile(path.join(state,'database.json'),'utf8'));
 const connection=JSON.parse(await readFile(path.join(state,'pulse-master-session.json'),'utf8'));
 const sourceResponse=await fetch('https://pulse.cmll.in/api/masters?names='+encodeURIComponent(PULSE_MASTER_NAMES.join('|')),{headers:{Authorization:`Bearer ${connection.token}`},signal:AbortSignal.timeout(45000)});
-if(!sourceResponse.ok)throw new Error(`Pulse master verification failed with HTTP ${sourceResponse.status}`);
+if(!sourceResponse.ok)throw new Error(`Uptime master verification failed with HTTP ${sourceResponse.status}`);
 const source=await sourceResponse.json();
 const client=new pg.Client({host:'127.0.0.1',port:config.port,user:config.user,password:config.password,database:config.database});
 await client.connect();

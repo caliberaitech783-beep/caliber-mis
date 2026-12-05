@@ -107,15 +107,15 @@ const waiting=normalise([
  vlb(31,'T1',[trip('EX6','05:40','06:00'),trip('EX6','06:40','07:00')]),vlb(32,'T2',[trip('EX6','05:44','06:30'),trip('EX6','06:44','07:05')]),
  vlb(33,'T3',[trip('EX6','05:48','06:20'),trip('EX6','06:48','07:10')]),vlb(34,'T4',[trip('EX6','05:52','06:37'),trip('EX6','06:55','07:15')]),
  vlb(35,'T5',[trip('EX6','06:10','06:30')]),
- // Pulse shows a breakdown of EX6 from 06:15 to 06:35 India time.
+ // Uptime shows a breakdown of EX6 from 06:15 to 06:35 India time.
  elb(36,106,'EX6',{pulseBreakdowns:[{reference:'BD-7',description:'Hose burst',start:'2026-12-14T00:45:00.000Z',end:'2026-12-14T01:05:00.000Z',shiftStart:'2026-12-14T00:45:00.000Z',shiftEnd:'2026-12-14T01:05:00.000Z'}]})
 ]);
 const ex6Assets=[...assets,{id:'106',door:'EX6',site:'Site A',kind:'equipment',group:'Excavator',name:'SAMPLE EXCAVATOR'}];
-// EX6 as Pulse is read when the report opens with no breakdown of it, and as its ELB card copied the breakdown when saved.
+// EX6 as Uptime is read when the report opens with no breakdown of it, and as its ELB card copied the breakdown when saved.
 const ex6=machineShifts(waiting,{assets:ex6Assets,pulseBreakdowns:[]}).find(e=>e.door==='EX6');
 const ex6bd=machineShifts(waiting,{assets:ex6Assets}).find(e=>e.door==='EX6');
 
-test('an idle stop names the tipper trips delayed in it and the breakdown Pulse shows inside it',()=>{
+test('an idle stop names the tipper trips delayed in it and the breakdown Uptime shows inside it',()=>{
  assert.equal(WAIT_LIMIT,15,'the limit of the Trip Timing & Gap Report');
  const stops=ex6.stopList.map(s=>[s.from.clock,s.to.clock,s.minutes,s.band,s.delayed.map(d=>[d.door,d.unloadedAt,d.loadedAt,d.waited,d.inside]),s.breakdown]);
  assert.deepEqual(stops,[
@@ -264,8 +264,8 @@ test('Step 3 leaves First and Last loading, Shift hours, Hours in BD and Not jud
 
 test('the screen shows working and idle time first, keeps the old list as a second view and the totals at the foot',()=>{
  const screen=fs.readFileSync(new URL('../src/loading-machine-report.jsx',import.meta.url),'utf8');
- // Owner, 17 Nov 2026: BD hours (Pulse + ELB) and BD mismatch sit between the two (test/bd-hours-report.test.mjs).
- assert.match(screen,/\[\['idle','Machine working and idle time'\],\['bd','BD hours \(Pulse \+ ELB\)'\],\['mismatch','BD mismatch'\],\['rows','All machines list'\]\]/);
+ // Owner, 17 Nov 2026: BD hours (Uptime + ELB) and BD mismatch sit between the two (test/bd-hours-report.test.mjs).
+ assert.match(screen,/\[\['idle','Machine working and idle time'\],\['bd','BD hours \(Uptime \+ ELB\)'\],\['mismatch','BD mismatch'\],\['rows','All machines list'\]\]/);
  assert.match(screen,/const work=\[column\('trips','Trips loaded'\),column\('percent','% of shift worked'[^\n]*column\('hoursWorked','Hours worked'/,'% of shift worked sits between Trips loaded and Hours worked');
  // Step 2 is the date by shift table (owner, 15 Nov 2026), with its All dates line at the foot of the grid.
  assert.equal(screen.match(/isTotalRow=\{isTotal\}/g).length,3,'site, category and machine tables keep their total line at the foot');
@@ -299,7 +299,7 @@ test('pressing a machine opens its shift time-line: the strip, then every loadin
  assert.match(screen,/onOpenAll=\{\(\)=>openSlot\(shifts\.total\)\}[^\n]*\n[^\n]*allPicked=\{allShifts\}/);
  assert.match(screen,/const openSlot=\(row,pick=only\)=>\{setSlot\(row\.total\?null:/);
  assert.match(screen,/rows=\{lines\} columns=\{tripColumns\(manyLines,manySites\)\}[^\n]*rowClassName=\{l=>lineClass\(l\)[^\n]*onRowClick=\{l=>setCard\(l\.to\.recordId\)\}/);
- assert.match(screen,/column\('delayedCount','Tipper trips delayed'/);assert.match(screen,/column\('breakdown','Breakdown in Pulse'/);
+ assert.match(screen,/column\('delayedCount','Tipper trips delayed'/);assert.match(screen,/column\('breakdown','Breakdown in Uptime'/);
  // With a band chosen, the machines of the shift are followed by the stops of that band, so the delayed trips show without another press.
  assert.match(screen,/\{band&&<ReportSection key=\{'lm-bandstops-'[^\n]*\n[^\n]*rows=\{bandStops\} columns=\{tripColumns\(true,manySites\)\}/);
  // Owner, 16 Nov 2026: every list opened from All sites names the site; Step 2 keeps one line per date and site.
@@ -323,7 +323,7 @@ test('a piece of the strip reads in full: the loading before, each turn of colou
  assert.equal(pieceText(p),'06:10 loading (T5) → 06:15 turned orange → 06:30 turned red → 06:40 next loading (T1) · 30 min idle · 20+ min · 2 tipper trips delayed');
  // The same gap with 20 minutes of breakdown in it: the breakdown and its end take their place among the turns.
  const q=shiftTimeline(ex6bd).pieces.find(x=>x.gap===30);
- assert.equal(pieceText(q),'06:10 loading (T5) → 06:15 breakdown → 06:35 breakdown over, orange → 06:40 next loading (T1) · 30 min between loadings, 20 min of it in breakdown · 10 min idle · 5 to 10 min · 1 tipper trip delayed · Breakdown in Pulse: BD-7 · Hose burst · 06:15 to 06:35');
+ assert.equal(pieceText(q),'06:10 loading (T5) → 06:15 breakdown → 06:35 breakdown over, orange → 06:40 next loading (T1) · 30 min between loadings, 20 min of it in breakdown · 10 min idle · 5 to 10 min · 1 tipper trip delayed · Breakdown in Uptime: BD-7 · Hose burst · 06:15 to 06:35');
 });
 
 test('screens asking for the same dates share one reading of the log books; Refresh reads again',async()=>{
@@ -381,15 +381,15 @@ test('the strip draws the breakdown black with its clock times, and the hours co
  assert.equal(line.bdMinutes,20);
  // The breakdown's tags come first.
  assert.deepEqual(clockTags(line,{width:2,lanes:3}).filter(g=>g.breakdown).map(g=>g.text),['06:15 BD','06:35 BD over']);
- assert.equal(breakdownText(line.breakdowns[0]),'Breakdown · 06:15 to 06:35 · 20 min in this shift · Pulse BD-7 · Reason: Hose burst · Restored (from 14/12 06:15 to 14/12 06:35)');
- assert.equal(breakdownText({...line.breakdowns[0],minutes:135,ongoing:true}),'Breakdown · 06:15 to 06:35 · 2 h 15 min in this shift · Pulse BD-7 · Reason: Hose burst · Still open in Pulse (started 14/12 06:15)');
+ assert.equal(breakdownText(line.breakdowns[0]),'Breakdown · 06:15 to 06:35 · 20 min in this shift · Uptime BD-7 · Reason: Hose burst · Restored (from 14/12 06:15 to 14/12 06:35)');
+ assert.equal(breakdownText({...line.breakdowns[0],minutes:135,ongoing:true}),'Breakdown · 06:15 to 06:35 · 2 h 15 min in this shift · Uptime BD-7 · Reason: Hose burst · Still open in Uptime (started 14/12 06:15)');
 });
 
-test('Pulse read when the report opens wins over the copy on the ELB card, and a machine down all shift is drawn black',()=>{
+test('Uptime read when the report opens wins over the copy on the ELB card, and a machine down all shift is drawn black',()=>{
  const feed=[
   {ref:'BD-21',site:'Site A',door:'EX6',start:'2026-12-14T00:40:00.000Z',end:'2026-12-14T01:10:00.000Z',status:'Closed',reason:'Engine overheating'},
   {ref:'BD-22',site:'Site B',door:'EX6',start:'2026-12-14T00:40:00.000Z',end:null,status:'Ongoing',reason:'Another site'},
-  // EX5 has no ELB and no loading: Pulse shows it down for the whole shift, 05:00 to 13:00 India time, still open.
+  // EX5 has no ELB and no loading: Uptime shows it down for the whole shift, 05:00 to 13:00 India time, still open.
   {ref:'BD-23',site:'Site A',door:'EX5',start:'2026-12-13T22:00:00.000Z',end:null,status:'Ongoing',reason:'Gear box'}
  ];
  const live=machineShifts(waiting,{assets:ex6Assets,pulseBreakdowns:feed}).find(e=>e.door==='EX6');
@@ -397,13 +397,13 @@ test('Pulse read when the report opens wins over the copy on the ELB card, and a
  assert.deepEqual(['minutes','band'].map(k=>live.lines.find(l=>l.gap===30)[k]),[0,'ok'],'a gap wholly in breakdown is no idle stop');
  const all=machineShifts(records,{assets,fleet,batches,pulseBreakdowns:feed,now:Date.parse('2026-12-14T09:00:00.000Z')});
  const ex5=all.find(e=>e.door==='EX5');
- assert.deepEqual([ex5.state,ex5.statusLabel,ex5.bdMinutes],['breakdown','Breakdown in Pulse',480]);
+ assert.deepEqual([ex5.state,ex5.statusLabel,ex5.bdMinutes],['breakdown','Breakdown in Uptime',480]);
  const line=shiftTimeline(ex5);
  assert.deepEqual([line.pieces.length,line.empty,line.breakdowns.map(b=>[b.from,b.to,b.ongoing])],[0,{from:0,to:480},[[0,480,true]]]);
- assert.equal(shiftTimeline(find('EX5')),null,'without Pulse there is nothing to draw');
+ assert.equal(shiftTimeline(find('EX5')),null,'without Uptime there is nothing to draw');
 });
 
-test('the report reads Pulse breakdowns of the chosen dates and sites only, and never waits long for Pulse',async()=>{
+test('the report reads Uptime breakdowns of the chosen dates and sites only, and never waits long for Uptime',async()=>{
  const rows=[
   {ref:'A',site:'Site A',door:'EX1',start:'2026-11-07 08:10',closedAt:'2026-11-07 10:25',status:'Closed',description:'Hydraulic hose burst'},
   {ref:'B',site:'Site A',door:'EX1',start:'2026-10-01 08:10',closedAt:'2026-10-01 09:00'},
@@ -415,12 +415,12 @@ test('the report reads Pulse breakdowns of the chosen dates and sites only, and 
  const list=reportBreakdowns(rows,{from:'2026-11-07',to:'2026-11-07',siteAllowed:site=>site!=='Site Z'});
  assert.deepEqual(list.map(r=>[r.ref,r.start,r.end,r.status,r.reason]),[
   ['A','2026-11-07T02:40:00.000Z','2026-11-07T04:55:00.000Z','Closed','Hydraulic hose burst'],
-  // Moved to idle in Pulse: the breakdown ends when the machine went idle.
+  // Moved to idle in Uptime: the breakdown ends when the machine went idle.
   ['D','2026-11-07T02:40:00.000Z','2026-11-07T03:30:00.000Z','Restored','Pump'],
   ['F','2026-11-05T02:40:00.000Z',null,'Ongoing','Electrical']
  ]);
  const slow=await readReportBreakdowns(()=>new Promise(()=>{}),{from:'2026-11-07',to:'2026-11-07',waitMs:20});
- assert.deepEqual(slow,{pulseBreakdowns:null,pulseBreakdownsError:'Pulse did not answer in time.'});
+ assert.deepEqual(slow,{pulseBreakdowns:null,pulseBreakdownsError:'Uptime did not answer in time.'});
  const fine=await readReportBreakdowns(async()=>rows,{from:'2026-11-07',to:'2026-11-07'});
  assert.equal(fine.pulseBreakdowns.length,4);
  const route=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');

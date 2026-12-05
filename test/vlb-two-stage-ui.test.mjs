@@ -44,7 +44,7 @@ const fleet=[
  {assetId:'8',door:'G-08',equipmentName:'Grader',trips:0,sourceCards:0,saved_at:null,skipped:false,draft:null},
 ];
 
-test('ELB has Working and Breakdown details tabs and fetches Pulse for each machine before saving',async()=>{
+test('ELB has Working and Breakdown details tabs and fetches Uptime for each machine before saving',async()=>{
  const h=hooks(),calls=[];let lastDeps,cleanup;
  const useEffect=(fn,deps)=>{if(!lastDeps||deps.some((v,i)=>v!==lastDeps[i])){cleanup?.();lastDeps=deps;cleanup=fn();}};
  const pulse={shiftHours:8,breakdownHours:1.5,breakdowns:[{reference:'BD-1',description:'Hydraulic leak',start:'2026-11-02T03:30:00Z',end:'2026-11-02T05:00:00Z',status:'Restored',hours:1.5}],fetchedAt:'2026-11-02T08:00:00Z'};
@@ -57,14 +57,14 @@ test('ELB has Working and Breakdown details tabs and fetches Pulse for each mach
  assert.equal(fleetDraftFields({...fleet[1],logbook:{shiftStatus:'maintenance',openingHmr:120,closingHmr:120}}).openingHmr,'120');
  const batch={id:'batch1',name:'B01',site:'Jayant OC',report_date:'2026-11-02',shift:'S1',fleet,statuses};
  const render=()=>{h.reset();return VlbFleetStepper({session:{token:'t'},batch,options:{employees:[{id:'5',name:'Ramesh',caliberId:'C5',site:'Jayant OC'},{id:'6',name:'Other site employee',caliberId:'C6',site:'Sasti OC'}]},onChanged(){},onDismiss(){}})};
- let tree=render();assert.equal(button(tree,'Next').props.disabled,true,'waits for Pulse instead of treating pending data as zero');
+ let tree=render();assert.equal(button(tree,'Next').props.disabled,true,'waits for Uptime instead of treating pending data as zero');
  await new Promise(setImmediate);tree=render();let html=renderToStaticMarkup(tree);
- assert.match(calls[0].url,/\/breakdowns\?manualShift=$/,'Jayant uses the batch Shift Master duration for the Pulse lookup');
+ assert.match(calls[0].url,/\/breakdowns\?manualShift=$/,'Jayant uses the batch Shift Master duration for the Uptime lookup');
  assert.deepEqual(nodes(tree,n=>n.props.role==='tab').map(n=>n.props.children),['Working',['Breakdown details',' (1)'],'Previous ELB entries']);
  assert.equal(nodes(tree,n=>n.props['aria-label']==='Shift status').length,0,'the six status selectors are removed');
  assert.match(html,/Caliber ID/);assert.match(html,/Select Caliber ID/);assert.match(html,/C5 · Ramesh/);assert.doesNotMatch(html,/C6|Other site employee/);
  assert.match(html,/1.500/);assert.match(html,/Hydraulic leak/);assert.match(html,/BD-1/);
- assert.equal(nodes(tree,n=>n.type==='input'&&n.props['aria-label']==='Breakdown Hrs').length,0,'Pulse total is read only');
+ assert.equal(nodes(tree,n=>n.type==='input'&&n.props['aria-label']==='Breakdown Hrs').length,0,'Uptime total is read only');
  const tabs=nodes(tree,n=>n.props.role==='tab');tabs[1].props.onClick();tree=render();assert.equal(nodes(tree,n=>n.props.id==='elb-breakdown-panel')[0].props.hidden,false);
  tabs[0].props.onClick();tree=render();
  const inputs=nodes(tree,n=>n.type==='input');inputs.filter(n=>n.props.step==='0.01')[0].props.onChange({target:{value:'1200'}});inputs.filter(n=>n.props.step==='0.01')[1].props.onChange({target:{value:'1206.5'}});nodes(tree,n=>n.type==='select'&&n.props['data-elb-entry']==='operator')[0].props.onChange({target:{value:'5'}});
@@ -72,7 +72,7 @@ test('ELB has Working and Breakdown details tabs and fetches Pulse for each mach
  const closing=nodes(tree,n=>n.props['data-elb-entry']==='closing-hmr')[0];
  closing.props.onChange({target:{value:'1207'}});
  tree=render();
- assert.match(renderToStaticMarkup(tree),/Working HMR and Pulse breakdown hours exceed the shift hours/);
+ assert.match(renderToStaticMarkup(tree),/Working HMR and Uptime breakdown hours exceed the shift hours/);
  assert.equal(nodes(tree,n=>n.props['aria-describedby']==='elb-hours-conflict')[0].props.value,'');
  closing.props.onChange({target:{value:'1206.5'}});
  tree=render();
@@ -130,7 +130,7 @@ test('Dudhicau West PL82 opens in a stable editor outside the machine table',asy
  assert.match(renderToStaticMarkup(render()),/id="vlb-fleet-stepper-title">PL82/);
 });
 
-test('switching machines ignores late Pulse responses and failed lookups show retry instead of zero',async()=>{
+test('switching machines ignores late Uptime responses and failed lookups show retry instead of zero',async()=>{
  const h=hooks(),pending=[];let lastDeps,cleanup;
  const useEffect=(fn,deps)=>{if(!lastDeps||deps.some((v,i)=>v!==lastDeps[i])){cleanup?.();lastDeps=deps;cleanup=fn();}};
  const fetch=(url,request)=>request.method==='GET'?new Promise(resolve=>pending.push({url,resolve})):Promise.resolve({ok:true,json:async()=>({})});
@@ -139,8 +139,8 @@ test('switching machines ignores late Pulse responses and failed lookups show re
  const render=()=>{h.reset();return VlbFleetStepper({session:{token:'t'},batch,options:{employees:[]}})};
  let tree=render();await button(tree,'Skip').props.onClick();tree=render();assert.equal(pending.length,2);
  pending[0].resolve({ok:true,json:async()=>({breakdownHours:7,breakdowns:[],fetchedAt:'2026-11-02'})});await new Promise(setImmediate);tree=render();assert.doesNotMatch(renderToStaticMarkup(tree),/7\.000/);assert.equal(button(tree,'Next').props.disabled,true);
- pending[1].resolve({ok:false,status:503,json:async()=>({error:'Pulse offline'})});await new Promise(setImmediate);tree=render();assert.match(renderToStaticMarkup(tree),/Pulse offline/);assert.equal(button(tree,'Next').props.disabled,true);
- button(tree,'Retry Pulse').props.onClick();tree=render();pending[2].resolve({ok:true,json:async()=>({breakdownHours:0,breakdowns:[],fetchedAt:'2026-11-02'})});await new Promise(setImmediate);tree=render();assert.match(renderToStaticMarkup(tree),/No breakdown found/);assert.equal(button(tree,'Next').props.disabled,false);cleanup?.();
+ pending[1].resolve({ok:false,status:503,json:async()=>({error:'Uptime offline'})});await new Promise(setImmediate);tree=render();assert.match(renderToStaticMarkup(tree),/Uptime offline/);assert.equal(button(tree,'Next').props.disabled,true);
+ button(tree,'Retry Uptime').props.onClick();tree=render();pending[2].resolve({ok:true,json:async()=>({breakdownHours:0,breakdowns:[],fetchedAt:'2026-11-02'})});await new Promise(setImmediate);tree=render();assert.match(renderToStaticMarkup(tree),/No breakdown found/);assert.equal(button(tree,'Next').props.disabled,false);cleanup?.();
 });
 
 test('holds panel lists held assets with the express transfer button and walks through OTP verification',async()=>{

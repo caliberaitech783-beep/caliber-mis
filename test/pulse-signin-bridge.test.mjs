@@ -4,7 +4,7 @@ import {createPulseSignInBridge} from '../server/services/pulse-signin-bridge.mj
 import {PGlite} from '@electric-sql/pglite';
 import {registerMasterSync} from '../server/routes/master-sync.mjs';
 
-test('automatic connection sends only the posting user grant to fixed HTTPS Pulse and never sends a password',async()=>{
+test('automatic connection sends only the posting user grant to fixed HTTPS Uptime and never sends a password',async()=>{
  const actors=[],calls=[];
  const bridge=createPulseSignInBridge({pool:{query:async(sql,args)=>{actors.push(args[0]);return {rows:args[0]==='missing'?[]:[{grant_token:'server-only-grant'}]}}},fetchImpl:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});assert.equal(options.redirect,'error');return Response.json([])}});
  await bridge.start();try{
@@ -31,11 +31,11 @@ test('real session selection requires the card owner and a relevant assigned MIS
  await db.query("UPDATE auth_sessions SET permissions='{}'");await assert.rejects(()=>bridge.request('requests',{},'owner'),error=>error.status===401);
 });
 
-test('an unavailable Oracle connection does not hide the automatic Pulse connection',async()=>{
+test('an unavailable Oracle connection does not hide the automatic Uptime connection',async()=>{
  const routes=new Map();registerMasterSync({get:(url,...handlers)=>routes.set(url,handlers.at(-1)),post(){}},{pool:{query:async()=>({rows:[]})},pulse:{status:()=>({connected:true})},erp:{status:async()=>{throw Error('unavailable')}},requireSession(){},requireAdministrator(){}});
  let result;await routes.get('/api/master-sync')({}, {set(){return this},json(data){result=data}},error=>{throw error});
- assert.equal(result.masters.find(row=>row.name==='Region master')?.source,'Pulse');
- assert.equal(result.masters.find(row=>row.source==='Pulse').connected,true);assert.match(result.masters.find(row=>row.source==='Oracle').error,/Oracle connection/);
+ assert.equal(result.masters.find(row=>row.name==='Region master')?.source,'Uptime');
+ assert.equal(result.masters.find(row=>row.source==='Uptime').connected,true);assert.match(result.masters.find(row=>row.source==='Oracle').error,/Oracle connection/);
 });
 
 test('ordinary ELB-only MIS session can request fleet verification using only its own grant',async t=>{
@@ -47,18 +47,18 @@ test('ordinary ELB-only MIS session can request fleet verification using only it
  await assert.rejects(bridge.request('fleet',{site:'Jayant OB'},'other-user'),e=>e.status===401);
 });
 
-test('raw asks return Pulse bytes unparsed, and a refusal still carries Pulse error sentence',async()=>{
+test('raw asks return Uptime bytes unparsed, and a refusal still carries Uptime error sentence',async()=>{
  let status=200;
- const bridge=createPulseSignInBridge({pool:{query:async()=>({rows:[{grant_token:'g'}]})},fetchImpl:async()=>status===200?new Response('[{"ref":"BD1"}]'):Response.json({error:'Pulse sign-in expired.'},{status})});
+ const bridge=createPulseSignInBridge({pool:{query:async()=>({rows:[{grant_token:'g'}]})},fetchImpl:async()=>status===200?new Response('[{"ref":"BD1"}]'):Response.json({error:'Uptime sign-in expired.'},{status})});
  const bytes=await bridge.request('breakdown-mirror',{},null,{menu:'Pulse Master Sync',raw:true});
  assert.ok(Buffer.isBuffer(bytes));assert.equal(bytes.toString('utf8'),'[{"ref":"BD1"}]');
  status=401;
- await assert.rejects(()=>bridge.request('breakdown-mirror',{},null,{raw:true}),error=>error.status===401&&error.message==='Pulse sign-in expired.');
+ await assert.rejects(()=>bridge.request('breakdown-mirror',{},null,{raw:true}),error=>error.status===401&&error.message==='Uptime sign-in expired.');
 });
 
 test('stale newest grant falls back to the same users eligible sign-in only on read authentication rejection',async()=>{
  const calls=[];
- const bridge=createPulseSignInBridge({pool:{query:async(sql,args)=>{assert.equal(args[0],'owner');return {rows:[{grant_token:'stale'},{grant_token:'valid'}]}}},fetchImpl:async(_url,options)=>{const body=JSON.parse(options.body);calls.push(body);return body.grant==='stale'?Response.json({error:'Pulse sign-in expired.'},{status:401}):Response.json([{door:'V683'}]);}});
+ const bridge=createPulseSignInBridge({pool:{query:async(sql,args)=>{assert.equal(args[0],'owner');return {rows:[{grant_token:'stale'},{grant_token:'valid'}]}}},fetchImpl:async(_url,options)=>{const body=JSON.parse(options.body);calls.push(body);return body.grant==='stale'?Response.json({error:'Uptime sign-in expired.'},{status:401}):Response.json([{door:'V683'}]);}});
  assert.deepEqual(await bridge.request('fleet',{site:'Gauri Pauni OC (2nd)'},'owner'),[{door:'V683'}]);
  assert.deepEqual(calls.map(x=>x.grant),['stale','valid']);
  calls.length=0;

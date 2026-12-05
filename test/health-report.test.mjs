@@ -66,7 +66,7 @@ test('the message has the verdict, batches closed, the longest batch with its us
  assert.match(text,/🧩 Largest step: card rule check 73 ms avg · 238 ms slowest/);
  assert.match(text,/🔌 Database: 10 free, 0 waiting now · most waiting 0/);
  assert.match(text,/🤖 Engines 8 live, none blocked, 0 reading now/);
- assert.match(text,/🔄 Pulse breakdown copy fresh \(14 s old\)/);
+ assert.match(text,/🔄 Uptime breakdown copy fresh \(14 s old\)/);
  assert.ok(text.length<4000);
  const none=healthReportMessage({window,figures:calm});
  assert.match(none,/Batches closed: 0/);assert.doesNotMatch(none,/Longest/);

@@ -325,7 +325,7 @@ test('Delete PDF sits left of Scan and permanently selects saved or unsaved card
  assert.deepEqual(deletion.props.targets.map(card=>card.id).sort(),['wrong-1','wrong-2','wrong-saved']);assert.equal(deletion.props.permanent,true);assert.equal(deletion.props.otpRequired,true);assert.ok(!deletion.props.targets.some(card=>card.id==='right-1'));
 });
 
-test('scan setup fills its single read-only Site from the Pulse account options',()=>{
+test('scan setup fills its single read-only Site from the Uptime account options',()=>{
  const app=harness();app.render();app.testCapture.setOptions({accountLocation:'Sasti OC',sites:['Sasti OC','Jayant OC'],shifts:[]});let tree=app.render();
  const site=nodes(tree,n=>n.type==='input'&&n.props['aria-label']==='Site')[0];
  assert.equal(site.props.readOnly,true);assert.equal(site.props.value,'Sasti OC');assert.equal(site.props.onChange,undefined);

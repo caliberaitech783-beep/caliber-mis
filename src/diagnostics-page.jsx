@@ -9,9 +9,9 @@ const istTime = (value) => new Date(value).toLocaleString("en-IN", { timeZone: "
 const STATE_LABELS = { ok: "Working", warn: "Needs attention", fail: "Not working", off: "Not set up" };
 const STATE_ICONS = { ok: CheckCircle2, warn: AlertTriangle, fail: XCircle, off: CircleOff };
 const OVERALL = {
-  ok: "Everything Caliber Pulse depends on is working.",
-  warn: "Caliber Pulse is working, but some items need attention.",
-  fail: "Some services Caliber Pulse depends on are not working.",
+  ok: "Everything Caliber 1 MIS depends on is working.",
+  warn: "Caliber 1 MIS is working, but some items need attention.",
+  fail: "Some services Caliber 1 MIS depends on are not working.",
 };
 // Heading sorting (owner, 30 Nov 2026, sorting audit): times as milliseconds, counts as numbers,
 // a freeze by its time; a freeze with nothing recorded stays at the bottom of "What was running".
@@ -49,7 +49,7 @@ export default function DiagnosticsPage({ token }) {
   useEffect(() => { run(); }, []);
   return <section className="panel pagepanel generic diagnostics-page">
     <header>
-      <div><h1><Stethoscope aria-hidden="true" /> Diagnostics</h1><p>Health check of every service Caliber Pulse depends on</p></div>
+      <div><h1><Stethoscope aria-hidden="true" /> Diagnostics</h1><p>Health check of every service Caliber 1 MIS depends on</p></div>
       <button type="button" className="primary" onClick={run} disabled={running}>
         <RefreshCw className={running ? "spin" : ""} aria-hidden="true" />{running ? "Checking…" : "Run checks again"}
       </button>

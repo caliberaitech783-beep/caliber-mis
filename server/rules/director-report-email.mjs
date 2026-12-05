@@ -44,7 +44,7 @@ export function buildDirectorReportEmail({generatedAt=new Date(),links=[],archiv
   const generated=emailDate(generatedAt);
   const archiveLine=cleanEmailText(archiveUrl);
   const text=[
-    'Caliber Pulse',
+    'Caliber 1 MIS',
     "Director's Daily Report",
     'Schedule: Daily 07:00:00 PM IST',
     `Generated: ${generated}`,
@@ -66,7 +66,7 @@ export function buildDirectorReportEmail({generatedAt=new Date(),links=[],archiv
       ${sections.join('')}
     </div>
   </div>`;
-  return {subject:`Caliber Pulse - Director's Daily Report - ${generated}`,text,html};
+  return {subject:`Caliber 1 MIS - Director's Daily Report - ${generated}`,text,html};
 }
 
 export function buildDirectorReportZipAttachment(bundle={}){
@@ -88,7 +88,7 @@ export async function sendDirectorReportEmail({to,bundle,attachZip=false},env=pr
   const email=buildDirectorReportEmail(bundle);
   const zipAttachment=attachZip?buildDirectorReportZipAttachment(bundle):null;
   const result=await transporter.sendMail({
-    from:`Caliber Pulse Reports <${config.user}>`,
+    from:`Caliber 1 MIS Reports <${config.user}>`,
     to:recipients,
     subject:email.subject,
     text:email.text,

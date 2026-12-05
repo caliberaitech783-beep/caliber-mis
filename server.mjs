@@ -374,7 +374,7 @@ const databasePool=new Pool({
 // Before the row-security wrapper takes hold of connect, so every checkout is counted.
 const poolClients=trackPoolClients(databasePool,{requestLabel:()=>{const req=currentRequest();return req?`${req.method} ${normalizeRoutePath(req.originalUrl||req.path)}`:'';}});
 const pool=rowSecurityPool(databasePool,{enabled:process.env.MIS_RLS_ENABLED==='true',resolveScope:req=>req.logBookScope||logBookScope(req.securitySession||req.session)});
-// Owner rule (15 Nov 2026): a sign-in that refused its location cannot use Pulse-II.
+// Owner rule (15 Nov 2026): a sign-in that refused its location cannot use MIS.
 const signInLocationGuard=createSignInLocationGuard(pool);
 // Admin > Diagnostics shows these numbers: server freezes, slow pages and database waits.
 const performanceMonitor=createPerformanceMonitor({pool,poolClients});
@@ -1635,7 +1635,7 @@ const misCredentialClient=installMisCredentialClient(app,{pool,sessionStore});
 app.post('/api/hr-workspace/session',requireSession,async(req,res)=>{
   req.audit=false;
   res.set('Cache-Control','no-store');
-  if(!req.session.permissions?.separateMisCredentials)return res.status(403).json({error:'Open HR with your shared Pulse sign-in.'});
+  if(!req.session.permissions?.separateMisCredentials)return res.status(403).json({error:'Open HR with your shared Uptime sign-in.'});
   try{
     const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
     const {status,data}=await misCredentialClient.openHr(token);
@@ -2103,7 +2103,7 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     // A bundled export uses one compact report plus a complete detail appendix.
     // Keep a small section ceiling so a print request cannot become unbounded.
     const maxReportSections=6;
-    const title=String(req.body?.title||'Caliber Pulse report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber Pulse report';
+    const title=String(req.body?.title||'Caliber 1 MIS report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber 1 MIS report';
     let reportCharacters=0;
     const pageSize=String(req.body?.pageSize||'').trim().toUpperCase()==='A4'?'A4':'A3';
     let reportRows=0;
@@ -2306,7 +2306,7 @@ async function inspectBackupFile(filePath){
   for await(const record of readBackupRecords(filePath)){
     if(record.type==='header'){
       if(header)throw new Error('The backup contains more than one header.');
-      if(record.format!==BACKUP_FORMAT)throw new Error('This is not a supported Caliber Pulse backup file.');
+      if(record.format!==BACKUP_FORMAT)throw new Error('This is not a supported Caliber 1 MIS backup file.');
       header=record;
     }else if(record.type==='table'){
       if(!header)throw new Error('The backup file does not begin with a valid header.');
@@ -2567,7 +2567,7 @@ app.post('/api/password-reset/request',async(req,res,next)=>{
     // (never a group), so a reset still works when WhatsApp is paused.
     const telegramChat=await linkedTelegramChat(user.record_data.login);
     const telegramOtp=telegramChat?await sendTelegramText({chatId:telegramChat,purpose:'passwordResetOtp',privateChat:true,
-      message:`Caliber Pulse password reset OTP: ${otp}\nIt expires in ${PASSWORD_RESET_OTP_TTL_MINUTES} minutes. Do not share this code.`})
+      message:`Caliber 1 MIS password reset OTP: ${otp}\nIt expires in ${PASSWORD_RESET_OTP_TTL_MINUTES} minutes. Do not share this code.`})
       .then(()=>true,error=>{console.error('Password reset OTP Telegram delivery failed:',error.message);return false}):false;
     try{
       if(!phone)throw Object.assign(new Error('Phone number missing'),{code:'NO_PHONE'});
@@ -2576,7 +2576,7 @@ app.post('/api/password-reset/request',async(req,res,next)=>{
       console.warn('Password reset OTP template unavailable; using WhatsApp text fallback:',templateError.message);
       try{
         if(['WHATSAPP_POLICY_PAUSED','NO_PHONE'].includes(templateError.code))throw templateError;
-        await sendMetaWhatsAppText({to:phone,purpose:'passwordResetOtp',message:`Caliber Pulse password reset OTP: ${otp}. It expires in ${PASSWORD_RESET_OTP_TTL_MINUTES} minutes. Do not share this code.`},{env:whatsappEnv});
+        await sendMetaWhatsAppText({to:phone,purpose:'passwordResetOtp',message:`Caliber 1 MIS password reset OTP: ${otp}. It expires in ${PASSWORD_RESET_OTP_TTL_MINUTES} minutes. Do not share this code.`},{env:whatsappEnv});
         // Meta accepts free-form text but only delivers it inside an open 24-hour
         // conversation, so flag it clearly instead of reporting a plain "Sent".
         status=`Sent as plain text (delivered only if the user messaged the business number in the last 24 hours). Template failed: ${templateError.message}`;
@@ -2971,7 +2971,7 @@ app.post('/api/user-sessions/:sessionId/assistance',requireSuper,requireAdminist
     const accessLevel=String(req.body?.accessLevel||'control').trim().toLowerCase();
     const durationMinutes=Number(req.body?.durationMinutes||15);
     if(reason.length<5||reason.length>500)return res.status(400).json({error:'Enter an assistance reason between 5 and 500 characters.'});
-    if(!['view','control'].includes(accessLevel))return res.status(400).json({error:'Select view-only or Caliber Pulse control access.'});
+    if(!['view','control'].includes(accessLevel))return res.status(400).json({error:'Select view-only or Caliber 1 MIS control access.'});
     if(!REMOTE_ASSISTANCE_DURATIONS.has(durationMinutes))return res.status(400).json({error:'Assistance duration must be 5, 10, or 15 minutes.'});
     const {rows:targets}=await pool.query(`SELECT token,session_public_id AS "sessionId",employee_name AS name,login_name AS login,
       last_seen_at>NOW()-INTERVAL '2 minutes' AS online
@@ -2979,7 +2979,7 @@ app.post('/api/user-sessions/:sessionId/assistance',requireSuper,requireAdminist
     const target=targets[0];
     if(!target)return res.status(404).json({error:'This user session is no longer active.'});
     if(target.token===currentToken)return res.status(400).json({error:'You cannot request control of your current session.'});
-    if(!target.online)return res.status(409).json({error:'Assistance can only be requested while the user is online in Caliber Pulse.'});
+    if(!target.online)return res.status(409).json({error:'Assistance can only be requested while the user is online in Caliber 1 MIS.'});
     const existing=await pool.query(`SELECT id FROM remote_assistance_sessions
       WHERE target_session_public_id=$1 AND status=ANY($2::text[]) AND expires_at>NOW() LIMIT 1`,[targetSessionId,REMOTE_ASSISTANCE_LIVE_STATUSES]);
     if(existing.rowCount)return res.status(409).json({error:'This user already has an active or pending assistance request.'});
@@ -2991,7 +2991,7 @@ app.post('/api/user-sessions/:sessionId/assistance',requireSuper,requireAdminist
         requested_at AS "requestedAt",responded_at AS "respondedAt",started_at AS "startedAt",expires_at AS "expiresAt"`,[
           target.sessionId,target.login,target.name,String(req.session.login||''),String(req.session.name||''),accessLevel,reason,durationMinutes
         ]);
-    req.audit={eventType:'Security',module:'Remote assistance',action:'Request Caliber Pulse assistance',targetType:'User session',targetReference:target.login||target.name||targetSessionId,reason:`${accessLevel==='control'?'Caliber Pulse control':'View only'} for ${durationMinutes} minutes: ${reason}`,changedFields:[]};
+    req.audit={eventType:'Security',module:'Remote assistance',action:'Request Caliber 1 MIS assistance',targetType:'User session',targetReference:target.login||target.name||targetSessionId,reason:`${accessLevel==='control'?'Caliber 1 MIS control':'View only'} for ${durationMinutes} minutes: ${reason}`,changedFields:[]};
     res.status(201).json({assistance:remoteAssistancePayload(rows[0])});
   }catch(error){next(error)}
 });
@@ -3013,7 +3013,7 @@ app.patch('/api/remote-assistance/:assistanceId/respond',requireSession,async(re
         ]);
     if(!rows.length)return res.status(409).json({error:'This assistance request has expired or was already answered.'});
     const assistance=rows[0];
-    req.audit={eventType:'Security',module:'Remote assistance',action:decision==='approve'?'Approve Caliber Pulse assistance':'Decline Caliber Pulse assistance',targetType:'Remote assistance',targetReference:assistanceId,reason:assistance.reason,changedFields:[]};
+    req.audit={eventType:'Security',module:'Remote assistance',action:decision==='approve'?'Approve Caliber 1 MIS assistance':'Decline Caliber 1 MIS assistance',targetType:'Remote assistance',targetReference:assistanceId,reason:assistance.reason,changedFields:[]};
     res.json({assistance:remoteAssistancePayload(assistance)});
   }catch(error){next(error)}
 });
@@ -3067,12 +3067,12 @@ app.post('/api/remote-assistance/:assistanceId/commands',requireSuper,requireAdm
       WHERE id=$1 AND requester_login=$2 AND access_level='control' AND status=ANY($3::text[]) AND expires_at>NOW()`,[
         assistanceId,String(req.session.login||''),['Approved','Active']
       ]);
-    if(!active.rowCount)return res.status(409).json({error:'Caliber Pulse control is not active for this session.'});
+    if(!active.rowCount)return res.status(409).json({error:'Caliber 1 MIS control is not active for this session.'});
     const {rows}=await pool.query(`INSERT INTO remote_assistance_commands (assistance_id,command_type,payload)
       VALUES ($1,$2,$3::jsonb) RETURNING id`,[assistanceId,commandType,JSON.stringify(payload)]);
     const target=active.rows[0];
     // Scroll and input are sent per event and keystroke; only clicks are audited.
-    req.audit=commandType!=='click'?false:{eventType:'Security',module:'Remote assistance',action:`Remote ${commandType}`,targetType:'User session',targetReference:target.target_login||target.target_name||assistanceId,reason:'Action performed inside the approved Caliber Pulse tab',changedFields:[]};
+    req.audit=commandType!=='click'?false:{eventType:'Security',module:'Remote assistance',action:`Remote ${commandType}`,targetType:'User session',targetReference:target.target_login||target.target_name||assistanceId,reason:'Action performed inside the approved Caliber 1 MIS tab',changedFields:[]};
     res.status(201).json({commandId:rows[0].id});
   }catch(error){next(error)}
 });
@@ -3112,7 +3112,7 @@ app.patch('/api/remote-assistance/:assistanceId/end',requireSession,async(req,re
       pool.query('DELETE FROM remote_assistance_commands WHERE assistance_id=$1',[assistanceId]),
     ]);
     const target=rows[0];
-    req.audit={eventType:'Security',module:'Remote assistance',action:'End Caliber Pulse assistance',targetType:'User session',targetReference:target.targetLogin||target.targetName||assistanceId,changedFields:[]};
+    req.audit={eventType:'Security',module:'Remote assistance',action:'End Caliber 1 MIS assistance',targetType:'User session',targetReference:target.targetLogin||target.targetName||assistanceId,changedFields:[]};
     res.status(204).end();
   }catch(error){next(error)}
 });
@@ -3383,7 +3383,7 @@ app.post('/api/backups/import/inspect',requireSuper,requireTrueSuperAdmin,async(
     const maxBytes=2*1024*1024*1024;
     if(contentLength>maxBytes)return res.status(413).json({error:'Backup files larger than 2 GB must be restored with the server restore script.'});
     const originalName=String(req.get('x-backup-file-name')||'').replace(/[^a-z0-9._-]+/gi,'-').slice(0,180);
-    if(!originalName.toLowerCase().endsWith('.ndjson.gz'))return res.status(400).json({error:'Select a Caliber Pulse .ndjson.gz backup file.'});
+    if(!originalName.toLowerCase().endsWith('.ndjson.gz'))return res.status(400).json({error:'Select a Caliber 1 MIS .ndjson.gz backup file.'});
     await fs.mkdir(backupImportRoot,{recursive:true});
     const token=randomUUID();
     filePath=path.join(backupImportRoot,`${token}.ndjson.gz`);
@@ -3410,7 +3410,7 @@ app.post('/api/backups/import/restore',requireSuper,requireTrueSuperAdmin,async(
   const token=String(req.body?.token||'').trim();
   const pending=pendingBackupImports.get(token);
   try{
-    if(String(req.body?.confirmation||'').trim()!=='RESTORE Caliber Pulse')return res.status(400).json({error:'Type RESTORE Caliber Pulse exactly to confirm the recovery operation.'});
+    if(String(req.body?.confirmation||'').trim()!=='RESTORE Caliber 1 MIS')return res.status(400).json({error:'Type RESTORE Caliber 1 MIS exactly to confirm the recovery operation.'});
     if(!pending||pending.expiresAt<Date.now()||pending.login!==String(req.session.login||''))return res.status(410).json({error:'This inspected backup has expired. Inspect the file again.'});
     const safety=await createStoredBackup({triggerType:'Pre-restore',actor:req.session,folderOverride:path.join(backupStorageRoot,'pre-restore')});
     const client=await pool.connect();
@@ -3887,7 +3887,7 @@ app.post('/api/telegram/site-groups/test',requireSuper,requireWhatsAppAdministra
   try{
     const group=(await telegramSiteGroups()).find(value=>value.site===telegramSiteName(req.body?.site));
     if(!group)return res.status(409).json({error:'Register this site group in Telegram first.'});
-    await sendTelegramText({chatId:group.chatId,message:`Caliber Pulse • ${group.site}\nProduction, Maintenance, MIS and the site head can share updates and reply here.`});
+    await sendTelegramText({chatId:group.chatId,message:`Caliber 1 MIS • ${group.site}\nProduction, Maintenance, MIS and the site head can share updates and reply here.`});
     req.audit={eventType:'Integration',module:'Telegram',action:'Send site group test',targetReference:group.site};
     res.json({sent:true});
   }catch(error){next(error)}
@@ -3945,7 +3945,7 @@ app.post('/api/telegram/test',requireSuper,requireWhatsAppAdministrator,async(re
   req.audit={eventType:'Integration',module:'WhatsApp Integration',action:'Send Telegram test message',targetType:'Telegram group',changedFields:[]};
   if(!telegramConfiguration().configured)return res.status(400).json({error:'Telegram is not configured. Add TELEGRAM_BOT_TOKEN and TELEGRAM_DEFAULT_CHAT_ID in Azure.'});
   try{
-    const result=await sendTelegramText({chatId:(await telegramGroupSettings()).chatId,message:`Caliber Pulse test message\nTelegram alerts are connected.\nSent by ${req.session?.login||'administrator'} at ${reportDateTime(new Date())} IST`});
+    const result=await sendTelegramText({chatId:(await telegramGroupSettings()).chatId,message:`Caliber 1 MIS test message\nTelegram alerts are connected.\nSent by ${req.session?.login||'administrator'} at ${reportDateTime(new Date())} IST`});
     res.status(201).json(result);
   }catch(error){res.status(502).json({error:error instanceof Error?error.message:'Telegram delivery failed.'})}
 });
@@ -4082,7 +4082,7 @@ app.post('/api/telegram/webhook',async(req,res)=>{
     if(update.kind==='blocked')await disconnectTelegramChat(update.chatId);
     else if(update.kind==='stop'){
       await disconnectTelegramChat(update.chatId);
-      await reply(update.chatId,'Caliber Pulse alerts are turned off for this Telegram account. To turn them on again, open pulse.cmll.in, click your profile icon and choose Connect Telegram.');
+      await reply(update.chatId,'Caliber 1 MIS alerts are turned off for this Telegram account. To turn them on again, open pulse.cmll.in, click your profile icon and choose Connect Telegram.');
     }else if(update.kind==='start'&&update.token){
       const {rows}=await pool.query(`DELETE FROM telegram_link_tokens WHERE token=$1 AND expires_at>NOW() RETURNING login`,[update.token]);
       if(!rows[0])return await reply(update.chatId,'This connection link has expired. Open pulse.cmll.in, click your profile icon and choose Connect Telegram again.');
@@ -4093,7 +4093,7 @@ app.post('/api/telegram/webhook',async(req,res)=>{
       const profile=resolveMobileAccess({user});
       const role=profile.sessionRole==='super'?user.designation||profile.permissions?.adminLevel||'Administrator':profile.assignedRole||'User';
       const location=String(user.site||user.location||'').replace(/\s*\|\s*/g,', ')||'All locations';
-      await reply(update.chatId,`Connected to Caliber Pulse.\nName: ${user.employee||rows[0].login}\nLogin: ${String(user.login||rows[0].login).toUpperCase()}\nRole: ${role}\nLocation: ${location}\n\nYou will now receive your Caliber Pulse alerts here, as on WhatsApp.\nSend /stop at any time to turn them off.`);
+      await reply(update.chatId,`Connected to Caliber 1 MIS.\nName: ${user.employee||rows[0].login}\nLogin: ${String(user.login||rows[0].login).toUpperCase()}\nRole: ${role}\nLocation: ${location}\n\nYou will now receive your Caliber 1 MIS alerts here, as on WhatsApp.\nSend /stop at any time to turn them off.`);
       if(isBdmsAdministrator(user))await inviteAdministratorToTelegramGroup(rows[0].login,update.chatId)
         .catch(error=>console.error('Telegram admin group invite failed.',error.message));
     }else if(update.kind==='registerSite'){
@@ -4101,16 +4101,16 @@ app.post('/api/telegram/webhook',async(req,res)=>{
       const users=await Promise.all(rows.map(({login})=>bdmsUserRecord(login)));
       const member=await telegramChatMemberStatus(update.groupChatId,update.userId);
       if(!users.some(user=>user&&isBdmsAdministrator(user))||!['creator','administrator'].includes(member))
-        return await reply(update.groupChatId,'A connected Caliber Pulse administrator who administers this Telegram group must register it.');
+        return await reply(update.groupChatId,'A connected Caliber 1 MIS administrator who administers this Telegram group must register it.');
       const site=telegramSiteName(update.site);
-      if(!site)return await reply(update.groupChatId,`Choose a Caliber Pulse site: ${TELEGRAM_SITES.join(', ')}.`);
-      if(update.groupChatId===(await telegramGroupSettings()).chatId)return await reply(update.groupChatId,'Keep Caliber Pulse Admin Alert for management. Register a separate site group.');
+      if(!site)return await reply(update.groupChatId,`Choose a Caliber 1 MIS site: ${TELEGRAM_SITES.join(', ')}.`);
+      if(update.groupChatId===(await telegramGroupSettings()).chatId)return await reply(update.groupChatId,'Keep Caliber 1 MIS Admin Alert for management. Register a separate site group.');
       try{
         const details=await telegramSiteGroupDetails(update.groupChatId);
-        const inviteLink=await createTelegramJoinRequestLink(update.groupChatId,{name:`Caliber Pulse ${site}`});
+        const inviteLink=await createTelegramJoinRequestLink(update.groupChatId,{name:`Caliber 1 MIS ${site}`});
         await registerTelegramSiteGroup({site,chatId:update.groupChatId,title:details.title,inviteLink});
         await appendBackendProcessAudit({module:'Telegram',action:'Register site group',targetReference:site,reason:`Registered by ${rows.map(row=>row.login).join(', ')}`});
-        await reply(update.groupChatId,`Linked to ${site}. In Caliber Pulse → Meta API setup → Site groups, choose Invite assigned users. Join requests are checked against current Caliber Pulse site assignments.`);
+        await reply(update.groupChatId,`Linked to ${site}. In Caliber 1 MIS → Meta API setup → Site groups, choose Invite assigned users. Join requests are checked against current Caliber 1 MIS site assignments.`);
       }catch(error){await reply(update.groupChatId,error.message)}
     }else if(update.kind==='joinRequest'){
       const siteGroup=(await telegramSiteGroups()).find(group=>group.chatId===update.groupChatId);
@@ -4121,10 +4121,10 @@ app.post('/api/telegram/webhook',async(req,res)=>{
         await answerTelegramJoinRequest(update.groupChatId,update.userId,approved);
         await appendBackendProcessAudit({module:'Telegram',action:approved?'Approve site group join request':'Decline site group join request',
           targetReference:siteGroup.site,reason:approved?'Connected user assigned to this site':'No connected account assigned to this site'}).catch(()=>{});
-        if(!approved)await reply(update.userChatId,`You must connect Telegram from your Caliber Pulse profile and be assigned to ${siteGroup.site} to join this group.`);
+        if(!approved)await reply(update.userChatId,`You must connect Telegram from your Caliber 1 MIS profile and be assigned to ${siteGroup.site} to join this group.`);
         return;
       }
-      // Only Caliber Pulse administrators who connected their Telegram may join the admin group.
+      // Only Caliber 1 MIS administrators who connected their Telegram may join the admin group.
       const group=await telegramGroupSettings();
       if(update.groupChatId!==group.chatId)return;
       const {rows}=await pool.query('SELECT login FROM telegram_user_links WHERE chat_id=$1',[update.userId]);
@@ -4132,8 +4132,8 @@ app.post('/api/telegram/webhook',async(req,res)=>{
       const approved=users.some(user=>user&&isBdmsAdministrator(user));
       await answerTelegramJoinRequest(update.groupChatId,update.userId,approved);
       await appendBackendProcessAudit({module:'Telegram',action:approved?'Approve admin group join request':'Decline admin group join request',
-        targetReference:rows.map(({login})=>login).join(', ')||`Telegram user ${update.userId}`,reason:approved?'Caliber Pulse administrator':'Not a connected Caliber Pulse administrator'}).catch(()=>{});
-      if(!approved)await reply(update.userChatId,'The Caliber Pulse ADMIN ALERT group is only for Caliber Pulse administrators. Your request was declined.');
+        targetReference:rows.map(({login})=>login).join(', ')||`Telegram user ${update.userId}`,reason:approved?'Caliber 1 MIS administrator':'Not a connected Caliber 1 MIS administrator'}).catch(()=>{});
+      if(!approved)await reply(update.userChatId,'The Caliber 1 MIS ADMIN ALERT group is only for Caliber 1 MIS administrators. Your request was declined.');
     }else if(update.kind==='migrated'){
       await followTelegramGroupMigration(update.groupChatId,update.newChatId);
       await migrateTelegramSiteGroup(update.groupChatId,update.newChatId);
@@ -4163,7 +4163,7 @@ app.post('/api/telegram/webhook',async(req,res)=>{
         await sendTelegramText({chatId:update.chatId,message:result.text,replyMarkup:result.keyboard});
         if(flow.welcome)await sendTelegramText({chatId:update.chatId,message:'Open BDMS Assistant for the interactive language menu and guided queries. Sign in with your BDMS account if asked.',replyMarkup:{inline_keyboard:[[{text:'Open BDMS Assistant',url:`${process.env.PUBLIC_APP_URL||'https://pulse.cmll.in'}/?bdmsAssistant=1`}]]}});
         if(flow.welcome)await sendTelegramWelcomeAudio({chatId:update.chatId,buffer:await fs.readFile(path.join(root,'public','caliber-pulse-welcome.mp3'))});
-      }else await reply(update.chatId,'To receive Caliber Pulse alerts here, open pulse.cmll.in, click your profile icon and choose Connect Telegram.');
+      }else await reply(update.chatId,'To receive Caliber 1 MIS alerts here, open pulse.cmll.in, click your profile icon and choose Connect Telegram.');
     }
   }catch(error){console.error('Telegram webhook update failed.',error.message)}
 });
@@ -4325,7 +4325,7 @@ async function cdirReferenceCount(master,record){
   return count;
 }
 
-// ---------- Diagnostics: one health check of everything Caliber Pulse depends on ----------
+// ---------- Diagnostics: one health check of everything Caliber 1 MIS depends on ----------
 async function messageDeliveryCounts(channel){
   const telegram=channel==='Telegram';
   const {rows}=await pool.query(`SELECT
@@ -4347,7 +4347,7 @@ function diagnosticChecks(){
       return {detail:`Running version ${deploymentSha?deploymentSha.slice(0,8):'(local build)'} for ${hours<1?plural(Math.max(1,Math.round(hours*60)),'minute'):plural(Math.round(hours),'hour')}.`,
         facts:[['Node.js',process.version],['Memory in use',formatBytes(memory)],['Scheduled jobs',scheduledJobsEnabled?'Running':'Switched off on this server']]};
     }},
-    {key:'database',label:'Caliber Pulse database',run:async()=>{
+    {key:'database',label:'Caliber 1 MIS database',run:async()=>{
       if(!databaseReady)diagnosticState('fail',databaseError||'The database is not ready.');
       const started=Date.now();
       const {rows}=await pool.query('SELECT pg_database_size(current_database())::bigint AS size');
@@ -4706,7 +4706,7 @@ async function syncOracleEquipmentTransfers(fromDate=null){
         await client.query(`INSERT INTO master_records (master_name,record_data)
           SELECT 'Vehicle transfers',value FROM jsonb_array_elements($1::jsonb) AS value`,[JSON.stringify(transferRecords)]);
       }
-      // While vehicle transfers go to Pulse, Pulse decides every vehicle's site: Oracle transfers
+      // While vehicle transfers go to Uptime, Uptime decides every vehicle's site: Oracle transfers
       // are kept as history only and no longer move a vehicle here (it would move back within the hour).
       const sitesFromPulse=await pulseMasterWriter.transferMode()!=='off';
       const equipmentRows=sitesFromPulse?{rows:[]}:await client.query(`SELECT id,record_data FROM master_records
@@ -4727,7 +4727,7 @@ async function syncOracleEquipmentTransfers(fromDate=null){
         VALUES ('oracle_equipment_transfer_sync',$1,NOW())
         ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`,[JSON.stringify({transfers:transferRecords.length,equipmentUpdated:changed.length})]);
       await client.query('COMMIT');
-      return {transfersImported:transferRecords.length,equipmentUpdated:changed.length,fromDate,...(sitesFromPulse?{sitesFromPulse:true,note:'Vehicle sites are taken from Pulse while vehicle transfers go to Pulse; Oracle transfers were kept as history only.'}:{})};
+      return {transfersImported:transferRecords.length,equipmentUpdated:changed.length,fromDate,...(sitesFromPulse?{sitesFromPulse:true,note:'Vehicle sites are taken from Uptime while vehicle transfers go to Uptime; Oracle transfers were kept as history only.'}:{})};
     }catch(error){
       await client.query('ROLLBACK');
       throw error;
@@ -4862,7 +4862,7 @@ async function updateTelegramSiteGroups(change){
 async function registerTelegramSiteGroup(group){
   await updateTelegramSiteGroups(groups=>{
     if(groups.some(value=>(value.site===group.site&&value.chatId!==group.chatId)||(value.chatId===group.chatId&&value.site!==group.site)))
-      throw new Error('This site or group is already linked. Ask the Caliber Pulse administrator to review its existing mapping.');
+      throw new Error('This site or group is already linked. Ask the Caliber 1 MIS administrator to review its existing mapping.');
     return [...groups.filter(value=>value.site!==group.site),group];
   });
 }
@@ -4880,10 +4880,10 @@ async function inviteUserToTelegramSite(group,chatId){
   const status=await telegramChatMemberStatus(group.chatId,chatId).catch(()=>'');
   if(['creator','administrator','member','restricted'].includes(status))return 'Already in the group';
   if(!group.inviteLink){
-    group.inviteLink=await createTelegramJoinRequestLink(group.chatId,{name:`Caliber Pulse ${group.site}`});
+    group.inviteLink=await createTelegramJoinRequestLink(group.chatId,{name:`Caliber 1 MIS ${group.site}`});
     await registerTelegramSiteGroup(group);
   }
-  await sendTelegramText({chatId,message:`Your Caliber Pulse site is ${group.site}. Join its group to receive site updates and reply with your Production, Maintenance, MIS and site head colleagues.\nTap to request membership: ${group.inviteLink}\nYour current Caliber Pulse site assignment is checked before approval.`});
+  await sendTelegramText({chatId,message:`Your Caliber 1 MIS site is ${group.site}. Join its group to receive site updates and reply with your Production, Maintenance, MIS and site head colleagues.\nTap to request membership: ${group.inviteLink}\nYour current Caliber 1 MIS site assignment is checked before approval.`});
   return 'Invited';
 }
 async function deliverToTelegramSite({site,message,purpose}){
@@ -4968,7 +4968,7 @@ async function inviteAdministratorToTelegramGroup(login,chatId){
   const status=await telegramChatMemberStatus(group.chatId,chatId).catch(()=>'');
   if(['creator','administrator','member','restricted'].includes(status))return 'Already in the group';
   const inviteLink=await telegramAdminGroupInviteLink();
-  await sendTelegramText({chatId,message:`You are a Caliber Pulse administrator, so you are invited to the Caliber Pulse ADMIN ALERT group. Request lifecycle alerts and reminders are disabled for administrators.\nTap to join: ${inviteLink}\nThe bot approves your request automatically.`});
+  await sendTelegramText({chatId,message:`You are a Caliber 1 MIS administrator, so you are invited to the Caliber 1 MIS ADMIN ALERT group. Request lifecycle alerts and reminders are disabled for administrators.\nTap to join: ${inviteLink}\nThe bot approves your request automatically.`});
   return 'Invited';
 }
 
@@ -5038,7 +5038,7 @@ async function sendWhatsAppNotifications(client,recipients,reference,message,wor
   const logins=[...new Set(recipients.map((value)=>String(value||'').trim().toLowerCase()).filter(Boolean))];
   const reportSettings=await storedWhatsAppReportSettings();
   const messagePurpose=purpose||workflowTemplate?.templateKey||'';
-  const telegramText=telegramMessage||`SITE: ${String(site||'Not recorded').replace(/[\r\n]/g,' ')}\nCaliber Pulse notification\n${message}`;
+  const telegramText=telegramMessage||`SITE: ${String(site||'Not recorded').replace(/[\r\n]/g,' ')}\nCaliber Uptime notification\n${message}`;
   if(telegramGroup)mirrorToTelegramGroup({reportType:'System notification',target:reference,purpose:messagePurpose,reportSettings,message:telegramText});
   if(telegramGroup&&telegramSiteName(site))setImmediate(()=>{
     deliverToTelegramSite({site,message:telegramText,purpose:messagePurpose}).catch(error=>console.error('Telegram site delivery failed.',error.message));
@@ -5080,10 +5080,10 @@ async function sendWhatsAppNotifications(client,recipients,reference,message,wor
       if(workflowTemplate)try{await sendMetaWhatsAppTemplate({to:contact.phone,...workflowTemplate,purpose:messagePurpose,context},{env:whatsappEnv})}
       catch(templateError){
         if(templateError.code==='WHATSAPP_POLICY_PAUSED')throw templateError;
-        const fallback=reportTemplateFallback(messagePurpose,workflowTemplate.parameters,whatsappEnv.WHATSAPP_REPORT_SETTINGS,whatsappEnv.WHATSAPP_TEMPLATE_APPROVALS,`*SITE: ${site||'Not recorded'}*\n*Caliber Pulse notification*\n${message}`,context);
+        const fallback=reportTemplateFallback(messagePurpose,workflowTemplate.parameters,whatsappEnv.WHATSAPP_REPORT_SETTINGS,whatsappEnv.WHATSAPP_TEMPLATE_APPROVALS,`*SITE: ${site||'Not recorded'}*\n*Caliber 1 MIS notification*\n${message}`,context);
         await sendMetaWhatsAppText({to:contact.phone,message:fallback,purpose:messagePurpose},{env:whatsappEnv});
       }
-      else await sendMetaWhatsAppText({to:contact.phone,message:`*SITE: ${String(site||'Not recorded').replace(/[*\r\n]/g,' ')}*\n*Caliber Pulse notification*\n${message}`,purpose:messagePurpose},{env:whatsappEnv});
+      else await sendMetaWhatsAppText({to:contact.phone,message:`*SITE: ${String(site||'Not recorded').replace(/[*\r\n]/g,' ')}*\n*Caliber 1 MIS notification*\n${message}`,purpose:messagePurpose},{env:whatsappEnv});
     }
     catch(error){status=`${error.code==='WHATSAPP_POLICY_PAUSED'?'Skipped':'Failed'} - ${String(error?.message||'Meta delivery error').slice(0,160)}`;console.error(`WhatsApp notification failed for ${login}:`,error.message)}
     await pool.query(`INSERT INTO whatsapp_alert_history
@@ -5367,22 +5367,22 @@ app.patch('/api/vehicle-transfers/:id/destination-verification',requireSession,a
   }catch(error){await client.query('ROLLBACK').catch(()=>{});next(error)}finally{client.release()}
 });
 
-// Destination PM acceptance. Pulse keeps the Equipment master, so the transfer is completed in
-// Pulse first (vehicle-transfer-acceptance.mjs) and the vehicle moves here only after Pulse answers;
-// before 16 Nov 2026 it moved here only and the hourly copy from Pulse moved it back.
+// Destination PM acceptance. Uptime keeps the Equipment master, so the transfer is completed in
+// Uptime first (vehicle-transfer-acceptance.mjs) and the vehicle moves here only after Uptime answers;
+// before 16 Nov 2026 it moved here only and the hourly copy from Uptime moved it back.
 async function notifyAcceptedVehicleTransfer(updated){
   const [sourceRecipients,destinationMisRecipients]=await Promise.all([
     vehicleTransferPmLogins(pool,updated.source),vehicleTransferMisLogins(pool,updated.destination),
   ]);
   const recipients=[updated.submittedLogin,...sourceRecipients,...destinationMisRecipients].filter(Boolean);
-  const where=updated.pulseWrite?.mode==='pulse'?'Pulse and Pulse-II now show':'Vehicle Master now shows';
+  const where=updated.pulseWrite?.mode==='pulse'?'Uptime and MIS now show':'Vehicle Master now shows';
   await addTicketNotificationsBestEffort(pool,recipients,updated.transferNo,`Vehicle transfer ${updated.transferNo} was accepted at ${updated.destination}. ${where} ${updated.equipment} at ${updated.destination}.`,null,{whatsapp:false});
 }
 function acceptedTransferAudit(before,updated,action='Accept vehicle at destination'){
   const transferAudit=vehicleTransferAuditDetails(updated,{previousStatus:before.status});
   transferAudit.changedFields.push({field:'Vehicle Master location',before:before.source,after:before.destination});
   const pulse=updated.pulseWrite||{};
-  transferAudit.changedFields.push({field:'Pulse',before:'',after:pulse.mode==='pulse'?`Completed in Pulse (Pulse transfer ${pulse.pulseTransferId||''}${pulse.replay?', repeated':''}${pulse.alreadyAtDestination?', vehicle was already there in Pulse':''})`:`Not sent to Pulse: ${pulse.note||'switched off'}`});
+  transferAudit.changedFields.push({field:'Uptime',before:'',after:pulse.mode==='pulse'?`Completed in Uptime (Uptime transfer ${pulse.pulseTransferId||''}${pulse.replay?', repeated':''}${pulse.alreadyAtDestination?', vehicle was already there in Uptime':''})`:`Not sent to Uptime: ${pulse.note||'switched off'}`});
   return {eventType:'Vehicle transfer',module:'Vehicle transfers',action,targetType:'Vehicle transfer',targetReference:updated.transferNo,...transferAudit};
 }
 
@@ -5391,32 +5391,32 @@ app.patch('/api/vehicle-transfers/:id/destination-acceptance',requireSession,asy
     const context=await vehicleTransferAccessContext(req.session);
     const id=Number(req.params.id);
     if(!Number.isInteger(id)||id<=0)return res.status(400).json({error:'A valid vehicle transfer is required.'});
-    // Checks first, without a lock: Pulse is asked before any Pulse-II row is locked.
+    // Checks first, without a lock: Uptime is asked before any MIS row is locked.
     const before=(await pool.query(`SELECT record_data FROM master_records WHERE id=$1 AND master_name='Vehicle transfers'`,[id])).rows[0]?.record_data;
     if(!before)return res.status(404).json({error:'Vehicle transfer not found.'});
     if(!transferSiteActionAllowed(context,before.destination))return res.status(403).json({error:'Only the assigned destination-site Project Manager can accept this vehicle.'});
     if(vehicleTransferStatus(before)!==VEHICLE_TRANSFER_STATUS.DESTINATION_ACCEPTANCE)return res.status(409).json({error:'This transfer is not awaiting destination PM acceptance.'});
     if(!before.destinationMisVerifiedAt)return res.status(409).json({error:'Destination MIS verification must be completed before PM acceptance.'});
-    if(before.pulseQueue)return res.status(409).json({error:`${before.pulseQueue.acceptedBy||'The destination PM'} already accepted this vehicle. It moves as soon as Pulse confirms; Pulse-II keeps trying by itself.`});
+    if(before.pulseQueue)return res.status(409).json({error:`${before.pulseQueue.acceptedBy||'The destination PM'} already accepted this vehicle. It moves as soon as Uptime confirms; MIS keeps trying by itself.`});
     const vehicle=await findTransferEquipment(pool,before);
     if(!vehicle)return res.status(409).json({error:'The matching vehicle was not found in Vehicle Master. Update the master identity before accepting.'});
     const acceptance={acceptedAt:new Date().toISOString(),acceptedBy:req.session.name||req.session.login||'PM',acceptedLogin:String(req.session.login||'').trim().toLowerCase()};
-    let pulse={mode:'local-only',note:'Sending vehicle transfers to Pulse is switched off on the Pulse Master Sync page.'};
+    let pulse={mode:'local-only',note:'Sending vehicle transfers to Uptime is switched off on the Pulse Master Sync page.'};
     if(await pulseMasterWriter.transferMode()!=='off'){
       try{
         pulse=await pulseMasterWriter.completeTransfer({transfer:before,equipment:{id:vehicle.id,...vehicle.record_data},people:acceptancePeople(acceptance),route:'workflow'});
       }catch(error){
         if(error.retryable===false||error.extra?.code==='pulse_refused'){
-          req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action:'Accept vehicle at destination (refused by Pulse)',targetType:'Vehicle transfer',targetReference:before.transferNo,reason:error.message};
+          req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action:'Accept vehicle at destination (refused by Uptime)',targetType:'Vehicle transfer',targetReference:before.transferNo,reason:error.message};
           return res.status(409).json({error:error.message,code:'pulse_refused'});
         }
         if(!error.retryable)throw error;
         const client=await pool.connect();let queued;
         try{await client.query('BEGIN');queued=await queueAcceptance(client,{id,acceptance,error});await client.query('COMMIT');}
         catch(queueError){await client.query('ROLLBACK').catch(()=>{});throw queueError;}finally{client.release();}
-        req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action:'Accept vehicle at destination (waiting for Pulse)',targetType:'Vehicle transfer',targetReference:before.transferNo,reason:error.message};
+        req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action:'Accept vehicle at destination (waiting for Uptime)',targetType:'Vehicle transfer',targetReference:before.transferNo,reason:error.message};
         return res.status(202).json({id,...queued,queued:true,
-          message:`Accepted. Pulse could not take the transfer just now (${error.message}). The vehicle moves in Pulse and Pulse-II as soon as Pulse confirms; Pulse-II tries again every few minutes by itself.`});
+          message:`Accepted. Uptime could not take the transfer just now (${error.message}). The vehicle moves in Uptime and MIS as soon as Uptime confirms; MIS tries again every few minutes by itself.`});
       }
     }
     const client=await pool.connect();let result;
@@ -5480,7 +5480,7 @@ async function sendScheduledConsolidatedWhatsAppReports(now=new Date()){
         try{await sendMetaWhatsAppTemplate({to:phone,templateKey:'consolidatedRequestReport',parameters:[summary],context:{report:{site:scope.label,title:'Fleet consolidated report',period:`${reportDateTime(window.start)} to ${reportDateTime(window.end)}`,summary}}},{env:whatsappEnv})}
         catch(templateError){console.warn('Consolidated WhatsApp notification template unavailable; attempting PDF delivery:',templateError.message)}
         const pdf=await buildFleetConsolidatedReportPdf({scopeLabel:scope.label,start:window.start,end:window.end,openRequests:scopedOpen,closedRequests:scopedClosed});
-        await sendMetaWhatsAppDocument({to:phone,buffer:pdf,filename:reportFilename('Fleet',scope.key,window.slotKey),caption:`*SITE: ${scope.label}*\n*Caliber Pulse | Fleet consolidated report*\n*Period:* ${reportDateTime(window.start)} to ${reportDateTime(window.end)} IST\nOpen the attached PDF for complete details.`},{env:whatsappEnv});
+        await sendMetaWhatsAppDocument({to:phone,buffer:pdf,filename:reportFilename('Fleet',scope.key,window.slotKey),caption:`*SITE: ${scope.label}*\n*Caliber 1 MIS | Fleet consolidated report*\n*Period:* ${reportDateTime(window.start)} to ${reportDateTime(window.end)} IST\nOpen the attached PDF for complete details.`},{env:whatsappEnv});
         sent++;
       }catch(error){
         status=`Failed - ${String(error?.message||'Meta delivery error').slice(0,160)}`;
@@ -6522,7 +6522,7 @@ app.get('/api/info-pulse',requireSession,async(req,res,next)=>{
       return res.status(401).json({error:'This user account no longer exists. Please sign in again.'});
     const operationalRole=authorization.session.role==='normal'&&['Production User','Maintenance User','MIS User'].includes(authorization.session.assignedRole);
     if(authorization.session.role!=='super'&&!operationalRole&&authorization.session.permissions?.readRequests!==true)
-      return res.status(403).json({error:'Your assigned role is not authorized to view Info Pulse.'});
+      return res.status(403).json({error:'Your assigned role is not authorized to view Info Uptime.'});
     const scope=infoPulseRequestScope(authorization.session,authorization.user);
     const revisions=typeof currentDataRevisions==='function'?await currentDataRevisions(['request-feed','master-data']):{};
     const etag=typeof privateVersionEtag==='function'?privateVersionEtag('info-pulse',revisions,{scope,login:authorization.session.login,role:authorization.session.role,assignedRole:authorization.session.assignedRole}):'';
@@ -6535,7 +6535,7 @@ app.get('/api/info-pulse',requireSession,async(req,res,next)=>{
   }catch(error){next(error)}
 });
 
-// Records when a user last saw the login Info Pulse so it opens once per
+// Records when a user last saw the login Info Uptime so it opens once per
 // four hours across every sign-in and device, not on every login.
 app.post('/api/info-pulse/prompt',requireSession,async(req,res,next)=>{
   try{
@@ -7164,7 +7164,7 @@ app.post('/api/requests/:reference/daily-remarks',requireSession,requireMaintena
     const oemResponsibility=req.body?.oemResponsibility;
     if(oemResponsibility!==undefined&&!['OEM','NON OEM'].includes(oemResponsibility))return res.status(400).json({error:'Choose OEM or NON OEM.'});
     // delayedReason is the master reason chosen for the breakdown type. The legacy delay_reason column mirrors it
-    // so reports, Info Pulse and WhatsApp alerts keep showing the delay reason for every daily update.
+    // so reports, Info Uptime and WhatsApp alerts keep showing the delay reason for every daily update.
     const dailyDelayedReason=approvedDelayedReason(req.body?.delayedReason);
     if(oemResponsibility!==undefined&&!dailyDelayedReason)return res.status(400).json({error:'Select the delayed reason before assigning OEM responsibility.'});
     const delayReason=String(req.body?.delayReason||'').trim()||dailyDelayedReason;
@@ -8071,15 +8071,15 @@ app.post('/api/mis-admin/backup',requireSession,requireMisAdministrator,async(re
 });
 const groqScanSettings=registerGroqScanSettings(app,{store:integrationSecrets,requireSession,requireAdministrator});
 const savedOracleConfig=async()=>await integrationSecrets.read('oracle')||(process.env.NEXUS_ERP_ORACLE_CONFIG?JSON.parse(process.env.NEXUS_ERP_ORACLE_CONFIG):null);
-// After every Pulse snapshot: retire aliases Pulse now carries as real doors, suspend aliases a real door now shadows (Telegram to the approver and the MIS managers).
+// After every Uptime snapshot: retire aliases Uptime now carries as real doors, suspend aliases a real door now shadows (Telegram to the approver and the MIS managers).
 const aliasAlertLogins=async()=>[...new Set([(await readAliasApprover(pool)).login,...await misManagerLogins(pool)])];
 registerLmvImport(app,{pool,requireSession,requireAdministrator});
 const pulseSignInBridge=createPulseSignInBridge({pool});
-// Pulse-II's stored copy of Pulse's breakdown list, read once a minute, so BD hours never wait on Pulse.
-// PULSE_BREAKDOWN_MIRROR=off switches it off; BD hours then read Pulse live per user as before.
+// MIS's stored copy of Uptime's breakdown list, read once a minute, so BD hours never wait on Uptime.
+// PULSE_BREAKDOWN_MIRROR=off switches it off; BD hours then read Uptime live per user as before.
 let pulseBreakdownMirror=null;
 const pulseMasterSync=registerPulseMasterSync(app,{pool,stateFile:process.env.PULSE_SYNC_STATE_FILE,credentialStore:integrationSecrets,sharedSignIn:pulseSignInBridge,requireSession,requireAdministrator,onSnapshot:()=>reconcileEquipmentAliases(pool,{telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),notifyLogins:aliasAlertLogins})});
-// Equipment master is two-way with Pulse: changes made here reach Pulse after one shared OTP.
+// Equipment master is two-way with Uptime: changes made here reach Uptime after one shared OTP.
 registerEquipmentMasterOtp(app,{pool,pulse:pulseMasterSync,sharedSignIn:pulseSignInBridge,requireSuper,
  audit:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Equipment master',action,targetType:'Equipment master',targetReference:reference,details};}});
 // Urgent production release: the release workflow asks for an OTP on the owner's Telegram.
@@ -8094,7 +8094,7 @@ const releaseOtp=registerReleaseOtp(app,{pool,
  verifyIdentity:releaseIdentity,audit:releaseAudit,
  // Approve / Reject may also be asked for by "Merge a PR and make it live" (merge-and-release.yml).
  verifyApprovalIdentity:releaseApprovalIdentity});
-// Owner, 23 Nov 2026: an employee is created, edited and deleted only in HR Pulse. Every Pulse-II door that
+// Owner, 23 Nov 2026: an employee is created, edited and deleted only in HR. Every MIS door that
 // does so is switched off and opens only when the owner taps Allow on Telegram (shared/employee-master-door.mjs).
 const employeeMasterDoor=createEmployeeMasterDoor({pool,sendButtons:(chatId,text,buttons,options)=>misTelegram.sendButtons(chatId,text,buttons,options)});
 // A tapped button belongs to a release approval or to the Employee Master door; each knows its own buttons.
@@ -8111,7 +8111,7 @@ telegramCallbacks.handle=async input=>(await releaseOtp.handleTelegramCallback(i
 telegramCallbacks.text=input=>attendanceApproval.handleTelegramText(input);
 registerAttendanceApproval(app,{approval:attendanceApproval,requireSession,siteAllowed:async(session,site)=>siteAllowed(await logBookScope(session),site),isAdministrator:session=>isMisAdministrator(session)||session?.role==='super'&&['admin','super admin'].includes(String(session?.permissions?.adminLevel||'').trim().toLowerCase())});
 attendanceApproval.start();
-// Owner, 27 Nov 2026: Pulse-II is the master of trip card attendance. A change HR Pulse makes (present / absent) is asked
+// Owner, 27 Nov 2026: MIS is the master of trip card attendance. A change HR makes (present / absent) is asked
 // for here, approved with the RHR's OTP and kept here, so both always say the same (shared/hr-attendance-change.mjs).
 // logBooks and approvalOtpDelivery are set below; both are read only when a request comes.
 // Sanction results (owner, 5 Dec 2026): after a critical OTP passes, its PDF goes to each person on the MIS bot (shared/sanction-results.mjs).
@@ -8137,10 +8137,10 @@ const logBookScope=session=>{
   }
   return req.logBookScopeRead.scope;
 };
-// hrCopy is read when a person presses Refresh at a card, by which time the copy from HR Pulse (below) exists.
+// hrCopy is read when a person presses Refresh at a card, by which time the copy from HR (below) exists.
 registerErpEmployees(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,hrCopy:()=>hrEmployeeCopy});
 registerEmployeeMasterDoor(app,{door:employeeMasterDoor,requireSession,requireAdministrator});
-// C-Dir against HR Pulse: a comparison that changes nothing (shared/cdir-hr-compare.mjs).
+// C-Dir against HR: a comparison that changes nothing (shared/cdir-hr-compare.mjs).
 registerCdirHrCompare(app,{pool,requireSession,requireAdministrator});
 registerEmployeeMaster(app,{pool,requireSession,requireAdministrator,door:employeeMasterDoor});
 // HR's all-sites Excel as the Employee Master: preview and apply (shared/hr-employee-master.mjs).
@@ -8149,22 +8149,22 @@ registerHrMasterImport(app,{pool,requireSession,requireAdministrator,door:employ
 registerAFormMaster(app,{pool,requireSession,requireAdministrator});
 const scanImageStorage=createScanBlobStorage(scanBlobConfig());
 pulseBreakdownMirror=String(process.env.PULSE_BREAKDOWN_MIRROR||'').trim().toLowerCase()==='off'?null:createPulseBreakdownMirror({pool,readFeed:()=>pulseMasterSync.readFullBreakdownFeed(),readFeedRaw:()=>pulseMasterSync.readFullBreakdownFeedRaw()});
-// A closed batch is told to HR Pulse for its approval on Telegram (server/services/hr-batch-outbox.mjs). Like the site-move
+// A closed batch is told to HR for its approval on Telegram (server/services/hr-batch-outbox.mjs). Like the site-move
 // outbox it is made further down, with the HR connection; it is read only when a batch is closed or reopened.
 let hrBatchOutbox=null;
 const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},tripExceptionOtp:{deliver:request=>tripExceptionOtpDelivery.send(request)},batchEvents:()=>hrBatchOutbox});
 // PM approvals by OTP for express site transfers and new equipment raised from a VLB/ELB batch.
-// Telegram first, WhatsApp fallback. Pulse is the only Equipment master: vehicle transfers are
-// completed in Pulse through its MIS bridge (switch on the Pulse Master Sync page); new assets are
-// still refused until Pulse can create them from here.
+// Telegram first, WhatsApp fallback. Uptime is the only Equipment master: vehicle transfers are
+// completed in Uptime through its MIS bridge (switch on the Pulse Master Sync page); new assets are
+// still refused until Uptime can create them from here.
 const approvalOtpDelivery=createOtpDelivery({pool,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),whatsapp:{async send(to,otp){const result=await sendMetaWhatsAppTemplate({to,templateKey:'passwordResetOtp',purpose:'pmApprovalOtp',parameters:[otp]});return Boolean(result?.sent??result?.messageId??result);}}});
 const pulseTransferSwitch=createPulseTransferSwitch({pool});
 const pulseMasterWriter=createPulseWriter({env:process.env,sharedSignIn:pulseSignInBridge,transferSwitch:pulseTransferSwitch,pool});
-// Acceptances Pulse could not take at once (no answer, sign-in) are finished here when Pulse answers.
+// Acceptances Uptime could not take at once (no answer, sign-in) are finished here when Uptime answers.
 const transferPulseQueue=createTransferPulseQueue({pool,writer:pulseMasterWriter,
   onCompleted:async({updated})=>{await notifyAcceptedVehicleTransfer(updated);},
   onRefused:async({transfer,error})=>{const recipients=[transfer.pulseRefused?.acceptedLogin,transfer.submittedLogin].filter(Boolean);
-    await addTicketNotificationsBestEffort(pool,recipients,transfer.transferNo,`Pulse refused vehicle transfer ${transfer.transferNo} (${transfer.equipment}, ${transfer.source} to ${transfer.destination}): ${error} The vehicle was not moved. Correct it and accept again.`,null,{whatsapp:false});}});
+    await addTicketNotificationsBestEffort(pool,recipients,transfer.transferNo,`Uptime refused vehicle transfer ${transfer.transferNo} (${transfer.equipment}, ${transfer.source} to ${transfer.destination}): ${error} The vehicle was not moved. Correct it and accept again.`,null,{whatsapp:false});}});
 if(process.env.PULSE_TRANSFER_QUEUE!=='0')scheduleBackgroundStart(()=>transferPulseQueue.start(),60000);
 app.get('/api/pulse-transfer-write',requireSession,requireAdministrator,async(_req,res,next)=>{try{
   res.set('Cache-Control','no-store').json({...await pulseTransferSwitch.status(),mode:await pulseMasterWriter.transferMode(),waiting:await transferPulseQueue.waiting(),queue:transferPulseQueue.status()});
@@ -8173,21 +8173,21 @@ app.put('/api/pulse-transfer-write',requireSession,requireAdministrator,async(re
   if(typeof req.body?.on!=='boolean')return res.status(400).json({error:'Choose ON or OFF.'});
   const before=await pulseTransferSwitch.status();
   const saved=await pulseTransferSwitch.set(req.body.on,req.session.login);
-  req.audit={eventType:'Settings',module:'Pulse Master Sync',action:`Send vehicle transfers to Pulse: ${saved.on?'ON':'OFF'}`,targetType:'Setting',targetReference:'pulse_transfer_write',
-    changedFields:[{field:'Send vehicle transfers to Pulse',before:before.on?'ON':'OFF',after:saved.on?'ON':'OFF'}]};
+  req.audit={eventType:'Settings',module:'Pulse Master Sync',action:`Send vehicle transfers to Uptime: ${saved.on?'ON':'OFF'}`,targetType:'Setting',targetReference:'pulse_transfer_write',
+    changedFields:[{field:'Send vehicle transfers to Uptime',before:before.on?'ON':'OFF',after:saved.on?'ON':'OFF'}]};
   res.json({...saved,mode:await pulseMasterWriter.transferMode(),waiting:await transferPulseQueue.waiting()});
 }catch(error){next(error)}});
 // Trip Timing exception codes (owner, spec 2026-12-03): Telegram only, no WhatsApp.
 const tripExceptionOtpDelivery=createOtpDelivery({pool,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)})});
 const expressOtpDeps={pool,requireSession,accessContext:vehicleTransferAccessContext,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),pulseWriter:pulseMasterWriter,ensureSchema:()=>logBooks.initialize()};
-// Fetch from Pulse-II with OTP: the one way a worker's site changes (owner, 22 Nov 2026). The OTP goes to the
+// Fetch from MIS with OTP: the one way a worker's site changes (owner, 22 Nov 2026). The OTP goes to the
 // Project Manager of the site the worker is leaving, by the same delivery as a vehicle transfer.
 // The re-check of saved cards against Employee Master and the one correction run (owner, 22 Nov 2026).
 registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // VTC Master and OD Master (owner, 28 Nov 2026): their days are present in attendance (shared/attendance-masters.mjs).
 // The day writer runs even while scheduled jobs are off (production runs with them off, 28 Nov 2026): it only adds the
 // arrived days of saved records and skips a day already written, so a running VTC reaches the muster every day.
-// requireHr: HR Pulse's VTC Form / VTC approvals put an approved VTC into VTC Master (/api/integrations/hr/vtc).
+// requireHr: HR's VTC Form / VTC approvals put an approved VTC into VTC Master (/api/integrations/hr/vtc).
 registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,timerMs:5*60_000,requireHr:requireHrAttendance()});
 // Final Attendance Roster, for salary (owner, 28 Nov 2026): Roster 1 from the trip cards of the days the Directors locked, Roster 2 from
 // the biometric punches, the Public Holiday calendar, and a lock only a Director's OTP opens (shared/final-roster.mjs).
@@ -8212,7 +8212,7 @@ const salaryNoticeTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drai
 const salaryNotices=createSalaryNotices({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),live:isLiveSlot(),
  send:(login,message,eventKey)=>salaryNoticeTelegram.send(login,message,eventKey,{html:true})});
 salaryNotices.start();
-// HR Pulse's loans and salary advances in Salary Processing (owner, 1 Dec 2026): the month's dues come from HR Pulse, and what the
+// HR's loans and salary advances in Salary Processing (owner, 1 Dec 2026): the month's dues come from HR, and what the
 // Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). Started once HR's connection exists below.
 const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:()=>hrEmployeeSync.configured(),loanDues:month=>hrEmployeeSync.loanDues(month),sendLoanRecoveries:body=>hrEmployeeSync.sendLoanRecoveries(body)}});
 const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,payLists});
@@ -8228,26 +8228,26 @@ registerSalaryApproval(app,{approval:salaryApproval,requireSession});
 // Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
 // Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
 registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});
-// HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
+// HR › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
-// HR Pulse › Dashboard › Working now (owner, 3 Dec 2026): the logins seen in the last 3 minutes, for HR Pulse's server, with the shared key.
+// HR › Dashboard › Working now (owner, 3 Dec 2026): the logins seen in the last 3 minutes, for HR's server, with the shared key.
 registerWorkingNowHr(app,{working:createWorkingNowHr({pool})});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
 const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames(),masterPeek:(people,site)=>salary.masterPeek(people,site)});
 registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
-// Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
+// Two-way with HR: a site move made here with an OTP is sent to HR at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
 registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),afterMove:()=>hrSiteMoveOutbox?.flush()});
 registerVehicleTransferExpress(app,{...expressOtpDeps,auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action,targetType:'Vehicle transfer',targetReference:reference,changedFields:details?.changedFields||[],details};},
   notify:async(client,transfer)=>{const recipients=await vehicleTransferPmLogins(client,transfer.destination);await addTicketNotificationsBestEffort(client,recipients,transfer.transferNo,`Express transfer ${transfer.transferNo}: ${transfer.equipment} joined ${transfer.destination} from ${transfer.source} with source-site PM OTP approval.`,null,{whatsapp:false});}});
-// Written-machine aliases (card "L21" = Pulse DEMO21-00179) learned once in scan review and applied to every later card.
+// Written-machine aliases (card "L21" = Uptime DEMO21-00179) learned once in scan review and applied to every later card.
 registerEquipmentAliases(app,{pool,protect:requireSession,requireAdministrator,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),audit:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Equipment master',action,targetType:'Equipment alias',targetReference:reference,changedFields:[],details};}});
 registerEquipmentCreateExpress(app,{...expressOtpDeps,auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Equipment master',action,targetType:'Equipment',targetReference:reference,changedFields:[],details};}});
 // Late VLB batch alerts: Telegram to the site Project Managers and the production head when a
 // shift's batch is not created, or still open, hours after the shift ended (MIS admin settings).
 const vlbBatchAlerts=createVlbBatchAlertWorker({pool,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),pmLogins:vehicleTransferPmLogins,ensureSchema:()=>logBooks.initialize(),pendingReminder:remindPendingPulse});
 registerVlbBatchAlertSettings(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,worker:vlbBatchAlerts});
-// Express changes approved by OTP that still have to be applied in Pulse by hand (Pulse Master Sync page).
+// Express changes approved by OTP that still have to be applied in Uptime by hand (Pulse Master Sync page).
 registerPulsePending(app,{pool,requireSession,requireAdministrator,writer:pulseMasterWriter});
 if(process.env.VLB_BATCH_ALERTS!=='0')scheduleBackgroundStart(()=>vlbBatchAlerts.start(),90000);
 // Stored locked days for Attendance Batch-wise / Month-wise and the HR feed: every 10 minutes, locked site-days that are
@@ -8261,7 +8261,7 @@ if(operationsDayStoreEnabled())logBooks.operationsDayStore.start();
 // 45 days are built, the default 11 days first, and every 10 minutes the changed days of those 11 are built again. One
 // server at a time, live slot only. REPORT_PREBUILD=0 switches it off (Trip Timing & Gap and Loading then read live).
 if(reportPrebuildEnabled()&&isLiveSlot())logBooks.reportPrebuild.start();
-// Equipment list check: Equipment Deployment (Pulse-II) against the Pulse equipment list every six
+// Equipment list check: Equipment Deployment (MIS) against the Uptime equipment list every six
 // hours; a difference raises a pop-up notice and a Telegram message until the lists agree.
 const equipmentMismatchWhatsApp={async send(login,message){
  const user=(await pool.query("SELECT record_data FROM master_records WHERE master_name='Users & employees' AND lower(trim(record_data->>'login'))=$1 ORDER BY id DESC LIMIT 1",[login])).rows[0]?.record_data||{};
@@ -8328,7 +8328,7 @@ app.post('/api/master-sync/connections',requireSession,requireAdministrator,asyn
  res.set('Cache-Control','no-store').json({saved:true,pulseConnected:pulseMasterSync.status().connected,oracleConfigured:Boolean(await savedOracleConfig())});
 }catch(e){res.status(400).json({error:e.code?'Connection failed ('+e.code+'). Saved working credentials were retained.':'Connection could not be verified. Check the source account and connectivity.'})}});
 const erpMasters=registerErpMasters(app,{pool,config:savedOracleConfig,requireSession,requireAdministrator});
-// Employee Master is copied from HR Pulse every minute (owner, 23 Nov 2026; server/services/hr-employee-minute-copy.mjs).
+// Employee Master is copied from HR every minute (owner, 23 Nov 2026; server/services/hr-employee-minute-copy.mjs).
 // When it stops, holds a change or cannot copy, the release approvers (the owner's logins and Mr Mohit Chadda) are told on Telegram.
 const hrEmployeeSync=createHrEmployeeSync({pool});
 salaryHrLoans.start();
@@ -8337,9 +8337,9 @@ const hrEmployeeCopy=createHrEmployeeMinuteCopy({pool,hr:hrEmployeeSync,live:isL
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await hrEmployeeCopyTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
 hrSiteMoveOutbox=createHrSiteMoveOutbox({pool,hr:hrEmployeeSync});
 hrBatchOutbox=createHrBatchOutbox({pool,hr:hrEmployeeSync});
-// HR Pulse's saved trip card days are kept in step with Pulse-II (owner, 28 Nov 2026; server/services/hr-attendance-day-watch.mjs):
-// every two minutes the live server tells HR Pulse which site-days changed, and once a night it checks every saved day.
-// When the two were not the same, or HR Pulse cannot be told, the release approvers are told on Telegram (A29).
+// HR's saved trip card days are kept in step with MIS (owner, 28 Nov 2026; server/services/hr-attendance-day-watch.mjs):
+// every two minutes the live server tells HR which site-days changed, and once a night it checks every saved day.
+// When the two were not the same, or HR cannot be told, the release approvers are told on Telegram (A29).
 const hrDayWatch=createHrAttendanceDayWatch({pool,hr:hrEmployeeSync,feedDays:range=>logBooks.hrFeedDays(range),ensureBooks:()=>logBooks.initialize(),live:isLiveSlot(),
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await hrEmployeeCopyTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
 const masterSync=registerMasterSync(app,{batchOutbox:hrBatchOutbox,pool,pulse:pulseMasterSync,erp:erpMasters,hr:hrEmployeeSync,copy:hrEmployeeCopy,outbox:hrSiteMoveOutbox,requireSession,requireAdministrator});
@@ -8923,8 +8923,8 @@ async function sendScheduledAuditLogExports(now=new Date()){
     if(!configuredEmails.length)throw new Error('No Admin or Super Admin email address is configured. Audit records were retained.');
     const activityRows=buildUserActivitySummary(eventRows,{sessions:sessionRows});
     const totalWorkedMinutes=totalUserWorkedMinutes(activityRows);
-    const auditWorkbook=buildXlsxWorkbookBuffer('Caliber Pulse Audit Trail',AUDIT_EXPORT_COLUMNS,eventRows.map((event)=>AUDIT_EXPORT_COLUMNS.map(({key})=>auditExportCell(event,key))));
-    const activityWorkbook=buildXlsxWorkbookBuffer('Caliber Pulse User Activity',USER_ACTIVITY_EXPORT_COLUMNS,activityRows.map((row)=>USER_ACTIVITY_EXPORT_COLUMNS.map(({key})=>userActivityExportCell(row,key))));
+    const auditWorkbook=buildXlsxWorkbookBuffer('Caliber 1 MIS Audit Trail',AUDIT_EXPORT_COLUMNS,eventRows.map((event)=>AUDIT_EXPORT_COLUMNS.map(({key})=>auditExportCell(event,key))));
+    const activityWorkbook=buildXlsxWorkbookBuffer('Caliber 1 MIS User Activity',USER_ACTIVITY_EXPORT_COLUMNS,activityRows.map((row)=>USER_ACTIVITY_EXPORT_COLUMNS.map(({key})=>userActivityExportCell(row,key))));
     const auditShortCode=randomUUID().replace(/-/g,'').slice(0,16);
     const activityShortCode=randomUUID().replace(/-/g,'').slice(0,16);
     // Expired report contents are retained; access expiry does not authorize deletion.
@@ -8968,7 +8968,7 @@ async function sendScheduledAuditLogExports(now=new Date()){
           try{
             await sendMetaWhatsAppTemplate({
               to:recipient.phone,templateKey:'consolidatedRequestReport',purpose:'consolidatedRequestReport',
-              parameters:[`Caliber Pulse two-day reports. Audit Trail: ${auditUrl} User Activity: ${userActivityUrl} Links expire in 30 days.`],
+              parameters:[`Caliber 1 MIS two-day reports. Audit Trail: ${auditUrl} User Activity: ${userActivityUrl} Links expire in 30 days.`],
               context:{report:{site:'All sites — organisation audit',title:'Two-day audit and user activity',period:`Latest two days, generated ${formatDisplayDateTime(now)}`,summary:`${eventRows.length} audit entries | ${activityRows.length} users`,pdfUrl:auditUrl,xlsxUrl:userActivityUrl,notes:'Audit Trail and User Activity downloads. Links expire in 30 days.'}},
             },{env:whatsappEnv});
             whatsappSent++;
@@ -9114,9 +9114,9 @@ async function initializeDatabase(){
     databaseReady=true;
     databaseError='';
     await pulseMasterSync.start();
-    // From HR Pulse: Employee Transfer every hour, and every minute a new transfer and the changes of Employee Master.
+    // From HR: Employee Transfer every hour, and every minute a new transfer and the changes of Employee Master.
     if(process.env.HR_SYNC_SCHEDULE!=='0')masterSync.start();
-    // To HR Pulse: the trip card days that changed, every two minutes, and the nightly check of its saved days (HR_DAY_WATCH=0 stops both).
+    // To HR: the trip card days that changed, every two minutes, and the nightly check of its saved days (HR_DAY_WATCH=0 stops both).
     if(process.env.HR_SYNC_SCHEDULE!=='0'&&process.env.HR_DAY_WATCH!=='0')hrDayWatch.startTimer();
     await pulseBreakdownMirror?.start();
     await logBooks.initialize();

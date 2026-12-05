@@ -62,7 +62,7 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
  // settled (said above Step 3 with Undo, because a confirmed line leaves the list), and the confirmed cards for HR.
  const [asking,setAsking]=useState(''),[keeping,setKeeping]=useState(false),[kept,setKept]=useState(null),[confirmedList,setConfirmedList]=useState(null);
  const [previewCard,setPreviewCard]=useState(null);
- // Refresh (owner, 23 Nov 2026): the line whose saved number HR Pulse is being asked about.
+ // Refresh (owner, 23 Nov 2026): the line whose saved number HR is being asked about.
  const [refreshing,setRefreshing]=useState('');
  // Save shift: the shift chosen on each 'no-shift' line, and the line being saved.
  const [shiftPicks,setShiftPicks]=useState({}),[savingShift,setSavingShift]=useState('');
@@ -154,7 +154,7 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
   setError('');setKept(null);
   try{await api('/api/caliber-recheck/confirm/'+logbookId,{method:'DELETE'});if(confirmedList)await loadConfirmed();await recheck([date],false);}catch(e){setError(e.message);}
  };
- // Refresh on a line HR settles ("ID not found. Please contact your HR team."): HR Pulse is asked for the saved number
+ // Refresh on a line HR settles ("ID not found. Please contact your HR team."): HR is asked for the saved number
  // now. When HR has added or corrected the person, every card saved under that number is judged again and leaves the
  // list by itself; nothing on a card is changed. Any other answer is said on the card's own line.
  const refreshRow=async row=>{
@@ -163,7 +163,7 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
    const person=await api('/api/log-books/employee-refresh',{method:'POST',body:JSON.stringify({caliberId:row.savedId,location:row.site,bookDate:row.date,kind:row.kind})});
    const dates=[...new Set(held.listed.filter(card=>card.savedId===row.savedId&&card.siteKey===row.siteKey).map(card=>card.date))].sort();
    await recheck(dates.length?dates:[row.date],false);
-   setKept({id:row.id,date:row.date,undo:'',text:'HR Pulse has '+[person.caliberId||row.savedId,person.name||row.savedName].filter(Boolean).join(' · ')+' now. The cards saved under this ID were checked again; the ones that stand have left the list.'});
+   setKept({id:row.id,date:row.date,undo:'',text:'HR has '+[person.caliberId||row.savedId,person.name||row.savedName].filter(Boolean).join(' · ')+' now. The cards saved under this ID were checked again; the ones that stand have left the list.'});
   }catch(e){setSaid({id:row.id,text:e.message,bad:true});}
   finally{setRefreshing('');}
  };
@@ -219,7 +219,7 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
   {row.pick&&<p className="cr-chosen"><strong>{row.pick.employeeId} · {row.pick.name}</strong><small>chosen earlier by {row.pick.by}, not on the card yet</small>{row.pick.note&&<small className="cr-note" role="alert">Not corrected in the last run: {row.pick.note}</small>}
    <button type="button" onClick={()=>unchoose(row)}>Remove</button></p>}
   {said?.id===row.id&&<small className={'cr-said'+(said.bad?' cr-said-bad':'')} role={said.bad?'alert':'status'}>{said.text}</small>}
-  {row.canRefresh&&<div className="employee-id-refresh cr-refresh"><button type="button" className="employee-id-refresh-button" disabled={Boolean(refreshing)||busy} onClick={()=>refreshRow(row)}>{refreshing===row.id?'Checking HR Pulse…':'Refresh'}</button><small>{REFRESH_HINT}</small></div>}
+  {row.canRefresh&&<div className="employee-id-refresh cr-refresh"><button type="button" className="employee-id-refresh-button" disabled={Boolean(refreshing)||busy} onClick={()=>refreshRow(row)}>{refreshing===row.id?'Checking HR…':'Refresh'}</button><small>{REFRESH_HINT}</small></div>}
   {row.pickShift&&<div className="cr-shift" role="group" aria-label={'Shift of card '+row.bookNo}>
    <select aria-label="Shift from the paper card" value={shiftPicks[row.id]||''} disabled={savingShift===row.id} onChange={event=>setShiftPicks(current=>({...current,[row.id]:event.target.value}))}><option value="">Select shift</option>{SHIFT_OPTIONS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
    <button type="button" className="cr-keep-yes" disabled={Boolean(savingShift)||busy} onClick={()=>saveShift(row)}>{savingShift===row.id?'Saving…':'Save shift'}</button>
@@ -249,7 +249,7 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
   </div>}
   {!embedded&&<header className="cr-head">
    <div><h1>Caliber ID Re-check</h1>
-    <p>Every saved card is judged again against Employee Master, at its own site and date. A card is listed when its driver or operator is not a working driver or operator of that site on that date. Type the right number from the paper card and press Submit on that line: the card is corrected at once and leaves the list. A line that says ID not found is for HR: contact your HR team, and press Refresh on that line once HR has added the ID in HR Pulse.</p></div>
+    <p>Every saved card is judged again against Employee Master, at its own site and date. A card is listed when its driver or operator is not a working driver or operator of that site on that date. Type the right number from the paper card and press Submit on that line: the card is corrected at once and leaves the list. A line that says ID not found is for HR: contact your HR team, and press Refresh on that line once HR has added the ID in HR.</p></div>
    <form className="cr-period" onSubmit={event=>{event.preventDefault();void recheck();}}>
     <label>From<input type="date" min={OPERATIONAL_START} max={to} value={from} disabled={busy} onChange={event=>setFrom(event.target.value)}/></label>
     <label>To<input type="date" min={from} max={todayInIndia()} value={to} disabled={busy} onChange={event=>setTo(event.target.value)}/></label>
@@ -285,7 +285,7 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
   </ReportSection>}
   {level>=3&&kept&&<p className="cr-notice cr-kept" role="status"><span>{kept.text}</span>{kept.undo&&<button type="button" onClick={()=>kept.undo==='correction'?uncorrect(kept.correctionId,kept.date,kept.id):unconfirm(kept.id,kept.date)}>Undo</button>}</p>}
   {level>=3&&<ReportSection key={'cr-cards-'+site+'|'+slot.key} reportKey="Caliber ID re-check cards" title={'Step 3 · Caliber ID re-check · '+siteLabel+' · '+slot.label} category="caliber-recheck-cards" dataReady={!busy} recordDateFilter={false}
-   description="One line per card. Type the right Employee ID or Caliber ID from the paper card, see the name shown under it and press Submit on that line; a look-alike ID of the site is the likeliest. A line listed for its FORM A box also has This card is right: press it when the paper card shows the saved driver. A line that says ID not found, or that the person has left, has Refresh: it asks HR Pulse for that ID now, and the card leaves the list once HR has it as working. Submit corrects the card at once and its line leaves the list; Undo, on the line shown above this table, puts the earlier person back. Manual and scanned cards that mark no attendance are listed too: a card with no driver, or whose Employee ID and Caliber ID differ, takes the right person by Submit; a card with no shift (or two) takes its shift by Save shift."
+   description="One line per card. Type the right Employee ID or Caliber ID from the paper card, see the name shown under it and press Submit on that line; a look-alike ID of the site is the likeliest. A line listed for its FORM A box also has This card is right: press it when the paper card shows the saved driver. A line that says ID not found, or that the person has left, has Refresh: it asks HR for that ID now, and the card leaves the list once HR has it as working. Submit corrects the card at once and its line leaves the list; Undo, on the line shown above this table, puts the earlier person back. Manual and scanned cards that mark no attendance are listed too: a card with no driver, or whose Employee ID and Caliber ID differ, takes the right person by Submit; a card with no shift (or two) takes its shift by Save shift."
    rows={cards} columns={cardColumns} rowKey={row=>row.id} rowClassName={row=>row.pick?'cr-picked':''} emptyMessage="No card to check in this date and shift."/>}
   {previewCard&&<OriginalCardPreview card={previewCard} token={session.token} onClose={()=>setPreviewCard(null)}/>}
 

@@ -1,4 +1,4 @@
-// Pulse errors 6-10 (owner, 30 Nov 2026), case 6: Dudhichua East 4 Nov Shift A, V865, record 21399, trip 3:
+// Uptime errors 6-10 (owner, 30 Nov 2026), case 6: Dudhichua East 4 Nov Shift A, V865, record 21399, trip 3:
 // loading 07:02, unloading 06:17 was saved as a 1395-minute trip. Times that cannot be true stop every save.
 import test from 'node:test';
 import assert from 'node:assert/strict';

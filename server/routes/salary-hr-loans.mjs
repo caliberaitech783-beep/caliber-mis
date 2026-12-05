@@ -1,11 +1,11 @@
-// HR Pulse's loans in Salary Processing (owner, 1 Dec 2026): the month's dues read from HR Pulse, and what approved salaries
-// deducted told back to it. Rules: shared/salary-hr-loans.mjs. HR Pulse's side: caliber-hr server/mis-loan-dues.mjs.
+// HR's loans in Salary Processing (owner, 1 Dec 2026): the month's dues read from HR, and what approved salaries
+// deducted told back to it. Rules: shared/salary-hr-loans.mjs. HR's side: caliber-hr server/mis-loan-dues.mjs.
 //
-// dues(month): the dues by employee number (read at most once a minute a month); null where HR Pulse is not connected.
+// dues(month): the dues by employee number (read at most once a minute a month); null where HR is not connected.
 // queue(db,{run,calcNo,site,month,action,lines}): written in the approval's own transaction (approve, ledger release,
-//   reopen), then sent by sendDue: right away, and every two minutes while a line waits (HR Pulse may be down). The lines
+//   reopen), then sent by sendDue: right away, and every two minutes while a line waits (HR may be down). The lines
 //   of one salary run go in the order they were queued, so a reopen's withdraw never overtakes the record before it.
-//   HR Pulse takes a record twice as "already", so sending again is harmless.
+//   HR takes a record twice as "already", so sending again is harmless.
 import {duesByNumber} from '../../shared/salary-hr-loans.mjs';
 
 export const SALARY_HR_LOANS_SCHEMA = `
@@ -16,7 +16,7 @@ export const SALARY_HR_LOANS_SCHEMA = `
 
 const fail = (status, message) => Object.assign(new Error(message), {status});
 
-// hr: the HR Pulse connection (server/services/hr-employee-sync.mjs): configured(), loanDues(month), sendLoanRecoveries(body).
+// hr: the HR connection (server/services/hr-employee-sync.mjs): configured(), loanDues(month), sendLoanRecoveries(body).
 export function createSalaryHrLoans({pool, hr = null, now = () => Date.now(), live = true, cacheMs = 60_000}) {
   let schema = null, timer = null, sending = null;
   const ensure = () => schema ??= pool.query(SALARY_HR_LOANS_SCHEMA).catch(error => { schema = null; throw error; });
@@ -29,7 +29,7 @@ export function createSalaryHrLoans({pool, hr = null, now = () => Date.now(), li
     const promise = hr.loanDues(month).then(duesByNumber);
     cache.set(month, {at: now(), promise});
     promise.catch(() => cache.delete(month));
-    try { return await promise; } catch (error) { throw fail(502, error?.message || 'HR Pulse did not answer.'); }
+    try { return await promise; } catch (error) { throw fail(502, error?.message || 'HR did not answer.'); }
   }
   async function queue(db, {run, calcNo = '', site = '', month, action, lines = []}) {
     if (!connected() || (action === 'record' && !lines.length)) return;
@@ -63,7 +63,7 @@ export function createSalaryHrLoans({pool, hr = null, now = () => Date.now(), li
     ensure, dues, queue, sendDue,
     /** Right after an approval's transaction: send what it queued, without making the Director wait. */
     kick() { if (connected()) setTimeout(() => void tick(), 0).unref?.(); },
-    /** What still waits for HR Pulse (for the status page). */
+    /** What still waits for HR (for the status page). */
     async waiting() { if (!connected()) return 0; await ensure(); return Number((await pool.query("SELECT count(*) n FROM mis_salary_hr_loan_sync WHERE status='due'")).rows[0].n); },
     start({everyMs = 120_000, firstMs = 60_000} = {}) { if (timer || !live || !connected()) return; setTimeout(() => void tick(), firstMs).unref?.(); timer = setInterval(() => void tick(), everyMs); timer.unref?.(); },
   };

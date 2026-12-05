@@ -1,5 +1,5 @@
 // Attendance Sheet Mismatch (owner, 23 Nov 2026): Reports > Manpower & OT > Attendance Sheet Mismatch compares the
-// attendance Excel a site keeps by hand with Pulse-II (shared/attendance-sheet-check.mjs). The attendance itself comes
+// attendance Excel a site keeps by hand with MIS (shared/attendance-sheet-check.mjs). The attendance itself comes
 // from the register's own read (/api/reports/manpower/attendance). These two reads give what that one does not hold:
 //  - the sites this login may choose, and
 //  - what Employee Master says about each EMP. ID of the sheet (name, designation, site, LEFT), with the people it holds
@@ -39,7 +39,7 @@ export function sheetPeopleAnswer(index,site,numbers){
  return {people,sitePeople};
 }
 
-// Biometric days for the tab (owner, 23 Nov 2026): the site machines' punches from HR Pulse and the punches imported on
+// Biometric days for the tab (owner, 23 Nov 2026): the site machines' punches from HR and the punches imported on
 // Attendance Management, one line per employee and date (shared/trip-biometric-check.mjs). Sent: every day punched at the
 // chosen site, and the days elsewhere of the numbers asked for (people on a trip card here: a different site).
 // source: 'both' | 'machine' | 'imported'. A machine read that fails is said, and the imported punches are still sent.
@@ -56,7 +56,7 @@ export async function readBiometricDays({pool,hrPunches,site,from,to,source='bot
    const answer=await readHrPunchesWithDayBefore(hrPunches,{from,to});
    const read=machineDays(answer,{siteName:name=>hrSiteName(name)||name});
    machineList=read.days;lockedList=read.lockedWorked||[];Object.assign(machine,{connected:true,punches:answer?.punches?.length||0,unread:read.unread});
-  }catch(error){machine.error=error.status===503?'Pulse-II is not connected to HR Pulse, so the machine punches could not be read.':'HR Pulse did not give the machine punches ('+(error.message||'no answer')+').';}
+  }catch(error){machine.error=error.status===503?'MIS is not connected to HR, so the machine punches could not be read.':'HR did not give the machine punches ('+(error.message||'no answer')+').';}
  }
  if(imported.asked){
   try{const {rows}=await pool.query(IMPORTED_SQL,[from,to]);importedList=importedDays(rows.map(r=>({caliberCode:r.caliber_code,date:r.date,inTime:r.in_time,outTime:r.out_time,site:r.site})));}
@@ -69,7 +69,7 @@ export async function readBiometricDays({pool,hrPunches,site,from,to,source='bot
 }
 
 // readIndex: the employee lists and A Form Master together (server/services/a-form-people-index.mjs); a test passes its own.
-// hrPunches: ({from,to}) => HR Pulse's machine punches; a test passes its own.
+// hrPunches: ({from,to}) => HR's machine punches; a test passes its own.
 export function registerAttendanceSheetCheck(app,{pool,protect,readIndex=readAFormPeople,hrPunches=createHrEmployeeSync({pool}).biometricPunches}){
  app.post('/api/reports/manpower/attendance-sheet/biometric',...protect,async(req,res,next)=>{
   try{

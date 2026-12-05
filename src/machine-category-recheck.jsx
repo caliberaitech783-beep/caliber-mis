@@ -1,8 +1,8 @@
 // Machine Category Re-check (owner, 24 Nov 2026): Masters, under Caliber Punch Re-check. The saved VLB, ELB and LMV
 // cards, scanned or entered by hand, whose machine is of another category in the Equipment master than the book takes
 // (a VLB takes a Vehicle, an ELB an Equipment, an LMV an LMV), or whose trip names a loading machine that is not an
-// Equipment. A new card with such a machine cannot be saved; these are the cards saved before, or whose machine Pulse
-// has moved since. Read only: the card is corrected on its own page, or the category in Pulse, and leaves the list.
+// Equipment. A new card with such a machine cannot be saved; these are the cards saved before, or whose machine Uptime
+// has moved since. Read only: the card is corrected on its own page, or the category in Uptime, and leaves the list.
 //
 // Drawn in the owner's report steps: Step 1 one line per site, Step 2 that site date by shift, Step 3 the cards of the
 // date and shift opened. The screen asks the server day by day. Rule: shared/machine-category-recheck.mjs.
@@ -68,7 +68,7 @@ export default function MachineCategoryRecheck({session,ReportSection}){
  return <section className="caliber-recheck">
   <header className="cr-head">
    <div><h1>Machine Category Re-check</h1>
-    <p>The saved VLB, ELB and LMV cards, scanned or entered by hand, whose machine does not fit the book in the Equipment Master: a VLB takes a Vehicle, an ELB an Equipment, an LMV an LMV, and a trip is loaded by an Equipment. A new card with such a machine is stopped on save; these were saved before, or Pulse has moved the machine to another category since. Correct the card, or the category in Pulse, and it leaves the list.</p></div>
+    <p>The saved VLB, ELB and LMV cards, scanned or entered by hand, whose machine does not fit the book in the Equipment Master: a VLB takes a Vehicle, an ELB an Equipment, an LMV an LMV, and a trip is loaded by an Equipment. A new card with such a machine is stopped on save; these were saved before, or Uptime has moved the machine to another category since. Correct the card, or the category in Uptime, and it leaves the list.</p></div>
    <form className="cr-period" onSubmit={event=>{event.preventDefault();void recheck();}}>
     <label>From<input type="date" min={OPERATIONAL_START} max={range.to} value={range.from} disabled={busy} onChange={event=>setRange(now=>({...now,from:event.target.value}))}/></label>
     <label>To<input type="date" min={range.from} max={todayInIndia()} value={range.to} disabled={busy} onChange={event=>setRange(now=>({...now,to:event.target.value}))}/></label>
@@ -93,7 +93,7 @@ export default function MachineCategoryRecheck({session,ReportSection}){
     isPicked={sameSlot} allPicked={slot?.key===EVERY} ariaLabel="Cards to fix by date and shift" emptyMessage="No card to fix at this site in these dates."/>
   </ReportSection>}
   {level>=3&&<ReportSection key={'mcr-cards-'+site+'|'+slot.key} reportKey="Machine category re-check cards" title={'Step 3 · Machine category re-check · '+siteLabel+' · '+slot.label} category="machine-category-recheck-cards" dataReady={!busy} recordDateFilter={false}
-   description="One line per card: the door on the card, the category the Equipment Master gives the machine and what is wrong. Correct the machine on the card, or the category in Pulse."
+   description="One line per card: the door on the card, the category the Equipment Master gives the machine and what is wrong. Correct the machine on the card, or the category in Uptime."
    rows={cards} columns={cardColumns} rowKey={card=>card.id} emptyMessage="No card to fix in this date and shift."/>}
  </section>;
 }

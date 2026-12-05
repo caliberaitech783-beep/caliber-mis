@@ -7,7 +7,7 @@
 // asked for and recorded, and a refusal is shown as "Refused by user".
 export const SIGN_IN_LOCATION_STATUSES = Object.freeze(["shared", "refused", "unavailable"]);
 export const SIGN_IN_LOCATION_REQUIRED_CODE = "SIGN_IN_LOCATION_REQUIRED";
-export const SIGN_IN_LOCATION_REQUIRED_MESSAGE = "Pulse needs your location to open. Reload the page and press Allow when the browser asks.";
+export const SIGN_IN_LOCATION_REQUIRED_MESSAGE = "Uptime needs your location to open. Reload the page and press Allow when the browser asks.";
 
 // Session upkeep and the location report itself stay open while a location is missing.
 const ALWAYS_OPEN = new Set(["/api/session-location", "/api/logout", "/api/session-heartbeat", "/api/session-status", "/api/session-messages"]);

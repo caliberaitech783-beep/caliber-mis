@@ -1,5 +1,5 @@
-// The answer by hand of a VLB, ELB or LMV machine that has no card in a batch and nothing in Pulse-1 (owner, 25 Nov 2026;
-// ELB and several machines in one save, 26 Nov 2026): an idle reason, or a breakdown Pulse-1 has no entry for. (Answers
+// The answer by hand of a VLB, ELB or LMV machine that has no card in a batch and nothing in Uptime (owner, 25 Nov 2026;
+// ELB and several machines in one save, 26 Nov 2026): an idle reason, or a breakdown Uptime has no entry for. (Answers
 // saved as 'pulse' by an earlier version still count.) One answer per batch and machine. A card saved later for the
 // machine wins over it (shared/batch-fleet-coverage.mjs); nothing here writes a card.
 import {ANSWER_BOOKS,IDLE_REASONS,HAND_ANSWERS,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator} from '../../shared/batch-fleet-coverage.mjs';

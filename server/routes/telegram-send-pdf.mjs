@@ -21,14 +21,14 @@ export const canSendPdf=login=>SEND_PDF_LOGINS.includes(lower(login));
 // The name the person sees in Telegram: letters, digits, space, dot, dash and underscore; always ending in .pdf.
 export function pdfFileName(value){
  const base=String(value??'').split(/[\\/]/).pop().replace(/\.pdf$/i,'').replace(/[^\p{L}\p{M}\p{N} ._-]+/gu,'-').replace(/\s+/g,' ').replace(/\s*-[\s-]*/g,'-').trim().replace(/^[.\- ]+|[.\- ]+$/g,'').slice(0,110);
- return (base||'Pulse-II')+'.pdf';
+ return (base||'MIS')+'.pdf';
 }
 
 // The caption as typed: no control characters but new lines, at most SEND_PDF_CAPTION_MAX characters.
 export function pdfCaption(value,fileName){
  const text=String(value??'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g,' ').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
  if(text.length>SEND_PDF_CAPTION_MAX)fail(400,`The message is ${text.length} characters; Telegram shows at most ${SEND_PDF_CAPTION_MAX} with a PDF.`);
- return text||String(fileName||'Pulse-II.pdf').replace(/\.pdf$/i,'');
+ return text||String(fileName||'MIS.pdf').replace(/\.pdf$/i,'');
 }
 
 // The attached file as the screen sends it: base64, with or without a "data:application/pdf;base64," start.

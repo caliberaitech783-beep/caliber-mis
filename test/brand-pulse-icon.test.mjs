@@ -6,9 +6,9 @@ const source=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8').rep
 const css=readFileSync(new URL('../src/brand-theme.css',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const mail=readFileSync(new URL('../server/rules/audit-log-export.mjs',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 
-test('the brand uses Caliber Pulse-II and the supplied logo everywhere the brand component is used',()=>{
-  assert.match(source,/<span className="caliber-app-name">\s*<strong>Caliber Pulse-II<\/strong>/);
-  assert.match(source,/src="\/pulse-ii-icon.png" alt="Caliber Pulse-II"/);
+test('the brand uses Caliber 1 MIS and the supplied logo everywhere the brand component is used',()=>{
+  assert.match(source,/<span className="caliber-app-name">\s*<strong>Caliber 1 MIS<\/strong>/);
+  assert.match(source,/src="\/pulse-ii-icon.png" alt="Caliber 1 MIS"/);
   assert.ok((source.match(/<CaliberBrand/g)||[]).length>=6,'headers and the login page all render the brand component');
   assert.match(css,/\.caliber-app-name strong \{ display: inline-flex; align-items: center; gap: 6px; \}/);
   assert.match(css,/\.caliber-pulse-icon \{ flex: 0 0 auto; width: 1\.15em; height: 1\.15em; color: #ffd6e6; \}/);

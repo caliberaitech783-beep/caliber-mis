@@ -38,12 +38,12 @@ test('reports machines missing on either side, moved to another site, or in anot
  assert.equal(count('Dozer','Majri OC').difference,-1);
  assert.equal(count('Water Tanker','Majri OC'),undefined);
  const message=equipmentMismatchMessage(result,{limit:2,checkedAt:'11-11-2026 21:40'});
- assert.match(message,/Pulse-II 4 machines, Pulse 4 machines/);
+ assert.match(message,/MIS 4 machines, Uptime 4 machines/);
  assert.match(message,/and 2 more/);
  assert.match(message,/Checked 11-11-2026 21:40\./);
 });
 
-test('one Pulse-II record is never matched to two Pulse records',()=>{
+test('one MIS record is never matched to two Uptime records',()=>{
  const result=compareEquipmentWithPulse({localAssets:[{door:'EX-01',group:'Excavator',currentLocation:'Sasti OC'}],
   pulseAssets:[{id:1,door:'EX-01',group:'Excavator',currentLocation:'Sasti'},{id:2,door:'EX-01',group:'Excavator',currentLocation:'Sasti'}],locations});
  assert.deepEqual(result.machines.map(m=>m.kind),['missing-in-pulse-ii']);

@@ -1,4 +1,4 @@
-// Owner, 25 Nov 2026: a day HR corrected on Attendance roster › Manual Biometric shows in Pulse-II's Biometric vs trip
+// Owner, 25 Nov 2026: a day HR corrected on Attendance roster › Manual Biometric shows in MIS's Biometric vs trip
 // card mismatch, and the morning Out of a night duty that began the day before the first date is not a day of its own.
 // The people and numbers are made up.
 import assert from 'node:assert/strict';
@@ -54,7 +54,7 @@ test('the imported punches of a corrected day do not undo the correction',()=>{
  }
 });
 
-test('HR Pulse is asked from the day before, so a night Out on the first date is not a day of it',async()=>{
+test('HR is asked from the day before, so a night Out on the first date is not a day of it',async()=>{
  const asked=[];
  const hrPunches=async range=>{asked.push(range);return {sites:[SITE],punches:[['','17462','2026-10-31 19:56',0,'0'],['','17462','2026-11-01 04:47',0,'1']],corrections:[]};};
  const pool={query:async()=>({rows:[]})};

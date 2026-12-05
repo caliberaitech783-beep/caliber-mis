@@ -1,14 +1,14 @@
-// Owner, 23 Nov 2026: "Yes add it" to a Telegram alert for when Pulse-II loses its connection to HR Pulse.
+// Owner, 23 Nov 2026: "Yes add it" to a Telegram alert for when MIS loses its connection to HR.
 // That afternoon a release moved the connection key (the server setting HR_SYNC_KEY) off the live server: the
-// every-minute copy from HR Pulse stood still for 22 minutes and Refresh at a card could not ask HR Pulse, and nobody
+// every-minute copy from HR stood still for 22 minutes and Refresh at a card could not ask HR, and nobody
 // was told, because a server without the key simply skipped its minute.
 //   - the live server tells the release approvers once it has been without the key for ten minutes;
 //   - it tells again every hour while it lasts, and a later loss is told afresh;
 //   - it tells also when the other slot is still copying Employee Master (Refresh is answered by the live server),
 //     and the message says which of the two it is;
-//   - the test slot never speaks, nor does a server whose copy from HR Pulse was never started;
+//   - the test slot never speaks, nor does a server whose copy from HR was never started;
 //   - it never holds back a server that has the key (lastRunAt is not touched);
-//   - Refresh says plainly that Pulse-II is not connected, instead of "did not answer, press again".
+//   - Refresh says plainly that MIS is not connected, instead of "did not answer, press again".
 // The people and numbers below are made up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +37,7 @@ async function fixture({live}={}){
 }
 const CAUSE='\nCause: the server setting HR_SYNC_KEY is missing on the live server. It must be saved on both slots and kept with each slot (Azure, App Service settings).';
 
-test('the live server tells the approvers once it has been without the HR Pulse key for ten minutes, then every hour',async()=>{
+test('the live server tells the approvers once it has been without the HR key for ten minutes, then every hour',async()=>{
  const f=await fixture();
  try{
   await f.copy.start({by:'owner'});f.later(1);
@@ -56,7 +56,7 @@ test('the live server tells the approvers once it has been without the HR Pulse 
   assert.deepEqual(await f.copy.notConnected(),{skipped:'not connected',told:true});
   assert.equal(f.alerts.length,1);
   assert.match(f.alerts[0].key,/^hr-employee-copy:not-connected:/);
-  assert.equal(f.alerts[0].message,'⛔ The live server of Pulse-II has not been connected to HR Pulse since 16:49 IST. Refresh at a card cannot ask HR Pulse, and Employee Master changes and transfers are not coming.'+CAUSE);
+  assert.equal(f.alerts[0].message,'⛔ The live server of MIS has not been connected to HR since 16:49 IST. Refresh at a card cannot ask HR, and Employee Master changes and transfers are not coming.'+CAUSE);
   const after=await f.saved();
   assert.equal(after.error,HR_COPY_NOT_CONNECTED,'Sync all masters shows why');
   assert.equal(after.lastRunAt,lastOk,'lastRunAt is not touched: a server that has the key must not skip its minute');
@@ -103,7 +103,7 @@ test('it tells also while the other slot is still copying, and says so; the test
    f.later(1);
   }
   assert.equal(told,1);assert.equal(f.alerts.length,1);
-  assert.match(f.alerts[0].message,/^⛔ The live server of Pulse-II has not been connected to HR Pulse since \d\d:\d\d IST\. Refresh at a card cannot ask HR Pulse\. Employee Master is still being copied by the other server\.\nCause: /);
+  assert.match(f.alerts[0].message,/^⛔ The live server of MIS has not been connected to HR since \d\d:\d\d IST\. Refresh at a card cannot ask HR\. Employee Master is still being copied by the other server\.\nCause: /);
   assert.equal((await f.saved()).error,'','the other server\'s copy is running: its line is left alone');
  }finally{await f.close();}
 
@@ -131,7 +131,7 @@ test('the minute run of Sync all masters asks the copy to tell, and the alert is
   assert.deepEqual(await sync.minute(),{skipped:'not connected'});
   assert.equal(f.alerts.length,1);
   assert.equal(automationForEventKey(f.alerts[0].key+':mohitchadda'),'hr-employee-copy','the alert follows the A27 switch');
-  assert.match(AUTOMATIONS.find(item=>item.key==='hr-employee-copy').rule,/the live server has lost its connection to HR Pulse \(the server setting HR_SYNC_KEY is missing\) for 10 minutes, told again every hour/);
+  assert.match(AUTOMATIONS.find(item=>item.key==='hr-employee-copy').rule,/the live server has lost its connection to HR \(the server setting HR_SYNC_KEY is missing\) for 10 minutes, told again every hour/);
   const source=readFileSync(new URL('../server/routes/master-sync.mjs',import.meta.url),'utf8');
   assert.ok(source.includes("if(!hr.configured()){const told=copy?.notConnected?await copy.notConnected().catch(()=>null):null;"));
   // The live server is the one that speaks: server.mjs says which slot this is.
@@ -139,7 +139,7 @@ test('the minute run of Sync all masters asks the copy to tell, and the alert is
  }finally{await f.close();}
 });
 
-test('Refresh says that Pulse-II is not connected, not that HR Pulse did not answer',async()=>{
+test('Refresh says that MIS is not connected, not that HR did not answer',async()=>{
  const f=await fixture();
  const app=express();app.use(express.json());
  let copy=f.copy;
@@ -147,13 +147,13 @@ test('Refresh says that Pulse-II is not connected, not that HR Pulse did not ans
  const server=app.listen(0),base='http://127.0.0.1:'+server.address().port;
  const refresh=async()=>{const r=await fetch(base+'/api/log-books/employee-refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({caliberId:'7001',location:'Majri OC'})});return {status:r.status,body:await r.json()};};
  try{
-  assert.equal(REFRESH_NOT_CONNECTED,'Pulse-II is not connected to HR Pulse right now, so it could not be asked. Please tell your MIS administrator.');
+  assert.equal(REFRESH_NOT_CONNECTED,'MIS is not connected to HR right now, so it could not be asked. Please tell your MIS administrator.');
   f.state.connected=false;
   assert.deepEqual(await refresh(),{status:503,body:{error:REFRESH_NOT_CONNECTED,refresh:true}},'the key is missing on this server');
   copy=null;
   assert.deepEqual(await refresh(),{status:503,body:{error:REFRESH_NOT_CONNECTED,refresh:true}},'no copy on this server at all');
-  // HR Pulse asked and not answering is another matter: pressing again in a minute helps.
+  // HR asked and not answering is another matter: pressing again in a minute helps.
   copy=f.copy;f.state.connected=true;f.hr.employees=async()=>{throw Object.assign(new Error('HR did not answer. Existing data retained.'),{status:502});};
-  assert.deepEqual(await refresh(),{status:502,body:{error:'HR Pulse did not answer. Press Refresh again in a minute.',refresh:true}});
+  assert.deepEqual(await refresh(),{status:502,body:{error:'HR did not answer. Press Refresh again in a minute.',refresh:true}});
  }finally{server.close();await f.close();}
 });

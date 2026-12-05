@@ -39,7 +39,7 @@ export function shiftForDate(shifts,site,date,code){
 }
 export function reconcileFleet({assets,books,breakdowns,reasons=[],date,site,shift,window,kind='',now=Date.now()}){
  // Site names, shift codes and identity keys are worked out once per record. Matching every
- // machine against the whole Pulse breakdown history with these worked out again each time
+ // machine against the whole Uptime breakdown history with these worked out again each time
  // blocked the server for 11-14 s per report on 11 Nov 2026.
  const siteKey=canonicalSiteName(site);
  const grouped=new Map(),warnings=[];
@@ -56,18 +56,18 @@ export function reconcileFleet({assets,books,breakdowns,reasons=[],date,site,shi
   const bd=[],pulseIdle=[];
   for(const {request,chassis:requestChassis,keys} of siteRequests){const match=chassis&&requestChassis?chassis===requestChassis:keys.some(v=>v&&aliases.includes(v));if(!match)continue;
    const start=epoch(request.start),hasEnd=request.closedAt&&request.closedAt!=='—',end=hasEnd?epoch(request.closedAt):now;
-   if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)throw Object.assign(Error('Invalid dates in Pulse breakdown '+text(request.ref)+'. Reconciliation cannot classify this asset.'),{status:502});
+   if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)throw Object.assign(Error('Invalid dates in Uptime breakdown '+text(request.ref)+'. Reconciliation cannot classify this asset.'),{status:502});
    const idleStart=request.vehicleIdle===true?epoch(request.idealApprovedAt||request.idealRequestedAt||request.start):null;
-   if(request.vehicleIdle===true&&!Number.isFinite(idleStart))throw Object.assign(Error('Invalid idle date in Pulse request '+text(request.ref)+'.'),{status:502});
+   if(request.vehicleIdle===true&&!Number.isFinite(idleStart))throw Object.assign(Error('Invalid idle date in Uptime request '+text(request.ref)+'.'),{status:502});
    if(Math.max(start,window.start)<Math.min(end,window.end,now)){
     if(request.vehicleIdle===true){
      if(Math.max(start,idleStart,window.start)<Math.min(end,window.end,now))pulseIdle.push({reason:text(request.idleReason)||'Standby',remarks:text(request.description||request.reason)});
-     if(Math.max(start,window.start)<Math.min(idleStart,end,window.end,now))bd.push({reference:text(request.ref),start:request.start,end:request.idealApprovedAt||request.idealRequestedAt,reason:text(request.description||request.reason),source:'Pulse'});
+     if(Math.max(start,window.start)<Math.min(idleStart,end,window.end,now))bd.push({reference:text(request.ref),start:request.start,end:request.idealApprovedAt||request.idealRequestedAt,reason:text(request.description||request.reason),source:'Uptime'});
     }
-    else bd.push({reference:text(request.ref),start:request.start,end:hasEnd?request.closedAt:null,reason:text(request.description||request.reason||request.category||request.breakdownReason),source:'Pulse'});
+    else bd.push({reference:text(request.ref),start:request.start,end:hasEnd?request.closedAt:null,reason:text(request.description||request.reason||request.category||request.breakdownReason),source:'Uptime'});
    }
   }
-  // Logbook statuses are evidence too, even when no matching Pulse request exists.
+  // Logbook statuses are evidence too, even when no matching Uptime request exists.
   for(const entry of entries.filter(b=>['breakdown','working_partial_breakdown'].includes(b.data?.shiftStatus)))bd.push({reference:entry.book_no,start:date+' · '+shift,end:date+' · '+shift,reason:text(entry.data.statusReason||entry.data.remark),source:type==='lmv'?'LMV':'ELB'});
   const savedReason=reasons.find(r=>text(r.asset_key)===assetIdentity(asset));
   const nonWorking=entries.find(b=>['maintenance','no_operator','not_in_use'].includes(b.data?.shiftStatus));

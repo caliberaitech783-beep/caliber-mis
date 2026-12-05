@@ -45,7 +45,7 @@ async function load({sites = ['Sasti OB'], failRemarks = false, cached = false} 
   return {queries, body, failure, cacheNamespace};
 }
 
-test('Info Pulse returns saved daily history through the actual route and attachment helper', async()=>{
+test('Info Uptime returns saved daily history through the actual route and attachment helper', async()=>{
   for (const cached of [false,true]) {
     const {queries,body,failure,cacheNamespace}=await load({cached});
     assert.equal(failure,undefined);

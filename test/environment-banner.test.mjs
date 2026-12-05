@@ -10,7 +10,7 @@ import {normalizeEnvironmentLabel,environmentLabelFromEnv,environmentBannerParts
 const root=path.dirname(fileURLToPath(new URL('../package.json',import.meta.url)));
 const read=relative=>readFileSync(path.join(root,relative),'utf8').replace(/\r\n/g,'\n');
 const BANNER_TEXT='TEST PLATFORM: not the live site. Cards saved here do not reach the live log book.';
-const PAGE_TITLE='Caliber Pulse-II — MIS Workspace';
+const PAGE_TITLE='Caliber 1 — MIS';
 
 test('the label is empty unless MIS_ENVIRONMENT_LABEL is set; live names and stray characters never reach the page',()=>{
   assert.equal(environmentLabelFromEnv({}),'');

@@ -201,7 +201,7 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
    isTotalRow={r=>r.id==='*'} onRowClick={r=>{setEquipment(equipment===r.id?'':r.id);setPersonKey('');}} rowClassName={r=>(r.id==='*'?'mp-att-total':'')+(r.id===equipment?' report-row-picked':'')} emptyMessage="No saved duty at this site in these dates."/>;
   if(!equipment)return <>{step2}<p className="mp-notice">Press a category above, or All categories, for its month-wise register.</p></>;
   const step3=<ReportSection quickSort key={'ar-month-'+query+'-'+open+'-'+equipment} title={'Step 3 · '+site.site+' · '+equipmentLabel+' · month-wise register · '+dateLabel} category="attendance-month"
-   description={many(people.length,'person')+' · Press a name for that person’s duties. Hover a day for the shift, door, hours and trips. Sundays are shaded. Days + PH = days present + public holidays paid (PH-P), as Salary Processing pays them.'+(holidays&&!holidays.hrRead?' HR Pulse’s Holiday Master could not be read just now'+(holidays.error?' ('+holidays.error+')':'')+': only Pulse-II’s holidays are shown.':'')}
+   description={many(people.length,'person')+' · Press a name for that person’s duties. Hover a day for the shift, door, hours and trips. Sundays are shaded. Days + PH = days present + public holidays paid (PH-P), as Salary Processing pays them.'+(holidays&&!holidays.hrRead?' HR’s Holiday Master could not be read just now'+(holidays.error?' ('+holidays.error+')':'')+': only MIS’s holidays are shown.':'')}
    rows={listedPeople} columns={exportColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
    {people.length?<div className="ar-grid-wrap" role="group" aria-label="Month-wise register">
     <table className="ar-grid">

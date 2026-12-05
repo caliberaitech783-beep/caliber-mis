@@ -7,7 +7,7 @@ import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 
 export const TRIP_VERIFICATION_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_pulse_trip_verifications(
  logbook_id BIGINT PRIMARY KEY REFERENCES mis_log_books(id),status TEXT NOT NULL DEFAULT 'pending'
- CHECK(status IN ('pending','review','verified')),reason TEXT NOT NULL DEFAULT 'Waiting for Pulse',
+ CHECK(status IN ('pending','review','verified')),reason TEXT NOT NULL DEFAULT 'Waiting for Uptime',
  request_ref TEXT NOT NULL DEFAULT '',first_trip_at TIMESTAMPTZ,verified_at TIMESTAMPTZ,
  attempts INTEGER NOT NULL DEFAULT 0,next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -17,7 +17,7 @@ const key=value=>String(value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
 const epoch=value=>parseRequestTimelineTimestamp(value)?.getTime()??NaN;
 const review=reason=>({status:'review',reason});
 const pending=reason=>({status:'pending',reason});
-export const tripVerificationMarker=record=>`Pulse II automatic MIS verification | ${record.book_no} | card ${record.data.scanCardId}`;
+export const tripVerificationMarker=record=>`MIS automatic MIS verification | ${record.book_no} | card ${record.data.scanCardId}`;
 
 // A chassis conflict must never fall back to a reused door number.
 export function sameTripVehicle(data,request){
@@ -34,9 +34,9 @@ export function planTripVerification(record,requests,{now=Date.now()}={}){
  if(record.book_type!=='vehicle'||!data.scanCardId)return review('A saved vehicle trip card with its original scan is required.');
  const matched=requests.filter(r=>!r.archivedAt&&canonicalSiteName(r.site)===canonicalSiteName(data.location)&&sameTripVehicle(data,r));
  const recovered=matched.filter(r=>r.verifiedAt&&r.firstTripRemark===marker);
- if(recovered.length===1)return {status:'verified',reason:'Verified in Pulse',request:recovered[0],firstTripAt:recovered[0].firstTripAt};
+ if(recovered.length===1)return {status:'verified',reason:'Verified in Uptime',request:recovered[0],firstTripAt:recovered[0].firstTripAt};
  const closed=matched.filter(r=>!r.verifiedAt&&String(r.verificationStatus).toLowerCase()!=='verified'&&r.status==='Closed'&&r.vehicleIdle!==true);
- if(!closed.length)return pending('Waiting for a closed, unverified Pulse breakdown for this vehicle and site.');
+ if(!closed.length)return pending('Waiting for a closed, unverified Uptime breakdown for this vehicle and site.');
  if(data.timeMode!=='with'||!data.trips?.length)return review('Trip times are missing. Check the card and enter loading and unloading times.');
  const start=epoch(`${data.bookDate}T${data.masterShiftStart}`),hours=Number(data.shiftHours),end=start+hours*3600000;
  if(!Number.isFinite(start)||![8,12].includes(hours))return review('The card date or Shift Master start time is missing or invalid.');
@@ -53,22 +53,22 @@ export function planTripVerification(record,requests,{now=Date.now()}={}){
  trips.sort((a,b)=>a.loading-b.loading);
  // Multiple old closures cannot be resolved safely with one card.
  const candidates=closed.filter(r=>{const at=epoch(r.closedAt);return Number.isFinite(at)&&at<end&&at>=start-24*3600000;});
- if(candidates.length>1)return review('More than one Pulse breakdown could match this card. MIS must choose the correct request.');
+ if(candidates.length>1)return review('More than one Uptime breakdown could match this card. MIS must choose the correct request.');
  if(!candidates.length)return review('No recent maintenance closure matches this card shift. MIS must check the request dates.');
  const request=candidates[0],closedAt=epoch(request.closedAt),startedAt=epoch(request.start);
- if(!request.ref||!Number.isFinite(startedAt)||startedAt>closedAt)return review('The matching Pulse request has an invalid reference or breakdown timeline.');
+ if(!request.ref||!Number.isFinite(startedAt)||startedAt>closedAt)return review('The matching Uptime request has an invalid reference or breakdown timeline.');
  const first=trips.find(t=>t.loading>=closedAt);
  if(!first)return review('This card has no completed trip starting after maintenance closure.');
  if(matched.some(r=>r.ref!==request.ref&&epoch(r.start)>closedAt&&epoch(r.start)<=first.unloading))return review('Another breakdown occurred before this trip finished. MIS must check the correct request.');
- if(request.firstTripAt&&epoch(request.firstTripAt)!==first.loading)return review('Pulse already has a different MIS first-trip time. MIS must review it.');
- if(request.productionFirstTripAt&&epoch(request.productionFirstTripAt)!==first.loading)return review('Production confirmed a different first-trip time in Pulse. MIS must review the difference.');
+ if(request.firstTripAt&&epoch(request.firstTripAt)!==first.loading)return review('Uptime already has a different MIS first-trip time. MIS must review it.');
+ if(request.productionFirstTripAt&&epoch(request.productionFirstTripAt)!==first.loading)return review('Production confirmed a different first-trip time in Uptime. MIS must review the difference.');
  const readings={HMR:String(data.closingHmr??''),KMR:String(data.closingKmr??'')};
  for(const meter of ['HMR','KMR']){
   const close=Number(readings[meter]),open=Number(data[meter==='HMR'?'openingHmr':'openingKmr']);
   const source=request.openingMeterReadings?.[meter]??(request.meterType===meter?request.openingMeterReading:null);
-  if(!readings[meter]||!Number.isFinite(close)||close<0||!Number.isFinite(open)||close<open||source!=null&&source!==''&&close<Number(source))return review('Trip-card meter readings conflict with the card or Pulse opening readings.');
+  if(!readings[meter]||!Number.isFinite(close)||close<0||!Number.isFinite(open)||close<open||source!=null&&source!==''&&close<Number(source))return review('Trip-card meter readings conflict with the card or Uptime opening readings.');
  }
- if(!['HMR','KMR'].includes(request.meterType))return review('The Pulse request has no valid HMR/KMR meter type.');
+ if(!['HMR','KMR'].includes(request.meterType))return review('The Uptime request has no valid HMR/KMR meter type.');
  const local=new Date(first.loading+330*60000).toISOString();
  return {status:'ready',request,firstTripAt:new Date(first.loading).toISOString(),payload:{firstTripDone:true,firstTripDate:local.slice(0,10),firstTripTime:local.slice(11,19),closingMeterReadings:readings,closingMeterReading:readings[request.meterType],firstTripRemark:marker}};
 }
@@ -77,7 +77,7 @@ export async function enqueueTripVerification(client,record){
  if(record.book_type!=='vehicle'||!record.data?.scanCardId)return;
  await client.query(`INSERT INTO mis_pulse_trip_verifications(logbook_id) VALUES($1)
  ON CONFLICT(logbook_id) DO UPDATE SET status=CASE WHEN mis_pulse_trip_verifications.status='verified' THEN 'verified' ELSE 'pending' END,
- reason=CASE WHEN mis_pulse_trip_verifications.status='verified' THEN 'Card edited after verification; check any correction in Pulse manually.' ELSE 'Saved card updated; waiting for Pulse' END,
+ reason=CASE WHEN mis_pulse_trip_verifications.status='verified' THEN 'Card edited after verification; check any correction in Uptime manually.' ELSE 'Saved card updated; waiting for Uptime' END,
  next_attempt_at=NOW(),updated_at=NOW()`,[record.id]);
 }
 
@@ -106,15 +106,15 @@ export function createTripVerification({pool,pulse,enabled=true}){
        result=planTripVerification(row,requests);
        if(result.status==='ready'){
         const image=`data:${scanImageMime(card.image)};base64,${Buffer.from(card.image).toString('base64')}`;
-        if(!validTripCardImageDataUrl(image))result=review('The source image exceeds the Pulse image limit. MIS must upload a smaller copy.');
+        if(!validTripCardImageDataUrl(image))result=review('The source image exceeds the Uptime image limit. MIS must upload a smaller copy.');
         else{
          const verified=await source.verifyTripCard(result.request.ref,{...result.payload,firstTripCardImage:image});
-         if(!verified.verifiedAt||verified.firstTripRemark!==result.payload.firstTripRemark||epoch(verified.firstTripAt)!==epoch(result.firstTripAt))throw Object.assign(new Error('Pulse did not confirm this trip-card verification. Check the request in Pulse.'),{status:409});
-         result={...result,status:'verified',reason:'Verified in Pulse',verifiedAt:verified.verifiedAt};
+         if(!verified.verifiedAt||verified.firstTripRemark!==result.payload.firstTripRemark||epoch(verified.firstTripAt)!==epoch(result.firstTripAt))throw Object.assign(new Error('Uptime did not confirm this trip-card verification. Check the request in Uptime.'),{status:409});
+         result={...result,status:'verified',reason:'Verified in Uptime',verifiedAt:verified.verifiedAt};
         }
        }
       }
-     }catch(error){result=error.status&&[400,403,404,409,413].includes(error.status)?review(error.message):pending(error.message||'Pulse is unavailable; automatic retry pending.');}
+     }catch(error){result=error.status&&[400,403,404,409,413].includes(error.status)?review(error.message):pending(error.message||'Uptime is unavailable; automatic retry pending.');}
      // Do not poll indefinitely for an unrelated or never-closed request.
      if(result.status==='pending'&&Date.now()-new Date(row.created_at).getTime()>7*86400000)result=review('No verification completed within seven days. '+result.reason);
      await client.query(`UPDATE mis_pulse_trip_verifications SET status=$2,reason=$3,request_ref=$4,first_trip_at=$5,

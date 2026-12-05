@@ -1,6 +1,6 @@
 // The re-check of saved cards against Employee Master (owner, 22 Nov 2026).
 //
-// "Once the employee master in Pulse-II is ready we will run this complete report, how many changes are there,
+// "Once the employee master in MIS is ready we will run this complete report, how many changes are there,
 // and solve them at once." Every card saved since 1 Nov 2026 is judged again by the rule a new scan is judged by
 // (shared/caliber-id-check.mjs), at the card's own site and date: is the saved driver or operator a working
 // driver or operator of that site on that date? The pictures are not read again; this reads what was saved.
@@ -97,7 +97,7 @@ export const confirmationHolds=(confirmation,card,verdict)=>Boolean(confirmation
  &&String(confirmation.employee_id??'')===String(card.employeeId??'')&&text(confirmation.a_form)===text(card.aFormNo));
 
 // A listed card HR settles (owner, 23 Nov 2026): its number was not found in HR's employee list, or HR's list says the
-// person has left. The line has a Refresh button: it asks HR Pulse for that number now, and when HR Pulse has the
+// person has left. The line has a Refresh button: it asks HR for that number now, and when HR has the
 // person as working the card passes by itself and leaves the list. Nothing on the card is changed.
 export const canRefreshFromHr=verdict=>Boolean(verdict&&HR_REFRESH_REASONS.includes(verdict.reason));
 

@@ -122,7 +122,7 @@ test('Diagnostics: requests sort by their milliseconds and freezes by their time
  assert.deepEqual(await routes({key:'maxMs',direction:'asc'}),['GET /api/b','GET /api/a','POST /api/c'],'250 ms, 1,500 ms, 9,800 ms');
  assert.deepEqual(await routes({key:'totalSeconds',direction:'desc'}),['GET /api/b','POST /api/c','GET /api/a']);
  const {freezeValue}=await compile('diagnostics-page.jsx',['freezeValue'],icons);
- const freezes=[{at:'2026-11-30T05:10:00.000Z',blockedMs:800,jobs:[],requests:['GET /api/x']},{at:'2026-11-30T04:59:00.000Z',blockedMs:2100,jobs:[],requests:[]},{at:'2026-11-30T05:01:00.000Z',blockedMs:640,jobs:['Pulse BD copy'],requests:[]}];
+ const freezes=[{at:'2026-11-30T05:10:00.000Z',blockedMs:800,jobs:[],requests:['GET /api/x']},{at:'2026-11-30T04:59:00.000Z',blockedMs:2100,jobs:[],requests:[]},{at:'2026-11-30T05:01:00.000Z',blockedMs:640,jobs:['Uptime BD copy'],requests:[]}];
  assert.deepEqual(order(freezes,{key:'at',direction:'asc'},freezeValue).map(freeze=>freeze.blockedMs),[2100,640,800]);
  assert.deepEqual(order(freezes,{key:'blockedMs',direction:'asc'},freezeValue).map(freeze=>freeze.blockedMs),[640,800,2100]);
  assert.deepEqual(order(freezes,{key:'running',direction:'desc'},freezeValue).map(freeze=>freeze.blockedMs),[640,800,2100],'nothing recorded stays last');

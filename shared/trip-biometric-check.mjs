@@ -1,7 +1,7 @@
 // Attendance Sheet Mismatch, drivers and operators (owner, 23 Nov 2026): Reports > Manpower & OT > Attendance Sheet
 // Mismatch now compares the biometric log of a site with trip card attendance, for drivers and operators only.
 // The site's device log is uploaded (the ZKTeco attlog .dat, or the device's Excel/CSV export), the site is chosen, and
-// each driver/operator day is set beside the trip cards, log books and zero-trip entries Pulse-II holds for it.
+// each driver/operator day is set beside the trip cards, log books and zero-trip entries MIS holds for it.
 // Nothing is saved: the file is read in the browser and only its employee numbers are asked about.
 //
 // The attlog .dat line: employee no. <TAB> YYYY-MM-DD HH:MM:SS <TAB> verify <TAB> state (0 = IN, 1 = OUT) <TAB> work code <TAB> reserved.
@@ -74,18 +74,18 @@ export function biometricDays({content,rows}){
  return {days:punches.map(p=>({caliberCode:employeeCode(p.caliberCode),date:p.date,inTime:p.inTime,outTime:p.outTime})),punches:punches.length,ins:0,outs:0,bad:errors.length,repeats:0,kind:'export'};
 }
 
-// ---- Punches already held: machine direct (HR Pulse) and imported in Pulse-II -----------------------------------------
+// ---- Punches already held: machine direct (HR) and imported in MIS -----------------------------------------
 // Owner, 23 Nov 2026: "show the mismatch only for drivers and operators for both biometric punch fetched directly or
-// imported in app". The site machines push to HR Pulse (caliber-hr server/mis-biometric-punches.mjs gives them here);
+// imported in app". The site machines push to HR (caliber-hr server/mis-biometric-punches.mjs gives them here);
 // device files uploaded on Attendance Management are in mis_biometric_punches. No upload is needed on this tab.
 
-// Machine punches as HR Pulse sends them: [[employee code, machine user ID, 'YYYY-MM-DD HH:MM', site index, type]].
+// Machine punches as HR sends them: [[employee code, machine user ID, 'YYYY-MM-DD HH:MM', site index, type]].
 // The employee is the code HR linked the machine ID to; without a link the machine ID is the employee number (17817 is
 // CMLL17817). Many machines send the same punch type for every punch, so a duty is read from the times: punches within
 // PAIR_HOURS of the first one are one duty (a night duty stays on the date it began); a punch marked IN after one marked
 // OUT starts the next duty. The first punch is the IN, the last the OUT; a lone punch is an IN, or an OUT when marked so.
 //
-// Days HR corrected (owner, 25 Nov 2026): HR Pulse sends the days an HR administrator corrected on Attendance roster ›
+// Days HR corrected (owner, 25 Nov 2026): HR sends the days an HR administrator corrected on Attendance roster ›
 // Manual Biometric beside the punches: [[site index, date, employee code or machine ID, code, In, Out, reason, by]].
 // A corrected day stands in place of what the punches make of it:
 //  - an In (and Out) given: the day is that In and Out; the punches of that duty are not read for it. An Out not after
@@ -112,7 +112,7 @@ export function hrCorrections({corrections=[],sites=[]}={},{siteName=name=>name}
  return list;
 }
 
-// A day HR Pulse locked as not worked (A) may carry the In and Out of the duty its punches made (owner, 3 Dec 2026: OB
+// A day HR locked as not worked (A) may carry the In and Out of the duty its punches made (owner, 3 Dec 2026: OB
 // staff who worked more than 1 hour are present). It stays no biometric day here, so every check reads it as before;
 // its In and Out are given apart (lockedWorked) for the Final Attendance Roster's rule alone.
 export function machineDays({punches=[],sites=[],corrections=[]}={},{siteName=name=>name}={}){
@@ -190,7 +190,7 @@ export function mergeBiometricDays(...lists){
  return [...days.values()];
 }
 
-// The dates to read Pulse-II for: the dates of the file, from 1 Nov 2026 up to today, at most 31 days.
+// The dates to read MIS for: the dates of the file, from 1 Nov 2026 up to today, at most 31 days.
 export function biometricRange(days,today){
  const dates=[...new Set(days.map(d=>d.date))].filter(d=>d>=OPERATIONAL_START&&(!today||d<=today)).sort();
  if(!dates.length)return null;
@@ -199,7 +199,7 @@ export function biometricRange(days,today){
 }
 
 // days:       biometricDays().days
-// lines:      Pulse-II attendance of the dates (otDuties and attendanceEquipment of /api/reports/manpower/attendance)
+// lines:      MIS attendance of the dates (otDuties and attendanceEquipment of /api/reports/manpower/attendance)
 // lockedDays: its locked site-days ('siteKey|date')
 // people:     Employee Master's answer for the numbers ({number,found,name,designation,siteLabel,atSite})
 // site, from, to: the chosen site and the dates compared.
@@ -279,7 +279,7 @@ export function tripBiometricWorkbook(result,{fileName='',checkedAt=''}={}){
   ['Days on both',String(result.totals.both),''],
   ['Mismatches',String(result.totals.findings),'Listed on the sheet "Mismatches".'],
   ...FINDINGS.map(f=>['· '+f.label,String(result.counts[f.key]),'']),
-  ['Dates locked in Pulse-II at this site',String(result.totals.lockedDates),'"No trip card" is judged only on locked dates.'],
+  ['Dates locked in MIS at this site',String(result.totals.lockedDates),'"No trip card" is judged only on locked dates.'],
   ['Other staff on the biometric (not compared)',String(result.otherStaff),'Helpers, supervisors, mechanics and staff: no trip card work.'],
   ['Biometric numbers not in Employee Master',String(result.notInMaster.length),result.notInMaster.join(', ')],
  ]};

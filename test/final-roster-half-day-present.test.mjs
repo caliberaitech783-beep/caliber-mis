@@ -18,7 +18,7 @@ test('the rule is on unless the setting says off', () => {
  for(const mark of ['P','A','MP','OD','PH','L','LWP','PH-W'])assert.equal(halfDayAsPresent({mark}).mark,mark);
 });
 
-test('a short punch, an HR decision of half day and HR Pulse HD are all P and paid whole, in December and later', () => {
+test('a short punch, an HR decision of half day and HR HD are all P and paid whole, in December and later', () => {
  const r=roster('2026-12',{
   punches:[punch('2026-12-02','08:00','12:00'),punch('2026-12-03','08:00','')],
   sanctions:[{number:'3417',date:'2026-12-03',decision:'HD',by:'hr',name:'HR'}],

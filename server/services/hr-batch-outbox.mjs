@@ -1,10 +1,10 @@
-// A closed batch is told to HR Pulse, which asks Site HR → Office HR → RHR → Director to approve it on Telegram
+// A closed batch is told to HR, which asks Site HR → Office HR → RHR → Director to approve it on Telegram
 // (caliber-hr server/trip-batch-bot.mjs; asked for on 29 Nov 2026). One closing of one batch is one request,
 // whatever the number of trip cards. The approval holds nothing back here: attendance and reports work as before.
 //
-// Close batch writes one line into mis_hr_batch_outbox in its own transaction, and Reopen writes one too (HR Pulse
+// Close batch writes one line into mis_hr_batch_outbox in its own transaction, and Reopen writes one too (HR
 // then withdraws the request; closing the batch again raises a new one). This service sends the waiting lines to
-// HR Pulse: right after the close, and again every minute until HR Pulse answers. HR Pulse takes an event once
+// HR: right after the close, and again every minute until HR answers. HR takes an event once
 // (its id), so sending one twice is harmless.
 //  - Off until the Azure setting HR_BATCH_APPROVAL=1 is set: nothing is written and nothing is sent.
 //  - A line that could not be written never stops a batch from closing (savepoint in queue()).
@@ -20,7 +20,7 @@ export const HR_BATCH_OUTBOX_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_hr_batch_out
  last_try_at TIMESTAMPTZ,sent_at TIMESTAMPTZ,outcome TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '')`;
 const QUEUE_SQL='INSERT INTO mis_hr_batch_outbox(event_id,payload) VALUES($1,$2::jsonb) ON CONFLICT(event_id) DO NOTHING';
 export const BATCH_EVENT_KEEP_HOURS=48;
-const EXPIRE_SQL=`UPDATE mis_hr_batch_outbox SET sent_at=NOW(),outcome='expired',detail='Not sent: HR Pulse could not be reached for ${BATCH_EVENT_KEEP_HOURS} hours.' WHERE sent_at IS NULL AND created_at<NOW()-INTERVAL '${BATCH_EVENT_KEEP_HOURS} hours'`;
+const EXPIRE_SQL=`UPDATE mis_hr_batch_outbox SET sent_at=NOW(),outcome='expired',detail='Not sent: HR could not be reached for ${BATCH_EVENT_KEEP_HOURS} hours.' WHERE sent_at IS NULL AND created_at<NOW()-INTERVAL '${BATCH_EVENT_KEEP_HOURS} hours'`;
 const WAITING_SQL='SELECT event_id,payload FROM mis_hr_batch_outbox WHERE sent_at IS NULL ORDER BY created_at,event_id LIMIT 20';
 const SENT_SQL='UPDATE mis_hr_batch_outbox SET sent_at=NOW(),last_try_at=NOW(),tries=tries+1,outcome=$2,detail=$3 WHERE event_id=$1 AND sent_at IS NULL';
 const FAILED_SQL='UPDATE mis_hr_batch_outbox SET last_try_at=NOW(),tries=tries+1,detail=$2 WHERE event_id=$1 AND sent_at IS NULL';
@@ -38,7 +38,7 @@ export function indiaTime(at){
  return `${p.day}-${p.month}-${p.year} ${p.hour}:${p.minute}`;
 }
 
-// What HR Pulse is told about a batch. revision counts its closings: a batch closed, reopened and closed again is closing 2.
+// What HR is told about a batch. revision counts its closings: a batch closed, reopened and closed again is closing 2.
 const base=(batch,kind)=>({eventId:`${batch.id}:${batch.closure_revision}:${kind}`,kind,batchId:text(batch.id),revision:Number(batch.closure_revision),name:text(batch.name),
  site:displaySiteName(batch.site),date:text(batch.report_date).slice(0,10),shift:SHIFT_LABELS[batch.shift]||text(batch.shift)});
 export const batchClosedPayload=(batch,counts={},closedBy='')=>({...base(batch,'closed'),vlb:counts.vlb??null,elb:counts.elb??null,lmv:counts.lmv??null,
@@ -71,7 +71,7 @@ export function createHrBatchOutbox({pool,hr,enabled=batchApprovalEnabled,logger
    return true;
   }catch(error){
    await client.query('ROLLBACK TO SAVEPOINT hr_batch_event').catch(()=>{});
-   logger.error?.('The batch could not be queued for HR Pulse:',error?.message);
+   logger.error?.('The batch could not be queued for HR:',error?.message);
    return false;
   }
  }
@@ -89,7 +89,7 @@ export function createHrBatchOutbox({pool,hr,enabled=batchApprovalEnabled,logger
     sent++;
    }catch(error){
     failed++;
-    await pool.query(FAILED_SQL,[row.event_id,(error?.status?error.message:'HR Pulse did not answer.').slice(0,500)]).catch(()=>{});
+    await pool.query(FAILED_SQL,[row.event_id,(error?.status?error.message:'HR did not answer.').slice(0,500)]).catch(()=>{});
    }
   }
   return {sent,failed};

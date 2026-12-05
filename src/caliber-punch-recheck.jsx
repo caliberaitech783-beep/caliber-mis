@@ -2,7 +2,7 @@
 // Masters, under Caliber ID Re-check. The drivers and operators who punched on the biometric machine but get no
 // attendance from a card, because a VLB, ELB or LMV card of their site and date has an error. Each person is set
 // beside those cards, their own card first, and the card is put right on the same line: Submit puts the person on
-// the card, Save shift writes the shift of the person's own card, Refresh asks HR Pulse about the person's ID. Undo
+// the card, Save shift writes the shift of the person's own card, Refresh asks HR about the person's ID. Undo
 // takes a Submit back. Everything goes through the Caliber ID Re-check routes (server/routes/caliber-recheck.mjs).
 //
 // Drawn in the owner's report steps: Step 1 one line per site, Step 2 that site date by shift, Step 3 the people of
@@ -96,7 +96,7 @@ function PunchView({session,ReportSection}){
   const card=cardOf(line);
   const person=await api('/api/log-books/employee-refresh',{method:'POST',body:JSON.stringify({caliberId:card.savedId,location:card.site,bookDate:card.date,kind:card.kind})});
   await recheck([line.date],false);
-  setKept({id:line.id,date:line.date,text:'HR Pulse has '+[person.caliberId||card.savedId,person.name||card.savedName].filter(Boolean).join(' · ')+' now; the cards of this date were checked again.'});
+  setKept({id:line.id,date:line.date,text:'HR has '+[person.caliberId||card.savedId,person.name||card.savedName].filter(Boolean).join(' · ')+' now; the cards of this date were checked again.'});
  });
  const undo=async()=>{
   const {correctionId,date}=kept;setKept(null);setError('');
@@ -127,7 +127,7 @@ function PunchView({session,ReportSection}){
  const back=crumbs.length>1?crumbs.at(-2)[1]:null;
  const level=!site?1:!slot?2:3;
 
- // Punches received (owner, 24 Nov 2026): every punch day that reached Pulse-II for the site, before the driver filter,
+ // Punches received (owner, 24 Nov 2026): every punch day that reached MIS for the site, before the driver filter,
  // and those whose number is in no employee list: a site at 0 has no machine sending, a high "not recognised" an ID mismatch.
  const siteColumns=[{key:'site',label:'Site',value:row=>row.site},{key:'received',label:'Punches received (all staff)',value:row=>row.received},{key:'unknown',label:'Not recognised (ID in no employee list)',value:row=>row.unknown},
   ...PUNCH_VIEWS.map(one=>({key:one.key,label:one.label,value:row=>row[one.key],render:figure(one.key)}))];
@@ -144,7 +144,7 @@ function PunchView({session,ReportSection}){
     <select aria-label="Shift from the paper card" value={shiftPicks[line.id]||''} disabled={busyLine} onChange={event=>setShiftPicks(now=>({...now,[line.id]:event.target.value}))}><option value="">Select shift</option>{SHIFT_OPTIONS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
     <button type="button" className="cr-keep-yes" disabled={Boolean(working)||busy} onClick={()=>saveShift(line)}>{busyLine?'Saving…':'Save shift'}</button>
    </div>}
-   {kind==='refresh'&&<div className="employee-id-refresh cr-refresh"><button type="button" className="employee-id-refresh-button" disabled={Boolean(working)||busy} onClick={()=>refresh(line)}>{busyLine?'Checking HR Pulse…':'Refresh'}</button><small>{REFRESH_HINT}</small></div>}
+   {kind==='refresh'&&<div className="employee-id-refresh cr-refresh"><button type="button" className="employee-id-refresh-button" disabled={Boolean(working)||busy} onClick={()=>refresh(line)}>{busyLine?'Checking HR…':'Refresh'}</button><small>{REFRESH_HINT}</small></div>}
    {kind==='other'&&<small className="cr-sub">This card is saved under {card.savedId} {card.savedName}, who stands; only its shift is missing. Choose the card of {line.name}, or fix this one on Caliber ID Re-check.</small>}
   </div>;
  };
@@ -166,7 +166,7 @@ function PunchView({session,ReportSection}){
  return <>
   <header className="cr-head">
    <div><h1>Caliber Punch Re-check</h1>
-    <p>The drivers and operators who punched on the biometric machine but get no attendance from a VLB, ELB or LMV card, because a card of their site on that date has an error (a wrong or unknown ID, no driver, Employee ID and Caliber ID that differ, no shift or two). Each person is shown beside those cards, their own card first. Check the paper card and put it right on the same line: Submit puts the person on the card, Save shift writes the shift of their own card, Refresh asks HR Pulse about their ID. Undo takes a Submit back. The same changes show on Caliber ID Re-check.</p></div>
+    <p>The drivers and operators who punched on the biometric machine but get no attendance from a VLB, ELB or LMV card, because a card of their site on that date has an error (a wrong or unknown ID, no driver, Employee ID and Caliber ID that differ, no shift or two). Each person is shown beside those cards, their own card first. Check the paper card and put it right on the same line: Submit puts the person on the card, Save shift writes the shift of their own card, Refresh asks HR about their ID. Undo takes a Submit back. The same changes show on Caliber ID Re-check.</p></div>
    <form className="cr-period" onSubmit={event=>{event.preventDefault();void recheck();}}>
     <label>From<input type="date" min={OPERATIONAL_START} max={range.to} value={range.from} disabled={busy} onChange={event=>setRange(now=>({...now,from:event.target.value}))}/></label>
     <label>To<input type="date" min={range.from} max={todayInIndia()} value={range.to} disabled={busy} onChange={event=>setRange(now=>({...now,to:event.target.value}))}/></label>
@@ -180,7 +180,7 @@ function PunchView({session,ReportSection}){
    <span><strong>{count(held.punches)}</strong> punch days read</span><span><strong>{count(sites.total.punched)}</strong> drivers / operators punched</span><span><strong>{count(sites.total.counted)}</strong> attendance from a card</span>
    <span><strong>{count(sites.total.toFix)}</strong> to fix here</span><span><strong>{count(sites.total.noCard)}</strong> punched, no card at all</span>
   </div>
-  {!busy&&held.answers.size>0&&<p className="cr-notice" role="status">HR Pulse sent punches (site machines and Manual Biometric logs) for: {held.hrSites.length?held.hrSites.map(one=>one.site+' ('+count(one.days)+')').join(', '):'no site'}. Uploaded in Pulse-II: {count(held.imported)} punch days.{held.unplaced?' '+count(held.unplaced)+' punch days name no site and an unknown ID, so they are on no site.':''} A site with no punches received has no machine sending to HR Pulse and no Manual Biometric logs in HR.</p>}
+  {!busy&&held.answers.size>0&&<p className="cr-notice" role="status">HR sent punches (site machines and Manual Biometric logs) for: {held.hrSites.length?held.hrSites.map(one=>one.site+' ('+count(one.days)+')').join(', '):'no site'}. Uploaded in MIS: {count(held.imported)} punch days.{held.unplaced?' '+count(held.unplaced)+' punch days name no site and an unknown ID, so they are on no site.':''} A site with no punches received has no machine sending to HR and no Manual Biometric logs in HR.</p>}
   {level>1&&<nav className="tt-crumbs" aria-label="Steps">{back&&<StepBackButton onBack={back} label={'Back to '+crumbs.at(-2)[0]}/>}{crumbs.map(([label,move],i)=><React.Fragment key={i}>{i>0&&<span aria-hidden="true">›</span>}{move&&i<crumbs.length-1?<button type="button" onClick={move}>{label}</button>:<strong aria-current="step">{label}</strong>}</React.Fragment>)}</nav>}
   <ReportSection key="cpr-sites" reportKey="Caliber punch re-check sites" title={'Step 1 · Caliber punch re-check · All sites · '+period} category="caliber-punch-recheck-sites" dataReady={!busy} recordDateFilter={false}
    description="One line per site: the drivers and operators who punched, those a card gives attendance, those whose card has an error (fixed here) and those with no card at all. Press any figure to see those people date by date and shift by shift; the line of All sites opens every site together."
@@ -194,7 +194,7 @@ function PunchView({session,ReportSection}){
   </ReportSection>}
   {level>=3&&kept&&<p className="cr-notice cr-kept" role="status"><span>{kept.text}</span>{kept.correctionId&&<button type="button" onClick={undo}>Undo</button>}</p>}
   {level>=3&&<ReportSection key={'cpr-lines-'+site+view+'|'+slot.key} reportKey="Caliber punch re-check people" title={'Step 3 · Caliber punch re-check · '+siteLabel+' · '+viewInfo.short+' · '+slot.label} category="caliber-punch-recheck-people" dataReady={!busy} recordDateFilter={false}
-   description="One line per person who punched: the bio-punch, the card with an error at the site on that date (their own card first; pick another when there are several) and why it gives no attendance. Check the paper card and press Submit to put the person on the card, Save shift to write the shift of their own card, or Refresh when HR Pulse must add the ID. The line leaves the list once the card counts. Opened from another figure, the lines say which card gives attendance, or that the person has no card on that date."
+   description="One line per person who punched: the bio-punch, the card with an error at the site on that date (their own card first; pick another when there are several) and why it gives no attendance. Check the paper card and press Submit to put the person on the card, Save shift to write the shift of their own card, or Refresh when HR must add the ID. The line leaves the list once the card counts. Opened from another figure, the lines say which card gives attendance, or that the person has no card on that date."
    rows={lines} columns={lineColumns} rowKey={line=>line.id} emptyMessage="Nobody in this list in this date and shift."/>}
  </>;
 }

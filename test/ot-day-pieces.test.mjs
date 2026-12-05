@@ -5,7 +5,7 @@
 // if a date's piece is the same whichever dates it was built with. These tests say so with made-up cards that hold what
 // the OT rules look across dates and sites for: two and three shifts on one date, Shift C followed by the next day's
 // Shift A, the same person at two sites on one date (the OT view counts those; the HR feed does not), VLB, ELB and LMV
-// cards, cards with and without a batch, zero-trip entries, days marked absent by HR Pulse, open batches, repeated scans.
+// cards, cards with and without a batch, zero-trip entries, days marked absent by HR, open batches, repeated scans.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildManpowerWeek,sliceOtDay,otDaysJson,otDaysPacked,otAnswerJson,otAnswerOf} from '../server/rules/manpower-week.mjs';

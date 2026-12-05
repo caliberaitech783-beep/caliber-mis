@@ -120,7 +120,7 @@ export function siteReportFilename(kind,site,slotKey,extension){
 export function buildSiteReportMessage({kind='Fleet',site,window,count,pdfUrl,xlsxUrl}){
   if(!pdfUrl||!xlsxUrl)throw new Error('A site report requires both PDF and Excel links.');
   const siteLabel=displaySiteName(site)||'Not assigned';
-  return [`*SITE: ${siteLabel}*`, `*Caliber Pulse | ${kind} consolidated report*`,
+  return [`*SITE: ${siteLabel}*`, `*Caliber 1 MIS | ${kind} consolidated report*`,
     `*FROM:* ${dateLabel(window.start)}`,`*TO:* ${dateLabel(window.end)} IST`,
     `*${kind==='CRM'?'Tickets':'Cases'} with activity:* ${count}`,
     `*PDF - ${siteLabel}:* ${pdfUrl}`,`*Excel - ${siteLabel}:* ${xlsxUrl}`,

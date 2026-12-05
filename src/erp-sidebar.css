@@ -1,4 +1,4 @@
-/* Pulse-II menu, 15 Nov 2026: every row starts on one straight left edge (no indented
+/* MIS menu, 15 Nov 2026: every row starts on one straight left edge (no indented
    sub-tabs), tabs (Masters, MIS, Reports…) in gold, the pages under them in white,
    report sub-groups in aqua, and a smart search that lists matching pages with their path.
    Selectors start at the sidebar's id so they win over the older erp-layout.css rules. */

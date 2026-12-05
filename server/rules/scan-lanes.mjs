@@ -17,7 +17,7 @@ export function siteKeySlug(site){const lane=scanLaneOf(site);return lane?lane.t
 export function scanLanesEnabled(env=process.env){return String(env.MIS_SCAN_LANES||'').trim().toLowerCase()==='sites';}
 
 // MIS_SCAN_ENGINES=external hands reading to the separate scan engine app.
-// Pulse-II then reads only the sites whose engine is not running.
+// MIS then reads only the sites whose engine is not running.
 export function scanEnginesExternal(env=process.env){return String(env.MIS_SCAN_ENGINES||'').trim().toLowerCase()==='external';}
 
 export function laneConcurrency(env=process.env,fallback=5,max=10){

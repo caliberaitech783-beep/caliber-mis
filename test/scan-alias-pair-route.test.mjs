@@ -9,7 +9,7 @@ process.env.VLB_TWO_STAGE_BATCHES='0';
 delete process.env.EQUIPMENT_ALIAS_OTP;
 const context={bookDate:'2026-11-01',location:'Sasti OC',cardShift:'I'};
 
-// The mismatch box pairs a written machine (body L21) with the Pulse record no door matches
+// The mismatch box pairs a written machine (body L21) with the Uptime record no door matches
 // (DEMO21-00179). The route must accept a numeric master id and apply the pair to every
 // unsaved row written that way.
 test('apply-pair accepts a numeric equipment id, rewrites the written rows and clears the mismatch',async t=>{
@@ -31,7 +31,7 @@ test('apply-pair accepts a numeric equipment id, rewrites the written rows and c
  assert.equal(before.status,200,JSON.stringify(before.data));
  const body=before.data.categories.find(c=>c.id==='body');
  assert.equal(body.right.length,1);assert.equal(body.right[0].written,'L21');assert.equal(body.right[0].rows,2);assert.equal(body.right[0].cards,1);
- assert.ok(body.left.some(a=>a.id==='2'),'DEMO21-00179 is the Pulse record no card names');
+ assert.ok(body.left.some(a=>a.id==='2'),'DEMO21-00179 is the Uptime record no card names');
  assert.equal(body.right[0].suggestions[0],'2','the closest number is suggested first');
  assert.equal(before.data.current.pair.key,'LPC21');
 

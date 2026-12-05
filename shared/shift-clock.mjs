@@ -110,7 +110,7 @@ export function loadsBeforePreviousUnloading(previous,trip,window){
  return unloaded!==null&&loaded!==null&&loaded<unloaded;
 }
 
-// Unloading before loading on one row (Pulse errors 6-10, owner 30 Nov 2026). Dudhichua East 4 Nov Shift A, V865,
+// Unloading before loading on one row (Uptime errors 6-10, owner 30 Nov 2026). Dudhichua East 4 Nov Shift A, V865,
 // record 21399, trip 3: loading 07:02, unloading 06:17. Counted forward that was saved as a 1395-minute trip. On the
 // shift's own line (from SLACK_BEFORE minutes before the start) unloading must not come before loading; a trip that
 // runs through midnight stays in order on that line. A card with no shift window is judged by length: a forward span

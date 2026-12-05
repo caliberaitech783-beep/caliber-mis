@@ -3,21 +3,21 @@
 // Master person counts when that Caliber ID punched the biometric machine that day at that site. Nobody is marked
 // present without a card).
 //
-// The punches are the site machines' (from HR Pulse, the same read as Caliber Punch Re-check) and the imported ones
-// (mis_biometric_punches). HR Pulse is asked at most once per date range every few minutes and waited for only briefly:
+// The punches are the site machines' (from HR, the same read as Caliber Punch Re-check) and the imported ones
+// (mis_biometric_punches). HR is asked at most once per date range every few minutes and waited for only briefly:
 // when it does not answer, the attendance read goes on with the imported punches, exactly as without punches.
 import {employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {readHrPunchesWithDayBefore} from './hr-machine-punches.mjs';
 import {importedDays,machineDays,mergeBiometricDays} from '../../shared/trip-biometric-check.mjs';
 
-// Fixed blocks of dates (28 Nov 2026). HR Pulse's Attendance roster asks for one day at a time, and each ask reads that day
+// Fixed blocks of dates (28 Nov 2026). HR's Attendance roster asks for one day at a time, and each ask reads that day
 // with two days on either side. The machine punches were kept by the exact dates asked, so every day asked read about six
-// days of every site's punches from HR Pulse again (about 120,000 punches), which no other ask could use. They are now read
+// days of every site's punches from HR again (about 120,000 punches), which no other ask could use. They are now read
 // in fixed blocks of PUNCH_BLOCK_DAYS dates counted from 1 Nov 2026, each kept for a few minutes: an ask takes the one or
 // two blocks its dates fall in, and the asks for the neighbouring days find them already read. A block is about the size
-// of one read before, so HR Pulse is never asked for more at once than it was.
-// A block is read with the day before it (hr-machine-punches.mjs), and HR Pulse sends the morning after its last date, so
+// of one read before, so HR is never asked for more at once than it was.
+// A block is read with the day before it (hr-machine-punches.mjs), and HR sends the morning after its last date, so
 // a night duty across a block's edge is paired as it was; each block gives only the days of its own dates.
 export const PUNCH_BLOCK_DAYS=4;
 const BLOCK_START='2026-11-01';
@@ -43,7 +43,7 @@ export function punchKeys(days){
 // The keys of one date range (a week of the attendance read, with its adjoining days).
 export const punchKeysBetween=(keys,from,to)=>keys.filter(key=>{const date=key.slice(key.lastIndexOf('|')+1);return date>=from&&date<=to;});
 
-// hrPunches: ({from,to}) => HR Pulse's answer (createHrEmployeeSync().biometricPunches); none = machine punches not read.
+// hrPunches: ({from,to}) => HR's answer (createHrEmployeeSync().biometricPunches); none = machine punches not read.
 // Returns read({from,to}) => the punch keys of the dates.
 export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepMs=5*60_000,failedKeepMs=60_000,now=Date.now}={}){
  const kept=new Map();
@@ -54,9 +54,9 @@ export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepM
   const days=Promise.race([
    // Only the days of the block's own dates: the day before it belongs to the block before.
    Promise.resolve().then(()=>readHrPunchesWithDayBefore(hrPunches,{from,to})).then(answer=>machineDays(answer,{siteName:name=>hrSiteName(name)||name}).days.filter(day=>day.date>=from&&day.date<=to)),
-   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HR Pulse took too long')),waitMs);}),
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HR took too long')),waitMs);}),
   ]).finally(()=>clearTimeout(timer));
-  // ok: false once HR Pulse did not answer for this block (it is then asked again after failedKeepMs).
+  // ok: false once HR did not answer for this block (it is then asked again after failedKeepMs).
   const entry={ok:true,until:now()+keepMs};
   entry.days=days.catch(()=>{entry.ok=false;entry.until=now()+failedKeepMs;return [];});
   kept.set(id,entry);
@@ -65,12 +65,12 @@ export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepM
  };
  const machine=async(from,to)=>{
   if(!hrPunches)return [];
-  // Two blocks at a time, so a month's read does not take every connection of HR Pulse at once.
+  // Two blocks at a time, so a month's read does not take every connection of HR at once.
   const blocks=punchBlocks(from,to),days=[];
   for(let i=0;i<blocks.length;i+=2){
    const round=blocks.slice(i,i+2).map(([start,end])=>machineChunk(start,end));
    days.push(...(await Promise.all(round.map(entry=>entry.days))).flat());
-   // HR Pulse did not answer: the blocks still to come are not waited for as well. The read waits once, as it did
+   // HR did not answer: the blocks still to come are not waited for as well. The read waits once, as it did
    // before the blocks, and goes on with the imported punches.
    if(round.some(entry=>!entry.ok))break;
   }

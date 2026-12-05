@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prepares a restored copy of the Pulse-II database for the TEST platform.
+// Prepares a restored copy of the MIS database for the TEST platform.
 //
 // A backup of the live database carries the stored notification credentials,
 // queued messages and sign-in sessions of the live site. Run this once after
@@ -7,7 +7,7 @@
 // copy can never message operators or accept live tokens. It refuses to run
 // against the live database server. Optionally it gives one account a known
 // password, because synced users carry random MIS passwords and the test
-// platform signs in without Pulse (MIS_SSO_MODE=off).
+// platform signs in without Uptime (MIS_SSO_MODE=off).
 //
 //   node scripts/prepare-test-platform-database.mjs --database-url <test url> --yes [--login <login>]
 //
@@ -25,18 +25,18 @@ export function assertTestDatabaseUrl(value){
   try{url=new URL(String(value||''));}catch{throw new Error('A PostgreSQL connection URL for the test database is required.');}
   if(!['postgres:','postgresql:'].includes(url.protocol))throw new Error('The test database URL must be a postgres:// connection string.');
   if(url.hostname.toLowerCase()===PRODUCTION_DATABASE_HOST)throw new Error(`Refusing to run against the live database server ${PRODUCTION_DATABASE_HOST}.`);
-  if(decodeURIComponent(url.pathname.slice(1))!=='caliber_mis')throw new Error('Pulse-II connects only to a database named caliber_mis; create the test database with that name.');
+  if(decodeURIComponent(url.pathname.slice(1))!=='caliber_mis')throw new Error('MIS connects only to a database named caliber_mis; create the test database with that name.');
   return url;
 }
 
 // Tables emptied in the test copy, each with what it prevents.
 export const TABLES_TO_EMPTY=[
-  ['mis_integration_secrets','stored MIS Telegram bot and Pulse connection secrets (encrypted with the live server key, unreadable and unwanted here)'],
+  ['mis_integration_secrets','stored MIS Telegram bot and Uptime connection secrets (encrypted with the live server key, unreadable and unwanted here)'],
   ['mis_telegram_links','Telegram chat links of live users; a test bot is linked afresh, never to live chats'],
   ['mis_telegram_pending','pending Telegram link tokens'],
   ['mis_telegram_outbox','queued Telegram messages copied from live, which the test copy must never send'],
   ['auth_sessions','live sign-in sessions'],
-  ['mis_sso_sessions','live Pulse single sign-on sessions'],
+  ['mis_sso_sessions','live Uptime single sign-on sessions'],
   ['mis_credential_sessions','live separate-credential sessions'],
   ['password_reset_sessions','live password reset OTP sessions'],
   ['password_change_sessions','live password change sessions'],

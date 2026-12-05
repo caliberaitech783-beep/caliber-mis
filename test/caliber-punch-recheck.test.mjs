@@ -45,7 +45,7 @@ test('a punch is matched with the cards with an error at its site and date, the 
 
 test('the screen adds the days up and draws Step 1 and Step 2',()=>{
  let held=emptyPunchRecheck();
- held=addPunchAnswer(held,{from:DATE,punches:5,machine:{error:'HR Pulse did not give the machine punches (x).'},sites:[{key:KEY,site:MAJRI,punched:4,counted:1,toFix:2,noCard:1}],lines:[{id:'a',date:DATE,shift:'S1',siteKey:KEY,site:MAJRI,ownCard:true},{id:'b',date:DATE,shift:'S1',siteKey:KEY,site:MAJRI,ownCard:false}]});
+ held=addPunchAnswer(held,{from:DATE,punches:5,machine:{error:'HR did not give the machine punches (x).'},sites:[{key:KEY,site:MAJRI,punched:4,counted:1,toFix:2,noCard:1}],lines:[{id:'a',date:DATE,shift:'S1',siteKey:KEY,site:MAJRI,ownCard:true},{id:'b',date:DATE,shift:'S1',siteKey:KEY,site:MAJRI,ownCard:false}]});
  held=addPunchAnswer(held,{from:DATE,punches:5,machine:{},sites:[{key:KEY,site:MAJRI,punched:4,counted:2,toFix:1,noCard:1}],lines:[{id:'a',date:DATE,shift:'S1',siteKey:KEY,site:MAJRI,ownCard:true}]});
  const rows=punchSiteRows(held);
  assert.deepEqual([rows.rows[0].toFix,rows.total.counted,held.machineErrors.length],[1,2,0],'a date read again replaces its answer');
@@ -92,7 +92,7 @@ test('the server matches the machine and imported punches with the cards, and Su
   let day=await call('/api/caliber-recheck/punches?from='+DATE+'&to='+DATE);
   assert.equal(day.status,200);
   assert.equal(day.body.machine.connected,true);
-  assert.deepEqual(day.body.machine.sites,[{site:MAJRI,days:2}],'the sites HR Pulse sent punches for');
+  assert.deepEqual(day.body.machine.sites,[{site:MAJRI,days:2}],'the sites HR sent punches for');
   assert.equal(day.body.imported,1);
   // Every site of the login has a line (owner, 24 Nov 2026: "not able to see all sites"), by its own name; Majri first.
   assert.equal(day.body.sites.length,8);

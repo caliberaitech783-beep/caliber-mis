@@ -1,28 +1,28 @@
-// HR Pulse's saved trip card days, kept in step with Pulse-II (owner, 28 Nov 2026).
+// HR's saved trip card days, kept in step with MIS (owner, 28 Nov 2026).
 // "either re-read by itself, or any change made by MIS department, then upon update by them should auto update the hr
 //  saved days also", then: "now build the MIS push and nightly check also".
 //
-// Why: on 28 Nov 2026 HR Pulse's Trip card tab showed 781 employees for Majri OC from a copy saved on 22 Nov, and 749
-// after a fresh read. Cards had been corrected here after the save; HR Pulse's saved copy stayed as it was.
+// Why: on 28 Nov 2026 HR's Trip card tab showed 781 employees for Majri OC from a copy saved on 22 Nov, and 749
+// after a fresh read. Cards had been corrected here after the save; HR's saved copy stayed as it was.
 //
-// Pulse-II is the master of trip card attendance (shared/hr-attendance-change.mjs). HR Pulse keeps a saved copy of a
+// MIS is the master of trip card attendance (shared/hr-attendance-change.mjs). HR keeps a saved copy of a
 // site's day only to open its roster faster. This service keeps those copies honest, in two ways:
 //
 //  1. Push, every HR_DAY_WATCH_INTERVAL_MS on the live server. Each site-day gets a small stamp of everything its
 //     attendance is made from: its cards (how many, their ids, their revisions), its batches (each with its lock count
-//     and whether it is closed), its Present entries, and the changes HR Pulse made with an OTP. When a stamp moves,
-//     HR Pulse is told the site-day (caliber-hr server/mis-trip-card-days.mjs), marks its saved copy and reads the day
-//     from Pulse-II the next time the roster is opened. A site-day that has never had a closed batch was never sent to
-//     HR Pulse, so its stamp is kept without telling. A message that cannot be delivered waits and goes with the next
+//     and whether it is closed), its Present entries, and the changes HR made with an OTP. When a stamp moves,
+//     HR is told the site-day (caliber-hr server/mis-trip-card-days.mjs), marks its saved copy and reads the day
+//     from MIS the next time the roster is opened. A site-day that has never had a closed batch was never sent to
+//     HR, so its stamp is kept without telling. A message that cannot be delivered waits and goes with the next
 //     run. The first run only writes the stamps down: nothing is told for the past.
 //
-//  2. Nightly check, once a day from HR_DAY_NIGHT_HOUR (India). Pulse-II asks HR Pulse for its saved days (no cards)
+//  2. Nightly check, once a day from HR_DAY_NIGHT_HOUR (India). MIS asks HR for its saved days (no cards)
 //     and sets each against what the HR feed signs for that site and day now. A saved day that is not the same, and a
-//     day saved before days were signed (it cannot be compared), is marked in HR Pulse the same way. This catches what
+//     day saved before days were signed (it cannot be compared), is marked in HR the same way. This catches what
 //     the stamps cannot see (a master change that moves a card to another person) and a message that was lost.
 //     The release approvers are told on Telegram when the two were not the same (automation A29).
 //
-// Nothing here changes a card, a batch or attendance in Pulse-II, and HR Pulse deletes nothing: a marked day keeps its
+// Nothing here changes a card, a batch or attendance in MIS, and HR deletes nothing: a marked day keeps its
 // old rows until "Save trip cards" stores the new copy.
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {HR_CHANGE_FROM} from '../../shared/hr-attendance-change.mjs';
@@ -30,9 +30,9 @@ import {sameSite} from '../../shared/hr-site-cut.mjs';
 
 export const HR_DAY_WATCH_STATE_KEY='hr_attendance_day_watch';
 export const HR_DAY_WATCH_INTERVAL_MS=2*60*1000;
-// How far back the stamps are kept. HR Pulse's roster opens at most 31 days at a time.
+// How far back the stamps are kept. HR's roster opens at most 31 days at a time.
 export const HR_DAY_WATCH_DAYS=62;
-// HR Pulse has not taken the changed days for this long: the release approvers are told once.
+// HR has not taken the changed days for this long: the release approvers are told once.
 export const HR_DAY_WATCH_SILENT_MINUTES=30;
 // The nightly check: once a day, from 02:30 in India (after the Employee Master match at 02:00); after a failure it is
 // tried again every 15 minutes.
@@ -57,7 +57,7 @@ const CHANGES_SQL=`SELECT site_key AS site,book_date::text AS date,count(*)::int
  md5(string_agg(id::text||':'||(replaced_at IS NULL)::text,',' ORDER BY id)) AS hash FROM mis_hr_attendance_changes
  WHERE status='used' AND book_date BETWEEN $1 AND $2 GROUP BY site_key,book_date`;
 const STORED_SQL='SELECT site_key,book_date::text AS date,stamp FROM mis_hr_day_watch WHERE book_date BETWEEN $1 AND $2';
-// quiet: the stamp is kept without telling HR Pulse (the first run, or a day that was never sent to it). A day that is
+// quiet: the stamp is kept without telling HR (the first run, or a day that was never sent to it). A day that is
 // still waiting to be told stays waiting.
 const UPSERT_SQL=`INSERT INTO mis_hr_day_watch(site_key,book_date,stamp,changed_at,told_at)
  SELECT v.site_key,v.book_date,v.stamp,NOW(),CASE WHEN v.quiet THEN NOW() END FROM unnest($1::text[],$2::date[],$3::text[],$4::boolean[]) AS v(site_key,book_date,stamp,quiet)
@@ -82,7 +82,7 @@ const keyOf=(siteKey,date)=>siteKey+'|'+date;
 const split=key=>{const cut=key.lastIndexOf('|');return {siteKey:key.slice(0,cut),date:key.slice(cut+1)};};
 
 // One stamp per site-day ("site key|date") of everything its attendance is made from. It starts with L when a batch
-// of the day is closed (the day may have been sent to HR Pulse) and with O when none is.
+// of the day is closed (the day may have been sent to HR) and with O when none is.
 export function dayStamps({cards=[],batches=[],entries=[],changes=[]}){
  const parts=new Map(),closed=new Set();
  const add=(site,date,part)=>{const siteKey=canonicalSiteName(site);if(!siteKey||!date)return;const k=keyOf(siteKey,date);if(!parts.has(k))parts.set(k,[]);parts.get(k).push(part);return k;};
@@ -107,12 +107,12 @@ export function changedDays(stored,current,{baseline=false}={}){
  return out;
 }
 
-// The Pulse-II site keys and signatures a saved day of HR Pulse was read from ("key:signature,key:signature").
+// The MIS site keys and signatures a saved day of HR was read from ("key:signature,key:signature").
 export const signedParts=signature=>text(signature).split(',').filter(part=>part.includes(':')).map(part=>{const cut=part.lastIndexOf(':');return {siteKey:part.slice(0,cut).trim(),signature:part.slice(cut+1).trim()};}).filter(part=>part.siteKey);
 
 // The nightly check, worked out without reading or writing anything.
-//  saved: HR Pulse's saved days [{site,day,signature,changedAt}]; feed: what the HR feed signs now [{siteKey,date,signature}].
-//  → differed: signed days that are not what Pulse-II holds; unsigned: days saved before signing; mark: what HR Pulse is told.
+//  saved: HR's saved days [{site,day,signature,changedAt}]; feed: what the HR feed signs now [{siteKey,date,signature}].
+//  → differed: signed days that are not what MIS holds; unsigned: days saved before signing; mark: what HR is told.
 export function nightlyPlan(saved,feed){
  const now=new Map(feed.map(d=>[keyOf(d.siteKey,d.date),text(d.signature)]));
  const byDate=new Map();for(const d of feed){if(!byDate.has(d.date))byDate.set(d.date,[]);byDate.get(d.date).push(d.siteKey);}
@@ -128,13 +128,13 @@ export function nightlyPlan(saved,feed){
    continue;
   }
   if(signature==='none'){
-   // Saved when Pulse-II held nobody for the site that day: still right unless Pulse-II now signs a day for it.
+   // Saved when MIS held nobody for the site that day: still right unless MIS now signs a day for it.
    checked++;
    const mine=(byDate.get(date)||[]).filter(siteKey=>sameSite(site,siteKey));
    if(mine.length){differed.push({site,day:date});mark.push({siteKey:site.toLowerCase(),date});}
    continue;
   }
-  // Saved before days were signed: it cannot be compared, so it is read again. HR Pulse finds it by its own site name.
+  // Saved before days were signed: it cannot be compared, so it is read again. HR finds it by its own site name.
   unsigned.push({site,day:date});mark.push({siteKey:site.toLowerCase(),date});
  }
  return {checked,alreadyMarked,differed,unsigned,mark};
@@ -149,17 +149,17 @@ const dayList=list=>{
  return [...bySite].sort(([a],[b])=>a.localeCompare(b)).map(([site,days])=>`${site}: ${days.sort().slice(0,12).map(ddmm).join(', ')}${days.length>12?` and ${days.length-12} more`:''}`).join('\n');
 };
 export function nightlyMessage({day,differed,unsigned,marked,hrOnlyCorrections}){
- const lines=[`⚠️ Trip card days, nightly check with HR Pulse (${day}): HR Pulse's saved days were not all what Pulse-II holds.`];
- if(differed.length)lines.push(`${count(differed.length)} saved day${differed.length===1?' was':'s were'} changed in Pulse-II after saving:`,dayList(differed));
+ const lines=[`⚠️ Trip card days, nightly check with HR (${day}): HR's saved days were not all what MIS holds.`];
+ if(differed.length)lines.push(`${count(differed.length)} saved day${differed.length===1?' was':'s were'} changed in MIS after saving:`,dayList(differed));
  if(unsigned.length)lines.push(`${count(unsigned.length)} day${unsigned.length===1?' was':'s were'} saved before days were signed and could not be compared:`,dayList(unsigned));
- lines.push(`${count(marked)} saved day${marked===1?' is':'s are'} marked in HR Pulse. The roster reads them from Pulse-II again when it is opened; "Save trip cards" there keeps the new copy.`);
- if(hrOnlyCorrections)lines.push(`Old corrections kept only in HR Pulse and not applied: ${count(hrOnlyCorrections)}. HR sets them again with an OTP.`);
+ lines.push(`${count(marked)} saved day${marked===1?' is':'s are'} marked in HR. The roster reads them from MIS again when it is opened; "Save trip cards" there keeps the new copy.`);
+ if(hrOnlyCorrections)lines.push(`Old corrections kept only in HR and not applied: ${count(hrOnlyCorrections)}. HR sets them again with an OTP.`);
  return lines.join('\n');
 }
 
-// hr: the HR Pulse client (server/services/hr-employee-sync.mjs: configured, tripCardDays, tripCardDaysChanged).
+// hr: the HR client (server/services/hr-employee-sync.mjs: configured, tripCardDays, tripCardDaysChanged).
 // feedDays: ({from,to}) => the HR feed's signatures of every site, at most 31 days ([{siteKey,date,signature}]).
-// live: only the live server runs it (the test slot must never mark HR Pulse's days).
+// live: only the live server runs it (the test slot must never mark HR's days).
 export function createHrAttendanceDayWatch({pool,hr,feedDays,ensureBooks=async()=>{},now=()=>Date.now(),alert=async()=>{},live=true,log=console}){
  let schema=null,running=false,timer=null,first=null,last={};
  const ensure=()=>schema??=pool.query(SETTINGS_SCHEMA).then(()=>pool.query(HR_DAY_WATCH_SCHEMA)).catch(error=>{schema=null;throw error;});
@@ -182,13 +182,13 @@ export function createHrAttendanceDayWatch({pool,hr,feedDays,ensureBooks=async()
   if(moved.length)await db.query(UPSERT_SQL,[moved.map(d=>d.siteKey),moved.map(d=>d.date),moved.map(d=>d.stamp),moved.map(d=>d.quiet)]);
   return {baseline,days:current.size,moved:moved.length,toTell:moved.filter(d=>!d.quiet).length};
  }
- // Every waiting site-day goes to HR Pulse in one message; what it does not take waits for the next run.
+ // Every waiting site-day goes to HR in one message; what it does not take waits for the next run.
  async function send(db){
   const waiting=(await db.query(WAITING_SQL)).rows;
   if(!waiting.length)return {sent:0,marked:0};
   const sites=waiting.map(r=>r.site_key),dates=waiting.map(r=>r.date);
   try{
-   const answer=await hr.tripCardDaysChanged({reason:'Changed in Pulse-II',days:waiting.map(r=>({siteKey:r.site_key,date:r.date}))});
+   const answer=await hr.tripCardDaysChanged({reason:'Changed in MIS',days:waiting.map(r=>({siteKey:r.site_key,date:r.date}))});
    await db.query(TOLD_SQL,[sites,dates]);
    return {sent:waiting.length,marked:Number(answer?.marked||0)};
   }catch(error){
@@ -205,13 +205,13 @@ export function createHrAttendanceDayWatch({pool,hr,feedDays,ensureBooks=async()
    const {from,to}=range();
    const saved=await hr.tripCardDays({from,to});
    const list=Array.isArray(saved?.days)?saved.days:null;
-   if(!list)throw fail(502,'HR Pulse returned no list of saved days. Nothing was marked.');
+   if(!list)throw fail(502,'HR returned no list of saved days. Nothing was marked.');
    const feed=[];
    for(let start=from;start<=to;start=addDays(start,FEED_SPAN_DAYS)){const end=addDays(start,FEED_SPAN_DAYS-1);feed.push(...await feedDays({from:start,to:end>to?to:end}));}
    const plan=nightlyPlan(list,feed);
    let marked=0;
    for(let start=0;start<plan.mark.length;start+=SEND_LIMIT){
-    const answer=await hr.tripCardDaysChanged({reason:'Nightly check: not what Pulse-II holds',days:plan.mark.slice(start,start+SEND_LIMIT)});
+    const answer=await hr.tripCardDaysChanged({reason:'Nightly check: not what MIS holds',days:plan.mark.slice(start,start+SEND_LIMIT)});
     marked+=Number(answer?.marked||0);
    }
    const same=!plan.differed.length&&!plan.unsigned.length,hrOnlyCorrections=Number(saved.hrOnlyCorrections||0);
@@ -221,10 +221,10 @@ export function createHrAttendanceDayWatch({pool,hr,feedDays,ensureBooks=async()
    if(!same)await tell(`hr-trip-card-days:night:${day}`,nightlyMessage({day,differed:plan.differed,unsigned:plan.unsigned,marked,hrOnlyCorrections}));
    return {ok:true,...lastNight};
   }catch(error){
-   const message=error?.status?error.message:'The nightly check of trip card days with HR Pulse failed. Nothing was marked.';
+   const message=error?.status?error.message:'The nightly check of trip card days with HR failed. Nothing was marked.';
    const state=await saveState({nightTriedAt:at,nightError:message}).catch(()=>({}));
    // Told once per night, however many times it is tried again.
-   if(state.nightFailureDay!==day){await saveState({nightFailureDay:day}).catch(()=>{});await tell(`hr-trip-card-days:night-failed:${day}`,`⚠️ Trip card days, nightly check with HR Pulse (${day}) could not be made at ${istClock(now())} IST. It is tried again every ${HR_DAY_NIGHT_RETRY_MINUTES} minutes.\n${message}`);}
+   if(state.nightFailureDay!==day){await saveState({nightFailureDay:day}).catch(()=>{});await tell(`hr-trip-card-days:night-failed:${day}`,`⚠️ Trip card days, nightly check with HR (${day}) could not be made at ${istClock(now())} IST. It is tried again every ${HR_DAY_NIGHT_RETRY_MINUTES} minutes.\n${message}`);}
    throw error;
   }
  }
@@ -251,9 +251,9 @@ export function createHrAttendanceDayWatch({pool,hr,feedDays,ensureBooks=async()
     sent=await send(guard);
     state=await saveState({lastRunAt:at,lastOkAt:at,error:'',failingSince:null,failureTold:false,...(sent.sent?{lastSentAt:at,lastSent:sent}:{})});
    }catch(error){
-    const message=error?.status?error.message:'HR Pulse did not take the changed days.',since=state.failingSince||at;
+    const message=error?.status?error.message:'HR did not take the changed days.',since=state.failingSince||at;
     const silent=now()-Date.parse(since)>=HR_DAY_WATCH_SILENT_MINUTES*60*1000;
-    if(silent&&!state.failureTold)await tell(`hr-trip-card-days:silent:${since}`,`⚠️ Pulse-II has not been able to tell HR Pulse which trip card days changed since ${istClock(Date.parse(since))} IST. The changed days wait and go when HR Pulse answers; the nightly check also catches them.\n${message}`);
+    if(silent&&!state.failureTold)await tell(`hr-trip-card-days:silent:${since}`,`⚠️ MIS has not been able to tell HR which trip card days changed since ${istClock(Date.parse(since))} IST. The changed days wait and go when HR answers; the nightly check also catches them.\n${message}`);
     state=await saveState({lastRunAt:at,error:message,failingSince:since,failureTold:state.failureTold||silent});
     return {ok:false,...noted,error:message};
    }
@@ -267,7 +267,7 @@ export function createHrAttendanceDayWatch({pool,hr,feedDays,ensureBooks=async()
  }
  const status=async()=>{const state=await readState();return {connected:hr.configured(),live,everySeconds:HR_DAY_WATCH_INTERVAL_MS/1000,startedAt:state.baselineAt||null,lastRunAt:state.lastRunAt||null,lastOkAt:state.lastOkAt||null,
   lastSentAt:state.lastSentAt||null,lastSent:state.lastSent||null,error:text(state.error),lastNight:state.lastNight||null,nightError:text(state.nightError),nightHour:`${String(HR_DAY_NIGHT_HOUR).padStart(2,'0')}:${String(HR_DAY_NIGHT_MINUTE).padStart(2,'0')}`};};
- const run=()=>void tick().catch(error=>log.error?.('Trip card day watch for HR Pulse failed',error?.message));
+ const run=()=>void tick().catch(error=>log.error?.('Trip card day watch for HR failed',error?.message));
  return {tick,night,status,
   // What the Automation Centre shows without a database read: the state as this server last wrote it.
   last:()=>({running:Boolean(timer||first)&&live,lastRunAt:last.lastRunAt||null,lastNight:last.lastNight||null,error:text(last.error)}),

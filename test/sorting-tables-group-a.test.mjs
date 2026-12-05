@@ -53,16 +53,16 @@ test('every table of group A sorts from its headings with the keys chosen for it
   ['employee-site-moves.jsx',[/const MOVE_KEYS=\['employeeId','name','designation','from','to','fromDate','requestedBy','approvedBy','approvedAt','door','cardNo'\];/,/<SortableHeader key=\{label\} label=\{label\} sortKey=\{MOVE_KEYS\[i\]\} sort=\{sort\} onSort=\{changeSort\}/,/siteMoveSheets\(listed\)/,/listed\.map\(move=>/]],
   // 24 · ERP masters › a Work Contract section's records (columns of the tab); 25 · the Master register already sorted.
   ['erp-masters.jsx',[/detail\.columns\.map\(\(\[k,l\]\)=><SortableHeader key=\{k\} label=\{l\} sortKey=\{k\} sort=\{tabSort\} onSort=\{changeDetailSort\}/,/shownDetailRows\.map\(\(r,i\)=>/,/rows=\{shownDetailRows\}/,/sort=\{registerSort\} onSort=\{changeRegisterSort\}/]],
-  // 26, 27, 28 · Sync all masters › batches and site moves sent to HR Pulse, held employees (Action plain).
-  ['hr-employee-copy-panel.jsx',[entries([['batch','Batch'],['site','Site'],['kind','What happened'],['createdAt','When'],['state','In HR Pulse']]),/headings\(BATCH_HEADINGS,sort,changeSort\)/,
-   entries([['employeeId','Employee ID'],['name','Name'],['fromTo','From → To'],['fromDate','From date'],['state','In HR Pulse']]),/headings\(MOVE_HEADINGS,sort,changeSort\)/,
-   entries([['employeeId','Employee ID'],['name','Name in HR Pulse'],['detail','Why it is held'],['since','Held since']]),/headings\(HELD_HEADINGS,heldSort,changeHeldSort\)\}<th>Action<\/th>/,/<SortableHeader key=\{key\} label=\{label\} sortKey=\{key\} sort=\{sort\} onSort=\{onSort\} filterIcon=\{false\}\/>/]],
+  // 26, 27, 28 · Sync all masters › batches and site moves sent to HR, held employees (Action plain).
+  ['hr-employee-copy-panel.jsx',[entries([['batch','Batch'],['site','Site'],['kind','What happened'],['createdAt','When'],['state','In HR']]),/headings\(BATCH_HEADINGS,sort,changeSort\)/,
+   entries([['employeeId','Employee ID'],['name','Name'],['fromTo','From → To'],['fromDate','From date'],['state','In HR']]),/headings\(MOVE_HEADINGS,sort,changeSort\)/,
+   entries([['employeeId','Employee ID'],['name','Name in HR'],['detail','Why it is held'],['since','Held since']]),/headings\(HELD_HEADINGS,heldSort,changeHeldSort\)\}<th>Action<\/th>/,/<SortableHeader key=\{key\} label=\{label\} sortKey=\{key\} sort=\{sort\} onSort=\{onSort\} filterIcon=\{false\}\/>/]],
   // 29, 30 · HR's master Excel › lines to correct, result by site (All sites stays last).
   ['hr-master-import.jsx',[entries([['line','Line in the sheet'],['employeeId','Employee ID'],['name','Name'],['site','Site'],['problem','What to correct']]),/sort=\{problemSort\} onSort=\{changeProblemSort\}/,/sortRows\(problems\.problems,problemSort,cellOf,false\)/,
-   entries([['site','Site'],['listed',"On HR's list"],['added','New to Pulse-II'],['siteChanged','Site changed to this site'],['left','HR marks LEFT'],['notListed',"Listed here today, not on HR's list"]]),/sortRows\(s\.sites,siteSort,cellOf,false\)\.map[\s\S]*?<tr className="hr-master-total"><td>All sites<\/td>/]],
+   entries([['site','Site'],['listed',"On HR's list"],['added','New to MIS'],['siteChanged','Site changed to this site'],['left','HR marks LEFT'],['notListed',"Listed here today, not on HR's list"]]),/sortRows\(s\.sites,siteSort,cellOf,false\)\.map[\s\S]*?<tr className="hr-master-total"><td>All sites<\/td>/]],
   // 31, 32 · Preview from HR › employee changes, transfers.
   ['hr-sync-preview.jsx',[entries([['employeeId','Employee ID'],['name','Name'],['label','Change'],['detail','Detail']]),/headings\(CHANGE_HEADINGS,sort,changeSort\)/,/sortRows\(lines,sort,changeValue,false\)/,
-   entries([['code','HR transfer'],['employee','Employee'],['fromTo','From → To'],['transferDate','Transfer date'],['outcome','In Pulse-II']]),/headings\(TRANSFER_HEADINGS,sort,changeSort\)/,/sortRows\(data\.items,sort,transferValue,false\)/]],
+   entries([['code','HR transfer'],['employee','Employee'],['fromTo','From → To'],['transferDate','Transfer date'],['outcome','In MIS']]),/headings\(TRANSFER_HEADINGS,sort,changeSort\)/,/sortRows\(data\.items,sort,transferValue,false\)/]],
   // 34 · Manpower › OT & Multiple Duties › Shift-wise OT drivers, Step 1 sites: its table is drawn by hand inside the
   // ReportSection (children take the table's place), so it sorts through stepSorter; All sites stays last.
   ['manpower-reports.jsx',[/const os1=stepSorter\(stepSorts,setStepSorts,'os-sites'\),sortedSiteRows=os1\.rows\(siteRows,row=>row\.siteKey===EVERY\);/,

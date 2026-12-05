@@ -235,14 +235,14 @@ export function judgeCaliberId(masters,{read='',readings=null,location='',aForm=
 
 // A number HR's employee list does not carry as working (owner, 23 Nov 2026): "If a Caliber ID is not found in HR
 // employee list ... it should say ID not found. Please contact your HR team. And there one refresh button should be
-// there. If [it] is added and then the refresh button is done and it is showing from HR Pulse, then it should allow
-// to move further." An employee is created, corrected and removed only in HR Pulse, so the line sends the person at
-// the card to HR, and Refresh asks HR Pulse for that number at once (server/services/hr-employee-minute-copy.mjs).
+// there. If [it] is added and then the refresh button is done and it is showing from HR, then it should allow
+// to move further." An employee is created, corrected and removed only in HR, so the line sends the person at
+// the card to HR, and Refresh asks HR for that number at once (server/services/hr-employee-minute-copy.mjs).
 export const ID_NOT_FOUND='ID not found. Please contact your HR team.';
 export const CONTACT_HR=' Please contact your HR team.';
-// The reasons of a held or listed card that HR settles, so a Refresh from HR Pulse can clear them.
+// The reasons of a held or listed card that HR settles, so a Refresh from HR can clear them.
 export const HR_REFRESH_REASONS=['unknown','not-listed','left'];
-export const REFRESH_HINT='Check the number on the card first. Press Refresh after HR has added or corrected this ID in HR Pulse.';
+export const REFRESH_HINT='Check the number on the card first. Press Refresh after HR has added or corrected this ID in HR.';
 const person=check=>[check.name,check.designation].filter(Boolean).join(', ')||'an employee';
 function lookAlikeLine(check){
  if(!Array.isArray(check.lookAlikes))return '';
