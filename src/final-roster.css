@@ -103,7 +103,20 @@
 /* PH Master: sites ticked with a date each, and the requests waiting for the OTP. */
 .final-roster .fr-ph h3{margin:10px 0 4px;font-size:14px}
 .final-roster .fr-ph-new{display:grid;gap:10px;margin-top:10px}
-.final-roster .fr-ph-sites{max-width:640px}
+.final-roster .fr-ph-sites{max-width:980px}
+/* Owner, 5 Dec 2026: how many holidays are already marked, the list of them, and what each site already has, so that
+   no site gets a holiday twice. */
+.final-roster .fr-ph-count{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px;font-size:13px}
+.final-roster .fr-ph-count span{padding:6px 12px;border:1px solid var(--line,#e5e9f1);border-radius:8px;background:#f3f6fb;color:#1b2333}
+.final-roster .fr-ph-count span:first-child{border-color:#1d3a75;background:#e8effc}
+.final-roster .fr-ph-count strong{font-size:18px;margin-right:4px}
+.final-roster .fr-ph-marked{max-width:980px}
+.final-roster .fr-ph-here{margin:0;padding-left:16px;display:grid;gap:2px}
+.final-roster .fr-ph-clash{margin:4px 0 0;max-width:420px;font-size:12px;font-weight:600;color:#b42318}
+.final-roster .fr-ph-second{display:flex;gap:6px;align-items:flex-start;margin-top:4px;max-width:420px;font-size:12px;font-weight:700}
+:root[data-theme="dark"] .final-roster .fr-ph-count span{background:#252d3d;color:#e8edf7}
+:root[data-theme="dark"] .final-roster .fr-ph-count span:first-child{background:#1c2a4a;border-color:#cfe0ff}
+:root[data-theme="dark"] .final-roster .fr-ph-clash{color:#ffb4ab}
 .final-roster .fr-ph-all{display:flex;gap:6px;flex-wrap:wrap}
 .final-roster .fr-ph-waiting{border:1px solid var(--line,#e5e9f1);border-left:4px solid #b7791f;border-radius:8px;padding:8px 12px;margin:10px 0;background:#fffaf0}
 :root[data-theme="dark"] .final-roster .fr-ph-waiting{background:#2b2618}
