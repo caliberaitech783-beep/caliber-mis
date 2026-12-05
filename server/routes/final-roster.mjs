@@ -818,8 +818,9 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   }catch(error){if(missing(error))return '';throw error;}
  }
  // What was fixed after the month was locked and so is not in the locked roster yet: waits for the re-run of the month.
- // Every row changed after the lock time of the snapshot, whatever its kind; takenBack: the fix was undone, replaced or deleted since.
- // A holiday or leave that stood at the lock and was removed after it is a removal (takenBack false); one added after the lock and removed again is takenBack.
+ // Every row changed after the lock time of the snapshot, whatever its kind (owner's ruling, 5 Dec 2026): a fix made after the lock and still standing, or one that
+ // stood at the lock and was undone, replaced or removed after it, changes pay at the re-run (takenBack false; the second says so in `what`);
+ // one both made and undone after the lock changes nothing (takenBack true).
  const MARKS={P:'Present',A:'Absent',HD:'Half day',MP:'Missing punch'};
  const sinceLock=async(sql,params)=>{try{return (await pool.query(sql,params)).rows;}catch(error){if(missing(error))return [];throw error;}};
  async function waitingForRerun({site,month}){
@@ -830,10 +831,12 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const since=new Date(lock).toISOString(),range=monthRange(month),out=[];
   for(const r of await sinceLock(`SELECT employee_number,employee_name,book_date::text AS date,from_mark,to_mark,requested_by,requested_name,COALESCE(used_at,requested_at) AS at,sent_to,replaced_at
    FROM mis_roster_day_corrections WHERE status='live' AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date AND (COALESCE(used_at,requested_at)>$4::timestamptz OR replaced_at>$4::timestamptz)`,[at.siteKey,range.from,range.to,since]))
-   out.push({kind:'correction',number:r.employee_number,name:r.employee_name,date:r.date,what:`${MARKS[r.from_mark]||r.from_mark} made ${MARKS[r.to_mark]||r.to_mark}`,by:r.requested_name||r.requested_by,at:r.at,sanctionedBy:correctionNeedsOtp(r.to_mark)?otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME:'',takenBack:Boolean(r.replaced_at)});
+   {const added=new Date(r.at)>new Date(since);
+   out.push({kind:'correction',number:r.employee_number,name:r.employee_name,date:r.date,what:`${MARKS[r.from_mark]||r.from_mark} made ${MARKS[r.to_mark]||r.to_mark}${!added?' (taken back)':''}`,by:r.requested_name||r.requested_by,at:added?r.at:r.replaced_at,sanctionedBy:correctionNeedsOtp(r.to_mark)?otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME:'',takenBack:added&&Boolean(r.replaced_at)});}
   for(const r of await sinceLock(`SELECT employee_number,employee_name,book_date::text AS date,decision,decided_by,decided_name,decided_at,replaced_at
    FROM mis_roster_punch_sanctions WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date AND (decided_at>$4::timestamptz OR replaced_at>$4::timestamptz)`,[at.siteKey,range.from,range.to,since]))
-   out.push({kind:'single punch',number:r.employee_number,name:r.employee_name,date:r.date,what:`Single punch decided ${MARKS[r.decision]||r.decision}`,by:r.decided_name||r.decided_by,at:r.decided_at,sanctionedBy:'',takenBack:Boolean(r.replaced_at)});
+   {const added=new Date(r.decided_at)>new Date(since);
+   out.push({kind:'single punch',number:r.employee_number,name:r.employee_name,date:r.date,what:`Single punch decided ${MARKS[r.decision]||r.decision}${!added?' (taken back)':''}`,by:r.decided_name||r.decided_by,at:added?r.decided_at:r.replaced_at,sanctionedBy:'',takenBack:added&&Boolean(r.replaced_at)});}
   for(const r of await sinceLock(`SELECT name,scope,holiday_date::text AS date,created_name,created_by,created_at,sanctioned_by,deleted_name,deleted_by,deleted_at
    FROM mis_public_holidays WHERE holiday_date BETWEEN $1::date AND $2::date AND (created_at>$3::timestamptz OR deleted_at>$3::timestamptz)`,[range.from,range.to,since])){
    if(!scopeCovers(r.scope,at.site))continue;

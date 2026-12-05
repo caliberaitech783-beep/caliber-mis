@@ -125,7 +125,7 @@ test('the OTP stops after 60 minutes; a month locked for salary takes the fix an
   ['correction','2602','2026-11-10','Present made Absent',false,''],['correction','8812','2026-11-10','Present made Absent',false,''],['correction','8812','2026-11-12','Absent made Present',false,'Mohit Chadda / Manish Chadda']]);
  assert.deepEqual((await roster.siteRoster({site:'Majri OC',month:'2026-11'})).people,locked.people,'the locked marks are unchanged');
  assert.deepEqual(await roster.salary({site:'Majri OC',month:'2026-11'}),lockedSalary);
- // Taken back after the lock: the fix still shows, with takenBack.
+ // Made and taken back after the lock: it changes nothing at the re-run, so takenBack.
  clock.now+=61_000;
  await roster.correct({site:'Majri OC',date:'2026-11-12',number:'8812',to:'A',reason:TO_A,remark:REMARK,...hr});
  const undone=(await roster.waitingForRerun({site:'Majri OC',month:'2026-11'})).filter(w=>w.number==='8812'&&w.date==='2026-11-12');
@@ -214,4 +214,18 @@ test('an Absent to Present result that cannot be sent never undoes the change',a
  const asked=await roster.correct({site:'Majri OC',date:'2026-11-12',number:'8812',to:'P',reason:TO_P,remark:REMARK,...hr});
  const done=await roster.verifyCorrection({id:asked.correction.id,otp:otps[0].otp,...hr});
  assert.deepEqual([done.done,done.resultSentTo,(await markOf(roster,'8812','2026-11-12')).mark],[true,[],'P']);
+});
+
+test('a fix that stood at the lock and is undone after it is a waiting change, not takenBack',async t=>{
+ const {db,roster,clock,otps,hr}=await fixture();
+ t.after(()=>db.close());
+ assert.equal((await roster.correct({site:'Majri OC',date:'2026-11-10',number:'8812',to:'A',reason:TO_A,remark:REMARK,...hr})).done,true);
+ for(const which of [1,2])await roster.markFinal({site:'Majri OC',month:'2026-11',roster:which,final:true,...hr});
+ await roster.lock({site:'Majri OC',month:'2026-11',...hr});
+ assert.deepEqual(await roster.waitingForRerun({site:'Majri OC',month:'2026-11'}),[]);
+ clock.now+=61_000;
+ const ask=await roster.correct({site:'Majri OC',date:'2026-11-10',number:'8812',to:'P',reason:TO_P,remark:REMARK,...hr});
+ await roster.verifyCorrection({id:ask.correction.id,otp:otps.at(-1).otp,...hr});
+ const waiting=await roster.waitingForRerun({site:'Majri OC',month:'2026-11'});
+ assert.deepEqual(waiting.map(w=>[w.what,w.takenBack]).sort(),[['Absent made Present',false],['Present made Absent (taken back)',false]]);
 });

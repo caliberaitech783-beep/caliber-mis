@@ -315,8 +315,8 @@ test('a site and month is read live, decided, marked final, locked for salary an
  clock.now+=61_000;
  const fair=await sanctionHoliday(roster,otps,{body:{date:'2026-11-24',name:'Local fair',scope:'Majri OC'},...hr,scope:{sites:null},administrator:true});
  const waitingFixes=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).waiting;
- assert.deepEqual(waitingFixes.map(w=>[w.kind,w.what,w.takenBack]).sort(),[['holiday','Holiday added',false],['holiday','Holiday removed',false],['single punch','Single punch decided Absent',false],['single punch','Single punch decided Absent',true]]);
- // the decision made before the lock, replaced since, shows taken back
+ assert.deepEqual(waitingFixes.map(w=>[w.kind,w.what,w.takenBack]).sort(),[['holiday','Holiday added',false],['holiday','Holiday removed',false],['single punch','Single punch decided Absent (taken back)',false],['single punch','Single punch decided Absent',false]]);
+ // the decision that stood at the lock and was replaced since is a waiting change (its undo changes pay), not takenBack
  assert.deepEqual([waitingFixes.find(w=>w.what==='Holiday added').name,waitingFixes.find(w=>w.kind==='single punch').number,waitingFixes[0].by],['Local fair','2602','HR One']);
  assert.deepEqual(await roster.waitingForRerun({site:'Majri OC',month:'2026-11'}),waitingFixes);
  assert.deepEqual(await roster.salary({site:'Majri OC',month:'2026-11'}),lockedSalary,'what payroll reads is unchanged until the re-run');
