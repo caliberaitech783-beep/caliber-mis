@@ -12,7 +12,7 @@
 // vehicle's earlier drivers: the owner removed those checks on 22 Nov 2026.
 import {employeeReferenceKeys,employeeReferenceVariants} from './employee-identity.mjs';
 import {employeeAtLocation,employeeOnHrList} from './log-book-access.mjs';
-import {isDummyEmployeeId} from './dummy-employee-ids.mjs';
+import {isDummyEmployeeId,retiredEmployeeId,retiredEmployeeMessage} from './dummy-employee-ids.mjs';
 import {displaySiteSelection} from './region-scope.mjs';
 import {employeeSiteOn} from './employee-site-moves.mjs';
 import {canonicalSiteName} from './site-location.mjs';
@@ -276,6 +276,7 @@ export function caliberCheckMessage(check,kind='vehicle'){
 // What the Fetch box says about a number a person typed.
 export function fetchRefusal(record,location,date){
  const who=[nameOf(record),employeeDesignation(record)].filter(Boolean).join(', ')||'an employee',site=siteOf(record,date);
+ const retired=retiredEmployeeId(record);if(retired)return retiredEmployeeMessage(retired);
  if(!employeeOnHrList(record))return record?.hrLeft===true?'This is '+who+". HR's list says this person has left."+CONTACT_HR:ID_NOT_FOUND;
  return 'This is '+who+(site?', '+site:'')+(text(location)?'. This number is not at '+text(location)+'.':'.')+' Check the number on the card.';
 }
