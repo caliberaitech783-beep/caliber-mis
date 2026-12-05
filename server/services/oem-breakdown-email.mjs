@@ -70,7 +70,7 @@ export function buildOemEmail({recipient,rows,shifts=[],now=new Date(),onTable,e
     return [requestShiftLabel(row,shifts),row.ref,row.site,row.door,row.model,row.start,minutes===null?'—':`${Math.floor(minutes/1440)}d ${Math.floor(minutes%1440/60)}h ${minutes%60}m`,row.complaint,latest.remark,latest.delayedReason||latest.delayReason||row.delayedReason,row.expectedCompletionAt].map(value=>clean(value)||'—');
   });
   const intro=`Dear ${recipient.name},\n\nConsolidated active OEM BD cases for ${recipient.oem} across your assigned locations.\nActive OEM BD cases: ${rows.length}\nReport generated: ${oemEmailDay(now)}, ${new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}).format(now)} IST\n\n${actions[recipient.level]}`;
-  const footer='Regards,\nCaliber — Caliber Pulse\nAutomated OEM Breakdown Reporting';
+  const footer='Regards,\nCaliber — Caliber 1 MIS\nAutomated OEM Breakdown Reporting';
   onTable?.({columns:headers.map(label=>({label})),rows:values});
   const cell=(value,tag='td')=>`<${tag} style="border:1px solid #000;padding:8px;text-align:left">${escape(value)}</${tag}>`;
   return {subject,text:`${intro}\n\n${headers.join(' | ')}\n${values.map(row=>row.join(' | ')).join('\n')||'No active OEM BD cases.'}\n\n${footer}`,html:`<div style="font-family:Arial;color:#17233c"><p>${escape(intro).replaceAll('\n','<br>')}</p><table style="border-collapse:collapse"><thead><tr>${headers.map(value=>cell(value,'th')).join('')}</tr></thead><tbody>${values.map((row,index)=>`<tr style="background:${index%2?'#fff':'#eee'}">${row.map(value=>cell(value)).join('')}</tr>`).join('')}</tbody></table>${rows.length?'':'<p>No active OEM BD cases.</p>'}<p>${escape(footer).replaceAll('\n','<br>')}</p></div>`};

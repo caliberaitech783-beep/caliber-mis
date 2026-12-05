@@ -124,7 +124,7 @@ test('a form or scanned card is repaired too: BD hours and the idle hours the sa
  assert.equal(typedIdle.idleHours,2,'idle hours someone typed stay');
 });
 
-test('a VLB card is repaired through the same route; a card whose old requests left Pulse\'s list is left as saved',async()=>{
+test('a VLB card is repaired through the same route; a card whose old requests left Uptime\'s list is left as saved',async()=>{
  const vlb=book(7,card('TPC100-50251',{elbEntryMode:undefined,shiftStatus:undefined,statusReason:undefined}),{book_type:'vehicle',book_no:'CAL/VLB/14-11-26/7'});
  const gone=book(8,card('TPC100-50251',{pulseBreakdowns:[{reference:'DELETED-1'}]}));
  const {call,writes}=harness([vlb,gone]);

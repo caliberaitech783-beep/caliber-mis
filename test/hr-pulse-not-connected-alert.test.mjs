@@ -103,7 +103,7 @@ test('it tells also while the other slot is still copying, and says so; the test
    f.later(1);
   }
   assert.equal(told,1);assert.equal(f.alerts.length,1);
-  assert.match(f.alerts[0].message,/^⛔ The live server of MIS has not been connected to HR since \d\d:\d\d IST\. Refresh at a card cannot ask HR Pulse\. Employee Master is still being copied by the other server\.\nCause: /);
+  assert.match(f.alerts[0].message,/^⛔ The live server of MIS has not been connected to HR since \d\d:\d\d IST\. Refresh at a card cannot ask HR\. Employee Master is still being copied by the other server\.\nCause: /);
   assert.equal((await f.saved()).error,'','the other server\'s copy is running: its line is left alone');
  }finally{await f.close();}
 

@@ -45,7 +45,7 @@ export function recomputePulseElb(data,{rows,asset,shift,knownReferences=null,no
  if(!window)return {skip:'The card has no saved Uptime shift window.'};
  if(!asset)return {skip:'The machine is not in the Equipment master.'};
  const oldRefs=(data.pulseBreakdowns||data.hoursSource?.breakdowns||[]).map(b=>text(b.reference)).filter(Boolean);
- if(knownReferences&&oldRefs.length&&!oldRefs.some(ref=>knownReferences.has(ref)))return {skip:'Pulse\'s list no longer holds this card\'s requests; left as saved.'};
+ if(knownReferences&&oldRefs.length&&!oldRefs.some(ref=>knownReferences.has(ref)))return {skip:'Uptime\'s list no longer holds this card\'s requests; left as saved.'};
  const startClock=new Date(window.start).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false});
  let summary;
  try{summary=summarizePulseHours({rows,date:text(data.bookDate),site:text(data.location),asset,shift:{...(shift||{}),startTime:text(shift?.startTime||shift?.start)||startClock},

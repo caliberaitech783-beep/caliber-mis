@@ -134,7 +134,7 @@ test('absent: the OTP goes to the RHR of the region, and only the right OTP make
  assert.equal(asked.status,'sent');assert.equal(asked.live,false);assert.deepEqual(asked.sentTo,['rhr.wcl']);
  assert.equal(asked.employeeId,'CMPL101');assert.equal(asked.employeeName,'Driver One');
  assert.deepEqual(otps[0].logins,['rhr.wcl']);
- assert.match(otps[0].message,/Meena \(HR Pulse\) asks to mark Driver One \(CMPL101\) ABSENT · Sasti OC \(WCL\) · 10-11-2026 · S1[\s\S]*trip card stays/);
+ assert.match(otps[0].message,/Meena \(HR\) asks to mark Driver One \(CMPL101\) ABSENT · Sasti OC \(WCL\) · 10-11-2026 · S1[\s\S]*trip card stays/);
  assert.match(otps[0].eventKey,/^hr-attendance-change-otp:/);
  assert.deepEqual(await readHrAbsences(pool,{from:date,to:date}),[],'nothing changes before the OTP');
 
@@ -171,7 +171,7 @@ test('present: a Present entry is made in MIS, and "as the trip card says" remov
  // Absent to Present needs the OTP of Mohit / Manish Chadda on every path (owner, 4 and 5 Dec 2026): to them only, 60 minutes.
  assert.deepEqual([otps[0].logins,asked.sentTo,Date.parse(asked.expiresAt)-Date.parse(asked.requestedAt)],[['mohitchadda','manishchadda'],['mohitchadda','manishchadda'],60*60000]);
  assert.match(otps[0].message,/valid 60 minutes/);
- assert.match(rows[0].remarks,/HR Uptime · Meena · OTP from mohitchadda, manishchadda · Punched, card not made/);
+ assert.match(rows[0].remarks,/HR · Meena · OTP from mohitchadda, manishchadda · Punched, card not made/);
  await assert.rejects(ask({mark:'present',employeeId:'102',shift:'S2',reason:'Punched, card not made'}),refused(409,/already has a Present entry/));
  const back=await ask({mark:'card',employeeId:'102',shift:'S2',reason:'Present marked by mistake'});
  assert.deepEqual(back.sentTo,['rhr.wcl'],'Present to Absent stays with RHR');
@@ -209,7 +209,7 @@ test('the OTP message names the change and what it does',()=>{
  assert.match(text('card'),/as the trip card says[\s\S]*taken back/);
 });
 
-test('the routes are HR Pulse\'s, the table is made with the log books, and every attendance read takes the changes',()=>{
+test('the routes are HR\'s, the table is made with the log books, and every attendance read takes the changes',()=>{
  const server=source('server.mjs'),routes=source('server/routes/hr-attendance-change.mjs'),reports=source('server/routes/manpower-report-api.mjs');
  assert.match(server,/registerHrAttendanceChange\(app,\{requireHr:requireHrAttendance\(\)/);
  for(const path of ["app.post('/api/integrations/hr/attendance/change',requireHr","app.post('/api/integrations/hr/attendance/change/verify',requireHr","app.get('/api/integrations/hr/attendance/changes',requireHr"])assert.ok(routes.includes(path),path);
@@ -221,7 +221,7 @@ test('the routes are HR Pulse\'s, the table is made with the log books, and ever
  assert.match(reports,/inOrder\(plan\.punched\),inOrder\(plan\.hrChanges\),clockMark\(shifts,weekDates,now\)\)/,'a change makes a new cache key');
  // The HR feed's pieces (28 Nov 2026): a change of a date or of the day beside it makes a new key for that date's piece.
  assert.match(reports,/punched:punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),changes:data\.hrAbsent\.filter\(c=>near\(c\.date\)\),clock:clockMark\(shifts,\[date\],now\)\}\)\}/);
- assert.match(source('AGENTS.md'),/# Trip card attendance has one master: MIS/);
+ assert.match(source('AGENTS.md'),/# Trip card attendance has one master: Pulse-II/);
  // Duty times (28 Nov 2026): the HR feed reads them, a times change makes a new answer key, and the answer is written with them.
  assert.match(reports,/readHrTimes\(client,\{from:filters\.contextFrom,to:filters\.contextTo\}\)/);
  assert.match(reports,/only,cutSite,hrTimes\)/);

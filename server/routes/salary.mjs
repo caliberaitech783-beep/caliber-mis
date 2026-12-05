@@ -197,7 +197,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  function hrKeptNow(){
   if(!hrDetails)return {people:new Map(),warning:''};
   if(now()-hrKept.at>=HR_DETAILS_KEEP_MS)void hrPeople().catch(()=>{});
-  return hrKept.at?hrKept:{...hrKept,warning:'HR Pulse\'s salary details are being read. Until they arrive the salary master is counted as it is saved.'};
+  return hrKept.at?hrKept:{...hrKept,warning:'HR\'s salary details are being read. Until they arrive the salary master is counted as it is saved.'};
  }
  // people: [{number,name,designation}] of one site. What the salary master would hold for them now: the lines to write
  // and the ones still incomplete. Reads only. hr: a copy of HR's details already in hand (hrKeptNow), so that

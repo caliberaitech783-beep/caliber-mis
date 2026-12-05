@@ -95,7 +95,7 @@ test('an OTP move that changes today\'s site is written for HR with the move; a 
  }finally{await f.close();}
 });
 
-test('a waiting move is sent until HR answers; "held" is shown with HR Pulse\'s reason',async()=>{
+test('a waiting move is sent until HR answers; "held" is shown with HR\'s reason',async()=>{
  const f=await fixture();
  try{
   await applyEmployeeSiteMove(f.pool,{employeeId:1,to:SASTI,fromDate:'2026-11-24',requestedBy:'sasti.operator',requestedName:'Sasti Operator',approvedBy:['majri.pm'],card:{door:'V942'}});

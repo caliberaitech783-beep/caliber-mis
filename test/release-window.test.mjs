@@ -73,7 +73,7 @@ test('scheduled windows wait for the start date',()=>{
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-// Run workflow: a fake GitHub identity endpoint and a fake MIS release OTP API.
+// Run workflow: a fake GitHub identity endpoint and a fake Pulse-II release OTP API.
 const dispatch=async({when,otp='',now=Date.parse('2026-11-15T07:00:00Z'),api,actor='someone-else',owner='caliberaitech783-beep',env={}})=>{
   const calls=[];
   const server=createServer((req,res)=>{
@@ -114,7 +114,7 @@ test('Run workflow without urgency deploys nothing and names the next window',as
   assert.match((await at('2026-11-15T01:00:00Z')).summary,/09:00 IST today/);     // 06:30 IST
 });
 
-test('Urgent without an OTP asks MIS to send one and deploys nothing yet',async()=>{
+test('Urgent without an OTP asks Pulse-II to send one and deploys nothing yet',async()=>{
   const r=await dispatch({when:URGENT,api:()=>[200,{recipient:'owner on Telegram',expiresInMinutes:10}]});
   assert.equal(r.deploy,'false');assert.equal(r.code,0);
   // No approval id came back, so the run falls back to the OTP.
@@ -122,16 +122,16 @@ test('Urgent without an OTP asks MIS to send one and deploys nothing yet',async(
   assert.match(r.summary,/OTP was sent to the owner on Telegram\..*within 10 minutes\. Nothing was deployed yet\./);
   const failed=await dispatch({when:URGENT,api:()=>[429,{error:'Wait a minute.'}]});
   assert.equal(failed.code,1);assert.equal(failed.deploy,'');assert.match(failed.summary,/could not be sent\. Wait a minute\./);
-  // Before MIS has the endpoint it answers an HTML 404: the reason still shows.
+  // Before Pulse-II has the endpoint it answers an HTML 404: the reason still shows.
   const missing=await dispatch({when:URGENT,api:()=>[404,'<!DOCTYPE html><pre>Cannot POST /api/release-otp/request</pre>']});
-  assert.equal(missing.code,1);assert.match(missing.summary,/could not be sent\. MIS answered HTTP 404: the release OTP service is not live there yet/);
+  assert.equal(missing.code,1);assert.match(missing.summary,/could not be sent\. Pulse-II answered HTTP 404: the release OTP service is not live there yet/);
   const broken=await dispatch({when:URGENT,api:()=>[502,'<html>Bad gateway</html>']});
-  assert.match(broken.summary,/could not be sent\. MIS answered HTTP 502\./);
+  assert.match(broken.summary,/could not be sent\. Pulse-II answered HTTP 502\./);
   const refused=await dispatch({when:URGENT,otp:'123456',api:()=>[404,'<html></html>']});
-  assert.match(refused.summary,/Urgent release refused: MIS answered HTTP 404/);
+  assert.match(refused.summary,/Urgent release refused: Pulse-II answered HTTP 404/);
 });
 
-test('before MIS has the OTP service, only the repository owner can start an urgent release',async()=>{
+test('before Pulse-II has the OTP service, only the repository owner can start an urgent release',async()=>{
   const notLive=()=>[404,'<!DOCTYPE html><pre>Cannot POST /api/release-otp/request</pre>'];
   const owner=await dispatch({when:URGENT,api:notLive,actor:'caliberaitech783-beep'});
   assert.equal(owner.code,0);assert.equal(owner.deploy,'true');

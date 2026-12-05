@@ -483,7 +483,7 @@ test('the live roster reads the joining dates HR sends: a holiday before the fir
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  const anita=live.people.find(p=>p.number==='2602');
  assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn],['PH','2026-11-02'],'joined 2 Nov: the 1 Nov holiday is not paid');
- assert.match(anita.days['2026-11-01'].note,/before the first working day 2026-11-02 \(joined 2026-11-02, HR Pulse\): not paid/);
+ assert.match(anita.days['2026-11-01'].note,/before the first working day 2026-11-02 \(joined 2026-11-02, HR\): not paid/);
  assert.equal(live.hrLeave.joinings,1,'a person of another site and a date that is not a date are left out');
  assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-01'].mark,'PH-P','the driver, with no joining date sent: his duty of 2 Nov pays the holiday, as before');
 });

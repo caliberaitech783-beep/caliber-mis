@@ -34,7 +34,7 @@ test('joined 9 Nov (owner, 4 Dec 2026): the 8 Nov holiday is before the first wo
  assert.equal(codes(person(other,'7')),'A A PH-P P1 A','another person\'s joining date changes nothing');
 });
 
-test('the joining dates: HR Pulse\'s are read with the holidays and only the login\'s sites are sent',async()=>{
+test('the joining dates: HR\'s are read with the holidays and only the login\'s sites are sent',async()=>{
  const pool={query:async sql=>/to_regclass/.test(sql)?{rows:[{ok:false}]}:{rows:[]}};
  const reader=createRegisterHolidays({pool,hrLeaveOd:async()=>({holidays:[],joinings:[{employeeCode:'CMPL21365',number:'21365',date:'2026-11-09',site:'Majri OC'},
   {number:'4444',date:'2026-11-10',site:'Jayant OC'},{number:'',date:'2026-11-10',site:'Majri OC'},{number:'5',date:'9 Nov',site:'Majri OC'}]})});

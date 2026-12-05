@@ -13,7 +13,7 @@ const env={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_CLOSE_ON:'off'};
 test('joined on 9 Nov: the 8 Nov holiday is before the first working day and is never paid',()=>{
  const out=creditHolidays(marksOf({'2026-11-06':'A','2026-11-07':'A','2026-11-08':'PH','2026-11-09':'P','2026-11-10':'P'}),week,null,'2026-11-09');
  assert.equal(out['2026-11-08'].mark,'PH');
- assert.match(out['2026-11-08'].note,/before the first working day 2026-11-09 \(joined 2026-11-09, HR Pulse\): not paid/);
+ assert.match(out['2026-11-08'].note,/before the first working day 2026-11-09 \(joined 2026-11-09, HR\): not paid/);
 });
 
 test('the rule as before: worked 7 Nov or 9 Nov and already employed, the 8 Nov holiday is paid',()=>{

@@ -45,7 +45,7 @@ test("MIS's employee lines carry no joining date: the Date Of Joining on them is
 test('the roster: HR says joined 9 Nov: the 8 Nov Diwali is not paid, 22 days',()=>{
  const p=staff({joinings:[{number:'21365',date:'2026-11-09'}]});
  assert.deepEqual([p.days['2026-11-08'].mark,p.payableDays,p.joinedOn,p.joinedFrom],['PH',22,'2026-11-09','hr']);
- assert.match(p.days['2026-11-08'].note,/before the first working day 2026-11-09 \(joined 2026-11-09, HR Pulse\): not paid/);
+ assert.match(p.days['2026-11-08'].note,/before the first working day 2026-11-09 \(joined 2026-11-09, HR\): not paid/);
 });
 
 test('the roster: no date in HR: joined 1 Nov 2026 assumed, shown, and Diwali paid by the day after (23)',()=>{

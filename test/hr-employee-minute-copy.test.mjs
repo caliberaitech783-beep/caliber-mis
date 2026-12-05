@@ -48,7 +48,7 @@ test('one line in HR: the details are taken, a person MIS does not have is added
  assert.equal(plan.inserts.length,1);
  const added=plan.inserts[0];
  assert.deepEqual([added.caliberId,added.caliberCode,added.name,added.site,added.currentLocation,added.currentDesignationName,added.hrListed,added.hrLeft,added.status,added.source],
-  ['CMPL22501','CMLL22501','NEW JOINER',SASTI,SASTI,'EXCAVATOR OPERATOR',true,false,'Active','HR']);
+  ['CMPL22501','CMLL22501','NEW JOINER',SASTI,SASTI,'EXCAVATOR OPERATOR',true,false,'Active','HR Pulse']);
  assert.equal(employeeAtLocation(added,SASTI),true,'the new joiner can be put on a Sasti card at once');
  assert.deepEqual([plan.offIds,plan.moves,plan.held],[[],[],[]]);
  assert.deepEqual(plan.summary,{people:3,added:1,updated:1,unchanged:1,removed:0,left:0,moved:0,held:0,switchedOff:0});
@@ -180,7 +180,7 @@ test('it starts only after a person applied the Preview; then one minute copies 
   assert.deepEqual([removed.hrListed,removed.name,removed.site],[false,'REMOVED MAN',MAJRI],'switched off, still there for saved cards');
   assert.deepEqual([moving.site,moving.siteMoves.length,moving.siteMoves[0].fromDate,moving.siteLockedBy],[SASTI,1,istDate(f.state.now),'hr-master']);
   assert.equal(employeeAtLocation(moving,MAJRI,'2026-11-01'),true,'an earlier card still finds the worker at the old site');
-  assert.deepEqual([joiner.caliberId,joiner.site,joiner.source],['CMPL22501',SASTI,'HR']);
+  assert.deepEqual([joiner.caliberId,joiner.site,joiner.source],['CMPL22501',SASTI,'HR Pulse']);
   const move=(await f.db.query('SELECT from_site,to_site,requested_by FROM mis_employee_site_moves')).rows;
   assert.deepEqual(move.map(m=>[m.from_site,m.to_site,m.requested_by]),[[MAJRI,SASTI,'hr-master']],'the move is on the register of site moves');
   const state=await f.saved();

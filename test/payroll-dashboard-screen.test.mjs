@@ -121,7 +121,7 @@ test('what the page says before the figures arrive, when a read fails, and to a 
  assert.match(text(await draw({data:null,busy:true})),/Reading the salary status…/);
  assert.match(await draw({data:null,error:'The Payroll Dashboard is unavailable.'}),/<p class="cr-error" role="alert">The Payroll Dashboard is unavailable\.<\/p>/);
  assert.match(text(await draw({data:{...data,sites:[],total:null}})),/No site's salary is given to your login\./);
- assert.match(text(await draw({data:{...data,hrWarning:'HR Pulse\'s salary details are being read.'}})),/HR Uptime's salary details are being read\./);
+ assert.match(text(await draw({data:{...data,hrWarning:'HR\'s salary details are being read.'}})),/HR's salary details are being read\./);
  // The Salary Tracker could not be read: the column is empty, the page says so, and the other columns are still drawn.
  const unread=await draw({data:{...data,waitingWarning:'"Waiting with" could not be read just now; the other columns are as they stand. Press Refresh in a minute.',sites:data.sites.map(line=>({...line,waitingWith:''}))}});
  assert.match(unread,/<p class="am-note" role="note">&quot;Waiting with&quot; could not be read just now; the other columns are as they stand\. Press Refresh in a minute\.<\/p>/);

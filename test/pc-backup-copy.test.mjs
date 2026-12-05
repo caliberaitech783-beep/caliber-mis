@@ -58,7 +58,7 @@ test('the setup script schedules a daily verified copy and never stores the key 
   assert.ok(!/[^\x00-\x7F]/.test(script),'plain ASCII for Windows PowerShell 5.1');
   assert.match(client,/\.replace\(\/\\r\?\\n\/g,'\\r\\n'\);/,'the page hands out Windows line endings whatever the checkout used');
   assert.match(script,/\$AppUrl = 'https:\/\/pulse\.cmll\.in'/);
-  assert.match(script,/Read-Host 'Paste the PC backup key from Caliber 1 MIS, then press Enter' -AsSecureString/);
+  assert.match(script,/Read-Host 'Paste the PC backup key from Caliber Pulse, then press Enter' -AsSecureString/);
   assert.match(script,/ConvertFrom-SecureString \| Set-Content -Path \(Join-Path \$WorkDir 'key\.dat'\)/,'DPAPI-encrypted for this Windows user');
   assert.match(script,/\/api\/backups\/pc-download\/latest'\) -Headers @\{ 'X-Backup-Key' = \$key \}/);
   assert.match(script,/Get-FileHash -LiteralPath \$tmp -Algorithm SHA256/);

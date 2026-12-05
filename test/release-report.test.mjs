@@ -75,8 +75,8 @@ test('only the release workflow can send the report, and only to the owner on Te
 test('every release job ends by sending the report, done or failed',()=>{
   const workflow=readFileSync(new URL('../.github/workflows/main_caliber-mis-783.yml',import.meta.url),'utf8').replace(/\r\n/g,'\n');
   const release=workflow.slice(workflow.indexOf('\n  release:\n'));
-  assert.match(release,/- name: Note the version MIS serves before this release\n\s+continue-on-error: true/);
+  assert.match(release,/- name: Note the version Pulse-II serves before this release\n\s+continue-on-error: true/);
   assert.match(release,/- name: Send the owner the release report\n\s+if: always\(\)\n\s+continue-on-error: true\n\s+env:\n\s+RELEASE_STATUS: \$\{\{ job\.status \}\}\n\s+RELEASE_WHEN: \$\{\{ inputs\.when \}\}\n\s+run: node scripts\/send-release-report\.mjs/);
-  assert.ok(release.indexOf('Note the version MIS serves before this release')<release.indexOf('Deploy to the staging slot'));
+  assert.ok(release.indexOf('Note the version Pulse-II serves before this release')<release.indexOf('Deploy to the staging slot'));
   assert.ok(release.indexOf('Send the owner the release report')>release.indexOf('Stop staging if validation failed before the swap'),'the report is the last step');
 });

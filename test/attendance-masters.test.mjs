@@ -201,7 +201,7 @@ test('a VTC approved in HR goes into VTC Master once per request, and its days a
  assert.equal(again.payload.changed,true);
  assert.equal((await pool.query("SELECT count(*)::int AS n FROM mis_attendance_masters WHERE deleted_at IS NULL")).rows[0].n,1);
  assert.deepEqual((await days()).map(d=>d.date),['2026-11-24','2026-11-25','2026-11-26']);
- assert.match((await pool.query('SELECT remarks FROM mis_shift_attendance LIMIT 1')).rows[0].remarks,/HR Uptime VTC12\/2026-11/);
+ assert.match((await pool.query('SELECT remarks FROM mis_shift_attendance LIMIT 1')).rows[0].remarks,/HR VTC12\/2026-11/);
  // It shows on MIS's VTC Master and in HR's list.
  assert.equal((await call('GET /api/attendance-masters',{query:{kind:'vtc',month:'2026-11'}})).payload.records.length,1);
  assert.equal((await call('GET /api/integrations/hr/vtc',{query:{month:'2026-11'}})).payload.records[0].request,'VTC12/2026-11');

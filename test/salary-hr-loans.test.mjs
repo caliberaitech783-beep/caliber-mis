@@ -57,7 +57,7 @@ async function fixture(){
 }
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
-test('the sheet deducts HR Pulse\'s dues; the boxes cannot be typed for those people; approval tells HR what passed, reopening takes it back',async t=>{
+test('the sheet deducts HR\'s dues; the boxes cannot be typed for those people; approval tells HR what passed, reopening takes it back',async t=>{
  const {db,salary,approval,hrLoans,hr,sent,otps,who,clock,at}=await fixture();
  t.after(()=>db.close());
  // Step 2: the two boxes of a person with an HR loan are not typed here; other people and other amounts are.

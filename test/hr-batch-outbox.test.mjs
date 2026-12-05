@@ -124,7 +124,7 @@ test('a line is sent until HR answers, then never again; one that waited two day
  }finally{await f.close();}
 });
 
-test('the call to HR is signed with Pulse-II\'s key',async()=>{
+test('the call to HR is signed with MIS\'s key',async()=>{
  const calls=[];
  const request=async(url,init)=>{calls.push({url:String(url),init});return new Response(JSON.stringify({received:true,outcome:'sent',detail:'ok'}),{status:200,headers:{'Content-Type':'application/json'}});};
  const hr=createHrEmployeeSync({pool:{query:async()=>({rows:[]})},key:'k'.repeat(40),base:'https://hr.example',request});
@@ -133,7 +133,7 @@ test('the call to HR is signed with Pulse-II\'s key',async()=>{
  assert.equal(calls[0].url,'https://hr.example/api/integrations/mis/trip-batch');
  assert.deepEqual([calls[0].init.method,calls[0].init.headers['X-MIS-Sync-Key'],JSON.parse(calls[0].init.body).eventId],['POST','k'.repeat(40),ID+':1:closed']);
  const refused=createHrEmployeeSync({pool:{},key:'k'.repeat(40),base:'https://hr.example',request:async()=>new Response('{"error":"Invalid MIS sync key"}',{status:401})});
- await assert.rejects(refused.sendBatchEvent(event),/HR Uptime refused the batch \(401: Invalid MIS sync key\)/);
+ await assert.rejects(refused.sendBatchEvent(event),/HR refused the batch \(401: Invalid MIS sync key\)/);
  await assert.rejects(createHrEmployeeSync({pool:{},key:''}).sendBatchEvent(event),{status:503});
 });
 

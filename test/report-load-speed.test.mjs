@@ -43,7 +43,7 @@ test('the Operations reading lets the database leave out unread card fields, and
  assert.match(route,/registerFleetReconciliation\(app,\{[^}]*breakdownMirror\}\)/);
 });
 
-test('Fleet Reconciliation reads Pulse-II\'s copy of the breakdown list while it is fresh, and Uptime live only when it is not',async t=>{
+test('Fleet Reconciliation reads MIS\'s copy of the breakdown list while it is fresh, and Uptime live only when it is not',async t=>{
  const pool=new PGlite();t.after(()=>pool.close());
  await pool.exec(`CREATE TABLE master_records(id BIGINT,master_name TEXT,record_data JSONB);CREATE TABLE mis_log_books(id BIGINT,book_no TEXT,book_type TEXT,asset_id BIGINT,site TEXT,data JSONB,book_date DATE,deleted_at TIMESTAMPTZ);`);
  const site='Sasti OC',date='2026-11-02';

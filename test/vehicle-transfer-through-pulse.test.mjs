@@ -25,7 +25,7 @@ async function setup(){
 const acceptance={acceptedAt:'2026-11-16T05:00:00.000Z',acceptedBy:'PM Majri',acceptedLogin:'pm.majri'};
 const tx=async(pool,fn)=>{const c=await pool.connect();await c.query('BEGIN');try{const r=await fn(c);await c.query('COMMIT');return r;}catch(e){await c.query('ROLLBACK');throw e;}};
 
-test('the writer sends the transfer through the Uptime bridge with Pulse\'s own vehicle id and every stage',async()=>{
+test('the writer sends the transfer through the Uptime bridge with Uptime\'s own vehicle id and every stage',async()=>{
  const t=await setup();
  try{
   const calls=[];
@@ -69,7 +69,7 @@ test('Uptime refusals are final, missing answers are retried',()=>{
  assert.equal(classifyPulseTransferError(Object.assign(Error('x'),{status:503})).retryable,true);
 });
 
-test('acceptance moves only after Uptime answered and records Pulse\'s reference',async()=>{
+test('acceptance moves only after Uptime answered and records Uptime\'s reference',async()=>{
  const t=await setup();
  try{
   const result=await tx(t.pool,c=>completeAcceptance(c,{id:t.transfer,acceptance,pulse:{mode:'pulse',pulseTransferId:'77'}}));
@@ -127,7 +127,7 @@ test('a queued acceptance Uptime refuses is stopped with the reason; switching O
  }finally{await t.db.close();}
 });
 
-test('the sign-in bridge keeps Pulse\'s own 404 answer and its timeout option',async()=>{
+test('the sign-in bridge keeps Uptime\'s own 404 answer and its timeout option',async()=>{
  const pool={query:async()=>({rows:[{grant_token:'g'}]})};
  const answers=[{status:404,body:{error:'Majri X is not a site in Uptime. Nothing was changed.'}},{status:404,body:null}];
  const seen=[];

@@ -63,7 +63,7 @@ test('report with a Uptime read: a "-" registration or chassis does not match ev
  assert.deepEqual(byDoor['TPC101-50255'].bdRequests.map(r=>r.reference),['B']);
 });
 
-test('the report reads Pulse-II\'s stored copy of the breakdown list first, as the ELB saves do',()=>{
+test('the report reads MIS\'s stored copy of the breakdown list first, as the ELB saves do',()=>{
  const route=fs.readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
  // Since 3 Dec 2026 the route hands timingReading (server/services/logbook-pieces.mjs) the signed-in person and this read.
  assert.match(route,/login:req\.session\.login\|\|req\.session\.name\}/);

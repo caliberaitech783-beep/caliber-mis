@@ -91,7 +91,7 @@ test('Refresh adds a new joiner, and never puts another name on a number',async(
   f.state.all=[hrLine(22501,'NEW JOINER','Sasti OB'),hrLine(7001,'QUITE ANOTHER'),hrLine(7005,'TWICE A'),hrLine(7005,'TWICE B','Sasti OB')];
   const added=await f.copy.person('22501');
   assert.deepEqual([added.found,added.changed,added.added,added.blocked],[true,true,true,null]);
-  assert.deepEqual((await f.all()).filter(row=>row.caliberId==='CMPL22501').map(row=>[row.name,row.site,row.hrListed,row.source]),[['NEW JOINER',SASTI,true,'HR']]);
+  assert.deepEqual((await f.all()).filter(row=>row.caliberId==='CMPL22501').map(row=>[row.name,row.site,row.hrListed,row.source]),[['NEW JOINER',SASTI,true,'HR Pulse']]);
   const other=await f.copy.person('7001');
   assert.deepEqual([other.found,other.changed,other.blocked.reason,other.blocked.name],[true,false,'old-person','QUITE ANOTHER']);
   assert.equal((await f.all())[0].hrListed,false,'nobody was changed');
