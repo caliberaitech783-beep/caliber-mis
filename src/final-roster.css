@@ -112,6 +112,7 @@
 .final-roster .fr-ph-count strong{font-size:18px;margin-right:4px}
 .final-roster .fr-ph-marked{max-width:980px}
 .final-roster .fr-ph-here{margin:0;padding-left:16px;display:grid;gap:2px}
+.final-roster :is(.fr-ph-here li,.fr-ph-clash,.fr-ph-second,.fr-ph-marked td){white-space:normal}
 .final-roster .fr-ph-clash{margin:4px 0 0;max-width:420px;font-size:12px;font-weight:600;color:#b42318}
 .final-roster .fr-ph-second{display:flex;gap:6px;align-items:flex-start;margin-top:4px;max-width:420px;font-size:12px;font-weight:700}
 :root[data-theme="dark"] .final-roster .fr-ph-count span{background:#252d3d;color:#e8edf7}
