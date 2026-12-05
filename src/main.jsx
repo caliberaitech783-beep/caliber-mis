@@ -3816,7 +3816,10 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
     usedNames.add(unique.toLowerCase());
     return unique;
   };
-  const worksheets = sheets.map(({ name, title: sheetTitle, columns = [], rows: exportRows = [], headerRows, highlightedRows = new Set(), fills, cellFills, headerFills, plainSerial = false, freezeColumns = 0 }, sheetIndex) => {
+  // Every sheet is named before any is written, so a link can point at a later sheet (RESULT of Site Sheet vs Trip Card).
+  const names = sheets.map((sheet, index) => sheetName(sheet?.name, index));
+  const sheetAt = (target, self) => sheets.findIndex((other, at) => at !== self && other?.name === target);
+  const worksheets = sheets.map(({ name, title: sheetTitle, columns = [], rows: exportRows = [], headerRows, highlightedRows = new Set(), fills, cellFills, headerFills, plainSerial = false, freezeColumns = 0, links, backTo }, sheetIndex) => {
     const serial = withSerialColumn(columns, exportRows);
     // The sheet's own column number of each written column (-1 for a Sr. No. column added here).
     const ownColumn = serial.columns.map((column) => columns.indexOf(column));
@@ -3829,6 +3832,9 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
       return label;
     });
     const summaryRows = headerRows?.length ? headerRows.map(row=>Array.isArray(row)?row:[row]) : [[sheetTitle || title || "Caliber Pulse-II report"], [recordCountLine(exportRows.length, formatDisplayDateTime(new Date()))]];
+    // backTo: one more line above the headings that opens the sheet named (only when the workbook has it).
+    const backIndex = backTo ? sheetAt(backTo, sheetIndex) : -1;
+    if (backIndex >= 0) summaryRows.push([`<< Back to ${names[backIndex]} (click here)`]);
     const firstDataRow = summaryRows.length + 1;
     const bodyRows = xlsxTableRows(serial.rows, labels.length);
     const worksheetRows = [...summaryRows, labels, ...bodyRows];
@@ -3847,6 +3853,15 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
         return number !== null ? `<c r="${reference}" s="${cellStyle}"><v>${number}</v></c>` : `<c r="${reference}" s="${cellStyle}" t="inlineStr"><is><t xml:space="preserve">${escapeXlsxText(xlsxCellText(cell))}</t></is></c>`;
       }).join("")}</row>`;
     }).join("");
+    // links: [{row, column, sheet}] makes a cell of the table open another sheet of this workbook (row and column as
+    // the sheet gave them). A link to a sheet the workbook does not hold is left out; the cell stays plain text.
+    const sheetLinks = [
+      ...(backIndex >= 0 ? [{ ref: `A${summaryRows.length}`, at: backIndex }] : []),
+      ...(Array.isArray(links) ? links : []).map((link) => ({ column: ownColumn.indexOf(link?.column), row: link?.row, at: sheetAt(link?.sheet, sheetIndex) }))
+        .filter((link) => link.at >= 0 && link.column >= 0 && Number.isInteger(link.row) && link.row >= 0 && link.row < bodyRows.length)
+        .map((link) => ({ ref: excelCellReference(link.column, firstDataRow + link.row), at: link.at })),
+    ];
+    const hyperlinks = sheetLinks.length ? `<hyperlinks>${sheetLinks.map((link) => `<hyperlink ref="${link.ref}" location="${escapeXlsxText("'" + names[link.at].replaceAll("'", "''") + "'!A1")}" display="${escapeXlsxText(names[link.at])}"/>`).join("")}</hyperlinks>` : "";
     const widths = columnWidths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
     const lastCell = excelCellReference(Math.max(0, labels.length - 1), Math.max(summaryRows.length, worksheetRows.length - 1));
     const filterRange = `A${firstDataRow}:${excelCellReference(Math.max(0, labels.length - 1), Math.max(summaryRows.length, worksheetRows.length - 1))}`;
@@ -3855,7 +3870,7 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
     // carry a second autoFilter over the same range: Excel then refuses to open the file at all.
     // SpreadsheetML requires autoFilter before mergeCells. Excel repairs (and may
     // discard) the complete worksheet when these otherwise valid elements are reversed.
-    return { name: sheetName(name, sheetIndex), part: `xl/worksheets/sheet${sheetIndex + 1}.xml`, tableRange: filterRange, printLastCell: lastCell, printHeaderRows: firstDataRow, tableLabels: labels, content: `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastCell}"/><sheetViews><sheetView workbookViewId="0">${freezeColumns > 0 && freezeColumns < labels.length ? `<pane xSplit="${freezeColumns}" ySplit="${firstDataRow}" topLeftCell="${excelCellReference(freezeColumns, firstDataRow)}" activePane="bottomRight" state="frozen"/>` : `<pane ySplit="${firstDataRow}" topLeftCell="A${firstDataRow+1}" activePane="bottomLeft" state="frozen"/>`}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${widths}</cols><sheetData>${sheetData}</sheetData>${labels.length > 1 ? `<mergeCells count="${summaryRows.length}">${summaryRows.map((_,i)=>`<mergeCell ref="A${i+1}:${mergedTo}${i+1}"/>`).join('')}</mergeCells>` : ""}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>${XLSX_PAGE_SETUP}${xlsxFooter(sheetTitle || title)}<tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>` };
+    return { name: names[sheetIndex], part: `xl/worksheets/sheet${sheetIndex + 1}.xml`, tableRange: filterRange, printLastCell: lastCell, printHeaderRows: firstDataRow, tableLabels: labels, content: `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastCell}"/><sheetViews><sheetView workbookViewId="0">${freezeColumns > 0 && freezeColumns < labels.length ? `<pane xSplit="${freezeColumns}" ySplit="${firstDataRow}" topLeftCell="${excelCellReference(freezeColumns, firstDataRow)}" activePane="bottomRight" state="frozen"/>` : `<pane ySplit="${firstDataRow}" topLeftCell="A${firstDataRow+1}" activePane="bottomLeft" state="frozen"/>`}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${widths}</cols><sheetData>${sheetData}</sheetData>${labels.length > 1 ? `<mergeCells count="${summaryRows.length}">${summaryRows.map((_,i)=>`<mergeCell ref="A${i+1}:${mergedTo}${i+1}"/>`).join('')}</mergeCells>` : ""}${hyperlinks}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>${XLSX_PAGE_SETUP}${xlsxFooter(sheetTitle || title)}<tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>` };
   });
   const workbookTitle = escapeXlsxText(title || "Caliber Pulse-II report");
   return zipStoredFiles([

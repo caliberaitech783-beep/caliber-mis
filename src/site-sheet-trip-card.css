@@ -66,3 +66,15 @@
 .ssc-tick.ssc-ticked{border-color:#15803d;background:#15803d;color:#fff}
 .ssc-page tr.ssc-row-sorted td{opacity:.62}
 .ssc-page tr.ssc-row-sorted td:last-child{opacity:1}
+/* The window that asks the reason of a Delete or the remark of a Sorted tick (ReasonDialog). */
+.ssc-ask-back{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(24,16,40,.45)}
+.ssc-ask{display:flex;flex-direction:column;gap:10px;width:min(520px,100%);max-height:90vh;overflow:auto;padding:20px;border:2px solid #5b2d91;border-radius:14px;background:#fff;color:#2a1d40;box-shadow:0 18px 50px rgba(24,16,40,.35)}
+.ssc-ask h3{margin:0;font-size:18px}
+.ssc-ask p{margin:0}
+.ssc-ask-field{display:flex;flex-direction:column;gap:6px;font-weight:700}
+.ssc-ask-field textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #8a8198;border-radius:8px;font:inherit;font-weight:400;resize:vertical}
+.ssc-ask-hint{font-size:13px;color:#5a4d70}
+.ssc-ask-buttons{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.ssc-ask-danger,.ssc-ask-cancel{padding:5px 12px;border:1px solid #b42318;border-radius:8px;background:#b42318;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-ask-cancel{border-color:#8a8198;background:#fff;color:#2a1d40}
+.ssc-ask-danger:disabled,.ssc-ask-cancel:disabled{opacity:.55;cursor:default}

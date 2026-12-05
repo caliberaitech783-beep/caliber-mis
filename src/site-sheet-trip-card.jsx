@@ -30,8 +30,8 @@ import {readAttendanceFile,sheetApi} from './attendance-sheet-run.mjs';
 import {SELECT_BY,readSiteSheetData,selectionOf,siteSheetView,siteSheetWorkbook} from './site-sheet-run.mjs';
 import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx';
 import {downloadBlob} from './download-history.mjs';
-import {SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
-import {checkCounts,checkVerdict,lineSortKey,namesNotRead} from '../shared/site-sheet-saved.mjs';
+import {ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
+import {checkCounts,checkVerdict,lineSortKey,namesNotRead,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
 
@@ -112,16 +112,18 @@ export default function SiteSheetTripCard({session,ReportSection}){
   setSaved(s=>({...s,busy:''}));
  };
  // Delete keeps the check with who, when and why (Show deleted). The result on screen stays, no longer tied to it.
- const deleteSaved=async row=>{
-  const reason=window.prompt('Why is this saved check deleted? ('+row.site+' · '+row.period+')','');
-  if(reason===null)return;
-  setSaved(s=>({...s,busy:row.id,error:''}));
+ // The reason is asked in the page's own window (ReasonDialog); a refusal is shown there and the window stays open.
+ const [ask,setAsk]=useState(null);
+ const deleteSaved=row=>setAsk({kind:'delete',row,busy:false,error:''});
+ const confirmDelete=async reason=>{
+  const row=ask.row;
+  setAsk(a=>({...a,busy:true,error:''}));
   try{
    await savedChecksApi.remove(session,row.id,reason);
    setTabs(all=>Object.fromEntries(Object.entries(all).map(([key,t])=>[key,t.run.done?.saved?.id===row.id?{...t,run:{...t.run,done:{...t.run.done,saved:null,sortedLines:{}}}}:t])));
+   setAsk(null);
    await loadSaved();
-  }catch(error){setSaved(s=>({...s,error:error.message}));}
-  setSaved(s=>({...s,busy:''}));
+  }catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
  };
  // Each tab's result is worked out from what that tab read; only its own batch and dates work it out again.
  const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB'),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter]);
@@ -135,12 +137,18 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const data=run.done?.data;
  // The saved check of this tab's result and its "sorted" ticks ({lineSortKey: {by, at, remark}}).
  const savedNow=run.done?.saved||null,sortedLines=run.done?.sortedLines||{};
- const tick=async line=>{
+ // Taking a tick off needs no remark; putting one on asks for it (optional) in the page's own window.
+ const sendTick=async({key,sorted,remark,tabKey,id})=>{const next=await savedChecksApi.sort(session,id,key,sorted,remark);patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,sortedLines:next}}}:{});loadSaved();};
+ const tick=line=>{
   const key=lineSortKey(line),has=Boolean(sortedLines[key]),tabKey=book,id=savedNow.id;
-  const remark=has?'':window.prompt('Sorted out: write how it was corrected (optional).','');
-  if(remark===null)return;
-  try{const next=await savedChecksApi.sort(session,id,key,!has,remark);patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,sortedLines:next}}}:{});loadSaved();}
-  catch(error){patch(tabKey,t=>({run:{...t.run,error:error.message}}));}
+  if(has)return sendTick({key,sorted:false,remark:'',tabKey,id}).catch(error=>patch(tabKey,t=>({run:{...t.run,error:error.message}})));
+  setAsk({kind:'sorted',line,key,tabKey,id,busy:false,error:''});
+ };
+ const confirmTick=async remark=>{
+  const {key,tabKey,id}=ask;
+  setAsk(a=>({...a,busy:true,error:''}));
+  try{await sendTick({key,sorted:true,remark,tabKey,id});setAsk(null);}
+  catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
  };
  const done=view?{...view,name:run.done.name}:null,result=view?.result;
  const lines=view?.lines||[];
@@ -195,6 +203,8 @@ export default function SiteSheetTripCard({session,ReportSection}){
  return <div className="asc-page ssc-page">
   <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under Saved checks, with only the EMP. ID, name, designation and marks of the sheet. Nothing is changed in Pulse-II.</p>
   <SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved}/>
+  {ask?.kind==='delete'&&<ReasonDialog key={'delete-'+ask.row.id} title="Delete this saved check?" about={ask.row.site+' · '+ask.row.book+' · '+ask.row.period+'. It is kept under Show deleted with your name, the time and this reason; nothing is erased.'} label="Why is it deleted?" min={DELETE_REASON_MIN} confirmLabel="Delete the check" danger busy={ask.busy} error={ask.error} onConfirm={confirmDelete} onCancel={()=>setAsk(null)}/>}
+  {ask?.kind==='sorted'&&<ReasonDialog key={'sorted-'+ask.key} title="Mark this mismatch sorted?" about={[ask.line.id,ask.line.name||ask.line.pulseName,dmy(ask.line.date)].filter(Boolean).join(' · ')+'. The tick stays when this check is compared again.'} label="How was it corrected? (optional)" confirmLabel="Mark sorted" busy={ask.busy} error={ask.error} onConfirm={confirmTick} onCancel={()=>setAsk(null)}/>}
   <section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
    <div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">
