@@ -378,8 +378,8 @@ Set by the owner on 28 November 2026: "i need the driver trainer and Lathe opera
 
 Set by the owner on 28 November 2026: every employee of Employee Master (Corporate / HO and OB / COAL in HR Pulse) has a Working Hours field.
 
-- It is entered only in HR Pulse, in Job & Posting Details beside Shift: 8, 9, 10, 11 or 12 hours, asked for on every new joining (caliber-hr `server/working-hours.mjs`). HR also fills it for many people at once from the sites' hour-wise Excel (HR Pulse › Employee Master › Update Working Hours from Excel), matched by Employee ID.
-- HR Pulse's feed sends it as `workingHours` (12, or null). The minute copy and the nightly match keep it as `hrWorkingHours` ("12 hours"; `hrWorkingHours` in `shared/hr-employee-changes.mjs`). A feed without it changes nobody.
+- It is entered only in HR Pulse, in Job & Posting Details beside Shift, asked for on every new joining (caliber-hr `server/working-hours.mjs`). The hours HR may choose are HR Pulse's **Working Hour Master** (Master Configuration, owner 28 Nov 2026: "it should be same for both corporate and coal"): one list for Corporate / HO and OB / COAL, starting with 8, 9, 10, 11 and 12 hours. HR also fills it for many people at once from the sites' hour-wise Excel (HR Pulse › Employee Master › Update Working Hours from Excel), matched by Employee ID.
+- HR Pulse's feed sends it as `workingHours` (12, or null). Pulse-II takes any whole hours from 1 to 24, so an hour HR adds to the master needs no Pulse-II change. The minute copy and the nightly match keep it as `hrWorkingHours` ("12 hours"; `hrWorkingHours` in `shared/hr-employee-changes.mjs`). A feed without it changes nobody.
 - Employee Master shows it read only on the Employment tab ("Working Hours (HR Pulse)"), in its print and in its downloads. It is not in `EMPLOYEE_FIELDS`, so no Pulse-II save or import writes it.
 - It only records the hours: attendance, OT and the Shift Master do not use it.
 - `test/hr-employee-minute-copy.test.mjs` checks it.
