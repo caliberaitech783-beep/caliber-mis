@@ -404,7 +404,13 @@ export const payableDays=counts=>round2(MARKS.reduce((sum,m)=>sum+(counts[m.mark
 // count in normal attendence ... working days 26 and PH day 1 .. total working is 27"): working days are the payable days
 // (a PH worked, PH-W, is one working day in them, paid by the wage); PH days are the holidays worked (PH-W), paid again as
 // ex-gratia by Salary Processing; total days = working days + PH days. Salary is unchanged by these columns.
-export const dayTotals=(payable,phWorked)=>({workingDays:round2(payable),phDays:phWorked||0,totalDays:round2(payable+(phWorked||0))});
+// Final PH rule (owner, 5 Dec 2026, his verdict after the Majri OC November sheet was read as 1 + 1 + 1): "if ... one of the
+// employee comes on 8th for duty, he will be paid normal duty one salary, and since it is a public holiday, he will be paid
+// another 1 day extra ... if a person is absent on the PH day ... he will not be paid for the normal duty, but he has to be
+// paid for the PH". So: worked on the PH = 1 working day + 1 PH day (2, never 3); a PH not worked but paid (PH-P) = 0
+// working days + 1 PH day. phPaid = the PH-P days: they leave the working days and are counted in the PH day column.
+// The total (payable days + PH worked) and what salary pays are the same as before.
+export const dayTotals=(payable,phWorked,phPaid=0)=>({workingDays:Math.max(0,round2(payable-(phPaid||0))),phDays:round2((phWorked||0)+(phPaid||0)),totalDays:round2(payable+(phWorked||0))});
 const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.mark]||0),0);
 
 // people:   Employee Master's people of the site: [{number,name,designation}]
@@ -500,7 +506,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
    listed:Boolean(person),days:marks,counts,payableDays:Math.max(0,round2(payableDays(counts)-gateCut)),gatePassMinutes:gateMinutes,gatePassCut:gateCut,otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),
-   ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0),
+   ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0,counts['PH-P']||0),
    ...(account?{leave:account.closing()}:{}),
    joinedOn:joining.date,joinedFrom:joining.from,
    ...(entered?{otEntry:{by:text(entered.name)||text(entered.by),reason:text(entered.reason),at:entered.at||null}}:{})};
@@ -517,7 +523,7 @@ export function rosterSummary(rows,{pendingDates=[],month,today}={}){
  return {drivers:drivers.length,staff:staff.length,people:rows.length,
   present:count(rows,'P'),phWorked:count(rows,'PH-W'),phPaid:count(rows,'PH-P'),od:count(rows,'OD'),paidLeave:count(rows,'L'),unpaidLeave:count(rows,'LWP'),halfDays:count(rows,'HD'),holidays:count(rows,'PH'),vtc:count(rows,'VTC'),absent:count(rows,'A'),
   missPunch:count(staff,'MP'),pendingDays:pendingDates.length,
-  payableDays:sum(rows,r=>r.payableDays),...dayTotals(sum(rows,r=>r.payableDays),count(rows,'PH-W')),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
+  payableDays:sum(rows,r=>r.payableDays),...dayTotals(sum(rows,r=>r.payableDays),count(rows,'PH-W'),count(rows,'PH-P')),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
   // What stops each roster from being marked final.
   roster1Open:pendingDates.length,roster2Open:count(staff,'MP'),monthEnded:month&&today?monthEnded(month,today):false};
 }

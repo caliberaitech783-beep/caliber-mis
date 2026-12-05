@@ -31,7 +31,7 @@ Owner, 4 December 2026, in HR Pulse: a new salary scheme SITE_STAFF, "as similar
 - **SITE is its own scheme** (`SCHEMES` HPC / FIX / SITE, `RUN_SCHEMES` + SITE, `fixedScheme` = FIX or SITE in `shared/salary-calc.mjs`): a fixed monthly salary, no skill, everything else Non-HPC. Salary Processing has a **Site Staff** scheme button and its own calculation (SC-…), RHR review, Director approval, bank file and holds, as HPC and Non-HPC have; the sites table has a Site Staff column. A person is in one scheme's run only. The database CHECKs allow SITE (`SALARY_SCHEMA` drops and adds them).
 - Where SITE comes from: HR Pulse's salary-details feed sends SITE_STAFF as `scheme: 'FIX'`, `salaryScheme: 'SITE_STAFF'`, `phPaid: false`; `builtMaster` makes that SITE, also on a line Office HR entered when it is FIX or SITE (and back to FIX when HR Pulse changes it); an HPC line HR entered is left alone. The master Excel and the line editor take SITE / SITE_STAFF.
 - `salaryLine` pays SITE with `phPaid` false: the roster's PH-P days leave the payable days, a PH worked is paid as the day worked and earns no ex-gratia; `phNotPaid` is shown. HPC and Non-HPC are unchanged: PH-P is paid, PH worked earns ex-gratia.
-- **PH days on every sheet**: `phDays` = PH-P + PH-W inside the working days ("PH in working days"), `phWorkedDays` = PH worked paid again ("PH worked (ex-gratia days)"), `totalDays` = working days + PH worked (+ OT while OT is paid): 26 + 1 = 27. A sheet saved before keeps its figures and shows its payable days as Total days.
+- **PH days on every sheet** (columns renamed 5 Dec 2026, see "Public holiday: the final rule"): `phDays` = PH-P + PH-W, the "PH day" column (Working days = payable days − PH-P), `phWorkedDays` = PH worked paid again ("PH worked (ex-gratia days)"), `totalDays` = working days + PH worked (+ OT while OT is paid): 26 + 1 = 27. A sheet saved before keeps its figures and shows its payable days as Total days.
 - Salary Tracker, Payroll Dashboard and Payroll steps name Site Staff only where it has people. `test/salary.test.mjs` and `test/payroll-dashboard.test.mjs` check it.
 
 # HR Pulse's loans and salary advances in Salary Processing
@@ -655,6 +655,22 @@ Owner, 3 Dec 2026, from his slide "PH attendance depends on the days around the 
 - The day's note says which date made it paid. Salary lines carry `phPaid`; the days are in `payableDays`.
 - `creditHolidays` in `shared/final-roster.mjs`; `test/final-roster.test.mjs` checks it.
 - **Attendance Month-wise / Batch-wise show it too** (owner, 3 Dec 2026, Majri OC, CMPL21365 ABDUL MAJID: Salary Processing paid 23 days, 22 duties from 9 to 30 Nov and Diwali on 8 Nov by Rule 2, while the register showed "Duties 22"; asked, he chose "23 is right"). The register reads the same holidays (`GET /api/reports/manpower/holidays`, `server/routes/register-holidays.mjs`: Pulse-II's calendar and HR Pulse's Holiday Master, the login's sites; HR not answering leaves only its holidays out and the page says so) and applies `creditHolidays`: a locked holiday with no duty is **PH-P** (paid) or **PH**, a holiday worked stays P1 / P2 / P3. Step 3 has **PH paid** and **Days + PH** (days present + PH-P), the days the salary pays a driver / operator. A day before or after outside the dates shown is not read. `test/register-holidays.test.mjs` checks it.
+
+# Public holiday: the final rule (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, after HR read the Majri OC November roster as 1 + 1 + 1 and wrote that a PH worked "should not be included in working days": "we are giving you the final verdict ... if 8th of November is the Diwali ... one of the employee comes on 8th for duty, he will be paid normal duty one salary, and since it is a public holiday, he will be paid another 1 day extra ... if a person is absent on the PH day ... he will not be paid for the normal duty, but he has to be paid for the PH". Then: "ph working doesn't attract pf ... this is a saving to the company".
+
+| On the public holiday | Working days | PH day | Paid |
+|---|---|---|---|
+| Came for duty (`PH-W`) | 1 | 1 | 2 days, never 3 |
+| Absent, paid (`PH-P`, present the day before or after) | 0 | 1 | 1 day |
+| Absent on both sides, or before the first working day (`PH`) | 0 | 0 | 0 |
+
+- **The columns** (replaces "PH in working days" of 4 Dec 2026, on the roster and on the salary sheet): **Working days** never hold a holiday not worked; **PH day** counts every paid PH, worked or not; **Total days** = Working days + PH day. `dayTotals(payable, phWorked, phPaid)`: working = payable − PH-P, PH days = PH-W + PH-P, total = payable + PH-W. The screen (`src/final-roster.jsx`) works the three out from the payable days and the PH counts, so a roster locked before shows the same columns. Salary Processing shows Working days, PH day, PH worked (ex-gratia days) and Total days from the line's `payableDays`, `phDays` and `phWorkedDays`.
+- **Pay is not changed by this**: the wage is paid on the payable days (working days + the PH not worked but paid) and a PH worked once more as ex-gratia. Site Staff and the No-PH list keep no PH. Who gets `PH-P` is still the rule of 3 Dec 2026 (the days around the holiday, never before the first working day).
+- **PF**: the PH working day is ex-gratia, outside gross, Basic, the PF wage, PT and TDS. Never move it into the earning or the PF wage. The holiday pay itself (`PH-P`, and the wage day of `PH-W`) is inside the payable days and keeps PF; the owner was told that leaving it out is a compliance question for his PF consultant and has not ruled on it.
+- Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0), which is where the difference came from; the roster had no line counting a PH three times.
+- `test/final-roster-ph-day.test.mjs` checks the table, that a total is never more than payable + PH worked, and that Basic, PF wage, EPF and gross are the same with and without a PH worked.
 
 # Final Attendance Roster: the PH day in a column of its own
 
