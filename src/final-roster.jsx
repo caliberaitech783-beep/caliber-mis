@@ -28,10 +28,17 @@ const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.n
 // Working days, PH day and total days (owner, 4 Dec 2026): a PH worked is a working day, and its PH day is shown in a
 // column of its own, never inside the working days; total = working days + PH days. A roster locked before keeps only
 // payableDays and phWorkedDays, so the three are worked out from those.
-const phDays=r=>Number(r?.phDays??r?.phWorkedDays??r?.phWorked)||0;
-const workingDays=r=>Number(r?.workingDays??r?.payableDays)||0;
-const totalDays=r=>Math.round((workingDays(r)+phDays(r))*100)/100;
-const PhDay=({value})=>value?<strong className="fr-phday" title="Public holiday worked: shown apart from the working days">{value}</strong>:<span>0</span>;
+// Final PH rule (owner, 5 Dec 2026; shared/final-roster.mjs dayTotals): worked on the PH = 1 working day + 1 PH day; a PH
+// not worked but paid (PH-P) = 1 PH day and no working day. The three are always worked out here from the payable days and
+// the PH counts, never from a saved workingDays / phDays, so a roster locked before 5 Dec 2026 shows the same columns.
+const round2=n=>Math.round(n*100)/100;
+const payableOf=r=>Number(r?.payableDays??r?.workingDays)||0;
+const phWorkedOf=r=>Number(r?.phWorkedDays??r?.phWorked??r?.counts?.['PH-W'])||0;
+const phPaidOf=r=>Number(r?.counts?.['PH-P']??r?.phPaid)||0;
+const phDays=r=>round2(phWorkedOf(r)+phPaidOf(r));
+const workingDays=r=>Math.max(0,round2(payableOf(r)-phPaidOf(r)));
+const totalDays=r=>round2(payableOf(r)+phWorkedOf(r));
+const PhDay=({value})=>value?<strong className="fr-phday" title="Public holidays paid: 1 for a holiday worked (beside its working day), 1 for a holiday not worked but paid. Never inside the working days.">{value}</strong>:<span>0</span>;
 const DAY_COLUMNS=[{key:'working',label:'Working days',value:r=>workingDays(r)},
  {key:'phday',label:'PH day',value:r=>phDays(r),render:r=><PhDay value={phDays(r)}/>},
  {key:'totaldays',label:'Total days (working + PH)',value:r=>totalDays(r),render:r=><strong>{totalDays(r)}</strong>}];
@@ -104,7 +111,7 @@ export default function FinalRoster({session,ReportSection}){
   <header className="cr-head">
    <div><h1>Final Attendance Roster</h1>
     <p>The attendance salary is paid on: one line per employee, one mark per day. Roster 1 is drivers and operators, from the trip cards of the days the Directors locked. Roster 2 is other staff, from the biometric punches.
-     Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. A public holiday worked (PH-W, also OD or VTC on the holiday) is one working day, and its PH day is shown apart in the PH day column: Total days = working days + PH days (worked 26 days with the PH = 26 working days + 1 PH day = 27). Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
+     Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. A public holiday worked (PH-W, also OD or VTC on the holiday) is one working day and one PH day: 2 days, never 3 (worked 26 days with the PH = 26 working days + 1 PH day = 27). A public holiday not worked but paid (PH-P) is one PH day and no working day (25 days worked + 1 PH day = 26). Working days never hold a holiday not worked; Total days = working days + PH days. Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
    <div className="am-head-tools">
     <label title="The month of the roster shown below. A holiday goes into the month of its own date.">Roster month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close PH Master':`PH Master (public holidays)${(list?.holidayRequests||[]).length?` · ${list.holidayRequests.length} waiting for the OTP`:''}`}</button>
@@ -507,7 +514,7 @@ function Holidays({ask,list,onChanged}){
     })}</tbody></table>
    <button type="submit" disabled={busy||!ready||name.trim().length<3}>{busy?'Sending…':`Send one OTP to ${PH_OTP_NAME} for ${ticked.length} site${ticked.length===1?'':'s'}`}</button>
   </form>
-  <p className="am-note">{sentTo} A holiday is added, and removed, only with that OTP; to change a date, remove the holiday and add it again. The person who asked, or {PH_OTP_NAME}, enters the OTP here. No site gets a holiday twice: the same date, or the same holiday name in the year, is refused; one more holiday at a site in the same month or within {PH_NEAR_DAYS} days is sent only with "Second holiday" ticked, and the OTP message says so. A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">{sentTo} A holiday is added, and removed, only with that OTP; to change a date, remove the holiday and add it again. The person who asked, or {PH_OTP_NAME}, enters the OTP here. No site gets a holiday twice: the same date, or the same holiday name in the year, is refused; one more holiday at a site in the same month or within {PH_NEAR_DAYS} days is sent only with "Second holiday" ticked, and the OTP message says so. A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid: one PH day in the PH day column, no working day) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. Nothing changes in a month that is locked for salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }
