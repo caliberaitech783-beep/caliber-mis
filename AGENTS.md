@@ -682,9 +682,21 @@ Owner, 5 December 2026, on "PL 1 to 10 with the PH on the 8th": "in this scenari
 - HR Pulse locks the holiday inside paid leave as PL itself (caliber-hr PR 325): such a locked `PL` on a holiday date is marked `holidayInLeave` too and stays outside the 10 PL days.
 - Worked on the holiday (`PH-W`) stays. Drivers and operators have no leave in this roster (trip cards), so nothing changes for them.
 - What follows from it by the existing rules, told to the owner: the day is paid as PL whatever the scheme (Site Staff and the No-PH list included, where a PH is not paid); it takes mess like any paid day (a `PH-P` took none).
-- Next, approved by the owner on 5 Dec 2026 and not built here: the 10 PL days a month give way to each person's PL balance (15 available = all 15 paid, 17 taken = 2 A), once HR loads the balances in HR Pulse Leave Allocation; until then the 10-day limit stays.
+- On the PL balance (next section), the holiday inside the leave is still free of the balance, and is `A` when no whole day of the balance is left on its date.
 - HR Pulse does the same (caliber-hr `attendance-register.mjs`, Final Report › Refresh turns a locked PH inside PL into PL). A roster already locked for salary keeps its snapshot until it is locked again.
 - `holidayInLeave` in `shared/final-roster.mjs`; `test/final-roster-ph-in-leave.test.mjs` checks it. Never let a holiday win over paid leave again without the owner's word.
+
+# PL balance instead of 10 PL days a month (owner, 5 Dec 2026; off until HR loads the balances)
+
+Owner, 5 December 2026: "If a person is having, for example, 15 paid leaves available, earlier we had told you that at 10 PL leaves ... I want to remove that rule. Now the rule is, if he has 15 paid leaves, he is allowed to take complete 15. And if he goes to 17 leaves, then his payment will go for 2 absent." Asked, he answered "Yes, as recommended" to: the balance is the one HR keeps in **HR Pulse Leave Allocation**; the 10-day limit stays until HR has loaded the balances; the holiday inside the leave does not use the balance; no "at one time" limit.
+
+- **Switch**: the Azure setting `FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM>` turns the rule on from that month (`plBalanceFrom`); empty or `off` = off everywhere, the default. Months before it keep the 10-day limit.
+- **Balance**: HR Pulse's leave feed sends `plBalances` (caliber-hr `mis-leave-od.mjs`: ACTIVE, non-draft Leave Allocation of type PL or EL, of the leave period holding the month's first date). Two lines of one person add up. `allocated` is the balance on the first day of the first month the rule is on; HR enters it once per leave year.
+- **Who**: other staff with a balance line, in a month the rule is on, get `plBalanceAccount` (`shared/leave-master.mjs`) instead of the Leave Master account. Other staff with no balance line keep the Leave Master and the 10-day limit. Drivers and operators have no leave in this roster.
+- **Paying**: every paid leave day, in date order, is paid from the balance while a whole day is left (`L`, note "paid from the PL balance; N left"), then `A` with `plBeyond` and the note "beyond the PL balance (N in HR Pulse Leave Allocation): A, not paid". Balance 15: 12 taken = 12 PL, 3 left; 17 taken = 15 PL + 2 A. Paid leave days are: HR Pulse approved leave paid as working (`leaveDecision` asks the balance account), a PL HR Pulse locked, and Leave Master leave. A comp off and leave that is not paid (pending, unpaid type, half day) do not touch the balance. No 10-day limit and no "at one time" limit apply to these people.
+- **Holiday inside the leave**: free of the balance while a whole day is left, else `A` (also for a PL HR Pulse locked on a holiday date).
+- **Carry**: the closing `{plBalance:true, allocated, paidTaken, balance, monthPaid, monthUnpaid}` is the next month's opening in the same leave year (`leaveOpening` in `server/routes/final-roster.mjs`, read also when only balances exist, and across sites for a person moved). An opening from the Leave Master (rule not on yet) starts the count at 0. A new leave year starts from the new year's allocation.
+- `test/final-roster-pl-balance.test.mjs` checks it.
 
 # Final Attendance Roster: the PH day in a column of its own
 
