@@ -27,7 +27,7 @@ export function personChanges(oldLines,newLines){
    if(from===null&&to===null)continue;
    // A figure the old line never carried (a sheet saved before the figure existed) is not a change. Missing on the new line
    // while the old line has it still is.
-   if(was&&now&&from===null)continue;
+   if(was&&now&&from===null&&field!=='toPay')continue;
    if(was&&now?differs(from,to):true)fields.push({field,from,to});
   }
   const change=!was?'added':!now?'removed':'changed';
@@ -61,6 +61,8 @@ export function namedPeople(list){
 export function leftOffSheets({runs=[],sheets={},holds=[]}){
  const no=line=>String(line?.number??''),saved=new Set((runs||[]).map(r=>r.scheme)),nowOn=new Map(),unset=new Set();
  for(const [scheme,sheet] of Object.entries(sheets||{})){
+  // A person whose master line cannot be used is in problems, not lines: still that scheme's person.
+  for(const person of sheet?.problems||[])if(!nowOn.has(no(person)))nowOn.set(no(person),scheme);
   for(const line of sheet?.lines||[])nowOn.set(no(line),scheme);
   for(const person of sheet?.noScheme||[])unset.add(no(person));
  }

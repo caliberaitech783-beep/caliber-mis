@@ -71,6 +71,15 @@ test('leftOffSheets: a mover to a scheme with no saved sheet, a scheme no longer
  assert.deepEqual(out.held,[{employeeId:'CMPL5',name:'Esha'}],'2 moved between two saved sheets with no hold; 9 has no payable days; 4 is an orphan already');
  assert.deepEqual(leftOffSheets({runs,sheets:{FIX:{lines:runs[0].lines},HPC:{lines:runs[1].lines}},holds:[{scheme:'FIX',employee_number:'1'}]}),{orphans:[],held:[]});
 });
+test('leftOffSheets: a mover whose new master line has a problem, to a scheme with no saved sheet, is named too',()=>{
+ const p=(number,name)=>({number,employeeId:'CMPL'+number,name});
+ const out=leftOffSheets({runs:[{scheme:'HPC',lines:[p('1','Asha'),p('2','Bala')]}],sheets:{HPC:{lines:[p('2','Bala')]},FIX:{lines:[],problems:[p('1','Asha')]}},holds:[]});
+ assert.deepEqual(out.orphans,[{employeeId:'CMPL1',name:'Asha',why:'now Non-HPC (Fixed), no sheet saved for that scheme'}]);
+});
+test('personChanges: To pay is compared even when the old line never carried it',()=>{
+ const out=personChanges([{number:'1',employeeId:'CMPL1',name:'Asha'}],[{number:'1',employeeId:'CMPL1',name:'Asha',toPay:100}]);
+ assert.equal(out.length,1);
+});
 test('namedPeople: the first five, then "and N more"',()=>{
  const list=[1,2,3,4,5,6,7].map(n=>({employeeId:'CMPL'+n,name:'P'+n,why:'scheme not set'}));
  assert.equal(namedPeople(list.slice(0,2)),'CMPL1 P1 (scheme not set), CMPL2 P2 (scheme not set)');
