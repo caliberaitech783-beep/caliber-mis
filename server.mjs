@@ -54,6 +54,7 @@ import {createHrSiteMoveOutbox} from './server/services/hr-site-move-outbox.mjs'
 import {createHrBatchOutbox} from './server/services/hr-batch-outbox.mjs';
 import {createHrAttendanceDayWatch} from './server/services/hr-attendance-day-watch.mjs';
 import {registerEmployeeMaster} from './server/routes/employee-master.mjs';
+import {registerCdirHrCompare} from './server/routes/cdir-hr-compare.mjs';
 import {createEmployeeMasterDoor,registerEmployeeMasterDoor} from './server/routes/employee-master-door.mjs';
 import {createAttendanceApproval,registerAttendanceApproval} from './server/routes/attendance-approval.mjs';
 import {createHrAttendanceChange,registerHrAttendanceChange} from './server/routes/hr-attendance-change.mjs';
@@ -8133,6 +8134,8 @@ const logBookScope=session=>{
 // hrCopy is read when a person presses Refresh at a card, by which time the copy from HR Pulse (below) exists.
 registerErpEmployees(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,hrCopy:()=>hrEmployeeCopy});
 registerEmployeeMasterDoor(app,{door:employeeMasterDoor,requireSession,requireAdministrator});
+// C-Dir against HR Pulse: a comparison that changes nothing (shared/cdir-hr-compare.mjs).
+registerCdirHrCompare(app,{pool,requireSession,requireAdministrator});
 registerEmployeeMaster(app,{pool,requireSession,requireAdministrator,door:employeeMasterDoor});
 // HR's all-sites Excel as the Employee Master: preview and apply (shared/hr-employee-master.mjs).
 registerHrMasterImport(app,{pool,requireSession,requireAdministrator,door:employeeMasterDoor});
