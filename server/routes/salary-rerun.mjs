@@ -226,12 +226,13 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
    if(row&&by.login!==row.otp_by&&!(row.sent_to||[]).includes(by.login))throw fail(403,'Only the person who asked, or Mohit / Manish Chadda, can enter this OTP.');
    const check=checkOtpAttempt(row?.otp_hash?{...row,status:OTP_STATE[row.status]||'cancelled'}:null,otp,{now:now()});
    if(!check.ok){
-    if(row?.status==='sent'&&check.status!=='missing'){
-     const next=check.status==='sent'?'sent':'lapsed',attempts=check.attempts??row.attempts;
-     if(next!==row.status||attempts!==row.attempts)await client.query('UPDATE mis_salary_reruns SET status=$2,attempts=$3 WHERE id=$1',[id,next,attempts]);
-    }
+    // An OTP past its 10 minutes ends only that OTP: a new one is asked on the same preview while it is fresh. Five wrong
+    // tries end the re-run: it is previewed again.
+    const lapse=row?.status==='sent'&&check.status==='cancelled';
+    if(row?.status==='sent'&&check.status==='sent'&&(check.attempts??row.attempts)!==row.attempts)await client.query('UPDATE mis_salary_reruns SET attempts=$2 WHERE id=$1',[id,check.attempts]);
+    if(lapse)await client.query("UPDATE mis_salary_reruns SET status='lapsed',attempts=$2 WHERE id=$1",[id,check.attempts??row.attempts]);
     await client.query('COMMIT');
-    throw fail(400,check.message);
+    throw fail(400,lapse?'Too many wrong attempts. Preview again and ask for a new OTP.':check.status==='expired'?`This OTP has expired. Ask for a new OTP${now()-new Date(row.previewed_at).getTime()>RERUN_PREVIEW_MINUTES*60000?' after previewing again':''}.`:check.message);
    }
    await refuseBusy(client);
    of=(row.preview?.sites||[]).filter(s=>s.action==='rerun').length;
@@ -252,7 +253,11 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
   for(const entry of entries){
    if(entry.action!=='rerun'){results.push(listed(entry));continue;}
    let outcome;
-   try{outcome=await runSite({id,month:row.month,entry,by,reason:row.reason||''});}
+   try{
+    // Still the job's, and alive to every other instance, before the site is worked out (sheetOf may build master lines).
+    if(!(await beat(id,'running',{done:n,of:todo,site:entry.site})))throw STOPPED;
+    outcome=await runSite({id,month:row.month,entry,by,reason:row.reason||'',results,progress:{done:n+1,of:todo,site:entry.site}});
+   }
    catch(error){
     if(error?.stopped)return;
     outcome={...listed(entry),outcome:'failed',reason:clean(error?.message||error,500)||'The site could not be re-run.'};
@@ -266,13 +271,14 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
   if(done)await sendResult(done);
  }
  // One site: worked out again with no connection held, compared with the preview, then written in one transaction.
- async function runSite({id,month,entry,by,reason}){
+ // results: the sites already finished; the site's own line joins them in the re-run row inside the site's transaction, so a
+ // site is listed done if and only if its transaction committed.
+ async function runSite({id,month,entry,by,reason,results=[],progress={}}){
   const {entry:now_,r,runs,sheets}=await buildSite({site:entry.site,month,write:true});
   if(now_.signature!==entry.signature)return {...listed({...now_,sr:entry.sr}),outcome:'skipped',reason:RERUN_CHANGED};
   if(now_.action!=='rerun')return {...listed({...now_,sr:entry.sr}),outcome:'skipped',reason:now_.reason};
-  if(!(await stillRunning(pool,id)))throw STOPPED;
   const at=iso(),replace=now_.schemes.filter(s=>s.action==='replace'),keep=now_.schemes.filter(s=>s.action==='keep'),written={};
-  let tookBack=false,lockedAt=null;
+  let tookBack=false,lockedAt=null,outcome=null;
   try{
    await transaction(async client=>{
     // The key Office HR's save takes: no save of this site and month in between.
@@ -298,7 +304,17 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
      const old=oldOf(s.scheme);
      written[s.scheme]=(await salary.writeRun(client,{site:r.site,siteKey:r.siteKey,month,scheme:s.scheme,payDate:old.pay_date,sheet:{...sheets[s.scheme],rosterLockedAt:lockedAt},by,old,rerun:{id,reason}})).calcNo;
     }
-    for(const s of keep)await salary.moveRunLock(client,{runId:oldOf(s.scheme).id,rosterLockedAt:lockedAt});
+    // A sheet that came out the same keeps its number and stage; it moves to the new lock time and its trail says it was checked.
+    for(const s of keep){
+     const old=oldOf(s.scheme);
+     await salary.moveRunLock(client,{runId:old.id,rosterLockedAt:lockedAt});
+     await approval.noteRerun(client,old,{by,at,remark:reason,details:{rerunId:id},kept:true});
+    }
+    const out=listed({...now_,sr:entry.sr});
+    outcome={...out,outcome:'done',reason:'Re-run: the roster is locked again with today\'s rules.',lockedAt,schemes:out.schemes.map(s=>({...s,newCalcNo:written[s.scheme]||''}))};
+    // The site's line in the re-run row (locked above), in the same transaction: it commits or rolls back with the site.
+    await client.query("UPDATE mis_salary_reruns SET result=COALESCE(result,'{}'::jsonb)||jsonb_build_object('sites',$2::jsonb),progress=$3::jsonb,heartbeat_at=$4 WHERE id=$1",
+     [id,JSON.stringify([...results,outcome]),JSON.stringify(progress),iso()]);
    });
   }catch(error){
    if(error?.skip)return {...listed({...now_,sr:entry.sr}),outcome:'skipped',reason:error.message};
@@ -306,8 +322,7 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
   }
   // HR Pulse is told of the loan recoveries taken back only once they are committed.
   if(tookBack)hrLoans?.kick?.();
-  const out=listed({...now_,sr:entry.sr});
-  return {...out,outcome:'done',reason:'Re-run: the roster is locked again with today\'s rules.',lockedAt,schemes:out.schemes.map(s=>({...s,newCalcNo:written[s.scheme]||''}))};
+  return outcome;
  }
  // The record the result PDF is made from (server/services/pay-list-pdf.mjs → buildRerunResultPdf).
  function resultRecord(row){

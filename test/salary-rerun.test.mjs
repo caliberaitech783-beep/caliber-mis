@@ -32,7 +32,7 @@ const PEOPLE=[{number:'8812',name:'Ramesh Yadav',designation:'Dumper Operator',s
 const bank={bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'};
 const MASTER={'8812':{scheme:'FIX',fixedSalary:42270},'2602':{scheme:'FIX',fixedSalary:28000},'3301':{scheme:'FIX',fixedSalary:60000},'4404':{scheme:'HPC',skill:'B'},
  '5501':{scheme:'FIX',fixedSalary:25000},'5502':{scheme:'FIX',fixedSalary:31000}};
-const masterLines=(site,over={})=>PEOPLE.filter(p=>p.site===site).map(p=>({employeeId:'CMPL'+p.number,ptState:'Maharashtra',...bank,...MASTER[p.number],...(over[p.number]||{})}));
+const masterLines=(site,over={})=>PEOPLE.filter(p=>p.site===site&&MASTER[p.number]).map(p=>({employeeId:'CMPL'+p.number,ptState:'Maharashtra',...bank,...MASTER[p.number],...(over[p.number]||{})}));
 const rosterLine=p=>({employeeId:'CMPL'+p.number,number:p.number,name:p.name,designation:p.designation,category:'staff',payableDays:30,otDays:0,phWorkedDays:0});
 const user=(login,name,administrator=false)=>({login,name,administrator});
 const who={office:user('office.hr','Office HR'),rhr:user('rhr.wcl','RHR West'),d1:user('director.one','Director One'),maker:user('maker1','Maker'),
@@ -42,15 +42,21 @@ const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.eq
 
 // PGlite with the real salary and salary approval; the Final Attendance Roster is a stub whose lock is a table, so a rolled
 // back site keeps its lock exactly as the real roster would.
-const fixture=async({master={},sendPdf=null}={})=>{
- const db=new PGlite(),log=[];
- const query=(sql,params)=>{log.push(String(sql).trim().split(/\s+/)[0].toUpperCase());return !params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);};
- const pool={query,connect:async()=>({query,release(){}})};
+// driver: 3302, a Driver at Majri with no salary master line and no day paid, is on the roster too.
+const DRIVER={number:'3302',name:'Vikas Thakre',designation:'Driver',site:MAJRI};
+const fixture=async({master={},sendPdf=null,driver=false}={})=>{
+ const db=new PGlite(),log=[],people=driver?[...PEOPLE,DRIVER]:PEOPLE;
  const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[],sent=[],reopened=[],loans=[];
- const state={live:{},refusal:{},waiting:{},exported:'',loansFail:false,relockFails:'',onRebuild:null,rebuilds:0,kicks:[],relocks:[]};
+ // onQuery: a hook that sees every statement first (a test makes one fail); failAfterWrite: the site whose first new sheet is
+ // written and then the run fails.
+ const state={live:{},refusal:{},waiting:{},exported:'',loansFail:false,relockFails:'',onRebuild:null,rebuilds:0,kicks:[],relocks:[],onQuery:null,failAfterWrite:''};
+ const query=async(sql,params)=>{log.push(String(sql).trim().split(/\s+/)[0].toUpperCase());if(state.onQuery)await state.onQuery(String(sql),params||[]);return !params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);};
+ const pool={query,connect:async()=>({query,release(){}})};
  await db.exec('CREATE TABLE stub_roster(site_key TEXT NOT NULL,month TEXT NOT NULL,locked_at TIMESTAMPTZ,salary JSONB,PRIMARY KEY(site_key,month))');
+ // The bank lines, HR Pulse loan queue and Telegram notices, kept in the database so a rolled back site takes them back too.
+ await db.exec('CREATE TABLE stub_bank(calc_no TEXT NOT NULL,cancelled BOOLEAN NOT NULL DEFAULT false);CREATE TABLE stub_loans(calc_no TEXT,action TEXT);CREATE TABLE stub_notices(site_key TEXT,calc_no TEXT,kind TEXT,details JSONB)');
  for(const key of [MAJRI,SASTI]){
-  const lines=PEOPLE.filter(p=>p.site===key).map(rosterLine);
+  const lines=people.filter(p=>p.site===key).map(rosterLine);
   state.live[key]=lines.map(line=>({...line}));
   await db.query('INSERT INTO stub_roster(site_key,month,locked_at,salary) VALUES($1,$2,$3,$4::jsonb)',[key,MONTH,'2026-12-01T10:00:00.000Z',JSON.stringify(lines)]);
  }
@@ -80,14 +86,19 @@ const fixture=async({master={},sendPdf=null}={})=>{
   waitingForRerun:async({site})=>state.waiting[canonicalSiteName(site)]||[],
  };
  const approvers=async()=>APPROVERS;
- const hrLoans={dues:async()=>{if(state.loansFail)throw new Error('HR Pulse did not answer');return null;},queue:async(client,x)=>{loans.push([x.calcNo,x.action]);},
+ const hrLoans={dues:async()=>{if(state.loansFail)throw new Error('HR Pulse did not answer');return null;},queue:async(client,x)=>{loans.push([x.calcNo,x.action]);await client.query('INSERT INTO stub_loans(calc_no,action) VALUES($1,$2)',[x.calcNo,x.action]);},
   kick:()=>{const open=log.lastIndexOf('BEGIN')>Math.max(log.lastIndexOf('COMMIT'),log.lastIndexOf('ROLLBACK'));state.kicks.push({open});}};
- const bankFile={exportedFor:async()=>state.exported,onApproved:async()=>({bankEmployees:0,bankTotal:0,nothingToPay:0}),onReopened:async(client,run)=>{reopened.push(run.calc_no);}};
- const readIndex=async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:[p.site]}]]))});
- const salary=createSalary({pool,roster,approvers,now:()=>clock.now,readIndex,hrLoans});
+ const bankFile={exportedFor:async()=>state.exported,
+  onApproved:async(client,run)=>{await client.query('INSERT INTO stub_bank(calc_no) VALUES($1)',[run.calc_no]);return {bankEmployees:0,bankTotal:0,nothingToPay:0};},
+  onReopened:async(client,run)=>{reopened.push(run.calc_no);await client.query('UPDATE stub_bank SET cancelled=true WHERE calc_no=$1',[run.calc_no]);}};
+ const notices={queue:async(client,x)=>{await client.query('INSERT INTO stub_notices(site_key,calc_no,kind,details) VALUES($1,$2,$3,$4::jsonb)',[x.siteKey,x.calcNo,x.kind,JSON.stringify(x.details||{})]);}};
+ const readIndex=async()=>({byNumber:new Map(people.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:[p.site]}]]))});
+ const salary=createSalary({pool,roster,approvers,now:()=>clock.now,readIndex,hrLoans,notices});
  const deliverOtp=async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};};
- const approval=createSalaryApproval({pool,salary,roster,approvers,now:()=>clock.now,deliverOtp,bank:bankFile,hrLoans});
- const rerun=createSalaryRerun({pool,roster,salary,approval,bank:bankFile,hrLoans,approvers,deliverOtp,now:()=>clock.now,
+ const approval=createSalaryApproval({pool,salary,roster,approvers,now:()=>clock.now,deliverOtp,bank:bankFile,hrLoans,notices});
+ // The re-run's salary: the real one, except that writeRun can fail after it has written a site's first new sheet.
+ const rerunSalary={...salary,writeRun:async(client,input)=>{const out=await salary.writeRun(client,input);if(state.failAfterWrite===input.siteKey)throw new Error('The disk filled up after the first new sheet.');return out;}};
+ const rerun=createSalaryRerun({pool,roster,salary:rerunSalary,approval,bank:bankFile,hrLoans,approvers,deliverOtp,now:()=>clock.now,
   sendPdf:sendPdf?async request=>{sent.push(request);return sendPdf(request);}:null});
  await rerun.ensure();
  await salary.masterSave({site:'Majri OC',lines:masterLines(MAJRI,master),user:who.office});
@@ -208,6 +219,9 @@ test('the stage of the old sheet: saved, sent back, with the Director and approv
   const keep=await f.live(MAJRI,'HPC');
   assert.deepEqual([keep.calc_no,keep.status,new Date(keep.roster_locked_at).toISOString()],[hpc,'saved',lock]);
   assert.equal(view.result.sites[0].schemes.find(s=>s.scheme==='HPC').action,'keep');
+  // Its trail says the re-run checked it and found no change; its stage did not move.
+  const kept=(await f.db.query('SELECT action,role,remark,details FROM mis_salary_trail WHERE calc_no=$1 ORDER BY id',[hpc])).rows.filter(s=>s.role==='Re-run OTP');
+  assert.deepEqual(kept.map(s=>[s.action,s.remark,s.details.rerunId]),[['re-run-kept',REASON,view.id]],stage);
  }
 });
 
@@ -394,4 +408,117 @@ test('wiring: the four routes, the allow-list, server.mjs, and the result people
  assert.ok(server.indexOf('registerSalaryRerun(app,')>server.indexOf('registerSalaryApproval(app,'));
  assert.deepEqual(sanctionResultLogins(APPROVERS,['Majri OC'],{siteHr:false}),['mohitchadda','manishchadda','rohitkarade','office.hr','rhr.wcl'],'Level 1 left out; Level 2, 3 and the named three kept');
  assert.deepEqual(sanctionResultLogins(APPROVERS,['Majri OC']),['mohitchadda','manishchadda','rohitkarade','site.hr','office.hr','rhr.wcl'],'Site HR stays by default');
+});
+
+test('a site is listed done if and only if it committed: the progress write after its COMMIT failing does not lose it',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const calcNo=await f.save();
+ f.setLive(MAJRI,'2602',{otDays:2});
+ let failed=false;
+ // The heartbeat after the site (the one that carries the result) fails once: the job stops there.
+ const view=await f.runAll({between:async()=>{f.state.onQuery=async(sql,params)=>{if(!failed&&sql.includes('result=COALESCE($5::jsonb,result)')&&params[4]!=null){failed=true;throw new Error('The database connection dropped.');}};}});
+ assert.ok(failed);
+ assert.equal(view.status,'stopped');
+ assert.match(view.result.note,/connection dropped/);
+ const site=view.result.sites.find(s=>s.site==='Majri OC'),now=await f.live(MAJRI,'FIX');
+ assert.equal(site.outcome,'done');
+ assert.notEqual(now.calc_no,calcNo);
+ assert.equal(site.schemes.find(s=>s.scheme==='FIX').newCalcNo,now.calc_no,'the committed site keeps its new calc number in the result');
+ assert.equal(site.lockedAt,await f.lockOf(MAJRI));
+});
+
+test('an OTP past its 10 minutes ends only that OTP: a new one on the same fresh preview starts the run',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ await f.save();
+ f.setLive(MAJRI,'2602',{otDays:2});
+ const id=await f.preview();
+ f.tick(1);
+ await f.rerun.requestOtp({id,reason:REASON,user:who.office});
+ const first=f.otpOf();
+ f.tick(11);
+ await refused(f.rerun.verifyOtp({id,otp:first,user:who.mohit}),400,/expired\. Ask for a new OTP\.$/);
+ assert.equal((await f.rerun.status({id,user:who.office})).status,'sent','the preview stands');
+ await f.rerun.requestOtp({id,reason:REASON,user:who.office});
+ assert.equal(f.otps.length,2);
+ await refused(f.rerun.verifyOtp({id,otp:first,user:who.mohit}),400);
+ const started=await f.rerun.verifyOtp({id,otp:f.otpOf(),user:who.mohit});
+ await started.done;
+ assert.equal((await f.rerun.status({id,user:who.office})).status,'done');
+ // Past the preview's 30 minutes an expired OTP says to preview again.
+ f.setLive(MAJRI,'2602',{otDays:3});
+ const old=await f.preview();
+ f.tick(1);
+ await f.rerun.requestOtp({id:old,reason:REASON,user:who.office});
+ f.tick(31);
+ await refused(f.rerun.verifyOtp({id:old,otp:f.otpOf(),user:who.mohit}),400,/after previewing again/);
+ await refused(f.rerun.requestOtp({id:old,reason:REASON,user:who.office}),409,/Preview again/);
+});
+
+test('a failure after an approved sheet was taken back and its new sheet written rolls the whole site back; the next site runs',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const calcNo=await f.save('FIX','Majri OC');await f.save('FIX','Sasti OC');
+ const at={site:'Majri OC',month:MONTH,scheme:'FIX',calcNo};
+ f.tick();await f.approval.pass({...at,user:who.rhr});
+ f.tick();await f.approval.approve({...at,user:who.d1});
+ f.setLive(MAJRI,'2602',{otDays:2});f.setLive(SASTI,'5501',{otDays:1});
+ f.state.failAfterWrite=MAJRI;f.state.kicks.length=0;
+ const one=async(sql,params=[])=>(await f.db.query(sql,params)).rows;
+ const snapshot=async()=>({
+  runs:(await f.runs(MAJRI)).map(r=>[r.calc_no,r.status,r.replaced_at]),lock:await f.lockOf(MAJRI),
+  bank:await one('SELECT calc_no,cancelled FROM stub_bank ORDER BY calc_no'),
+  withdraw:await one("SELECT calc_no FROM stub_loans WHERE action='withdraw'"),
+  saved:await one("SELECT calc_no FROM stub_notices WHERE kind='saved' AND site_key='majri ob' ORDER BY calc_no"),
+  trail:await one("SELECT action FROM mis_salary_trail WHERE site_key='majri ob' ORDER BY id")});
+ const before=await snapshot();
+ assert.deepEqual(before.bank,[{calc_no:calcNo,cancelled:false}],'the approved sheet has its bank lines');
+ const view=await f.runAll({sites:['Majri OC','Sasti OC']});
+ const bySite=Object.fromEntries(view.result.sites.map(s=>[s.site,s]));
+ assert.equal(bySite['Majri OC'].outcome,'failed');
+ assert.match(bySite['Majri OC'].reason,/disk filled up/);
+ assert.equal(bySite['Sasti OC'].outcome,'done');
+ assert.deepEqual(await snapshot(),before,'old sheet live and approved, bank lines standing, no withdraw, no saved notice, no trail, the same lock');
+ const old=await f.live(MAJRI,'FIX');
+ assert.deepEqual([old.calc_no,old.status],[calcNo,'approved']);
+ assert.deepEqual(f.state.kicks,[],'HR Pulse is not told of a withdraw that was rolled back');
+ assert.ok((await f.runs(SASTI)).some(r=>r.replaced_at));
+ assert.deepEqual(await one("SELECT site_key FROM stub_notices WHERE kind='saved' AND details->>'rerun'='true'"),[{site_key:SASTI}],'Sasti\'s new sheet only');
+});
+
+test('a roster locked again or unlocked between the preview and the OTP: that site is skipped, the others run',async t=>{
+ for(const change of ['relocked','unlocked']){
+  const f=await fixture();t.after(()=>f.db.close());
+  const majri=await f.save('FIX','Majri OC');await f.save('FIX','Sasti OC');
+  f.setLive(MAJRI,'2602',{otDays:2});f.setLive(SASTI,'5501',{otDays:1});
+  const view=await f.runAll({sites:['Majri OC','Sasti OC'],between:async()=>{
+   await f.db.query('UPDATE stub_roster SET locked_at=$2 WHERE site_key=$1',[MAJRI,change==='relocked'?'2026-12-02T05:30:00.000Z':null]);}});
+  const bySite=Object.fromEntries(view.result.sites.map(s=>[s.site,s]));
+  assert.deepEqual([bySite['Majri OC'].outcome,bySite['Majri OC'].reason],['skipped','Changed since the preview. Preview again.'],change);
+  assert.equal(bySite['Sasti OC'].outcome,'done',change);
+  assert.equal((await f.live(MAJRI,'FIX')).calc_no,majri,change);
+  assert.equal((await f.runs(MAJRI)).filter(r=>r.replaced_at).length,0,change);
+  assert.deepEqual(f.state.relocks.map(r=>r.site),['Sasti OC'],change);
+ }
+});
+
+test('a person with no salary master line at the preview: the preview and the run give the same lines, so the site is re-run',async t=>{
+ const f=await fixture({driver:true});t.after(()=>f.db.close());
+ const calcNo=await f.save();
+ assert.equal((await f.live(MAJRI,'FIX')).lines.some(l=>l.number==='3302'),false);
+ await f.salary.rulesSave({rules:[{designation:'Driver',scheme:'FIX',fixedSalary:20000}],user:user('mis.admin','MIS Admin',true)});
+ f.setLive(MAJRI,'3302',{payableDays:10});
+ const masterOf=async()=>(await f.db.query("SELECT COUNT(*)::int AS n FROM mis_salary_master WHERE employee_number='3302'")).rows[0].n;
+ let atPreview=null;
+ const view=await f.runAll({between:async id=>{
+  atPreview=await masterOf();
+  const site=(await f.rerun.status({id,user:who.office})).preview.sites[0];
+  assert.equal(site.action,'rerun');
+  assert.ok(site.schemes.find(s=>s.scheme==='FIX').changes.some(c=>c.number==='3302'),'the preview counts the line a run would build');
+ }});
+ assert.equal(atPreview,0,'the preview wrote no master line');
+ const site=view.result.sites[0];
+ assert.equal(site.outcome,'done',site.reason);
+ const now=await f.live(MAJRI,'FIX');
+ assert.notEqual(now.calc_no,calcNo);
+ assert.ok(now.lines.some(l=>l.number==='3302'));
+ assert.equal(await masterOf(),1,'the run built the line');
 });

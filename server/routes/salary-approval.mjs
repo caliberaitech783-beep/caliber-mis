@@ -453,7 +453,8 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   await loanSync(client,run,'withdraw');
   await note(client,run,{action:'reopened',role:'Re-run OTP',by,at,remark:reason,details:{rerunId}});
  }
- const noteRerun=(client,run,{by,at,remark='',details={}})=>note(client,run,{action:'re-run',role:'Re-run OTP',by,at,remark,details});
+ // kept: the re-run checked the sheet and its figures came out the same; it keeps its number and stage.
+ const noteRerun=(client,run,{by,at,remark='',details={},kept=false})=>note(client,run,{action:kept?'re-run-kept':'re-run',role:'Re-run OTP',by,at,remark,details});
  return {ensure,takeBackForRerun,noteRerun,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
 }
 
