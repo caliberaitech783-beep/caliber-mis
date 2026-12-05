@@ -2,6 +2,10 @@
 // complete 15. And if he goes to 17 leaves, then his payment will go for 2 absent"; asked, he chose the balance HR keeps in
 // HR Pulse Leave Allocation, the 10-day limit kept until the balances are loaded (FINAL_ROSTER_PL_BALANCE_FROM), the
 // holiday inside the leave free of the balance, and no "at one time" limit.
+// Start month (owner, 5 Dec 2026, night): "We had removed the 10 days PL monthly lock so the maximum PL balance available
+// can be utilized"; asked "start the PL balance rule from November 2026 instead of December?", he answered "Yes, from
+// November". HR Pulse held no usable balance that night, so in November a person with no balance keeps the 10 PL days;
+// "no balance = A" stays from December, as he chose for the December start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildRoster,plBalanceFrom} from '../shared/final-roster.mjs';
@@ -72,15 +76,38 @@ test('the balance carries to the next month of the leave year',()=>{
  assert.deepEqual(marks(december({earnedDays:10,paidTaken:1,spellPaid:{}}),2,6,'2026-12'),Array(5).fill('L'));
 });
 
-test('other staff with no balance in HR Pulse: every paid leave day A (owner, 5 Dec 2026)',()=>{
- const none=roster({plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-03')]});
- assert.deepEqual(marks(none,1,3),['A','A','A']);
- assert.match(none.days['2026-11-01'].note,/no PL balance in HR Pulse Leave Allocation: A, not paid/);
+const decemberRow=(extra={})=>buildRoster({site:'Majri OC',month:'2026-12',today:'2027-01-05',people,holidays:[],env:ON,...extra}).people[0];
+
+test('from December 2026, other staff with no balance in HR Pulse: every paid leave day A (owner, 5 Dec 2026)',()=>{
+ const none=decemberRow({plBalances:new Map(),leaves:[hrLeave('2026-12-01','2026-12-03')]});
+ assert.deepEqual(marks(none,1,3,'2026-12'),['A','A','A']);
+ assert.match(none.days['2026-12-01'].note,/no PL balance in HR Pulse Leave Allocation: A, not paid/);
  assert.deepEqual([none.leave.plBalance,none.leave.allocated,none.leave.monthUnpaid],[true,0,3]);
  // The holiday inside the leave finds no balance: A. A comp off is still paid.
- const deepawali=[{date:'2026-11-02',name:'Deepawali',scope:'*'}];
- assert.equal(roster({holidays:deepawali,plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-03')]}).days['2026-11-02'].mark,'A');
- assert.deepEqual(marks(roster({plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-02',{compOff:true})]}),1,2),['L','L']);
+ const holiday=[{date:'2026-12-02',name:'Holiday',scope:'*'}];
+ assert.equal(decemberRow({holidays:holiday,plBalances:new Map(),leaves:[hrLeave('2026-12-01','2026-12-03')]}).days['2026-12-02'].mark,'A');
+ assert.deepEqual(marks(decemberRow({plBalances:new Map(),leaves:[hrLeave('2026-12-01','2026-12-02',{compOff:true})]}),1,2,'2026-12'),['L','L']);
+});
+
+test('November 2026, no balance in HR Pulse yet: the person keeps the 10 PL days, nobody is made A for it',()=>{
+ const none=roster({plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-12')]});
+ assert.deepEqual(marks(none,1,12),[...Array(10).fill('L'),'A','A']);
+ assert.match(none.days['2026-11-11'].note,/beyond 10 days of PL in the month/);
+ assert.equal(none.leave.plBalance,undefined,'the Leave Master account, as before the rule');
+ assert.doesNotMatch(none.days['2026-11-01'].note,/no PL balance/);
+ // The person beside him whose balance HR has loaded is on the balance in the same month.
+ const two=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-05',holidays:[],env:ON,plBalances:balance(15),
+  people:[...people,{number:'5002',name:'Staff Two',designation:'CLERK'}],
+  leaves:[hrLeave('2026-11-01','2026-11-12'),{...hrLeave('2026-11-01','2026-11-12'),id:'hr:2',number:'5002'}]}).people;
+ const loaded=two.find(p=>p.number==='5001'),notLoaded=two.find(p=>p.number==='5002');
+ assert.deepEqual(marks(loaded,1,12),Array(12).fill('L'));
+ assert.deepEqual(marks(notLoaded,1,12),[...Array(10).fill('L'),'A','A']);
+});
+
+test('a balance HR entered as 0 is a balance: every paid leave day A, in November too',()=>{
+ const zero=roster({plBalances:balance(0),leaves:[hrLeave('2026-11-01','2026-11-03')]});
+ assert.deepEqual(marks(zero,1,3),['A','A','A']);
+ assert.match(zero.days['2026-11-01'].note,/beyond the PL balance/);
 });
 
 test('HR Pulse feed not read: nobody is made A for a missing balance (the 10-day limit applies)',()=>{
@@ -116,18 +143,24 @@ test('plBalanceAccount and plBalanceFrom on their own',()=>{
  assert.deepEqual(account.closing(),{plBalance:true,allocated:2.5,paidTaken:2,balance:0.5,monthPaid:2,monthUnpaid:1});
  assert.equal(plBalanceAccount(10,{plBalance:true,paidTaken:4}).closing().balance,6);
  assert.equal(plBalanceAccount(10,{earnedDays:30,paidTaken:4}).closing().balance,10,'a Leave Master opening is not this rule');
- assert.equal(plBalanceFrom({}),'2026-12','on from December 2026 by default');
+ assert.equal(plBalanceFrom({}),'2026-11','on from November 2026 by default');
  assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:''}),'');
  assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:'off'}),'');
  assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:'2026-13'}),'');
  assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:'2026-12'}),'2026-12');
 });
 
-test('by default: November keeps the 10-day limit, December is paid from the balance',()=>{
+test('by default: November and December are paid from the balance; no balance keeps 10 days in November and is A from December',()=>{
  const base={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_CLOSE_ON:'off'};
- const nov=roster({env:base,plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-12')]});
- assert.deepEqual(marks(nov,1,12),[...Array(10).fill('L'),'A','A']);
+ const nov=extra=>roster({env:base,leaves:[hrLeave('2026-11-01','2026-11-12')],...extra});
+ assert.deepEqual(marks(nov({plBalances:balance(15)}),1,12),Array(12).fill('L'),'November: the 10-day limit is gone for a person with a balance');
+ assert.deepEqual(marks(nov({plBalances:balance(11)}),1,12),[...Array(11).fill('L'),'A']);
+ assert.deepEqual(marks(nov({plBalances:new Map()}),1,12),[...Array(10).fill('L'),'A','A'],'November, no balance loaded: 10 days as before');
  const dec=extra=>buildRoster({site:'Majri OC',month:'2026-12',today:'2027-01-05',people,holidays:[],env:base,leaves:[hrLeave('2026-12-01','2026-12-03')],...extra}).people[0];
  assert.deepEqual(marks(dec({plBalances:new Map()}),1,3,'2026-12'),['A','A','A']);
  assert.deepEqual(marks(dec({plBalances:balance(2)}),1,3,'2026-12'),['L','L','A']);
+ // November taken under the balance carries into December.
+ const carried=dec({plBalances:balance(15),leaveOpening:new Map([['5001',nov({plBalances:balance(15)}).leave]])});
+ assert.deepEqual(marks(carried,1,3,'2026-12'),['L','L','L']);
+ assert.equal(carried.leave.balance,0,'15 - 12 in November - 3 in December');
 });
