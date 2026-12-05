@@ -33,10 +33,10 @@ import {TRAINING_FLAG,OD_FLAG} from './vtc-training.mjs';
 import {REGION_DATA} from './region-scope.mjs';
 import {leaveAccount} from './leave-master.mjs';
 import {separateDuties} from './duty-overlap.mjs';
-import {OT_PAID} from './ot-switch.mjs';
+import {OT_PAID,STAFF_OT_PAID} from './ot-switch.mjs';
 import {correctedDay} from './roster-correction.mjs';
 import {joiningOf,latestJoinings,earlierJoined,JOINED_FROM} from './joining-date.mjs';
-export {OT_PAID};
+export {OT_PAID,STAFF_OT_PAID};
 
 export const ROSTER_FIRST_MONTH='2026-11';
 // A full punch (In and Out) of this many hours or more is a present day; a shorter one is a half day.
@@ -159,7 +159,7 @@ export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,h
  if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR.':hrVtc?' VTC training approved in HR.':'')};
  const ordinary=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),work=ordinary.filter(validWorkPresence),ignored=ordinary.filter(p=>!validWorkPresence(p)),worked=duties.length>0||work.length>0;
  const od=hrOd||presence.some(p=>p.flag===OD_FLAG),vtc=hrVtc||presence.some(p=>p.flag===TRAINING_FLAG);
- // OT is not calculated for now (shared/ot-switch.mjs): an extra shift of the day gives no OT day.
+ // OT of a second shift is paid, a hard rule (owner, 5 Dec 2026; shared/ot-switch.mjs): A + B, B + C, A + C each give 1 OT day.
  const ot=worked&&OT_PAID?otDaysOf(duties):0;
  const shifts=[...new Set(duties.map(d=>text(d.shift)).filter(Boolean))].sort();
  const from=duties.length?duties.map(sourceOf).join(', '):work.map(p=>hrPresentEntry(p)?['HR attendance correction (OTP)',employeeRef(p)&&'Employee '+employeeRef(p),text(p.remarks)].filter(Boolean).join(' · '):sourceOf(p)).join(', ');
@@ -496,7 +496,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   }
   const joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
   Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label));
-  const counts=countMarks(marks),entered=category===STAFF&&OT_PAID?otOf.get(number):null;
+  const counts=countMarks(marks),entered=category===STAFF&&STAFF_OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
    listed:Boolean(person),days:marks,counts,payableDays:Math.max(0,round2(payableDays(counts)-gateCut)),gatePassMinutes:gateMinutes,gatePassCut:gateCut,otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),

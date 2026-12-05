@@ -67,6 +67,9 @@ export function misRequestAllowed(session,req){
  if(route==='/api/mis-ticket-sites')return read;
  if(route==='/api/mis-admin/backup')return isMisAdministrator(session)&&req.method==='POST';
  if(route==='/api/mis-admin/status')return isMisAdministrator(session)&&read;
+ // Send a PDF on the MIS bot (5 Dec 2026): the route itself lets only Mohit Chadda or Manish Chadda in.
+ if(route==='/api/telegram-pdf/people')return read;
+ if(route==='/api/telegram-pdf/send')return req.method==='POST';
  if(route==='/api/mis-telegram/me'||route==='/api/mis-telegram/link')return read&&route.endsWith('/me')||req.method==='POST'&&route.endsWith('/link');
  if(route.startsWith('/api/mis-telegram/'))return isMisAdministrator(session)&&((read&&route==='/api/mis-telegram/settings')||(req.method==='PUT'&&route==='/api/mis-telegram/settings')||(req.method==='POST'&&route==='/api/mis-telegram/test')
   // 16 Nov 2026: "Send sample release approval" and the list of who has connected Telegram were refused to the owner's MIS login.
