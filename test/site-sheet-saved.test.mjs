@@ -3,10 +3,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
 import {createSiteSheetChecks,registerSiteSheetChecks,storedSheet,storedCounts} from '../server/routes/site-sheet-checks.mjs';
-import {SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,checkCounts,checkVerdict,lineSortKey,namesNotRead,resultSheet} from '../shared/site-sheet-saved.mjs';
-import {parseAttendanceSheet} from '../shared/attendance-sheet-check.mjs';
+import {DELETE_REASON_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,checkCounts,checkVerdict,lineSortKey,namesNotRead,resultSheet} from '../shared/site-sheet-saved.mjs';
+import {dmy,parseAttendanceSheet} from '../shared/attendance-sheet-check.mjs';
+import {sheetTabName} from '../shared/site-sheet-days.mjs';
+import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
+import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
 const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
@@ -192,8 +198,95 @@ test('the screen saves every Check, lists the saved checks first and says the ve
  assert.match(page,/savedChecksApi\.save\(session,\{site:at,logBook:key,from,to,fileName:held\.file\.name,sheet:held\.file\.sheet,counts:checkCounts\(first\)\}\)/);
  assert.match(page,/siteSheetWorkbook\(first,\{fileName:held\.file\.name,resultFirst:true\}\)/,'the downloaded Excel opens on RESULT');
  assert.match(page,/siteSheetWorkbook\(view,\{fileName:file\.name,resultFirst:true,sortedLines\}\)/);
- assert.match(page,/label:'Sorted out'/);assert.match(page,/window\.prompt\('Why is this saved check deleted\?/);
+ assert.match(page,/label:'Sorted out'/);
+ assert.doesNotMatch(page,/window\.(prompt|confirm)\(/,'the reason and the remark are asked in the page\'s own window');
+ assert.match(page,/<ReasonDialog key=\{'delete-'\+ask\.row\.id\} title="Delete this saved check\?"[^>]* min=\{DELETE_REASON_MIN\}[^>]* danger /);
+ assert.match(page,/<ReasonDialog key=\{'sorted-'\+ask\.key\} title="Mark this mismatch sorted\?"/);
+ assert.match(page,/if\(has\)return sendTick\(\{key,sorted:false,remark:'',tabKey,id\}\)/,'taking a tick off asks nothing');
+ assert.match(list,/export function ReasonDialog\(/);assert.match(list,/role="dialog" aria-modal="true" aria-label=\{title\}/);
+ assert.match(list,/disabled=\{busy\|\|short\}/,'Delete stays off until the reason is long enough');
  assert.match(page,/Nothing is changed in Pulse-II/);
  assert.match(list,/Show deleted/);assert.match(list,/title="Saved checks · Site Sheet vs Trip Card"/);
- assert.match(run,/\.\.\.\(resultFirst\?\[resultSheet\(view,\{sortedLines,fileName,checkedAt\}\)\]:\[\]\),book\.sheets\[0\],/,'without resultFirst the workbook is as before');
+ assert.match(run,/const sheets=resultFirst\?\[resultSheet\(view,\{sortedLines,fileName,checkedAt\}\),\.\.\.detail\.map\(sheet=>\(\{\.\.\.sheet,backTo:'RESULT'\}\)\)\]:detail;/,'without resultFirst the workbook is as before');
+});
+
+// Owner, 5 Dec 2026: "I click on that, it should drill down". The names on RESULT open their sheets, and each sheet goes back.
+const stored=async blob=>{
+ const buffer=Buffer.from(await blob.arrayBuffer()),files=new Map();let offset=0;
+ while(buffer.readUInt32LE(offset)===0x04034b50){
+  const size=buffer.readUInt32LE(offset+18),nameLength=buffer.readUInt16LE(offset+26),extra=buffer.readUInt16LE(offset+28),start=offset+30+nameLength+extra;
+  files.set(buffer.subarray(offset+30,offset+30+nameLength).toString('utf8'),buffer.subarray(start,start+size).toString('utf8'));offset=start+size;
+ }
+ return files;
+};
+test('the names on RESULT are links to their sheets and every sheet has a line back to RESULT',async()=>{
+ const result=resultSheet(view(LINES),{fileName:'site.xlsx',checkedAt:'x'});
+ const card=result.links.find(link=>link.sheet==='Trip card, sheet not P');
+ assert.deepEqual([card.column,result.rows[card.row][0]],[3,'Trip card present, sheet not P']);
+ assert.ok(result.links.every(link=>link.column===3&&result.rows[link.row][3]===link.sheet));
+ assert.match(result.headerRows[2],/Click a name under "Open the sheet"/);
+ const plain=name=>({name,title:name,plainSerial:true,columns:[{label:'Date'},{label:'EMP. ID'}],rows:[['01-11-2026','CMPL901001']]});
+ const detail=['Attendance check','Trip card, sheet not P','Sheet P, no trip card','Date x shift','Summary'].map(plain);
+ const files=await stored(buildXlsxSheetsWorkbook('Check',[result,...detail.map(sheet=>({...sheet,backTo:'RESULT'}))]));
+ const first=files.get('xl/worksheets/sheet1.xml'),second=files.get('xl/worksheets/sheet3.xml');
+ // RESULT has three lines above its headings, so its first check is on row 5; after the Sr. No. column "Open the sheet" is column E.
+ assert.match(first,new RegExp('<hyperlinks>.*<hyperlink ref="E'+(5+card.row)+'" location="&#0?39;Trip card, sheet not P&#0?39;!A1" display="Trip card, sheet not P"/>.*</hyperlinks><printOptions','s'));
+ assert.doesNotMatch(first,/location="[^"]*Corrections/,'a sheet this workbook does not hold gets no link');
+ assert.doesNotMatch(first,/Back to RESULT/,'RESULT does not link to itself');
+ assert.match(second,/&lt;&lt; Back to RESULT \(click here\)/);
+ assert.match(second,/<mergeCell ref="A3:C3"\/><\/mergeCells><hyperlinks><hyperlink ref="A3" location="&#0?39;RESULT&#0?39;!A1" display="RESULT"\/><\/hyperlinks><printOptions/);
+ assert.match(second,/<pane ySplit="4" topLeftCell="A5"/,'the back line is one more frozen line above the headings');
+ // A workbook that asks for nothing is written exactly as before.
+ const before=await stored(buildXlsxSheetsWorkbook('Check',[plain('Only')]));
+ assert.doesNotMatch(before.get('xl/worksheets/sheet1.xml'),/hyperlink|Back to/);
+ const lost=await stored(buildXlsxSheetsWorkbook('Check',[{...plain('Alone'),backTo:'RESULT',links:[{row:0,column:1,sheet:'Nowhere'},{row:9,column:0,sheet:'Alone'}]}]));
+ assert.doesNotMatch(lost.get('xl/worksheets/sheet1.xml'),/hyperlink|Back to/,'links to a missing sheet, a missing row or the sheet itself are left out');
+});
+
+// Draws the real saved list and the real reason window, with a stand-in for the app's ReportSection that keeps its rule:
+// children are drawn IN PLACE OF the table. On 5 Dec 2026 the Show deleted tick was handed over as children, so the live
+// page showed the heading and the tick and no list at all, with 8 checks saved that nobody could see or open.
+async function savedScreen(){
+ const source=read('../src/site-sheet-saved.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
+ const {code}=await transformWithOxc(source,'site-sheet-saved.jsx',{jsx:{runtime:'classic'}});
+ const env={React,dmy,sheetTabName,checkVerdict,DELETE_REASON_MIN,formatDisplayDateTime,sheetApi:async()=>({})};
+ const parts=new Function(...Object.keys(env),code+'\n;return {SavedChecks,ReasonDialog};')(...Object.values(env));
+ const h=React.createElement;
+ const ReportSection=({title,rows=[],columns=[],controls=null,emptyMessage,children})=>h('section',{'data-title':title},h('h2',null,title),controls,
+  children||h('table',null,h('tbody',null,rows.length?rows.map((row,index)=>h('tr',{key:index},columns.map(column=>h('td',{key:column.key},column.render?column.render(row):String(column.value(row)))))):h('tr',null,h('td',null,emptyMessage)))));
+ const draw=saved=>renderToStaticMarkup(h(parts.SavedChecks,{ReportSection,saved:{error:'',showDeleted:false,busy:'',...saved},openId:'',busy:'',onOpen(){},onDelete(){},onShowDeleted(){}}));
+ return {draw,ask:props=>renderToStaticMarkup(h(parts.ReasonDialog,{onConfirm(){},onCancel(){},...props}))};
+}
+test('the saved list is drawn as a table under its Show deleted tick, never in place of it',async()=>{
+ const {draw,ask}=await savedScreen();
+ assert.match(read('../src/main.jsx'),/\{children \|\| \(\s*<TableViewport className="reports-detail-table emptytable">/,'the app\'s ReportSection draws its children in place of its table: the stand-in here does the same');
+ assert.doesNotMatch(read('../src/site-sheet-saved.jsx'),/<\/ReportSection>/,'so the saved list hands it no children');
+ const check={id:'8',site:'Sasti OC',logBook:'ALL',from:'2026-11-01',to:'2026-11-30',fileName:'manual SASTI.xlsx',people:577,
+  counts:{people:577,judged:577,mismatches:5,open:5,card:4,noCard:1,datesCompared:30},sorted:0,by:'SITE CLERK',at:'2026-12-05T15:06:42.581Z',checkedBy:'SITE CLERK',checkedAt:'2026-12-05T15:06:42.581Z',deleted:null,canDelete:true};
+ const listed=draw({list:[check]});
+ assert.match(listed,/<table>/,'the list is on the page');
+ for(const text of ['Sasti OC','manual SASTI.xlsx','SITE CLERK','577',dmy('2026-11-01')+' to '+dmy('2026-11-30'),'MISMATCH: 5 mismatches'])assert.ok(listed.includes(text),text+' is in the list');
+ assert.match(listed,/<button type="button" class="ssc-saved-open"[^>]*>Open<\/button>/);
+ assert.match(listed,/<button type="button" class="ssc-saved-delete"[^>]*>Delete<\/button>/);
+ assert.match(listed,/class="ssc-saved-result ssc-verdict-bad"/);
+ assert.ok(listed.indexOf('Show deleted')>0&&listed.indexOf('Show deleted')<listed.indexOf('<table>'),'the tick is above the list');
+ assert.doesNotMatch(listed,/<input type="checkbox"[^>]*checked/);
+ // A deleted check stays in the list under Show deleted, with who and why, and is neither opened nor deleted again.
+ const gone=draw({list:[{...check,id:'9',deleted:{by:'MIS ADMIN',at:'2026-12-05T16:00:00.000Z',reason:'Wrong sheet'},canDelete:false}],showDeleted:true});
+ assert.ok(gone.includes('Deleted by MIS ADMIN')&&gone.includes('Wrong sheet'));
+ assert.doesNotMatch(gone,/ssc-saved-open|ssc-saved-delete/);
+ assert.match(gone,/<input type="checkbox"[^>]*checked/);
+ // Nothing saved, the list still being read, and a list that could not be read.
+ assert.ok(draw({list:[]}).includes('No check is saved yet'),'an empty list says so');
+ assert.ok(draw({list:null}).includes('Reading the saved checks'),'and so does a list still being read');
+ const failed=draw({list:[check],error:'The saved checks could not be read'});
+ assert.ok(failed.includes('The saved checks could not be read')&&failed.includes('<table>'),'an error is said above the list, which stays');
+ // The reason window: Delete stays off until the reason is written; a Sorted remark is not compulsory.
+ const reason=ask({title:'Delete this saved check?',about:'Sasti OC',label:'Reason',min:DELETE_REASON_MIN,confirmLabel:'Delete',danger:true});
+ assert.match(reason,/role="dialog" aria-modal="true"/);
+ assert.match(reason,/class="ssc-ask-danger" disabled=""[^>]*>Delete<\/button>/);
+ assert.ok(reason.includes('Write at least '+DELETE_REASON_MIN+' letters (0 so far).'));
+ const remark=ask({title:'Mark this mismatch sorted?',label:'Remark',confirmLabel:'Mark sorted'});
+ assert.match(remark,/class="ssc-saved-open"[^>]*>Mark sorted<\/button>/);
+ assert.doesNotMatch(remark,/class="ssc-saved-open"[^>]*disabled/,'the remark may be left empty');
 });

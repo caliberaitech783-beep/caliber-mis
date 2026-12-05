@@ -31,6 +31,25 @@ export function VerdictLine({verdict,saved}){
   {saved&&<span>Saved check no. {saved.id} · saved {when(saved.at)} by {saved.by}{saved.checkedAt&&saved.checkedAt!==saved.at?' · compared again '+when(saved.checkedAt):''}</span>}</p>;
 }
 
+// The reason of a Delete and the remark of a Sorted tick are asked in the page's own window, not the browser's prompt.
+export function ReasonDialog({title,about,label,min=0,confirmLabel,danger=false,busy=false,error='',onConfirm,onCancel}){
+ const [text,setText]=React.useState('');
+ const letters=text.replace(/[^\p{L}]/gu,'').length,short=letters<min;
+ return <div className="ssc-ask-back" onKeyDown={event=>{if(event.key==='Escape'&&!busy)onCancel();}}>
+  <section role="dialog" aria-modal="true" aria-label={title} className="ssc-ask">
+   <h3>{title}</h3>
+   {about&&<p>{about}</p>}
+   <label className="ssc-ask-field">{label}<textarea autoFocus rows={3} maxLength={200} value={text} disabled={busy} onChange={event=>setText(event.target.value)}/></label>
+   {min>0&&<p className="ssc-ask-hint">{short?'Write at least '+min+' letters ('+letters+' so far).':'This is kept with the check.'}</p>}
+   {error&&<p className="asc-error" role="alert">{error}</p>}
+   <div className="ssc-ask-buttons">
+    <button type="button" className={danger?'ssc-ask-danger':'ssc-saved-open'} disabled={busy||short} onClick={()=>onConfirm(text.trim())}>{busy?'Saving…':confirmLabel}</button>
+    <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={onCancel}>Cancel</button>
+   </div>
+  </section>
+ </div>;
+}
+
 export function SavedChecks({ReportSection,saved,openId,busy,onOpen,onDelete,onShowDeleted}){
  const rows=(saved.list||[]).map(check=>{const verdict=savedVerdict(check);return {...check,savedAt:when(check.at),book:sheetTabName(check.logBook),period:dmy(check.from)+' to '+dmy(check.to),
   resultText:check.deleted?'Deleted by '+check.deleted.by+' · '+when(check.deleted.at)+' · '+check.deleted.reason:verdict.text,tone:check.deleted?'gone':verdict.tone,comparedAt:when(check.checkedAt)};});
@@ -42,11 +61,14 @@ export function SavedChecks({ReportSection,saved,openId,busy,onOpen,onDelete,onS
   {key:'by',label:'Run by',value:text('by')},{key:'comparedAt',label:'Last compared',value:text('comparedAt')},
   {key:'open',label:'Open',value:()=>'',render:r=>r.deleted?'':<button type="button" className="ssc-saved-open" disabled={Boolean(busy)} aria-pressed={openId===r.id} onClick={event=>stop(event,()=>onOpen(r))}>{busy===r.id?'Comparing…':openId===r.id?'Compare again':'Open'}</button>},
   {key:'remove',label:'Delete',value:()=>'',render:r=>r.canDelete?<button type="button" className="ssc-saved-delete" disabled={Boolean(busy)} onClick={event=>stop(event,()=>onDelete(r))}>Delete</button>:''}];
+ // The tick and the error go in `controls`, above the table. The app's ReportSection draws its children IN PLACE OF its
+ // table (Step 2's date by shift grid does that on purpose): as children they hid the whole list, so no saved check
+ // could be seen or opened (found on the live page, 5 Dec 2026, with 8 checks saved). Never give this section children.
+ const controls=<><label className="ssc-saved-toggle"><input type="checkbox" checked={Boolean(saved.showDeleted)} onChange={event=>onShowDeleted(event.target.checked)}/> Show deleted</label>
+  {saved.error&&<p className="asc-error" role="alert">{saved.error}</p>}</>;
  return <section className="ssc-saved" aria-label="Saved checks">
   <ReportSection title="Saved checks · Site Sheet vs Trip Card" category="site-sheet-trip-card-saved" description={'Every Check is saved here with its site, log book, dates, time and result. Press Open to compare the saved sheet with today\'s trip cards and see the differences step by step; tick a line Sorted once it is corrected. Delete keeps the check under Show deleted with the reason (at least '+DELETE_REASON_MIN+' letters).'}
-   rows={rows} columns={columns} rowKey={r=>r.id} rowClassName={r=>(r.deleted?'ssc-saved-gone':'')+(openId===r.id?' report-row-picked':'')} recordDateFilter={false} emptyMessage={saved.list?'No check is saved yet. Run a Check below: it is saved by itself.':'Reading the saved checks…'}>
-   <label className="ssc-saved-toggle"><input type="checkbox" checked={saved.showDeleted} onChange={event=>onShowDeleted(event.target.checked)}/> Show deleted</label>
-   {saved.error&&<p className="asc-error" role="alert">{saved.error}</p>}
-  </ReportSection>
+   rows={rows} columns={columns} rowKey={r=>r.id} rowClassName={r=>(r.deleted?'ssc-saved-gone':'')+(openId===r.id?' report-row-picked':'')} recordDateFilter={false} emptyMessage={saved.list?'No check is saved yet. Run a Check below: it is saved by itself.':'Reading the saved checks…'}
+   controls={controls}/>
  </section>;
 }

@@ -72,6 +72,8 @@ export function resultSheet(view,{sortedLines={},fileName='',checkedAt=''}={}){
  const highlightedRows=new Set(rows.map((row,index)=>row[2]==='To correct'?index:-1).filter(index=>index>=0));
  return {name:'RESULT',title,plainSerial:true,fills:RESULT_FILLS,headerFills:{1:verdict.tone},highlightedRows,
   headerRows:[title+(fileName?' · file: '+fileName:'')+(checkedAt?' · checked '+checkedAt:''),verdict.text,
-   'Each line below is one check with its count. "Open the sheet" names the sheet of this workbook that lists it. '+many(lines.length,'mismatch line')+' in all.'],
+   'Each line below is one check with its count. Click a name under "Open the sheet" to go to the sheet that lists it; every sheet has a line at the top to come back here. '+many(lines.length,'mismatch line')+' in all.'],
+  // A name under "Open the sheet" is a link to that sheet (shared/report-xlsx.mjs links); a sheet the workbook does not hold stays plain text.
+  links:rows.map((row,index)=>row[3]?{row:index,column:3,sheet:row[3]}:null).filter(Boolean),
   columns:['Check','Count','Result','Open the sheet'].map(label=>({label})),rows};
 }
