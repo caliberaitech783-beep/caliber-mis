@@ -134,6 +134,10 @@ test('the screen: sites ticked with a date each, one OTP button, and the request
  assert.match(page,/\/api\/final-roster\/holidays\?marked=1/);
  for(const words of ['already marked','in the PH Master (with the OTP)','from HR Pulse (older list)','waiting for the OTP','Already marked at this site','Second holiday: '])assert.ok(page.includes(words),words);
  assert.match(page,/MARKED_HEADINGS\.map\(\(\[key,label\]\)=><SortableHeader/,'the list sorts from its headings');
+ // Owner, 5 Dec 2026: "The date itself is the month." The page's month box is the roster's, and says so.
+ assert.match(page,/>Roster month<input type="month"/,'the month box is named for the roster');
+ assert.doesNotMatch(page,/<label>Month<input/,'no bare Month box');
+ assert.ok(page.includes('The holiday goes into the month of its date; the Roster month box above is only for the roster below.'));
 });
 
 // Owner, 5 Dec 2026: "every site will have a different or same date that they will take manually … show me how many

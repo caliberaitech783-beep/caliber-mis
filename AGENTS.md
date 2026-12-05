@@ -698,4 +698,5 @@ Owner, 5 Dec 2026, on Final Attendance Roster › PH Master › New holiday: "yo
   - the site has another holiday in the same month or within 7 days (`PH_NEAR_DAYS`): sent only with **Second holiday** ticked for that site; the OTP message and the waiting request say "SECOND holiday there, besides …".
 - HR Pulse not answering for a month the request touches: nothing is sent (503, "Try again in a minute"), because a double could not be ruled out. The list names the months it could not read.
 - A request for a region or All sites (an MIS administrator, never the screen) is checked as before: the same scope on the same date.
+- Owner, 5 Dec 2026: "why should the month come? The date itself is the month." The page's month box is labelled **Roster month**: it picks the roster shown below and nothing else. The PH Master does not use it; a holiday goes into the month of its own date. Do not name it plain "Month" again, and do not tie the PH Master's list or heading to it.
 - `shared/ph-master.mjs`, `server/routes/final-roster.mjs`, `src/final-roster.jsx`; `test/ph-master.test.mjs` checks it.

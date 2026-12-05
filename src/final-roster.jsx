@@ -104,7 +104,7 @@ export default function FinalRoster({session,ReportSection}){
     <p>The attendance salary is paid on: one line per employee, one mark per day. Roster 1 is drivers and operators, from the trip cards of the days the Directors locked. Roster 2 is other staff, from the biometric punches.
      Pay is for present days only: P, PH-W, PH-P and OD are a day, HD is half a day; A, PH and an undecided single punch (MP) are not paid. A public holiday worked (PH-W, also OD or VTC on the holiday) is one working day, and its PH day is shown apart in the PH day column: Total days = working days + PH days (worked 26 days with the PH = 26 working days + 1 PH day = 27). Leave and OD come from HR Pulse (Employee Master › Leave / OD / Gatepass / VTC), once approved there: L is a paid leave day, LWP is unpaid, OD is a day on duty. A VTC training day is OD. There is no weekly off.</p></div>
    <div className="am-head-tools">
-    <label>Month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
+    <label title="The month of the roster shown below. A holiday goes into the month of its own date.">Roster month<input type="month" value={month} min="2026-11" onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" onClick={()=>setPanel(panel==='holidays'?'':'holidays')}>{panel==='holidays'?'Close PH Master':`PH Master (public holidays)${(list?.holidayRequests||[]).length?` · ${list.holidayRequests.length} waiting for the OTP`:''}`}</button>
     <button type="button" onClick={()=>setPanel(panel==='paylists'?'':'paylists')}>{panel==='paylists'?'Close lists':'No-PH list · Mess exemption list'}</button>
     <button type="button" onClick={()=>setPanel(panel==='audit'?'':'audit')}>{panel==='audit'?'Close audit':'Single punch audit'}</button>
@@ -490,7 +490,7 @@ function Holidays({ask,list,onChanged}){
     <label> <span className="fr-ph-all"><button type="button" onClick={()=>setPicked(Object.fromEntries(sites.map(site=>[site,picked[site]||''])))}>Tick all sites</button>
      <button type="button" onClick={()=>{setPicked({});setSecond({});}}>Clear</button></span></label>
    </div>
-   <p className="am-note">Tick a site and type its own date against it. No date is filled in for you: a site may have the same date as another site or a different one.</p>
+   <p className="am-note">Tick a site and type its own date against it. No date is filled in for you: a site may have the same date as another site or a different one. The holiday goes into the month of its date; the Roster month box above is only for the roster below.</p>
    <table className="fr-many-table fr-ph-sites"><thead><tr><th>Tick</th><th>Site</th><th>Already marked at this site</th><th>Date of the holiday at this site</th></tr></thead>
     <tbody>{sites.map(site=>{
      const here=holidaysAt(all,site),queue=asked.filter(item=>holidaysAt([item],site).length>0),clash=site in picked?clashOf(site):null;
