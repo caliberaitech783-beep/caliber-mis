@@ -1,8 +1,9 @@
 // The No-PH list and the Mess exemption list of a site (owner, 4 Dec 2026; rule: shared/pay-lists.mjs; routes:
 // server/routes/pay-lists.mjs). An Excel of Employee ID and Name is the site's whole list; the screen shows who it adds and
-// who it removes, and nothing changes until the OTP is entered (No-PH: the site's RHR and Mohit Chadda, either; Mess exemption: Mohit Chadda only).
-// Every change sanctioned with the OTP has its PDF: sent to Mohit Chadda on Telegram, and here under "Sanctioned changes"
-// (owner, 5 Dec 2026: "a PDF ... for every such OTP passed").
+// who it removes, and nothing changes until the OTP is entered (both lists: Mohit Chadda and Manish Chadda, either; 5 Dec 2026).
+// Every change sanctioned with the OTP has its PDF: sent on Telegram to Mohit and Manish Chadda, Rohit Karade and the site's
+// Site HR, Office HR and RHR (shared/sanction-results.mjs), and here under "Sanctioned changes" with a "Send result" button
+// for Mohit / Manish Chadda (owner, 5 Dec 2026).
 import React,{useEffect,useState} from 'react';
 import {downloadBlob} from './download-history.mjs';
 import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_HEADINGS,PAY_LIST_OTP_MINUTES,readPayListSheet,payListChange} from '../shared/pay-lists.mjs';
@@ -31,15 +32,20 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
  };
  const send=()=>run('send',async()=>{
   const response=await ask('/api/final-roster/pay-lists',{method:'POST',body:JSON.stringify({kind,site,people:sheet.people.map(p=>({number:p.number}))})});
-  setSheet(null);setNotice(`OTP sent to ${list.otp==='owner'?list.otpName:(response.waiting.sentTo||[]).join(', ')}. The list changes only after the OTP is entered below.`);await load(site);
+  setSheet(null);setNotice(`OTP sent to ${(response.waiting.sentTo||[]).join(', ')||list.otpName}. The list changes only after the OTP is entered below.`);await load(site);
  });
  const verify=w=>run('verify',async()=>{
   const answer=await ask('/api/final-roster/pay-lists/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})});
-  setNotice(`${answer.label} of ${answer.site}: ${people(answer.total)} now (${answer.added} added, ${answer.removed} removed). ${answer.pdfSentTo?.length?'Its PDF went to Mohit Chadda on Telegram.':'Its PDF is under Sanctioned changes below.'}`);await load(site);
+  setNotice(`${answer.label} of ${answer.site}: ${people(answer.total)} now (${answer.added} added, ${answer.removed} removed). ${answer.pdfSentTo?.length?`Its result PDF went on Telegram to ${people(answer.pdfSentTo.length)}.`:'Its PDF is under Sanctioned changes below.'}`);await load(site);
  });
  const pdf=d=>run('pdf:'+d.id,async()=>{
   const name=`${d.label}-${site}-${String(d.at||'').slice(0,10)}.pdf`.replace(/[^A-Za-z0-9.-]+/g,'-');
   downloadBlob(await askFile('/api/final-roster/pay-lists/pdf?id='+encodeURIComponent(d.id)),name,{title:`${d.label} of ${site}, sanctioned ${stamp(d.at)}`});
+ });
+ // The result once more to the people of the sanction (Mohit / Manish Chadda only; the server checks it too).
+ const again=d=>run('result:'+d.id,async()=>{
+  const answer=await ask('/api/final-roster/pay-lists/result',{method:'POST',body:JSON.stringify({id:d.id})});
+  setNotice(`The result of the ${answer.label} of ${answer.site} went on Telegram to ${people(answer.sentTo.length)}: ${answer.sentTo.join(', ')}.`);await load(site);
  });
  const done=(data?.done||[]).filter(d=>d.kind===kind);
  const same=sheet&&!sheet.change.added.length&&!sheet.change.removed.length;
@@ -50,8 +56,9 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
    <label>List<span className="fr-many-mode">{PAY_LIST_KINDS.map(k=><button key={k} type="button" className={k===kind?'active':''} aria-pressed={k===kind} onClick={()=>setKind(k)}>{PAY_LISTS[k].label}</button>)}</span></label>
   </div>
   <p className="am-note">{kind==='no-ph'
-   ?`A person on the No-PH list of a site gets no public holiday at all: a holiday not worked is not paid (on duty 9 Nov, the site's Diwali on 8 Nov: paid only for 9 Nov), and a holiday worked is paid as the day worked, with no ex-gratia. The list is sanctioned by one OTP sent to the site's RHR and to Mohit Chadda (either may give it), valid ${PAY_LIST_OTP_MINUTES} minutes.`
-   :`A person on the Mess exemption list of a site pays no mess in salary. The list is sanctioned only by ${list.otpName}'s OTP, valid ${PAY_LIST_OTP_MINUTES} minutes.`}
+   ?`A person on the No-PH list of a site gets no public holiday at all: a holiday not worked is not paid (on duty 9 Nov, the site's Diwali on 8 Nov: paid only for 9 Nov), and a holiday worked is paid as the day worked, with no ex-gratia. The list is sanctioned by one OTP sent to ${list.otpName} (either may give it), valid ${PAY_LIST_OTP_MINUTES} minutes.`
+   :`A person on the Mess exemption list of a site pays no mess in salary. The list is sanctioned by one OTP sent to ${list.otpName} (either may give it), valid ${PAY_LIST_OTP_MINUTES} minutes.`}
+   {' '}Once sanctioned, the result goes as a PDF on Telegram to Mohit and Manish Chadda, Rohit Karade and the site's Site HR, Office HR and RHR.
    {' '}The Excel is the site's whole list: a person not in the file is removed. It applies to every salary sheet worked out after the OTP; a sheet already saved keeps its figures until it is calculated again.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {notice&&<p className="am-notice" role="status">{notice}</p>}
@@ -69,9 +76,10 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
     :<p className="am-note">Nobody is on this list at {site}.</p>}
    {done.length>0&&<>
     <h3>Sanctioned changes · {list.label} of {site}</h3>
-    <table className="fr-many-table"><thead><tr><th>Sanctioned on</th><th>People after</th><th>Added</th><th>Removed</th><th>Asked by</th><th>Sanctioned by</th><th>PDF</th></tr></thead>
+    <table className="fr-many-table"><thead><tr><th>Sanctioned on</th><th>People after</th><th>Added</th><th>Removed</th><th>Asked by</th><th>Sanctioned by</th><th>PDF</th>{data.canSendResult&&<th>Result on Telegram</th>}</tr></thead>
      <tbody>{done.map(d=><tr key={d.id}><td>{stamp(d.at)}</td><td>{d.total}</td><td>{d.added}</td><td>{d.removed}</td><td>{d.by}</td><td>{d.sanctionedBy}</td>
-      <td><button type="button" disabled={Boolean(busy)} onClick={()=>void pdf(d)}>{busy==='pdf:'+d.id?'Making…':'PDF'}</button></td></tr>)}</tbody></table>
+      <td><button type="button" disabled={Boolean(busy)} onClick={()=>void pdf(d)}>{busy==='pdf:'+d.id?'Making…':'PDF'}</button></td>
+      {data.canSendResult&&<td><button type="button" disabled={Boolean(busy)} title="Send this PDF on Telegram to Mohit and Manish Chadda, Rohit Karade and the site's Site HR, Office HR and RHR" onClick={()=>void again(d)}>{busy==='result:'+d.id?'Sending…':'Send result'}</button>{d.resultSentAt?<small> last sent {stamp(d.resultSentAt)}</small>:null}</td>}</tr>)}</tbody></table>
    </>}
    <h3>Upload the new list</h3>
    <p className="am-note">First row: {PAY_LIST_HEADINGS.join(' · ')}. One person a row; the name is taken from Employee Master. Every person must be on the Employee Master list of {site}.</p>

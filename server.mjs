@@ -8113,7 +8113,10 @@ attendanceApproval.start();
 // Owner, 27 Nov 2026: Pulse-II is the master of trip card attendance. A change HR Pulse makes (present / absent) is asked
 // for here, approved with the RHR's OTP and kept here, so both always say the same (shared/hr-attendance-change.mjs).
 // logBooks and approvalOtpDelivery are set below; both are read only when a request comes.
-registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),
+// Sanction results (owner, 5 Dec 2026): after a critical OTP passes, its PDF goes to each person on the MIS bot (shared/sanction-results.mjs).
+const sanctionResultTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
+async function sendSanctionResultPdf({logins,buffer,filename,caption,eventKey}){const sent=[];for(const login of logins)if(await sanctionResultTelegram.send(login,caption,`${eventKey}:${login}`,{document:{buffer,filename}}))sent.push(login);return sent;}
+registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf,
  deliverOtp:request=>approvalOtpDelivery.send(request),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),ensure:()=>logBooks.initialize()})});
 // After every production release the workflow reports what it deployed; the owner gets it on Telegram.
 registerReleaseReport(app,{verifyIdentity:releaseIdentity,ownerLogins:()=>ownerTelegramLogins(pool),
@@ -8189,15 +8192,14 @@ registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteS
 // which leave days are paid (shared/leave-master.mjs). finalRoster is set on the next line and read when a leave changes.
 const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
 registerLeaveMaster(app,{leave:leaveMaster,requireSession,requireAdministrator,getSiteScope:logBookScope});
-const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
+const finalRoster=createFinalRoster({pool,sendPdf:sendSanctionResultPdf,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
  // A roster whose salary sheet the Director has approved is not unlocked; salaryApproval is set below and read when a request comes.
  salaryApproved:place=>salaryApproval.approvedFor(place)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
 // The PDF of every list change sanctioned with its OTP goes to Mohit Chadda through the MIS bot (owner, 5 Dec 2026).
-const payListTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 const payLists=createPayLists({pool,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),
- sendPdf:async({logins,buffer,filename,caption,eventKey})=>{const sent=[];for(const login of logins)if(await payListTelegram.send(login,caption,`${eventKey}:${login}`,{document:{buffer,filename}}))sent.push(login);return sent;}});
+ sendPdf:sendSanctionResultPdf});
 registerPayLists(app,{lists:payLists,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Salary processing, payroll steps 5 to 8 (owner, 28 Nov 2026): salary master, other income and deductions, the salary sheet from the
 // locked roster, saved calculations and the PF / TDS reports, for the site's Office HR, RHR and Directors (shared/salary-calc.mjs).

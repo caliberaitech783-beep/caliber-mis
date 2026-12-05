@@ -17,6 +17,8 @@ import {ATTENDANCE_LOCKED_SQLSTATE,approversFor,siteKey,siteLabel,siteRegion} fr
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt} from '../../shared/roster-correction.mjs';
+import {sanctionResultLogins,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
+import {buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
 
 export const HR_ATTENDANCE_CHANGE_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_hr_attendance_changes(id UUID PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,book_date DATE NOT NULL,shift TEXT NOT NULL,
@@ -65,7 +67,8 @@ export async function readHrTimes(db,{from,to}){
 
 // approvers: () => the Attendance approval list ([{level,scope,login}]); the RHR of the site's region gets the OTP.
 // deliverOtp: ({logins,message,otp,eventKey}) => {sentTo,channels,failures}. sendText: Telegram text to a chat.
-export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=null,sendText=null,ensure=async()=>{},now=()=>Date.now(),today=undefined,log=console.error}){
+// sendPdf({logins,buffer,filename,caption,eventKey}) → the logins the result PDF was queued for (an Absent → Present).
+export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=null,sendText=null,sendPdf=null,buildPdf=buildCorrectionResultPdf,ensure=async()=>{},now=()=>Date.now(),today=undefined,log=console.error}){
  const iso=()=>new Date(now()).toISOString();
  const publicChange=row=>row&&{id:row.id,site:row.site,siteKey:row.site_key,date:row.date||String(row.book_date).slice(0,10),shift:row.shift,employeeId:row.employee_id,employeeName:row.employee_name||'',
   mark:row.mark,reason:row.reason,status:row.status,live:row.status==='used'&&!row.replaced_at&&!['card','card-times'].includes(row.mark),requestedBy:row.requested_name||row.requested_by,requestedAt:row.requested_at,
@@ -130,8 +133,8 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   if(await dayLocked(pool,change))throw lockedError(change);
   const state=await held(pool,change,person);
   refuse(change,person,state);
-  // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): a Present entry, or taking back an
-  // absent mark, goes to him only, 60 minutes. Every other change stays with the RHR of the region, 10 minutes.
+  // Absent to Present needs the OTP of Mohit Chadda / Manish Chadda on every path (owner, 4 and 5 Dec 2026): a Present
+  // entry, or taking back an absent mark, goes to them only, 60 minutes. Every other change stays with the RHR of the region, 10 minutes.
   const toPresent=change.mark==='present'||(change.mark==='card'&&state.live?.mark==='absent');
   const label=siteLabel(change.site),rhr=toPresent?[...CORRECTION_OTP_LOGINS]:approversFor(await approvers(),label,3),otpFrom=toPresent?CORRECTION_OTP_NAME:'RHR',minutes=toPresent?CORRECTION_OTP_MINUTES:OTP_TTL_MINUTES;
   if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.');
@@ -141,7 +144,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const id=randomUUID(),otp=generateOtp(),by=lower(actor)||'hr-pulse',requestedName=clean(actorName,80)||by;
   const message=hrChangeOtpMessage({site:label,region:siteRegion(label),date:change.date,shift:change.shift,employeeId:person.employeeId,employeeName:person.name,mark:change.mark,start:change.start,end:change.end,requestedBy:requestedName,reason:change.reason,otp,minutes});
   const delivery=await deliverOtp({logins:rhr,message,otp,eventKey:'hr-attendance-change-otp:'+id});
-  if(!delivery?.sentTo?.length)throw fail(409,((toPresent?CORRECTION_OTP_NAME:'RHR of '+label)+' has no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
+  if(!delivery?.sentTo?.length)throw fail(409,((toPresent?CORRECTION_OTP_NAME+' have':'RHR of '+label+' has')+' no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
   if(waiting)await pool.query("UPDATE mis_hr_attendance_changes SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
   const saved=(await pool.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,employee_name,employee_record,mark,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,start_time,end_time)
    VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *,book_date::text AS date`,
@@ -188,9 +191,27 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
    if(error?.code===ATTENDANCE_LOCKED_SQLSTATE)throw fail(423,error.message);
    throw error;
   }finally{client.release();}
+  // Absent → Present is a critical OTP (Mohit / Manish Chadda): its result goes as a PDF to the people of the sanction
+  // (owner, 5 Dec 2026; shared/sanction-results.mjs) in place of the text below. It never undoes the change.
+  if((done.sent_to||[]).some(login=>CORRECTION_OTP_LOGINS.includes(String(login).toLowerCase()))){
+   const resultSentTo=await sendResult(done);
+   return {...publicChange(done),resultSentTo};
+  }
   void tell([...(done.sent_to||[]),...approversFor(await approvers().catch(()=>[]),done.site,1)],hrChangeDoneMessage({site:done.site,date:done.date,shift:done.shift,employeeId:done.employee_id,employeeName:done.employee_name,
    mark:done.mark,start:done.start_time||'',end:done.end_time||'',requestedBy:done.requested_name||done.requested_by,reason:done.reason,approvedBy:done.sent_to||[]})).catch(error=>log('HR attendance change message failed:',error?.message));
   return publicChange(done);
+ }
+ async function sendResult(done){
+  if(!sendPdf)return [];
+  try{
+   const times=done.start_time||done.end_time?`${done.start_time||'?'} - ${done.end_time||'?'}`:'';
+   const record=correctionResultRecord({requestId:done.id,source:'HR Pulse attendance change',site:done.site,
+    items:[{date:done.date,shift:done.shift,employeeId:done.employee_id,name:done.employee_name,times,reason:done.reason}],
+    askedBy:done.requested_name||done.requested_by,askedLogin:done.requested_by,askedAt:done.requested_at,sentTo:done.sent_to||[],enteredBy:done.used_by,sanctionedAt:done.used_at});
+   const logins=sanctionResultLogins(await approvers(),[done.site],{askedBy:done.requested_by});
+   const sent=await sendPdf({logins,buffer:await buildPdf(record),filename:correctionResultFileName(record),caption:correctionResultCaption(record),eventKey:'hr-attendance-change-result:'+done.id});
+   return Array.isArray(sent)?sent:[];
+  }catch(error){log('HR attendance change result not sent:',error?.message||error);return [];}
  }
  async function tell(logins,message){
   const list=[...new Set(logins.map(lower).filter(Boolean))];
