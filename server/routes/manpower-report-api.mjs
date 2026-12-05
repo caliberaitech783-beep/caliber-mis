@@ -8,6 +8,8 @@ import {reportPrebuildEnabled} from '../services/report-pieces.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {directLane,reportKey} from '../services/report-lane.mjs';
+import {sheetCut} from '../../shared/site-sheet-cut.mjs';
+import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {buildReportInWorker} from '../services/report-build-pool.mjs';
 import {requireHrAttendance} from './hr-attendance-access.mjs';
 import {readHrAbsences,readHrTimes} from './hr-attendance-change.mjs';
@@ -533,12 +535,15 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    // MIS-HR OT Report, Payroll tab (28 Nov 2026): with=ot-pay adds Shift Master times, HR's corrected duty times and the
    // locked day before the dates to the register answer (server/rules/attendance-read.mjs attendanceAnswer otPay).
    const otPay=!hr&&req.query.with==='ot-pay';
+   // Site Sheet vs Trip Card (6 Dec 2026): the answer cut to one site and the sheet's people (shared/site-sheet-cut.mjs).
+   // The weeks read and kept are the register's own; only the answer put together from them is smaller.
+   const sheet=!hr&&!otPay&&req.sheetCut?req.sheetCut:null;
    await ensureBooks();
    // The register's site list is noted for the 4 a.m. warm; the warm's own reads (req.warm) and HR Pulse's are not.
    if(!hr&&!req.warm)scopes?.note(req.logBookScope?.sites??null);
    // steps: where this read's time went (server/services/attendance-read-times.mjs); none when another read's answer is shared.
    let steps=null;
-   const body=await lane.run(reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
+   const body=await lane.run(sheet?reportKey('manpower-attendance',req,{sheet}):reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
    // claims: the dates of the HR feed this read has taken on to build (see buildingDays); a read that fails gives them up.
    let client,building=null,claims=[];
    const watch=readTimes.start(),about={feed:hr?'hr':'register',days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1,cut:Boolean(cutSite),only:Boolean(only)};
@@ -691,7 +696,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
      inOrder(plan.attendance),inOrder(plan.punched),inOrder(plan.hrChanges),clockMark(shifts,weekDates,now));
     plan.slot=fingerprint('attendance-week-slot',hr,scope.sites??null,plan.range);
    }
-   const answerKey=fingerprint(otPay?'attendance-answer-ot-pay':'attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes);
+   const answerKey=fingerprint(otPay?'attendance-answer-ot-pay':'attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes,...(sheet?[sheet]:[]));
    watch.mark('keys');
    const ready=readyAnswers?.get(answerKey);
    if(ready){await client.query('COMMIT');client.release();client=null;steps=watch.done({...about,from:'kept answer',mastersKept});return ready;}
@@ -717,7 +722,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    building=null;
    watch.mark('build');
    // The weeks are joined and the answer written as JSON text on the worker too; it is sent as it is.
-   const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,otPay,site:cutSite,hrTimes});
+   const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,otPay,site:cutSite,hrTimes,sheet});
    readyAnswers?.set(answerKey,text,plans.every(p=>p.old)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
    watch.mark('answer');
    steps=watch.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept});
@@ -733,6 +738,15 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  };
  app.get('/api/reports/manpower/attendance',...protect,readAttendance(false));
+ // Site Sheet vs Trip Card: the register of the sheet's dates for one site and the sheet's people ({site,from,to,ids}).
+ // POST /api/reports/manpower/attendance-sheet/duties, registered beside the other routes of that screen (log-book.mjs).
+ const sheetDuties=(req,res,next)=>{
+  const site=String(req.body?.site??'').trim(),ids=req.body?.ids;
+  if(!site||site.length>200)return res.status(400).json({error:'Select the site of this attendance sheet.'});
+  if(!siteAllowed(req.logBookScope,site))return res.status(403).json({error:'This location is not assigned to your login.'});
+  if(!Array.isArray(ids)||ids.length>SHEET_MAX_PEOPLE)return res.status(400).json({error:`Check up to ${SHEET_MAX_PEOPLE} employees at a time.`});
+  return readAttendance(false)({query:{from:req.body?.from,to:req.body?.to},logBookScope:req.logBookScope,sheetCut:sheetCut(site,ids)},res,next);
+ };
  app.get('/api/integrations/hr/attendance',requireHrAttendance(),readAttendance(true));
  // What the HR feed signs now for every site, at most 31 days, asked by this server itself (no request, so every site):
  // exactly the answer HR Pulse gets for only=days. The nightly check sets HR Pulse's saved days against it
@@ -825,5 +839,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // kept: the database tier of the stores (flush: every write queued so far made; stats: per store).
- return {hrFeedDays,attendanceRead,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null}};
+ return {hrFeedDays,attendanceRead,sheetDuties,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null}};
 }
