@@ -231,6 +231,8 @@ export function staffDay({date,today,punch=null,holiday=null,od=false,vtc=false,
 // On a public holiday of the site a day HR Pulse locked as worked or on duty (P, P*, HD, OD, VTC) is PH-W: the working day
 // and the PH day are shown apart (owner, 4 Dec 2026).
 const FINAL_WORKED=new Set(['P','HD','OD']);
+// The marks HR Pulse locks a paid leave day under: "PL" today, "L" on days it locked before it had the PL mark.
+const LOCKED_LEAVE=new Set(['PL','L']);
 export function finalStaffDay({date,today,attendance=null,holiday=null}){
  if(today&&date>today)return {mark:''};
  const source=text(attendance?.status).toUpperCase().replace(/\*$/,''),mark=['P','HD','A','OD','PH','L','LWP'].includes(source)?source:source==='CO'||source==='PL'?'L':source==='VTC'?'OD':'';
@@ -551,8 +553,11 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
     // HR Pulse locks the holiday inside paid leave as PL itself (caliber-hr, the same rule): a PL day like the others.
     else if(day.final&&day.hrMark==='PL'&&holiday)day={...day,holidayInLeave:true,
      note:`${text(day.note)} · ${text(holiday.name)||'public holiday'} inside paid leave: counted as PL, in the 10 PL days of the month`};
-    // On the PL balance, a PL HR Pulse locked (its holiday too) is paid from the balance (A beyond it).
-    if(account.plBalance&&day.final&&day.hrMark==='PL'&&day.mark==='L'){
+    // On the PL balance, a leave day HR Pulse locked (its holiday too) is paid from the balance (A beyond it, A with no
+    // balance). HR Pulse locked approved leave as "L" before it had the "PL" mark, so both are leave days here: on
+    // 6 Dec 2026 Gauri Pauni OC (236 days) and Dudhichua East OC (152 days) still paid every day locked as "L" with no
+    // balance and no limit, while the other sites showed A. A comp off (CO) is not leave from the balance.
+    if(account.plBalance&&day.final&&LOCKED_LEAVE.has(day.hrMark)&&day.mark==='L'){
      const decided=account.decide('hr:final');day=decided.mark==='L'?{...day,note:`${text(day.note)} · ${decided.why}`}:{...day,mark:'A',plBeyond:true,note:`${text(day.note)} · ${decided.why}`};
     }
    }
