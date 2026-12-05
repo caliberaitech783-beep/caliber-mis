@@ -13,8 +13,8 @@
 //
 // A leave is only a From and a To date with a reason. Whether each day of it is paid (L) or unpaid (LWP) is worked out by
 // the Final Attendance Roster from the attendance (shared/final-roster.mjs), so the balance, the pay and the roster always
-// agree. Nothing here writes attendance. A leave, a rule and a site's work type cannot change in a month whose roster is
-// locked for salary (monthLocked): a Director unlocks the roster first.
+// agree. Nothing here writes attendance. A leave is entered or removed in a month whose roster is locked
+// for salary too (owner, 5 Dec 2026): it waits for the re-run of the month. A month whose bank file went to the bank is closed (monthPaid).
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {siteAllowed,requireLogBookSite,logBookSiteScope} from '../../shared/log-book-access.mjs';
@@ -55,10 +55,10 @@ const RECORD_COLUMNS='id,site_key,site,employee_number,employee_name,designation
 const recordOut=row=>({id:String(row.id),site:row.site,siteKey:row.site_key,number:row.employee_number,employeeId:'CMPL'+row.employee_number,name:row.employee_name,designation:row.designation,
  from:row.from,to:row.to,reason:row.reason,by:row.created_name||row.created_by,at:row.created_at});
 
-// monthLocked({site,month}) → why nothing of that site and month can change (its roster is locked for salary), or ''.
+// monthPaid({site,month}) → why nothing of that site and month can change (a bank file of it went to the bank), or ''.
 // approvers(): the attendance approvers ([{level,scope,login}]); Level 4 are the Directors who get the OTP of a change.
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
-export function createLeaveMaster({pool,readIndex=readAFormPeople,monthLocked=async()=>'',approvers=async()=>[],deliverOtp=null,now=()=>Date.now(),today=()=>indiaToday(now())}){
+export function createLeaveMaster({pool,readIndex=readAFormPeople,monthPaid=async()=>'',approvers=async()=>[],deliverOtp=null,now=()=>Date.now(),today=()=>indiaToday(now())}){
  let schema=null;
  const ensure=()=>schema??=pool.query(LEAVE_MASTER_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -103,7 +103,7 @@ export function createLeaveMaster({pool,readIndex=readAFormPeople,monthLocked=as
   });
   return {month,today:today(),leaveYear:leaveYear(month),workTypes:WORK_TYPES.map(workType=>{const rule=ruleFor(workType,saved);return {workType,rule,ruleText:ruleText(rule),sites:sites.filter(s=>s.workType===workType).length};}),sites,records};
  }
- const refuseLocked=async(site,months)=>{for(const month of months){const why=await monthLocked({site,month});if(why)throw fail(423,why);}};
+ const refusePaid=async(site,months)=>{for(const month of months){const why=await monthPaid({site,month});if(why)throw fail(423,why);}};
 
  async function add({site,number,body,login,name}){
   const at=place(site),entry=checkLeaveEntry(body,{today:today()}),no=employeeNumber(number);
@@ -112,7 +112,7 @@ export function createLeaveMaster({pool,readIndex=readAFormPeople,monthLocked=as
   await ensure();
   const person=(await people({site:at.site})).people.find(p=>p.number===no);
   if(!person)throw fail(409,'Choose a person of the other staff of this site. A driver or operator is judged by the trip card and takes no leave here.');
-  await refuseLocked(at.site,leaveMonths(entry));
+  await refusePaid(at.site,leaveMonths(entry));
   return transaction(async client=>{
    const {rows}=await client.query('SELECT from_date::text AS "from",to_date::text AS "to" FROM mis_leave_records WHERE deleted_at IS NULL AND employee_number=$1 AND from_date<=$3::date AND to_date>=$2::date',[no,entry.from,entry.to]);
    const clash=rows.find(row=>overlaps(row,entry));
@@ -130,7 +130,7 @@ export function createLeaveMaster({pool,readIndex=readAFormPeople,monthLocked=as
   const row=(await pool.query(`SELECT ${RECORD_COLUMNS} FROM mis_leave_records WHERE id=$1 AND deleted_at IS NULL`,[id])).rows[0];
   if(!row)throw fail(404,'Leave not found. It may have been removed.');
   requireLogBookSite(scope,row.site);
-  await refuseLocked(row.site,leaveMonths(row));
+  await refusePaid(row.site,leaveMonths(row));
   await pool.query('UPDATE mis_leave_records SET deleted_at=$2,deleted_by=$3,deleted_name=$4,delete_reason=$5 WHERE id=$1 AND deleted_at IS NULL',[id,iso(),lower(login),clean(name,80)||lower(login),why]);
   return {...recordOut(row),removed:true};
  }

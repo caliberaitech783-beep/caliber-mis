@@ -8193,11 +8193,13 @@ registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteS
 // the biometric punches, the Public Holiday calendar, and a lock only a Director's OTP opens (shared/final-roster.mjs).
 // Leave Master, for other staff (owner, 28 Nov 2026): the rule per work type (OB, Coal) and each person's leaves; the roster works out
 // which leave days are paid (shared/leave-master.mjs). finalRoster is set on the next line and read when a leave changes.
-const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+const leaveMaster=createLeaveMaster({pool,monthPaid:place=>finalRoster.monthPaid(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
 registerLeaveMaster(app,{leave:leaveMaster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 const finalRoster=createFinalRoster({pool,sendPdf:sendSanctionResultPdf,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
  // A roster whose salary sheet the Director has approved is not unlocked; salaryApproval is set below and read when a request comes.
- salaryApproved:place=>salaryApproval.approvedFor(place)});
+ salaryApproved:place=>salaryApproval.approvedFor(place),
+ // A fix for a locked month waits for the re-run; only a month whose bank file went to the bank is closed to it (salaryBank is made below).
+ monthPaid:place=>salaryBank.paidFor(place)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
 // The PDF of every list change sanctioned with its OTP goes to Mohit Chadda through the MIS bot (owner, 5 Dec 2026).

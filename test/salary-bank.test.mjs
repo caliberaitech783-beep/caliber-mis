@@ -177,11 +177,14 @@ test('step 11: at the approval a salary with no bank details is held by the syst
  }
  await refused(bank.exportFile({...at,kind:'main',calcNo:'SC-0099',user:who.finance}),409,/is now SC-0001\. Open the bank file again/);
  await refused(bank.exportFile({...at,kind:'cash',calcNo,user:who.finance}),400,/Choose the bank file/);
+ assert.equal(await bank.paidFor({site:at.site,month:at.month}),'','no bank file has gone yet: a fix can still reach pay');
  tick();
  const exported=await bank.exportFile({...at,kind:'main',calcNo,user:who.finance});
  assert.deepEqual([exported.fileNo,exported.kind,exported.employees,exported.total,exported.expectedTotal,exported.exportedBy,exported.downloads],['BF-0001','main',2,result.bankTotal,result.bankTotal,'Finance West',1]);
  assert.deepEqual(exported.rows.map(row=>[row.employeeId,row.accountNo,row.name,row.amount,row.ifsc]),[['CMPL3301','012301508877','Prakash Rao',pay('3301'),'ICIC0000123'],['CMPL8812','38200114567','Ramesh Yadav',pay('8812'),'SBIN0010455']],'the whole account number, to Finance, in the export');
  assert.equal(Object.hasOwn(exported.rows[0],'bankName')||Object.hasOwn(exported.rows[0],'gross'),false);
+ assert.match(await bank.paidFor({site:at.site,month:at.month}),/^The bank file BF-0001 of Majri OC for November 2026 went to the bank\. A fix for this month cannot reach pay\.$/);
+ assert.equal(await bank.paidFor({site:'Sasti OC',month:at.month}),'');
  // Each salary is in one bank file only.
  await refused(bank.exportFile({...at,kind:'main',calcNo,user:who.finance}),409,/No salary is waiting for the bank file/);
  const after=await bank.bankFile({...at,kind:'main',user:who.finance});

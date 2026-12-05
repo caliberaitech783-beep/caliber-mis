@@ -29,14 +29,14 @@ test('the rule: the OTP goes only to Mohit Chadda for 60 minutes; a request is a
  }
 });
 
-const fixture=async({deliver=true,sendPdf=null,approvers=[],hrHolidays=[]}={})=>{
+const fixture=async({deliver=true,sendPdf=null,approvers=[],hrHolidays=[],paid={reason:''}}={})=>{
  const db=new PGlite();
  await db.exec(`CREATE TABLE mis_attendance_days(site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT,level SMALLINT NOT NULL DEFAULT 1,status TEXT,PRIMARY KEY(site_key,book_date));
   CREATE TABLE mis_attendance_masters(id BIGSERIAL PRIMARY KEY,kind TEXT,site TEXT,caliber_code TEXT,book_kind TEXT,from_date DATE,to_date DATE,deleted_at TIMESTAMPTZ);`);
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
  const clock={now:Date.parse('2026-12-04T06:00:00Z')},otps=[],hrState={down:false,asked:[]};
- const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>'',attendanceRead:async()=>({otDuties:[],attendanceEquipment:[]}),readIndex:async()=>({byNumber:new Map()}),
+ const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>'',monthPaid:async({site})=>paid.reason&&(!paid.site||paid.site===site)?paid.reason:'',attendanceRead:async()=>({otDuties:[],attendanceEquipment:[]}),readIndex:async()=>({byNumber:new Map()}),
   readPunches:async()=>({days:[],machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),hrFinal:async()=>({attendance:[]}),hrLeaveOd:async({from,to})=>{hrState.asked.push(from+'|'+to);if(hrState.down)throw new Error('HR Pulse is not answering');return {leaves:[],ods:[],holidays:hrHolidays.filter(h=>h.date>=from&&h.date<=to)};},approvers:async()=>approvers,sendPdf,
   deliverOtp:deliver?async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};}:async()=>({sentTo:[],failures:['Not connected.']})});
  const all={sites:null},hr={login:'hr.one',name:'HR One'};
@@ -108,14 +108,20 @@ test('the OTP lasts 60 minutes, dies after five wrong tries, and a holiday is re
  await refused(roster.requestHolidayRemoval({id:added[0].id,reason:'Entered on the wrong date',...hr,scope:all,administrator:false}),404);
 });
 
-test('a roster locked after the OTP was asked stops the whole request; no delivery means no request',async t=>{
- const {db,roster,otps,hr,all,calendar}=await fixture();
+test('a month paid after the OTP was asked stops the whole request; a month only locked does not; no delivery means no request',async t=>{
+ const paid={reason:'',site:'Sasti OC'},{db,roster,clock,otps,hr,all,calendar}=await fixture({paid});
  t.after(()=>db.close());
  const {waiting}=await roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false});
  await db.query(`INSERT INTO mis_final_roster_months(site_key,month,site,locked_at,locked_by) VALUES('sasti ob','2026-12','Sasti OC',NOW(),'director.one')`);
- await refused(roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr}),423,/Sasti OC .* locked for salary/);
+ paid.reason='The bank file BF-0001 of Sasti OC for December 2026 went to the bank. A fix for this month cannot reach pay.';
+ await refused(roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr}),423,/BF-0001 of Sasti OC/);
  assert.deepEqual(await calendar(),[],'not even the site that is not locked');
  await refused(roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr}),400,/cancelled/);
+ // Locked for salary but not paid: the holiday is saved and waits for the re-run (owner, 5 Dec 2026).
+ paid.reason='';clock.now+=61_000;
+ const again=(await roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false})).waiting;
+ assert.equal((await roster.verifyHoliday({id:again.id,otp:otps.at(-1).otp,...hr})).holidays.length,2);
+ assert.equal((await calendar()).length,2);
  const silent=await fixture({deliver:false});
  t.after(()=>silent.db.close());
  await refused(silent.roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false}),409,/Mohit Chadda \/ Manish Chadda have no Telegram or mobile registered/);

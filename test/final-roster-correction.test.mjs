@@ -35,7 +35,7 @@ test('the rule: six reasons each way, P or HD to A, A to P, OTP only for A to P 
 });
 
 const vlb=(date,number,name)=>({caliberCode:'CMPL'+number,employeeName:name,date,shift:'S1',site:'Majri OC',siteKey:'majri ob',logBooks:['VLB'],logBook:'VLB',trips:9,hours:8});
-const fixture=async({deliver=true,sendPdf=null,approvers=[{level:4,scope:'*',login:'director.one'}]}={})=>{
+const fixture=async({deliver=true,paid={reason:''},sendPdf=null,approvers=[{level:4,scope:'*',login:'director.one'}]}={})=>{
  const db=new PGlite();
  await db.exec(`CREATE TABLE mis_attendance_days(site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT,level SMALLINT NOT NULL DEFAULT 1,status TEXT,PRIMARY KEY(site_key,book_date));
   CREATE TABLE mis_attendance_masters(id BIGSERIAL PRIMARY KEY,kind TEXT,site TEXT,caliber_code TEXT,book_kind TEXT,from_date DATE,to_date DATE,deleted_at TIMESTAMPTZ);
@@ -44,7 +44,7 @@ const fixture=async({deliver=true,sendPdf=null,approvers=[{level:4,scope:'*',log
  const pool={query,connect:async()=>({query,release(){}})};
  const clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[];
  const people=[{number:'8812',name:'Ramesh Driver',designation:'Dumper Operator'},{number:'2602',name:'Anita Wankhede',designation:'Store keeper'}];
- const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>'',
+ const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>'',monthPaid:async()=>paid.reason,
   attendanceRead:async()=>({otDuties:[vlb('2026-11-10','8812','Ramesh Driver'),vlb('2026-11-11','8812','Ramesh Driver')],attendanceEquipment:[]}),
   readIndex:async()=>({byNumber:new Map(people.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))}),
   readPunches:async()=>({days:[{caliberCode:'2602',date:'2026-11-10',inTime:'09:00',outTime:'18:00',site:'Majri OC',source:'machine'}],machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),
@@ -101,8 +101,8 @@ test('Present is made Absent at once, for a driver and for other staff; Absent i
  assert.deepEqual(audit.corrections.map(c=>[c.number,c.date,c.to,c.status]).sort(),[['2602','2026-11-10','A','live'],['8812','2026-11-10','A','replaced'],['8812','2026-11-10','P','live'],['8812','2026-11-12','P','live']]);
 });
 
-test('the OTP stops after 60 minutes, and a month locked for salary is not changed until a Director unlocks it',async t=>{
- const {db,roster,clock,otps,hr}=await fixture();
+test('the OTP stops after 60 minutes; a month locked for salary takes the fix and it waits for the re-run, a month paid does not',async t=>{
+ const paid={reason:''},{db,roster,clock,otps,hr}=await fixture({paid});
  t.after(()=>db.close());
  const asked=await roster.correct({site:'Majri OC',date:'2026-11-12',number:'8812',to:'P',reason:TO_P,remark:REMARK,...hr});
  clock.now+=61*60000;
@@ -110,11 +110,32 @@ test('the OTP stops after 60 minutes, and a month locked for salary is not chang
  assert.equal((await markOf(roster,'8812','2026-11-12')).mark,'A');
  for(const which of [1,2])await roster.markFinal({site:'Majri OC',month:'2026-11',roster:which,final:true,...hr});
  await roster.lock({site:'Majri OC',month:'2026-11',...hr});
- await refused(roster.correct({site:'Majri OC',date:'2026-11-10',number:'8812',to:'A',reason:TO_A,remark:REMARK,...hr}),423,/locked for salary. A Director unlocks it with an OTP/);
- await refused(roster.correct({site:'Majri OC',date:'2026-11-12',number:'8812',to:'P',reason:TO_P,remark:REMARK,...hr}),423);
- const unlock=await roster.requestUnlock({site:'Majri OC',month:'2026-11',reason:'A Present day is to be made Absent',...hr});
- await roster.verifyUnlock({id:unlock.id,otp:otps[1].otp,...hr});
- assert.equal((await roster.correct({site:'Majri OC',date:'2026-11-10',number:'8812',to:'A',reason:TO_A,remark:REMARK,...hr})).done,true,'unlock first, then the change is allowed');
+ // Owner, 5 Dec 2026: no unlock first. Present to Absent is saved, Absent to Present waits for the OTP; the locked marks do not change.
+ const locked=await roster.siteRoster({site:'Majri OC',month:'2026-11'}),lockedSalary=await roster.salary({site:'Majri OC',month:'2026-11'});
+ clock.now+=61_000;
+ const toA=await roster.correct({site:'Majri OC',date:'2026-11-10',number:'8812',to:'A',reason:TO_A,remark:REMARK,...hr});
+ assert.equal(toA.done,true);
+ const toP=await roster.correct({site:'Majri OC',date:'2026-11-12',number:'8812',to:'P',reason:TO_P,remark:REMARK,...hr});
+ assert.equal(toP.done,false);
+ assert.equal((await roster.verifyCorrection({id:toP.correction.id,otp:otps.at(-1).otp,...hr})).done,true);
+ const many=await roster.correctMany({site:'Majri OC',items:[{number:'2602',date:'2026-11-10',to:'A',reason:TO_A,remark:REMARK}],...hr});
+ assert.equal(many.done,true);
+ const waiting=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).waiting;
+ assert.deepEqual(waiting.map(w=>[w.kind,w.number,w.date,w.what,w.takenBack,w.sanctionedBy]).sort(),[
+  ['correction','2602','2026-11-10','Present made Absent',false,''],['correction','8812','2026-11-10','Present made Absent',false,''],['correction','8812','2026-11-12','Absent made Present',false,'Mohit Chadda / Manish Chadda']]);
+ assert.deepEqual((await roster.siteRoster({site:'Majri OC',month:'2026-11'})).people,locked.people,'the locked marks are unchanged');
+ assert.deepEqual(await roster.salary({site:'Majri OC',month:'2026-11'}),lockedSalary);
+ // Taken back after the lock: the fix still shows, with takenBack.
+ clock.now+=61_000;
+ await roster.correct({site:'Majri OC',date:'2026-11-12',number:'8812',to:'A',reason:TO_A,remark:REMARK,...hr});
+ const undone=(await roster.waitingForRerun({site:'Majri OC',month:'2026-11'})).filter(w=>w.number==='8812'&&w.date==='2026-11-12');
+ assert.deepEqual(undone.map(w=>[w.what,w.takenBack]).sort(),[['Absent made Present',true],['Present made Absent',false]]);
+ // A bank file that went to the bank closes the month to every fix.
+ paid.reason='The bank file BF-0001 of Majri OC for November 2026 went to the bank. A fix for this month cannot reach pay.';
+ clock.now+=61_000;
+ await refused(roster.correct({site:'Majri OC',date:'2026-11-10',number:'8812',to:'A',reason:TO_A,remark:REMARK,...hr}),423,/BF-0001/);
+ await refused(roster.correctMany({site:'Majri OC',items:[{number:'8812',date:'2026-11-11',to:'A',reason:TO_A,remark:REMARK}],...hr}),423,/BF-0001/);
+ await refused(roster.correct({site:'Majri OC',date:'2026-11-12',number:'2602',to:'P',reason:TO_P,remark:REMARK,...hr}),423,/BF-0001/);
 });
 
 test('no OTP can be sent when Mohit and Manish Chadda have no Telegram or mobile: nothing is saved',async t=>{

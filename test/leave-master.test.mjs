@@ -115,7 +115,7 @@ test('the roster marks a leave day L or LWP for other staff, and a paid leave da
 });
 
 const fixture=async()=>{
- const db=new PGlite();
+ const db=new PGlite(),paid={reason:''};
  await db.exec('CREATE TABLE mis_attendance_days(site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT,level SMALLINT NOT NULL DEFAULT 1,status TEXT,PRIMARY KEY(site_key,book_date));');
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
@@ -124,20 +124,20 @@ const fixture=async()=>{
  const siteOf={2602:'majri ob',8812:'majri ob'},otps=[];
  const readIndex=async()=>({byNumber:new Map(STAFF_PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:[siteOf[p.number]]}]]))});
  let roster=null;
- const leave=createLeaveMaster({pool,readIndex,now:()=>clock.now,monthLocked:place=>roster.monthLocked(place),approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
+ const leave=createLeaveMaster({pool,readIndex,now:()=>clock.now,monthPaid:place=>roster.monthPaid(place),approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  // A change of the rule or of a site's work type, made the only way there is: asked, then the Director's OTP entered.
  const change=async(body,by={login:'hr.one',name:'HR One'})=>{clock.now+=61_000;const request=await leave.requestChange({body,...by});return leave.verifyChange({id:request.id,otp:otps.at(-1).otp,...by});};
- roster=createFinalRoster({pool,now:()=>clock.now,readIndex,leaveFor:place=>leave.forSite(place),attendanceRead:async()=>({otDuties:[],attendanceEquipment:[]}),
+ roster=createFinalRoster({pool,now:()=>clock.now,monthPaid:async()=>paid.reason,readIndex,leaveFor:place=>leave.forSite(place),attendanceRead:async()=>({otDuties:[],attendanceEquipment:[]}),
   readPunches:async({from,to})=>({days:punches.filter(p=>p.date>=from&&p.date<=to).map(p=>({...p,site:'Majri OC',source:'machine'})),machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),
   hrFinal:async()=>({attendance:[]}),hrLeaveOd:async()=>({leaves:[],ods:[]}),
   approvers:async()=>[{level:4,scope:'*',login:'director.one'}],deliverOtp:async({logins})=>({sentTo:logins,channels:['telegram'],failures:[]})});
- return {db,pool,leave,roster,clock,siteOf,otps,change,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,leave,roster,clock,siteOf,otps,change,paid,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
-test('a leave is entered for other staff, the roster pays what was earned, and a locked month cannot change',async t=>{
- const {db,leave,roster,clock,otps,change,hr}=await fixture();
+test('a leave is entered for other staff, the roster pays what was earned, a locked month takes the leave and it waits for the re-run',async t=>{
+ const {db,leave,roster,clock,otps,change,paid,hr}=await fixture();
  t.after(()=>db.close());
  const all={sites:null};
  const start=await leave.overview({month:'2026-11',scope:{sites:['majri ob','sasti ob']}});
@@ -187,15 +187,23 @@ test('a leave is entered for other staff, the roster pays what was earned, and a
  await change({what:'site-type',site:'Majri OC',workType:'OB',reason:'It is an OB contract'});
  const log=(await db.query('SELECT what,reason,by_login FROM mis_leave_rule_log ORDER BY id')).rows;
  assert.deepEqual([log.length,log[0].what,log[0].reason,log[0].by_login],[4,'rule','Trial of a new rule · OTP of director.one','hr.one'],'every change is kept with who asked and whose OTP made it');
- // Locked for salary: the leave of that month cannot change.
+ // Locked for salary: a leave of that month is still entered or removed (owner, 5 Dec 2026); it waits for the re-run.
  await db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) SELECT 'majri ob',d::date,'Majri OC',5,'locked' FROM generate_series('2026-11-01'::date,'2026-11-30'::date,interval '1 day') AS d");
  for(const which of [1,2])await roster.markFinal({site:'Majri OC',month:'2026-11',roster:which,final:true,...hr});
  await roster.lock({site:'Majri OC',month:'2026-11',...hr});
  const salary=(await roster.salary({site:'Majri OC',month:'2026-11'})).employees.find(e=>e.number==='2602');
  assert.deepEqual([salary.present,salary.paidLeave,salary.unpaidLeave,salary.payableDays],[15,2,3,17]);
- await refused(leave.remove({id:saved.id,reason:'Entered by mistake',...hr,scope:all}),423,/locked for salary/);
- await refused(leave.add({site:'Majri OC',number:'2602',body:{fromDate:'2026-11-25',toDate:'2026-11-26',reason:'Late entry'},...hr}),423);
- await refused(leave.add({site:'Majri OC',number:'2602',body:{fromDate:'2026-11-29',toDate:'2026-12-01',reason:'Crosses the locked month'},...hr}),423);
+ clock.now+=61_000;
+ assert.equal((await leave.remove({id:saved.id,reason:'Entered by mistake',...hr,scope:all})).removed,true);
+ const late=await leave.add({site:'Majri OC',number:'2602',body:{fromDate:'2026-11-25',toDate:'2026-11-26',reason:'Late entry'},...hr});
+ const waiting=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).waiting;
+ assert.deepEqual(waiting.map(w=>[w.kind,w.number,w.what,w.takenBack]).sort(),[['leave','2602','Leave added: 2026-11-25 to 2026-11-26',false],['leave','2602','Leave removed: 2026-11-16 to 2026-11-20',false]]);
+ assert.deepEqual((await roster.salary({site:'Majri OC',month:'2026-11'})).employees.find(e=>e.number==='2602'),salary,'what payroll reads is unchanged until the re-run');
+ // A bank file that went to the bank closes the month to the leave.
+ paid.reason='The bank file BF-0001 of Majri OC for November 2026 went to the bank. A fix for this month cannot reach pay.';
+ await refused(leave.remove({id:late.id,reason:'Entered by mistake',...hr,scope:all}),423,/BF-0001/);
+ await refused(leave.add({site:'Majri OC',number:'2602',body:{fromDate:'2026-11-29',toDate:'2026-12-01',reason:'Crosses the paid month'},...hr}),423,/BF-0001/);
+ paid.reason='';
  // December still reads November, now as it was locked.
  const after=(await roster.siteRoster({site:'Majri OC',month:'2026-12'})).people.find(p=>p.number==='2602');
  assert.deepEqual([after.leave.earnedDays,after.leave.paidTaken],[16,2]);
@@ -260,7 +268,7 @@ test('Leave Master: off the Masters menu (owner, 30 Nov 2026), the routes kept f
  assert.equal((await call('POST /api/leave-master/change',{body:{what:'site-type',site:'Sasti OC',workType:'Coal',reason:'Not a site of this login'}})).status,403,'a site\'s work type is asked only for a site of the login');
  assert.equal(calls.length,1);
  const server=source('server.mjs'),main=source('src/main.jsx');
- assert.ok(server.includes('const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});'));
+ assert.ok(server.includes('const leaveMaster=createLeaveMaster({pool,monthPaid:place=>finalRoster.monthPaid(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});'));
  assert.ok(server.includes('leaveFor:place=>leaveMaster.forSite(place)'));
  assert.doesNotMatch(main,/'Leave Master'|<LeaveMaster /);
  assert.doesNotMatch(source('src/mis-navigation.mjs'),/leave-master/);

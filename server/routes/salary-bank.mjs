@@ -101,6 +101,14 @@ export function createSalaryBank({pool,salary,approvers=async()=>[],loginNames=a
   await ensure();
   return (await db.query('SELECT file_no FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 AND scheme=$3 ORDER BY exported_at,id LIMIT 1',[at.siteKey,at.month,at.scheme])).rows[0]?.file_no||'';
  }
+ // Whether a bank file of any scheme went to the bank for the site and month: the reason a fix cannot reach pay, or ''.
+ async function paidFor({site,month}){
+  const name=knownSite(site);
+  if(!name||!validMonth(month))return '';
+  await ensure();
+  const file=(await pool.query('SELECT file_no FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 ORDER BY exported_at,id LIMIT 1',[canonicalSiteName(name),month])).rows[0]?.file_no;
+  return file?`The bank file ${file} of ${name} for ${monthLabel(month)} went to the bank. A fix for this month cannot reach pay.`:'';
+ }
  // The approved sheet is opened again (only possible before any export): its waiting lines are withdrawn; the
  // approval that follows writes them again. The other scheme's lines are not touched.
  const onReopened=(client,run,{at})=>client.query("UPDATE mis_salary_payments SET cancelled_at=$3,cancelled_why='Approved sheet opened again' WHERE site_key=$1 AND month=$2 AND calc_no=$4 AND cancelled_at IS NULL AND file_id IS NULL",[run.site_key,run.month,at,run.calc_no]);
@@ -219,7 +227,7 @@ export function createSalaryBank({pool,salary,approvers=async()=>[],loginNames=a
    return {saved:check.entries.length,added:added.map(entry=>`${entry.login} (${scopeLabel(entry.scope)})`),removed:removed.map(row=>`${row.login} (${scopeLabel(row.scope)})`)};
   });
  }
- return {ensure,financeList,onApproved,onLedgerReleased,onReopened,exportedFor,releasedOf,bankFile,exportFile,download,financeOverview,financeSave};
+ return {ensure,financeList,onApproved,onLedgerReleased,onReopened,exportedFor,paidFor,releasedOf,bankFile,exportFile,download,financeOverview,financeSave};
 }
 
 export function registerSalaryBank(app,{bank,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

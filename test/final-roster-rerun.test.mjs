@@ -93,3 +93,25 @@ test('relockForRerun: keeps roster 1 and 2, locks again with a new snapshot and 
  assert.deepEqual(after.salary,salaryLines(run.live));
  assert.deepEqual(Object.keys(after).filter(k=>!['locked','state','unlockRequest','directors'].includes(k)).sort(),Object.keys(before).filter(k=>!['locked','state','unlockRequest','directors'].includes(k)).sort(),'the snapshot keeps the shape lock writes');
 });
+
+test('waitingForRerun: empty before the lock, lists every fix made after it, and is empty again once the month is locked anew',async t=>{
+ const {db,pool,roster,hr,clock}=await fixture();
+ t.after(()=>db.close());
+ assert.deepEqual(await roster.waitingForRerun({site:'Majri OC',month:'2026-11'}),[],'an unlocked month has nothing waiting');
+ await lockIt(roster,hr);
+ assert.deepEqual((await roster.siteRoster({site:'Majri OC',month:'2026-11'})).waiting,[]);
+ clock.now+=61_000;
+ const at=new Date(clock.now).toISOString();
+ await db.query(`INSERT INTO mis_public_holidays(holiday_date,name,scope,created_by,created_name,created_at,sanctioned_by) VALUES('2026-11-24','Local fair','Majri OC','hr.one','HR One',$1,'Mohit Chadda / Manish Chadda'),('2026-12-08','Next month','Majri OC','hr.one','HR One',$1,''),('2026-11-25','Other site','Sasti OC','hr.one','HR One',$1,'')`,[at]);
+ await db.query(`CREATE TABLE mis_leave_records(id BIGSERIAL PRIMARY KEY,site_key TEXT,employee_number TEXT,employee_name TEXT,from_date DATE,to_date DATE,created_by TEXT,created_name TEXT,created_at TIMESTAMPTZ,deleted_by TEXT,deleted_name TEXT,deleted_at TIMESTAMPTZ)`);
+ await db.query(`INSERT INTO mis_leave_records(site_key,employee_number,employee_name,from_date,to_date,created_by,created_name,created_at,deleted_at) VALUES('majri ob','2602','Anita Wankhede','2026-11-16','2026-11-17','hr.one','HR One',$1,$1)`,[at]);
+ const waiting=await roster.waitingForRerun({site:'Majri OC',month:'2026-11'});
+ assert.deepEqual(waiting.map(w=>[w.kind,w.name,w.date,w.what,w.by,w.sanctionedBy,w.takenBack]).sort(),[
+  ['holiday','Local fair','2026-11-24','Holiday added','HR One','Mohit Chadda / Manish Chadda',false],
+  ['leave','Anita Wankhede','2026-11-16','Leave added: 2026-11-16 to 2026-11-17','HR One','',true]]);
+ // The re-run locks the month anew: the lock time moves on, so nothing waits any more.
+ const run=await roster.rerunRoster({site:'Majri OC',month:'2026-11'});
+ clock.now+=3_600_000;
+ await roster.relockForRerun(pool,{site:'Majri OC',month:'2026-11',live:run.live,expectLockedAt:run.lockedAt,by:{login:'director.one',name:'Director One'},rerunId:randomUUID()});
+ assert.deepEqual(await roster.waitingForRerun({site:'Majri OC',month:'2026-11'}),[]);
+});

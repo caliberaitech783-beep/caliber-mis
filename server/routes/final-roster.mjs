@@ -103,8 +103,11 @@ const monthBefore=month=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month
 //   Holiday Master dates from HR Pulse. HR holidays apply to Driver / Operator and Other Staff rosters.
 //   Leave, OD and VTC left Pulse-II's Masters menu on 30 Nov 2026; the Leave Master and OD Master records saved before still count.
 // salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
+// monthPaid({site,month}) → why no fix can be made for the month: a bank file of it went to the bank (server/routes/salary-bank.mjs), or ''.
+//   Until then a Present/Absent correction, a single-punch decision, a PH Master holiday and a Leave Master leave are made on a locked roster
+//   too (owner, 5 Dec 2026); the locked snapshot is not changed, they wait for the re-run of the month (waitingForRerun).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
- deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now()),
+ deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',monthPaid=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now()),
  sendPdf=null,buildHolidayPdf=buildHolidayResultPdf,buildCorrectionPdf=buildCorrectionResultPdf}){
  let schema=null;
  const ensure=()=>schema??=pool.query(FINAL_ROSTER_SCHEMA).catch(error=>{schema=null;throw error;});
@@ -306,12 +309,14 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   await ensure();
   const row=await readState(pool,at.siteKey,month),state=stateOf(row);
   const request=row?.locked_at?await liveUnlock(at.siteKey,month):null;
-  if(row?.locked_at&&row.snapshot)return {...row.snapshot,locked:true,state,unlockRequest:request,directors:approversFor(await approvers(),at.site,4)};
+  if(row?.locked_at&&row.snapshot)return {...row.snapshot,locked:true,state,unlockRequest:request,directors:approversFor(await approvers(),at.site,4),waiting:await waitingForRerun({site:at.site,month})};
   const roster=await liveRoster(at),noPunch=punchRefusal(roster);
   return {...roster,locked:false,state,correctionRequests:await waitingCorrections(at.siteKey,at.range),
    refusals:{roster1:finalRefusal(1,state,roster.summary),roster2:noPunch||finalRefusal(2,state,roster.summary),lock:noPunch||lockRefusal(state,roster.summary)}};
  }
  const refuseLocked=async(db,siteKey,month)=>{if((await readState(db,siteKey,month))?.locked_at)throw fail(423,`The roster of ${monthLabel(month)} is locked for salary. A Director unlocks it with an OTP.`);};
+ // A fix on a locked month is made and waits for the re-run; only a month whose bank file went to the bank is closed to it.
+ const refusePaid=async(site,month)=>{const why=await monthPaid({site,month});if(why)throw fail(423,why);};
 
  // HR decides a single punch: Present, Half day or Absent, with a reason. Every decision is kept (who, when, why);
  // a later one on the same day replaces the earlier one, which stays in the audit report.
@@ -322,7 +327,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(why.length<REASON_MIN)throw fail(400,`Write why (at least ${REASON_MIN} letters). It is kept for audit.`);
   if(!no)throw fail(400,'Choose the employee.');
   await ensure();
-  await refuseLocked(pool,at.siteKey,at.month);
+  await refusePaid(at.site,at.month);
   const roster=await liveRoster(at),line=roster.people.find(p=>p.number===no),day=line?.days[date];
   if(!line||line.category!==STAFF)throw fail(409,'This person is not other staff of the site. A driver or operator is judged by the trip card.');
   if(!day?.single)throw fail(409,'This day has no single punch to decide (only In or only Out).');
@@ -330,7 +335,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // decided again as Present or Half day here; it is made Present with the OTP (correct, below).
   if(day.mark==='A'&&decision!=='A')throw fail(409,`This single punch is Absent now. Absent to Present needs the OTP of ${CORRECTION_OTP_NAME}: use "Change Present to Absent, or Absent to Present" on this page.`);
   return transaction(async client=>{
-   await refuseLocked(client,at.siteKey,at.month);
+   await refusePaid(at.site,at.month);
    await client.query('UPDATE mis_roster_punch_sanctions SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,date,no,iso(),who]);
    await client.query(`INSERT INTO mis_roster_punch_sanctions(site_key,site,book_date,employee_number,employee_name,designation,in_time,out_time,decision,reason,decided_by,decided_name,decided_at)
     VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[at.siteKey,at.site,date,no,line.name,line.designation,day.inTime||'',day.outTime||'',decision,why,who,clean(name,80)||who,iso()]);
@@ -371,15 +376,16 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  // ---- PH Master (owner, 4 Dec 2026): "OTP ONLY TO MOHIT CHADDA AND NOT TO ANYBODY", valid 60 minutes ----
  // Nothing enters the calendar and nothing leaves it without his OTP. A request names the holiday and every site with its
  // date; ONE OTP sanctions all of them. The person who asked, or Mohit / Manish Chadda, enters it. A holiday changes the roster of
- // every site it covers: refused while one of them is locked for that month, when asked and again when the OTP is entered.
- const lockedUnder=async(db,scope,month)=>(await db.query('SELECT site FROM mis_final_roster_months WHERE month=$1 AND locked_at IS NOT NULL',[month])).rows.map(r=>r.site).filter(site=>scopeCovers(scope,site));
+ // every site it covers: refused only when a bank file of one of them went to the bank for that month, when asked and again when the OTP
+ // is entered. On a month locked for salary it is saved and waits for the re-run (owner, 5 Dec 2026).
+ const paidUnder=async(scope,month)=>{const why=[];for(const site of SITES.filter(site=>scopeCovers(scope,site))){const one=await monthPaid({site,month});if(one&&!why.includes(one))why.push(one);}return why;};
  const holidayPlace=(entry,scope,administrator,verb)=>{
   if(entry.wide&&!administrator)throw fail(403,`A holiday for a region or for all sites is ${verb} by an MIS administrator.`);
   if(!entry.wide)requireLogBookSite(scope,entry.scope);
  };
  const holidayHeld=async(db,entry)=>{
-  const held=await lockedUnder(db,entry.scope,entry.date.slice(0,7));
-  if(held.length)throw fail(423,`The roster of ${held.join(', ')} for ${monthLabel(entry.date.slice(0,7))} is locked for salary. A Director unlocks it first.`);
+  const paid=await paidUnder(entry.scope,entry.date.slice(0,7));
+  if(paid.length)throw fail(423,paid.join(' '));
  };
  // ---- No double (owner, 5 Dec 2026: "show me how many holidays we have already marked. Otherwise, it should not become
  // double") ---- The holidays already marked are the PH Master's own lines and the older list HR Pulse still sends.
@@ -591,7 +597,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
 
  // ---- Present ↔ Absent corrections (owner, 4 Dec 2026; shared/roster-correction.mjs) ----
  // P → A is saved at once. A → P (also the way a P → A is taken back) waits for the OTP of Mohit / Manish Chadda, 60 minutes.
- // A month locked for salary is refused: a Director unlocks it first.
+ // A month locked for salary takes them too and they wait for the re-run (owner, 5 Dec 2026); a month whose bank file went to the bank is closed.
  const liveCorrections=async(db,siteKey,range)=>{
   try{return (await db.query(`SELECT employee_number AS number,book_date::text AS date,to_mark AS "to",reason,remark,requested_by AS by,requested_name AS name,COALESCE(used_at,requested_at) AS at
    FROM mis_roster_day_corrections WHERE status='live' AND replaced_at IS NULL AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date`,[siteKey,range.from,range.to])).rows;}
@@ -609,7 +615,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const at=place(site,date.slice(0,7)),who=lower(login),no=employeeNumber(number),why=clean(reason,600),note=clean(remark,500);
   if(!no)throw fail(400,'Choose the employee.');
   await ensure();
-  await refuseLocked(pool,at.siteKey,at.month);
+  await refusePaid(at.site,at.month);
   if(date>today())throw fail(409,'This date has not arrived.');
   const roster=await liveRoster(at),line=roster.people.find(p=>p.number===no),day=line?.days[date];
   if(!line||!day)throw fail(409,'This person is not on the roster of the site for this month.');
@@ -618,7 +624,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const id=randomUUID(),requestedName=clean(name,80)||who,at_=iso();
   const values=[id,at.siteKey,at.site,date,no,line.name,day.mark,to,why,note,who,requestedName,at_];
   if(!correctionNeedsOtp(to))return transaction(async client=>{
-   await refuseLocked(client,at.siteKey,at.month);
+   await refusePaid(at.site,at.month);
    await retire(client,at.siteKey,date,no,at_,id);
    const saved=(await client.query(`INSERT INTO mis_roster_day_corrections(id,site_key,site,book_date,employee_number,employee_name,from_mark,to_mark,reason,remark,requested_by,requested_name,requested_at,status)
     VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,'live') RETURNING ${CORRECTION_COLUMNS}`,values)).rows[0];
@@ -646,7 +652,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(list.some(item=>!validDate(item?.date))||months.size!==1)throw fail(400,'Choose days of one month.');
   const at=place(site,[...months][0]),who=lower(login),requestedName=clean(name,80)||who,at_=iso();
   await ensure();
-  await refuseLocked(pool,at.siteKey,at.month);
+  await refusePaid(at.site,at.month);
   const roster=await liveRoster(at),seen=new Set(),rows=[];
   for(const item of list){
    const no=employeeNumber(item.number),date=item.date,why=clean(item.reason,600),note=clean(item.remark,500),line=no?roster.people.find(p=>p.number===no):null,day=line?.days[date];
@@ -671,7 +677,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   }
   return transaction(async client=>{
-   await refuseLocked(client,at.siteKey,at.month);
+   await refusePaid(at.site,at.month);
    if(stale.length)await client.query("UPDATE mis_roster_day_corrections SET status='cancelled' WHERE id=ANY($1::uuid[]) AND status='sent'",[stale]);
    const values=r=>[r.id,at.siteKey,at.site,r.date,r.no,r.name,r.from,r.to,r.why,r.note,who,requestedName,at_];
    const saved=[],waits=[];
@@ -709,7 +715,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
     await client.query('COMMIT');
     throw fail(400,check.message);
    }
-   await refuseLocked(client,row.site_key,row.date.slice(0,7));
+   await refusePaid(row.site,row.date.slice(0,7));
    const made=[];
    for(const r of open){
     await retire(client,r.site_key,r.date,r.employee_number,at_,r.id);
@@ -811,7 +817,38 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(date.slice(0,7))} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
   }catch(error){if(missing(error))return '';throw error;}
  }
- // The Leave Master asks before a leave changes: nothing of a month locked for salary changes.
+ // What was fixed after the month was locked and so is not in the locked roster yet: waits for the re-run of the month.
+ // Every row changed after the lock time of the snapshot, whatever its kind; takenBack: the fix was undone, replaced or deleted since.
+ // A holiday or leave that stood at the lock and was removed after it is a removal (takenBack false); one added after the lock and removed again is takenBack.
+ const MARKS={P:'Present',A:'Absent',HD:'Half day',MP:'Missing punch'};
+ const sinceLock=async(sql,params)=>{try{return (await pool.query(sql,params)).rows;}catch(error){if(missing(error))return [];throw error;}};
+ async function waitingForRerun({site,month}){
+  const at=place(site,month);
+  await ensure();
+  const lock=(await readState(pool,at.siteKey,month))?.locked_at;
+  if(!lock)return [];
+  const since=new Date(lock).toISOString(),range=monthRange(month),out=[];
+  for(const r of await sinceLock(`SELECT employee_number,employee_name,book_date::text AS date,from_mark,to_mark,requested_by,requested_name,COALESCE(used_at,requested_at) AS at,sent_to,replaced_at
+   FROM mis_roster_day_corrections WHERE status='live' AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date AND (COALESCE(used_at,requested_at)>$4::timestamptz OR replaced_at>$4::timestamptz)`,[at.siteKey,range.from,range.to,since]))
+   out.push({kind:'correction',number:r.employee_number,name:r.employee_name,date:r.date,what:`${MARKS[r.from_mark]||r.from_mark} made ${MARKS[r.to_mark]||r.to_mark}`,by:r.requested_name||r.requested_by,at:r.at,sanctionedBy:correctionNeedsOtp(r.to_mark)?otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME:'',takenBack:Boolean(r.replaced_at)});
+  for(const r of await sinceLock(`SELECT employee_number,employee_name,book_date::text AS date,decision,decided_by,decided_name,decided_at,replaced_at
+   FROM mis_roster_punch_sanctions WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date AND (decided_at>$4::timestamptz OR replaced_at>$4::timestamptz)`,[at.siteKey,range.from,range.to,since]))
+   out.push({kind:'single punch',number:r.employee_number,name:r.employee_name,date:r.date,what:`Single punch decided ${MARKS[r.decision]||r.decision}`,by:r.decided_name||r.decided_by,at:r.decided_at,sanctionedBy:'',takenBack:Boolean(r.replaced_at)});
+  for(const r of await sinceLock(`SELECT name,scope,holiday_date::text AS date,created_name,created_by,created_at,sanctioned_by,deleted_name,deleted_by,deleted_at
+   FROM mis_public_holidays WHERE holiday_date BETWEEN $1::date AND $2::date AND (created_at>$3::timestamptz OR deleted_at>$3::timestamptz)`,[range.from,range.to,since])){
+   if(!scopeCovers(r.scope,at.site))continue;
+   const added=new Date(r.created_at)>new Date(since);
+   out.push({kind:'holiday',number:'',name:r.name,date:r.date,what:added?'Holiday added':'Holiday removed',by:added?r.created_name||r.created_by:r.deleted_name||r.deleted_by,at:added?r.created_at:r.deleted_at,sanctionedBy:r.sanctioned_by||PH_OTP_NAME,takenBack:added&&Boolean(r.deleted_at)});
+  }
+  for(const r of await sinceLock(`SELECT employee_number,employee_name,from_date::text AS "from",to_date::text AS "to",created_name,created_by,created_at,deleted_name,deleted_by,deleted_at
+   FROM mis_leave_records WHERE site_key=$1 AND from_date<=$3::date AND to_date>=$2::date AND (created_at>$4::timestamptz OR deleted_at>$4::timestamptz)`,[at.siteKey,range.from,range.to,since])){
+   const added=new Date(r.created_at)>new Date(since);
+   out.push({kind:'leave',number:r.employee_number,name:r.employee_name,date:r.from,what:`${added?'Leave added':'Leave removed'}: ${r.from} to ${r.to}`,by:added?r.created_name||r.created_by:r.deleted_name||r.deleted_by,at:added?r.created_at:r.deleted_at,sanctionedBy:'',takenBack:added&&Boolean(r.deleted_at)});
+  }
+  return out.sort((a,b)=>new Date(a.at)-new Date(b.at));
+ }
+ // monthLocked: why a month locked for salary is closed to the screens that still need it open (salary approval, salary sheet).
+ // The Leave Master asks monthPaid instead: a leave of a locked month is saved and waits for the re-run.
  async function monthLocked({site,month}){
   const name=knownSite(site);
   if(!name||!validMonth(month))return '';
@@ -819,7 +856,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
+ return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:place=>monthPaid(place),waitingForRerun};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
