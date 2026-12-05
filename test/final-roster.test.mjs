@@ -253,11 +253,11 @@ test('a site and month is read live, decided, marked final, locked for salary an
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-02',number:'2602',decision:'P',reason:'Forgot to punch out',...hr}),409,/no single punch/);
  await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'8812',decision:'P',reason:'Forgot to punch out',...hr}),409,/judged by the trip card/);
  assert.deepEqual(await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'CMPL2602',decision:'A',reason:'Left without telling anyone',...hr}),{site:'Majri OC',date:'2026-11-04',number:'2602',name:'Anita Wankhede',decision:'A',before:'MP'});
- // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): not by deciding the punch again.
- await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs Mohit Chadda's OTP/);
- await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'HD',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs Mohit Chadda's OTP/);
+ // Absent to Present needs the OTP of Mohit / Manish Chadda on every path (owner, 4 Dec 2026): not by deciding the punch again.
+ await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs the OTP of Mohit Chadda \/ Manish Chadda/);
+ await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'HD',reason:'Machine was down at closing time',login:'hr.two',name:'HR Two'}),409,/Absent to Present needs the OTP of Mohit Chadda \/ Manish Chadda/);
  const present=await roster.correct({site:'Majri OC',date:'2026-11-04',number:'2602',to:'P',reason:CORRECTION_REASONS.P[2],remark:'Machine was down at closing time',login:'hr.two',name:'HR Two'});
- assert.deepEqual(otps.at(-1).logins,['mohitchadda']);
+ assert.deepEqual(otps.at(-1).logins,['mohitchadda','manishchadda']);
  await roster.verifyCorrection({id:present.correction.id,otp:otps.at(-1).otp,login:'hr.two'});
  const audit=await roster.sanctions({month:'2026-11',scope:{sites:null}});
  assert.equal(audit.decisions,1);

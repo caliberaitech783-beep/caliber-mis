@@ -5,13 +5,19 @@
 // Nov, unlock first and then change to be allowed. From P to A is allowed without OTP and A to P only with Mohit Chadda OTP",
 // with the two reason lists below, "yes for them also" (drivers and operators) and "make the OTP last for 60 min".
 //   P → A: saved at once, no OTP. A reason of the list and a remark are kept.
-//   A → P: an OTP goes to Mohit Chadda only (login mohitchadda): six digits, 60 minutes, single use, five wrong attempts.
+//   A → P: an OTP goes to Mohit Chadda and, since 5 Dec 2026, Manish Chadda (logins mohitchadda, manishchadda; owner: "add
+//          Manish Chadda along with my no for all the critical OTPs ... but OTP to Mohit and Manish only"): one OTP to both,
+//          either may give it. Six digits, 60 minutes, single use, five wrong attempts.
 //          This is also the only way a P → A correction is taken back.
 // A month locked for salary is not changed: a Director unlocks it with an OTP first (server/routes/final-roster.mjs).
 // The correction sits on the roster's day (drivers, operators and other staff alike); the trip card, its trips and hours
 // and the machine punches stay as they are. One live correction per person and day; every earlier one is kept for audit.
-export const CORRECTION_OTP_LOGINS=Object.freeze(['mohitchadda']);
-export const CORRECTION_OTP_NAME='Mohit Chadda';
+// The critical OTPs (this one, PH Master, the No-PH and Mess exemption lists, HR Pulse's Absent → Present) all read these two.
+export const CORRECTION_OTP_LOGINS=Object.freeze(['mohitchadda','manishchadda']);
+export const CORRECTION_OTP_NAME='Mohit Chadda / Manish Chadda';
+const OTP_PEOPLE=Object.freeze({mohitchadda:'Mohit Chadda',manishchadda:'Manish Chadda'});
+// The people an OTP really went to, by name (a request sent before 5 Dec 2026 went to Mohit Chadda alone): 'Mohit Chadda / Manish Chadda'.
+export const otpPeopleNames=(logins=[])=>[...new Set((logins||[]).map(login=>String(login||'').trim().toLowerCase()).filter(login=>OTP_PEOPLE[login]))].map(login=>OTP_PEOPLE[login]).join(' / ');
 export const CORRECTION_OTP_MINUTES=60;
 export const CORRECTION_REMARK_MIN=10;
 export const CORRECTION_REASONS=Object.freeze({
@@ -48,7 +54,7 @@ export function correctionRefusal({mark,to,reason,remark}){
 // is no longer the day's mark (the card or the punch changed since) changes nothing.
 export function correctedDay(day,fix){
  if(!day||!fix||!CORRECTION_FROM[fix.to]?.includes(day.mark))return day;
- const who=text(fix.name)||text(fix.by),otp=fix.to==='P'?` with ${CORRECTION_OTP_NAME}'s OTP`:'';
+ const who=text(fix.name)||text(fix.by),otp=fix.to==='P'?` with the OTP of ${CORRECTION_OTP_NAME}`:'';
  return {...day,mark:fix.to,...(fix.to==='A'?{ot:0}:{}),corrected:{from:day.mark,to:fix.to,reason:text(fix.reason),remark:text(fix.remark),by:who,at:fix.at||null},
   note:`${text(day.note)} · ${day.mark} made ${fix.to} by ${who}${otp}: ${text(fix.reason)} Remark: ${text(fix.remark)}`.replace(/^ · /,'')};
 }

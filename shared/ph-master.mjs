@@ -1,5 +1,7 @@
 // PH Master (owner, 4 Dec 2026, point 1 of "PH MASTER MODULE"): a holiday name, the sites ticked, a date for each ticked
 // site; "OTP ONLY TO MOHIT CHADDA AND NOT TO ANYBODY", valid 60 minutes ("MOHIT CHADDA OTP SHOULD BE VALID FOR 60 MIN").
+// Since 5 Dec 2026 the same OTP goes to Manish Chadda too, either may give it ("OTP to Mohit and Manish only"); once it is
+// entered the result goes out as a PDF (shared/sanction-results.mjs).
 // Nothing enters the Public Holiday calendar (mis_public_holidays), and nothing leaves it, without that OTP. One OTP
 // sanctions every site of the request. The calendar itself and how a holiday is paid: shared/final-roster.mjs.
 import {checkHoliday} from './final-roster.mjs';

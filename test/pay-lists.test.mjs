@@ -1,5 +1,5 @@
-// The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026, points 2 and 3
-// of "PH MASTER MODULE"). Made-up people.
+// The No-PH list and the Mess exemption list, site-wise (owner, 4 Dec 2026, points 2 and 3 of "PH MASTER MODULE"); from
+// 5 Dec 2026 both are sanctioned by the OTP of Mohit Chadda / Manish Chadda ("OTP to Mohit and Manish only"). Made-up people.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -9,8 +9,8 @@ import {salaryLine} from '../shared/salary-calc.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_OTP_MINUTES,PAY_LIST_HEADINGS,payListExpiresAt,readPayListSheet,payListChange,payListOtpText} from '../shared/pay-lists.mjs';
 
-test('the rule: two lists, the RHR sanctions No-PH, only Mohit Chadda sanctions Mess exemption, 60 minutes; the sheet and the change',()=>{
- assert.deepEqual([[...PAY_LIST_KINDS],PAY_LISTS['no-ph'].otp,PAY_LISTS['mess-exempt'].otp,PAY_LISTS['mess-exempt'].otpName,PAY_LIST_OTP_MINUTES],[['no-ph','mess-exempt'],'rhr','owner','Mohit Chadda',60]);
+test('the rule: two lists, both sanctioned by the OTP of Mohit or Manish Chadda, 60 minutes; the sheet and the change',()=>{
+ assert.deepEqual([[...PAY_LIST_KINDS],PAY_LISTS['no-ph'].otp,PAY_LISTS['mess-exempt'].otp,PAY_LISTS['no-ph'].otpName,PAY_LISTS['mess-exempt'].otpName,PAY_LIST_OTP_MINUTES],[['no-ph','mess-exempt'],'owner','owner','Mohit Chadda / Manish Chadda','Mohit Chadda / Manish Chadda',60]);
  assert.equal(payListExpiresAt(Date.parse('2026-12-04T10:00:00Z')),'2026-12-04T11:00:00.000Z');
  const sheet=readPayListSheet([['No-PH list, Majri OC'],[...PAY_LIST_HEADINGS],['CMPL101','Ram Kumar'],['cmll-0102','Sita Devi'],[103,''],['',''],['ABC','Nobody'],['CMPL101','Ram again']]);
  assert.equal(sheet.found,true);
@@ -22,7 +22,7 @@ test('the rule: two lists, the RHR sanctions No-PH, only Mohit Chadda sanctions 
  assert.deepEqual([change.added.map(p=>p.number),change.removed.map(p=>p.number),change.kept.map(p=>p.number)],[['103'],['101'],['102']]);
  const message=payListOtpText({kind:'no-ph',site:'Majri OC',requestedBy:'HR One',added:change.added,removed:change.removed,total:2,otp:'123456'});
  assert.match(message,/Pulse-II No-PH list\nMajri OC · 2 people after this change\nFor these people no public holiday is paid\.[\s\S]*Added: 1\n\+ CMPL103 Anil\nRemoved: 1\n− CMPL101 Ram[\s\S]*OTP: 123456\nValid 60 minutes/);
- for(const [method,path] of [['GET','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists/verify']]){
+ for(const [method,path] of [['GET','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists/verify'],['POST','/api/final-roster/pay-lists/result']]){
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misAccess:['Employee master'],misMobileAccess:[]}},{path,method}),true,path);
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misAccess:['Reports'],misMobileAccess:[]}},{path,method}),false,path);
  }
@@ -59,7 +59,7 @@ const fixture=async({deliver=true,rhr=true}={})=>{
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 const numbers=list=>list.map(p=>p.number);
 
-test('the No-PH list: checked against Employee Master, sent to the RHR of the site, and the list changes only with the OTP',async t=>{
+test('the No-PH list: checked against Employee Master, the OTP to Mohit and Manish Chadda, and the list changes only with the OTP',async t=>{
  const {db,lists,clock,otps,hr}=await fixture();
  t.after(()=>db.close());
  await refused(lists.request({kind:'other',site:'Majri OC',people:[{number:'101'}],...hr}),400,/No-PH list or the Mess exemption list/);
@@ -70,19 +70,20 @@ test('the No-PH list: checked against Employee Master, sent to the RHR of the si
  assert.deepEqual(bad.problems.map(p=>p.employeeId),['CMPL201','CMPL999','CMPL104','ABC']);
  assert.equal(otps.length,0,'a file with a wrong line sends nothing');
  const {waiting}=await lists.request({kind:'no-ph',site:'majri ob',people:[{number:'CMPL101'},{number:'102'},{number:'101'}],...hr});
- assert.deepEqual([waiting.kind,waiting.site,waiting.total,numbers(waiting.added),waiting.added[0].name,waiting.removed,waiting.sentTo,new Date(waiting.expiresAt).toISOString()],['no-ph','Majri OC',2,['101','102'],'Ram Kumar',[],['rhr.wcl','mohitchadda'],'2026-12-04T07:00:00.000Z']);
- // Owner, 5 Dec 2026 ("send me the OTP"): the RHR of the site's region and Mohit Chadda, one OTP.
- assert.deepEqual([otps[0].logins,otps[0].eventKey],[['rhr.wcl','mohitchadda'],'pay-list-otp:'+waiting.id],'the RHR of the site\'s region and Mohit Chadda');
+ assert.deepEqual([waiting.kind,waiting.site,waiting.total,numbers(waiting.added),waiting.added[0].name,waiting.removed,waiting.sentTo,new Date(waiting.expiresAt).toISOString()],['no-ph','Majri OC',2,['101','102'],'Ram Kumar',[],['mohitchadda','manishchadda'],'2026-12-04T07:00:00.000Z']);
+ // Owner, 5 Dec 2026: "OTP to Mohit and Manish only": one OTP, either may give it; not the RHR, not the Directors.
+ assert.deepEqual([otps[0].logins,otps[0].eventKey],[['mohitchadda','manishchadda'],'pay-list-otp:'+waiting.id]);
  let state=await lists.read({site:'Majri OC'});
  assert.deepEqual([state.lists['no-ph'],state.waiting.map(w=>w.id)],[[],[waiting.id]],'asked is not sanctioned');
  assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],[]);
  await refused(lists.verify({id:waiting.id,otp:otps[0].otp,login:'someone.else'}),403);
+ await refused(lists.verify({id:waiting.id,otp:otps[0].otp,login:'rhr.wcl'}),403,/Only the person who asked/);
  const wrong=otps[0].otp==='000000'?'111111':'000000';
  await refused(lists.verify({id:waiting.id,otp:wrong,...hr}),400,/Wrong OTP\. 4 attempts left/);
- const done=await lists.verify({id:waiting.id,otp:otps[0].otp,login:'rhr.wcl',name:'RHR WCL'});
- assert.deepEqual([done.label,done.site,done.total,done.added,done.removed,done.enteredBy],['No-PH list','Majri OC',2,2,0,'RHR WCL']);
+ const done=await lists.verify({id:waiting.id,otp:otps[0].otp,login:'manishchadda',name:'Manish Chadda'});
+ assert.deepEqual([done.label,done.site,done.total,done.added,done.removed,done.enteredBy],['No-PH list','Majri OC',2,2,0,'Manish Chadda']);
  state=await lists.read({site:'Majri OC'});
- assert.deepEqual([numbers(state.lists['no-ph']),state.lists['no-ph'][0].sanctionedBy,state.lists['no-ph'][0].by,state.lists['mess-exempt'],state.waiting],[['101','102'],'RHR (rhr.wcl) / Mohit Chadda','HR One',[],[]]);
+ assert.deepEqual([numbers(state.lists['no-ph']),state.lists['no-ph'][0].sanctionedBy,state.lists['no-ph'][0].by,state.lists['mess-exempt'],state.waiting],[['101','102'],'Mohit Chadda / Manish Chadda','HR One',[],[]]);
  assert.deepEqual([[...(await lists.forSite('Majri OC')).noPh],[...(await lists.forSite('Sasti OC')).noPh]],[['101','102'],[]]);
  // The next file is the whole list again: 101 is not in it and goes, 103 is new.
  clock.now+=61_000;
@@ -91,16 +92,16 @@ test('the No-PH list: checked against Employee Master, sent to the RHR of the si
  assert.deepEqual([numbers(next.added),numbers(next.removed),next.total],[['103'],['101'],2]);
  assert.match(otps[1].message,/Added: 1\n\+ CMPL103 Anil Yadav\nRemoved: 1\n− CMPL101 Ram Kumar/);
  await lists.verify({id:next.id,otp:otps[1].otp,login:'mohitchadda',name:'Mohit Chadda'});
- assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],['102','103'],'Mohit Chadda may give the No-PH OTP too');
+ assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],['102','103'],'Mohit Chadda may give it as well as Manish Chadda');
  const kept=(await db.query("SELECT employee_number,removed_request FROM mis_pay_list_people WHERE removed_at IS NOT NULL")).rows;
  assert.deepEqual(kept.map(r=>[r.employee_number,r.removed_request]),[['101',next.id]],'who was removed, and by which request, is kept');
 });
 
-test('the Mess exemption list goes only to Mohit Chadda; a newer file replaces the one waiting; the OTP lasts 60 minutes',async t=>{
+test('the Mess exemption list goes only to Mohit and Manish Chadda; a newer file replaces the one waiting; the OTP lasts 60 minutes',async t=>{
  const {db,lists,clock,otps,hr}=await fixture();
  t.after(()=>db.close());
  const first=(await lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'101'}],...hr})).waiting;
- assert.deepEqual([otps[0].logins,first.sentTo],[['mohitchadda'],['mohitchadda']]);
+ assert.deepEqual([otps[0].logins,first.sentTo],[['mohitchadda','manishchadda'],['mohitchadda','manishchadda']]);
  await refused(lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'101'},{number:'102'}],...hr}),429,/less than a minute ago/);
  clock.now+=61_000;
  const second=(await lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'101'},{number:'102'}],...hr})).waiting;
@@ -112,7 +113,7 @@ test('the Mess exemption list goes only to Mohit Chadda; a newer file replaces t
  const third=(await lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'102'}],...hr})).waiting;
  await lists.verify({id:third.id,otp:otps[2].otp,login:'mohitchadda',name:'Mohit Chadda'});
  const flags=await lists.forSite('Majri OC');
- assert.deepEqual([[...flags.messExempt],[...flags.noPh],(await lists.read({site:'Majri OC'})).lists['mess-exempt'][0].sanctionedBy],[['102'],[],'Mohit Chadda']);
+ assert.deepEqual([[...flags.messExempt],[...flags.noPh],(await lists.read({site:'Majri OC'})).lists['mess-exempt'][0].sanctionedBy],[['102'],[],'Mohit Chadda / Manish Chadda']);
  // Everybody off the list: a file with the headings and no people, with the OTP again.
  clock.now+=61_000;
  const empty=(await lists.request({kind:'mess-exempt',site:'Majri OC',people:[],...hr})).waiting;
@@ -121,14 +122,14 @@ test('the Mess exemption list goes only to Mohit Chadda; a newer file replaces t
  assert.deepEqual([...(await lists.forSite('Majri OC')).messExempt],[]);
 });
 
-test('no RHR set for the site, or nobody reachable: nothing is asked',async t=>{
+test('no RHR set for the site still asks (the OTP is not the RHR\'s); nobody reachable: nothing is asked',async t=>{
  const none=await fixture({rhr:false});
  t.after(()=>none.db.close());
- await refused(none.lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'}],...none.hr}),409,/No RHR is set for Majri OC/);
+ assert.deepEqual((await none.lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'}],...none.hr})).waiting.sentTo,['mohitchadda','manishchadda']);
  const silent=await fixture({deliver:false});
  t.after(()=>silent.db.close());
- await refused(silent.lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'101'}],...silent.hr}),409,/Mohit Chadda has no Telegram or mobile registered/);
- await refused(silent.lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'}],...silent.hr}),409,/The RHR and Mohit Chadda have no Telegram or mobile registered/);
+ await refused(silent.lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'101'}],...silent.hr}),409,/Mohit Chadda \/ Manish Chadda have no Telegram or mobile registered/);
+ await refused(silent.lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'}],...silent.hr}),409,/Mohit Chadda \/ Manish Chadda have no Telegram or mobile registered/);
  assert.equal((await silent.lists.read({site:'Majri OC'})).waiting.length,0);
 });
 

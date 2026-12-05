@@ -1,8 +1,10 @@
-// The PDF of a No-PH / Mess exemption list change sanctioned with its OTP (owner, 5 Dec 2026: "also give me a PDF of 403 and
-// like wise for every such OTP passed"). A4: the sanction (who sanctioned, when, who asked, what changed), then every person on
-// the list after it, then who left it. Compressed, with the logo stored once, so a list of a few hundred people stays well
-// under Telegram's limit (the report-table PDF draws the logo again on every page and is not compressed: 19 MB for 403 people).
-// record: shared/pay-lists.mjs → payListRecord.
+// The PDF of a change sanctioned with a critical OTP. First the No-PH / Mess exemption lists (owner, 5 Dec 2026: "also give
+// me a PDF of 403 and like wise for every such OTP passed"); the same day the same look for every critical OTP's result
+// (PH Master, Absent → Present: "once sanctioned ... should get the result of the message like the attached").
+// A4: a navy heading, the sanction (who sanctioned, when, who asked, what changed), then the rows, on as many pages as they
+// need. Compressed, with the logo stored once, so a list of a few hundred people stays well under Telegram's limit (the
+// report-table PDF draws the logo again on every page and is not compressed: 19 MB for 403 people).
+// Records: shared/pay-lists.mjs → payListRecord; shared/sanction-results.mjs → holidayResultRecord, correctionResultRecord.
 import PDFDocument from 'pdfkit';
 import {readFileSync} from 'node:fs';
 import {createCanvas,loadImage} from '@napi-rs/canvas';
@@ -21,12 +23,13 @@ const logoForPdf=()=>smallLogo??=(async()=>{
 const C={navy:'#10284c',muted:'#65758b',line:'#9aa5b4',soft:'#eef2f7',white:'#ffffff',green:'#15803d',red:'#b91c1c'};
 const MARGIN=36,ROW=16,FOOT=40;
 const clean=value=>reportPdfText(value).replace(/\s+/g,' ').trim();
+const when=value=>formatDisplayDateTime(value)+' IST';
 
 function collect(doc){
  const chunks=[];doc.on('data',chunk=>chunks.push(chunk));
  return new Promise((resolve,reject)=>{doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.on('error',reject);});
 }
-// One line in its cell: a name too long for the column is cut with an ellipsis.
+// One line in its cell: a value too long for the column is cut with an ellipsis.
 function fit(doc,value,width){
  const full=clean(value);
  if(doc.widthOfString(full)<=width)return full;
@@ -35,30 +38,33 @@ function fit(doc,value,width){
  return cut.trimEnd()+'…';
 }
 
-export async function buildPayListPdf(record){
- const doc=new PDFDocument({size:'A4',margin:MARGIN,bufferPages:true,compress:true,info:{Title:`${record.label} · ${record.site}`,Author:'Caliber Pulse-II'}});
+// The sanction lines every result shows first.
+export function sanctionFacts(record){
+ return [
+  ['Sanctioned by',`The OTP of ${record.sanctionedBy}`],
+  ['Sanctioned on',when(record.sanctionedAt)],
+  ['OTP sent to',(record.sentTo||[]).join(', ')||'—'],
+  ['OTP entered by',record.enteredBy||'—'],
+  ['Asked by',`${record.askedBy}${record.askedLogin&&record.askedLogin!==record.askedBy?` (${record.askedLogin})`:''}${record.askedAt?` on ${when(record.askedAt)}`:''}`],
+ ];
+}
+
+// title: the heading; subtitle: its second line; facts: [[label,value]]; notes: [text] written in full under the facts
+// (a reason or remark too long for one line); tables: [{title,columns:[{label,width?,tone?}],rows:[[cells]]}] (a column
+// without a width shares what is left); footer: the words before the page number.
+export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=[],footer,sanctionedAt}){
+ const doc=new PDFDocument({size:'A4',margin:MARGIN,bufferPages:true,compress:true,info:{Title:clean(title),Author:'Caliber Pulse-II'}});
  registerReportPdfFonts(doc);
  const done=collect(doc),logo=await logoForPdf(),image=logo?doc.openImage(logo):null;
  const left=MARGIN,width=doc.page.width-2*MARGIN,bottom=()=>doc.page.height-MARGIN-FOOT;
- const when=value=>formatDisplayDateTime(value)+' IST';
 
  // The heading and the sanction, on the first page.
  let y=MARGIN;
  doc.roundedRect(left,y,width,54,6).fill(C.navy);
  if(image)doc.image(image,left+width-82,y+12,{fit:[70,30]});
- doc.fillColor(C.white).font('Helvetica-Bold').fontSize(16).text(fit(doc,`Pulse-II · ${record.label}`,width-110),left+14,y+10,{lineBreak:false});
- doc.fillColor('#dce8ff').font('Helvetica').fontSize(10).text(`${clean(record.site)} · ${record.total} ${record.total===1?'person':'people'} on the list after this change`,left+14,y+33,{lineBreak:false});
+ doc.fillColor(C.white).font('Helvetica-Bold').fontSize(16).text(fit(doc,title,width-110),left+14,y+10,{lineBreak:false});
+ doc.fillColor('#dce8ff').font(fontFor(subtitle)).fontSize(10).text(fit(doc,subtitle,width-110),left+14,y+33,{lineBreak:false});
  y+=66;
- const facts=[
-  ['Sanctioned by',record.sanctionedBy==='Mohit Chadda'?"Mohit Chadda's OTP":`The OTP of the ${record.sanctionedBy}`],
-  ['Sanctioned on',when(record.sanctionedAt)],
-  ['OTP sent to',(record.sentTo||[]).join(', ')||'—'],
-  ['OTP entered by',record.enteredBy||'—'],
-  ['Asked by',`${record.askedBy}${record.askedLogin&&record.askedLogin!==record.askedBy?` (${record.askedLogin})`:''} on ${when(record.askedAt)}`],
-  ['Change',`${record.addedCount} added, ${record.removedCount} removed`],
-  ['Effect',`For these people ${record.effect}, in every salary sheet worked out after the OTP.`],
-  ['Reference',String(record.requestId||'—')],
- ];
  const factsHeight=facts.length*15+14;
  doc.roundedRect(left,y,width,factsHeight,5).fill(C.soft);
  facts.forEach(([label,value],i)=>{
@@ -66,38 +72,45 @@ export async function buildPayListPdf(record){
   doc.fillColor(C.muted).font('Helvetica-Bold').fontSize(9).text(label,left+12,row,{lineBreak:false});
   doc.fillColor(C.navy).font(fontFor(value)).fontSize(9).text(fit(doc,value,width-140),left+122,row,{lineBreak:false});
  });
- y+=factsHeight+16;
+ y+=factsHeight+12;
+ for(const note of notes.map(clean).filter(Boolean)){
+  doc.font(fontFor(note)).fontSize(9);
+  const height=doc.heightOfString(note,{width});
+  if(y+height>bottom()){doc.addPage();y=MARGIN;}
+  doc.fillColor(C.navy).text(note,left,y,{width});
+  y+=height+6;
+ }
+ y+=4;
 
  // A table that runs over as many pages as it needs, its column heading again at the top of each page.
- function table(title,columns,rows){
-  const heading=()=>{
-   doc.fillColor(C.navy).font('Helvetica-Bold').fontSize(11).text(title,left,y,{lineBreak:false});y+=17;
+ function table({title:heading,columns,rows}){
+  const fixed=columns.reduce((sum,c)=>sum+(c.width||0),0),flexible=columns.filter(c=>!c.width).length;
+  const widths=columns.map(c=>c.width||Math.max(40,(width-fixed)/Math.max(1,flexible)));
+  let label=heading;
+  const head=()=>{
+   doc.fillColor(C.navy).font('Helvetica-Bold').fontSize(11).text(label,left,y,{lineBreak:false});y+=17;
    let x=left;
-   columns.forEach(column=>{doc.rect(x,y,column.width,ROW+2).fill(C.navy);doc.fillColor(C.white).font('Helvetica-Bold').fontSize(8.5).text(column.label,x+5,y+5,{lineBreak:false});x+=column.width;});
+   columns.forEach((column,c)=>{doc.rect(x,y,widths[c],ROW+2).fill(C.navy);doc.fillColor(C.white).font('Helvetica-Bold').fontSize(8.5).text(fit(doc,column.label,widths[c]-10),x+5,y+5,{lineBreak:false});x+=widths[c];});
    y+=ROW+2;
   };
   if(y+60>bottom()){doc.addPage();y=MARGIN;}
-  heading();
+  head();
   if(!rows.length){doc.fillColor(C.muted).font('Helvetica').fontSize(9).text('Nobody.',left+5,y+5,{lineBreak:false});y+=ROW+12;return;}
   rows.forEach((cells,index)=>{
-   if(y+ROW>bottom()){doc.addPage();y=MARGIN;title=title.replace(/( \(continued\))?$/,' (continued)');heading();}
+   if(y+ROW>bottom()){doc.addPage();y=MARGIN;label=label.replace(/( \(continued\))?$/,' (continued)');head();}
    let x=left;
    columns.forEach((column,c)=>{
-    doc.rect(x,y,column.width,ROW).fill(index%2?C.soft:C.white);
-    doc.strokeColor(C.line).lineWidth(.4).rect(x,y,column.width,ROW).stroke();
+    doc.rect(x,y,widths[c],ROW).fill(index%2?C.soft:C.white);
+    doc.strokeColor(C.line).lineWidth(.4).rect(x,y,widths[c],ROW).stroke();
     const value=String(cells[c]??''),tone=value==='Added'?C.green:column.tone||C.navy;
-    doc.fillColor(tone).font(fontFor(value,c===0)).fontSize(9).text(fit(doc,value,column.width-10),x+5,y+4,{lineBreak:false});
-    x+=column.width;
+    doc.fillColor(tone).font(fontFor(value,c===0)).fontSize(9).text(fit(doc,value,widths[c]-10),x+5,y+4,{lineBreak:false});
+    x+=widths[c];
    });
    y+=ROW;
   });
   y+=14;
  }
- const sr=34,id=82,change=96,name=width-sr-id-change;
- table(`People on the ${record.label} (Employee ID order)`,[{label:'Sr',width:sr},{label:'Employee ID',width:id},{label:'Name (Employee Master)',width:name},{label:'Change',width:change}],
-  record.people.map((p,i)=>[i+1,p.employeeId,p.name,p.change]));
- if(record.removed.length)table('Removed from the list',[{label:'Sr',width:sr},{label:'Employee ID',width:id},{label:'Name',width:name+change,tone:C.red}],
-  record.removed.map((p,i)=>[i+1,p.employeeId,p.name]));
+ for(const one of tables)table(one);
 
  const pages=doc.bufferedPageRange();
  for(let n=0;n<pages.count;n++){
@@ -106,9 +119,56 @@ export async function buildPayListPdf(record){
   const foot=doc.page.height-MARGIN-12;
   doc.strokeColor(C.line).lineWidth(.5).moveTo(left,foot-8).lineTo(left+width,foot-8).stroke();
   doc.fillColor(C.muted).font('Helvetica').fontSize(7.5)
-   .text(fit(doc,`Caliber Pulse-II · ${record.label} · ${record.site} · sanctioned ${formatDisplayDateTime(record.sanctionedAt)} · Page ${n+1} of ${pages.count}`,width),left,foot,{width,align:'center',lineBreak:false});
+   .text(fit(doc,`Caliber Pulse-II · ${footer} · sanctioned ${formatDisplayDateTime(sanctionedAt)} · Page ${n+1} of ${pages.count}`,width),left,foot,{width,align:'center',lineBreak:false});
   doc.page.margins.bottom=keep;
  }
  doc.end();
  return done;
+}
+
+// A No-PH / Mess exemption list change: every person on the list after it, then who left it.
+export function buildPayListPdf(record){
+ const sr=34,id=82,change=96;
+ return buildSanctionPdf({
+  title:`Pulse-II · ${record.label}`,subtitle:`${clean(record.site)} · ${record.total} ${record.total===1?'person':'people'} on the list after this change`,
+  facts:[...sanctionFacts(record),['Change',`${record.addedCount} added, ${record.removedCount} removed`],
+   ['Effect',`For these people ${record.effect}, in every salary sheet worked out after the OTP.`],['Reference',String(record.requestId||'—')]],
+  tables:[
+   {title:`People on the ${record.label} (Employee ID order)`,columns:[{label:'Sr',width:sr},{label:'Employee ID',width:id},{label:'Name (Employee Master)'},{label:'Change',width:change}],
+    rows:record.people.map((p,i)=>[i+1,p.employeeId,p.name,p.change])},
+   ...(record.removed.length?[{title:'Removed from the list',columns:[{label:'Sr',width:sr},{label:'Employee ID',width:id},{label:'Name',tone:C.red}],
+    rows:record.removed.map((p,i)=>[i+1,p.employeeId,p.name])}]:[]),
+  ],
+  footer:`${record.label} · ${record.site}`,sanctionedAt:record.sanctionedAt,
+ });
+}
+
+// A PH Master change: the holiday, its dates and every site it covers.
+export function buildHolidayResultPdf(record){
+ const added=record.action!=='remove';
+ return buildSanctionPdf({
+  title:`Pulse-II · PH Master · holiday ${added?'added':'removed'}`,subtitle:`${clean(record.name)} · ${record.sites.length} site${record.sites.length===1?'':'s'}`,
+  facts:[...sanctionFacts(record),['Change',added?'Added to the PH calendar':'Removed from the PH calendar'],
+   ['Effect',added?'A paid public holiday on that date for the sites below (not for people on their No-PH list).':'No public holiday on that date any more for the sites below.'],
+   ['Reference',String(record.requestId||'—')]],
+  notes:record.reason?[`Reason: ${record.reason}`]:[],
+  // One row per site, so a region or "All sites" line names every site in full (a list in one cell would be cut short).
+  tables:[{title:'Holiday, site by site',columns:[{label:'Sr',width:34},{label:'Date',width:78},{label:'Holiday'},{label:'Entered for',width:110},{label:'Site'}],
+   rows:record.holidays.flatMap(h=>(h.sites.length?h.sites:['—']).map(site=>[h.date,record.name,h.scopeLabel,site])).map((row,i)=>[i+1,...row])}],
+  footer:`PH Master · ${record.name}`,sanctionedAt:record.sanctionedAt,
+ });
+}
+
+// Absent → Present (the Final Attendance Roster, one day or many; HR Pulse's attendance change).
+export function buildCorrectionResultPdf(record){
+ const shift=record.items.some(item=>item.shift),times=record.items.some(item=>item.times);
+ return buildSanctionPdf({
+  title:`Pulse-II · Absent → Present`,subtitle:`${clean(record.site)} · ${record.items.length} day${record.items.length===1?'':'s'} · ${record.source}`,
+  facts:[...sanctionFacts(record),['Change',`${record.items.length} day${record.items.length===1?'':'s'} made Present (P)`],['Reference',String(record.requestId||'—')]],
+  notes:[...record.reasons.map(r=>`Reason: ${r}`),...record.remarks.map(r=>`Remark: ${r}`)],
+  tables:[{title:'Days made Present',columns:[{label:'Sr',width:34},{label:'Date',width:72},...(shift?[{label:'Shift',width:44}]:[]),{label:'Employee ID',width:82},{label:'Name'},
+   ...(times?[{label:'Duty times',width:84}]:[]),{label:'Change',width:56}],
+   rows:record.items.map((item,i)=>[i+1,item.date,...(shift?[item.shift||'']:[]),item.employeeId,item.name,...(times?[item.times||'']:[]),'A → P'])}],
+  footer:`Absent → Present · ${record.site}`,sanctionedAt:record.sanctionedAt,
+ });
 }

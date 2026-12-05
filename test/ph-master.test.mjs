@@ -9,7 +9,7 @@ import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {PH_OTP_LOGINS,PH_OTP_MINUTES,PH_REQUEST_MAX,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayScopeLabel} from '../shared/ph-master.mjs';
 
 test('the rule: the OTP goes only to Mohit Chadda for 60 minutes; a request is a name and a date for every ticked site',()=>{
- assert.deepEqual([[...PH_OTP_LOGINS],PH_OTP_MINUTES],[['mohitchadda'],60]);
+ assert.deepEqual([[...PH_OTP_LOGINS],PH_OTP_MINUTES],[['mohitchadda','manishchadda'],60]);
  assert.equal(phExpiresAt(Date.parse('2026-12-04T10:00:00Z')),'2026-12-04T11:00:00.000Z');
  const good=checkHolidayRequest({name:'  Diwali  ',items:[{scope:'Majri OC',date:'2026-11-08'},{site:'Sasti OC',date:'2026-11-09'}]});
  assert.deepEqual([good.name,good.items.map(i=>[i.scope,i.date,i.wide])],['Diwali',[['Majri OC','2026-11-08',false],['Sasti OC','2026-11-09',false]]]);
@@ -29,7 +29,7 @@ test('the rule: the OTP goes only to Mohit Chadda for 60 minutes; a request is a
  }
 });
 
-const fixture=async({deliver=true}={})=>{
+const fixture=async({deliver=true,sendPdf=null,approvers=[]}={})=>{
  const db=new PGlite();
  await db.exec(`CREATE TABLE mis_attendance_days(site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT,level SMALLINT NOT NULL DEFAULT 1,status TEXT,PRIMARY KEY(site_key,book_date));
   CREATE TABLE mis_attendance_masters(id BIGSERIAL PRIMARY KEY,kind TEXT,site TEXT,caliber_code TEXT,book_kind TEXT,from_date DATE,to_date DATE,deleted_at TIMESTAMPTZ);`);
@@ -37,7 +37,7 @@ const fixture=async({deliver=true}={})=>{
  const pool={query,connect:async()=>({query,release(){}})};
  const clock={now:Date.parse('2026-12-04T06:00:00Z')},otps=[];
  const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>'',attendanceRead:async()=>({otDuties:[],attendanceEquipment:[]}),readIndex:async()=>({byNumber:new Map()}),
-  readPunches:async()=>({days:[],machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),hrFinal:async()=>({attendance:[]}),hrLeaveOd:async()=>({leaves:[],ods:[]}),approvers:async()=>[],
+  readPunches:async()=>({days:[],machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),hrFinal:async()=>({attendance:[]}),hrLeaveOd:async()=>({leaves:[],ods:[]}),approvers:async()=>approvers,sendPdf,
   deliverOtp:deliver?async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};}:async()=>({sentTo:[],failures:['Not connected.']})});
  const all={sites:null},hr={login:'hr.one',name:'HR One'};
  const calendar=async()=>(await roster.holidays()).map(h=>[h.date,h.name,h.scope,h.by,h.sanctionedBy]);
@@ -52,8 +52,8 @@ test('a holiday for many sites, a date each: nothing is in the calendar until th
  await refused(roster.requestHolidays({body:DIWALI,...hr,scope:{sites:['majri ob']},administrator:false}),403);
  await refused(roster.requestHolidays({body:{name:'Diwali',items:[{scope:'WCL',date:'2026-12-08'}]},...hr,scope:all,administrator:false}),403,/MIS administrator/);
  const {waiting}=await roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false});
- assert.deepEqual([waiting.action,waiting.name,waiting.items,waiting.sentTo,waiting.by,new Date(waiting.expiresAt).toISOString()],['add','Diwali',[{date:'2026-12-08',scope:'Majri OC'},{date:'2026-12-09',scope:'Sasti OC'}],['mohitchadda'],'HR One','2026-12-04T07:00:00.000Z']);
- assert.deepEqual([otps.length,otps[0].logins,otps[0].eventKey],[1,['mohitchadda'],'ph-master-otp:'+waiting.id]);
+ assert.deepEqual([waiting.action,waiting.name,waiting.items,waiting.sentTo,waiting.by,new Date(waiting.expiresAt).toISOString()],['add','Diwali',[{date:'2026-12-08',scope:'Majri OC'},{date:'2026-12-09',scope:'Sasti OC'}],['mohitchadda','manishchadda'],'HR One','2026-12-04T07:00:00.000Z']);
+ assert.deepEqual([otps.length,otps[0].logins,otps[0].eventKey],[1,['mohitchadda','manishchadda'],'ph-master-otp:'+waiting.id]);
  assert.match(otps[0].message,/1\. Majri OC · 08-12-2026\n2\. Sasti OC · 09-12-2026/);
  assert.deepEqual(await calendar(),[],'asked is not sanctioned');
  assert.deepEqual((await roster.overview({month:'2026-12',scope:all})).holidayRequests.map(r=>r.id),[waiting.id]);
@@ -66,7 +66,7 @@ test('a holiday for many sites, a date each: nothing is in the calendar until th
  assert.deepEqual(await calendar(),[]);
  const done=await roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,login:'MohitChadda',name:'Mohit Chadda'});
  assert.deepEqual([done.action,done.name,done.askedBy,done.enteredBy,done.holidays.map(h=>[h.scope,h.date])],['add','Diwali','HR One','Mohit Chadda',[['Majri OC','2026-12-08'],['Sasti OC','2026-12-09']]]);
- assert.deepEqual(await calendar(),[['2026-12-08','Diwali','Majri OC','HR One','Mohit Chadda'],['2026-12-09','Diwali','Sasti OC','HR One','Mohit Chadda']]);
+ assert.deepEqual(await calendar(),[['2026-12-08','Diwali','Majri OC','HR One','Mohit Chadda / Manish Chadda'],['2026-12-09','Diwali','Sasti OC','HR One','Mohit Chadda / Manish Chadda']]);
  assert.deepEqual((await roster.holidayRequests({scope:all})).length,0);
  await refused(roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr}),400,/already used/);
  // The roster of each site reads its own date.
@@ -99,10 +99,10 @@ test('the OTP lasts 60 minutes, dies after five wrong tries, and a holiday is re
  await refused(roster.requestHolidayRemoval({id:added[0].id,reason:'Entered on the wrong date',...hr,scope:{sites:['sasti ob']},administrator:false}),403);
  clock.now+=61_000;
  const removal=(await roster.requestHolidayRemoval({id:added[0].id,reason:'Entered on the wrong date',...hr,scope:all,administrator:false})).waiting;
- assert.deepEqual([removal.action,removal.items,removal.reason,otps[3].logins],['remove',[{id:added[0].id,date:'2026-12-08',scope:'Majri OC'}],'Entered on the wrong date',['mohitchadda']]);
+ assert.deepEqual([removal.action,removal.items,removal.reason,otps[3].logins],['remove',[{id:added[0].id,date:'2026-12-08',scope:'Majri OC'}],'Entered on the wrong date',['mohitchadda','manishchadda']]);
  assert.equal((await calendar()).length,2,'asked is not removed');
  const gone=await roster.verifyHoliday({id:removal.id,otp:otps[3].otp,...hr});
- assert.deepEqual([gone.action,gone.holidays[0].removed,await calendar()],['remove',true,[['2026-12-09','Diwali','Sasti OC','HR One','Mohit Chadda']]]);
+ assert.deepEqual([gone.action,gone.holidays[0].removed,await calendar()],['remove',true,[['2026-12-09','Diwali','Sasti OC','HR One','Mohit Chadda / Manish Chadda']]]);
  const kept=(await db.query('SELECT delete_reason,deleted_name,delete_request_id FROM mis_public_holidays WHERE id=$1',[added[0].id])).rows[0];
  assert.deepEqual([kept.delete_reason,kept.deleted_name,kept.delete_request_id],['Entered on the wrong date','HR One',removal.id]);
  await refused(roster.requestHolidayRemoval({id:added[0].id,reason:'Entered on the wrong date',...hr,scope:all,administrator:false}),404);
@@ -118,7 +118,7 @@ test('a roster locked after the OTP was asked stops the whole request; no delive
  await refused(roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr}),400,/cancelled/);
  const silent=await fixture({deliver:false});
  t.after(()=>silent.db.close());
- await refused(silent.roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false}),409,/Mohit Chadda has no Telegram or mobile registered/);
+ await refused(silent.roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false}),409,/Mohit Chadda \/ Manish Chadda have no Telegram or mobile registered/);
  assert.equal((await silent.roster.holidayRequests({scope:all})).length,0);
 });
 
@@ -127,4 +127,37 @@ test('the screen: sites ticked with a date each, one OTP button, and the request
  assert.match(page,/PH Master \(public holidays\)/);assert.match(page,/Send one OTP to \$\{PH_OTP_NAME\} for/);
  assert.match(page,/\/api\/final-roster\/holidays\/verify/);assert.match(page,/Send OTP to remove/);
  assert.doesNotMatch(page,/Add holiday</,'no holiday is added without the OTP');
+});
+
+// Owner, 5 Dec 2026: once the OTP passes, the result PDF goes to the OTP people, Rohit Karade, and the Site HR, Office HR
+// and RHR of every site the holiday covers; the person who asked is left out. A result that cannot go never undoes it.
+const RESULT_APPROVERS=[{level:1,scope:'Majri OC',login:'majri.site'},{level:2,scope:'Majri OC',login:'majri.office'},{level:1,scope:'Sasti OC',login:'hr.one'},
+ {level:2,scope:'Sasti OC',login:'sasti.office'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:1,scope:'Jayant OC',login:'jayant.site'},{level:1,scope:'*',login:'all.hr'},{level:4,scope:'*',login:'rahulchadda'}];
+test('the result of a holiday OTP goes as a PDF to the OTP people, Rohit Karade and the HR heads of every site it covers',async t=>{
+ const pdfs=[];
+ const {db,roster,clock,otps,hr,all,calendar}=await fixture({approvers:RESULT_APPROVERS,sendPdf:async request=>{pdfs.push(request);return request.logins;}});
+ t.after(()=>db.close());
+ const {waiting}=await roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false});
+ assert.equal(pdfs.length,0,'asking sends no result');
+ const done=await roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,login:'manishchadda',name:'Manish Chadda'});
+ const to=['mohitchadda','manishchadda','rohitkarade','majri.site','majri.office','rhr.wcl','sasti.office'];
+ assert.deepEqual([done.resultSentTo,pdfs.length,pdfs[0].logins,pdfs[0].eventKey],[to,1,to,'ph-master-result:'+waiting.id],'not the asker, not Jayant OC, not an All sites line, not Level 4');
+ assert.deepEqual([pdfs[0].filename,pdfs[0].buffer.subarray(0,5).toString()],['PH-Master-Diwali-added-2026-12-04-1130.pdf','%PDF-']);
+ assert.match(pdfs[0].caption,/^Pulse-II PH Master · holiday added\nDiwali\n08-12-2026 · Majri OC\n09-12-2026 · Sasti OC\nSanctioned by the OTP of Mohit Chadda \/ Manish Chadda on [^\n]+\nAsked by HR One\nFor information: the work is done\.$/);
+ // A removal is told the same way, for the site it leaves.
+ clock.now+=61_000;
+ const majri=done.holidays.find(h=>h.scope==='Majri OC');
+ const removal=(await roster.requestHolidayRemoval({id:majri.id,reason:'Entered on the wrong date',...hr,scope:all,administrator:false})).waiting;
+ const gone=await roster.verifyHoliday({id:removal.id,otp:otps[1].otp,...hr});
+ assert.deepEqual([gone.resultSentTo,pdfs[1].eventKey,pdfs[1].filename],[['mohitchadda','manishchadda','rohitkarade','majri.site','majri.office','rhr.wcl'],'ph-master-result:'+removal.id,'PH-Master-Diwali-removed-2026-12-04-1131.pdf']);
+ assert.match(pdfs[1].caption,/holiday removed/);
+ assert.equal((await calendar()).length,1);
+});
+
+test('a holiday result that cannot be sent never undoes the holiday',async t=>{
+ const {db,roster,otps,hr,all,calendar}=await fixture({approvers:RESULT_APPROVERS,sendPdf:async()=>{throw new Error('Telegram is down');}});
+ t.after(()=>db.close());
+ const {waiting}=await roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false});
+ const done=await roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr});
+ assert.deepEqual([done.resultSentTo,(await calendar()).length],[[],2]);
 });

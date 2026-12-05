@@ -6,7 +6,7 @@
 //  GET    /api/final-roster/sanctions?month=&site=        the user-wise report of those decisions, for audit
 //  PUT    /api/final-roster/staff-ot                      OT days of an other-staff person: {site,month,number,days,reason}
 //  GET    /api/final-roster/holidays?month=               the Public Holiday calendar
-//  POST   /api/final-roster/holidays                      PH Master: {name,items:[{scope,date}]} → an OTP to Mohit Chadda only (60 minutes)
+//  POST   /api/final-roster/holidays                      PH Master: {name,items:[{scope,date}]} → an OTP to Mohit Chadda / Manish Chadda (60 minutes)
 //  DELETE /api/final-roster/holidays/:id                  {reason} → the same OTP; the holiday stays until it is entered
 //  POST   /api/final-roster/holidays/verify               {id,otp}: the holiday is in the calendar (or out of it)
 //  POST   /api/final-roster/final                         HR marks Roster 1 or Roster 2 final, or takes it back: {site,month,roster,final,reason}
@@ -31,8 +31,10 @@ import {indiaToday} from '../../shared/vtc-training.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {approversFor,scopeCovers,siteKey as approvalSiteKey,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_BATCH_MAX,correctionRefusal,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,otpPeopleNames,CORRECTION_BATCH_MAX,correctionRefusal,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
 import {PH_OTP_LOGINS,PH_OTP_NAME,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayScopeLabel} from '../../shared/ph-master.mjs';
+import {sanctionResultLogins,holidayResultRecord,holidayResultFileName,holidayResultCaption,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
+import {buildHolidayResultPdf,buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
@@ -97,7 +99,8 @@ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(v
 //   Leave, OD and VTC left Pulse-II's Masters menu on 30 Nov 2026; the Leave Master and OD Master records saved before still count.
 // salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
- deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now())}){
+ deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now()),
+ sendPdf=null,buildHolidayPdf=buildHolidayResultPdf,buildCorrectionPdf=buildCorrectionResultPdf}){
  let schema=null;
  const ensure=()=>schema??=pool.query(FINAL_ROSTER_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -306,9 +309,9 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const roster=await liveRoster(at),line=roster.people.find(p=>p.number===no),day=line?.days[date];
   if(!line||line.category!==STAFF)throw fail(409,'This person is not other staff of the site. A driver or operator is judged by the trip card.');
   if(!day?.single)throw fail(409,'This day has no single punch to decide (only In or only Out).');
-  // Absent to Present needs Mohit Chadda's OTP on every path (owner, 4 Dec 2026): a single punch decided Absent is not
+  // Absent to Present needs the OTP of Mohit Chadda / Manish Chadda on every path (owner, 4 Dec 2026): a single punch decided Absent is not
   // decided again as Present or Half day here; it is made Present with the OTP (correct, below).
-  if(day.mark==='A'&&decision!=='A')throw fail(409,`This single punch is Absent now. Absent to Present needs ${CORRECTION_OTP_NAME}'s OTP: use "Change Present to Absent, or Absent to Present" on this page.`);
+  if(day.mark==='A'&&decision!=='A')throw fail(409,`This single punch is Absent now. Absent to Present needs the OTP of ${CORRECTION_OTP_NAME}: use "Change Present to Absent, or Absent to Present" on this page.`);
   return transaction(async client=>{
    await refuseLocked(client,at.siteKey,at.month);
    await client.query('UPDATE mis_roster_punch_sanctions SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,date,no,iso(),who]);
@@ -350,7 +353,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
 
  // ---- PH Master (owner, 4 Dec 2026): "OTP ONLY TO MOHIT CHADDA AND NOT TO ANYBODY", valid 60 minutes ----
  // Nothing enters the calendar and nothing leaves it without his OTP. A request names the holiday and every site with its
- // date; ONE OTP sanctions all of them. The person who asked, or Mohit Chadda, enters it. A holiday changes the roster of
+ // date; ONE OTP sanctions all of them. The person who asked, or Mohit / Manish Chadda, enters it. A holiday changes the roster of
  // every site it covers: refused while one of them is locked for that month, when asked and again when the OTP is entered.
  const lockedUnder=async(db,scope,month)=>(await db.query('SELECT site FROM mis_final_roster_months WHERE month=$1 AND locked_at IS NOT NULL',[month])).rows.map(r=>r.site).filter(site=>scopeCovers(scope,site));
  const holidayPlace=(entry,scope,administrator,verb)=>{
@@ -373,7 +376,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(last&&resendTooSoon(last.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${PH_OTP_NAME} less than a minute ago. Wait before asking again.`);
   const id=randomUUID(),otp=generateOtp();
   const delivery=await deliverOtp({logins:[...PH_OTP_LOGINS],message:holidayOtpText({action,name:holidayName,items,requestedBy:requestedName,reason,otp}),otp,eventKey:'ph-master-otp:'+id});
-  if(!delivery?.sentTo?.length)throw fail(409,(`${PH_OTP_NAME} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+  if(!delivery?.sentTo?.length)throw fail(409,(`${PH_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   const saved=(await pool.query(`INSERT INTO mis_ph_master_requests(id,action,name,items,reason,requested_by,requested_name,requested_at,sent_to,channels,otp_hash,expires_at)
    VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,[id,action,holidayName,JSON.stringify(items),reason,who,requestedName,iso(),delivery.sentTo,delivery.channels||[],hashOtp(id,otp),phExpiresAt(now())])).rows[0];
   return {waiting:publicHolidayRequest(saved)};
@@ -408,6 +411,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   await ensure();
   const who=lower(login),at_=iso();
   const client=await pool.connect();
+  let answer=null,record=null;
   try{
    await client.query('BEGIN');
    const row=(await client.query('SELECT * FROM mis_ph_master_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
@@ -432,7 +436,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    for(const item of items){
     if(row.action==='add'){
      const saved=(await client.query('INSERT INTO mis_public_holidays(holiday_date,name,scope,created_by,created_name,created_at,request_id,sanctioned_by) VALUES($1::date,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
-      [item.date,row.name,item.scope,row.requested_by,row.requested_name||row.requested_by,at_,row.id,PH_OTP_NAME])).rows[0];
+      [item.date,row.name,item.scope,row.requested_by,row.requested_name||row.requested_by,at_,row.id,otpPeopleNames(row.sent_to)||PH_OTP_NAME])).rows[0];
      done.push({id:String(saved.id),date:item.date,name:row.name,scope:item.scope});
     }else{
      await client.query('UPDATE mis_public_holidays SET deleted_at=$2,deleted_by=$3,deleted_name=$4,delete_reason=$5,delete_request_id=$6 WHERE id=$1',[item.id,at_,row.requested_by,row.requested_name||row.requested_by,row.reason,row.id]);
@@ -441,9 +445,23 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    }
    await client.query("UPDATE mis_ph_master_requests SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1",[row.id,at_,who,check.attempts]);
    await client.query('COMMIT');
-   return {done:true,action:row.action,name:row.name,reason:row.reason||'',askedBy:row.requested_name||row.requested_by,enteredBy,holidays:done};
+   answer={done:true,action:row.action,name:row.name,reason:row.reason||'',askedBy:row.requested_name||row.requested_by,enteredBy,holidays:done};
+   record=holidayResultRecord({...row,status:'used',used_at:at_,used_by:enteredBy},done.map(h=>({date:h.date,scope:h.scope})));
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
+  // Saved: now the result to the people of the sanction (5 Dec 2026). It never undoes the holiday.
+  const resultSentTo=await sendResult({record,sites:record.sites,build:buildHolidayPdf,fileName:holidayResultFileName,caption:holidayResultCaption,eventKey:'ph-master-result:'+record.requestId});
+  return {...answer,resultSentTo};
+ }
+ // After a critical OTP passes: its result PDF on Telegram to Mohit and Manish Chadda, Rohit Karade and each touched site's
+ // Site HR, Office HR and RHR (shared/sanction-results.mjs). A result that cannot be made or sent never undoes the sanction.
+ async function sendResult({record,sites,build,fileName,caption,eventKey}){
+  if(!sendPdf||!record)return [];
+  try{
+   const logins=sanctionResultLogins(await approvers(),sites,{askedBy:record.askedLogin});
+   const sent=await sendPdf({logins,buffer:await build(record),filename:fileName(record),caption:caption(record),eventKey});
+   return Array.isArray(sent)?sent:[];
+  }catch(error){console.error('Sanction result not sent:',error?.message||error);return [];}
  }
  // The requests still waiting for the OTP, for the sites of the login (a region or all sites: everyone sees it waiting).
  async function holidayRequests({scope}){
@@ -492,7 +510,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  }
 
  // ---- Present ↔ Absent corrections (owner, 4 Dec 2026; shared/roster-correction.mjs) ----
- // P → A is saved at once. A → P (also the way a P → A is taken back) waits for Mohit Chadda's OTP, 60 minutes.
+ // P → A is saved at once. A → P (also the way a P → A is taken back) waits for the OTP of Mohit / Manish Chadda, 60 minutes.
  // A month locked for salary is refused: a Director unlocks it first.
  const liveCorrections=async(db,siteKey,range)=>{
   try{return (await db.query(`SELECT employee_number AS number,book_date::text AS date,to_mark AS "to",reason,remark,requested_by AS by,requested_name AS name,COALESCE(used_at,requested_at) AS at
@@ -531,7 +549,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
   const otp=generateOtp();
   const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:correctionOtpText({site:at.site,date,employee:`CMPL${no} ${line.name}`,requestedBy:requestedName,reason:why,remark:note,otp}),otp,eventKey:'final-roster-correction-otp:'+id});
-  if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+  if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   if(waiting)await pool.query("UPDATE mis_roster_day_corrections SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
   const saved=(await pool.query(`INSERT INTO mis_roster_day_corrections(id,site_key,site,book_date,employee_number,employee_name,from_mark,to_mark,reason,remark,requested_by,requested_name,requested_at,status,sent_to,channels,otp_hash,expires_at)
    VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,'sent',$14,$15,$16,$17) RETURNING ${CORRECTION_COLUMNS}`,[...values,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),correctionExpiresAt(now())])).rows[0];
@@ -539,7 +557,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  }
  // Many days in one request (owner, 4 Dec 2026: "give option to make multiple A to P and P to A with single OTP"): days of
  // one site and month, of one person or many. Every day is checked first; one that is refused stops the whole request and
- // nothing is saved. Present to Absent days are saved at once; all the Absent to Present days wait for ONE OTP to Mohit Chadda.
+ // nothing is saved. Present to Absent days are saved at once; all the Absent to Present days wait for ONE OTP to Mohit / Manish Chadda.
  async function correctMany({site,items,login,name}){
   const list=Array.isArray(items)?items:[];
   if(!list.length)throw fail(400,'Tick at least one day.');
@@ -570,7 +588,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    if(waiting.some(w=>resendTooSoon(w.requested_at,{now:now()})))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
    batch=randomUUID();otp=generateOtp();stale=waiting.map(w=>w.id);
    delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:correctionBatchOtpText({site:at.site,requestedBy:requestedName,otp,present:toPresent.map(r=>({date:r.date,employee:`CMPL${r.no} ${r.name}`,reason:r.why,remark:r.note})),absent:toAbsent.length}),otp,eventKey:'final-roster-correction-otp:'+batch});
-   if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+   if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   }
   return transaction(async client=>{
    await refuseLocked(client,at.siteKey,at.month);
@@ -587,13 +605,14 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    return {done:!waits.length,saved:saved.map(publicCorrection),waiting:waits.length?{id:batch,count:waits.length,sentTo:delivery.sentTo,channels:delivery.channels||[],expiresAt:waits[0].expires_at,items:waits.map(publicCorrection)}:null};
   });
  }
- // The OTP, entered by the person who asked or by Mohit Chadda. Right: the day is Present (every day of the request, when
+ // The OTP, entered by the person who asked or by Mohit / Manish Chadda. Right: the day is Present (every day of the request, when
  // one OTP was asked for many days). Wrong: counted, five at most. id: the request of one day, or of many.
  async function verifyCorrection({id,otp,login,allowed=null}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
   const who=lower(login),at_=iso();
   const client=await pool.connect();
+  let answer=null,record=null;
   try{
    await client.query('BEGIN');
    const one=(await client.query(`SELECT ${CORRECTION_COLUMNS} FROM mis_roster_day_corrections WHERE id=$1 FOR UPDATE`,[id])).rows[0];
@@ -617,9 +636,16 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
     made.push((await client.query(`UPDATE mis_roster_day_corrections SET status='live',used_at=$2,used_by=$3 WHERE id=$1 RETURNING ${CORRECTION_COLUMNS}`,[r.id,at_,who])).rows[0]);
    }
    await client.query('COMMIT');
-   return {done:true,correction:publicCorrection(made[0]),corrections:made.map(publicCorrection)};
+   answer={done:true,correction:publicCorrection(made[0]),corrections:made.map(publicCorrection)};
+   const first=made[0];
+   record=first&&correctionResultRecord({requestId:first.batch_id||first.id,source:'Final Attendance Roster',site:first.site,
+    items:made.map(r=>({date:r.date,employeeId:'CMPL'+r.employee_number,name:r.employee_name,reason:r.reason,remark:r.remark})),
+    askedBy:first.requested_name||first.requested_by,askedLogin:first.requested_by,askedAt:first.requested_at,sentTo:first.sent_to||[],enteredBy:who,sanctionedAt:at_});
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
   finally{client.release();}
+  // Saved: now the result to the people of the sanction (5 Dec 2026). It never undoes the correction.
+  const resultSentTo=await sendResult({record,sites:record?[record.site]:[],build:buildCorrectionPdf,fileName:correctionResultFileName,caption:correctionResultCaption,eventKey:'roster-correction-result:'+(record?.requestId||id)});
+  return {...answer,resultSentTo};
  }
  // Every correction of the month, newest first, for audit: made, waiting for the OTP, replaced, cancelled.
  async function corrections({month,site='',scope}){
@@ -735,19 +761,19 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
  app.post('/api/final-roster/correction',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await roster.correct({site,date:body.date,number:body.number,to:body.to,reason:body.reason,remark:body.remark,...who(req)});
   const c=result.correction;
-  audit(req,result.done?'Make a Present day Absent':'Ask Mohit Chadda for the OTP to make an Absent day Present',`${site} ${c.date} CMPL${c.number}`,{employee:c.name,from:c.from,to:c.to,reason:c.reason,remark:c.remark,sentTo:c.sentTo});
+  audit(req,result.done?'Make a Present day Absent':'Ask Mohit / Manish Chadda for the OTP to make an Absent day Present',`${site} ${c.date} CMPL${c.number}`,{employee:c.name,from:c.from,to:c.to,reason:c.reason,remark:c.remark,sentTo:c.sentTo});
   res.json(result);
  }));
  app.post('/api/final-roster/correction/many',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await roster.correctMany({site,items:body.items,...who(req)});
   const brief=c=>`${c.date} CMPL${c.number} ${c.from}>${c.to}`;
-  audit(req,result.waiting?'Ask Mohit Chadda for one OTP to make many Absent days Present':'Make Present days Absent',`${site} ${[...result.saved,...(result.waiting?.items||[])].length} days`,{madeAbsent:result.saved.map(brief),waitingForOtp:(result.waiting?.items||[]).map(brief),sentTo:result.waiting?.sentTo||[]});
+  audit(req,result.waiting?'Ask Mohit / Manish Chadda for one OTP to make many Absent days Present':'Make Present days Absent',`${site} ${[...result.saved,...(result.waiting?.items||[])].length} days`,{madeAbsent:result.saved.map(brief),waitingForOtp:(result.waiting?.items||[]).map(brief),sentTo:result.waiting?.sentTo||[]});
   res.json(result);
  }));
  app.post('/api/final-roster/correction/verify',...protect,wrap(async(req,res)=>{
   const result=await roster.verifyCorrection({id:req.body?.id,otp:req.body?.otp,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)});
   const c=result.correction;
-  audit(req,'Make an Absent day Present with Mohit Chadda\'s OTP',`${c.site} ${c.date} CMPL${c.number}`,{employee:c.name,from:c.from,to:c.to,reason:c.reason,remark:c.remark,askedBy:c.by,days:result.corrections.map(d=>`${d.date} CMPL${d.number}`)});
+  audit(req,'Make an Absent day Present with the OTP of Mohit / Manish Chadda',`${c.site} ${c.date} CMPL${c.number}`,{employee:c.name,from:c.from,to:c.to,reason:c.reason,remark:c.remark,askedBy:c.by,days:result.corrections.map(d=>`${d.date} CMPL${d.number}`)});
   res.json(result);
  }));
  app.get('/api/final-roster/corrections',...protect,wrap(async(req,res)=>{res.json(await roster.corrections({month:month(req),site:req.query.site?mine(req,req.query.site):'',scope:req.logBookScope}));}));
@@ -763,17 +789,17 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
  }));
  app.post('/api/final-roster/holidays',...protect,wrap(async(req,res)=>{
   const result=await roster.requestHolidays({body:req.body||{},...who(req),scope:req.logBookScope,administrator:isAdministrator(req.session)}),w=result.waiting;
-  audit(req,'Ask Mohit Chadda for the OTP to add a public holiday',`${w.name} · ${w.items.length} site${w.items.length===1?'':'s'}`,{name:w.name,sites:w.items.map(item=>`${item.scope} ${item.date}`),sentTo:w.sentTo});
+  audit(req,'Ask Mohit / Manish Chadda for the OTP to add a public holiday',`${w.name} · ${w.items.length} site${w.items.length===1?'':'s'}`,{name:w.name,sites:w.items.map(item=>`${item.scope} ${item.date}`),sentTo:w.sentTo});
   res.status(202).json(result);
  }));
  app.post('/api/final-roster/holidays/verify',...protect,wrap(async(req,res)=>{
   const result=await roster.verifyHoliday({id:req.body?.id,otp:req.body?.otp,...who(req)});
-  audit(req,result.action==='remove'?'Remove a public holiday with Mohit Chadda\'s OTP':'Add a public holiday with Mohit Chadda\'s OTP',`${result.name} · ${result.holidays.length} site${result.holidays.length===1?'':'s'}`,{name:result.name,sites:result.holidays.map(h=>`${h.scope} ${h.date}`),askedBy:result.askedBy,reason:result.reason});
+  audit(req,result.action==='remove'?'Remove a public holiday with the OTP of Mohit / Manish Chadda':'Add a public holiday with the OTP of Mohit / Manish Chadda',`${result.name} · ${result.holidays.length} site${result.holidays.length===1?'':'s'}`,{name:result.name,sites:result.holidays.map(h=>`${h.scope} ${h.date}`),askedBy:result.askedBy,reason:result.reason});
   res.json(result);
  }));
  app.delete('/api/final-roster/holidays/:id',...protect,wrap(async(req,res)=>{
   const result=await roster.requestHolidayRemoval({id:req.params.id,reason:req.body?.reason,...who(req),scope:req.logBookScope,administrator:isAdministrator(req.session)}),w=result.waiting;
-  audit(req,'Ask Mohit Chadda for the OTP to remove a public holiday',`${w.items[0].date} ${w.items[0].scope}`,{name:w.name,reason:w.reason,sentTo:w.sentTo});
+  audit(req,'Ask Mohit / Manish Chadda for the OTP to remove a public holiday',`${w.items[0].date} ${w.items[0].scope}`,{name:w.name,reason:w.reason,sentTo:w.sentTo});
   res.status(202).json(result);
  }));
  app.post('/api/final-roster/final',...protect,wrap(async(req,res)=>{
