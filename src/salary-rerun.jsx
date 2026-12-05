@@ -26,6 +26,15 @@ const changeText=c=>c.change==='added'?'New on the sheet':c.change==='removed'?'
 const toPayOf=(c,end)=>c.fields.find(f=>f.field==='toPay')?.[end]??null;
 const DOES={rerun:'Re-run','no-change':'Kept: no change',skip:'Skipped','not-locked':'Not locked'};
 const OUTCOME={done:'Re-run','no-change':'Kept: no change',skipped:'Skipped','not-locked':'Not locked',failed:'Failed','':'Not re-run'};
+// One colour per meaning, in both tables: green = a good outcome (re-run done, kept: no change), amber = something will change
+// or needs attention but is no error (to be re-run, not locked, not re-run), red = skipped or failed (the app's error mark).
+const TONE={done:'fr-locked','no-change':'fr-locked',rerun:'fr-open','not-locked':'fr-open',skip:'cr-said-bad',skipped:'cr-said-bad',failed:'cr-said-bad'};
+const tone=key=>'fr-state '+(TONE[key]||'fr-open');
+// A site the re-run does not change shows its saved pay as it is; what it would have changed is said in words only.
+const notApplied=r=>{const n=Number(r.people)||0,d=Number(r.difference)||0;return n>0||d!==0?`Not applied: ${plural(n,'person','people')}, ${signed(d)}.`:'';};
+const asSaved=r=>({...r,people:0,newToPay:r.oldToPay,difference:r.oldToPay===undefined||r.oldToPay===null||r.oldToPay===''?'':0,notApplied:notApplied(r)});
+// The result PDF is sent after the run is done: read again at 4 s, 10 s and 25 s for who got it or why it failed.
+const PDF_READS=[4000,6000,15000];
 const CHANNEL={telegram:'Telegram',whatsapp:'WhatsApp'};
 const KIND={cannot:'Cannot be fixed by the re-run',waiting:'Waiting fix: the re-run takes it in',later:'Later month: re-run it next'};
 const sheetsNow=site=>(site.schemes||[]).filter(s=>s.calcNo).map(s=>`${s.calcNo} ${s.label} · ${s.stage}`);
@@ -42,6 +51,7 @@ const where=data=>{
 export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[pollError,setPollError]=useState(''),[retry,setRetry]=useState(0),[busy,setBusy]=useState('');
  const [picked,setPicked]=useState(''),[reason,setReason]=useState(''),[otp,setOtp]=useState(''),[notice,setNotice]=useState('');
+ const [pdfReads,setPdfReads]=useState(0),[now,setNow]=useState(()=>Date.now());
  const watched=useRef('');
  // On opening: the month's newest re-run, so one another person started (or one that finished) is shown with who and when.
  useEffect(()=>{let live=true;setData(null);setError('');
@@ -64,13 +74,28 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
    onChanged?.(`Salary of ${data.monthLabel} re-run: ${plural(done.length,'site','sites')}${numbers.length?`, new sheets ${numbers.join(', ')} with RHR`:''}.`);
   }
  },[data]);
- const send=async(what,url,body,after)=>{
+ // A done run whose result PDF is not yet reported: three more reads, then stop.
+ const pdfPending=data?.status==='done'&&data.result&&!data.result.pdfSentTo&&!data.result.pdfError;
+ useEffect(()=>{
+  if(!pdfPending||pdfReads>=PDF_READS.length)return;
+  let live=true;
+  const timer=setTimeout(()=>{ask(`/api/salary/rerun?id=${data.id}`).then(a=>{if(live){setData(a);setPdfReads(n=>n+1);}}).catch(()=>{if(live)setPdfReads(n=>n+1);});},PDF_READS[pdfReads]);
+  return()=>{live=false;clearTimeout(timer);};
+ },[pdfPending,pdfReads,data?.id]);
+ // A sent OTP: the screen says so when its time has passed.
+ const otpUntil=data?.status==='sent'&&data.otp?.expiresAt?new Date(data.otp.expiresAt).getTime():0;
+ useEffect(()=>{
+  if(!otpUntil||otpUntil<=Date.now())return;
+  const timer=setTimeout(()=>setNow(Date.now()),otpUntil-Date.now()+500);
+  return()=>clearTimeout(timer);
+ },[otpUntil]);
+ const send=async(what,url,body,after,refused)=>{
   setBusy(what);setError('');setNotice('');
   try{after(await ask(url,{method:'POST',body:JSON.stringify(body)}));}
-  catch(e){setError(e.message);if(data?.id)ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});}
+  catch(e){setError(e.message);refused?.();if(data?.id)ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});}
   finally{setBusy('');}
  };
- const preview=()=>send('preview','/api/salary/rerun/preview',{month},a=>{setPicked('');setOtp('');setData({id:a.id,month,monthLabel:monthLabel(month),status:a.status,progress:{}});});
+ const preview=()=>send('preview','/api/salary/rerun/preview',{month},a=>{setPicked('');setOtp('');setPdfReads(0);setData({id:a.id,month,monthLabel:monthLabel(month),status:a.status,progress:{}});});
  const working=['previewing','running'].includes(data?.status);
  const view=data?.preview||null,sites=view?.sites||[],rerun=sites.filter(s=>s.action==='rerun');
  const site=sites.find(s=>s.site===picked)||rerun[0]||sites[0]||null;
@@ -80,10 +105,10 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
  const siteColumns=[{key:'site',label:'Site',value:r=>r.site},
   {key:'locked',label:'Roster locked',value:r=>r.total?'':r.lockedAt?stamp(r.lockedAt):'Not locked',render:r=>r.total?'':r.lockedAt?<span>{stamp(r.lockedAt)}{r.lockedBy&&<span className="cr-sub">{r.lockedBy}</span>}</span>:'Not locked'},
   {key:'sheets',label:'Sheets now',value:r=>r.total?'':sheetsNow(r).join(', ')||'No sheet saved',render:r=>r.total?'':sheetsNow(r).length?lines(sheetsNow(r)):'No sheet saved'},
-  {key:'does',label:'What the re-run does / why skipped',value:r=>r.total?'':`${DOES[r.action]||r.action}: ${what(r)}`,render:r=>r.total?'':<span><strong className={'fr-state '+(r.action==='rerun'?'fr-open':'fr-locked')}>{DOES[r.action]||r.action}</strong><span className="cr-sub">{what(r)}</span></span>},
+  {key:'does',label:'What the re-run does / why skipped',value:r=>r.total?'':`${DOES[r.action]||r.action}: ${[what(r),r.notApplied].filter(Boolean).join(' ')}`,render:r=>r.total?'':<span><strong className={tone(r.action)}>{DOES[r.action]||r.action}</strong><span className="cr-sub">{[what(r),r.notApplied].filter(Boolean).join(' ')}</span></span>},
   {key:'people',label:'People changed',value:r=>r.people??''},money('oldToPay','To pay now'),money('newToPay','To pay after'),DIFFERENCE];
  const sum=(list,key)=>list.reduce((t,s)=>t+(Number(s[key])||0),0);
- const siteRows=sites.length?[...sites,{total:true,site:`Total · ${plural(rerun.length,'site','sites')} to re-run`,people:view.people,oldToPay:sum(rerun,'oldToPay'),newToPay:sum(rerun,'newToPay'),difference:view.difference}]:[];
+ const siteRows=sites.length?[...sites.map(s=>s.action==='rerun'?s:asSaved(s)),{total:true,site:`Total · ${plural(rerun.length,'site','sites')} to re-run`,people:view.people,oldToPay:sum(rerun,'oldToPay'),newToPay:sum(rerun,'newToPay'),difference:view.difference}]:[];
  // Step 2: the people of the site whose figures change, scheme by scheme.
  const people=site?(site.schemes||[]).filter(s=>s.calcNo).flatMap(s=>(s.changes||[]).map(c=>({...c,scheme:s.label,key:s.scheme+'|'+c.number,oldToPay:toPayOf(c,'from'),newToPay:toPayOf(c,'to'),difference:Math.round(((toPayOf(c,'to')||0)-(toPayOf(c,'from')||0))*100)/100}))):[];
  const peopleColumns=[{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name},{key:'scheme',label:'Scheme',value:r=>r.scheme||''},
@@ -102,10 +127,12 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
  // The result, per site: what happened and the new SC numbers.
  const result=data?.result?.sites||[];
  const resultSheets=r=>(r.schemes||[]).filter(s=>s.oldCalcNo).map(s=>s.newCalcNo?`${s.label}: ${s.oldCalcNo} → ${s.newCalcNo}, with RHR`:s.action==='keep'?`${s.label}: ${s.oldCalcNo} kept: no change`:`${s.label}: ${s.oldCalcNo}`);
- const resultColumns=[{key:'site',label:'Site',value:r=>r.site},{key:'outcome',label:'What happened',value:r=>OUTCOME[r.outcome]??r.outcome,render:r=><strong className={'fr-state '+(r.outcome==='done'?'fr-locked':'fr-open')}>{OUTCOME[r.outcome]??r.outcome}</strong>},
+ const resultRows=result.map(r=>r.outcome==='done'?r:asSaved(r));
+ const resultColumns=[{key:'site',label:'Site',value:r=>r.site},{key:'outcome',label:'What happened',value:r=>OUTCOME[r.outcome]??r.outcome,render:r=><strong className={tone(r.outcome)}>{OUTCOME[r.outcome]??r.outcome}</strong>},
   {key:'sheets',label:'Sheets (old → new SC)',value:r=>resultSheets(r).join(', ')||'No sheet saved',render:r=>resultSheets(r).length?lines(resultSheets(r)):'No sheet saved'},
-  {key:'people',label:'People changed',value:r=>r.people??''},money('oldToPay','To pay before'),money('newToPay','To pay now'),DIFFERENCE,{key:'reason',label:'Why',value:r=>r.reason||''}];
+  {key:'people',label:'People changed',value:r=>r.people??''},money('oldToPay','To pay before'),money('newToPay','To pay now'),DIFFERENCE,{key:'reason',label:'Why',value:r=>[r.reason,r.notApplied].filter(Boolean).join(' ')}];
  const freshOtp=data?.otp&&data.status==='sent'?data.otp:null;
+ const otpExpired=Boolean(freshOtp?.expiresAt)&&new Date(freshOtp.expiresAt).getTime()<=Math.max(now,Date.now());
  return <>
   <div className="am-form">
    <h2>Re-run salary for the month · {monthLabel(month)}</h2>
@@ -113,7 +140,7 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
    <div className="am-actions">{previewButton}{onClose&&<button type="button" onClick={onClose}>Close</button>}</div>
    {!data&&!error&&<p className="cr-progress" role="status">Reading the re-run of {monthLabel(month)}…</p>}
    {data&&!data.id&&<p className="am-note">No re-run of {monthLabel(month)} yet.</p>}
-   {data?.id&&<p className="am-note">Asked by {data.requestedBy} · {stamp(data.requestedAt)}{data.previewedAt?` · previewed ${stamp(data.previewedAt)}`:''}{data.otp?` · OTP asked by ${data.otp.askedBy} · ${stamp(data.otp.askedAt)}`:''}{data.usedAt?` · run with the OTP entered by ${otpPeopleNames([data.usedBy])||data.usedBy} · ${stamp(data.usedAt)}`:''}{data.finishedAt?` · finished ${stamp(data.finishedAt)}`:''}</p>}
+   {data?.id&&data.requestedBy&&<p className="am-note">Asked by {data.requestedBy} · {stamp(data.requestedAt)}{data.previewedAt?` · previewed ${stamp(data.previewedAt)}`:''}{data.otp?` · OTP asked by ${data.otp.askedBy} · ${stamp(data.otp.askedAt)}`:''}{data.usedAt?` · run with the OTP entered by ${otpPeopleNames([data.usedBy])||data.usedBy} · ${stamp(data.usedAt)}`:''}{data.finishedAt?` · finished ${stamp(data.finishedAt)}`:''}</p>}
    {working&&<p className="cr-progress" role="status">{data.status==='previewing'?'Working out the preview':'Re-running'} · {where(data)}</p>}
    {data?.status==='lapsed'&&<p className="cr-refused">Too many wrong OTPs: this re-run lapsed. Preview again and ask for a new OTP.</p>}
    {data?.status==='stopped'&&<p className="cr-refused">The re-run stopped. {data.result?.note||''}</p>}
@@ -127,7 +154,8 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
     rows={siteRows} columns={siteColumns} rowKey={r=>r.total?'total':r.siteKey||r.site} isTotalRow={r=>Boolean(r.total)}
     rowClassName={r=>r.total?'tt-total':r.site===site?.site?'report-row-picked':''} onRowClick={r=>{if(!r.total)setPicked(r.site);}} emptyMessage="No site."/>
    {site&&<ReportSection key={'srr-people-'+site.site} reportKey="Salary re-run people" title={`Step 2 · Re-run · People of ${site.site}`} category="salary-rerun-people" recordDateFilter={false}
-    description="Each person whose salary figures change, scheme by scheme: the figure now → after the re-run."
+    description={site.action==='rerun'?'Each person whose salary figures change, scheme by scheme: the figure now → after the re-run.'
+     :`This site is not re-run (${DOES[site.action]||site.action}): these changes are NOT applied and the saved pay stays as it is. Why: ${site.reason||'—'} Below is what a re-run would have changed, person by person.`}
     rows={peopleRows} columns={peopleColumns} rowKey={r=>r.key} isTotalRow={r=>Boolean(r.total)} rowClassName={r=>r.total?'tt-total':''}
     emptyMessage={sheetsNow(site).length?'Nobody\'s salary figures change at this site.':'No sheet is saved at this site, so no one\'s pay is listed.'}/>}
    {site&&<ReportSection key={'srr-notes-'+site.site} reportKey="Salary re-run notes" title={`Step 3 · Re-run · What the re-run cannot fix · ${site.site}`} category="salary-rerun-notes" recordDateFilter={false}
@@ -144,16 +172,17 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
       <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||reason.trim().length<RERUN_REASON_MIN} onClick={()=>void send('otp','/api/salary/rerun/otp',{id:data.id,reason},a=>{setOtp('');setData(d=>({...d,status:a.status,reason:a.reason,otp:{...(d.otp||{}),askedAt:new Date().toISOString(),sentTo:a.sentTo,channels:a.channels,expiresAt:a.expiresAt}}));ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});})}>{busy==='otp'?'Sending…':'Send OTP to Mohit / Manish Chadda'}</button></div></>}
      {freshOtp&&<>
       <p className="am-note">OTP sent to {otpPeopleNames(freshOtp.sentTo)||freshOtp.sentTo.join(', ')} on {(freshOtp.channels||[]).map(c=>CHANNEL[c]||c).join(' / ')||'Telegram'}{freshOtp.askedBy?`, asked by ${freshOtp.askedBy}`:''}, for: {data.reason}. It is valid until {stamp(freshOtp.expiresAt)}. The person who asked, or {CORRECTION_OTP_NAME}, enters it here.</p>
+      {otpExpired&&<p className="cr-refused" role="alert">This OTP has expired. Send a new OTP.</p>}
       <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
-      <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/rerun/otp/verify',{id:data.id,otp},a=>{setOtp('');watched.current=a.id;setData(d=>({...d,status:a.status,progress:{}}));})}>{busy==='verify'?'Checking…':'Re-run now'}</button>
+      <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/rerun/otp/verify',{id:data.id,otp},a=>{setOtp('');watched.current=a.id;setData(d=>({...d,status:a.status,progress:{}}));},()=>setOtp(''))}>{busy==='verify'?'Checking…':'Re-run now'}</button>
        <button type="button" disabled={Boolean(busy)} onClick={()=>void send('otp','/api/salary/rerun/otp',{id:data.id,reason:data.reason},a=>{setOtp('');setNotice(`A new OTP was sent to ${otpPeopleNames(a.sentTo)||a.sentTo.join(', ')}.`);ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});})}>Send a new OTP</button></div></>}
     </>}
   </div>}
   {result.length>0&&<>
-   {data.status==='done'&&<p className={data.result.pdfError?'cr-refused':'am-notice'} role="status">{data.result.pdfError?`The result PDF could not be sent: ${data.result.pdfError}`:data.result.pdfSentTo?`The result PDF went on Telegram to ${plural(data.result.pdfSentTo.length,'person','people')}.`:'The result PDF is being sent on Telegram.'}</p>}
+   {data.status==='done'&&<p className={data.result.pdfError?'cr-refused':'am-notice'} role="status">{data.result.pdfError?`The result PDF could not be sent: ${data.result.pdfError}`:data.result.pdfSentTo?`The result PDF went on Telegram to ${plural(data.result.pdfSentTo.length,'person','people')}.`:pdfReads>=PDF_READS.length?'Check Telegram for the result PDF.':'The result PDF is being sent on Telegram.'}</p>}
    <ReportSection key="srr-result" reportKey="Salary re-run result" title={`Step 4 · Re-run · Result · ${data.monthLabel}`} category="salary-rerun-result" recordDateFilter={false}
     description="What the re-run did at each site: the new SC numbers (with RHR, then the Director), a sheet kept because nothing changed, or why a site was skipped or failed. A site skipped or failed is left exactly as it was."
-    rows={result} columns={resultColumns} rowKey={r=>r.siteKey||r.site} emptyMessage="No site yet."/>
+    rows={resultRows} columns={resultColumns} rowKey={r=>r.siteKey||r.site} emptyMessage="No site yet."/>
   </>}
  </>;
 }

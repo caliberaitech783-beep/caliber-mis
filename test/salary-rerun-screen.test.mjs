@@ -25,6 +25,17 @@ test('the panel previews, asks the OTP of Mohit / Manish Chadda, runs and names 
  assert.ok(!/console\.log/.test(panel),'never logs');
 });
 
+test('one tone helper colours both tables; a site not re-run shows its saved pay; the PDF note stops promising',()=>{
+ const panel=source('src/salary-rerun.jsx');
+ assert.ok(panel.includes('const tone=key=>'),'the tone helper');
+ assert.equal((panel.match(/className=\{tone\(r\.(action|outcome)\)\}/g)||[]).length,2,'both tables use it');
+ assert.ok(!/fr-state '\+\(r\./.test(panel),'no second colour mapping');
+ assert.match(panel,/skipped:'cr-said-bad'/,'skipped is red');
+ assert.match(panel,/failed:'cr-said-bad'/,'failed is red');
+ for(const text of ['Not applied:','Check Telegram for the result PDF.','This OTP has expired. Send a new OTP.','these changes are NOT applied'])assert.ok(panel.includes(text),text);
+ assert.ok(panel.includes('data?.id&&data.requestedBy&&'),'the who line waits for requestedBy');
+});
+
 test('a locked Final Attendance Roster lists Waiting for re-run and offers the fixes that wait',()=>{
  const page=source('src/final-roster.jsx');
  assert.ok(page.includes('Waiting for re-run'));
