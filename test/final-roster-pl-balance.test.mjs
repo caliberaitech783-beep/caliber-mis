@@ -39,27 +39,28 @@ test('balance 15, 17 days taken: 15 paid, the last 2 A',()=>{
  assert.equal(row.leave.monthUnpaid,2);
 });
 
-test('the holiday inside the leave is free of the balance; with nothing left it is A',()=>{
+test('the holiday inside the leave uses the balance like any leave day; with nothing left it is A',()=>{
  const deepawali=[{date:'2026-11-09',name:'Deepawali',scope:'*'}];
- // Balance 10, PL 2 to 12 with Deepawali on the 9th: 10 leave days from the balance, the holiday free: 11 PL.
+ // Balance 10, PL 2 to 12 with Deepawali on the 9th: 10 days from the balance (the holiday one of them), 12 Nov A.
  const enough=roster({holidays:deepawali,plBalances:balance(10),leaves:[hrLeave('2026-11-02','2026-11-12')]});
- assert.deepEqual(marks(enough,2,12),Array(11).fill('L'));
+ assert.deepEqual(marks(enough,2,12),[...Array(10).fill('L'),'A']);
  assert.equal(enough.days['2026-11-09'].holidayInLeave,true);
  assert.deepEqual([enough.leave.paidTaken,enough.leave.balance],[10,0]);
  // Balance 5: 2 to 6 Nov paid, then A; the holiday on the 9th finds nothing left: A.
  const short=roster({holidays:deepawali,plBalances:balance(5),leaves:[hrLeave('2026-11-02','2026-11-12')]});
  assert.deepEqual(marks(short,2,12),['L','L','L','L','L','A','A','A','A','A','A']);
  assert.match(short.days['2026-11-09'].note,/no PL balance left for the holiday: A, not paid/);
+ assert.equal(short.days['2026-11-09'].plBeyond,true);
 });
 
-test('PL that HR Pulse locked is paid from the balance too; its holiday is free',()=>{
+test('PL that HR Pulse locked is paid from the balance too, its holiday as well',()=>{
  const deepawali=[{date:'2026-11-09',name:'Deepawali',scope:'*'}];
  const finalAttendance=range(7,12).map(date=>({number:'5001',date,status:'PL'}));
  const row=roster({holidays:deepawali,finalAttendance,plBalances:balance(3)});
- // 7, 8 and 10 from the balance (3), the 9th free, 11 and 12 beyond it.
- assert.deepEqual(marks(row,7,12),['L','L','L','L','A','A']);
+ // 7, 8 and the holiday on the 9th from the balance (3), 10 to 12 beyond it.
+ assert.deepEqual(marks(row,7,12),['L','L','L','A','A','A']);
  assert.equal(row.days['2026-11-09'].holidayInLeave,true);
- assert.equal(row.days['2026-11-11'].plBeyond,true);
+ assert.equal(row.days['2026-11-10'].plBeyond,true);
 });
 
 test('the balance carries to the next month of the leave year',()=>{
