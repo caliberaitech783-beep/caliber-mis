@@ -43,32 +43,58 @@ test('worked on the holiday inside the leave: the PH worked stays',()=>{
  assert.equal(roster({leaves:[hrLeave('2026-11-01','2026-11-10')],finalAttendance}).days['2026-11-08'].mark,'PH-W');
 });
 
-test('leave that does not pay the day leaves the PH as it was',()=>{
+test('leave that is not paid leaves the PH as it was',()=>{
  for(const extra of [{pending:true,paid:'No',asWorking:false},{paid:'No',asWorking:false},{compOff:true},{halfDay:true}]){
   const row=roster({leaves:[hrLeave('2026-11-01','2026-11-10',extra)]});
   assert.notEqual(row.days['2026-11-08'].mark,'L',JSON.stringify(extra));
   assert.equal(row.days['2026-11-08'].holidayInLeave,undefined,JSON.stringify(extra));
  }
- // A Leave Master leave with nothing in the balance: the PH stays, the account is not charged for it.
- const opening=new Map([['5001',{earnedDays:0,paidTaken:0,spellPaid:{}}]]);
- const row=roster({leaveRule:{perYear:50,maxAtOnce:12},leaveOpening:opening,leaves:[{id:7,number:'5001',from:'2026-11-07',to:'2026-11-09',reason:'Village'}]});
- assert.deepEqual(['2026-11-07','2026-11-08','2026-11-09'].map(d=>row.days[d].mark),['LWP','PH','LWP']);
- assert.equal(row.leave.monthUnpaid,2,'only the two leave days are counted unpaid');
 });
 
-test('a Leave Master leave with balance pays the holiday from it',()=>{
- const opening=new Map([['5001',{earnedDays:365,paidTaken:0,spellPaid:{}}]]);
- const row=roster({leaveRule:{perYear:50,maxAtOnce:12},leaveOpening:opening,leaves:[{id:7,number:'5001',from:'2026-11-07',to:'2026-11-09',reason:'Village'}]});
- assert.deepEqual(['2026-11-07','2026-11-08','2026-11-09'].map(d=>row.days[d].mark),['L','L','L']);
- assert.equal(row.leave.monthPaid,3);
+test('no PL balance: the holiday inside the leave is A (owner, 5 Dec 2026)',()=>{
+ // Example 4: leave 6 to 10 Nov, holiday on the 8th, balance 1 when it starts.
+ const opening=new Map([['5001',{earnedDays:7.3,paidTaken:0,spellPaid:{}}]]);
+ const holidays8=[{date:'2026-11-08',name:'Diwali',scope:'*'}];
+ const row=roster({holidays:holidays8,leaveRule:{perYear:50,maxAtOnce:12},leaveOpening:opening,leaves:[{id:7,number:'5001',from:'2026-11-06',to:'2026-11-10',reason:'Village'}]});
+ assert.deepEqual(range(6,10).map(d=>row.days[d].mark),['L','LWP','A','LWP','LWP']);
+ assert.equal(row.days['2026-11-08'].holidayInLeave,true);
+ assert.match(row.days['2026-11-08'].note,/no PL balance left for the holiday: A, not paid/);
+ assert.equal(row.leave.monthPaid,1);
+ assert.equal(row.leave.monthUnpaid,3,'the holiday is not a leave day of the account');
+ // Nothing at all in the balance: every day unpaid, the holiday A.
+ const none=roster({leaveRule:{perYear:50,maxAtOnce:12},leaveOpening:new Map([['5001',{earnedDays:0,paidTaken:0,spellPaid:{}}]]),leaves:[{id:7,number:'5001',from:'2026-11-07',to:'2026-11-09',reason:'Village'}]});
+ assert.deepEqual(['2026-11-07','2026-11-08','2026-11-09'].map(d=>none.days[d].mark),['LWP','A','LWP']);
 });
 
-test('the holiday counts in the 10 PL days of the month: PL 1 to 11 with the PH on the 8th makes the 11th A',()=>{
- const row=roster({leaves:[hrLeave('2026-11-01','2026-11-11')]});
- assert.equal(row.counts.L,10);
- assert.equal(row.days['2026-11-08'].mark,'L');
- assert.equal(row.days['2026-11-11'].mark,'A');
- assert.match(row.days['2026-11-11'].note,/beyond 10 days of PL in the month/);
+test('with balance the holiday is PL and does not use the balance',()=>{
+ // Example 3: balance 3, leave 6 to 10 Nov, holiday on the 8th: 6, 7, 9 from the balance, the 8th free, the 10th unpaid.
+ const opening=new Map([['5001',{earnedDays:3*7.3,paidTaken:0,spellPaid:{}}]]);
+ const row=roster({leaveRule:{perYear:50,maxAtOnce:12},leaveOpening:opening,leaves:[{id:7,number:'5001',from:'2026-11-06',to:'2026-11-10',reason:'Village'}]});
+ assert.deepEqual(range(6,10).map(d=>row.days[d].mark),['L','L','L','L','LWP']);
+ assert.equal(row.leave.monthPaid,3,'the holiday is not taken from the balance');
+});
+
+test('the holiday is outside the 10 PL days of the month: PL 2 to 12 with the PH on the 9th is 11 PL, nothing A',()=>{
+ const holidays9=[{date:'2026-11-09',name:'Deepawali',scope:'*'}];
+ const row=roster({holidays:holidays9,leaves:[hrLeave('2026-11-02','2026-11-12')]});
+ assert.deepEqual(range(2,12).map(d=>row.days[d].mark),Array(11).fill('L'));
+ assert.equal(range(2,12).filter(d=>row.days[d].plCapped).length,0,'no leave day is capped');
+ assert.equal(row.payableDays,11);
+ // PL 1 to 13: 12 real leave days, so the 11th and 12th of them (12 and 13 Nov) are A; the holiday stays PL. Paid 11.
+ const longer=roster({holidays:holidays9,leaves:[hrLeave('2026-11-01','2026-11-13')]});
+ assert.equal(longer.days['2026-11-09'].mark,'L');
+ assert.deepEqual([longer.days['2026-11-12'].mark,longer.days['2026-11-13'].mark],['A','A']);
+ assert.match(longer.days['2026-11-12'].note,/beyond 10 days of PL in the month/);
+ assert.equal(longer.payableDays,11);
+});
+
+test('HR Pulse locked the holiday as PL itself: still outside the 10 PL days',()=>{
+ const holidays9=[{date:'2026-11-09',name:'Deepawali',scope:'*'}];
+ const finalAttendance=range(2,12).map(date=>({number:'5001',date,status:'PL'}));
+ const row=roster({holidays:holidays9,finalAttendance,leaves:[hrLeave('2026-11-02','2026-11-12')]});
+ assert.deepEqual(range(2,12).map(d=>row.days[d].mark),Array(11).fill('L'));
+ assert.equal(row.days['2026-11-09'].holidayInLeave,true);
+ assert.equal(row.payableDays,11);
 });
 
 test('a holiday outside the leave is unchanged (paid next to the leave, PH-P)',()=>{
@@ -85,6 +111,7 @@ test('holidayInLeave on its own',()=>{
  assert.equal(holidayInLeave(hrLeave('2026-11-01','2026-11-10',{pending:true}),account),null);
  const empty=leaveAccount({perYear:50,maxAtOnce:12});
  assert.equal(empty.wouldPay(7),false);
- assert.equal(holidayInLeave({id:7,number:'5001',from:'2026-11-07',to:'2026-11-09'},empty),null);
+ assert.equal(holidayInLeave({id:7,number:'5001',from:'2026-11-07',to:'2026-11-09'},empty).mark,'A');
+ assert.equal(account.closing().monthPaid,0,'a holiday paid inside the leave is not taken from the balance');
  assert.equal(empty.closing().monthUnpaid,0,'asking does not count a day unpaid');
 });
