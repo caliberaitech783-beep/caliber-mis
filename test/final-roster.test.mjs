@@ -19,6 +19,9 @@ import {setStaffOtPaid} from '../shared/ot-switch.mjs';
 // HD as present (every month, 3 Dec 2026) has its own test too (final-roster-half-day-present).
 process.env.FINAL_ROSTER_PRESENT_UNTIL='off';
 process.env.FINAL_ROSTER_HD_PRESENT='off';
+// Leave here is checked under the Leave Master; the PL balance is on from November 2026 by default and has its own test
+// (final-roster-pl-balance), so it is switched off here.
+process.env.FINAL_ROSTER_PL_BALANCE_FROM='off';
 // Shift OT is always paid (shared/ot-switch.mjs, test/ot-pay-hard-rule.test.mjs). These tests also check HR's OT days
 // for other staff, which are off on live, so they are switched on here.
 setStaffOtPaid(true);

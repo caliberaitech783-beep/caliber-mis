@@ -258,6 +258,15 @@ export function leaveDecision(leave,account){
  return account.decide(leave.id);
 }
 
+// Approved leave wins over a locked A (hard rule, owner, 5 Dec 2026, "plz put a hard rule", on Gauri Pauni OC's November
+// roster: CMLL18726's leave of 1–10 Nov was approved in HR Pulse, yet HR Pulse's Final Attendance had locked the ten days
+// as A, because two Employee Master lines shared his number and HR Pulse then read no leave for him). A day HR Pulse locked
+// as A, inside a whole-day leave HR Pulse approved of a paid kind (paid as working, a paid type or a comp off), is decided
+// by the leave like any unlocked A. It is what Final Report › Refresh does in HR Pulse, without anyone pressing it. Leave
+// waiting for approval, a half day and an unpaid type leave the locked A; a Leave Master entry made in Pulse-II does not
+// touch a locked day. The 10 PL days of the month and the PL balance apply to these days as to every other leave day.
+export const leaveBeatsLockedA=leave=>Boolean(leave)&&leave.source==='hr'&&!leave.pending&&!leave.halfDay&&leave.paid!=='No';
+
 // A public holiday inside paid leave is PL (hard rule, owner, 5 Dec 2026, on PL 1 to 10 with the PH on the 8th: "in this
 // scenario it should not be in PH in any case ... the PH day should be calculated in user PL day ... all 10 days should be
 // calculated in PL of user, no PH should be consider in this case"; caliber-hr attendance-register.mjs does the same).
@@ -315,12 +324,15 @@ export function plMonthMax(env=process.env){
  return raw!==''&&Number.isInteger(n)&&n>0?n:PL_MONTH_MAX_DEFAULT;
 }
 // PL balance instead of the 10 PL days a month (owner, 5 Dec 2026; shared/leave-master.mjs plBalanceAccount). On from
-// December 2026 (owner, 5 Dec 2026: "it should check user balance leave ... if leave is not balance than it should consider
-// as A", then "from December"): other staff are paid leave up to their PL balance in HR Pulse Leave Allocation (no 10-day
-// limit, no "at one time" limit, A beyond it), and other staff with no balance there get A for every paid leave day.
-// Months before keep the 10-day limit and the Leave Master. The Azure setting FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM> moves
-// the month, =off switches it off.
-export const PL_BALANCE_FROM_DEFAULT='2026-12';
+// November 2026 (owner, 5 Dec 2026, night: "We had removed the 10 days PL monthly lock so the maximum PL balance available
+// can be utilized"; asked whether the rule should start from November instead of December: "Yes, from November"): other
+// staff are paid leave up to their PL balance in HR Pulse Leave Allocation (no 10-day limit, no "at one time" limit, A
+// beyond it), and other staff with no balance there get A for every paid leave day, in November too (asked, with the
+// warning that HR Pulse held no usable balance that night: "YES NO BALANCE= ABSENT ... MAKE IT VERY SIMPLE IF A PERSON HAS
+// 15 LEAVE BALANCE AND HE USES 12 THEN NO ABSENT TO HIM AND POST 12 BEING USED, 3 WILL BE BALANCE"). Months before keep
+// the 10-day limit and the Leave Master. The Azure setting FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM> moves the month, =off
+// switches it off.
+export const PL_BALANCE_FROM_DEFAULT='2026-11';
 export function plBalanceFrom(env=process.env){
  const raw=text(env?.FINAL_ROSTER_PL_BALANCE_FROM??PL_BALANCE_FROM_DEFAULT).toLowerCase();
  return /^\d{4}-(0[1-9]|1[0-2])$/.test(raw)?raw:'';
@@ -523,8 +535,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    // A live Present ↔ Absent correction (owner, 4 Dec 2026; shared/roster-correction.mjs), before leave and the counts.
    day=correctedDay(day,correctionOf.get(number+'|'+date));
    if(account){
-    const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
-    if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),...(decided.beyond?{plBeyond:true}:{}),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
+    const lockedA=Boolean(day.final)&&day.hrMark==='A'&&day.mark==='A',found=day.mark==='A'&&(!day.final||lockedA)?leaveOf(number,date):null,leave=lockedA&&!leaveBeatsLockedA(found)?null:found;
+    if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),...(decided.beyond?{plBeyond:true}:{}),...(lockedA?{leaveOverLockedA:true}:{}),note:lockedA?`${text(day.note)} · leave approved in HR Pulse (${text(leave.reason)}) wins over the locked A · ${decided.why}`:`Leave: ${text(leave.reason)} · ${decided.why}`}
      :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
     // A public holiday not worked inside paid leave is PL, never PH (hard rule, owner, 5 Dec 2026): holidayInLeave.
     else if(day.mark==='PH'){
