@@ -18,6 +18,9 @@ import {createFinalRoster} from '../server/routes/final-roster.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 // These tests use the whole of November 2026; the testing close on 20 Nov is checked in final-roster-close.test.mjs.
 process.env.FINAL_ROSTER_CLOSE_ON='off';
+// These tests check the Leave Master in November and December 2026; from December 2026 the PL balance replaces it
+// (test/final-roster-pl-balance.test.mjs), so it is switched off here.
+process.env.FINAL_ROSTER_PL_BALANCE_FROM='off';
 
 const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const OB={perYear:50,maxAtOnce:12};

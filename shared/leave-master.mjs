@@ -107,14 +107,18 @@ export function leaveAccount(rule,opening=null){
 // for the leave year (the balance on the first day of the first month the rule is on); opening is what the earlier
 // months of the leave year left under this rule ({plBalance:true, paidTaken}); anything else starts the count at zero.
 // decide() pays a leave day from the balance (L) while a whole day is left, else A (beyond the balance).
-export function plBalanceAccount(allocated,opening=null){
+// Owner, 5 Dec 2026 ("it should check user balance leave ... if leave is not balance than it should consider as A";
+// asked, he chose "from December", for everyone): a person with no balance line in HR Pulse gets this account with 0
+// (noBalance), so every paid leave day is A, note "no PL balance in HR Pulse Leave Allocation".
+export function plBalanceAccount(allocated,opening=null,{noBalance=false}={}){
  const start=round2(Math.max(0,Number(allocated)||0));
  let paidTaken=opening?.plBalance?Number(opening.paidTaken)||0:0,monthPaid=0,monthUnpaid=0;
  const balance=()=>start-paidTaken,whole=()=>Math.floor(balance()+1e-9)>=1;
  return {
   plBalance:true,
   decide(){
-   if(!whole()){monthUnpaid++;return {mark:'A',beyond:true,why:`beyond the PL balance (${start} in HR Pulse Leave Allocation): A, not paid`};}
+   if(!whole()){monthUnpaid++;return {mark:'A',beyond:true,why:noBalance?'no PL balance in HR Pulse Leave Allocation: A, not paid'
+    :`beyond the PL balance (${start} in HR Pulse Leave Allocation): A, not paid`};}
    paidTaken++;monthPaid++;
    return {mark:'L',why:`paid from the PL balance; ${round2(balance())} left`};
   },

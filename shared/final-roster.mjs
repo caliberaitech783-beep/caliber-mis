@@ -314,13 +314,15 @@ export function plMonthMax(env=process.env){
  const n=Number(raw);
  return raw!==''&&Number.isInteger(n)&&n>0?n:PL_MONTH_MAX_DEFAULT;
 }
-// PL balance instead of the 10 PL days a month (owner, 5 Dec 2026; shared/leave-master.mjs plBalanceAccount): off until
-// HR has loaded the balances in HR Pulse Leave Allocation. The Azure setting FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM> turns it
-// on from that month: other staff with a PL balance in HR Pulse are paid leave up to it (no 10-day limit, no "at one
-// time" limit, A beyond it); other staff with no balance there keep the 10-day limit and the Leave Master. Empty or off:
-// off everywhere (the default).
+// PL balance instead of the 10 PL days a month (owner, 5 Dec 2026; shared/leave-master.mjs plBalanceAccount). On from
+// December 2026 (owner, 5 Dec 2026: "it should check user balance leave ... if leave is not balance than it should consider
+// as A", then "from December"): other staff are paid leave up to their PL balance in HR Pulse Leave Allocation (no 10-day
+// limit, no "at one time" limit, A beyond it), and other staff with no balance there get A for every paid leave day.
+// Months before keep the 10-day limit and the Leave Master. The Azure setting FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM> moves
+// the month, =off switches it off.
+export const PL_BALANCE_FROM_DEFAULT='2026-12';
 export function plBalanceFrom(env=process.env){
- const raw=text(env?.FINAL_ROSTER_PL_BALANCE_FROM).toLowerCase();
+ const raw=text(env?.FINAL_ROSTER_PL_BALANCE_FROM??PL_BALANCE_FROM_DEFAULT).toLowerCase();
  return /^\d{4}-(0[1-9]|1[0-2])$/.test(raw)?raw:'';
 }
 export function capPaidLeave(day,taken,max){
@@ -465,7 +467,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           that date); the latest of a number is read (a rejoin). A holiday before the
 //           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
 //           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
-export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),
+export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),plBalancesRead=true,
  vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const balanceFrom=plBalanceFrom(env),onBalance=Boolean(balanceFrom)&&month>=balanceFrom;
@@ -495,9 +497,14 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   const person=master.get(number),line=onCard.get(number);
   const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
   const marks={};let otDays=0,gateMinutes=0,gateCut=0,plTaken=0;
-  // Other staff with a PL balance in HR Pulse, in a month the PL balance rule is on: plBalanceAccount; else the Leave Master.
+  // Other staff, in a month the PL balance rule is on: plBalanceAccount with their PL balance in HR Pulse, or with 0 when
+  // they have none (every paid leave day A). When HR Pulse's feed could not be read (plBalancesRead false) nobody's balance
+  // is known, so nobody is made A for it: the Leave Master and the 10-day limit apply, as in months before the rule.
   const balanceLine=category===STAFF&&onBalance?plBalances.get(number):null;
-  const account=category!==STAFF?null:balanceLine?plBalanceAccount(balanceLine.allocated,leaveOpening.get(number)):leaveAccount(leaveRule,leaveOpening.get(number));
+  const account=category!==STAFF?null
+   :balanceLine?plBalanceAccount(balanceLine.allocated,leaveOpening.get(number))
+   :onBalance&&plBalancesRead?plBalanceAccount(0,leaveOpening.get(number),{noBalance:true})
+   :leaveAccount(leaveRule,leaveOpening.get(number));
   for(const date of days){
    // HR Holiday Master applies to both Driver / Operator and Other Staff. Each roster keeps its existing
    // public-holiday worked and paid calculation.

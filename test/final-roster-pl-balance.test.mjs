@@ -8,7 +8,7 @@ import {buildRoster,plBalanceFrom} from '../shared/final-roster.mjs';
 import {plBalanceAccount} from '../shared/leave-master.mjs';
 
 const people=[{number:'5001',name:'Staff One',designation:'CLERK'}];
-const OFF={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_CLOSE_ON:'off'};
+const OFF={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_CLOSE_ON:'off',FINAL_ROSTER_PL_BALANCE_FROM:'off'};
 const ON={...OFF,FINAL_ROSTER_PL_BALANCE_FROM:'2026-11'};
 const hrLeave=(from,to,extra={})=>({id:'hr:1',number:'5001',from,to,reason:'HR Pulse',source:'hr',paid:'Yes',asWorking:true,...extra});
 const balance=allocated=>new Map([['5001',{allocated,type:'PL Paid Leave',period:'LEAVE YEAR 2026'}]]);
@@ -16,7 +16,7 @@ const roster=(extra={})=>buildRoster({site:'Majri OC',month:'2026-11',today:'202
 const range=(from,to,month='2026-11')=>{const out=[];for(let d=from;d<=to;d++)out.push(month+'-'+String(d).padStart(2,'0'));return out;};
 const marks=(row,from,to,month)=>range(from,to,month).map(d=>row.days[d].mark);
 
-test('off by default: the 10 PL days a month stay, whatever balance HR Pulse holds',()=>{
+test('switched off: the 10 PL days a month stay, whatever balance HR Pulse holds',()=>{
  const row=roster({env:OFF,plBalances:balance(15),leaves:[hrLeave('2026-11-01','2026-11-12')]});
  assert.deepEqual(marks(row,1,12),[...Array(10).fill('L'),'A','A']);
  assert.match(row.days['2026-11-11'].note,/beyond 10 days of PL in the month/);
@@ -71,9 +71,24 @@ test('the balance carries to the next month of the leave year',()=>{
  assert.deepEqual(marks(december({earnedDays:10,paidTaken:1,spellPaid:{}}),2,6,'2026-12'),Array(5).fill('L'));
 });
 
-test('other staff with no balance in HR Pulse keep the 10-day limit; months before the rule too',()=>{
- const none=roster({plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-12')]});
- assert.deepEqual(marks(none,11,12),['A','A']);
+test('other staff with no balance in HR Pulse: every paid leave day A (owner, 5 Dec 2026)',()=>{
+ const none=roster({plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-03')]});
+ assert.deepEqual(marks(none,1,3),['A','A','A']);
+ assert.match(none.days['2026-11-01'].note,/no PL balance in HR Pulse Leave Allocation: A, not paid/);
+ assert.deepEqual([none.leave.plBalance,none.leave.allocated,none.leave.monthUnpaid],[true,0,3]);
+ // The holiday inside the leave finds no balance: A. A comp off is still paid.
+ const deepawali=[{date:'2026-11-02',name:'Deepawali',scope:'*'}];
+ assert.equal(roster({holidays:deepawali,plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-03')]}).days['2026-11-02'].mark,'A');
+ assert.deepEqual(marks(roster({plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-02',{compOff:true})]}),1,2),['L','L']);
+});
+
+test('HR Pulse feed not read: nobody is made A for a missing balance (the 10-day limit applies)',()=>{
+ const row=roster({plBalances:new Map(),plBalancesRead:false,leaves:[hrLeave('2026-11-01','2026-11-12')]});
+ assert.deepEqual(marks(row,1,12),[...Array(10).fill('L'),'A','A']);
+ assert.equal(row.leave.plBalance,undefined);
+});
+
+test('months before the rule keep the 10-day limit',()=>{
  const before=roster({env:{...OFF,FINAL_ROSTER_PL_BALANCE_FROM:'2026-12'},plBalances:balance(15),leaves:[hrLeave('2026-11-01','2026-11-12')]});
  assert.deepEqual(marks(before,11,12),['A','A']);
 });
@@ -100,8 +115,18 @@ test('plBalanceAccount and plBalanceFrom on their own',()=>{
  assert.deepEqual(account.closing(),{plBalance:true,allocated:2.5,paidTaken:2,balance:0.5,monthPaid:2,monthUnpaid:1});
  assert.equal(plBalanceAccount(10,{plBalance:true,paidTaken:4}).closing().balance,6);
  assert.equal(plBalanceAccount(10,{earnedDays:30,paidTaken:4}).closing().balance,10,'a Leave Master opening is not this rule');
- assert.equal(plBalanceFrom({}),'');
+ assert.equal(plBalanceFrom({}),'2026-12','on from December 2026 by default');
+ assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:''}),'');
  assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:'off'}),'');
  assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:'2026-13'}),'');
  assert.equal(plBalanceFrom({FINAL_ROSTER_PL_BALANCE_FROM:'2026-12'}),'2026-12');
+});
+
+test('by default: November keeps the 10-day limit, December is paid from the balance',()=>{
+ const base={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_CLOSE_ON:'off'};
+ const nov=roster({env:base,plBalances:new Map(),leaves:[hrLeave('2026-11-01','2026-11-12')]});
+ assert.deepEqual(marks(nov,1,12),[...Array(10).fill('L'),'A','A']);
+ const dec=extra=>buildRoster({site:'Majri OC',month:'2026-12',today:'2027-01-05',people,holidays:[],env:base,leaves:[hrLeave('2026-12-01','2026-12-03')],...extra}).people[0];
+ assert.deepEqual(marks(dec({plBalances:new Map()}),1,3,'2026-12'),['A','A','A']);
+ assert.deepEqual(marks(dec({plBalances:balance(2)}),1,3,'2026-12'),['L','L','A']);
 });
