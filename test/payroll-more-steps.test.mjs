@@ -38,7 +38,7 @@ test('the roster\'s history: every final mark, lock and unlocking in order, and 
 });
 test('the people of the locked roster: the day counts of each person and a total that adds up; no amount',()=>{
  const {lines,total}=rosterPeople(SALARY);
- assert.deepEqual(lines[1],{number:'3040',employeeId:'CMPL3040',name:'MOHAN DAS',designation:'Clerk',category:'Other staff',present:18,phWorked:0,od:0,vtc:0,paidLeave:2,unpaidLeave:1,halfDays:0,holidays:2,absent:7,gatePassCut:0.5,payableDays:19.5});
+ assert.deepEqual(lines[1],{number:'3040',employeeId:'CMPL3040',name:'MOHAN DAS',designation:'Clerk',category:'Other staff',present:18,phWorked:0,od:0,vtc:0,paidLeave:2,unpaidLeave:1,halfDays:0,holidays:2,absent:7,gatePassCut:0.5,otDays:0,payableDays:19.5});
  assert.deepEqual([total.name,total.present,total.absent,total.gatePassCut,total.payableDays],['All 2 people',38,14,0.5,41.5]);
  assert.equal(rosterPeople([SALARY[0]]).total,null,'one person needs no total');
 });
@@ -177,7 +177,7 @@ test('the roster as drawn: Step 2 its history, Step 3 the people of the locked r
  assert.doesNotMatch(html,/Step 3/);
  html=renderToStaticMarkup(h(RosterView,{ReportSection:Section,pick,month:MONTH,detail,people,peopleOpen:true,personPick:'8812',personSteps:h('div',{'data-person':'steps'}),onOpenPeople(){},onOpenPerson(){}}));
  const step=html.slice(html.indexOf('data-title="Step 3 · Majri OC · People of the locked roster"'));
- assert.deepEqual(heads(step),['Emp. ID','Employee','Designation','Driver / operator or Other staff','Present','Public holiday worked','OD','VTC','Paid leave','Unpaid leave','Half days','Public holidays','Absent','Gate pass cut (days)','Payable days']);
+ assert.deepEqual(heads(step),['Emp. ID','Employee','Designation','Driver / operator or Other staff','Present','Public holiday worked','OD','VTC','Paid leave','Unpaid leave','Half days','Public holidays','Absent','Gate pass cut (days)','OT days','Payable days']);
  assert.match(step,/<tr class="report-row-picked" data-opens="yes"><td>CMPL8812<\/td>/);
  assert.match(step,/<tr class="tt-total" data-opens="yes"><td><\/td><td>All 2 people<\/td>/);
  assert.match(step,/data-person="steps"/);

@@ -4,7 +4,7 @@
 // user-wise report of single-punch decisions, "Final from HR" for Roster 1 and Roster 2, Lock for salary, and the
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
+import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget} from '../shared/roster-correction.mjs';
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS} from '../shared/roster-correction-sheet.mjs';
 import {PH_OTP_NAME,PH_OTP_MINUTES,holidayScopeLabel} from '../shared/ph-master.mjs';
@@ -233,7 +233,7 @@ function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onCh
    <p className="am-note">A single punch is not paid until it is decided. Your name, the time and this reason go into the Single punch audit report.</p>
    <button type="submit" disabled={Boolean(busy)}>{busy==='sanction'?'Saving…':'Save decision'}</button>
   </form>}
-  {OT_PAID&&staff&&!locked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('ot','/api/final-roster/staff-ot','PUT',{month,number:person.number,days:Number(otDays),reason:otReason},`OT days of ${person.name} set to ${Number(otDays)}.`);}}>
+  {STAFF_OT_PAID&&staff&&!locked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('ot','/api/final-roster/staff-ot','PUT',{month,number:person.number,days:Number(otDays),reason:otReason},`OT days of ${person.name} set to ${Number(otDays)}.`);}}>
    <h2>OT days of this month</h2>
    <div className="am-grid">
     <label>OT days (0 to {STAFF_OT_MAX_DAYS})<input type="number" required min={0} max={STAFF_OT_MAX_DAYS} step={1} value={otDays} onChange={e=>setOtDays(e.target.value)}/></label>
