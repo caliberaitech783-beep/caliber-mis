@@ -672,6 +672,17 @@ Owner, 5 December 2026, after HR read the Majri OC November roster as 1 + 1 + 1 
 - Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0), which is where the difference came from; the roster had no line counting a PH three times.
 - `test/final-roster-ph-day.test.mjs` checks the table, that a total is never more than payable + PH worked, and that Basic, PF wage, EPF and gross are the same with and without a PH worked.
 
+# A public holiday inside paid leave is PL (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, on "PL 1 to 10 with the PH on the 8th": "in this scenario it should not be in PH in any case ... the PH day should be calculated in user PL day. it means that -- all 10 days should be calculated in PL of user, no PH should be consider in this case."
+
+- Final Attendance Roster, other staff: a day marked `PH` (a holiday not worked: the MIS calendar, or locked as PH by HR Pulse before the rule) inside a leave that pays it is `L` (shown PL), `holidayInLeave: true`, note "public holiday inside paid leave: counted as PL". The first and last day of the leave count as inside. PL 1–10 with the PH on the 8th = 10 PL, PH day 0, Working days 10.
+- The leave must pay the day: an HR Pulse leave approved of a paid type (`asWorking`), or a Leave Master leave that can pay it then (`wouldPay` in `shared/leave-master.mjs`: a whole leave in the balance and fewer than "at one time" days paid; the day is then taken from the balance like any leave day). Leave waiting for approval, of an unpaid type, a half day or a comp off leaves the `PH` as it was, and so does a Leave Master leave that cannot pay it (an unpaid leave day never takes the place of the holiday).
+- Worked on the holiday (`PH-W`) stays. Drivers and operators have no leave in this roster (trip cards), so nothing changes for them.
+- What follows from it by the existing rules, told to the owner: the day is paid as PL whatever the scheme (Site Staff and the No-PH list included, where a PH is not paid); it takes mess like any paid day (a `PH-P` took none); it counts in the 10 PL days a month, so PL 1–11 with a PH inside is 11 PL and the 11th is A.
+- HR Pulse does the same (caliber-hr `attendance-register.mjs`, Final Report › Refresh turns a locked PH inside PL into PL). A roster already locked for salary keeps its snapshot until it is locked again.
+- `holidayInLeave` in `shared/final-roster.mjs`; `test/final-roster-ph-in-leave.test.mjs` checks it. Never let a holiday win over paid leave again without the owner's word.
+
 # Final Attendance Roster: the PH day in a column of its own
 
 Owner, 4 Dec 2026: "ph is added in total attendence ... it should be seen in seperate coloum as ph day ... and it should not count in normal attendence ... if employee works on 8th as PH day and his working days are 26 including PH, than it should count as working days 26 and PH day 1 .. total working is 27 ... it should highlight in roaster. If any employee's OD or VTC is mentioned on PH day, it should consider od as 1 present". Asked, he chose OD / VTC on a PH **like the PH worked**.

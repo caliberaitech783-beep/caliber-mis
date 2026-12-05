@@ -257,6 +257,22 @@ export function leaveDecision(leave,account){
  return account.decide(leave.id);
 }
 
+// A public holiday inside paid leave is PL (hard rule, owner, 5 Dec 2026, on PL 1 to 10 with the PH on the 8th: "in this
+// scenario it should not be in PH in any case ... the PH day should be calculated in user PL day ... all 10 days should be
+// calculated in PL of user, no PH should be consider in this case"; caliber-hr attendance-register.mjs does the same).
+// A staff day marked PH (a holiday not worked: from the calendar, or locked so by HR Pulse before the rule) inside a
+// leave that pays it becomes L. Returns the decision ({mark:'L',why}) or null when the PH stays: leave waiting for
+// approval, of an unpaid type, a half day, a comp off, or a Leave Master leave that could not pay the day (no whole leave
+// in the balance, or already "at one time" days paid), so an unpaid leave day never takes the place of the holiday.
+export function holidayInLeave(leave,account){
+ if(!leave||!account)return null;
+ if(leave.source==='hr'){
+  if(leave.halfDay||leave.pending||leave.compOff||leave.paid==='No')return null;
+  if(leave.asWorking)return leaveDecision(leave,account);
+ }
+ return account.wouldPay(leave.id)?account.decide(leave.id):null;
+}
+
 // ---- Gate pass (HR Pulse's Attendance Policy rule) ----
 const CUT_MARKS=new Set(['P','HD','PH-W']);
 // A pass is cut when HR Pulse says so (cut), else when its type is Personal.
@@ -486,6 +502,12 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
      :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
+    // A public holiday not worked inside paid leave is PL, never PH (hard rule, owner, 5 Dec 2026): holidayInLeave.
+    else if(day.mark==='PH'){
+     const around=leaveOf(number,date),decided=holidayInLeave(around,account);
+     if(decided)day={...day,mark:decided.mark,leaveId:String(around.id),holidayInLeave:true,
+      note:`${text(day.note)} · public holiday inside paid leave (${text(around.reason)}): counted as PL · ${decided.why}`};
+    }
    }
    day=capPaidLeave(day,plTaken,plMax);
    if(day.plCapped&&account&&day.leaveId)account.unpay(day.leaveId);
