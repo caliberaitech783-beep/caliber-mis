@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {isMisAdministrator} from '../shared/mis-admin-access.mjs';
 import ActionsTable from './actions-table.jsx';
+import SendPdfOnTelegram,{canSendPdfOnTelegram} from './telegram-send-pdf.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './mis-admin.css';
 // Heading sorting (owner, 30 Nov 2026, sorting audit): a time sorts by when it was, an alert by the words shown.
@@ -43,6 +44,7 @@ export default function MisTelegram({session}){
    <p>{people.length?people.length+(people.length===1?' person has':' people have')+' connected Telegram to their MIS login.':'Nobody has connected Telegram yet.'} <button type="button" disabled={busy} onClick={()=>void loadPeople()}>Refresh</button></p>
    {people.length>0&&<ActionsTable className="mis-telegram-people" exportTitle="Telegram Integration · Who has connected Telegram" printTitle="Telegram Integration · Who has connected Telegram" preserveColumnOrder><thead><tr><SortableHeader label="Name" sortKey="name" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Login" sortKey="login" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/><SortableHeader label="Connected on" sortKey="linkedAt" sort={peopleSort} onSort={changePeopleSort} filterIcon={false}/></tr></thead><tbody>{sortRows(people,peopleSort,personValue,false).map(person=><tr key={person.login}><td>{person.name||'—'}</td><td>{person.login}</td><td>{person.linkedAt?new Date(person.linkedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):''}</td></tr>)}</tbody></ActionsTable>}
   </section>}
+  {canSendPdfOnTelegram(session)&&<SendPdfOnTelegram session={session}/>}
   {admin&&<VlbBatchAlertSettings session={session}/>}
  </section>;
 }

@@ -187,5 +187,5 @@ test('the PDF can be downloaded by the same people as the lists; Send result is 
  assert.match(panel,/\/api\/final-roster\/pay-lists\/result/);assert.match(panel,/data\.canSendResult&&/);assert.match(panel,/'Send result'/);
  assert.match(page,/<PayLists ask=\{ask\} askFile=\{askFile\}/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
- assert.equal((server.match(/sendPdf:sendSanctionResultPdf/g)||[]).length,3,'pay lists, the roster (holidays and Absent to Present) and HR Pulse changes');
+ assert.equal((server.match(/sendPdf:sendSanctionResultPdf/g)||[]).length,4,'pay lists, the roster (holidays and Absent to Present), HR Pulse changes and Send a PDF on Telegram (5 Dec 2026)');
 });
