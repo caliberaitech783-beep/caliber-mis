@@ -14,6 +14,7 @@ import {REGION_DATA} from '../shared/region-scope.mjs';
 import {monthLabel,OT_PAID} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
 import SalaryApproval from './salary-approval.jsx';
+import SalaryRerun from './salary-rerun.jsx';
 import {BankFile,HoldLedger} from './salary-bank.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
 import MasterImportPreview from './master-import-preview.jsx';
@@ -87,6 +88,8 @@ export default function SalaryProcessing({session,ReportSection}){
  },[site,stampKey,Boolean(opened?.role.view)]);
  // Each scheme's readiness for the month (owner, 1 Dec 2026): ready to process, blocked and why, or saved.
  const [ready,setReady]=useState(null);
+ // Re-run salary for the month with one OTP (owner, 5 Dec 2026): the panel above Step 1 (src/salary-rerun.jsx).
+ const [rerunOpen,setRerunOpen]=useState(false);
  useEffect(()=>{
   setReady(null);
   if(!opened?.role.view)return;
@@ -117,11 +120,13 @@ export default function SalaryProcessing({session,ReportSection}){
      It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. The saved sheet goes to RHR for review and to the Director for approval; Finance then exports the bank file, and a held salary is paid after its release from the hold salary ledger. Financial year {data?.financialYear||''}.</p></div>
    <div className="am-head-tools">
     <label>Payroll month<input type="month" value={month} min="2026-11" onChange={e=>{if(e.target.value){setMonth(e.target.value);setNotice('');}}}/></label>
+    {sites.some(s=>s.role.view)&&<button type="button" aria-expanded={rerunOpen} onClick={()=>setRerunOpen(!rerunOpen)}>{rerunOpen?'Close the re-run':'Re-run salary for the month'}</button>}
     <button type="button" disabled={busy} onClick={()=>changed('')}>{busy?'Reading…':'Refresh'}</button>
    </div>
   </header>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {notice&&<p className="am-notice" role="status">{notice}</p>}
+  {rerunOpen&&sites.some(s=>s.role.view)&&<SalaryRerun key={'rerun'+month} ask={ask} month={month} ReportSection={ReportSection} onChanged={changed} onClose={()=>setRerunOpen(false)}/>}
   <ReportSection key="sp-sites" reportKey="Salary Processing locations" title={`Step 1 · Locations · ${monthLabel(month)}`} category="salary-locations" dataReady={!busy} recordDateFilter={false}
    description="The locations you handle salary for: whether the attendance roster is locked, whether Office HR has saved the calculation, and who has the sheet now. Press a location to open it."
    rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>{setSite(r.site);setNotice('');if(!r.role.view)setTab('bank');else if(!r.role.prepare&&(r.role.rhr||r.role.director))setTab('review');}}
