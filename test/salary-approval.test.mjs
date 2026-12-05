@@ -85,7 +85,7 @@ const PEOPLE=[{number:'8812',name:'Ramesh Yadav',designation:'Dumper Operator'},
 const MASTER=[{employeeId:'CMPL8812',scheme:'FIX',skill:'C',fixedSalary:42270,ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},
  {employeeId:'CMPL2602',scheme:'FIX',skill:'B',fixedSalary:28000,ptState:'Maharashtra',bankName:'Axis Bank',accountNo:'921010045518812',ifsc:'UTIB0001720'},
  {employeeId:'CMPL3301',scheme:'FIX',skill:'D',fixedSalary:60000,ptState:'Maharashtra',bankName:'ICICI Bank',accountNo:'012301508877',ifsc:'ICIC0000123'}];
-const fixture=async()=>{
+const fixture=async(extra={})=>{
  const db=new PGlite();
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
@@ -95,14 +95,14 @@ const fixture=async()=>{
   siteRoster:async({site,month})=>state.lockedAt?{site,month,locked:true,lockedAt:state.lockedAt,salary:people}:{site,month,locked:false,state:{},people:people.map(p=>({...p,counts:{P:30}}))}};
  const approvers=async()=>APPROVERS;
  const salary=createSalary({pool,roster,approvers,now:()=>clock.now,readIndex:async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))})});
- const approval=createSalaryApproval({pool,salary,roster,approvers,now:()=>clock.now,deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
+ const approval=createSalaryApproval({pool,salary,roster,approvers,now:()=>clock.now,deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};},...extra});
  const user=(login,name,administrator=false)=>({login,name,administrator});
  const who={office:user('office.hr','Office HR'),rhr:user('rhr.wcl','RHR West'),d1:user('director.one','Director One'),d2:user('director.two','Director Two'),admin:user('mis.admin','Admin',true),maker:user('maker1','Maker')};
  const at={site:'Majri OC',month:'2026-11',scheme:'FIX'};
  await salary.masterSave({site:'Majri OC',lines:MASTER,user:who.office});
  const save=async()=>(await salary.save({...at,payDate:'2026-12-02',user:who.office})).calcNo;
  const tick=(minutes=2)=>{clock.now+=minutes*60000;};
- return {db,salary,approval,state,clock,otps,who,at,save,tick};
+ return {db,pool,salary,approval,state,clock,otps,who,at,save,tick};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
@@ -231,6 +231,31 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  assert.deepEqual(actions,['saved','held','rhr-passed','held','release-asked','released','approved','reopen-asked','reopened','sent-back','saved','rhr-passed','approved']);
  const release=(await approval.review({...at,user:who.d1})).trail.find(step=>step.action==='released');
  assert.deepEqual([release.by,release.employeeId,release.details.approvedBy,release.details.enteredBy,release.details.heldBy],['Director One','CMPL2602',['director.one','director.two',...NAMED_DIRECTORS],'Director Two','RHR West']);
+});
+
+test('a re-run takes an approved sheet back (bank lines and loan recoveries withdrawn) and writes its trail',async t=>{
+ const calls=[],loans=[],state={exported:''};
+ const bank={exportedFor:async()=>state.exported,onApproved:async()=>({bankEmployees:0,bankTotal:0,nothingToPay:0}),onReopened:async(c,run)=>{calls.push(run.calc_no);}};
+ const hrLoans={queue:async(c,x)=>{loans.push([x.calcNo,x.action]);}};
+ const {db,pool,salary,approval,who,at,save,tick}=await fixture({bank,hrLoans});
+ t.after(()=>db.close());
+ const calcNo=await save();
+ tick();await approval.pass({...at,calcNo,user:who.rhr});
+ tick();await approval.approve({...at,calcNo,user:who.d1});
+ const run=(await salary.liveRunsFor(pool,'majri ob','2026-11'))[0];
+ const by={login:'mohitchadda',name:'Mohit Chadda'},time=new Date('2026-12-03T06:00:00Z');
+ loans.length=0;
+ state.exported='BF-0001';
+ await refused(approval.takeBackForRerun(pool,run,{at:time,by,reason:'OT hard rule',rerunId:'r1'}),409,/BF-0001/);
+ assert.deepEqual([calls,loans],[[],[]],'nothing taken back once the bank file went out');
+ state.exported='';
+ await approval.takeBackForRerun(pool,run,{at:time,by,reason:'OT hard rule',rerunId:'r1'});
+ assert.deepEqual([calls,loans],[[calcNo],[[calcNo,'withdraw']]]);
+ assert.equal((await pool.query('SELECT status FROM mis_salary_runs WHERE id=$1',[run.id])).rows[0].status,'approved','the status is the job\'s to change');
+ await approval.noteRerun(pool,run,{by,at:time,remark:'OT hard rule',details:{rerunId:'r1'}});
+ const trail=(await approval.review({...at,user:who.d1})).trail.slice(-2);
+ assert.deepEqual(trail.map(s=>[s.action,s.role,s.by,s.details.rerunId]),[['reopened','Re-run OTP','Mohit Chadda','r1'],['re-run','Re-run OTP','Mohit Chadda','r1']]);
+ assert.match(TRAIL['re-run'],/Replaced by the re-run of the month \(OTP of Mohit \/ Manish Chadda\)/);
 });
 
 test('step 4: any level sends the sheet back with a remark; Office HR saves again and it is reviewed again',async t=>{

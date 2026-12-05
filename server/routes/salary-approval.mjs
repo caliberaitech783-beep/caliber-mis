@@ -443,7 +443,18 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    saves:saves.map(run=>({id:String(run.id),site:run.site,month:run.month,monthLabel:monthLabel(run.month),scheme:RUN_SCHEME_LABEL[run.scheme]||'',calcNo:run.calc_no,by:run.saved_name||run.saved_by,
     employees:Number(run.totals?.employees)||0,toPay:Number(run.totals?.toPay)||0}))};
  }
- return {ensure,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
+ // The re-run of the month (server/routes/salary-rerun.mjs) replaces a site's sheets inside its own transaction (client). An approved
+ // sheet is first taken back as when a Director opens it again, unless its bank file went out; the run's status is left to the job.
+ async function takeBackForRerun(client,run,{at,by,reason,rerunId}){
+  if(run.status!=='approved')return;
+  const exported=bank?await bank.exportedFor(client,{siteKey:run.site_key,month:run.month,scheme:run.scheme}):'';
+  if(exported)throw fail(409,`The approved sheet ${run.calc_no} of ${run.site} went to the bank in file ${exported}, so the month cannot be run again.`);
+  if(bank)await bank.onReopened(client,run,{at});
+  await loanSync(client,run,'withdraw');
+  await note(client,run,{action:'reopened',role:'Re-run OTP',by,at,remark:reason,details:{rerunId}});
+ }
+ const noteRerun=(client,run,{by,at,remark='',details={}})=>note(client,run,{action:'re-run',role:'Re-run OTP',by,at,remark,details});
+ return {ensure,takeBackForRerun,noteRerun,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
 }
 
 export function registerSalaryApproval(app,{approval,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

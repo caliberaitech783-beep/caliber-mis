@@ -40,7 +40,7 @@ const many=(count,one,more)=>`${Number(count)||0} ${Number(count)===1?one:more}`
 // One line of the summary for one stage of one sheet. d: the figures the stage wrote (who, how many, how much).
 export function noticeLine({kind,month,calcNo,details:d={}}){
  const head=`<b>${html(calcNo||'')}${d.scheme?' · '+html(d.scheme):''} · ${html(monthLabel(month))}</b>`,by=html(d.by||'');
- if(kind==='saved')return `${head}: saved by ${by} · ${many(d.employees,'employee','employees')} · to pay ${inr(d.toPay)}. Waiting for your review: hold only the exceptions, then Save and pass.`;
+ if(kind==='saved')return `${head}: ${d.rerun?`saved again by the re-run of the month (${html(d.reason)})`:`saved by ${by}`} · ${many(d.employees,'employee','employees')} · to pay ${inr(d.toPay)}. Waiting for your review: hold only the exceptions, then Save and pass.`;
  if(kind==='passed')return `${head}: passed by RHR ${by} · ${d.passing} to pay ${inr(d.passAmount)} · ${d.onHold} on hold ${inr(d.holdAmount)}. Waiting for your approval.`;
  if(kind==='approved')return `${head}: approved by ${by}. Bank file ready: ${many(d.bankEmployees,'salary','salaries')} · ${inr(d.bankTotal)}. Export it on the Bank file tab.`;
  if(kind==='returned-office')return `${head}: sent back to you by ${by} (${html(d.role||'')}): “${html(d.remark||'')}”. Correct it and save the calculation again.`;
