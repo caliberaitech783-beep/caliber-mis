@@ -53,7 +53,8 @@ const many=(n,one,more=one+'s')=>n+' '+(n===1?one:more);
 // ---- Reading the sheet ---------------------------------------------------------------------------------------------
 const HEADINGS={
  id:['emp id','employee id','emp code','employee code','emp no','employee no','caliber id','caliber code','cmll id','cmpl id','id no','id'],
- name:['name','employee name','emp name','name of the employee','name of employee','employee'],
+ // "EMPLOYEE'S NAME" (Dhoptala, 5 Dec 2026): the apostrophe reads as a space, and the names were not compared.
+ name:['name','employee name','employee s name','employees name','emp name','name of the employee','name of employee','name of employees','employee'],
  designation:['designation','desig','desg','designation name'],
  sr:['sr no','sr','sl no','sl','s no','sno','serial no'],
 };

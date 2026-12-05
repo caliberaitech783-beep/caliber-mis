@@ -10,6 +10,7 @@ import {attendanceSheetWorkbook,checkAttendanceSheet,sheetReadRange} from '../sh
 import {otherBookSheet,sheetDayLines,sheetDaySheets,selectDayLines} from '../shared/site-sheet-days.mjs';
 import {batchChoices,cardAttendances,cardSheets,cardSummary,judgeCards,logBookCounts,selectCards,sheetMarks} from '../shared/trip-card-attendance.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
+import {resultSheet} from '../shared/site-sheet-saved.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {sheetApi,todayIst} from './attendance-sheet-run.mjs';
 
@@ -78,10 +79,11 @@ export function siteSheetView({sheet,data,site,from='',to='',logBook='',batch=''
 
 // The Excel of a selection: the site's own sheet coloured, the trip cards that need attention and the OK ones, the date by
 // shift sheets, then the corrections, who is not in the sheet and the summary.
-export function siteSheetWorkbook(view,{fileName='',build=buildXlsxSheetsWorkbook,checkedAt=formatDisplayDateTime(new Date())}={}){
+export function siteSheetWorkbook(view,{fileName='',build=buildXlsxSheetsWorkbook,checkedAt=formatDisplayDateTime(new Date()),resultFirst=false,sortedLines={}}={}){
  const {result}=view,book=attendanceSheetWorkbook(result,{fileName,checkedAt});
  const choice=[view.logBook||'All log books',view.batch?'batch '+view.batch:''].filter(Boolean).join(' · ');
- const sheets=[book.sheets[0],...cardSheets(view.judged,{title:result.site+' · '+choice,withSheet:true}),...sheetDaySheets(result,view.lines),...(view.sheetBook?[otherBookSheet(result)]:[]),...book.sheets.slice(1)];
+ // resultFirst (owner, 5 Dec 2026): the RESULT sheet opens the workbook, the verdict before the nine sheets of detail.
+ const sheets=[...(resultFirst?[resultSheet(view,{sortedLines,fileName,checkedAt})]:[]),book.sheets[0],...cardSheets(view.judged,{title:result.site+' · '+choice,withSheet:true}),...sheetDaySheets(result,view.lines),...(view.sheetBook?[otherBookSheet(result)]:[]),...book.sheets.slice(1)];
  const siteSlug=result.site.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,''),compared=result.dates.compared;
  const tag=[view.logBook,view.batch].filter(Boolean).join('-').replace(/[^A-Za-z0-9]+/g,'-');
  return {title:book.title,blob:build(book.title,sheets),

@@ -44,6 +44,7 @@ import {registerShiftAttendance,SHIFT_ATTENDANCE_SCHEMA} from './shift-attendanc
 import {HR_ATTENDANCE_CHANGE_SCHEMA} from './hr-attendance-change.mjs';
 import {registerBiometricAttendance} from './biometric-attendance.mjs';
 import {registerAttendanceSheetCheck,readBiometricDays} from './attendance-sheet-check.mjs';
+import {registerSiteSheetChecks} from './site-sheet-checks.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {zeroTripAttendance,attendanceRange,validCardDate} from '../../shared/zero-trip-attendance.mjs';
 import {registerProductionReports} from './production-report-api.mjs';
@@ -433,6 +434,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   readResolutions:async input=>{await otReview.ensure();return validResolutions(pool,input);},noteScope:sites=>reportScopes.note(sites)});
  registerBiometricAttendance(app,{pool,protect,ensureBooks:ensure});
  registerAttendanceSheetCheck(app,{pool,protect});
+ // Saved checks of Site Sheet vs Trip Card (owner, 5 Dec 2026): kept with a reason on delete, never erased.
+ registerSiteSheetChecks(app,{pool,protect});
  const attendanceAccess=(req,res,next)=>{
   const kind=req.method==='POST'?req.body?.kind:req.query?.kind;
   const page=kind==='vehicle'?'Vehicle Log Book':kind==='equipment'?'Equipment Log Book':'';

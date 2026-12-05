@@ -45,3 +45,24 @@
 .ssc-steps .tcv-filters{align-self:stretch;padding:0;border:0;background:none}
 .ssc-run-row{display:flex;flex-wrap:wrap;gap:10px}
 .ssc-notice{margin:0;padding:10px 12px;border:1px dashed #c7b5dd;border-radius:10px;background:#faf7fe;color:#3d2a5c}
+/* Saved checks, the verdict line and the "sorted" ticks (owner, 5 Dec 2026; src/site-sheet-saved.jsx). */
+.ssc-saved{display:flex;flex-direction:column;gap:8px}
+.ssc-saved-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;font-weight:600;cursor:pointer}
+.ssc-saved-open,.ssc-saved-delete,.ssc-tick{padding:5px 12px;border:1px solid #5b2d91;border-radius:8px;background:#5b2d91;color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.ssc-saved-delete{border-color:#b42318;background:#fff;color:#b42318}
+.ssc-saved-open[aria-pressed="true"]{background:#fff;color:#5b2d91}
+.ssc-saved-open:disabled,.ssc-saved-delete:disabled{opacity:.55;cursor:default}
+.ssc-saved-result{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:600}
+.ssc-page tr.ssc-saved-gone td{color:#6b6475;text-decoration:line-through}
+.ssc-page tr.ssc-saved-gone td .ssc-saved-result{text-decoration:none}
+.ssc-verdict{display:flex;flex-direction:column;gap:4px;margin:0;padding:14px 16px;border:2px solid #8a8198;border-radius:12px;background:#f1eef5;color:#2a1d40;font-size:17px}
+.ssc-verdict span{font-size:13.5px;font-weight:500}
+.ssc-verdict.ssc-verdict-ok,.ssc-verdict.ssc-verdict-done{border-color:#15803d;background:#dff5e7;color:#14532d}
+.ssc-verdict.ssc-verdict-bad{border-color:#d46a00;background:#fff4e6;color:#5a2b00}
+.ssc-saved-result.ssc-verdict-ok,.ssc-saved-result.ssc-verdict-done{background:#dff5e7;color:#14532d}
+.ssc-saved-result.ssc-verdict-bad{background:#ffe6d2;color:#7c2d12}
+.ssc-saved-result.ssc-verdict-none,.ssc-saved-result.ssc-verdict-gone{background:#ececec;color:#444}
+.ssc-tick{background:#fff;color:#5b2d91}
+.ssc-tick.ssc-ticked{border-color:#15803d;background:#15803d;color:#fff}
+.ssc-page tr.ssc-row-sorted td{opacity:.62}
+.ssc-page tr.ssc-row-sorted td:last-child{opacity:1}

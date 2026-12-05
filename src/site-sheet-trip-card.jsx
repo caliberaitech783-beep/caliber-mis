@@ -21,7 +21,7 @@
 // card" belongs to; a sheet uploaded as VLB can. A P whose trip card is in another log book is listed apart (teal).
 // Owner, 24 Nov 2026 (afternoon): "also give the option to select all ... the combine of three of them". A fourth tab,
 // All sheets (ALL_SHEETS): one sheet compared with the trip cards of VLB, ELB and LMV together, nothing listed apart.
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Download,Upload} from 'lucide-react';
 import {TripCardFilters,TripCardVerdict} from './trip-card-verdict.jsx';
 import {dmy,CORRECTION_KINDS} from '../shared/attendance-sheet-check.mjs';
@@ -30,6 +30,8 @@ import {readAttendanceFile,sheetApi} from './attendance-sheet-run.mjs';
 import {SELECT_BY,readSiteSheetData,selectionOf,siteSheetView,siteSheetWorkbook} from './site-sheet-run.mjs';
 import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx';
 import {downloadBlob} from './download-history.mjs';
+import {SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
+import {checkCounts,checkVerdict,lineSortKey,namesNotRead} from '../shared/site-sheet-saved.mjs';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
 
@@ -48,6 +50,11 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const [sites,setSites]=useState({list:null,error:''}),[site,setSite]=useState('');
  const [book,setBook]=useState(SHEET_TABS[0].key);
  const [tabs,setTabs]=useState(()=>Object.fromEntries(SHEET_TABS.map(b=>[b.key,blankTab()])));
+ // Owner, 5 Dec 2026: every Check is saved (src/site-sheet-saved.jsx). busy: the id of the saved check being opened or deleted.
+ const [saved,setSaved]=useState({list:null,error:'',showDeleted:false,busy:''});
+ const wantDeleted=useRef(false);
+ const loadSaved=shown=>{if(typeof shown==='boolean')wantDeleted.current=shown;const deleted=wantDeleted.current;return savedChecksApi.list(session,deleted).then(list=>setSaved(s=>({...s,list,error:'',showDeleted:deleted})),e=>setSaved(s=>({...s,list:s.list||[],error:e.message,showDeleted:deleted})));};
+ useEffect(()=>{loadSaved(false);},[session.token]);
  useEffect(()=>{
   let live=true;
   sheetApi('/api/reports/manpower/attendance-sheet/sites',session).then(p=>{if(!live)return;setSites({list:p.sites||[],error:''});if(p.sites?.length===1)setSite(p.sites[0]);},e=>live&&setSites({list:[],error:e.message}));
@@ -74,13 +81,48 @@ export default function SiteSheetTripCard({session,ReportSection}){
    const from=held.filter.from&&held.filter.from>=data.range.from&&held.filter.from<=data.range.to?held.filter.from:data.range.from;
    const to=held.filter.to&&held.filter.to<=data.range.to&&held.filter.to>=from?held.filter.to:data.range.to;
    const first=siteSheetView({sheet:held.file.sheet,data,site:at,...selectionOf({...held.filter,from,to,batch:''}),sheetBook:sheetBookOf(key)});
-   const made=siteSheetWorkbook(first,{fileName:held.file.name});
+   const made=siteSheetWorkbook(first,{fileName:held.file.name,resultFirst:true});
    downloadBlob(made.blob,made.name,{title:made.title});
-   patch(key,t=>({filter:{...t.filter,from,to,batch:''},run:{busy:false,error:'',done:{data,site:at,name:made.name}}}));
+   patch(key,t=>({filter:{...t.filter,from,to,batch:''},run:{busy:false,error:'',done:{data,site:at,name:made.name,saved:null,sortedLines:{},saveError:''}}}));
+   // The check is saved by itself: the sheet's IDs, names, designations and marks, and the counts found. No other column.
+   savedChecksApi.save(session,{site:at,logBook:key,from,to,fileName:held.file.name,sheet:held.file.sheet,counts:checkCounts(first)})
+    .then(check=>{patch(key,t=>t.run.done?.data===data?{run:{...t.run,done:{...t.run.done,saved:check}}}:{});loadSaved();},
+     e=>patch(key,t=>t.run.done?.data===data?{run:{...t.run,done:{...t.run.done,saveError:e.message}}}:{}));
   }catch(error){patch(key,{run:{busy:false,error:error.message,done:null}});}
  };
  // One site for every tab: another site clears every result (the files stay; Check again).
  const chooseSite=value=>{setSite(value);setTabs(all=>Object.fromEntries(Object.entries(all).map(([key,t])=>[key,{...t,run:{busy:false,error:'',done:null},pick:noPick,filter:{...t.filter,batch:''}}])));};
+ // A saved check is opened by comparing its saved sheet with today's trip cards: what was corrected in Pulse-II since
+ // drops off by itself. Nothing is downloaded; the steps below open as after a Check.
+ const openSaved=async row=>{
+  setSaved(s=>({...s,busy:row.id,error:''}));
+  try{
+   const check=await savedChecksApi.open(session,row.id),key=check.logBook;
+   if(check.site!==site)chooseSite(check.site);
+   setBook(key);
+   patch(key,{file:{busy:false,name:check.fileName,sheet:check.sheet,error:''},run:{busy:true,error:'',done:null},pick:noPick,filter:{by:'dates',from:check.from,to:check.to,batch:''}});
+   try{
+    const data=await readSiteSheetData({sheet:check.sheet,site:check.site,session});
+    const from=check.from>=data.range.from&&check.from<=data.range.to?check.from:data.range.from,to=check.to<=data.range.to&&check.to>=from?check.to:data.range.to;
+    const again=siteSheetView({sheet:check.sheet,data,site:check.site,...selectionOf({by:'dates',from,to,batch:''}),sheetBook:sheetBookOf(key)});
+    patch(key,{filter:{by:'dates',from,to,batch:''},run:{busy:false,error:'',done:{data,site:check.site,name:'',saved:check,sortedLines:check.sortedLines||{},saveError:''}}});
+    savedChecksApi.checked(session,check.id,checkCounts(again,check.sortedLines||{})).then(fresh=>{patch(key,t=>t.run.done?.data===data?{run:{...t.run,done:{...t.run.done,saved:{...t.run.done.saved,...fresh}}}}:{});loadSaved();},()=>{});
+   }catch(error){patch(key,{run:{busy:false,error:error.message,done:null}});}
+  }catch(error){setSaved(s=>({...s,error:error.message}));}
+  setSaved(s=>({...s,busy:''}));
+ };
+ // Delete keeps the check with who, when and why (Show deleted). The result on screen stays, no longer tied to it.
+ const deleteSaved=async row=>{
+  const reason=window.prompt('Why is this saved check deleted? ('+row.site+' · '+row.period+')','');
+  if(reason===null)return;
+  setSaved(s=>({...s,busy:row.id,error:''}));
+  try{
+   await savedChecksApi.remove(session,row.id,reason);
+   setTabs(all=>Object.fromEntries(Object.entries(all).map(([key,t])=>[key,t.run.done?.saved?.id===row.id?{...t,run:{...t.run,done:{...t.run.done,saved:null,sortedLines:{}}}}:t])));
+   await loadSaved();
+  }catch(error){setSaved(s=>({...s,error:error.message}));}
+  setSaved(s=>({...s,busy:''}));
+ };
  // Each tab's result is worked out from what that tab read; only its own batch and dates work it out again.
  const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB'),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter]);
  const elb=useMemo(()=>viewOfTab(tabs.ELB,'ELB'),[tabs.ELB.run.done?.data,tabs.ELB.file.sheet,tabs.ELB.filter]);
@@ -91,10 +133,21 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const anyBusy=Object.values(tabs).some(t=>t.file.busy||t.run.busy),anyResult=Object.values(views).some(Boolean);
  const sheet=file.sheet,ready=Boolean(sheet&&site&&!run.busy);
  const data=run.done?.data;
+ // The saved check of this tab's result and its "sorted" ticks ({lineSortKey: {by, at, remark}}).
+ const savedNow=run.done?.saved||null,sortedLines=run.done?.sortedLines||{};
+ const tick=async line=>{
+  const key=lineSortKey(line),has=Boolean(sortedLines[key]),tabKey=book,id=savedNow.id;
+  const remark=has?'':window.prompt('Sorted out: write how it was corrected (optional).','');
+  if(remark===null)return;
+  try{const next=await savedChecksApi.sort(session,id,key,!has,remark);patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,sortedLines:next}}}:{});loadSaved();}
+  catch(error){patch(tabKey,t=>({run:{...t.run,error:error.message}}));}
+ };
  const done=view?{...view,name:run.done.name}:null,result=view?.result;
  const lines=view?.lines||[];
+ // The verdict is of the whole sheet in the dates compared, every batch; it is said before the steps.
+ const verdict=useMemo(()=>view?checkVerdict(checkCounts(view,sortedLines)):null,[view,sortedLines]);
  const setChoice=change=>patch(book,t=>({filter:{...t.filter,...change},pick:noPick}));
- const download=()=>{const made=siteSheetWorkbook(view,{fileName:file.name});downloadBlob(made.blob,made.name,{title:made.title});patch(book,t=>({run:{...t.run,done:{...t.run.done,name:made.name}}}));};
+ const download=()=>{const made=siteSheetWorkbook(view,{fileName:file.name,resultFirst:true,sortedLines});downloadBlob(made.blob,made.name,{title:made.title});patch(book,t=>({run:{...t.run,done:{...t.run.done,name:made.name}}}));};
  const totals=useMemo(()=>kindTotals(lines),[lines]);
  const shown=useMemo(()=>pick.kind?lines.filter(l=>l.kind===pick.kind):lines,[lines,pick.kind]);
  const grid=useMemo(()=>dateShiftGrid(dayShiftRows(shown),{sumKeys:['total','card','noCard','away','uncounted']}),[shown]);
@@ -104,7 +157,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const dayColumns=[{key:'total',label:'Day total',value:s=>s.total}];
  const opened=pick.all||Boolean(pick.date);
  const listed=opened?shown.filter(l=>(pick.all||(l.date===pick.date&&l.shift===pick.shift))&&(!pick.box||l.kind===pick.box))
-  .map(l=>({...l,key:lineKey(l),dateLabel:dmy(l.date),shiftLabel:shiftName(l.shift),kindLabel:kindLabel(l.kind)})):[];
+  .map(l=>({...l,key:lineKey(l),dateLabel:dmy(l.date),shiftLabel:shiftName(l.shift),kindLabel:kindLabel(l.kind),tick:sortedLines[lineSortKey(l)]||null})):[];
  const person=pick.person&&result?result.rows.find(r=>String(r.row)===String(pick.person)):null;
  const days=person?personDays(person).map(d=>({...d,dateLabel:dmy(d.date)})):[];
  const period=result?.dates.compared.length?dmy(result.dates.compared[0])+' to '+dmy(result.dates.compared.at(-1)):'';
@@ -128,7 +181,10 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const exported=dateShiftExport(grid,{count:r=>r.total,countLabel:'people',boxes,shiftLabel:shiftName,dayColumns});
  // A box is one date and shift: those two columns show only when every date is open.
  const step3Columns=[...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
-  col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[])];
+  col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[]),
+  // A line of a saved check is ticked once it is corrected; the tick stays when the sheet is compared again.
+  ...(savedNow?[{key:'tick',label:'Sorted out',value:r=>r.tick?'Sorted · '+r.tick.by+(r.tick.remark?' · '+r.tick.remark:''):'',
+   render:r=><button type="button" className={'ssc-tick'+(r.tick?' ssc-ticked':'')} aria-pressed={Boolean(r.tick)} title={r.tick?'Sorted by '+r.tick.by+(r.tick.remark?' · '+r.tick.remark:'')+' · press to take the tick off':'Tick once this line is corrected'} onClick={event=>{event.stopPropagation();tick(r);}}>{r.tick?'✓ Sorted':'Mark sorted'}</button>}]:[])];
  // The correction is one sentence per way: said once above the table (the Excel keeps it on every line).
  const advice=[...new Set(listed.map(l=>l.correction))];
  const step4Columns=[col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('result','Result'),col('books','Trip cards / log books'),col('equipment','Equipment')];
@@ -137,7 +193,8 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const where=pick.all?'All dates':dmy(pick.date)+' · '+shiftName(pick.shift);
 
  return <div className="asc-page ssc-page">
-  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under Saved checks, with only the EMP. ID, name, designation and marks of the sheet. Nothing is changed in Pulse-II.</p>
+  <SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved}/>
   <section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
    <div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">
@@ -181,11 +238,15 @@ export default function SiteSheetTripCard({session,ReportSection}){
   {run.error&&<p className="asc-error" role="alert">{run.error}</p>}
   {misplaced?.mixed&&<p className="ssc-mixed-sheet" role="status">This file holds the people of other log books too, as one sheet for the whole site does. The {book} result below covers the <b>{many(misplaced.judged,'person','people')} compared with {book} trip cards</b>. {misplaced.books.map(b=>b.people+' belong to '+b.book).join(', ')}{misplaced.shared?' ('+misplaced.shared+' of them to more than one)':''}: they are listed apart under "belongs to another log book" and not counted here. To check them, open the {misplaced.books.map(b=>b.book+' sheet').join(' or ')} tab and upload the same file there, or the <b>All sheets</b> tab to compare everyone at once.</p>}
   {misplaced&&!misplaced.mixed&&<p className="ssc-wrong-tab" role="alert">Is this the {misplaced.book} sheet? {misplaced.whole} of the {result.totals.people} people in this file belong wholly to another log book ({misplaced.book}: {misplaced.people}), and only {result.totals.judged} can be compared with {book} trip cards. Open the <b>{misplaced.book} sheet</b> tab and upload this file there.</p>}
+  {verdict&&<VerdictLine verdict={verdict} saved={savedNow}/>}
+  {run.done?.saveError&&<p className="asc-error" role="alert">This check could not be saved: {run.done.saveError} The result below is complete; press Check again to save it.</p>}
+  {result&&namesNotRead(result)&&<p className="ssc-notice" role="status">Names were not compared: no NAME column of this sheet was read. Head the column NAME (or EMPLOYEE NAME) and check again.</p>}
   {result&&<TripCardVerdict key={'ssc-verdict-'+book+'-'+done.name} view={view} ReportSection={ReportSection} withSheet against={'the '+name+' sheet'} site={result.site} period={period}/>}
   {result&&<>
    <section className="asc-result" aria-label={'Result of the '+name+' check'}>
     <h2>{result.site} · {name} sheet · {period||'no date to compare'} · {many(result.totals.corrections,'correction')} for {many(result.totals.peopleWithCorrections,'employee')}</h2>
-    <p className="asc-note" role="status">The Excel <strong>{done.name}</strong> is in your Downloads folder and in Download History (the folder button at the top). <button type="button" className="asc-again" onClick={download}>Download again</button></p>
+    {done.name?<p className="asc-note" role="status">The Excel <strong>{done.name}</strong> is in your Downloads folder and in Download History (the folder button at the top). <button type="button" className="asc-again" onClick={download}>Download again</button></p>
+     :<p className="asc-note" role="status">Opened from Saved checks and compared with Pulse-II again just now. No Excel was downloaded. <button type="button" className="asc-again" onClick={download}>Download Excel</button></p>}
     {view.batch&&<p className="asc-hint">These counts are the whole {name} sheet from {dmy(view.from)} to {dmy(view.to)}, every batch. The trip card lines and the date by shift below are batch {view.batch} only; "Sheet P, no trip card" has no card, so no batch: it shows under All batches.</p>}
     <table className="asc-counts"><tbody>
      <tr><th scope="row">Employees in the {name} sheet</th><td>{result.totals.people}</td></tr>
@@ -210,7 +271,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
      isPicked={r=>!pick.all&&pick.date===r.date&&pick.shift===r.shift} pickedBox={pick.box} allPicked={pick.all} ariaLabel={name+' trip card against the sheet by date and shift'}
      emptyMessage={lines.length?'Nothing this way.':'No date of this sheet differs from Pulse-II '+name+' trip cards.'}/>
    </ReportSection>
-   {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
+   {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(r.tick?' ssc-row-sorted':'')+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
     :lines.length?<p className="ssc-notice">Press a box in the date by shift table to see its people, then a person for his days.</p>:null}
    {person&&<ReportSection key={'ssc-person-'+book+'-'+done.name+'-'+person.row} title={'Step 4 · '+(person.name||person.id)+' · '+person.id+' · day by day'} category="site-sheet-trip-card-person" description={(person.designation||'')+' · Row '+person.row+' of the '+name+' sheet · every date of the sheet, the mark beside Pulse-II.'} rows={days} columns={step4Columns} rowKey={r=>r.id} rowClassName={r=>STATE_TONE[r.state]?'ssc-row-'+STATE_TONE[r.state]:''} recordDateFilter={false}/>}
   </>}
