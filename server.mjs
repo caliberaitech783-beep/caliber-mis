@@ -67,6 +67,7 @@ import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
 import {createPayLists,registerPayLists} from './server/routes/pay-lists.mjs';
+import {createTelegramSendPdf,registerTelegramSendPdf} from './server/routes/telegram-send-pdf.mjs';
 import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
@@ -8116,6 +8117,8 @@ attendanceApproval.start();
 // Sanction results (owner, 5 Dec 2026): after a critical OTP passes, its PDF goes to each person on the MIS bot (shared/sanction-results.mjs).
 const sanctionResultTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 async function sendSanctionResultPdf({logins,buffer,filename,caption,eventKey}){const sent=[];for(const login of logins)if(await sanctionResultTelegram.send(login,caption,`${eventKey}:${login}`,{document:{buffer,filename}}))sent.push(login);return sent;}
+// Send a PDF on the MIS bot (owner, 5 Dec 2026): Mohit or Manish Chadda pick people and attach a PDF; the same outbox sender.
+registerTelegramSendPdf(app,{sender:createTelegramSendPdf({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf}),requireSession});
 registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf,
  deliverOtp:request=>approvalOtpDelivery.send(request),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),ensure:()=>logBooks.initialize()})});
 // After every production release the workflow reports what it deployed; the owner gets it on Telegram.
