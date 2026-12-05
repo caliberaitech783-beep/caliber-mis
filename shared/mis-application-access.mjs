@@ -97,6 +97,8 @@ export function misRequestAllowed(session,req){
  if(route==='/api/admin/elb-pulse-repair')return (read||req.method==='POST')&&isMisAdministrator(session);
  // 18 Nov 2026: the list of sites with Pulse-filled cards, read only, same administrators.
  if(route==='/api/admin/elb-pulse-repair/sites')return read&&isMisAdministrator(session);
+ // One person, one ELB card: the dry run (GET) and the conversion (POST) of the old second-operator cards (owner, 5 Dec 2026).
+ if(route==='/api/admin/second-operator-conversion')return (read||req.method==='POST')&&isMisAdministrator(session);
  // Attendance approval (owner, 27 Nov 2026): every login may ask; the route itself lets an approver act only at the level
  // and sites given to that login, and only an administrator changes the approver list.
  if(route==='/api/attendance-approval'||route==='/api/attendance-approval/day'||route==='/api/attendance-approval/mine')return read;

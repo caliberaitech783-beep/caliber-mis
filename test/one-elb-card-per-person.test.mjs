@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {secondOperatorEntryIssue,secondOperatorOf,cardOperatorsLabel,secondOperatorFields,secondOperatorNote,RELIEF_CARD_HINT} from '../shared/one-elb-card-per-person.mjs';
+import {secondOperatorEntryIssue,secondOperatorOf,cardOperatorsLabel,secondOperatorFields,secondOperatorNote,conversionFields,RELIEF_CARD_HINT} from '../shared/one-elb-card-per-person.mjs';
 
 // One person, one ELB card (owner, 4 Dec 2026: "One card per person").
 const oldSplit={secondOperatorId:8,secondOperatorName:'RUDAL KUMAR',secondOperatorCaliberId:'CMPL6770',handoverHmr:4433,firstHours:2.3,secondHours:3,totalHours:5.3};
@@ -52,4 +52,23 @@ test('a Present that comes from someone else\'s card names that card',()=>{
 
 test('the entry screen tells the user to add a relief card',()=>{
  assert.match(RELIEF_CARD_HINT,/Add relief card/);
+});
+
+// The conversion of the old cards (owner, 5 Dec 2026; server/rules/second-operator-conversion.mjs): both cards say so.
+test("a converted card shows its relief card and what it held before; the relief card shows the card it came from",()=>{
+ const at='2026-12-05T10:00:00.000Z';
+ const first={employeeName:'MONU KUMAR',closingHmr:4434,totalWorkingHmr:3.3,secondOperatorConversion:{at,by:'mohitchadda',relief:{id:'900',bookNo:'CAL/ELB/06-11-26/951'},
+  previous:{closingHmr:4436,totalWorkingHmr:5.3,operatorSplit:{secondOperatorId:8,secondOperatorName:'RUDAL KUMAR',secondOperatorCaliberId:'CMPL6770',handoverHmr:4434}}}};
+ assert.deepEqual(conversionFields(first),[
+  ['Relief card (second operator)','CAL/ELB/06-11-26/951 · RUDAL KUMAR · CMPL6770'],
+  ['Before conversion','Closing HMR 4436 · 5.30 h on this card, with the second operator from HMR 4434'],
+  ['Converted','05 Dec 2026, 15:30 IST by mohitchadda'],
+ ]);
+ const relief={employeeName:'RUDAL KUMAR',secondOperatorConversion:{at,by:'mohitchadda',from:{id:'34',bookNo:'CAL/ELB/06-11-26/034',firstOperator:'MONU KUMAR',firstOperatorCaliberId:'CMPL6734'}}};
+ assert.deepEqual(conversionFields(relief),[
+  ['Relief card of','CAL/ELB/06-11-26/034 (first operator MONU KUMAR)'],
+  ['Converted','05 Dec 2026, 15:30 IST by mohitchadda'],
+ ]);
+ assert.deepEqual(conversionFields({employeeName:'MONU KUMAR'}),[]);
+ assert.deepEqual(conversionFields(),[]);
 });

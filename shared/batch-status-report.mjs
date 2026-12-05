@@ -166,7 +166,7 @@ const ACTIONS={created:['Batch','Batch created'],restored_to_batch_list:['Batch'
  card_added:['VLB','Trip card saved',true],card_added_duplicate:['VLB','Duplicate trip card recorded'],card_updated:['VLB','Trip card changed'],card_deleted:['VLB','Trip card deleted'],vlb_locked:['VLB','VLB locked'],
  lmv_saved:['LMV','LMV log book saved',true],lmv_locked:['LMV','LMV locked'],
  dlb_saved:['DLB','DLB log book saved',true],dlb_locked:['DLB','DLB locked'],
- machine_saved:['ELB','Machine entry saved',true],machine_updated:['ELB','Machine entry changed'],elb_card_linked:['ELB','ELB card linked'],saved_and_locked:['ELB','Batch locked'],
+ machine_saved:['ELB','Machine entry saved',true],machine_updated:['ELB','Machine entry changed'],second_operator_converted:['Batch','Old ELB converted: second operator given a relief card'],elb_card_linked:['ELB','ELB card linked'],saved_and_locked:['ELB','Batch locked'],
  vlb_unlocked:['Rework','VLB unlocked'],reopen_requested:['Rework','Reopening requested'],reopen_approved:['Rework','Reopening approved'],reopen_rejected:['Rework','Reopening rejected'],reopen_request_withdrawn:['Rework','Reopening request withdrawn'],
  reopened:['Rework','Batch reopened'],approval_otp_sent:['Rework','Approval code sent'],approval_invalidated:['Rework','Approval cancelled'],saved_lock_policy_enabled:['Batch','Locked by the system']};
 
