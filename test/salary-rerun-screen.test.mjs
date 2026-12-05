@@ -19,7 +19,9 @@ test('the panel previews, asks the OTP of Mohit / Manish Chadda, runs and names 
  for(const text of ['Preview re-run','Send OTP to Mohit / Manish Chadda','/api/salary/rerun/preview','/api/salary/rerun/otp/verify','re-run it next'])assert.ok(panel.includes(text),text);
  assert.ok(panel.includes('/api/salary/rerun?month='),'reads the month\'s re-run once on opening');
  assert.ok(panel.includes('/api/salary/rerun/otp\''),'asks for the OTP');
- assert.ok(panel.includes('The preview is more than 30 minutes old. Preview again.'));
+ assert.ok(panel.includes('The preview is more than {previewMinutes} minutes old. Preview again.'),'the minutes come from the answer or the one constant');
+ assert.ok(!/30 minutes/.test(panel),'no typed 30 minutes');
+ assert.ok(panel.includes('const previewMinutes=data?.previewMinutes||RERUN_PREVIEW_MINUTES'));
  assert.match(panel,/\['previewing','running'\]\.includes/,'polls only while previewing or running');
  for(const step of ['Step 1 · Re-run · Sites','Step 2 · Re-run · People of','Step 3 · Re-run · What the re-run cannot fix'])assert.ok(panel.includes(step),step);
  assert.ok(!/console\.log/.test(panel),'never logs');
@@ -38,10 +40,22 @@ test('one tone helper colours both tables; a site not re-run shows its saved pay
 
 test('a locked Final Attendance Roster lists Waiting for re-run and offers the fixes that wait',()=>{
  const page=source('src/final-roster.jsx');
- assert.ok(page.includes('Waiting for re-run'));
+ assert.ok(page.includes('waitingHeading((roster.waiting||[]).length,roster.waitingPaid)'),'Waiting for re-run (N), or Not re-run before the bank file (N)');
+ assert.ok(page.includes('They were not re-run before the bank file of this month went to the bank, so they are NOT in the pay of this month.'));
  assert.ok(page.includes('The change is saved now and reaches pay only when Mohit / Manish Chadda re-run the month\'s salary with an OTP.'));
  assert.ok(page.includes('In a month locked for salary the holiday waits for the re-run of the month\'s salary.'));
  assert.ok(!page.includes('Nothing changes in a month that is locked for salary.'));
  assert.ok(!page.includes('{staff&&!locked&&single.length>0&&'),'the single-punch form is offered on a locked roster');
  assert.ok(page.includes('{STAFF_OT_PAID&&staff&&!locked&&'),'staff OT stays closed on a locked roster');
+});
+
+test('final fix wave: the OTP box stays while a sent OTP is valid, the result names later months and sites not reached, a stopped run says its PDF, the red badge has a night colour',()=>{
+ const panel=source('src/salary-rerun.jsx');
+ assert.ok(panel.includes('const otpLive=Boolean(freshOtp)&&!otpExpired'));
+ assert.ok(panel.includes(':!data.previewFresh&&!otpLive?'),'an old preview hides the box only when no sent OTP is still valid');
+ assert.ok(panel.includes('{data.previewFresh&&<button type="button" disabled={Boolean(busy)} onClick={()=>void send("otp"'),'a new OTP is offered only on a fresh preview');
+ assert.ok(panel.includes("r.outcome==='done'?laterMonthsNote(r.laterMonths):''"),'Step 4 names the later months to re-run next');
+ assert.ok(panel.includes("'not-reached':'Not reached'"));
+ assert.ok(panel.includes("data.status==='stopped'&&(data.result.pdfSentTo||data.result.pdfError)"),'a stopped run that sent a PDF says so');
+ assert.ok(source('src/caliber-recheck.css').includes(':root[data-theme="dark"] .caliber-recheck .fr-state.cr-said-bad{background:#4a1616;color:#ffd0d0}'));
 });

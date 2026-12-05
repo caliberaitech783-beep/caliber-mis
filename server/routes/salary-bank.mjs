@@ -49,7 +49,8 @@ const fileOut=row=>row&&{fileNo:row.file_no,kind:row.kind,label:BANK_KINDS[row.k
 
 // salary: the salary module (its ensure() makes mis_salary_runs). approvers(): the attendance approvers.
 // loginNames(): Map(login → name) of the MIS logins, to check a Finance login against.
-export function createSalaryBank({pool,salary,approvers=async()=>[],loginNames=async()=>new Map(),now=()=>Date.now()}){
+// waitingFixes({site,month}) → how many fixes stand and wait for the re-run of the month (the Final Attendance Roster's waitingCount).
+export function createSalaryBank({pool,salary,approvers=async()=>[],loginNames=async()=>new Map(),waitingFixes=async()=>0,now=()=>Date.now()}){
  let schema=null;
  // The trail and the holds are the approval's tables; made here too, so either module may be the first one asked.
  const ensure=()=>schema??=Promise.resolve(salary?.ensure?.()).then(()=>pool.query(SALARY_APPROVAL_SCHEMA)).then(()=>pool.query(SALARY_BANK_SCHEMA)).catch(error=>{schema=null;throw error;});
@@ -102,11 +103,12 @@ export function createSalaryBank({pool,salary,approvers=async()=>[],loginNames=a
   return (await db.query('SELECT file_no FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 AND scheme=$3 ORDER BY exported_at,id LIMIT 1',[at.siteKey,at.month,at.scheme])).rows[0]?.file_no||'';
  }
  // Whether a bank file of any scheme went to the bank for the site and month: the reason a fix cannot reach pay, or ''.
- async function paidFor({site,month}){
+ // db: the client of the caller's transaction, when it holds one (it must not wait on the pool meanwhile); else the pool.
+ async function paidFor({site,month},db=pool){
   const name=knownSite(site);
   if(!name||!validMonth(month))return '';
   await ensure();
-  const file=(await pool.query('SELECT file_no FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 ORDER BY exported_at,id LIMIT 1',[canonicalSiteName(name),month])).rows[0]?.file_no;
+  const file=(await db.query('SELECT file_no FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 ORDER BY exported_at,id LIMIT 1',[canonicalSiteName(name),month])).rows[0]?.file_no;
   return file?`The bank file ${file} of ${name} for ${monthLabel(month)} went to the bank. A fix for this month cannot reach pay.`:'';
  }
  // The approved sheet is opened again (only possible before any export): its waiting lines are withdrawn; the
@@ -149,7 +151,9 @@ export function createSalaryBank({pool,salary,approvers=async()=>[],loginNames=a
   const at=place(site,month,scheme),which=validKind(kind)||'main',role=await viewer(user,at.site);
   await ensure();
   const run=await liveRun(pool,at),files=await filesOf(pool,at,which),names=await loginNames().catch(()=>new Map());
-  const base={site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:RUN_SCHEME_LABEL[at.scheme],kind:which,label:BANK_KINDS[which].label,role:{finance:role.finance,administrator:role.administrator,view:role.view},files,
+  // A warning only (it refuses nothing): the fixes that wait for the re-run are not in this pay. Not read: no warning.
+  const waits=Number(await Promise.resolve().then(()=>waitingFixes({site:at.site,month})).catch(()=>0))||0;
+  const base={waitingFixes:waits,waitingPaid:waits>0&&Boolean(await paidFor({site:at.site,month})),site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:RUN_SCHEME_LABEL[at.scheme],kind:which,label:BANK_KINDS[which].label,role:{finance:role.finance,administrator:role.administrator,view:role.view},files,
    financeLogins:approversFor(await financeList(),at.site,FINANCE_LEVEL).map(login=>({login,name:names.get(login)||login}))};
   if(!run)return {...base,run:null,rows:[],check:null,can:{export:false},refusal:`No ${RUN_SCHEME_LABEL[at.scheme]} salary calculation is saved for ${at.site}, ${monthLabel(month)}.`};
   const stage={calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status};

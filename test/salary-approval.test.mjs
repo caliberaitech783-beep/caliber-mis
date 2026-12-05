@@ -254,7 +254,7 @@ test('a re-run takes an approved sheet back (bank lines and loan recoveries with
  assert.equal((await pool.query('SELECT status FROM mis_salary_runs WHERE id=$1',[run.id])).rows[0].status,'approved','the status is the job\'s to change');
  await approval.noteRerun(pool,run,{by,at:time,remark:'OT hard rule',details:{rerunId:'r1'}});
  const trail=(await approval.review({...at,user:who.d1})).trail.slice(-2);
- assert.deepEqual(trail.map(s=>[s.action,s.role,s.by,s.details.rerunId]),[['reopened','Re-run OTP','Mohit Chadda','r1'],['re-run','Re-run OTP','Mohit Chadda','r1']]);
+ assert.deepEqual(trail.map(s=>[s.action,s.role,s.by,s.details.rerunId]),[['re-run-reopened','Re-run OTP','Mohit Chadda','r1'],['re-run','Re-run OTP','Mohit Chadda','r1']]);
  assert.match(TRAIL['re-run'],/Replaced by the re-run of the month \(OTP of Mohit \/ Manish Chadda\)/);
 });
 

@@ -9,6 +9,7 @@ import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS} from '../shared/roster-correction-sheet.mjs';
 import {PH_OTP_NAME,PH_OTP_MINUTES,PH_NEAR_DAYS,holidayScopeLabel,holidaySource,holidaysAt,holidayClash} from '../shared/ph-master.mjs';
 import {JOINED_FROM} from '../shared/joining-date.mjs';
+import {waitingHeading} from '../shared/salary-rerun.mjs';
 import PayLists from './pay-lists.jsx';
 import {SortableHeader,useSortableRows} from './sortable-table.jsx';
 import './caliber-recheck.css';
@@ -152,8 +153,8 @@ export default function FinalRoster({session,ReportSection}){
     <span className={'fr-state '+(roster.locked?'fr-locked':'fr-open')}>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
    </div>
    <FinalAndLock ask={ask} roster={roster} site={site} month={month} onChanged={message=>void reload(message)} showOpen={showOpen} onShowOpen={()=>setShowOpen(!showOpen)}/>
-   {roster.locked&&<ReportSection key={'fr-waiting-'+site} reportKey="Final Attendance Roster waiting for re-run" title={`Waiting for re-run (${(roster.waiting||[]).length}) · ${site} · ${monthLabel(month)}`} category="final-roster-waiting" dataReady={!reading} recordDateFilter={false}
-    description="The fixes made since the roster was locked for salary. The locked roster and the salary sheets do not change: these reach pay only when Mohit / Manish Chadda re-run the month's salary with an OTP (Salary Processing › Re-run salary for the month). A fix taken back drops out."
+   {roster.locked&&<ReportSection key={'fr-waiting-'+site} reportKey="Final Attendance Roster waiting for re-run" title={`${waitingHeading((roster.waiting||[]).length,roster.waitingPaid)} · ${site} · ${monthLabel(month)}`} category="final-roster-waiting" dataReady={!reading} recordDateFilter={false}
+    description={roster.waitingPaid?'The fixes made after the roster was locked for salary. They were not re-run before the bank file of this month went to the bank, so they are NOT in the pay of this month.':"The fixes made since the roster was locked for salary. The locked roster and the salary sheets do not change: these reach pay only when Mohit / Manish Chadda re-run the month's salary with an OTP (Salary Processing › Re-run salary for the month). A fix taken back drops out."}
     rows={(roster.waiting||[]).map((r,i)=>({...r,key:i}))} columns={waitingColumns} rowKey={r=>r.key} rowClassName={r=>r.takenBack?'fr-has-open':''} emptyMessage="No fix is waiting for the re-run."/>}
    <button type="button" className="fr-many-open" aria-expanded={many} onClick={()=>setMany(!many)}>{many?'Close: change many people':`Change many people (Present / Absent)${(roster.correctionRequests||[]).length?` · ${(roster.correctionRequests||[]).length} waiting for the OTP`:''}`}</button>
    {many&&<CorrectMany key={'fr-many-'+site+month} ask={ask} roster={roster} site={site} onChanged={message=>void reload(message)}/>}

@@ -22,7 +22,8 @@ export const HOLD_ROLES=Object.freeze(['RHR','Director']);
 export const TRAIL=Object.freeze({saved:'Salary calculation saved for approval',held:'Salary put on hold','hold-removed':'Hold taken off by the one who placed it','release-asked':'Director OTP asked to release a hold',
  released:'Hold released with a Director\'s OTP','rhr-passed':'Reviewed by RHR and passed to the Director','sent-back':'Sheet sent back',approved:'Approved by the Director','reopen-asked':'Director OTP asked to open the approved sheet again',
  reopened:'Approved sheet opened again with a Director\'s OTP','auto-held':'Put on hold by the system at approval: no bank details','ledger-release-asked':'Director OTP asked to release a held salary from the hold salary ledger',
- 'ledger-released':'Held salary released from the hold salary ledger with a Director\'s OTP','bank-exported':'Bank file exported by Finance','bank-downloaded':'Bank file downloaded again by Finance','re-run':'Replaced by the re-run of the month (OTP of Mohit / Manish Chadda)','re-run-kept':'Checked by the re-run of the month: no change (OTP of Mohit / Manish Chadda)'});
+ 'ledger-released':'Held salary released from the hold salary ledger with a Director\'s OTP','bank-exported':'Bank file exported by Finance','bank-downloaded':'Bank file downloaded again by Finance','re-run':'Replaced by the re-run of the month (OTP of Mohit / Manish Chadda)','re-run-kept':'Checked by the re-run of the month: no change (OTP of Mohit / Manish Chadda)',
+ 're-run-reopened':'Approved sheet taken back by the re-run of the month\'s salary (OTP of Mohit / Manish Chadda)'});
 // Finance is not an attendance approver: its logins are kept in their own list (mis_salary_finance), as this level.
 export const FINANCE_LEVEL=5;
 // Owner, 29 Nov 2026: a passing salary with no bank account no. or IFSC is put on hold by the system when the Director

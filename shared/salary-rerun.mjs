@@ -25,6 +25,9 @@ export function personChanges(oldLines,newLines){
   for(const field of RERUN_FIELDS){
    const from=num(was?.[field]),to=num(now?.[field]);
    if(from===null&&to===null)continue;
+   // A figure the old line never carried (a sheet saved before the figure existed) is not a change. Missing on the new line
+   // while the old line has it still is.
+   if(was&&now&&from===null)continue;
    if(was&&now?differs(from,to):true)fields.push({field,from,to});
   }
   const change=!was?'added':!now?'removed':'changed';
@@ -46,8 +49,36 @@ export function schemeAction({run,newLines,problems=0,hrLoansProblem=''}){
  return {action:'replace',takeBack,reason:takeBack?`The approved sheet ${text(run.calcNo)} is reopened: waiting bank lines are withdrawn and loan recoveries taken back until the Director approves again.`:`The sheet ${text(run.calcNo)} is replaced by a new one for the RHR.`};
 }
 
-// One site, first reason that applies wins. schemes: [{scheme,action,takeBack,reason}].
-export function siteDecision({locked,refusal='',exported='',combined='',rosterChanged=false,schemes=[]}){
+// People named in a reason: ID and name (and why), the first five, then "and N more".
+export function namedPeople(list){
+ const all=list||[],shown=all.slice(0,5).map(p=>`${text(p.employeeId)} ${text(p.name)}`.trim()+(text(p.why)?` (${text(p.why)})`:'')),more=all.length-shown.length;
+ return shown.join(', ')+(more>0?` and ${more} more`:'');
+}
+// Who a re-run would lose. runs: the live sheets [{scheme,lines}]; sheets: per scheme the sheet worked out again {lines,noScheme};
+// holds: the live holds of the site and month [{scheme,employee_number}].
+// orphans: on an old live sheet, still with payable days, and on no new sheet of a saved scheme (their scheme now has no saved
+// sheet, or is no longer set). held: a person with a live hold who would move to another saved scheme (a hold is kept by scheme).
+export function leftOffSheets({runs=[],sheets={},holds=[]}){
+ const no=line=>String(line?.number??''),saved=new Set((runs||[]).map(r=>r.scheme)),nowOn=new Map(),unset=new Set();
+ for(const [scheme,sheet] of Object.entries(sheets||{})){
+  for(const line of sheet?.lines||[])nowOn.set(no(line),scheme);
+  for(const person of sheet?.noScheme||[])unset.add(no(person));
+ }
+ const orphans=[],held=[],seen=new Set();
+ for(const run of runs||[])for(const line of run.lines||[]){
+  const number=no(line),to=nowOn.get(number);
+  if(seen.has(number))continue;
+  const who={employeeId:text(line.employeeId),name:text(line.name)};
+  if(to&&!saved.has(to)){seen.add(number);orphans.push({...who,why:`now ${RUN_SCHEME_LABEL[to]||to}, no sheet saved for that scheme`});}
+  else if(!to&&unset.has(number)){seen.add(number);orphans.push({...who,why:'scheme not set'});}
+  else if(to&&to!==run.scheme&&(holds||[]).some(h=>text(h.scheme)===run.scheme&&String(h.employee_number)===number)){seen.add(number);held.push(who);}
+ }
+ const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.employeeId.localeCompare(b.employeeId,undefined,{numeric:true});
+ return {orphans:orphans.sort(byName),held:held.sort(byName)};
+}
+
+// One site, first reason that applies wins. schemes: [{scheme,action,takeBack,reason}]. orphans, held: leftOffSheets.
+export function siteDecision({locked,refusal='',exported='',combined='',rosterChanged=false,schemes=[],orphans=[],held=[]}){
  const out=(action,reason)=>({action,reason,schemes});
  if(!locked)return out('not-locked','The roster of this month is not locked; its roster and preview already show today\'s rules.');
  if(text(exported))return out('skip',`The bank file ${text(exported)} of this month went to the bank. A month paid is not re-run.`);
@@ -55,9 +86,28 @@ export function siteDecision({locked,refusal='',exported='',combined='',rosterCh
  if(text(refusal))return out('skip',text(refusal));
  const stopped=schemes.find(s=>s.action==='stop');
  if(stopped)return out('skip',`${RUN_SCHEME_LABEL[stopped.scheme]||stopped.scheme}: ${stopped.reason}`);
+ if(orphans.length)return out('skip',`Would be left on no sheet: ${namedPeople(orphans)}. Save that scheme's sheet or correct the scheme in HR Pulse, then preview again.`);
+ if(held.length)return out('skip',`Held salary: ${namedPeople(held)} ${held.length===1?'moves':'move'} scheme. Release or re-enter the hold after the move.`);
  if(!rosterChanged&&!schemes.some(s=>s.action==='replace'))return out('no-change','No figure of this site changes.');
  return out('rerun','The site is re-run.');
 }
+
+// The later months a site has locked or saved on this month's old figures, said in the result (screen and PDF). '' when none.
+export function laterMonthsNote(months){
+ const list=(months||[]).filter(Boolean);
+ return list.length?`Later months already locked or saved: ${list.map(m=>monthLabel(m)).join(', ')}. Re-run ${list.length===1?'it':'them'} next.`:'';
+}
+
+// The warning on the Director's approval and on the bank file (it refuses nothing): n fixes stand and wait for the re-run.
+// paid: a bank file of the month already went to the bank, so they can no longer reach this pay. '' when none waits.
+export function waitingFixesNote(n,paid=false){
+ const count=Number(n)||0,one=count===1;
+ if(count<=0)return '';
+ if(paid)return `${count} ${one?'fix':'fixes'} at this site ${one?'was':'were'} not re-run before the bank file. ${one?'It is':'They are'} NOT in this pay.`;
+ return `${count} ${one?'fix':'fixes'} at this site ${one?'waits':'wait'} for the re-run of the month's salary. ${one?'It is':'They are'} NOT in this pay. Mohit / Manish Chadda re-run the month with an OTP before the bank file.`;
+}
+// The heading of the roster's list of fixes made since the lock: once the bank file went out they were not re-run before it.
+export const waitingHeading=(n,paid=false)=>`${paid?'Not re-run before the bank file':'Waiting for re-run'} (${Number(n)||0})`;
 
 // The OTP message to Mohit and Manish. difference: the change in the amount to pay, in rupees.
 export function rerunOtpText({month,sites=[],people=0,difference=0,requestedBy,reason,otp,minutes=OTP_TTL_MINUTES}){

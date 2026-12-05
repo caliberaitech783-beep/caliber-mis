@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {personChanges,schemeAction,siteDecision,rerunOtpText,rerunResultCaption,rerunResultFileName,rerunSignatureInput,RERUN_OTP_LOGINS,RERUN_REASON_MIN,RERUN_PREVIEW_MINUTES} from '../shared/salary-rerun.mjs';
+import {personChanges,schemeAction,siteDecision,leftOffSheets,namedPeople,rerunOtpText,rerunResultCaption,rerunResultFileName,rerunSignatureInput,RERUN_OTP_LOGINS,RERUN_REASON_MIN,RERUN_PREVIEW_MINUTES} from '../shared/salary-rerun.mjs';
 
 test('constants',()=>{
  assert.equal(RERUN_REASON_MIN,10);assert.equal(RERUN_PREVIEW_MINUTES,30);assert.deepEqual([...RERUN_OTP_LOGINS],['mohitchadda','manishchadda']);
@@ -59,4 +59,51 @@ test('the signature of a site: the old lock, each live run and each scheme\'s ne
  assert.equal(JSON.stringify(two),JSON.stringify(one));
  const moved=rerunSignatureInput({lockedAt:'2026-12-01T10:00:00.000Z',runs:[],sheets:{...sheets,FIX:[{number:'2602',name:'A',toPay:201}]}});
  assert.notEqual(JSON.stringify(moved.lines),JSON.stringify(one.lines));
+});
+
+// C2: nobody on an old live sheet with payable days is left on no new sheet; a hold never loses its person to another scheme.
+test('leftOffSheets: a mover to a scheme with no saved sheet, a scheme no longer set, a held mover; a mover between two saved sheets is fine',()=>{
+ const p=(number,name)=>({number,employeeId:'CMPL'+number,name});
+ const runs=[{scheme:'FIX',lines:[p('1','Asha'),p('2','Bala'),p('3','Chand'),p('4','Dev'),p('9','Idle')]},{scheme:'HPC',lines:[p('5','Esha')]}];
+ const sheets={FIX:{lines:[p('1','Asha'),p('5','Esha')],noScheme:[p('3','Chand')]},HPC:{lines:[p('2','Bala')],noScheme:[p('3','Chand')]},SITE:{lines:[p('4','Dev')],noScheme:[p('3','Chand')]}};
+ const out=leftOffSheets({runs,sheets,holds:[{scheme:'HPC',employee_number:'5'},{scheme:'FIX',employee_number:'1'},{scheme:'FIX',employee_number:'4'}]});
+ assert.deepEqual(out.orphans,[{employeeId:'CMPL3',name:'Chand',why:'scheme not set'},{employeeId:'CMPL4',name:'Dev',why:'now Site Staff, no sheet saved for that scheme'}]);
+ assert.deepEqual(out.held,[{employeeId:'CMPL5',name:'Esha'}],'2 moved between two saved sheets with no hold; 9 has no payable days; 4 is an orphan already');
+ assert.deepEqual(leftOffSheets({runs,sheets:{FIX:{lines:runs[0].lines},HPC:{lines:runs[1].lines}},holds:[{scheme:'FIX',employee_number:'1'}]}),{orphans:[],held:[]});
+});
+test('namedPeople: the first five, then "and N more"',()=>{
+ const list=[1,2,3,4,5,6,7].map(n=>({employeeId:'CMPL'+n,name:'P'+n,why:'scheme not set'}));
+ assert.equal(namedPeople(list.slice(0,2)),'CMPL1 P1 (scheme not set), CMPL2 P2 (scheme not set)');
+ assert.equal(namedPeople(list.map(({why,...x})=>x)),'CMPL1 P1, CMPL2 P2, CMPL3 P3, CMPL4 P4, CMPL5 P5 and 2 more');
+});
+test('siteDecision: people left on no sheet, or a held salary that moves scheme, stop the site and are named',()=>{
+ const schemes=[{scheme:'FIX',action:'replace'}];
+ const orphan=siteDecision({locked:true,rosterChanged:true,schemes,orphans:[{employeeId:'CMPL00001',name:'Ramesh Kumar',why:'now Site Staff, no sheet saved for that scheme'}]});
+ assert.deepEqual([orphan.action,orphan.reason],['skip','Would be left on no sheet: CMPL00001 Ramesh Kumar (now Site Staff, no sheet saved for that scheme). Save that scheme\'s sheet or correct the scheme in HR Pulse, then preview again.']);
+ const held=siteDecision({locked:true,rosterChanged:true,schemes,held:[{employeeId:'CMPL2',name:'Bala'}]});
+ assert.deepEqual([held.action,held.reason],['skip','Held salary: CMPL2 Bala moves scheme. Release or re-enter the hold after the move.']);
+ assert.match(siteDecision({locked:true,schemes,held:[{employeeId:'CMPL2',name:'Bala'},{employeeId:'CMPL3',name:'Chand'}]}).reason,/^Held salary: CMPL2 Bala, CMPL3 Chand move scheme\./);
+ assert.equal(siteDecision({locked:true,schemes:[{scheme:'FIX',action:'stop',reason:'x'}],orphans:[{employeeId:'A',name:'B',why:'scheme not set'}]}).reason,'Non-HPC (Fixed): x','a scheme that cannot be worked out is said first');
+});
+// I3: a sheet saved before a figure existed does not read as changed.
+test('personChanges: a figure missing on the old line is not counted; missing on the new line while the old has it is',()=>{
+ const old=[{number:'1',name:'Asha',payableDays:30,toPay:1000}],now=[{number:'1',name:'Asha',payableDays:30,phDays:0,toPay:1000}];
+ assert.deepEqual(personChanges(old,now),[]);
+ assert.deepEqual(personChanges([{...old[0],phDays:null}],now),[]);
+ assert.equal(schemeAction({run:{calcNo:'SC-1',status:'approved',lines:old},newLines:now}).action,'keep','an unchanged approved sheet is not taken back');
+ assert.deepEqual(personChanges(now,old).map(c=>c.fields),[[{field:'phDays',from:0,to:null}]]);
+ assert.deepEqual(personChanges(old,[{...now[0],phDays:2,toPay:1200}]).map(c=>c.fields),[[{field:'toPay',from:1000,to:1200}]],'only the figures both lines carry');
+});
+test('the trail names the re-run\'s take-back in its own words, and every reader of a reopening counts it',async()=>{
+ const {TRAIL}=await import('../shared/salary-approval.mjs');
+ assert.equal(TRAIL['re-run-reopened'],'Approved sheet taken back by the re-run of the month\'s salary (OTP of Mohit / Manish Chadda)');
+ assert.equal(TRAIL.reopened,'Approved sheet opened again with a Director\'s OTP');
+ const {SALARY_EXCEPTION_ACTIONS,monthExceptions}=await import('../shared/payroll-exceptions.mjs');
+ assert.ok(SALARY_EXCEPTION_ACTIONS.includes('re-run-reopened'));
+ const lines=monthExceptions({salaryTrail:[{siteKey:'majri ob',calcNo:'SC-0001',action:'re-run-reopened',by:'Office HR',at:'2026-12-02T06:00:00Z',remark:'x'}]});
+ assert.deepEqual(lines.map(l=>[l.kind,l.what]),[[12,'Approved sheet taken back by the re-run of the month\'s salary (OTP of Mohit / Manish Chadda) · SC-0001']]);
+ const read=file=>import('node:fs').then(fs=>fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'));
+ assert.ok((await read('shared/payroll-steps.mjs')).includes("new Set(['sent-back','reopened','re-run-reopened'])"));
+ assert.ok((await read('server/routes/payroll-dashboard.mjs')).includes("'reopened','re-run-reopened']"));
+ assert.ok((await read('server/routes/salary-approval.mjs')).includes("action:'re-run-reopened',role:'Re-run OTP'"));
 });

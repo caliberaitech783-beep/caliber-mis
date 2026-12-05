@@ -314,7 +314,7 @@ test('a site and month is read live, decided, marked final, locked for salary an
  assert.equal((await roster.verifyHoliday({id:removal.id,otp:otps.at(-1).otp,...hr})).holidays[0].removed,true);
  clock.now+=61_000;
  const fair=await sanctionHoliday(roster,otps,{body:{date:'2026-11-24',name:'Local fair',scope:'Majri OC'},...hr,scope:{sites:null},administrator:true});
- const waitingFixes=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).waiting;
+ const waitingFixes=(await roster.siteRoster({site:'Majri OC',month:'2026-11',waiting:true})).waiting;
  assert.deepEqual(waitingFixes.map(w=>[w.kind,w.what,w.takenBack]).sort(),[['holiday','Holiday added',false],['holiday','Holiday removed',false],['single punch','Single punch decided Absent (taken back)',false],['single punch','Single punch decided Absent',false]]);
  // the decision that stood at the lock and was replaced since is a waiting change (its undo changes pay), not takenBack
  assert.deepEqual([waitingFixes.find(w=>w.what==='Holiday added').name,waitingFixes.find(w=>w.kind==='single punch').number,waitingFixes[0].by],['Local fair','2602','HR One']);

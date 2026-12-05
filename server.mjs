@@ -8194,7 +8194,7 @@ const finalRoster=createFinalRoster({pool,sendPdf:sendSanctionResultPdf,leaveFor
  // A roster whose salary sheet the Director has approved is not unlocked; salaryApproval is set below and read when a request comes.
  salaryApproved:place=>salaryApproval.approvedFor(place),
  // A fix for a locked month waits for the re-run; only a month whose bank file went to the bank is closed to it (salaryBank is made below).
- monthPaid:place=>salaryBank.paidFor(place)});
+ monthPaid:(place,db)=>salaryBank.paidFor(place,db)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
 // The PDF of every list change sanctioned with its OTP goes to Mohit Chadda through the MIS bot (owner, 5 Dec 2026).
@@ -8216,7 +8216,7 @@ const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
-const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames()});
+const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames(),waitingFixes:place=>finalRoster.waitingCount(place)});
 registerSalaryBank(app,{bank:salaryBank,requireSession});
 // Salary approval, payroll steps 4, 9 and 10 (owner, 28 Nov 2026): RHR reviews and holds, the Director approves, a hold is released
 // and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.

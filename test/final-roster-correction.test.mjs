@@ -120,7 +120,7 @@ test('the OTP stops after 60 minutes; a month locked for salary takes the fix an
  assert.equal((await roster.verifyCorrection({id:toP.correction.id,otp:otps.at(-1).otp,...hr})).done,true);
  const many=await roster.correctMany({site:'Majri OC',items:[{number:'2602',date:'2026-11-10',to:'A',reason:TO_A,remark:REMARK}],...hr});
  assert.equal(many.done,true);
- const waiting=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).waiting;
+ const waiting=(await roster.siteRoster({site:'Majri OC',month:'2026-11',waiting:true})).waiting;
  assert.deepEqual(waiting.map(w=>[w.kind,w.number,w.date,w.what,w.takenBack,w.sanctionedBy]).sort(),[
   ['correction','2602','2026-11-10','Present made Absent',false,''],['correction','8812','2026-11-10','Present made Absent',false,''],['correction','8812','2026-11-12','Absent made Present',false,'Mohit Chadda / Manish Chadda']]);
  assert.deepEqual((await roster.siteRoster({site:'Majri OC',month:'2026-11'})).people,locked.people,'the locked marks are unchanged');

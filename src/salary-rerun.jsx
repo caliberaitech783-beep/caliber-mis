@@ -2,9 +2,10 @@
 // the roster is locked waits; this re-runs the whole month: Preview re-run (writes nothing) → the reason and one OTP of
 // Mohit / Manish Chadda → the run in the background, site by site → the result per site with the new SC numbers.
 // Step 1 the sites, Step 2 the people of the site pressed (old → new), Step 3 what the re-run cannot fix, the fixes waiting
-// and the later months to re-run next; Step 4 the result of the run. Rule: shared/salary-rerun.mjs; routes: server/routes/salary-rerun.mjs.
+// and the later months to re-run next; Step 4 the result of the run (with the later months to re-run next, and for a run that
+// stopped the sites it never reached). Rule: shared/salary-rerun.mjs; routes: server/routes/salary-rerun.mjs.
 import React,{useEffect,useRef,useState} from 'react';
-import {RERUN_REASON_MIN,RERUN_PREVIEW_MINUTES} from '../shared/salary-rerun.mjs';
+import {RERUN_REASON_MIN,RERUN_PREVIEW_MINUTES,laterMonthsNote} from '../shared/salary-rerun.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {otpPeopleNames,CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 
@@ -25,7 +26,7 @@ const figure=(field,value)=>value===null||value===undefined?'—':MONEY.has(fiel
 const changeText=c=>c.change==='added'?'New on the sheet':c.change==='removed'?'Off the sheet':c.fields.filter(f=>f.field!=='toPay').map(f=>`${FIELD[f.field]||f.field} ${figure(f.field,f.from)} → ${figure(f.field,f.to)}`).join(' · ')||'To pay only';
 const toPayOf=(c,end)=>c.fields.find(f=>f.field==='toPay')?.[end]??null;
 const DOES={rerun:'Re-run','no-change':'Kept: no change',skip:'Skipped','not-locked':'Not locked'};
-const OUTCOME={done:'Re-run','no-change':'Kept: no change',skipped:'Skipped','not-locked':'Not locked',failed:'Failed','':'Not re-run'};
+const OUTCOME={done:'Re-run','no-change':'Kept: no change',skipped:'Skipped','not-locked':'Not locked',failed:'Failed','not-reached':'Not reached','':'Not re-run'};
 // One colour per meaning, in both tables: green = a good outcome (re-run done, kept: no change), amber = something will change
 // or needs attention but is no error (to be re-run, not locked, not re-run), red = skipped or failed (the app's error mark).
 const TONE={done:'fr-locked','no-change':'fr-locked',rerun:'fr-open','not-locked':'fr-open',skip:'cr-said-bad',skipped:'cr-said-bad',failed:'cr-said-bad'};
@@ -130,9 +131,13 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
  const resultRows=result.map(r=>r.outcome==='done'?r:asSaved(r));
  const resultColumns=[{key:'site',label:'Site',value:r=>r.site},{key:'outcome',label:'What happened',value:r=>OUTCOME[r.outcome]??r.outcome,render:r=><strong className={tone(r.outcome)}>{OUTCOME[r.outcome]??r.outcome}</strong>},
   {key:'sheets',label:'Sheets (old → new SC)',value:r=>resultSheets(r).join(', ')||'No sheet saved',render:r=>resultSheets(r).length?lines(resultSheets(r)):'No sheet saved'},
-  {key:'people',label:'People changed',value:r=>r.people??''},money('oldToPay','To pay before'),money('newToPay','To pay now'),DIFFERENCE,{key:'reason',label:'Why',value:r=>[r.reason,r.notApplied].filter(Boolean).join(' ')}];
+  {key:'people',label:'People changed',value:r=>r.people??''},money('oldToPay','To pay before'),money('newToPay','To pay now'),DIFFERENCE,{key:'reason',label:'Why',value:r=>[r.reason,r.notApplied,r.outcome==='done'?laterMonthsNote(r.laterMonths):''].filter(Boolean).join(' ')}];
  const freshOtp=data?.otp&&data.status==='sent'?data.otp:null;
  const otpExpired=Boolean(freshOtp?.expiresAt)&&new Date(freshOtp.expiresAt).getTime()<=Math.max(now,Date.now());
+ // Asking for an OTP needs a preview at most previewMinutes old. Once an OTP is sent, its box stays until that OTP's own
+ // 10 minutes pass, whatever the preview's age: the server takes it.
+ const otpLive=Boolean(freshOtp)&&!otpExpired;
+ const previewMinutes=data?.previewMinutes||RERUN_PREVIEW_MINUTES;
  return <>
   <div className="am-form">
    <h2>Re-run salary for the month · {monthLabel(month)}</h2>
@@ -165,9 +170,9 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
   {view&&['previewed','sent'].includes(data.status)&&<div className="am-form">
    <h2>Re-run with the OTP of {CORRECTION_OTP_NAME}</h2>
    {!rerun.length?<p className="am-note">No site of this preview is to be re-run: nothing would change.</p>
-    :!data.previewFresh?<><p className="cr-refused">The preview is more than 30 minutes old. Preview again.</p><div className="am-actions">{previewButton}</div></>
+    :!data.previewFresh&&!otpLive?<><p className="cr-refused">The preview is more than {previewMinutes} minutes old. Preview again.</p><div className="am-actions">{previewButton}</div></>
     :<>
-     <p className="am-note">{plural(rerun.length,'site','sites')} to re-run ({view.rerunSites.join(', ')}) · {plural(view.people,'person changes','people change')} · to pay {signed(view.difference)}. The OTP goes only to {CORRECTION_OTP_NAME} (either may give it), is valid 10 minutes and is used once. The preview stays good for {RERUN_PREVIEW_MINUTES} minutes.</p>
+     <p className="am-note">{plural(rerun.length,'site','sites')} to re-run ({view.rerunSites.join(', ')}) · {plural(view.people,'person changes','people change')} · to pay {signed(view.difference)}. The OTP goes only to {CORRECTION_OTP_NAME} (either may give it), is valid 10 minutes and is used once. An OTP is asked on a preview at most {previewMinutes} minutes old.</p>
      {!freshOtp&&<><label>Why is the month re-run? (at least {RERUN_REASON_MIN} letters)<input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)} placeholder="e.g. PH rule of 5 Dec applied to November"/></label>
       <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||reason.trim().length<RERUN_REASON_MIN} onClick={()=>void send('otp','/api/salary/rerun/otp',{id:data.id,reason},a=>{setOtp('');setData(d=>({...d,status:a.status,reason:a.reason,otp:{...(d.otp||{}),askedAt:new Date().toISOString(),sentTo:a.sentTo,channels:a.channels,expiresAt:a.expiresAt}}));ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});})}>{busy==='otp'?'Sending…':'Send OTP to Mohit / Manish Chadda'}</button></div></>}
      {freshOtp&&<>
@@ -175,13 +180,13 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
       {otpExpired&&<p className="cr-refused" role="alert">This OTP has expired. Send a new OTP.</p>}
       <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
       <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/rerun/otp/verify',{id:data.id,otp},a=>{setOtp('');watched.current=a.id;setData(d=>({...d,status:a.status,progress:{}}));},()=>setOtp(''))}>{busy==='verify'?'Checking…':'Re-run now'}</button>
-       <button type="button" disabled={Boolean(busy)} onClick={()=>void send('otp','/api/salary/rerun/otp',{id:data.id,reason:data.reason},a=>{setOtp('');setNotice(`A new OTP was sent to ${otpPeopleNames(a.sentTo)||a.sentTo.join(', ')}.`);ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});})}>Send a new OTP</button></div></>}
+       {data.previewFresh&&<button type="button" disabled={Boolean(busy)} onClick={()=>void send("otp",'/api/salary/rerun/otp',{id:data.id,reason:data.reason},a=>{setOtp('');setNotice(`A new OTP was sent to ${otpPeopleNames(a.sentTo)||a.sentTo.join(', ')}.`);ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});})}>Send a new OTP</button>}</div></>}
     </>}
   </div>}
   {result.length>0&&<>
-   {data.status==='done'&&<p className={data.result.pdfError?'cr-refused':'am-notice'} role="status">{data.result.pdfError?`The result PDF could not be sent: ${data.result.pdfError}`:data.result.pdfSentTo?`The result PDF went on Telegram to ${plural(data.result.pdfSentTo.length,'person','people')}.`:pdfReads>=PDF_READS.length?'Check Telegram for the result PDF.':'The result PDF is being sent on Telegram.'}</p>}
+   {(data.status==='done'||(data.status==='stopped'&&(data.result.pdfSentTo||data.result.pdfError)))&&<p className={data.result.pdfError?'cr-refused':'am-notice'} role="status">{data.result.pdfError?`The result PDF could not be sent: ${data.result.pdfError}`:data.result.pdfSentTo?`The result PDF went on Telegram to ${plural(data.result.pdfSentTo.length,'person','people')}.`:pdfReads>=PDF_READS.length?'Check Telegram for the result PDF.':'The result PDF is being sent on Telegram.'}</p>}
    <ReportSection key="srr-result" reportKey="Salary re-run result" title={`Step 4 · Re-run · Result · ${data.monthLabel}`} category="salary-rerun-result" recordDateFilter={false}
-    description="What the re-run did at each site: the new SC numbers (with RHR, then the Director), a sheet kept because nothing changed, or why a site was skipped or failed. A site skipped or failed is left exactly as it was."
+    description="What the re-run did at each site: the new SC numbers (with RHR, then the Director), a sheet kept because nothing changed, or why a site was skipped or failed. A site skipped, failed or not reached is left exactly as it was."
     rows={resultRows} columns={resultColumns} rowKey={r=>r.siteKey||r.site} emptyMessage="No site yet."/>
   </>}
  </>;

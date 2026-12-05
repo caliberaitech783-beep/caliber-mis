@@ -10,6 +10,7 @@ import {readFileSync} from 'node:fs';
 import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {formatDisplayDateTime} from '../../shared/date-time-format.mjs';
 import {reportPdfFont as fontFor,reportPdfText,registerReportPdfFonts} from './report-pdf-text.mjs';
+import {laterMonthsNote} from '../../shared/salary-rerun.mjs';
 
 // The logo file is 594 KB; drawn 70 × 30 points it needs a few hundred pixels. Made once, the first time a PDF is built;
 // without it (the picture cannot be drawn) the PDF has no logo rather than no PDF.
@@ -183,12 +184,14 @@ const signed=value=>{const r=Math.round(Number(value)||0);return `${r>0?'+':r<0?
 const figure=value=>value===null||value===undefined?'—':String(Math.round(Number(value)*100)/100);
 export function buildRerunResultPdf(record){
  const results=record.siteResults||[],done=results.filter(s=>s.outcome==='done'),not=results.filter(s=>s.outcome!=='done');
- const OUTCOME={done:'Re-run',skipped:'Skipped',failed:'Failed','no-change':'No change','not-locked':'Not locked',skip:'Skipped',stopped:'Not reached'};
+ const OUTCOME={done:'Re-run',skipped:'Skipped',failed:'Failed','no-change':'No change','not-locked':'Not locked',skip:'Skipped',stopped:'Not reached','not-reached':'Not reached'};
  const money=[{label:'To pay before',width:74},{label:'To pay after',width:74},{label:'Difference',width:70}];
  return buildSanctionPdf({
   title:`Salary re-run · ${record.monthLabel}`,subtitle:`${done.length} site${done.length===1?'':'s'} re-run · ${record.people||0} ${record.people===1?'person':'people'} changed · ${signed(record.difference)}`,
   facts:[...sanctionFacts(record),['Sites re-run',done.map(s=>s.site).join(', ')||'None'],['Reference',String(record.id||'—')]],
-  notes:[...(record.reason?[`Reason: ${record.reason}`]:[]),...(record.note?[record.note]:[])],
+  notes:[...(record.reason?[`Reason: ${record.reason}`]:[]),...(record.note?[record.note]:[]),
+   // The later months each re-run site has locked or saved on this month's old figures: re-run next.
+   ...done.filter(x=>laterMonthsNote(x.laterMonths)).map(x=>`${x.site}: ${laterMonthsNote(x.laterMonths)}`)],
   tables:[
    {title:'Sheets, Sr-wise per site',columns:[{label:'Sr',width:28},{label:'Site'},{label:'Scheme',width:70},{label:'Old sheet',width:58},{label:'New sheet',width:58},{label:'People',width:42},...money],
     rows:done.flatMap(s=>s.schemes.filter(x=>x.oldCalcNo).map(x=>[s.site,x.label,x.oldCalcNo,x.newCalcNo||'kept',x.people,rupees(x.oldToPay),rupees(x.newToPay),signed(x.newToPay-x.oldToPay)])).map((row,i)=>[i+1,...row])},

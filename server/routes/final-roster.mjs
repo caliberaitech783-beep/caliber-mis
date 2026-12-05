@@ -82,6 +82,8 @@ export const FINAL_ROSTER_SCHEMA=`
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const PUNCH_KEEP_MS=60_000;
+// A fix of the site and month was made while the re-run worked the site out (relockForRerun); the re-run's own sentence.
+export const RERUN_FIX_CHANGED='Changed since the preview. Preview again.';
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 const text=value=>String(value??'').trim();
@@ -103,7 +105,7 @@ const monthBefore=month=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month
 //   Holiday Master dates from HR Pulse. HR holidays apply to Driver / Operator and Other Staff rosters.
 //   Leave, OD and VTC left Pulse-II's Masters menu on 30 Nov 2026; the Leave Master and OD Master records saved before still count.
 // salaryApproved({site,month}) → why the roster cannot be unlocked: its salary sheet is approved (server/routes/salary-approval.mjs).
-// monthPaid({site,month}) → why no fix can be made for the month: a bank file of it went to the bank (server/routes/salary-bank.mjs), or ''.
+// monthPaid({site,month},db) → why no fix can be made for the month: a bank file of it went to the bank (server/routes/salary-bank.mjs), or ''.
 //   Until then a Present/Absent correction, a single-punch decision, a PH Master holiday and a Leave Master leave are made on a locked roster
 //   too (owner, 5 Dec 2026); the locked snapshot is not changed, they wait for the re-run of the month (waitingForRerun).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
@@ -303,20 +305,25 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   });
   return {month,monthLabel:monthLabel(month),today:today(),sites,holidays:await holidays(pool,monthRange(month)),holidayRequests:await holidayRequests({scope})};
  }
- // One site and month: as locked, or live with what stops each step.
- async function siteRoster({site,month}){
+ // The Waiting list of a locked month for the roster page. waitingPaid: a bank file of the month went to the bank, so what
+ // still waits was not re-run before it (the page's heading says so).
+ const waitingOf=async(at,month,lockedAt)=>{const waiting=await waitingForRerun({site:at.site,month,lockedAt});return {waiting,waitingPaid:waiting.length>0&&Boolean(await monthPaid({site:at.site,month}))};};
+ // One site and month: as locked, or live with what stops each step. waiting true (the roster page): a locked month also
+ // carries the fixes waiting for the re-run. A salary sheet or an approval reading the roster does not ask, and pays no read for it.
+ async function siteRoster({site,month,waiting=false}){
   const at=place(site,month);
   await ensure();
   const row=await readState(pool,at.siteKey,month),state=stateOf(row);
   const request=row?.locked_at?await liveUnlock(at.siteKey,month):null;
-  if(row?.locked_at&&row.snapshot)return {...row.snapshot,locked:true,state,unlockRequest:request,directors:approversFor(await approvers(),at.site,4),waiting:await waitingForRerun({site:at.site,month})};
+  if(row?.locked_at&&row.snapshot)return {...row.snapshot,locked:true,state,unlockRequest:request,directors:approversFor(await approvers(),at.site,4),...(waiting?await waitingOf(at,month,row.locked_at):{})};
   const roster=await liveRoster(at),noPunch=punchRefusal(roster);
   return {...roster,locked:false,state,correctionRequests:await waitingCorrections(at.siteKey,at.range),
    refusals:{roster1:finalRefusal(1,state,roster.summary),roster2:noPunch||finalRefusal(2,state,roster.summary),lock:noPunch||lockRefusal(state,roster.summary)}};
  }
  const refuseLocked=async(db,siteKey,month)=>{if((await readState(db,siteKey,month))?.locked_at)throw fail(423,`The roster of ${monthLabel(month)} is locked for salary. A Director unlocks it with an OTP.`);};
  // A fix on a locked month is made and waits for the re-run; only a month whose bank file went to the bank is closed to it.
- const refusePaid=async(site,month)=>{const why=await monthPaid({site,month});if(why)throw fail(423,why);};
+ // db: the client of the transaction that asks, so a transaction holding rows never waits on the pool for this check.
+ const refusePaid=async(site,month,db=pool)=>{const why=await monthPaid({site,month},db);if(why)throw fail(423,why);};
 
  // HR decides a single punch: Present, Half day or Absent, with a reason. Every decision is kept (who, when, why);
  // a later one on the same day replaces the earlier one, which stays in the audit report.
@@ -335,7 +342,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // decided again as Present or Half day here; it is made Present with the OTP (correct, below).
   if(day.mark==='A'&&decision!=='A')throw fail(409,`This single punch is Absent now. Absent to Present needs the OTP of ${CORRECTION_OTP_NAME}: use "Change Present to Absent, or Absent to Present" on this page.`);
   return transaction(async client=>{
-   await refusePaid(at.site,at.month);
+   await refusePaid(at.site,at.month,client);
    await client.query('UPDATE mis_roster_punch_sanctions SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND replaced_at IS NULL',[at.siteKey,date,no,iso(),who]);
    await client.query(`INSERT INTO mis_roster_punch_sanctions(site_key,site,book_date,employee_number,employee_name,designation,in_time,out_time,decision,reason,decided_by,decided_name,decided_at)
     VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[at.siteKey,at.site,date,no,line.name,line.designation,day.inTime||'',day.outTime||'',decision,why,who,clean(name,80)||who,iso()]);
@@ -378,13 +385,13 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  // date; ONE OTP sanctions all of them. The person who asked, or Mohit / Manish Chadda, enters it. A holiday changes the roster of
  // every site it covers: refused only when a bank file of one of them went to the bank for that month, when asked and again when the OTP
  // is entered. On a month locked for salary it is saved and waits for the re-run (owner, 5 Dec 2026).
- const paidUnder=async(scope,month)=>{const why=[];for(const site of SITES.filter(site=>scopeCovers(scope,site))){const one=await monthPaid({site,month});if(one&&!why.includes(one))why.push(one);}return why;};
+ const paidUnder=async(scope,month,db=pool)=>{const why=[];for(const site of SITES.filter(site=>scopeCovers(scope,site))){const one=await monthPaid({site,month},db);if(one&&!why.includes(one))why.push(one);}return why;};
  const holidayPlace=(entry,scope,administrator,verb)=>{
   if(entry.wide&&!administrator)throw fail(403,`A holiday for a region or for all sites is ${verb} by an MIS administrator.`);
   if(!entry.wide)requireLogBookSite(scope,entry.scope);
  };
  const holidayHeld=async(db,entry)=>{
-  const paid=await paidUnder(entry.scope,entry.date.slice(0,7));
+  const paid=await paidUnder(entry.scope,entry.date.slice(0,7),db);
   if(paid.length)throw fail(423,paid.join(' '));
  };
  // ---- No double (owner, 5 Dec 2026: "show me how many holidays we have already marked. Otherwise, it should not become
@@ -487,7 +494,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
     throw fail(400,check.message);
    }
    const items=row.items||[],enteredBy=clean(name,80)||who,done=[];
-   // What changed since the OTP was asked (a roster locked, the date taken, the holiday already gone) stops the whole request.
+   // What changed since the OTP was asked (a bank file of the month gone to the bank, the date taken, the holiday already gone)
+   // stops the whole request. A roster locked meanwhile does not: the holiday is saved and waits for the re-run.
    let stop=null;
    try{
     for(const item of items){
@@ -565,16 +573,40 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   await ensure();
   const row=await readState(pool,at.siteKey,month);
   if(!row?.locked_at||!row.snapshot)return null;
+  // Before the build reads anything: the time the new lock will carry, and the site's fixes as they stand (relockForRerun).
+  const builtAt=iso(),fixes=(await fixState(pool,at)).mark;
   const old=row.snapshot,live=await liveRoster(at,{keep:(old.people||[]).map(p=>({number:p.number,name:p.name,designation:p.designation}))});
   const salary=salaryLines(live),refusal=punchRefusal(live)||lockRefusal({roster1:row.roster1,roster2:row.roster2,lockedAt:null},live.summary);
-  return {site:at.site,siteKey:at.siteKey,month,lockedAt:row.locked_at,old,live,salary,refusal,changed:personChanges(old.salary,salary).length>0};
+  return {site:at.site,siteKey:at.siteKey,month,lockedAt:row.locked_at,builtAt,fixes,old,live,salary,refusal,changed:personChanges(old.salary,salary).length>0};
+ }
+ // The fixes of a site and month that a roster build reads and the Waiting list shows (the same four sources as waitingForRerun),
+ // as they stand on db: mark changes whenever one is added, sanctioned, replaced or removed, whatever its time stamp says;
+ // latest is the newest time stamp among them (ms). Read on the caller's client inside a transaction; no table is asked for
+ // that may be missing (a failed statement would end the transaction).
+ async function fixState(db,at){
+  const range=monthRange(at.month),key=[at.siteKey,range.from,range.to],lines=[];let latest=0;
+  const seen=(kind,id,ended,...stamps)=>{lines.push(`${kind}${id}${ended?'-':'+'}`);for(const stamp of stamps)if(stamp)latest=Math.max(latest,new Date(stamp).getTime());};
+  for(const r of (await db.query(`SELECT id,requested_at,used_at,replaced_at FROM mis_roster_day_corrections WHERE status='live' AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date`,key)).rows)seen('c',r.id,r.replaced_at,r.requested_at,r.used_at,r.replaced_at);
+  for(const r of (await db.query('SELECT id,decided_at,replaced_at FROM mis_roster_punch_sanctions WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date',key)).rows)seen('s',r.id,r.replaced_at,r.decided_at,r.replaced_at);
+  for(const r of (await db.query('SELECT id,scope,created_at,deleted_at FROM mis_public_holidays WHERE holiday_date BETWEEN $1::date AND $2::date',[range.from,range.to])).rows)if(scopeCovers(r.scope,at.site))seen('h',r.id,r.deleted_at,r.created_at,r.deleted_at);
+  if((await db.query('SELECT to_regclass($1) AS found',['mis_leave_records'])).rows[0]?.found)
+   for(const r of (await db.query('SELECT id,created_at,deleted_at FROM mis_leave_records WHERE site_key=$1 AND from_date<=$3::date AND to_date>=$2::date',key)).rows)seen('l',r.id,r.deleted_at,r.created_at,r.deleted_at);
+  return {mark:lines.sort().join(' '),latest};
  }
  // Locks a re-run month again in place, inside the caller's transaction (client): both rosters stay final as they were.
- async function relockForRerun(client,{site,month,live,expectLockedAt,by,rerunId}){
+ // builtAt, fixes: what rerunRoster took before it built `live`. The new lock time is builtAt, not the time of this write: a fix
+ // committed while the site was being worked out is not in `live`, so it must stay after the lock time and keep waiting. And
+ // when a fix of the site and month was added, sanctioned, replaced or removed since (its rows differ from `fixes`, or one
+ // carries a time after builtAt), the site is not locked at all: the error has skip set and the re-run lists the site skipped.
+ async function relockForRerun(client,{site,month,live,expectLockedAt,builtAt,fixes,by,rerunId}){
   const at=place(site,month),who=lower(by?.login),label=clean(by?.name,80)||who;
   const row=await readState(client,at.siteKey,month,true);
   if(!row?.locked_at||new Date(row.locked_at).getTime()!==new Date(expectLockedAt).getTime())throw fail(409,`The roster of ${at.site} for ${monthLabel(month)} was unlocked or locked again since the preview.`);
-  const at_=iso(),fields=fieldsOf(row);
+  const built=new Date(builtAt||NaN).getTime();
+  if(!Number.isFinite(built)||typeof fixes!=='string')throw fail(500,'The re-run did not say when the roster was built.');
+  const standing=await fixState(client,at);
+  if(standing.mark!==fixes||standing.latest>built)throw Object.assign(fail(409,RERUN_FIX_CHANGED),{skip:true});
+  const at_=new Date(built).toISOString(),fields=fieldsOf(row);
   await saveState(client,at,{...fields,lockedAt:at_,lockedBy:who,lockedName:label,snapshot:snapshotOf(live,at_,label)},
    {action:'re-run',by:who,name:label,at:at_,rerunId,wasLockedAt:new Date(row.locked_at).toISOString(),people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays});
   return {lockedAt:at_};
@@ -583,12 +615,14 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  async function lock({site,month,login,name}){
   const at=place(site,month),who=lower(login),label=clean(name,80)||who;
   await ensure();
+  // The lock time is taken before the roster is built: a fix committed while it is built is not in the snapshot, so it must
+  // carry a later time than the lock and show under Waiting for re-run.
+  const at_=iso();
   const live=await liveRoster(at);
   return transaction(async client=>{
    const row=await readState(client,at.siteKey,month,true),fields=fieldsOf(row);
    const refusal=punchRefusal(live)||lockRefusal(stateOf(row),live.summary);
    if(refusal)throw fail(409,refusal);
-   const at_=iso();
    const snapshot=snapshotOf(live,at_,label);
    await saveState(client,at,{...fields,lockedAt:at_,lockedBy:who,lockedName:label,snapshot},{action:'locked',by:who,name:label,at:at_,people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays});
    return {site:at.site,month,locked:true,lockedAt:at_,people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays};
@@ -624,7 +658,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const id=randomUUID(),requestedName=clean(name,80)||who,at_=iso();
   const values=[id,at.siteKey,at.site,date,no,line.name,day.mark,to,why,note,who,requestedName,at_];
   if(!correctionNeedsOtp(to))return transaction(async client=>{
-   await refusePaid(at.site,at.month);
+   await refusePaid(at.site,at.month,client);
    await retire(client,at.siteKey,date,no,at_,id);
    const saved=(await client.query(`INSERT INTO mis_roster_day_corrections(id,site_key,site,book_date,employee_number,employee_name,from_mark,to_mark,reason,remark,requested_by,requested_name,requested_at,status)
     VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,'live') RETURNING ${CORRECTION_COLUMNS}`,values)).rows[0];
@@ -677,7 +711,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   }
   return transaction(async client=>{
-   await refusePaid(at.site,at.month);
+   await refusePaid(at.site,at.month,client);
    if(stale.length)await client.query("UPDATE mis_roster_day_corrections SET status='cancelled' WHERE id=ANY($1::uuid[]) AND status='sent'",[stale]);
    const values=r=>[r.id,at.siteKey,at.site,r.date,r.no,r.name,r.from,r.to,r.why,r.note,who,requestedName,at_];
    const saved=[],waits=[];
@@ -715,7 +749,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
     await client.query('COMMIT');
     throw fail(400,check.message);
    }
-   await refusePaid(row.site,row.date.slice(0,7));
+   await refusePaid(row.site,row.date.slice(0,7),client);
    const made=[];
    for(const r of open){
     await retire(client,r.site_key,r.date,r.employee_number,at_,r.id);
@@ -823,10 +857,11 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  // one both made and undone after the lock changes nothing (takenBack true).
  const MARKS={P:'Present',A:'Absent',HD:'Half day',MP:'Missing punch'};
  const sinceLock=async(sql,params)=>{try{return (await pool.query(sql,params)).rows;}catch(error){if(missing(error))return [];throw error;}};
- async function waitingForRerun({site,month}){
+ // lockedAt: the lock time, when the caller has just read the month's row (it is not read again).
+ async function waitingForRerun({site,month,lockedAt=null}){
   const at=place(site,month);
   await ensure();
-  const lock=(await readState(pool,at.siteKey,month))?.locked_at;
+  const lock=lockedAt||(await readState(pool,at.siteKey,month))?.locked_at;
   if(!lock)return [];
   const since=new Date(lock).toISOString(),range=monthRange(month),out=[];
   for(const r of await sinceLock(`SELECT employee_number,employee_name,book_date::text AS date,from_mark,to_mark,requested_by,requested_name,COALESCE(used_at,requested_at) AS at,sent_to,replaced_at
@@ -850,6 +885,28 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   }
   return out.sort((a,b)=>new Date(a.at)-new Date(b.at));
  }
+ // How many fixes of a locked month stand and wait for the re-run (the Waiting list's lines that are not taken back), for the
+ // warning on the Director's approval and on the bank file. One query, the lock time read inside it; 0 for a month that is
+ // not locked. Only when the Leave Master's table is not there yet is it asked once more without it.
+ const WAITING_COUNT=leave=>`WITH lock AS (SELECT locked_at FROM mis_final_roster_months WHERE site_key=$1 AND month=$2 AND locked_at IS NOT NULL)
+  SELECT 'c' AS kind,NULL::text AS scope FROM mis_roster_day_corrections f,lock WHERE f.status='live' AND f.site_key=$1 AND f.book_date BETWEEN $3::date AND $4::date
+    AND ((COALESCE(f.used_at,f.requested_at)>lock.locked_at AND f.replaced_at IS NULL) OR (COALESCE(f.used_at,f.requested_at)<=lock.locked_at AND f.replaced_at>lock.locked_at))
+  UNION ALL SELECT 's',NULL FROM mis_roster_punch_sanctions f,lock WHERE f.site_key=$1 AND f.book_date BETWEEN $3::date AND $4::date
+    AND ((f.decided_at>lock.locked_at AND f.replaced_at IS NULL) OR (f.decided_at<=lock.locked_at AND f.replaced_at>lock.locked_at))
+  UNION ALL SELECT 'h',f.scope FROM mis_public_holidays f,lock WHERE f.holiday_date BETWEEN $3::date AND $4::date
+    AND ((f.created_at>lock.locked_at AND f.deleted_at IS NULL) OR (f.created_at<=lock.locked_at AND f.deleted_at>lock.locked_at))
+  ${leave?`UNION ALL SELECT 'l',NULL FROM mis_leave_records f,lock WHERE f.site_key=$1 AND f.from_date<=$4::date AND f.to_date>=$3::date
+    AND ((f.created_at>lock.locked_at AND f.deleted_at IS NULL) OR (f.created_at<=lock.locked_at AND f.deleted_at>lock.locked_at))`:''}`;
+ async function waitingCount({site,month}){
+  const name=knownSite(site);
+  if(!name||!validMonth(month))return 0;
+  await ensure();
+  const range=monthRange(month),params=[canonicalSiteName(name),month,range.from,range.to];
+  let rows;
+  try{rows=(await pool.query(WAITING_COUNT(true),params)).rows;}
+  catch(error){if(!missing(error))throw error;rows=(await pool.query(WAITING_COUNT(false),params)).rows;}
+  return rows.filter(r=>r.kind!=='h'||scopeCovers(r.scope,name)).length;
+ }
  // monthLocked: why a month locked for salary is closed to the screens that still need it open (salary approval, salary sheet).
  // The Leave Master asks monthPaid instead: a leave of a locked month is saved and waits for the re-run.
  async function monthLocked({site,month}){
@@ -859,7 +916,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:place=>monthPaid(place),waitingForRerun};
+ return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
@@ -872,7 +929,7 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
  const month=req=>String(req.query?.month||req.body?.month||'');
 
  app.get('/api/final-roster',...protect,wrap(async(req,res)=>{res.json({...await roster.overview({month:month(req),scope:req.logBookScope}),administrator:isAdministrator(req.session)});}));
- app.get('/api/final-roster/site',...protect,wrap(async(req,res)=>{res.json(await roster.siteRoster({site:mine(req,req.query.site),month:month(req)}));}));
+ app.get('/api/final-roster/site',...protect,wrap(async(req,res)=>{res.json(await roster.siteRoster({site:mine(req,req.query.site),month:month(req),waiting:true}));}));
  app.post('/api/final-roster/sanction',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await roster.sanction({site,date:body.date,number:body.number,decision:body.decision,reason:body.reason,...who(req)});
   audit(req,'Decide a single punch',`${site} ${result.date} CMPL${result.number}`,{employee:result.name,from:result.before,to:result.decision,reason:clean(body.reason,500)});

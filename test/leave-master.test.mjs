@@ -197,7 +197,7 @@ test('a leave is entered for other staff, the roster pays what was earned, a loc
  clock.now+=61_000;
  assert.equal((await leave.remove({id:saved.id,reason:'Entered by mistake',...hr,scope:all})).removed,true);
  const late=await leave.add({site:'Majri OC',number:'2602',body:{fromDate:'2026-11-25',toDate:'2026-11-26',reason:'Late entry'},...hr});
- const waiting=(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).waiting;
+ const waiting=(await roster.siteRoster({site:'Majri OC',month:'2026-11',waiting:true})).waiting;
  assert.deepEqual(waiting.map(w=>[w.kind,w.number,w.what,w.takenBack]).sort(),[['leave','2602','Leave added: 2026-11-25 to 2026-11-26',false],['leave','2602','Leave removed: 2026-11-16 to 2026-11-20',false]]);
  assert.deepEqual((await roster.salary({site:'Majri OC',month:'2026-11'})).employees.find(e=>e.number==='2602'),salary,'what payroll reads is unchanged until the re-run');
  // A bank file that went to the bank closes the month to the leave.
