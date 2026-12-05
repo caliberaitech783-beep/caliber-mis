@@ -37,6 +37,7 @@ import {sanctionResultLogins,holidayResultRecord,holidayResultFileName,holidayRe
 import {buildHolidayResultPdf,buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
+import {personChanges} from '../../shared/salary-rerun.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
 import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,ROSTER_FIRST_MONTH,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
@@ -250,11 +251,14 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   return lastDayBefore(roster,range.from);
  }
  // The live roster of a site and month, from what Pulse-II holds now.
- async function liveRoster({site,siteKey,month,range}){
+ // keep: people ({number,name,designation}) of a month already locked: listed even when Employee Master no longer lists them
+ // here, and never left out as settled elsewhere (a re-run reads the month with the people it was locked with).
+ async function liveRoster({site,siteKey,month,range},{keep=[]}={}){
   const day=today(),to=range.to<day?range.to:day,scope={sites:[siteKey]};
   const started=range.from<=day;
   const listed=await sitePeople(siteKey),settled=await settledElsewhere(siteKey,month,listed.map(p=>p.number));
-  const people=listed.filter(p=>!settled.has(p.number)),numbers=people.map(p=>p.number);
+  const kept=new Map(keep.map(p=>[String(p.number),{number:String(p.number),name:p.name,designation:p.designation}]));
+  const people=[...listed.filter(p=>!settled.has(p.number)||kept.has(p.number)),...[...kept.values()].filter(p=>!listed.some(l=>l.number===p.number))],numbers=people.map(p=>p.number);
   const leave=leaveFor?await leaveFor({siteKey,site,range,numbers}):{workType:'',rule:null,records:[]};
   const hr=await hrLeaveOdOf(range,new Set(numbers));
   const leaveRecords=[...leave.records,...hr.leaves];
@@ -546,6 +550,29 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    return {site:at.site,month,roster:which,final:Boolean(final)};
   });
  }
+ // The roster as kept when locked: one shape for a lock and for a re-run.
+ const snapshotOf=(live,lockedAt,label)=>({site:live.site,month:live.month,days:live.days,people:live.people,pendingDates:live.pendingDates,summary:live.summary,holidays:live.holidays,biometric:live.biometric,today:live.today,closesOn:live.closesOn||'',leaveRule:live.leaveRule,
+  lockedAt,lockedBy:label,salary:salaryLines(live)});
+ // Re-run salary (owner, 5 Dec 2026): a locked month rebuilt with today's rules and the people it was locked with. Reads only.
+ async function rerunRoster({site,month}){
+  const at=place(site,month);
+  await ensure();
+  const row=await readState(pool,at.siteKey,month);
+  if(!row?.locked_at||!row.snapshot)return null;
+  const old=row.snapshot,live=await liveRoster(at,{keep:(old.people||[]).map(p=>({number:p.number,name:p.name,designation:p.designation}))});
+  const salary=salaryLines(live),refusal=punchRefusal(live)||lockRefusal({roster1:row.roster1,roster2:row.roster2,lockedAt:null},live.summary);
+  return {site:at.site,siteKey:at.siteKey,month,lockedAt:row.locked_at,old,live,salary,refusal,changed:personChanges(old.salary,salary).length>0};
+ }
+ // Locks a re-run month again in place, inside the caller's transaction (client): both rosters stay final as they were.
+ async function relockForRerun(client,{site,month,live,expectLockedAt,by,rerunId}){
+  const at=place(site,month),who=lower(by?.login),label=clean(by?.name,80)||who;
+  const row=await readState(client,at.siteKey,month,true);
+  if(!row?.locked_at||new Date(row.locked_at).getTime()!==new Date(expectLockedAt).getTime())throw fail(409,`The roster of ${at.site} for ${monthLabel(month)} was unlocked or locked again since the preview.`);
+  const at_=iso(),fields=fieldsOf(row);
+  await saveState(client,at,{...fields,lockedAt:at_,lockedBy:who,lockedName:label,snapshot:snapshotOf(live,at_,label)},
+   {action:'re-run',by:who,name:label,at:at_,rerunId,wasLockedAt:new Date(row.locked_at).toISOString(),people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays});
+  return {lockedAt:at_};
+ }
  // Lock for salary: both rosters final, nothing open, the month ended. The roster is kept exactly as it is now.
  async function lock({site,month,login,name}){
   const at=place(site,month),who=lower(login),label=clean(name,80)||who;
@@ -556,8 +583,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    const refusal=punchRefusal(live)||lockRefusal(stateOf(row),live.summary);
    if(refusal)throw fail(409,refusal);
    const at_=iso();
-   const snapshot={site:live.site,month:live.month,days:live.days,people:live.people,pendingDates:live.pendingDates,summary:live.summary,holidays:live.holidays,biometric:live.biometric,today:live.today,closesOn:live.closesOn||'',leaveRule:live.leaveRule,
-    lockedAt:at_,lockedBy:label,salary:salaryLines(live)};
+   const snapshot=snapshotOf(live,at_,label);
    await saveState(client,at,{...fields,lockedAt:at_,lockedBy:who,lockedName:label,snapshot},{action:'locked',by:who,name:label,at:at_,people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays});
    return {site:at.site,month,locked:true,lockedAt:at_,people:live.people.length,payableDays:live.summary.payableDays,otDays:live.summary.otDays};
   });
@@ -793,7 +819,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
+ return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
