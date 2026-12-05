@@ -8113,8 +8113,9 @@ const sanctionResultTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.dr
 async function sendSanctionResultPdf({logins,buffer,filename,caption,eventKey}){const sent=[];for(const login of logins)if(await sanctionResultTelegram.send(login,caption,`${eventKey}:${login}`,{document:{buffer,filename}}))sent.push(login);return sent;}
 // Send a PDF on the MIS bot (owner, 5 Dec 2026): Mohit or Manish Chadda pick people and attach a PDF; the same outbox sender.
 registerTelegramSendPdf(app,{sender:createTelegramSendPdf({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf}),requireSession});
-registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf,
- deliverOtp:request=>approvalOtpDelivery.send(request),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),ensure:()=>logBooks.initialize()})});
+const hrAttendanceChanges=createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf,
+ deliverOtp:request=>approvalOtpDelivery.send(request),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),ensure:()=>logBooks.initialize()});
+registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:hrAttendanceChanges});
 // After every production release the workflow reports what it deployed; the owner gets it on Telegram.
 registerReleaseReport(app,{verifyIdentity:releaseIdentity,ownerLogins:()=>ownerTelegramLogins(pool),
  telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),audit:releaseAudit});
@@ -8146,7 +8147,7 @@ pulseBreakdownMirror=String(process.env.PULSE_BREAKDOWN_MIRROR||'').trim().toLow
 // A closed batch is told to HR Pulse for its approval on Telegram (server/services/hr-batch-outbox.mjs). Like the site-move
 // outbox it is made further down, with the HR connection; it is read only when a batch is closed or reopened.
 let hrBatchOutbox=null;
-const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},tripExceptionOtp:{deliver:request=>tripExceptionOtpDelivery.send(request)},batchEvents:()=>hrBatchOutbox});
+const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},tripExceptionOtp:{deliver:request=>tripExceptionOtpDelivery.send(request)},batchEvents:()=>hrBatchOutbox,sheetOtpChanges:hrAttendanceChanges});
 // PM approvals by OTP for express site transfers and new equipment raised from a VLB/ELB batch.
 // Telegram first, WhatsApp fallback. Pulse is the only Equipment master: vehicle transfers are
 // completed in Pulse through its MIS bridge (switch on the Pulse Master Sync page); new assets are

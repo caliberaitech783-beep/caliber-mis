@@ -41,7 +41,7 @@ import {registerVlbBatches} from './vlb-batches.mjs';
 import {registerManpowerReports} from './manpower-report-api.mjs';
 import {registerRegisterHolidays} from './register-holidays.mjs';
 import {registerShiftAttendance,SHIFT_ATTENDANCE_SCHEMA} from './shift-attendance.mjs';
-import {HR_ATTENDANCE_CHANGE_SCHEMA} from './hr-attendance-change.mjs';
+import {HR_ATTENDANCE_CHANGE_SCHEMA,registerSiteSheetOtpChange} from './hr-attendance-change.mjs';
 import {registerBiometricAttendance} from './biometric-attendance.mjs';
 import {registerAttendanceSheetCheck,readBiometricDays} from './attendance-sheet-check.mjs';
 import {registerSiteSheetChecks} from './site-sheet-checks.mjs';
@@ -394,7 +394,7 @@ export function scanCardsForOperations(cards){
  return cards.map(card=>({...pick(card,OPERATIONS_SCAN_CARD_FIELDS),draft:card.draft&&typeof card.draft==='object'?pick(card.draft,OPERATIONS_SCAN_DRAFT_FIELDS):card.draft??null}));
 }
 // lane: the report lane that the heavy report readings (operations, Manpower, Batch Status) go through; tests may pass their own.
-export function registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror=null,sendDeletionOtp,imageStorage,approvalOtp={},tripExceptionOtp={},batchEvents=()=>null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,getSiteScope=async session=>logBookSiteScope(session),lane=reportLane}){
+export function registerLogBooks(app,{pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror=null,sendDeletionOtp,imageStorage,approvalOtp={},tripExceptionOtp={},batchEvents=()=>null,sheetOtpChanges=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,getSiteScope=async session=>logBookSiteScope(session),lane=reportLane}){
  let ready;
  // The sites that hold cards: one list for the whole server, read once a minute as the server and
  // filtered by each login's own scope (server/services/log-book-site-list.mjs).
@@ -436,6 +436,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerAttendanceSheetCheck(app,{pool,protect});
  // Saved checks of Site Sheet vs Trip Card (owner, 5 Dec 2026): kept with a reason on delete, never erased.
  registerSiteSheetChecks(app,{pool,protect});
+ // Its ticked lines are changed in Pulse-II with one Director OTP (owner, 6 Dec 2026).
+ if(sheetOtpChanges)registerSiteSheetOtpChange(app,{changes:sheetOtpChanges,protect});
  const attendanceAccess=(req,res,next)=>{
   const kind=req.method==='POST'?req.body?.kind:req.query?.kind;
   const page=kind==='vehicle'?'Vehicle Log Book':kind==='equipment'?'Equipment Log Book':'';

@@ -78,3 +78,15 @@
 .ssc-ask-danger,.ssc-ask-cancel{padding:5px 12px;border:1px solid #b42318;border-radius:8px;background:#b42318;color:#fff;font:inherit;font-weight:700;cursor:pointer}
 .ssc-ask-cancel{border-color:#8a8198;background:#fff;color:#2a1d40}
 .ssc-ask-danger:disabled,.ssc-ask-cancel:disabled{opacity:.55;cursor:default}
+.ssc-change-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0;padding:10px 12px;border:2px solid #5b2d91;border-radius:10px;background:#faf7fe;color:#2a1d40}
+.ssc-change-p,.ssc-change-a{padding:6px 14px;border:1px solid #15803d;border-radius:8px;background:#15803d;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-change-a{border-color:#b42318;background:#b42318}
+.ssc-change-p:disabled,.ssc-change-a:disabled{opacity:.45;cursor:default}
+.ssc-change-bar .ssc-ask-hint{flex-basis:100%}
+.ssc-ask-field input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #8a8198;border-radius:8px;font:inherit;font-size:20px;letter-spacing:6px}
+.ssc-page input[type="checkbox"]{width:18px;height:18px;cursor:pointer}
+.ssc-changes{display:flex;flex-direction:column;gap:8px}
+.ssc-money{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:10px 12px;border:1px solid #c7b5dd;border-radius:10px;background:#fff;color:#2a1d40}
+.ssc-money-loss b{color:#b42318}.ssc-money-profit b{color:#15803d}
+.ssc-money small{flex-basis:100%;color:#5a4d70}
+.ssc-money-ticked{color:#3d2a5c}
