@@ -1,11 +1,10 @@
-name: Merge a PR and make it live (Telegram approval)
+name: Merge a PR and make it live
 
-# Start with Run workflow (or: gh workflow run merge-and-release.yml -f pr=300 ...).
-# Pulse-II sends Mr Anoop and Mr Mohit Chadda Approve / Reject buttons on
-# Telegram with the PR, its size, who asked, from which computer and IP.
-# Approve merges the PR into main and starts the production release at once;
-# Reject or no answer in twenty minutes merges nothing (scripts/merge-and-release.sh,
-# server/routes/release-otp.mjs).
+# Start with Run workflow (or: gh workflow run merge-and-release.yml -f pr=300).
+# The PR's checks must have passed; it is then merged into main and the production
+# release starts at once. No OTP and no Telegram approval (5 Dec 2026)
+# (scripts/merge-and-release.sh). Merging a PR on GitHub itself does the same:
+# every merge to main is released (main_caliber-mis-783.yml).
 on:
   workflow_dispatch:
     inputs:
@@ -14,30 +13,29 @@ on:
         required: true
         type: string
       requested_by:
-        description: 'Your name (shown in the Telegram approval)'
+        description: 'Optional: your name (shown in the release report)'
         required: false
         type: string
       computer:
-        description: 'Computer name (shown in the Telegram approval)'
+        description: 'No longer used (kept so older commands still start)'
         required: false
         type: string
       ip:
-        description: 'Your public IP address (shown in the Telegram approval)'
+        description: 'No longer used (kept so older commands still start)'
         required: false
         type: string
       brief:
-        description: 'What it fixes, one or two points split by | (empty = taken from the PR description)'
+        description: 'No longer used (kept so older commands still start)'
         required: false
         type: string
 
-# One approval at a time; a newer request replaces an unanswered one in Pulse-II.
+# One merge at a time.
 concurrency:
   group: merge-and-release
   cancel-in-progress: false
 
 jobs:
-  approve-merge-release:
-    # Only runs from main, so the Pulse-II identity check (main only) accepts it.
+  merge-release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -46,8 +44,6 @@ jobs:
       pull-requests: write
       # Starts the production release workflow after the merge.
       actions: write
-      # Identifies this run to Pulse-II for the approval.
-      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,14 +51,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
-      - name: Ask on Telegram, then merge and release
+      - name: Check the pull request, merge it and start the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           MERGE_PR: ${{ inputs.pr }}
           MERGE_REQUESTED_BY: ${{ inputs.requested_by }}
-          MERGE_COMPUTER: ${{ inputs.computer }}
-          MERGE_IP: ${{ inputs.ip }}
-          MERGE_BRIEF: ${{ inputs.brief }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash scripts/merge-and-release.sh
