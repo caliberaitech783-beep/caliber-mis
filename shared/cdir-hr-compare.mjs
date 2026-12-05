@@ -36,7 +36,7 @@ const same={name:(a,b)=>letters(a)===letters(b),site:(a,b)=>site(a)===site(b),de
 export const hrSide=(record={})=>({name:text(record.name||record.employee),site:text(record.site||record.currentLocation||record.location),
  department:text(record.currentDepartmentName||record.departmentName),designation:text(record.currentDesignationName||record.designationName),
  category:text(record.hrCategory),reportingTo:text(record.hrReportingTo),mobile:text(record.hrContact)});
-const hrWorking=record=>record?.hrListed===true&&record?.hrLeft!==true;
+export const hrWorking=record=>record?.hrListed===true&&record?.hrLeft!==true;
 const statusOf=line=>caps(line?.status)||'ACTIVE';
 
 // employees, contacts: the records of the C-Dir Employee and Contact masters. master: the Employee Master records.
@@ -92,5 +92,38 @@ export function compareCdirWithHr({employees=[],contacts=[],master=[]}={}){
    repeatedIds:[...ids.values()].filter(times=>times>1).length,
    onlyCdirWhy:Object.fromEntries(Object.values(ONLY_CDIR_REASONS).map(why=>[why,onlyCdir.filter(person=>person.why===why).length])),onlyHrByCategory:byCategory},
   fields,sites:[...sites.values()].sort((a,b)=>a.site.localeCompare(b.site,'en-IN')),matched,different,onlyCdir,onlyHr};
+}
+// The second C-Dir sub-tab (owner, 5 Dec 2026: one sub-tab with C-Dir's own category A, B … people, one with every
+// working person HR Pulse holds). A person is one Employee ID number. A site HR Pulse spells several ways (JAYANT OB,
+// Jayant OB, Jayant OC) is one site, named as C-Dir names it when C-Dir has that site, else by its most used spelling.
+// "Reports to" in HR Pulse is an Employee ID: the name is put before it when that person is in Employee Master.
+// master: Employee Master records. siteLabels: C-Dir's site names. → {people,sites,categories}
+export function cdirHrPeople({master=[],siteLabels=[]}={}){
+ const names=new Map(),byNumber=new Map();
+ for(const record of master){
+  const number=recordNumber(record);if(!number)continue;
+  if(!names.has(number)&&text(record.name||record.employee))names.set(number,text(record.name||record.employee));
+  if(hrWorking(record)&&!byNumber.has(number))byNumber.set(number,record);
+ }
+ const cdirLabel=new Map(siteLabels.map(label=>[site(label),text(label)]).filter(([key])=>key));
+ const spellings=new Map(),people=[];
+ for(const [number,record] of byNumber){
+  const hr=hrSide(record),siteKey=site(hr.site)||'(no site)',boss=employeeNumber(hr.reportingTo);
+  const counts=spellings.get(siteKey)||spellings.set(siteKey,new Map()).get(siteKey);
+  counts.set(hr.site,(counts.get(hr.site)||0)+1);
+  people.push({empId:text(record.caliberId||record.employeeId)||'CMPL'+number,name:hr.name,siteKey,department:hr.department,designation:hr.designation,
+   category:caps(hr.category),reportingTo:boss&&names.has(boss)?`${names.get(boss)} (${hr.reportingTo})`:hr.reportingTo,mobile:hr.mobile});
+ }
+ const label=key=>cdirLabel.get(key)||[...(spellings.get(key)||[])].sort((a,b)=>b[1]-a[1])[0]?.[0]||key;
+ const sites=[...spellings.keys()].map(key=>({key,label:label(key),people:0}));
+ const siteByKey=new Map(sites.map(line=>[line.key,line]));
+ const categories=new Map();
+ for(const person of people){
+  const line=siteByKey.get(person.siteKey);line.people++;person.site=line.label;
+  const category=person.category||'(no category)';categories.set(category,(categories.get(category)||0)+1);
+ }
+ people.sort((a,b)=>a.site.localeCompare(b.site,'en-IN')||a.name.localeCompare(b.name,'en-IN'));
+ return {people,sites:sites.sort((a,b)=>a.label.localeCompare(b.label,'en-IN')),
+  categories:[...categories].map(([category,count])=>({category,people:count})).sort((a,b)=>b.people-a.people||a.category.localeCompare(b.category))};
 }
 export const CDIR_COMPARE_MASTERS=Object.freeze([CDIR_MASTERS.employee,CDIR_MASTERS.contact]);
