@@ -258,6 +258,15 @@ export function leaveDecision(leave,account){
  return account.decide(leave.id);
 }
 
+// Approved leave wins over a locked A (hard rule, owner, 5 Dec 2026, "plz put a hard rule", on Gauri Pauni OC's November
+// roster: CMLL18726's leave of 1–10 Nov was approved in HR Pulse, yet HR Pulse's Final Attendance had locked the ten days
+// as A, because two Employee Master lines shared his number and HR Pulse then read no leave for him). A day HR Pulse locked
+// as A, inside a whole-day leave HR Pulse approved of a paid kind (paid as working, a paid type or a comp off), is decided
+// by the leave like any unlocked A. It is what Final Report › Refresh does in HR Pulse, without anyone pressing it. Leave
+// waiting for approval, a half day and an unpaid type leave the locked A; a Leave Master entry made in Pulse-II does not
+// touch a locked day. The 10 PL days of the month and the PL balance apply to these days as to every other leave day.
+export const leaveBeatsLockedA=leave=>Boolean(leave)&&leave.source==='hr'&&!leave.pending&&!leave.halfDay&&leave.paid!=='No';
+
 // A public holiday inside paid leave is PL (hard rule, owner, 5 Dec 2026, on PL 1 to 10 with the PH on the 8th: "in this
 // scenario it should not be in PH in any case ... the PH day should be calculated in user PL day ... all 10 days should be
 // calculated in PL of user, no PH should be consider in this case"; caliber-hr attendance-register.mjs does the same).
@@ -523,8 +532,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    // A live Present ↔ Absent correction (owner, 4 Dec 2026; shared/roster-correction.mjs), before leave and the counts.
    day=correctedDay(day,correctionOf.get(number+'|'+date));
    if(account){
-    const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
-    if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),...(decided.beyond?{plBeyond:true}:{}),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
+    const lockedA=Boolean(day.final)&&day.hrMark==='A'&&day.mark==='A',found=day.mark==='A'&&(!day.final||lockedA)?leaveOf(number,date):null,leave=lockedA&&!leaveBeatsLockedA(found)?null:found;
+    if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),...(decided.beyond?{plBeyond:true}:{}),...(lockedA?{leaveOverLockedA:true}:{}),note:lockedA?`${text(day.note)} · leave approved in HR Pulse (${text(leave.reason)}) wins over the locked A · ${decided.why}`:`Leave: ${text(leave.reason)} · ${decided.why}`}
      :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
     // A public holiday not worked inside paid leave is PL, never PH (hard rule, owner, 5 Dec 2026): holidayInLeave.
     else if(day.mark==='PH'){

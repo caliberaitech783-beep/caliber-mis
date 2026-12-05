@@ -681,6 +681,16 @@ Owner, 5 December 2026, on "PL 1 to 10 with the PH on the 8th": "in this scenari
 - HR Pulse does the same (caliber-hr `attendance-register.mjs`, Final Report › Refresh turns a locked PH inside PL into PL). A roster already locked for salary keeps its snapshot until it is locked again.
 - `holidayInLeave` in `shared/final-roster.mjs`; `test/final-roster-ph-in-leave.test.mjs` checks it. Never let a holiday win over paid leave again without the owner's word.
 
+# Approved leave wins over a locked A (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, on Gauri Pauni OC's November roster ("my team is saying it is not done ... plz put a hard rule"). Cross-checked live: of 248 leave days approved in HR Pulse for the site, 236 were PL, 2 were worked, and 10 were `A`: CMLL18726's leave of 1–10 Nov. HR Pulse's Final Attendance had locked those ten days as `A`, because two Employee Master lines shared his number and HR Pulse then read no leave for him; the roster kept a locked `A` whatever the leave feed said.
+
+- Final Attendance Roster, other staff: a day HR Pulse locked as `A` (`final`, `hrMark` A) inside a **whole-day leave approved in HR Pulse of a paid kind** (paid as working, a paid type, or a comp off) is decided by the leave like an unlocked `A`: `L`, `leaveOverLockedA: true`, note "leave approved in HR Pulse (…) wins over the locked A". It is what Final Report › Refresh does in HR Pulse, without anyone pressing it.
+- Not for leave waiting for approval, a half day or an unpaid type (the locked `A` stays), and not for a Leave Master entry made in Pulse-II. A day HR Pulse locked as worked (P, HD, OD) or as PL is untouched.
+- The 10 PL days of the month and, from December 2026, the PL balance apply to these days as to every other leave day (leave 1–13 over locked A = 10 PL + 3 A; no balance = A).
+- It does **not** pay a leave day that has no approved leave in HR Pulse. At Gauri Pauni the site's manual sheet had 329 L days but its leave upload of 3 Dec 2026 held at most 10 days a person: 85 manual L days have no leave in HR Pulse and stay `A`.
+- `leaveBeatsLockedA` in `shared/final-roster.mjs`; `test/final-roster-leave-beats-locked-a.test.mjs` checks it. A roster already locked for salary keeps its snapshot until it is locked again.
+
 # PL balance instead of 10 PL days a month (owner, 5 Dec 2026; on from December 2026)
 
 Owner, 5 December 2026: "If a person is having, for example, 15 paid leaves available, earlier we had told you that at 10 PL leaves ... I want to remove that rule. Now the rule is, if he has 15 paid leaves, he is allowed to take complete 15. And if he goes to 17 leaves, then his payment will go for 2 absent." Asked, he answered "Yes, as recommended" to: the balance is the one HR keeps in **HR Pulse Leave Allocation**; the 10-day limit stays until HR has loaded the balances; the holiday inside the leave does not use the balance (changed that evening: it does, see the section above); no "at one time" limit. Later the same day: "it should check user balance leave ... if leave is not balance than it should consider as A"; asked, he chose **on from December 2026, and no balance = A for everyone** (HR loads the balances in Leave Allocation before December salary).
