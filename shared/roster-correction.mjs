@@ -9,7 +9,8 @@
 //          Manish Chadda along with my no for all the critical OTPs ... but OTP to Mohit and Manish only"): one OTP to both,
 //          either may give it. Six digits, 60 minutes, single use, five wrong attempts.
 //          This is also the only way a P → A correction is taken back.
-// A month locked for salary is not changed: a Director unlocks it with an OTP first (server/routes/final-roster.mjs).
+// On a month locked for salary the correction is saved and waits for the re-run of the month's salary (owner, 5 Dec 2026);
+// only a month whose bank file went to the bank is closed to it (server/routes/final-roster.mjs).
 // The correction sits on the roster's day (drivers, operators and other staff alike); the trip card, its trips and hours
 // and the machine punches stay as they are. One live correction per person and day; every earlier one is kept for audit.
 // The critical OTPs (this one, PH Master, the No-PH and Mess exemption lists, HR Pulse's Absent → Present) all read these two.

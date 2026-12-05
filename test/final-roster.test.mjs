@@ -223,8 +223,8 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const erpDates=new Map(),clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
- const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,
+ const erpDates=new Map(),clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},paid={reason:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
+ const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,monthPaid:async()=>paid.reason,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob'],...(erpDates.has(p.number)?{joinedOn:erpDates.get(p.number)}:{})}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:[...PUNCHES,...extraPunches].map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
@@ -232,7 +232,7 @@ const fixture=async()=>{
   hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule,holidays:hrLeave.holidays,joinings:hrLeave.joinings};},
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,hrLeave,erpDates,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,paid,hrLeave,erpDates,hr:{login:'hr.one',name:'HR One'}};
 };
 // PH Master (owner, 4 Dec 2026): a holiday enters the calendar only with the OTP sent to Mohit Chadda.
 const oneHoliday=body=>({name:body.name,items:[{scope:body.scope,date:body.date}]});
@@ -240,7 +240,7 @@ const sanctionHoliday=async(roster,otps,args)=>{const {waiting}=await roster.req
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
 test('a site and month is read live, decided, marked final, locked for salary and kept as locked',async t=>{
- const {db,roster,clock,reads,machine,hrLeave,hr,otps}=await fixture();
+ const {db,roster,clock,reads,machine,hrLeave,hr,otps,paid}=await fixture();
  t.after(()=>db.close());
  const live=await roster.siteRoster({site:'majri ob',month:'2026-11'});
  assert.deepEqual([live.site,live.locked,live.people.length],['Majri OC',false,4]);
@@ -307,10 +307,31 @@ test('a site and month is read live, decided, marked final, locked for salary an
  assert.deepEqual(kept.state.trail.map(e=>e.action),['roster1-final','roster1-taken-back','roster1-final','roster2-final','locked']);
  const salary=await roster.salary({site:'Majri OC',month:'2026-11'});
  assert.deepEqual(salary.employees.find(e=>e.number==='2602'),{employeeId:'CMPL2602',number:'2602',name:'Anita Wankhede',designation:'Store keeper',category:'staff',present:2,phWorked:1,phPaid:0,od:0,paidLeave:0,unpaidLeave:0,halfDays:1,holidays:0,vtc:0,absent:26,payableDays:3.5,gatePassMinutes:0,gatePassCut:0,otDays:2,phWorkedDays:1});
- await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'A',reason:'Changed my mind later',...hr}),423,/locked for salary/);
- await refused(roster.staffOt({site:'Majri OC',month:'2026-11',number:'2602',days:5,reason:'Changed my mind later',...hr}),423);
- await refused(roster.requestHolidayRemoval({id:holiday.id,reason:'Entered by mistake',...hr,scope:{sites:null},administrator:true}),423,/Majri OC .* locked for salary/);
- await refused(roster.requestHolidays({body:oneHoliday({date:'2026-11-24',name:'Local fair',scope:'Majri OC'}),...hr,scope:{sites:null},administrator:true}),423);
+ // Owner, 5 Dec 2026: a fix is made on a locked roster and waits for the re-run; the locked snapshot and the salary lines do not change.
+ const lockedSalary=await roster.salary({site:'Majri OC',month:'2026-11'});
+ clock.now+=61_000;
+ assert.equal((await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'A',reason:'Changed my mind later',...hr})).decision,'A');
+ await refused(roster.staffOt({site:'Majri OC',month:'2026-11',number:'2602',days:5,reason:'Changed my mind later',...hr}),423,/locked for salary/);
+ clock.now+=61_000;
+ const removal=(await roster.requestHolidayRemoval({id:holiday.id,reason:'Entered by mistake',...hr,scope:{sites:null},administrator:true})).waiting;
+ assert.equal((await roster.verifyHoliday({id:removal.id,otp:otps.at(-1).otp,...hr})).holidays[0].removed,true);
+ clock.now+=61_000;
+ const fair=await sanctionHoliday(roster,otps,{body:{date:'2026-11-24',name:'Local fair',scope:'Majri OC'},...hr,scope:{sites:null},administrator:true});
+ const waitingFixes=(await roster.siteRoster({site:'Majri OC',month:'2026-11',waiting:true})).waiting;
+ assert.deepEqual(waitingFixes.map(w=>[w.kind,w.what,w.takenBack]).sort(),[['holiday','Holiday added',false],['holiday','Holiday removed',false],['single punch','Single punch decided Absent (taken back)',false],['single punch','Single punch decided Absent',false]]);
+ // the decision that stood at the lock and was replaced since is a waiting change (its undo changes pay), not takenBack
+ assert.deepEqual([waitingFixes.find(w=>w.what==='Holiday added').name,waitingFixes.find(w=>w.kind==='single punch').number,waitingFixes[0].by],['Local fair','2602','HR One']);
+ assert.deepEqual(await roster.waitingForRerun({site:'Majri OC',month:'2026-11'}),waitingFixes);
+ assert.deepEqual(await roster.salary({site:'Majri OC',month:'2026-11'}),lockedSalary,'what payroll reads is unchanged until the re-run');
+ assert.equal((await roster.siteRoster({site:'Majri OC',month:'2026-11'})).people.find(p=>p.number==='2602').days['2026-11-04'].mark,'P','the locked marks are unchanged');
+ assert.deepEqual(await roster.waitingForRerun({site:'Sasti OC',month:'2026-11'}),[]);
+ // A month whose bank file went to the bank is closed to every fix.
+ paid.reason='The bank file BF-0001 of Majri OC for November 2026 went to the bank. A fix for this month cannot reach pay.';
+ clock.now+=61_000;
+ await refused(roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'A',reason:'Changed my mind again',...hr}),423,/BF-0001/);
+ await refused(roster.requestHolidayRemoval({id:fair.id,reason:'Entered by mistake',...hr,scope:{sites:null},administrator:true}),423,/BF-0001/);
+ await refused(roster.requestHolidays({body:oneHoliday({date:'2026-11-25',name:'Another fair',scope:'Majri OC'}),...hr,scope:{sites:null},administrator:true}),423,/BF-0001/);
+ paid.reason='';
  await refused(roster.markFinal({site:'Majri OC',month:'2026-11',roster:1,final:false,reason:'Trying to take it back',...hr}),423);
  await refused(roster.lock({site:'Majri OC',month:'2026-11',...hr}),409,/already locked/);
  assert.match(await roster.salaryLocked({site:'MAJRI OB',date:'2026-11-18'}),/locked for salary\. A Director unlocks the roster first/);

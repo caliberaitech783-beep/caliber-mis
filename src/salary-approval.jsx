@@ -8,6 +8,7 @@ import {TRAIL,RETURN_TO,HOLD_REMARK_MIN,REASON_MIN,subTotal} from '../shared/sal
 import {monthLabel} from '../shared/final-roster.mjs';
 import {PersonSearch,personMatches} from './salary-search.jsx';
 import {RUN_SCHEME_LABEL} from '../shared/salary-calc.mjs';
+import {waitingFixesNote} from '../shared/salary-rerun.mjs';
 
 const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -72,6 +73,8 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
   </div>
   {data.sentBack&&<p className="cr-refused">Sent back to {data.sentBack.to} by {data.sentBack.by} ({data.sentBack.role}) on {stamp(data.sentBack.at)}: {data.sentBack.remark}</p>}
   {data.stale&&<p className="cr-refused">{data.stale}</p>}
+  {/* A warning, not a stop: fixes made on the locked roster reach pay only by the re-run of the month. */}
+  {data.waitingFixes>0&&<p className="cr-refused" role="status">{waitingFixesNote(data.waitingFixes,data.waitingPaid)}</p>}
   {s.noBank>0&&run.status!=='approved'&&<p className="cr-refused">{s.noBank} passing {plural(s.noBank,'salary has','salaries have')} no bank account no. or IFSC on the sheet, so the bank file cannot pay {plural(s.noBank,'it','them')}. When the Director approves, the system puts {plural(s.noBank,'it','them')} on hold ("No bank details"); {plural(s.noBank,'it waits','they wait')} in the Hold salary ledger until the salary master has the account.</p>}
   {done&&<p className="am-notice" role="status">{done}</p>}
   {rows.length>0&&<PersonSearch query={query} setQuery={setQuery} shown={shown.length} total={rows.length}/>}

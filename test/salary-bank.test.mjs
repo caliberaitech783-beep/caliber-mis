@@ -115,11 +115,11 @@ const fixture=async()=>{
  const pool={query,connect:async()=>({query,release(){}})};
  const state={lockedAt:'2026-12-01T10:00:00.000Z'},clock={now:Date.parse('2026-12-02T06:00:00Z')},otps=[];
  const people=PEOPLE.map(p=>({employeeId:'CMPL'+p.number,number:p.number,name:p.name,designation:p.designation,category:'staff',payableDays:30,otDays:0,phWorkedDays:0}));
- const roster={monthLocked:async()=>state.lockedAt?'locked':'',siteRoster:async({site,month})=>({site,month,locked:true,lockedAt:state.lockedAt,salary:people})};
+ const roster={waitingCount:async()=>state.waitingFixes||0,monthLocked:async()=>state.lockedAt?'locked':'',siteRoster:async({site,month})=>({site,month,locked:true,lockedAt:state.lockedAt,salary:people})};
  const approvers=async()=>APPROVERS;
  let bank=null;
  const salary=createSalary({pool,roster,approvers,finance:()=>bank.financeList(),now:()=>clock.now,readIndex:async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))})});
- bank=createSalaryBank({pool,salary,approvers,now:()=>clock.now,loginNames:async()=>new Map([['finance.wcl','Finance West'],['cfo','Chief Finance'],['office.hr','Office HR']])});
+ bank=createSalaryBank({pool,salary,approvers,now:()=>clock.now,waitingFixes:place=>roster.waitingCount(place),loginNames:async()=>new Map([['finance.wcl','Finance West'],['cfo','Chief Finance'],['office.hr','Office HR']])});
  const approval=createSalaryApproval({pool,salary,roster,approvers,bank,now:()=>clock.now,deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  const user=(login,name,administrator=false)=>({login,name,administrator});
  const who={office:user('office.hr','Office HR'),rhr:user('rhr.wcl','RHR West'),d1:user('director.one','Director One'),d2:user('director.two','Director Two'),admin:user('mis.admin','Admin',true),maker:user('maker1','Maker'),finance:user('finance.wcl','Finance West')};
@@ -177,11 +177,14 @@ test('step 11: at the approval a salary with no bank details is held by the syst
  }
  await refused(bank.exportFile({...at,kind:'main',calcNo:'SC-0099',user:who.finance}),409,/is now SC-0001\. Open the bank file again/);
  await refused(bank.exportFile({...at,kind:'cash',calcNo,user:who.finance}),400,/Choose the bank file/);
+ assert.equal(await bank.paidFor({site:at.site,month:at.month}),'','no bank file has gone yet: a fix can still reach pay');
  tick();
  const exported=await bank.exportFile({...at,kind:'main',calcNo,user:who.finance});
  assert.deepEqual([exported.fileNo,exported.kind,exported.employees,exported.total,exported.expectedTotal,exported.exportedBy,exported.downloads],['BF-0001','main',2,result.bankTotal,result.bankTotal,'Finance West',1]);
  assert.deepEqual(exported.rows.map(row=>[row.employeeId,row.accountNo,row.name,row.amount,row.ifsc]),[['CMPL3301','012301508877','Prakash Rao',pay('3301'),'ICIC0000123'],['CMPL8812','38200114567','Ramesh Yadav',pay('8812'),'SBIN0010455']],'the whole account number, to Finance, in the export');
  assert.equal(Object.hasOwn(exported.rows[0],'bankName')||Object.hasOwn(exported.rows[0],'gross'),false);
+ assert.match(await bank.paidFor({site:at.site,month:at.month}),/^The bank file BF-0001 of Majri OC for November 2026 went to the bank\. A fix for this month cannot reach pay\.$/);
+ assert.equal(await bank.paidFor({site:'Sasti OC',month:at.month}),'');
  // Each salary is in one bank file only.
  await refused(bank.exportFile({...at,kind:'main',calcNo,user:who.finance}),409,/No salary is waiting for the bank file/);
  const after=await bank.bankFile({...at,kind:'main',user:who.finance});
@@ -361,7 +364,7 @@ test('bank file and ledger: the routes, their access and the screen are wired',a
  assert.equal(ledgerRoutes['/api/salary/ledger'][0],requireSession);
  const server=source('server.mjs'),page=source('src/salary-processing.jsx'),bankPage=source('src/salary-bank.jsx');
  assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,payLists});'));
- assert.ok(server.includes('const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames()});'));
+ assert.ok(server.includes('const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames(),waitingFixes:place=>finalRoster.waitingCount(place)});'));
  assert.ok(server.includes('registerSalaryBank(app,{bank:salaryBank,requireSession});'));
  assert.ok(server.includes('deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});'),'the approval writes the bank lines');
  for(const tab of ["['ledger','Hold salary ledger']","['bank','Bank file']","['released','Released hold salaries']"])assert.ok(page.includes(tab),tab);
@@ -370,4 +373,32 @@ test('bank file and ledger: the routes, their access and the screen are wired',a
  assert.equal(page.split('<BankFile ').length,3,'the bank file and the released hold salaries');
  assert.match(bankPage,/Export to Excel/);
  assert.match(bankPage,/Release \(OTP\): send the OTP to the Director/);
+});
+
+// I6 (owner's controller, 6 Dec 2026: warn, do not refuse): the fixes waiting for the re-run are counted on the approval
+// screen and the bank-file screen; nothing is blocked.
+test('I6: the review and the bank file say how many fixes wait for the re-run, and that they are not in this pay; nothing is refused',async t=>{
+ const {db,approval,bank,state,who,at,approved}=await fixture();
+ t.after(()=>db.close());
+ const {waitingFixesNote,waitingHeading}=await import('../shared/salary-rerun.mjs');
+ assert.equal(waitingFixesNote(3),'3 fixes at this site wait for the re-run of the month\'s salary. They are NOT in this pay. Mohit / Manish Chadda re-run the month with an OTP before the bank file.');
+ assert.equal(waitingFixesNote(1),'1 fix at this site waits for the re-run of the month\'s salary. It is NOT in this pay. Mohit / Manish Chadda re-run the month with an OTP before the bank file.');
+ assert.equal(waitingFixesNote(0),'');
+ assert.equal(waitingFixesNote(2,true),'2 fixes at this site were not re-run before the bank file. They are NOT in this pay.');
+ assert.deepEqual([waitingHeading(2,false),waitingHeading(2,true)],['Waiting for re-run (2)','Not re-run before the bank file (2)']);
+ state.waitingFixes=3;
+ const {calcNo}=await approved();
+ const review=await approval.review({...at,user:who.d1});
+ assert.deepEqual([review.waitingFixes,review.waitingPaid],[3,false]);
+ const file=await bank.bankFile({...at,kind:'main',user:who.finance});
+ assert.deepEqual([file.waitingFixes,file.waitingPaid,file.can.export],[3,false,true],'the export is not blocked');
+ await bank.exportFile({...at,kind:'main',calcNo,user:who.finance});
+ const after=await bank.bankFile({...at,kind:'main',user:who.finance});
+ assert.deepEqual([after.waitingFixes,after.waitingPaid],[3,true],'after the bank file the fixes can no longer reach this pay');
+ assert.equal((await approval.review({...at,user:who.d1})).waitingPaid,true);
+ state.waitingFixes=0;
+ assert.equal((await bank.bankFile({...at,kind:'main',user:who.finance})).waitingFixes,0);
+ const source=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+ for(const page of ['src/salary-approval.jsx','src/salary-bank.jsx'])assert.ok(source(page).includes('<p className="cr-refused" role="status">{waitingFixesNote(data.waitingFixes,data.waitingPaid)}</p>'),page);
+ assert.ok(source('src/final-roster.jsx').includes('waitingHeading((roster.waiting||[]).length,roster.waitingPaid)'));
 });

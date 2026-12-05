@@ -52,7 +52,7 @@ export const MARK_LEGEND=MARKS.filter(mark=>mark.mark!=='?').map(mark=>`${mark.s
 
 // ---- The salary sheets ----
 // The steps that undo an RHR pass or a Director's approval: what was passed before them does not stand any more.
-const RESETS=new Set(['sent-back','reopened']);
+const RESETS=new Set(['sent-back','reopened','re-run-reopened']);
 const who=row=>text(row?.by);
 // runs: the live sheets of the site (salary.monthRuns); saved: {calcNo,savedBy,savedAt,employees} of mis_salary_runs;
 // trail: {calcNo,action,by,at} of mis_salary_trail; holds: {calcNo} of the holds that stand; files: {calcNo,fileNo,

@@ -9,6 +9,7 @@ import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS} from '../shared/roster-correction-sheet.mjs';
 import {PH_OTP_NAME,PH_OTP_MINUTES,PH_NEAR_DAYS,holidayScopeLabel,holidaySource,holidaysAt,holidayClash} from '../shared/ph-master.mjs';
 import {JOINED_FROM} from '../shared/joining-date.mjs';
+import {waitingHeading} from '../shared/salary-rerun.mjs';
 import PayLists from './pay-lists.jsx';
 import {SortableHeader,useSortableRows} from './sortable-table.jsx';
 import './caliber-recheck.css';
@@ -44,6 +45,10 @@ const DAY_COLUMNS=[{key:'working',label:'Working days',value:r=>workingDays(r)},
  {key:'totaldays',label:'Total days (working + PH)',value:r=>totalDays(r),render:r=><strong>{totalDays(r)}</strong>}];
 const finalText=mark=>mark?`Final · ${mark.name||mark.by}`:'Not final';
 const TRAIL={'roster1-final':'Roster 1 marked final','roster1-taken-back':'Roster 1 taken back','roster2-final':'Roster 2 marked final','roster2-taken-back':'Roster 2 taken back',locked:'Locked for salary',unlocked:'Unlocked with a Director\'s OTP'};
+// Owner, 5 Dec 2026 ("Yes, let them wait"): a Present / Absent change, a single-punch decision, a holiday and a leave are made on
+// a locked roster too. The locked roster does not change; the fix waits for the re-run of the month's salary (Salary Processing).
+const WAITS_FOR_RERUN="This roster is locked for salary. The change is saved now and reaches pay only when Mohit / Manish Chadda re-run the month's salary with an OTP.";
+const WAITING_KIND={correction:'Present / Absent','single punch':'Single punch',holiday:'Public holiday',leave:'Leave'};
 
 export default function FinalRoster({session,ReportSection}){
  const headers=useMemo(()=>({Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'}),[session.token]);
@@ -106,6 +111,9 @@ export default function FinalRoster({session,ReportSection}){
  const openColumns=[{key:'sr',label:'Sr. No.',value:r=>r.sr},{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name},
   {key:'designation',label:'Designation',value:r=>r.designation},{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},
   {key:'punch',label:'Single punch',value:r=>r.inTime?'In '+r.inTime:r.outTime?'Out '+r.outTime:''},{key:'note',label:'Where it comes from',value:r=>r.note}];
+ const waitingColumns=[{key:'kind',label:'Kind',value:r=>WAITING_KIND[r.kind]||r.kind},{key:'employeeId',label:'Emp. ID',value:r=>r.number?'CMPL'+r.number:''},{key:'name',label:'Employee / holiday',value:r=>r.name||''},
+  {key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'what',label:'What',value:r=>r.what||''},{key:'by',label:'By',value:r=>r.by||''},{key:'at',label:'When',value:r=>stamp(r.at)},
+  {key:'sanctionedBy',label:'Sanctioned by',value:r=>r.sanctionedBy||''},{key:'takenBack',label:'Taken back',value:r=>r.takenBack?'Taken back: drops out':''}];
 
  return <section className="caliber-recheck attendance-masters final-roster">
   <header className="cr-head">
@@ -145,6 +153,9 @@ export default function FinalRoster({session,ReportSection}){
     <span className={'fr-state '+(roster.locked?'fr-locked':'fr-open')}>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
    </div>
    <FinalAndLock ask={ask} roster={roster} site={site} month={month} onChanged={message=>void reload(message)} showOpen={showOpen} onShowOpen={()=>setShowOpen(!showOpen)}/>
+   {roster.locked&&<ReportSection key={'fr-waiting-'+site} reportKey="Final Attendance Roster waiting for re-run" title={`${waitingHeading((roster.waiting||[]).length,roster.waitingPaid)} · ${site} · ${monthLabel(month)}`} category="final-roster-waiting" dataReady={!reading} recordDateFilter={false}
+    description={roster.waitingPaid?'The fixes made after the roster was locked for salary. They were not re-run before the bank file of this month went to the bank, so they are NOT in the pay of this month.':"The fixes made since the roster was locked for salary. The locked roster and the salary sheets do not change: these reach pay only when Mohit / Manish Chadda re-run the month's salary with an OTP (Salary Processing › Re-run salary for the month). A fix taken back drops out."}
+    rows={(roster.waiting||[]).map((r,i)=>({...r,key:i}))} columns={waitingColumns} rowKey={r=>r.key} rowClassName={r=>r.takenBack?'fr-has-open':''} emptyMessage="No fix is waiting for the re-run."/>}
    <button type="button" className="fr-many-open" aria-expanded={many} onClick={()=>setMany(!many)}>{many?'Close: change many people':`Change many people (Present / Absent)${(roster.correctionRequests||[]).length?` · ${(roster.correctionRequests||[]).length} waiting for the OTP`:''}`}</button>
    {many&&<CorrectMany key={'fr-many-'+site+month} ask={ask} roster={roster} site={site} onChanged={message=>void reload(message)}/>}
    {showOpen&&<ReportSection key={'fr-open-'+site} reportKey="Final Attendance Roster open miss punches" title={`Miss punches still to decide · ${site} · ${monthLabel(month)}`} category="final-roster-open" dataReady={!reading} recordDateFilter={false}
@@ -233,8 +244,9 @@ function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onCh
   <ReportSection key={'fr-person-'+person.number} reportKey="Final Attendance Roster person" title={`Step 3 · ${person.employeeId} ${person.name} · ${monthLabel(month)}`} category="final-roster-person" recordDateFilter={false}
    description={`${CATEGORY_LABEL[person.category]}${person.designation?' · '+person.designation:''}${person.joinedOn?` · joined ${fullDate(person.joinedOn)} (${JOINED_FROM[person.joinedFrom]||''})`:''} · ${person.payableDays} payable days${OT_PAID?` · ${person.otDays} OT days${person.otEntry?` (entered by ${person.otEntry.by}: ${person.otEntry.reason})`:''}`:''}.`}
    rows={rows} columns={columns} rowKey={r=>r.date} rowClassName={r=>r.mark==='MP'||r.mark==='?'?'fr-has-open':''} emptyMessage="No day of the month has arrived."/>
-  {staff&&!locked&&single.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('sanction','/api/final-roster/sanction','POST',{date,number:person.number,decision,reason},`Single punch of ${person.name} on ${shortDate(date)} decided: ${decision}.`);}}>
+  {staff&&single.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void send('sanction','/api/final-roster/sanction','POST',{date,number:person.number,decision,reason},`Single punch of ${person.name} on ${shortDate(date)} decided: ${decision}.${locked?' It waits for the re-run of the month\'s salary.':''}`);}}>
    <h2>Decide a single punch</h2>
+   {locked&&<p className="cr-refused">{WAITS_FOR_RERUN}</p>}
    <div className="am-grid">
     <label>Date<select required value={date} onChange={e=>setDate(e.target.value)}>{single.map(d=><option key={d} value={d}>{shortDate(d)} · {person.days[d].inTime?'In '+person.days[d].inTime:'Out '+person.days[d].outTime} · now {person.days[d].mark}</option>)}</select></label>
     <label>Decision<select value={decision} onChange={e=>setDecision(e.target.value)}><option value="P">Present (P)</option><option value="HD">Half day (HD)</option><option value="A">Absent (A)</option></select></label>
@@ -267,7 +279,6 @@ function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
  const waitingOf=list=>list.length?{id:list[0].batch||list[0].id,expiresAt:list[0].expiresAt,channels:list[0].channels,items:list.filter(r=>(r.batch||r.id)===(list[0].batch||list[0].id))}:null;
  const [picked,setPicked]=useState([]),[reasonA,setReasonA]=useState(''),[reasonP,setReasonP]=useState(''),[remark,setRemark]=useState(''),[otp,setOtp]=useState(''),[asked,setAsked]=useState(()=>waitingOf(mine));
  const [busy,setBusy]=useState(''),[error,setError]=useState('');
- if(locked)return <p className="am-note">This roster is locked for salary. A Director unlocks it with an OTP first; then a Present day can be made Absent, or an Absent day Present.</p>;
  if(!days.length&&!asked)return null;
  const chosen=picked.filter(d=>days.includes(d)),toA=chosen.filter(d=>correctionTarget(person.days[d].mark)==='A'),toP=chosen.filter(d=>correctionTarget(person.days[d].mark)==='P');
  const tick=(list,on)=>setPicked(on?[...new Set([...picked,...list])]:picked.filter(d=>!list.includes(d)));
@@ -277,11 +288,11 @@ function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
   const answer=await ask('/api/final-roster/correction/many',{method:'POST',body:JSON.stringify({site,items})});
   setPicked([]);setRemark('');setOtp('');
   if(answer.waiting)setAsked(answer.waiting);
-  if(answer.saved.length||!answer.waiting)onChanged(`${answer.saved.length} day${answer.saved.length===1?'':'s'} of ${person.name} made Absent.${answer.waiting?` ${answer.waiting.count} day${answer.waiting.count===1?'':'s'} wait for the OTP of ${CORRECTION_OTP_NAME}.`:''}`);
+  if(answer.saved.length||!answer.waiting)onChanged(`${answer.saved.length} day${answer.saved.length===1?'':'s'} of ${person.name} made Absent${locked?', waiting for the re-run of the month\'s salary':''}.${answer.waiting?` ${answer.waiting.count} day${answer.waiting.count===1?'':'s'} wait for the OTP of ${CORRECTION_OTP_NAME}.`:''}`);
  });
  const verify=()=>run('verify',async()=>{
   const answer=await ask('/api/final-roster/correction/verify',{method:'POST',body:JSON.stringify({id:asked.id,otp})});
-  setAsked(null);setOtp('');onChanged(`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} of ${person.name} made Present with the OTP of ${CORRECTION_OTP_NAME}.${resultNote(answer)}`);
+  setAsked(null);setOtp('');onChanged(`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} of ${person.name} made Present with the OTP of ${CORRECTION_OTP_NAME}${locked?', waiting for the re-run of the month\'s salary':''}.${resultNote(answer)}`);
  });
  const group=(title,list)=>list.length>0&&<fieldset className="fr-correct-days"><legend>{title} <button type="button" onClick={()=>tick(list,!list.every(d=>picked.includes(d)))}>{list.every(d=>picked.includes(d))?'Clear all':'Tick all'}</button></legend>
   {list.map(d=><label key={d}><input type="checkbox" checked={picked.includes(d)} onChange={e=>tick([d],e.target.checked)}/> {shortDate(d)} · {showMark(person.days[d].mark)}</label>)}</fieldset>;
@@ -289,6 +300,7 @@ function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
  return <>
   {days.length>0&&<form className="am-form" onSubmit={e=>{e.preventDefault();void submit();}}>
    <h2>Change Present to Absent, or Absent to Present</h2>
+   {locked&&<p className="cr-refused">{WAITS_FOR_RERUN}</p>}
    <p className="am-note">Tick one day or many. Present to Absent is saved at once, without an OTP. All the Absent to Present days you tick go under one OTP, sent only to {CORRECTION_OTP_NAME} (either may give it) and valid {CORRECTION_OTP_MINUTES} minutes.</p>
    {group('Present or Half day: make Absent',days.filter(d=>correctionTarget(person.days[d].mark)==='A'))}
    {group(`Absent: make Present (OTP of ${CORRECTION_OTP_NAME})`,days.filter(d=>correctionTarget(person.days[d].mark)==='P'))}
@@ -345,7 +357,6 @@ function CorrectMany({ask,roster,site,onChanged}){
    setSheet({...result,file:file.name});
   });
  };
- if(roster.locked)return <p className="am-note">This roster is locked for salary. A Director unlocks it with an OTP first; then days can be changed.</p>;
  const sheetA=sheet?sheet.items.filter(i=>i.to==='A').length:0,sheetP=sheet?sheet.items.length-sheetA:0;
  return <div className="fr-many">
   {waiting&&<form className="am-form" onSubmit={e=>{e.preventDefault();void verify();}}>
@@ -357,6 +368,7 @@ function CorrectMany({ask,roster,site,onChanged}){
   </form>}
   <div className="am-form">
    <h2>Change many people · {site}</h2>
+   {roster.locked&&<p className="cr-refused">{WAITS_FOR_RERUN}</p>}
    <p className="am-note">Present to Absent is saved at once, without an OTP. All the Absent to Present days of one request go under one OTP, sent only to {CORRECTION_OTP_NAME} (either may give it) and valid {CORRECTION_OTP_MINUTES} minutes. At most {CORRECTION_BATCH_MAX} days in one request. The trip cards and punches are not changed.</p>
    <div className="fr-many-mode" role="tablist">
     <button type="button" role="tab" aria-selected={mode==='date'} className={mode==='date'?'active':''} onClick={()=>setMode('date')}>One date, many people</button>
@@ -514,7 +526,7 @@ function Holidays({ask,list,onChanged}){
     })}</tbody></table>
    <button type="submit" disabled={busy||!ready||name.trim().length<3}>{busy?'Sending…':`Send one OTP to ${PH_OTP_NAME} for ${ticked.length} site${ticked.length===1?'':'s'}`}</button>
   </form>
-  <p className="am-note">{sentTo} A holiday is added, and removed, only with that OTP; to change a date, remove the holiday and add it again. The person who asked, or {PH_OTP_NAME}, enters the OTP here. No site gets a holiday twice: the same date, or the same holiday name in the year, is refused; one more holiday at a site in the same month or within {PH_NEAR_DAYS} days is sent only with "Second holiday" ticked, and the OTP message says so. A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid: one PH day in the PH day column, no working day) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. Nothing changes in a month that is locked for salary.</p>
+  <p className="am-note">{sentTo} A holiday is added, and removed, only with that OTP; to change a date, remove the holiday and add it again. The person who asked, or {PH_OTP_NAME}, enters the OTP here. No site gets a holiday twice: the same date, or the same holiday name in the year, is refused; one more holiday at a site in the same month or within {PH_NEAR_DAYS} days is sent only with "Second holiday" ticked, and the OTP message says so. A holiday with a trip card, a punch, an OD or a VTC training is PH-W: one working day, and its PH day in the PH day column, paid as ex-gratia. A holiday not worked is PH-P (paid: one PH day in the PH day column, no working day) when the person was present (P, PH-W, OD, HD or paid leave) the day before or the day after, else PH (not paid). A holiday before the person's first working day (the joining date, or an earlier day worked) is never paid: joined on 9 Nov, the holiday of 8 Nov stays PH. The joining date is HR Pulse's joining form, else the Date Of Joining in the ERP's Excel (Employee Master), else 1 Nov 2026 is assumed. In a month locked for salary the holiday waits for the re-run of the month's salary.</p>
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </div>;
 }

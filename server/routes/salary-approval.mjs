@@ -135,10 +135,12 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   const holds=(await liveHolds(pool,at)).map(holdOut),sheet=reviewSheet(run.lines,holds),turn=hasTurn(run.status,role);
   const outOfDate=run.status==='approved'?'':await stale(at,run);
   const requests=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND calc_no=$3 AND status='sent' AND expires_at>$4 ORDER BY requested_at DESC",[at.siteKey,month,run.calc_no,iso()])).rows.map(otpOut);
-  const last=[...trail].reverse().find(step=>['sent-back','rhr-passed','approved','reopened','saved'].includes(step.action)&&step.calcNo===run.calc_no);
+  const last=[...trail].reverse().find(step=>['sent-back','rhr-passed','approved','reopened','re-run-reopened','saved'].includes(step.action)&&step.calcNo===run.calc_no);
   const approval=[...trail].reverse().find(step=>step.action==='approved'&&step.calcNo===run.calc_no);
   const exported=run.status==='approved'&&bank?await bank.exportedFor(pool,at):'';
-  return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,trail,exported,
+  // A warning only (it refuses nothing): the fixes that wait for the re-run are not in this pay. Not read: no warning.
+  const waits=Number(await Promise.resolve().then(()=>roster?.waitingCount?.({site:at.site,month})).catch(()=>0))||0;
+  return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,trail,exported,waitingFixes:waits,waitingPaid:waits>0&&Boolean(await bank?.paidFor?.({site:at.site,month})),
    run:{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status,turn:turnOf(run.status),payDate:run.pay_date,savedBy:run.saved_name||run.saved_by,savedAt:run.saved_at,
     approvedBy:run.status==='approved'?approval?.by||'':'',approvedAt:run.status==='approved'?approval?.at||null:null},
    rows:sheet.rows.map(row=>({...row,hold:row.hold&&{...row.hold,mine:!row.hold.fixed&&row.hold.byLogin===lower(user.login),byLogin:undefined}})),summary:sheet.summary,
@@ -443,7 +445,22 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    saves:saves.map(run=>({id:String(run.id),site:run.site,month:run.month,monthLabel:monthLabel(run.month),scheme:RUN_SCHEME_LABEL[run.scheme]||'',calcNo:run.calc_no,by:run.saved_name||run.saved_by,
     employees:Number(run.totals?.employees)||0,toPay:Number(run.totals?.toPay)||0}))};
  }
- return {ensure,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
+ // The re-run of the month (server/routes/salary-rerun.mjs) replaces a site's sheets inside its own transaction (client). An approved
+ // sheet is first taken back as when a Director opens it again, unless its bank file went out; the run's status is left to the job.
+ async function takeBackForRerun(client,run,{at,by,reason,rerunId}){
+  if(run.status!=='approved')return;
+  const exported=bank?await bank.exportedFor(client,{siteKey:run.site_key,month:run.month,scheme:run.scheme}):'';
+  if(exported)throw fail(409,`The approved sheet ${run.calc_no} of ${run.site} went to the bank in file ${exported}, so the month cannot be run again.`);
+  if(bank)await bank.onReopened(client,run,{at});
+  await loanSync(client,run,'withdraw');
+  // Its own step on the trail: the Director's reopening is 'reopened', with the Directors named; this one has no Director.
+  await note(client,run,{action:'re-run-reopened',role:'Re-run OTP',by,at,remark:reason,details:{rerunId}});
+ }
+ // kept: the re-run checked the sheet and its figures came out the same; it keeps its number and stage.
+ const noteRerun=(client,run,{by,at,remark='',details={},kept=false})=>note(client,run,{action:kept?'re-run-kept':'re-run',role:'Re-run OTP',by,at,remark,details});
+ // Every live hold of a site and month, whatever the scheme: the re-run stops a site where a held person would move scheme.
+ const liveHoldsFor=async(db,{siteKey,month})=>(await db.query('SELECT scheme,employee_number,employee_name FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND ended_at IS NULL ORDER BY id',[siteKey,month])).rows;
+ return {ensure,takeBackForRerun,noteRerun,liveHoldsFor,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
 }
 
 export function registerSalaryApproval(app,{approval,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

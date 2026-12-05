@@ -121,7 +121,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   if(!one.runs.length)return [];
   const numbers=one.runs.map(run=>run.calcNo),at=[one.siteKey,one.month,numbers];
   const saved=await rowsOf('SELECT calc_no AS "calcNo",COALESCE(NULLIF(saved_name,\'\'),saved_by) AS "savedBy",saved_at AS "savedAt",jsonb_array_length(lines) AS employees FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[])',at)||[];
-  const trail=await rowsOf('SELECT calc_no AS "calcNo",action,COALESCE(NULLIF(by_name,\'\'),by_login) AS by,at FROM mis_salary_trail WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND action=ANY($4::text[])',[...at,['rhr-passed','approved','sent-back','reopened']])||[];
+  const trail=await rowsOf('SELECT calc_no AS "calcNo",action,COALESCE(NULLIF(by_name,\'\'),by_login) AS by,at FROM mis_salary_trail WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND action=ANY($4::text[])',[...at,['rhr-passed','approved','sent-back','reopened','re-run-reopened']])||[];
   const holds=await rowsOf('SELECT calc_no AS "calcNo" FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND ended_at IS NULL',at)||[];
   const files=await rowsOf('SELECT calc_no AS "calcNo",file_no AS "fileNo",exported_at AS "exportedAt",COALESCE(NULLIF(exported_name,\'\'),exported_by) AS "exportedBy" FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND kind=\'main\'',at)||[];
   return sheetLines({site:one.site,month:one.month,liveLock:one.roster?.lockedAt||null,runs:one.runs,saved,trail,holds,files});
