@@ -5,8 +5,11 @@
 //   1. hr:       HR Pulse: the joining form, else Employee Master there (an Edit, the Joining Date of Update from Excel,
 //                or the site workbooks' date). Owner, 4 Dec 2026: "since the employee master is in HR, we will upload there
 //                and then MIS will autofetch it from HR". The leave-od feed's `joinings` holds the dates after the first
-//                date asked. Its `joinedEarlier` holds the numbers whose HR Pulse date is on or before it: for them the
-//                first date asked stands in (source `earlier`);
+//                date asked. Its `joinedEarlierDates` holds the dates on or before it, each with its real date
+//                (owner, 5 Dec 2026, hard rule: "Joining date will only be taken from HR Pulse"; a screen or an Excel
+//                must show the date HR Pulse holds, never 1 Nov in its place). `joinedEarlier` (numbers only) is the
+//                older form of the same answer: only for a number it names without a date does the first date asked
+//                stand in (source `earlier`);
 //   2. assumed:  1 Nov 2026 (ASSUMED_JOINING), when HR Pulse holds no date. November 2026 is the first month of the Final
 //                Attendance Roster and of the holiday lists, so the assumed date takes no holiday away.
 // Owner, 4 Dec 2026 (after HR Pulse's Employee Master was matched with the ERP's Excel): "Pulse-II uses all employee
@@ -41,9 +44,17 @@ export function latestJoinings(list=[],numberOf=line=>String(line?.number??'').t
  return out;
 }
 
-// The feed's `joinedEarlier` numbers as joinings lines: {number, date: the first date asked, earlier: true}.
-export const earlierJoinings=(numbers,from,numberOf=value=>String(value??'').trim())=>readJoiningDate(from)
- ?[...new Set((Array.isArray(numbers)?numbers:[]).map(numberOf).filter(Boolean))].map(number=>({number,date:readJoiningDate(from),earlier:true})):[];
+// The feed's joining dates on or before the first date asked, as joinings lines.
+// dated (`joinedEarlierDates`, [{number,date}]): {number, date: HR Pulse's real date, exact: true}.
+// numbers (`joinedEarlier`) that carry no such date: {number, date: the first date asked, earlier: true}.
+export function earlierJoinings(numbers,from,numberOf=value=>String(value??'').trim(),dated=[]){
+ const first=readJoiningDate(from);
+ if(!first)return [];
+ const exact=[...latestJoinings((Array.isArray(dated)?dated:[]).filter(line=>readJoiningDate(line?.date)&&readJoiningDate(line.date)<=first),line=>numberOf(line?.number))]
+  .map(([number,date])=>({number,date,exact:true}));
+ const known=new Set(exact.map(line=>line.number));
+ return [...exact,...[...new Set((Array.isArray(numbers)?numbers:[]).map(numberOf).filter(Boolean))].filter(number=>!known.has(number)).map(number=>({number,date:first,earlier:true}))];
+}
 // The numbers of the `earlier` lines in a joinings list.
 export const earlierJoined=(list=[],numberOf=line=>String(line?.number??'').trim())=>new Set(list.filter(line=>line?.earlier===true).map(numberOf).filter(Boolean));
 

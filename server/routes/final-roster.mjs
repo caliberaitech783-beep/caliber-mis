@@ -222,9 +222,10 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    .map(g=>({number:employeeNumber(g.number||g.employeeCode),date:text(g.date),minutes:Math.round(Number(g.minutes)),out:clean(g.out,5),back:clean(g.back,5),type:clean(g.type,40),...(typeof g.cut==='boolean'?{cut:g.cut}:{})}));
   const holidays=hrHolidayLines(answer);
   // Joining dates (owner, 4 Dec 2026): a holiday before the first working day is never paid (creditHolidays).
-  // joinedEarlier: numbers whose HR Pulse joining date is on or before the first date asked (shared/joining-date.mjs).
+  // joinedEarlierDates / joinedEarlier: HR Pulse joining dates on or before the first date asked, with the real date
+  // (owner, 5 Dec 2026: the date HR Pulse holds is the date shown; shared/joining-date.mjs).
   const joinings=[...(Array.isArray(answer?.joinings)?answer.joinings:[]).filter(mine).map(j=>({number:employeeNumber(j.number||j.employeeCode),date:text(j.date)})).filter(j=>validDate(j.date)),
-   ...earlierJoinings(answer?.joinedEarlier,range.from,employeeNumber).filter(j=>numbers.has(j.number))];
+   ...earlierJoinings(answer?.joinedEarlier,range.from,employeeNumber,answer?.joinedEarlierDates).filter(j=>numbers.has(j.number))];
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
   return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,joinings,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length,joinings:joinings.length}};
  }
