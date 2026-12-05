@@ -209,7 +209,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  async function hrLeaveOdOf(range,numbers){
   let answer;
   try{answer=await hrLeaveOd({from:range.from,to:range.to});}
-  catch(error){return {leaves:[],ods:[],vtc:[],gatePasses:[],holidays:[],joinings:[],gatePassRule:null,status:{read:false,error:clean(error?.message,300),leaves:0,ods:0,vtc:0,gatePasses:0,holidays:0,joinings:0}};}
+  catch(error){return {leaves:[],ods:[],vtc:[],gatePasses:[],holidays:[],joinings:[],plBalances:new Map(),gatePassRule:null,status:{read:false,error:clean(error?.message,300),leaves:0,ods:0,vtc:0,gatePasses:0,holidays:0,joinings:0,plBalances:0}};}
   const mine=line=>numbers.has(employeeNumber(line?.number||line?.employeeCode));
   const leaves=(answer?.leaves||[]).filter(mine).map(l=>({id:'hr:'+text(l.id),number:employeeNumber(l.number||l.employeeCode),from:text(l.from),to:text(l.to),
    reason:'HR Pulse'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:text(l.paid),compOff:Boolean(l.compOff),asWorking:l.asWorking===true,halfDay:Boolean(l.halfDay)}));
@@ -226,8 +226,17 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // (owner, 5 Dec 2026: the date HR Pulse holds is the date shown; shared/joining-date.mjs).
   const joinings=[...(Array.isArray(answer?.joinings)?answer.joinings:[]).filter(mine).map(j=>({number:employeeNumber(j.number||j.employeeCode),date:text(j.date)})).filter(j=>validDate(j.date)),
    ...earlierJoinings(answer?.joinedEarlier,range.from,employeeNumber,answer?.joinedEarlierDates).filter(j=>numbers.has(j.number))];
+  // The PL balance HR Pulse holds for each person (Leave Allocation, owner 5 Dec 2026): number → {allocated,type,period};
+  // two lines of one person (two paid leave types) add up. Used only in months the PL balance rule is on (plBalanceFrom).
+  const plBalances=new Map();
+  for(const b of Array.isArray(answer?.plBalances)?answer.plBalances:[]){
+   const number=employeeNumber(b?.number||b?.employeeCode),allocated=Number(b?.allocated);
+   if(!number||!numbers.has(number)||!Number.isFinite(allocated)||allocated<0)continue;
+   const held=plBalances.get(number);
+   plBalances.set(number,{allocated:(held?.allocated||0)+allocated,type:[held?.type,clean(b.type,40)].filter(Boolean).join(' + '),period:clean(b.period,60)});
+  }
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
-  return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,joinings,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length,joinings:joinings.length}};
+  return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,joinings,plBalances,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length,joinings:joinings.length,plBalances:plBalances.size}};
  }
  // A public holiday on the first day of the month looks back into the month before (owner, 3 Dec 2026: "Pichhle mahine
  // ka din bhi dekho"): that month as it was locked, else as it stands now. Read only when the first day is a holiday.
@@ -249,7 +258,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const leave=leaveFor?await leaveFor({siteKey,site,range,numbers}):{workType:'',rule:null,records:[]};
   const hr=await hrLeaveOdOf(range,new Set(numbers));
   const leaveRecords=[...leave.records,...hr.leaves];
-  const opening=leave.rule||leaveRecords.length?await leaveOpening({site,siteKey,month,numbers}):new Map();
+  const opening=leave.rule||leaveRecords.length||hr.plBalances.size?await leaveOpening({site,siteKey,month,numbers}):new Map();
   const [answer,locked,holidayList,sanctions,staffOt,odStaff]=await Promise.all([
    started?attendanceRead({from:range.from,to,scope}):{otDuties:[],attendanceEquipment:[]},
    lockedDates(siteKey,site,range),holidays(pool,range),liveSanctions(pool,siteKey,range),liveStaffOt(pool,siteKey,month),staffOd(siteKey,range)]);
@@ -266,7 +275,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const finalAttendance=(finalRead.attendance||[]).filter(line=>canonicalSiteName(line.site)===siteKey).map(line=>({...line,caliberCode:line.employeeCode}));
   const before=await monthBeforeDays({site,siteKey,month,range,holidayList:[...hr.holidays,...holidayList]});
   const corrections=await liveCorrections(pool,siteKey,range);
-  const roster=buildRoster({corrections,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,
+  const roster=buildRoster({corrections,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,plBalances:hr.plBalances,
    vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};

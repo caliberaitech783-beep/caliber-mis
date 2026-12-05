@@ -466,7 +466,7 @@ test("the live roster reads HR Pulse leave and OD for the site's people only, by
  const santosh=live.people.find(p=>p.number==='2711'),anita=live.people.find(p=>p.number==='2602');
  assert.deepEqual(['2026-11-16','2026-11-17','2026-11-20','2026-11-05'].map(d=>santosh.days[d].mark),['L','L','OD','OD'],'HR Pulse leave and OD, and the OD Master records saved before');
  assert.equal(anita.days['2026-11-21'].mark,'OD','an OD sent with the code alone is matched by the code');
- assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0,joinings:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass, holiday or joining date gives none');
+ assert.deepEqual(live.hrLeave,{read:true,error:'',leaves:1,ods:2,vtc:0,gatePasses:0,holidays:0,joinings:0,plBalances:0},'the leave of a person of another site is not taken; an HR Pulse that sends no VTC, gate pass, holiday or joining date gives none');
  hrLeave.fail='HR did not answer. Existing data retained.';
  const unread=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  assert.deepEqual([unread.hrLeave.read,unread.people.find(p=>p.number==='2711').days['2026-11-16'].mark],[false,'A']);

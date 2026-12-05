@@ -31,7 +31,7 @@ import {scopeCovers,ALL_SITES} from './attendance-approval.mjs';
 import {monthRange,daysBetween} from './attendance-masters.mjs';
 import {TRAINING_FLAG,OD_FLAG} from './vtc-training.mjs';
 import {REGION_DATA} from './region-scope.mjs';
-import {leaveAccount} from './leave-master.mjs';
+import {leaveAccount,plBalanceAccount} from './leave-master.mjs';
 import {separateDuties} from './duty-overlap.mjs';
 import {OT_PAID,STAFF_OT_PAID} from './ot-switch.mjs';
 import {correctedDay} from './roster-correction.mjs';
@@ -251,7 +251,8 @@ export function leaveDecision(leave,account){
   // leave"): HR Pulse imported it as approved paid leave; every day is paid, without using the leave balance.
   // Every approved leave of a paid type is paid (owner, 1 Dec 2026: "jo bhi leave approve hota hai, wo days as PL"):
   // HR Pulse sends it asWorking, so it is paid without using the leave balance.
-  if(leave.asWorking)return {mark:'L',why:'approved leave paid as working in HR Pulse, not from the leave balance'};
+  if(leave.asWorking)return account?.plBalance?account.decide(leave.id)
+   :{mark:'L',why:'approved leave paid as working in HR Pulse, not from the leave balance'};
   if(leave.paid==='No')return {mark:'LWP',why:'a leave type HR Pulse marks unpaid'};
  }
  return account.decide(leave.id);
@@ -270,7 +271,7 @@ export function holidayInLeave(leave,account){
  if(!leave||!account)return null;
  if(leave.source==='hr'){
   if(leave.halfDay||leave.pending||leave.compOff||leave.paid==='No')return null;
-  if(leave.asWorking)return {mark:'L',why:'approved leave paid as working in HR Pulse; the holiday does not use the leave balance or the 10 PL days of the month'};
+  if(leave.asWorking&&!account.plBalance)return {mark:'L',why:'approved leave paid as working in HR Pulse; the holiday does not use the leave balance or the 10 PL days of the month'};
  }
  return account.wouldPay(leave.id)
   ?{mark:'L',why:'the holiday does not use the leave balance or the 10 PL days of the month'}
@@ -312,6 +313,15 @@ export function plMonthMax(env=process.env){
  if(raw==='off')return 0;
  const n=Number(raw);
  return raw!==''&&Number.isInteger(n)&&n>0?n:PL_MONTH_MAX_DEFAULT;
+}
+// PL balance instead of the 10 PL days a month (owner, 5 Dec 2026; shared/leave-master.mjs plBalanceAccount): off until
+// HR has loaded the balances in HR Pulse Leave Allocation. The Azure setting FINAL_ROSTER_PL_BALANCE_FROM=<YYYY-MM> turns it
+// on from that month: other staff with a PL balance in HR Pulse are paid leave up to it (no 10-day limit, no "at one
+// time" limit, A beyond it); other staff with no balance there keep the 10-day limit and the Leave Master. Empty or off:
+// off everywhere (the default).
+export function plBalanceFrom(env=process.env){
+ const raw=text(env?.FINAL_ROSTER_PL_BALANCE_FROM).toLowerCase();
+ return /^\d{4}-(0[1-9]|1[0-2])$/.test(raw)?raw:'';
 }
 export function capPaidLeave(day,taken,max){
  if(!max||day?.mark!=='L'||taken<max)return day;
@@ -455,9 +465,10 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           that date); the latest of a number is read (a rejoin). A holiday before the
 //           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
 //           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
-export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),
+export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),
  vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
+ const balanceFrom=plBalanceFrom(env),onBalance=Boolean(balanceFrom)&&month>=balanceFrom;
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
  const days=monthDays(month),lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const group=(lines,key)=>{const map=new Map();for(const line of lines){const k=key(line);if(!k)continue;(map.get(k)||map.set(k,[]).get(k)).push(line);}return map;};
@@ -484,7 +495,9 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   const person=master.get(number),line=onCard.get(number);
   const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
   const marks={};let otDays=0,gateMinutes=0,gateCut=0,plTaken=0;
-  const account=category===STAFF?leaveAccount(leaveRule,leaveOpening.get(number)):null;
+  // Other staff with a PL balance in HR Pulse, in a month the PL balance rule is on: plBalanceAccount; else the Leave Master.
+  const balanceLine=category===STAFF&&onBalance?plBalances.get(number):null;
+  const account=category!==STAFF?null:balanceLine?plBalanceAccount(balanceLine.allocated,leaveOpening.get(number)):leaveAccount(leaveRule,leaveOpening.get(number));
   for(const date of days){
    // HR Holiday Master applies to both Driver / Operator and Other Staff. Each roster keeps its existing
    // public-holiday worked and paid calculation.
@@ -504,7 +517,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    day=correctedDay(day,correctionOf.get(number+'|'+date));
    if(account){
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
-    if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
+    if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),...(decided.beyond?{plBeyond:true}:{}),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
      :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
     // A public holiday not worked inside paid leave is PL, never PH (hard rule, owner, 5 Dec 2026): holidayInLeave.
     else if(day.mark==='PH'){
@@ -515,9 +528,16 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
     // HR Pulse locks the holiday inside paid leave as PL itself (caliber-hr, the same rule): it stays outside the 10 PL days.
     else if(day.final&&day.hrMark==='PL'&&holiday)day={...day,holidayInLeave:true,
      note:`${text(day.note)} · ${text(holiday.name)||'public holiday'} inside paid leave: counted as PL, not in the 10 PL days of the month`};
+    // On the PL balance, a PL HR Pulse locked is paid from the balance too (A beyond it); its holiday is free while a whole
+    // day is left, else A.
+    if(account.plBalance&&day.final&&day.hrMark==='PL'&&day.mark==='L'){
+     if(day.holidayInLeave){if(!account.wouldPay())day={...day,mark:'A',note:`${text(day.note)} · no PL balance left for the holiday: A, not paid`};}
+     else{const decided=account.decide('hr:final');day=decided.mark==='L'?{...day,note:`${text(day.note)} · ${decided.why}`}:{...day,mark:'A',plBeyond:true,note:`${text(day.note)} · ${decided.why}`};}
+    }
    }
    // The holiday inside paid leave is outside the 10 PL days of the month (owner, 5 Dec 2026): not capped, not counted.
-   if(!day.holidayInLeave){
+   // On the PL balance there is no 10-day limit (the balance is the limit).
+   if(!day.holidayInLeave&&!account?.plBalance){
     day=capPaidLeave(day,plTaken,plMax);
     if(day.plCapped&&account&&day.leaveId)account.unpay(day.leaveId);
     if(day.mark==='L')plTaken++;

@@ -99,6 +99,32 @@ export function leaveAccount(rule,opening=null){
  };
 }
 
+// PL balance from HR Pulse (owner, 5 Dec 2026: "If a person is having, for example, 15 paid leaves available ... I want
+// to remove that rule [10 PL a month]. Now the rule is, if he has 15 paid leaves, he is allowed to take complete 15. And if
+// he goes to 17 leaves, then his payment will go for 2 absent"; asked, he chose the balance HR keeps in HR Pulse Leave
+// Allocation, the 10-day limit kept until HR has loaded the balances, the holiday inside the leave free of the balance,
+// and no "at one time" limit). The account of one person through a month: `allocated` is the PL balance HR Pulse holds
+// for the leave year (the balance on the first day of the first month the rule is on); opening is what the earlier
+// months of the leave year left under this rule ({plBalance:true, paidTaken}); anything else starts the count at zero.
+// decide() pays a leave day from the balance (L) while a whole day is left, else A (beyond the balance).
+export function plBalanceAccount(allocated,opening=null){
+ const start=round2(Math.max(0,Number(allocated)||0));
+ let paidTaken=opening?.plBalance?Number(opening.paidTaken)||0:0,monthPaid=0,monthUnpaid=0;
+ const balance=()=>start-paidTaken,whole=()=>Math.floor(balance()+1e-9)>=1;
+ return {
+  plBalance:true,
+  decide(){
+   if(!whole()){monthUnpaid++;return {mark:'A',beyond:true,why:`beyond the PL balance (${start} in HR Pulse Leave Allocation): A, not paid`};}
+   paidTaken++;monthPaid++;
+   return {mark:'L',why:`paid from the PL balance; ${round2(balance())} left`};
+  },
+  wouldPay(){return whole();},
+  unpay(){},
+  present(){},
+  closing(){return {plBalance:true,allocated:start,paidTaken,balance:round2(balance()),monthPaid,monthUnpaid};},
+ };
+}
+
 // The message a Director gets with the OTP for a change of the rule or of a site's work type.
 export function changeText(change){
  return change.what==='rule'?`leave rule of ${change.workType}: ${ruleText(change.from)} → ${ruleText(Number(change.perYear)>0?{perYear:change.perYear,maxAtOnce:change.maxAtOnce}:null)}`
