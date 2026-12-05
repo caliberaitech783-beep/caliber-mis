@@ -305,3 +305,36 @@ test('the masters key moves only with the fields the reports read, the lines and
  assert.equal((await createKeptMasters()(pool)).mastersKey,renamed.mastersKey);
  assert.deepEqual(keep.stats().sameKey,1);
 });
+
+// Site Sheet vs Trip Card (6 Dec 2026): the register cut to one site and the sheet's people is the register's own answer,
+// cut (shared/site-sheet-cut.mjs); a site that is not the login's is refused.
+test('the attendance of a site sheet is the register answer cut to its site and people',{skip:!connectionString},async t=>{
+ const {default:express}=await import('express');
+ const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
+ const {cutAnswerToSheet,sheetCut}=await import('../shared/site-sheet-cut.mjs');
+ const {createTextCache}=await import('../server/services/attendance-answer-cache.mjs');
+ const {pool}=await booksFixture(t,'sheetcut');
+ // Every shift of the day closed at both sites, so the day is locked and its duties are read.
+ for(const [site,shift] of [['Sasti OC','S2'],['Sasti OC','S3'],['Jayant OC','S1'],['Jayant OC','S2'],['Jayant OC','S3']])await pool.query("INSERT INTO mis_vlb_batches VALUES($1,$2,$3,'2026-11-10',NOW(),NULL,NULL,$4,'closed')",[randomUUID(),site+' '+shift,site,shift]);
+ const app=express();app.use(express.json());
+ const protect=[(req,res,next)=>{req.logBookScope={sites:req.headers['x-all']?null:['sasti ob']};next();}];
+ const api=registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,answerCache:createTextCache(),readyAnswers:createTextCache(),dayPieces:createTextCache(),otDays:createTextCache(),today:()=>'2026-11-20',useDayStore:false,readPunches:async()=>[],protect});
+ app.post('/api/reports/manpower/attendance-sheet/duties',...protect,api.sheetDuties);app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
+ const base=`http://127.0.0.1:${server.address().port}/api/reports/manpower/`;
+ const ask=(body,headers={})=>fetch(base+'attendance-sheet/duties',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+ const whole=await (await fetch(base+'attendance?from=2026-11-10&to=2026-11-10',{headers:{'x-all':'1'}})).json();
+ assert.ok(Array.isArray(whole.otDuties),JSON.stringify(whole));
+ assert.ok(whole.otDuties.some(d=>d.siteKey!=='sasti ob')&&whole.otDuties.some(d=>d.siteKey==='sasti ob'),'the fixture has duties at both sites: '+JSON.stringify([whole.lockedDays,whole.otDuties.map(d=>d.siteKey)]));
+ const response=await ask({site:'Sasti OC',from:'2026-11-10',to:'2026-11-10',ids:['CMPL999']},{'x-all':'1'}),cut=await response.json();
+ assert.equal(response.status,200,JSON.stringify(cut));
+ const expected=cutAnswerToSheet(whole,sheetCut('Sasti OC',['CMPL999']));
+ assert.deepEqual({...cut,generatedAt:''},{...JSON.parse(JSON.stringify(expected)),generatedAt:''});
+ assert.ok(cut.otDuties.length&&cut.otDuties.every(d=>d.siteKey==='sasti ob'));
+ // The same person's duty at the other site comes along once his number is in the sheet.
+ const withPerson=await (await ask({site:'Sasti OC',from:'2026-11-10',to:'2026-11-10',ids:['CMLL101']},{'x-all':'1'})).json();
+ assert.equal(withPerson.otDuties.length,whole.otDuties.length);
+ assert.equal((await ask({site:'Jayant OC',from:'2026-11-10',to:'2026-11-10',ids:[]})).status,403);
+ assert.equal((await ask({site:'Sasti OC',from:'2026-11-10',to:'2026-11-10'})).status,400);
+ assert.equal((await ask({site:'Sasti OC',from:'2026-11-10',to:'2027-11-10',ids:[]})).status,400);
+});

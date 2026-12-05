@@ -7,7 +7,9 @@ import {buildRoster,holidayInLeave} from '../shared/final-roster.mjs';
 import {leaveAccount} from '../shared/leave-master.mjs';
 
 const people=[{number:'5001',name:'Staff One',designation:'CLERK'}];
-const env={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_CLOSE_ON:'off'};
+// These tests check the holiday inside the leave under the Leave Master and the 10 PL days a month; the PL balance is on
+// from November 2026 by default (test/final-roster-pl-balance.test.mjs), so it is switched off here.
+const env={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_CLOSE_ON:'off',FINAL_ROSTER_PL_BALANCE_FROM:'off'};
 const holidays=[{date:'2026-11-08',name:'Diwali',scope:'*'}];
 const hrLeave=(from,to,extra={})=>({id:'hr:1',number:'5001',from,to,reason:'HR Pulse',source:'hr',paid:'Yes',asWorking:true,...extra});
 const roster=(extra={})=>buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-05',people,holidays,env,...extra}).people[0];

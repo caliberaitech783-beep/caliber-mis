@@ -436,6 +436,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   readResolutions:async input=>{await otReview.ensure();return validResolutions(pool,input);},noteScope:sites=>reportScopes.note(sites)});
  registerBiometricAttendance(app,{pool,protect,ensureBooks:ensure});
  registerAttendanceSheetCheck(app,{pool,protect});
+ // Site Sheet vs Trip Card reads the register cut to one site and the sheet's people (6 Dec 2026, shared/site-sheet-cut.mjs).
+ app.post('/api/reports/manpower/attendance-sheet/duties',...protect,manpowerReports.sheetDuties);
  // Saved checks of Site Sheet vs Trip Card (owner, 5 Dec 2026): kept with a reason on delete, never erased.
  registerSiteSheetChecks(app,{pool,protect});
  const attendanceAccess=(req,res,next)=>{
