@@ -84,7 +84,7 @@ test('the run reads Pulse-II once and puts the new sheets after the site sheet',
  const read=async(url,session,options)=>{calls.push([url,session.token,options?.method||'GET']);
   return url.includes('/people')?{site:SITE,people:PEOPLE,sitePeople:[]}:{otDuties:LINES,attendanceEquipment:[],lockedDays:LOCKED};};
  const done=await runSiteSheetCheck({sheet:parseAttendanceSheet(SHEET),fileName:'site.xlsx',site:SITE,session:{token:'T'},today:iso(23),read,build:(title,sheets)=>({title,sheets})});
- assert.deepEqual(calls,[['/api/reports/manpower/attendance?from=2026-11-01&to=2026-11-03&view=attendance','T','GET'],['/api/reports/manpower/attendance-sheet/people','T','POST']]);
+ assert.deepEqual(calls,[['/api/reports/manpower/attendance-sheet/duties','T','POST'],['/api/reports/manpower/attendance-sheet/people','T','POST']]);
  assert.deepEqual(done.blob.sheets.map(s=>s.name),['Attendance check','Needs attention','OK cards','Date x shift','Trip card, sheet not P','Sheet P, no trip card','Corrections','Not in sheet','Summary']);
  assert.equal(done.name,'Site-sheet-vs-trip-card-Sasti-OC-2026-11-01-to-2026-11-03.xlsx');
  assert.equal(done.lines.length,5);
