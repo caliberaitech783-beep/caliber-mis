@@ -87,16 +87,14 @@ test('the test release keeps every verification step and checks the test address
   assert.match(uiReleaseScript,/verifyPublishedUiRelease\(\{base,expected:process\.env\.EXPECTED_COMMIT\}\)/);
 });
 
-test('production releases main at four scheduled windows without a release tag or approval gate',()=>{
+// 5 Dec 2026: the seven fixed windows and the urgent OTP / Telegram approval are gone.
+test('production releases every merge to main at once, with no schedule, OTP, release tag or approval gate',()=>{
   const triggers=topLevel(productionWorkflow,'on');
-  assert.doesNotMatch(triggers,/push:/,'a merge to main never deploys by itself');
-  assert.match(triggers,/schedule:\n\s+- cron: '30 0,3,6,9,12,15,18 \* \* \*'/,'06:00, 09:00, 12:00, 15:00, 18:00, 21:00 and 00:00 IST');
-  assert.match(step(productionWorkflow,'Decide whether this window has changes to release'),/bash scripts\/release-window\.sh/,'a window with nothing new or only documentation skips the release');
-  assert.match(triggers,/when:\n\s+description: 'Is this urgent, or can it go in the next scheduled window\?'\n\s+type: choice/,'Run workflow asks urgent or next window');
-  assert.match(triggers,/default: 'Next scheduled window/,'a manual run defaults to waiting for the window');
-  assert.match(triggers,/- 'Scheduled window now \(backup trigger: releases only in the hour after a window\)'/,'a backup trigger can start a window release');
-  assert.match(triggers,/otp:\n\s+description: 'Urgent only/);
-  assert.match(productionWorkflow,/  plan:\n[\s\S]*?id-token: write[\s\S]*?RELEASE_WHEN: \$\{\{ inputs\.when \}\}\n\s+RELEASE_OTP: \$\{\{ inputs\.otp \}\}/,'the plan job identifies itself to Pulse-II for the OTP');
+  assert.match(triggers,/push:\n\s+branches:\n\s+- main/,'a merge to main deploys by itself');
+  assert.doesNotMatch(triggers,/schedule:|cron:/,'no fixed release times');
+  assert.match(step(productionWorkflow,'Decide whether this merge has changes to release'),/bash scripts\/release-window\.sh/,'a merge with nothing new or only documentation skips the release');
+  assert.doesNotMatch(triggers,/otp:|approval:|Urgent|Next scheduled window/,'Run workflow asks for no OTP and no approval');
+  assert.doesNotMatch(productionWorkflow,/RELEASE_OTP|RELEASE_APPROVAL|inputs\.otp|inputs\.approval/);
   assert.match(productionWorkflow,/full_tests:[\s\S]*?if: needs\.plan\.outputs\.lane != 'fast' && needs\.plan\.outputs\.lane != 'tested' && needs\.plan\.outputs\.deploy == 'true'/);
   assert.match(productionWorkflow,/release:\n\s+needs: \[plan, full_tests\][\s\S]*?needs\.plan\.outputs\.deploy == 'true'/);
   assert.match(triggers,/^\s+workflow_dispatch:/m);
