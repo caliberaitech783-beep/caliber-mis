@@ -257,6 +257,26 @@ export function leaveDecision(leave,account){
  return account.decide(leave.id);
 }
 
+// A public holiday inside paid leave is PL (hard rule, owner, 5 Dec 2026, on PL 1 to 10 with the PH on the 8th: "in this
+// scenario it should not be in PH in any case ... the PH day should be calculated in user PL day ... all 10 days should be
+// calculated in PL of user, no PH should be consider in this case"; caliber-hr attendance-register.mjs does the same).
+// A staff day marked PH (a holiday not worked: from the calendar, or locked so by HR Pulse before the rule) inside a
+// paid leave becomes L. Then, owner, 5 Dec 2026 (asked, "Yes, as recommended"): the holiday is not counted in the 10 PL
+// days of the month (buildRoster skips it), it does not use the leave balance, and "if the user doesn't have the PL
+// balance, then the Ph should be considered as absent": a Leave Master leave with no whole leave left in the balance
+// (or already "at one time" days paid) makes the holiday A. Returns {mark,why}, or null when the PH stays: leave waiting
+// for approval, of an unpaid type, a half day or a comp off (not a paid leave).
+export function holidayInLeave(leave,account){
+ if(!leave||!account)return null;
+ if(leave.source==='hr'){
+  if(leave.halfDay||leave.pending||leave.compOff||leave.paid==='No')return null;
+  if(leave.asWorking)return {mark:'L',why:'approved leave paid as working in HR Pulse; the holiday does not use the leave balance or the 10 PL days of the month'};
+ }
+ return account.wouldPay(leave.id)
+  ?{mark:'L',why:'the holiday does not use the leave balance or the 10 PL days of the month'}
+  :{mark:'A',why:'no PL balance left for the holiday: A, not paid'};
+}
+
 // ---- Gate pass (HR Pulse's Attendance Policy rule) ----
 const CUT_MARKS=new Set(['P','HD','PH-W']);
 // A pass is cut when HR Pulse says so (cut), else when its type is Personal.
@@ -486,10 +506,22 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
     const leave=day.mark==='A'&&!day.final?leaveOf(number,date):null;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),note:`Leave: ${text(leave.reason)} · ${decided.why}`}
      :{...day,leaveId:String(leave.id),note:`${text(day.note)} · half-day leave approved in HR Pulse (${text(leave.reason)}): not a whole paid day, the day stays ${day.mark}`};}
+    // A public holiday not worked inside paid leave is PL, never PH (hard rule, owner, 5 Dec 2026): holidayInLeave.
+    else if(day.mark==='PH'){
+     const around=leaveOf(number,date),decided=holidayInLeave(around,account);
+     if(decided)day={...day,mark:decided.mark,leaveId:String(around.id),holidayInLeave:true,
+      note:`${text(day.note)} · public holiday inside paid leave (${text(around.reason)}): ${decided.mark==='L'?'counted as PL':'A'} · ${decided.why}`};
+    }
+    // HR Pulse locks the holiday inside paid leave as PL itself (caliber-hr, the same rule): it stays outside the 10 PL days.
+    else if(day.final&&day.hrMark==='PL'&&holiday)day={...day,holidayInLeave:true,
+     note:`${text(day.note)} · ${text(holiday.name)||'public holiday'} inside paid leave: counted as PL, not in the 10 PL days of the month`};
    }
-   day=capPaidLeave(day,plTaken,plMax);
-   if(day.plCapped&&account&&day.leaveId)account.unpay(day.leaveId);
-   if(day.mark==='L')plTaken++;
+   // The holiday inside paid leave is outside the 10 PL days of the month (owner, 5 Dec 2026): not capped, not counted.
+   if(!day.holidayInLeave){
+    day=capPaidLeave(day,plTaken,plMax);
+    if(day.plCapped&&account&&day.leaveId)account.unpay(day.leaveId);
+    if(day.mark==='L')plTaken++;
+   }
    if(account)account.present(day.mark);
    const passes=gateOf.get(number+'|'+date)||[];
    if(passes.length){

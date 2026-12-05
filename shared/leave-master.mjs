@@ -89,6 +89,9 @@ export function leaveAccount(rule,opening=null){
    spellPaid[id]=already+1;paidTaken++;monthPaid++;
    return {mark:'L',why:`paid leave ${already+1} of this leave; balance after it ${round2(balance())}`};
   },
+  // Whether decide() would pay a day of this leave now, without deciding it (a public holiday inside the leave,
+  // shared/final-roster.mjs holidayInLeave: an unpaid leave day never takes the place of the holiday).
+  wouldPay(leaveId){return Boolean(rule)&&(spellPaid[String(leaveId)]||0)<rule.maxAtOnce&&Math.floor(balance()+1e-9)>=1;},
   // A day decide() paid that the roster then turned to A (10 PL days a month, shared/final-roster.mjs): not paid after all.
   unpay(leaveId){const id=String(leaveId);if(spellPaid[id]>0){spellPaid[id]--;paidTaken--;monthPaid--;monthUnpaid++;}},
   present(mark){earnedDays+=earnShare(mark);},
