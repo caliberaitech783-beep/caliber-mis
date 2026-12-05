@@ -172,3 +172,31 @@ export function buildCorrectionResultPdf(record){
   footer:`Absent → Present · ${record.site}`,sanctionedAt:record.sanctionedAt,
  });
 }
+
+// The salary re-run of a month (owner, 5 Dec 2026): the sanction, then Sr-wise per site each scheme's old sheet → new sheet with
+// the people changed and the amount to pay before and after, the person lines of each site re-run, and the sites not re-run
+// with why. Record: server/routes/salary-rerun.mjs → resultRecord.
+const RERUN_FIELD_LABEL={payableDays:'Payable days',otDays:'OT days',phDays:'PH days',phWorkedDays:'PH worked',present:'Present',holidays:'Holidays',od:'OD',paidLeave:'Paid leave',
+ absent:'Absent',gross:'Gross',mess:'Mess',deductions:'Deductions',net:'Net',exGratia:'Ex-gratia',toPay:'To pay'};
+const rupees=value=>`Rs ${Math.round(Number(value)||0).toLocaleString('en-IN')}`;
+const signed=value=>{const r=Math.round(Number(value)||0);return `${r>0?'+':r<0?'-':''}${rupees(Math.abs(r))}`;};
+const figure=value=>value===null||value===undefined?'—':String(Math.round(Number(value)*100)/100);
+export function buildRerunResultPdf(record){
+ const results=record.siteResults||[],done=results.filter(s=>s.outcome==='done'),not=results.filter(s=>s.outcome!=='done');
+ const OUTCOME={done:'Re-run',skipped:'Skipped',failed:'Failed','no-change':'No change','not-locked':'Not locked',skip:'Skipped',stopped:'Not reached'};
+ const money=[{label:'To pay before',width:74},{label:'To pay after',width:74},{label:'Difference',width:70}];
+ return buildSanctionPdf({
+  title:`Salary re-run · ${record.monthLabel}`,subtitle:`${done.length} site${done.length===1?'':'s'} re-run · ${record.people||0} ${record.people===1?'person':'people'} changed · ${signed(record.difference)}`,
+  facts:[...sanctionFacts(record),['Sites re-run',done.map(s=>s.site).join(', ')||'None'],['Reference',String(record.id||'—')]],
+  notes:[...(record.reason?[`Reason: ${record.reason}`]:[]),...(record.note?[record.note]:[])],
+  tables:[
+   {title:'Sheets, Sr-wise per site',columns:[{label:'Sr',width:28},{label:'Site'},{label:'Scheme',width:70},{label:'Old sheet',width:58},{label:'New sheet',width:58},{label:'People',width:42},...money],
+    rows:done.flatMap(s=>s.schemes.filter(x=>x.oldCalcNo).map(x=>[s.site,x.label,x.oldCalcNo,x.newCalcNo||'kept',x.people,rupees(x.oldToPay),rupees(x.newToPay),signed(x.newToPay-x.oldToPay)])).map((row,i)=>[i+1,...row])},
+   ...done.map((s,n)=>({title:`Sr ${n+1} · ${s.site}: people whose pay changed`,columns:[{label:'Sr',width:28},{label:'Employee ID',width:72},{label:'Name',width:110},{label:'Scheme',width:56},{label:'Change'},{label:'To pay before',width:68},{label:'To pay after',width:68}],
+    rows:(s.changes||[]).map((c,i)=>{const pay=c.fields.find(f=>f.field==='toPay')||{};return [i+1,c.employeeId,c.name,c.scheme,c.change==='changed'?c.fields.filter(f=>f.field!=='toPay').map(f=>`${RERUN_FIELD_LABEL[f.field]||f.field} ${figure(f.from)} → ${figure(f.to)}`).join('; '):c.change==='added'?'Added':'Removed',
+     pay.from===null||pay.from===undefined?'—':rupees(pay.from),pay.to===null||pay.to===undefined?'—':rupees(pay.to)];})})),
+   ...(not.length?[{title:'Sites not re-run',columns:[{label:'Sr',width:28},{label:'Site',width:120},{label:'Result',width:70},{label:'Why'}],rows:not.map((s,i)=>[i+1,s.site,OUTCOME[s.outcome]||s.outcome,s.reason||''])}]:[]),
+  ],
+  footer:`Salary re-run · ${record.monthLabel}`,sanctionedAt:record.sanctionedAt,
+ });
+}

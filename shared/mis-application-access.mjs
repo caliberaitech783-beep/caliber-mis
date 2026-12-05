@@ -119,6 +119,9 @@ export function misRequestAllowed(session,req){
  // Salary approval: the routes check that the login is the site's RHR or Director, and whose turn it is.
  if(route==='/api/salary/review')return read;
  if(['/api/salary/review/hold','/api/salary/review/unhold','/api/salary/review/pass','/api/salary/review/approve','/api/salary/review/return','/api/salary/review/otp','/api/salary/review/otp/verify'].includes(route))return req.method==='POST';
+ // Re-run salary for the month (owner, 5 Dec 2026): the routes check the login's salary sites; the OTP goes to Mohit / Manish Chadda only.
+ if(route==='/api/salary/rerun')return read;
+ if(['/api/salary/rerun/preview','/api/salary/rerun/otp','/api/salary/rerun/otp/verify'].includes(route))return req.method==='POST';
  // Hold salary ledger and Finance bank files (payroll steps 11 to 13): the routes check that the login is the site's RHR, Director or
  // Finance; the Finance logins are named by an MIS administrator, which the route checks too.
  if(route==='/api/salary/ledger'||route==='/api/salary/bank')return read;

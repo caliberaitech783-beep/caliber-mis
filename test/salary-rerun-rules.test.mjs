@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {personChanges,schemeAction,siteDecision,rerunOtpText,rerunResultCaption,rerunResultFileName,RERUN_OTP_LOGINS,RERUN_REASON_MIN,RERUN_PREVIEW_MINUTES} from '../shared/salary-rerun.mjs';
+import {personChanges,schemeAction,siteDecision,rerunOtpText,rerunResultCaption,rerunResultFileName,rerunSignatureInput,RERUN_OTP_LOGINS,RERUN_REASON_MIN,RERUN_PREVIEW_MINUTES} from '../shared/salary-rerun.mjs';
 
 test('constants',()=>{
  assert.equal(RERUN_REASON_MIN,10);assert.equal(RERUN_PREVIEW_MINUTES,30);assert.deepEqual([...RERUN_OTP_LOGINS],['mohitchadda','manishchadda']);
@@ -48,4 +48,15 @@ test('OTP text and result caption',()=>{
  const record={month:'2026-11',sites:['Majri OC'],people:3,difference:10,askedBy:'Mohit',sanctionedAt:'2026-12-05T01:34:00Z',sanctionedBy:'Mohit Chadda'};
  assert.ok(rerunResultCaption(record).endsWith('For information: the work is done.'));
  assert.equal(rerunResultFileName(record),'Salary-re-run-2026-11-2026-12-05-0704.pdf');
+});
+test('the signature of a site: the old lock, each live run and each scheme\'s new figures, the same whatever the order or the time format',()=>{
+ const sheets={HPC:[{number:'4404',name:'X',otDays:1,toPay:100,gross:90}],FIX:[{number:'2602',name:'A',toPay:200}]};
+ const one=rerunSignatureInput({lockedAt:'2026-12-01T10:00:00.000Z',runs:[{scheme:'FIX',calc_no:'SC-0002',status:'saved'},{scheme:'HPC',calc_no:'SC-0001',status:'approved'}],sheets});
+ assert.deepEqual(one.runs,[['FIX','SC-0002','saved'],['HPC','SC-0001','approved']]);
+ assert.equal(one.oldLockedAt,'2026-12-01T10:00:00.000Z');
+ assert.equal(one.lines.HPC[0][0],'4404');assert.equal(one.lines.HPC[0].length,1+15);
+ const two=rerunSignatureInput({lockedAt:new Date('2026-12-01T10:00:00Z'),runs:[{scheme:'HPC',calc_no:'SC-0001',status:'approved'},{scheme:'FIX',calc_no:'SC-0002',status:'saved'}],sheets:{FIX:sheets.FIX,HPC:sheets.HPC}});
+ assert.equal(JSON.stringify(two),JSON.stringify(one));
+ const moved=rerunSignatureInput({lockedAt:'2026-12-01T10:00:00.000Z',runs:[],sheets:{...sheets,FIX:[{number:'2602',name:'A',toPay:201}]}});
+ assert.notEqual(JSON.stringify(moved.lines),JSON.stringify(one.lines));
 });

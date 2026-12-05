@@ -73,3 +73,14 @@ export function rerunResultCaption(record){
  return [`Pulse-II Salary re-run · ${monthLabel(record.month)}`,...shown,...(more>0?[`… and ${more} more`]:[]),`${record.people||0} people changed`,
   `Sanctioned by the OTP of ${record.sanctionedBy||CORRECTION_OTP_NAME} on ${formatDisplayDateTime(record.sanctionedAt)}`,`Asked by ${text(record.askedBy)}`,'For information: the work is done.'].join('\n').slice(0,1024);
 }
+
+// What a site's re-run is checked by between the preview and the run (hashed by the server): the old lock time, each live
+// run's [scheme, calc no., status], and per scheme the new lines as [number, …RERUN_FIELDS]. Sorted, so order never matters.
+// runs: rows of mis_salary_runs; sheets: {scheme: [line]}.
+export function rerunSignatureInput({lockedAt,runs=[],sheets={}}){
+ const at=lockedAt?new Date(lockedAt).toISOString():null,value=v=>v===undefined?null:v;
+ return {oldLockedAt:at,
+  runs:(runs||[]).map(r=>[text(r.scheme),text(r.calc_no??r.calcNo),text(r.status)]).sort((a,b)=>a.join('|').localeCompare(b.join('|'))),
+  lines:Object.fromEntries(Object.keys(sheets||{}).sort().map(scheme=>[scheme,(sheets[scheme]||[]).map(l=>[String(l?.number??''),...RERUN_FIELDS.map(f=>value(l?.[f]))])
+   .sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}))]))};
+}

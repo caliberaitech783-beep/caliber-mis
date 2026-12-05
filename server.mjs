@@ -72,6 +72,7 @@ import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-maste
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
+import {createSalaryRerun,registerSalaryRerun} from './server/routes/salary-rerun.mjs';
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
 import {createWorkingNowHr,registerWorkingNowHr} from './server/routes/working-now-hr.mjs';
 import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
@@ -8227,6 +8228,10 @@ registerSalaryBank(app,{bank:salaryBank,requireSession});
 // and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.
 const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
+// Re-run salary for the month with one OTP (owner, 5 Dec 2026): a locked month re-locked with today's rules and its sheets replaced, site by
+// site, after the OTP of Mohit / Manish Chadda; the result PDF to them, Rohit and each site's Office HR and RHR (shared/salary-rerun.mjs).
+const salaryRerun=createSalaryRerun({pool,roster:finalRoster,salary,approval:salaryApproval,bank:salaryBank,hrLoans:salaryHrLoans,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),sendPdf:sendSanctionResultPdf});
+registerSalaryRerun(app,{rerun:salaryRerun,requireSession});
 // Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
 // Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
 registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});
