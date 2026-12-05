@@ -26,6 +26,7 @@
 //     written on the day and taken from the person's payable days (gatePassCut).
 // This file holds the pure rules; server/routes/final-roster.mjs holds the tables and routes; src/final-roster.jsx the screen.
 import {employeeNumber} from './hr-employee-master.mjs';
+import {retiredEmployeeId} from './dummy-employee-ids.mjs';
 import {isDriverOrOperator} from './trip-biometric-check.mjs';
 import {scopeCovers,ALL_SITES} from './attendance-approval.mjs';
 import {monthRange,daysBetween} from './attendance-masters.mjs';
@@ -504,7 +505,10 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const leaveOf=(number,date)=>leaves.find(l=>text(l.number)===number&&l.from<=date&&date<=l.to)||null;
  const joinedOf=latestJoinings(joinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
  const master=new Map(people.map(p=>[text(p.number),p]));
- const everyone=[...new Set([...master.keys(),...onCard.keys()])];
+ // A retired shared ID (shared/dummy-employee-ids.mjs: CMLL15602 "TEASTING", owner 5 Dec 2026) is not a person: it has
+ // no line on the roster, so it is never paid. Its saved cards stay as they are, in the Caliber re-check list, until the
+ // site names the real driver or operator; that person's day then comes onto the roster from the card.
+ const everyone=[...new Set([...master.keys(),...onCard.keys()])].filter(number=>!retiredEmployeeId({employeeId:'CMPL'+number}));
  const rows=everyone.map(number=>{
   const person=master.get(number),line=onCard.get(number);
   const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
