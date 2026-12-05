@@ -32,14 +32,14 @@ import {monthRange} from '../../shared/attendance-masters.mjs';
 import {approversFor,scopeCovers,siteKey as approvalSiteKey,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,otpPeopleNames,CORRECTION_BATCH_MAX,correctionRefusal,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
-import {PH_OTP_LOGINS,PH_OTP_NAME,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayScopeLabel} from '../../shared/ph-master.mjs';
+import {PH_OTP_LOGINS,PH_OTP_NAME,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayClash,holidayTold,holidayMonthsNear} from '../../shared/ph-master.mjs';
 import {sanctionResultLogins,holidayResultRecord,holidayResultFileName,holidayResultCaption,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
 import {buildHolidayResultPdf,buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
-import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
+import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,ROSTER_FIRST_MONTH,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_public_holidays(id BIGSERIAL PRIMARY KEY,holiday_date DATE NOT NULL,name TEXT NOT NULL,scope TEXT NOT NULL,
@@ -88,6 +88,10 @@ const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' '
 const missing=error=>error?.code==='42P01'||/does not exist/.test(String(error?.message));
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+// The public holidays in HR Pulse's leave-od answer, as calendar lines of a site (hr:true).
+const hrHolidayLines=answer=>(Array.isArray(answer?.holidays)?answer.holidays:[]).filter(h=>validDate(text(h.date))&&text(h.site))
+ .map(h=>({date:text(h.date),name:clean(h.name,120)||'Public Holiday',scope:text(h.site),hr:true}));
+const monthBefore=month=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7))-2,1)).toISOString().slice(0,7);
 
 // attendanceRead({from,to,scope}): the register's answer (server/routes/manpower-report-api.mjs).
 // hrPunches({from,to}): HR Pulse's machine punches; readIndex(pool): the employee lists by CMLL number.
@@ -216,12 +220,12 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const vtc=(Array.isArray(answer?.vtc)?answer.vtc:[]).filter(mine).map(v=>({number:employeeNumber(v.number||v.employeeCode),from:text(v.from),to:text(v.to),centre:clean(v.centre,120)}));
   const gatePasses=(Array.isArray(answer?.gatePasses)?answer.gatePasses:[]).filter(mine).filter(g=>validDate(text(g.date))&&Number(g.minutes)>0)
    .map(g=>({number:employeeNumber(g.number||g.employeeCode),date:text(g.date),minutes:Math.round(Number(g.minutes)),out:clean(g.out,5),back:clean(g.back,5),type:clean(g.type,40),...(typeof g.cut==='boolean'?{cut:g.cut}:{})}));
-  const holidays=(Array.isArray(answer?.holidays)?answer.holidays:[]).filter(h=>validDate(text(h.date))&&text(h.site))
-   .map(h=>({date:text(h.date),name:clean(h.name,120)||'Public Holiday',scope:text(h.site),hr:true}));
+  const holidays=hrHolidayLines(answer);
   // Joining dates (owner, 4 Dec 2026): a holiday before the first working day is never paid (creditHolidays).
-  // joinedEarlier: numbers whose HR Pulse joining date is on or before the first date asked (shared/joining-date.mjs).
+  // joinedEarlierDates / joinedEarlier: HR Pulse joining dates on or before the first date asked, with the real date
+  // (owner, 5 Dec 2026: the date HR Pulse holds is the date shown; shared/joining-date.mjs).
   const joinings=[...(Array.isArray(answer?.joinings)?answer.joinings:[]).filter(mine).map(j=>({number:employeeNumber(j.number||j.employeeCode),date:text(j.date)})).filter(j=>validDate(j.date)),
-   ...earlierJoinings(answer?.joinedEarlier,range.from,employeeNumber).filter(j=>numbers.has(j.number))];
+   ...earlierJoinings(answer?.joinedEarlier,range.from,employeeNumber,answer?.joinedEarlierDates).filter(j=>numbers.has(j.number))];
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
   return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,joinings,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length,joinings:joinings.length}};
  }
@@ -364,9 +368,42 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const held=await lockedUnder(db,entry.scope,entry.date.slice(0,7));
   if(held.length)throw fail(423,`The roster of ${held.join(', ')} for ${monthLabel(entry.date.slice(0,7))} is locked for salary. A Director unlocks it first.`);
  };
- const holidayTaken=async(db,entry)=>{
-  if((await db.query('SELECT 1 FROM mis_public_holidays WHERE deleted_at IS NULL AND holiday_date=$1::date AND scope=$2',[entry.date,entry.scope])).rows.length)throw fail(409,`${holidayScopeLabel(entry.scope)} already has a holiday on ${entry.date}.`);
+ // ---- No double (owner, 5 Dec 2026: "show me how many holidays we have already marked. Otherwise, it should not become
+ // double") ---- The holidays already marked are the PH Master's own lines and the older list HR Pulse still sends.
+ // HR Pulse answers a month at a time (its feed takes 31 days at most). A month's answer is kept 5 minutes, a month
+ // before the current one an hour.
+ const hrHolidayMonths=new Map();
+ async function hrHolidaysOf(month){
+  const hit=hrHolidayMonths.get(month);
+  if(hit&&hit.until>now())return hit.holidays;
+  const range=monthRange(month),list=hrHolidayLines(await hrLeaveOd({from:range.from,to:range.to}));
+  hrHolidayMonths.set(month,{until:now()+(month<today().slice(0,7)?60:5)*60_000,holidays:list});
+  return list;
+ }
+ // months: ['YYYY-MM'] → {holidays, missing: the months HR Pulse did not answer for}
+ async function hrHolidaysIn(months){
+  const read=await Promise.all(months.map(month=>hrHolidaysOf(month).then(list=>({month,list}),error=>({month,error}))));
+  return {holidays:read.flatMap(r=>r.list||[]),missing:read.filter(r=>r.error).map(r=>r.month)};
+ }
+ // One line of a request against what is already marked (shared/ph-master.mjs holidayClash): the same date, or the same
+ // name in the year, is refused; another holiday of the site in the same month or within 7 days passes only with
+ // second:true. → the holidays it is second to. others: HR Pulse's lines, read when the OTP is asked.
+ const holidayDoubles=async(db,entry,name,others=[])=>{
+  const {rows}=await db.query('SELECT holiday_date::text AS date,name,scope FROM mis_public_holidays WHERE deleted_at IS NULL');
+  const clash=holidayClash({scope:entry.scope,date:entry.date,name},[...rows,...others]);
+  if(clash&&(clash.kind!=='near'||entry.second!==true))throw fail(409,clash.message);
+  return clash?clash.with:[];
  };
+ // Every holiday already marked, for the PH Master panel: its own lines of every month, and HR Pulse's list from
+ // November 2026 to the current month (the latest 12 months at most; older rosters are locked for salary). HR Pulse's
+ // lines are shown under the site's Pulse-II name ("Sasti OB" → Sasti OC).
+ async function markedHolidays({scope}){
+  const own=(await holidays()).filter(h=>h.scope==='*'||REGION_DATA.some(r=>r.code===h.scope)||siteAllowed(scope,h.scope));
+  const months=[];
+  for(let month=today().slice(0,7);month>=ROSTER_FIRST_MONTH&&months.length<12;month=monthBefore(month))months.unshift(month);
+  const hr=await hrHolidaysIn(months);
+  return {holidays:own,hrHolidays:hr.holidays.filter(h=>siteAllowed(scope,h.scope)).map(h=>({...h,scope:SITES.find(site=>scopeCovers(h.scope,site))||h.scope})).sort((a,b)=>a.date.localeCompare(b.date)||a.scope.localeCompare(b.scope)),hrMonths:months,hrMissing:hr.missing};
+ }
  const publicHolidayRequest=row=>row&&({id:row.id,action:row.action,name:row.name,items:row.items||[],reason:row.reason||'',by:row.requested_name||row.requested_by,login:row.requested_by,at:row.requested_at,
   sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,status:row.status});
  async function sendHolidayRequest({action,holidayName,items,reason='',login,name}){
@@ -387,8 +424,16 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(checked.error)throw fail(400,checked.error);
   for(const entry of checked.items)holidayPlace(entry,scope,administrator,'entered');
   await ensure();
-  for(const entry of checked.items){await holidayHeld(pool,entry);await holidayTaken(pool,entry);}
-  return sendHolidayRequest({action:'add',holidayName:checked.name,items:checked.items.map(({date,scope:s})=>({date,scope:s})),login,name});
+  // HR Pulse's list is read for the months each date touches; unread, a double cannot be ruled out, so nothing is sent.
+  const hr=await hrHolidaysIn([...new Set(checked.items.filter(entry=>!entry.wide).flatMap(entry=>holidayMonthsNear(entry.date)))].filter(month=>month>=ROSTER_FIRST_MONTH));
+  if(hr.missing.length)throw fail(503,`The holidays HR Pulse holds for ${hr.missing.map(monthLabel).join(', ')} could not be read just now, so a double holiday cannot be ruled out. Try again in a minute.`);
+  const items=[];
+  for(const entry of checked.items){
+   await holidayHeld(pool,entry);
+   const besides=await holidayDoubles(pool,entry,checked.name,hr.holidays);
+   items.push({date:entry.date,scope:entry.scope,...(besides.length?{second:true,also:besides.map(holidayTold).join(' and ')}:{})});
+  }
+  return sendHolidayRequest({action:'add',holidayName:checked.name,items,login,name});
  }
  // Removing a holiday needs the same OTP. A waiting request for the same holiday is replaced.
  async function requestHolidayRemoval({id,reason,login,name,scope,administrator}){
@@ -428,7 +473,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    try{
     for(const item of items){
      await holidayHeld(client,item);
-     if(row.action==='add')await holidayTaken(client,item);
+     if(row.action==='add')await holidayDoubles(client,item,row.name);
      else if(!(await client.query('SELECT 1 FROM mis_public_holidays WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[item.id])).rows.length)throw fail(404,'This holiday is not in the calendar any more.');
     }
    }catch(error){if(!error.status)throw error;stop=error;}
@@ -739,7 +784,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
+ return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
@@ -784,6 +829,8 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
   res.json(result);
  }));
  app.get('/api/final-roster/holidays',...protect,wrap(async(req,res)=>{
+  // ?marked=1: every holiday already marked, the PH Master's and HR Pulse's, for the PH Master panel.
+  if(req.query?.marked){res.json(await roster.markedHolidays({scope:req.logBookScope}));return;}
   const range=monthRange(month(req));
   res.json({holidays:(await roster.holidays(undefined,range||{})).filter(h=>h.scope==='*'||REGION_DATA.some(r=>r.code===h.scope)||siteAllowed(req.logBookScope,h.scope))});
  }));
