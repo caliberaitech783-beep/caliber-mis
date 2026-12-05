@@ -35,8 +35,8 @@ export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({poo
    .map(h=>({date:text(h.date),name:text(h.name).slice(0,120)||'Public Holiday',scope:text(h.site),hr:true}));
   const joinings=(Array.isArray(answer?.joinings)?answer.joinings:[]).map(j=>({number:employeeNumber(j?.number||j?.employeeCode),date:text(j?.date),site:text(j?.site)}))
    .filter(j=>j.number&&validDate(j.date));
-  // Numbers whose HR Pulse joining date is on or before `from` (shared/joining-date.mjs); they carry no site.
-  joinings.push(...earlierJoinings(answer?.joinedEarlier,from,employeeNumber));
+  // HR Pulse joining dates on or before `from`, with the real date (shared/joining-date.mjs); they carry no site.
+  joinings.push(...earlierJoinings(answer?.joinedEarlier,from,employeeNumber,answer?.joinedEarlierDates));
   return {holidays,joinings};
  }
  // Every holiday of the dates, for every site; the route keeps only the login's. Kept 5 minutes (HR's answer is a month).
@@ -55,7 +55,7 @@ export function createRegisterHolidays({pool,hrLeaveOd=createHrEmployeeSync({poo
 
 export const holidaysOfScope=(holidays,scope)=>holidays.filter(h=>h.scope===ALL_SITES||REGION_DATA.some(r=>r.code===h.scope)||siteAllowed(scope,h.scope));
 // The joining dates of the login's sites only (the site HR Pulse holds for the person); a line with no site is not sent.
-export const joiningsOfScope=(joinings=[],scope)=>joinings.filter(j=>j.earlier===true||j.site&&siteAllowed(scope,hrSiteName(j.site)||j.site)).map(({number,date,earlier})=>earlier===true?{number,date,earlier:true}:{number,date});
+export const joiningsOfScope=(joinings=[],scope)=>joinings.filter(j=>j.earlier===true||j.exact===true||j.site&&siteAllowed(scope,hrSiteName(j.site)||j.site)).map(({number,date,earlier})=>earlier===true?{number,date,earlier:true}:{number,date});
 
 export function registerRegisterHolidays(app,{pool,protect,holidays=createRegisterHolidays({pool})}){
  app.get('/api/reports/manpower/holidays',...protect,async(req,res,next)=>{

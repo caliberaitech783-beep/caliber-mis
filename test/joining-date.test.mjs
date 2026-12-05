@@ -84,6 +84,18 @@ test("the register's read sends HR Pulse's joining dates only, for the login's s
 });
 
 // Owner, 4 Dec 2026: "since the employee master is in HR, we will upload there and then MIS will autofetch it from HR".
+test('hard rule (owner, 5 Dec 2026): an HR Pulse joining date before the month is shown as HR Pulse holds it, never as 1 Nov',()=>{
+ const digits=value=>String(value??'').replace(/\D/g,'');
+ const lines=earlierJoinings(['CMPL21365','CMPL30','CMPL40'],'2026-11-01',digits,[{number:'21365',date:'2023-03-14',site:'Majri OB'},{number:'30',date:'2026-11-01'},
+  {number:'50',date:'2026-11-09'},{number:'60',date:'14/03/23'}]);
+ assert.deepEqual(lines,[{number:'21365',date:'2023-03-14',exact:true},{number:'30',date:'2026-11-01',exact:true},{number:'40',date:'2026-11-01',earlier:true}],
+  'a real date wins over the number alone; a date after the first date asked, or one that cannot be read, is not taken here');
+ const p=staff({joinings:lines});
+ assert.deepEqual([p.days['2026-11-08'].mark,p.payableDays,p.joinedOn,p.joinedFrom],['PH-P',23,'2023-03-14','hr'],'the same pay as before, with the real date');
+ assert.deepEqual(joiningsOfScope(lines,{sites:['sasti ob']}),[{number:'21365',date:'2023-03-14'},{number:'30',date:'2026-11-01'},{number:'40',date:'2026-11-01',earlier:true}]);
+ assert.deepEqual(earlierJoinings(['21365'],'2026-11-01'),[{number:'21365',date:'2026-11-01',earlier:true}],'an HR Pulse that sends no dates yet reads as before');
+});
+
 test('HR Pulse holds an earlier joining date (joinedEarlier): the first date asked stands in, Diwali is paid',()=>{
  assert.deepEqual(earlierJoinings(['CMPL21365','21365','',null],'2026-11-01',value=>String(value??'').replace(/\D/g,'')),[{number:'21365',date:'2026-11-01',earlier:true}]);
  assert.deepEqual(earlierJoinings(['21365'],'bad'),[]);

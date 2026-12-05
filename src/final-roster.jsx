@@ -18,7 +18,7 @@ import './final-roster.css';
 const count=value=>Number(value||0).toLocaleString('en-IN');
 const shortDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
 const fullDate=date=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(0,4):'';
-const JOINED_SHORT={hr:'HR Pulse',earlier:'HR Pulse, or earlier',assumed:'Assumed'};
+const JOINED_SHORT={hr:'HR Pulse',earlier:'HR Pulse, or earlier',assumed:'Assumed: none in HR Pulse'};
 const weekday=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'});
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 // After a critical OTP the server sends the result PDF on Telegram (shared/sanction-results.mjs); the notice says to how many.
@@ -84,8 +84,10 @@ export default function FinalRoster({session,ReportSection}){
  const holidayDates=new Set((roster?.holidays||[]).map(h=>h.date));
  const rosterColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'category',label:'Category',value:r=>CATEGORY_LABEL[r.category]},
-  // Joining date (owner, 4 Dec 2026): HR Pulse's, else the ERP Excel's, else 1 Nov 2026 assumed (shared/joining-date.mjs).
+  // Joining date (owner, 5 Dec 2026, hard rule): only HR Pulse's, shown as HR Pulse holds it; 1 Nov 2026 assumed only
+  // while HR Pulse holds none (shared/joining-date.mjs). Where it comes from is a column of its own, so the Excel says it.
   {key:'joined',label:'Joined',value:r=>r.joinedOn||'',render:r=>r.joinedOn?<span>{fullDate(r.joinedOn)}<span className="cr-sub">{JOINED_SHORT[r.joinedFrom]||''}</span></span>:''},
+  {key:'joinedFrom',label:'Joining date from',value:r=>r.joinedOn?JOINED_SHORT[r.joinedFrom]||'':''},
   ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
   ...DAY_COLUMNS,...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
