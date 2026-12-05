@@ -39,7 +39,7 @@ import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
-import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
+import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_public_holidays(id BIGSERIAL PRIMARY KEY,holiday_date DATE NOT NULL,name TEXT NOT NULL,scope TEXT NOT NULL,
@@ -334,7 +334,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  // OT days of an other-staff person for the month, entered by HR with a reason (a punch carries no trips or hours).
  async function staffOt({site,month,number,days,reason,login,name}){
   const at=place(site,month),who=lower(login),why=clean(reason,500),no=employeeNumber(number),count=Number(days);
-  if(!OT_PAID)throw fail(409,'OT is not calculated for now, so OT days cannot be entered.');
+  if(!STAFF_OT_PAID)throw fail(409,'OT days of other staff are not entered for now. A driver\'s or operator\'s OT comes from the shifts of the trip cards.');
   if(!no)throw fail(400,'Choose the employee.');
   if(!Number.isInteger(count)||count<0||count>STAFF_OT_MAX_DAYS)throw fail(400,`OT days are a whole number from 0 to ${STAFF_OT_MAX_DAYS}.`);
   if(why.length<REASON_MIN)throw fail(400,`Write why (at least ${REASON_MIN} letters). It is kept for audit.`);
