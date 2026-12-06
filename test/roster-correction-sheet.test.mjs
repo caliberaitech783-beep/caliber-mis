@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS} from '../shared/roster-correction-sheet.mjs';
+import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS,correctionTemplateSheets} from '../shared/roster-correction-sheet.mjs';
 import {CORRECTION_REASONS,CORRECTION_BATCH_MAX} from '../shared/roster-correction.mjs';
 
 const days=[];for(let d=1;d<=30;d++)days.push('2026-11-'+String(d).padStart(2,'0'));
@@ -53,9 +53,20 @@ test('one date, many people: who can be made Absent, and who Present',()=>{
  assert.deepEqual(peopleToChange(people,'2026-11-12','A'),[]);
 });
 
+test('the download template has the exact upload columns, a blank entry sheet and a separate labelled example',()=>{
+ const sheets=correctionTemplateSheets();
+ assert.deepEqual(sheets.map(sheet=>sheet.name),['Corrections','Example - do not upload','Instructions']);
+ assert.deepEqual(sheets[0].columns.map(column=>column.label),CORRECTION_SHEET_HEADINGS);
+ assert.deepEqual(sheets[0].rows,[]);assert.equal(sheets[0].includeSerial,false);
+ assert.match(sheets[1].headerRows[0][0],/EXAMPLE ONLY.*do not upload/i);
+ assert.deepEqual(sheets[1].rows[0],['CMLL20658','09-11-2026','P','3','Biometric punch was not recorded']);
+ assert.match(sheets[2].rows.map(row=>row.join(' ')).join('|'),/DD-MM-YYYY.*only A.*1 to 6.*Minimum 10.*one row per Employee ID and date/i);
+});
+
 test('the screen: many people under one request, and the list of every change',()=>{
  const page=readFileSync(new URL('../src/final-roster.jsx',import.meta.url),'utf8');
  assert.match(page,/function CorrectMany\(/);assert.match(page,/\/api\/final-roster\/correction\/many/);
  assert.match(page,/function CorrectionAudit\(/);assert.match(page,/\/api\/final-roster\/corrections\?month=/);
  assert.match(page,/Present \/ Absent changes/);
+ assert.match(page,/Download Excel Template/);assert.match(page,/Final-Attendance-Correction-Template\.xlsx/);
 });
