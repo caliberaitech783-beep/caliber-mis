@@ -436,12 +436,13 @@ test('the result PDF goes after every change, to everyone on the MIS Telegram bo
 async function changeScreen(){
  const code=(await transformWithOxc(source('src/site-sheet-otp-change.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,''),'site-sheet-otp-change.jsx',{jsx:{runtime:'classic'}})).code;
  const env={React,dmy,kindLabel,...rules,employeeNumber,CORRECTION_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({})};
- const parts=new Function(...Object.keys(env),code+'\n;return {ChangesMade,DualChip,DoneMoneyLine};')(...Object.values(env));
+ const parts=new Function(...Object.keys(env),code+'\n;return {ChangesMade,DualChip,DoneMoneyLine,OtpChangeDialog};')(...Object.values(env));
  const h=React.createElement;
  const ReportSection=({title,rows=[],columns=[],controls=null,emptyMessage,children})=>h('section',{'data-title':title},h('h2',null,title),controls,
   children||h('table',null,h('thead',null,h('tr',null,columns.map(column=>h('th',{key:column.key},column.label)))),
    h('tbody',null,rows.length?rows.map((row,index)=>h('tr',{key:index},columns.map(column=>h('td',{key:column.key},column.render?column.render(row):String(column.value(row)))))):h('tr',null,h('td',null,emptyMessage)))));
- return {draw:props=>renderToStaticMarkup(h(parts.ChangesMade,{ReportSection,site:'Sasti OC',period:'10-11-2026 to 10-11-2026',ticked:{},onTick(){},onTakeBack(){},...props})),
+ return {ask:props=>renderToStaticMarkup(h(parts.OtpChangeDialog,{session:{},site:'Sasti OC',onDone(){},onCancel(){},...props})),
+  draw:props=>renderToStaticMarkup(h(parts.ChangesMade,{ReportSection,site:'Sasti OC',period:'10-11-2026 to 10-11-2026',ticked:{},onTick(){},onTakeBack(){},...props})),
   total:changes=>renderToStaticMarkup(h(parts.DoneMoneyLine,{changes}))};
 }
 test('the list of changes as drawn: two colours on every change, the legend above the table, amounts only for salary logins',async()=>{
@@ -478,4 +479,19 @@ test('the list of changes as drawn: two colours on every change, the legend abov
  assert.match(page,/<ChangesMade [^>]*changes=\{made\.list\} money=\{made\.money\}/);
  assert.match(page,/The result PDF \(English and Hindi\) is sent to /);
  for(const name of ['orange','pink','purple','blue','black','green'])assert.ok(css.includes(`.ssc-dual-${name}{background:${SHEET_TONE_HEX[name]}}`),'the screen and the PDF use the same '+name);
+});
+
+// Owner, 6 Dec 2026 ("no detail of driver given from the sheet or from pulse-2"): the OTP window listed only how many
+// lines it changes. It names every person, date and shift, the sheet beside Pulse-II, before the OTP is asked.
+test('the OTP window lists the people, dates and shifts it changes',async()=>{
+ const {ask}=await changeScreen();
+ const line=(id,name,kind,extra={})=>({row:2,id,name,pulseName:name,designation:'TIPPER DRIVER',kind,date:'2026-11-10',shift:'S1',sheetSays:'P',pulseSays:'No trip card',books:'',site:'Sasti OC',...extra});
+ const present=ask({to:'P',lines:[line('CMPL902001','RAM DRIVER','noCard'),line('CMPL902002','SHYAM DRIVER','noCard',{date:'2026-11-11',shift:'S2'})]});
+ assert.match(present,/class="ssc-ask ssc-ask-wide"/);
+ assert.ok(present.includes('The people this OTP changes · 2'));
+ for(const words of ['<td>CMPL902001</td><td>RAM DRIVER</td><td>TIPPER DRIVER</td><td>10-11-2026</td><td>Shift A</td><td>P</td><td>No trip card</td>','<td>CMPL902002</td><td>SHYAM DRIVER</td><td>TIPPER DRIVER</td><td>11-11-2026</td><td>Shift B</td>','<b>Present</b>'])assert.ok(present.includes(words),words);
+ const absent=ask({to:'A',lines:[line('CMPL902003','HARI DRIVER','card',{sheetSays:'A',pulseSays:'Duty in Shift A',books:'TC-77'})]});
+ assert.ok(absent.includes('<td>A</td><td>Duty in Shift A</td><td>TC-77</td><td><b>Absent</b></td>'));
+ const back=ask({to:'back',changes:[{id:'c1',employeeId:'CMPL902001',employeeName:'RAM DRIVER',date:'2026-11-10',shift:'S1',site:'Sasti OC',mark:'present',sheetKind:'noCard'}]});
+ assert.ok(back.includes('The changes this OTP takes back · 1')&&back.includes('<td>CMPL902001</td><td>RAM DRIVER</td><td>10-11-2026</td><td>Shift A</td>'));
 });
