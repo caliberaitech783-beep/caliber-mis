@@ -76,14 +76,19 @@ test('all operational reports use shared controls with full filtered data, prese
       assert.equal(again.props.approvedRules,screen.props.approvedRules,'the same list at each draw, so the trips are not worked out again');
       continue;
     }
-    if(['timing','loading'].includes(id)){
-      const [screen]=nodes(tree,id==='timing'?TripTimingReport:LoadingMachineReport);
-      assert.ok(screen,id+' draws its screen');
-      assert.equal(typeof screen.props.onState,'function',id);
-      assert.equal(screen.props.records,undefined,id+': the cards are not read in the browser');
-      assert.equal(screen.props.dataReady,false,id+': nothing to export before the answer');
-      const [rows]=nodes(tree,ReportSection);
-      assert.deepEqual([rows.props.rows,rows.props.dataReady],[[],false],id);
+    // The same evening ("do the same old way for loading chart also and all the connected report"): Loading (Chart)
+    // too. Its four tabs are worked out in the browser from the same download; it tells the server nothing.
+    if(id==='loading'){
+      const [screen]=nodes(tree,LoadingMachineReport);
+      assert.ok(screen,'loading draws its screen');
+      assert.equal(screen.props.onState,undefined,'loading: no press goes to the server');
+      assert.equal(screen.props.served,undefined,'loading: no step comes from the server');
+      assert.equal(screen.props.records.length,selected.length,'loading: every card of the filters is worked out in the browser');
+      assert.deepEqual(Object.keys(screen.props).filter(key=>['assets','fleet','batches','pulseBreakdowns','pulseBreakdownsError'].includes(key)).sort(),['assets','batches','fleet','pulseBreakdowns','pulseBreakdownsError'],'loading: the masters, batches, fleet and Pulse breakdowns of the download');
+      // The "All machines list" tab is the table built here from the same cards.
+      const [rows]=nodes(screen.props.rowsView,ReportSection);
+      assert.deepEqual(rows.props.rows,expected.rows,'loading: All machines list');
+      assert.deepEqual(rows.props.columns.map(c=>c.label),expected.columns,'loading: All machines list columns');
       continue;
     }
     if(hasReportSteps(id)){

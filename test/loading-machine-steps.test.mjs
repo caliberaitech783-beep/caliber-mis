@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {BANDS,machineShifts,summarise,loadingLines,shiftsNotWorked,groupKey} from '../shared/loading-machine-report.mjs';
 import {bdLines,summariseBd,machineShiftLines,MISMATCH_KINDS} from '../shared/bd-hours-report.mjs';
 import {tripEntries} from '../shared/trip-timing-report.mjs';
-import {EVERY,canDraw,stripOrder,loadingView,bdView} from '../shared/loading-machine-steps.mjs';
+import {EVERY,canDraw,stripOrder,loadingView,bdView,cardRowsOf} from '../shared/loading-machine-steps.mjs';
 import {reading,assertPlain} from './helpers/report-steps-reading.mjs';
 
 // Today's inline code of LoadingMachineReport (src/loading-machine-report.jsx before 3 Dec 2026), kept as the reference.
@@ -102,6 +102,42 @@ test('loadingView is the screen\'s own working at every step, chip and filter',(
  }
  assert.ok(compared>500,compared+' views compared');
  assert.ok(strips>0&&bdOpened>0&&cardsOpened>0,JSON.stringify({strips,bdOpened,cardsOpened}));
+});
+
+// Owner, 6 Dec 2026 ("do the same old way for loading chart also"): the screen works its steps out itself again, and its
+// last step, a trip card, from that card alone, so it opens at once (every trip of 11 days took about two seconds a press).
+test('a trip card worked out alone has the rows the whole reading gives it; only the overlaps with other cards are left unmarked',()=>{
+ const every=tripEntries(records),rowsOfCard=cardRowsOf(records);
+ const withoutOverlaps=list=>list.map(({overlaps,...row})=>row);
+ let cards=0,rows=0;
+ for(const record of records){
+  if(record.kind!=='vehicle')continue;
+  const whole=every.filter(e=>e.recordId===String(record.id)),alone=rowsOfCard(record.id);
+  assert.deepEqual(alone,withoutOverlaps(whole),'card '+record.id);
+  assert.ok(alone.every(e=>!('overlaps' in e)));
+  cards++;rows+=alone.length;
+ }
+ assert.ok(cards>10&&rows>cards,cards+' cards, '+rows+' trip rows');
+ assert.deepEqual(rowsOfCard('no such card'),[]);
+ // An equipment card has no trip rows of its own.
+ const equipment=records.find(r=>r.kind!=='vehicle');
+ if(equipment)assert.deepEqual(rowsOfCard(equipment.id),[]);
+ // The view takes the card's rows from it, and is otherwise the view worked out from every trip.
+ const state={site:EVERY,category:{key:EVERY},item:{key:EVERY},card:String(records.find(r=>r.kind==='vehicle').id)};
+ const fromAll=loadingView(entries,state,records),fromOne=loadingView(entries,state,records,rowsOfCard);
+ assert.ok(fromOne.cardRows.length>0);
+ assert.deepEqual(fromOne,{...fromAll,cardRows:withoutOverlaps(fromAll.cardRows)});
+});
+
+test('a trip card worked out alone names its site as the whole reading names it',()=>{
+ const vehicle=records.find(r=>r.kind==='vehicle'&&(r.trips||[]).length);
+ const other=String(vehicle.location).toLowerCase()===vehicle.location?String(vehicle.location).toUpperCase():String(vehicle.location).toLowerCase();
+ // One card writes the site in another case; every other card of the site keeps the usual spelling.
+ const mixed=records.map(r=>r===vehicle?{...r,location:other}:r);
+ const whole=tripEntries(mixed).filter(e=>e.recordId===String(vehicle.id)),alone=cardRowsOf(mixed)(vehicle.id);
+ assert.ok(whole.length>0);
+ assert.notEqual(whole[0].site,other,'the reading names the site by its usual spelling');
+ assert.deepEqual(alone.map(e=>e.site),whole.map(e=>e.site));
 });
 
 test('bdView is the BD tabs\' own working at every step and kind',()=>{
