@@ -30,8 +30,8 @@ import {readAttendanceFile,sheetApi} from './attendance-sheet-run.mjs';
 import {SELECT_BY,readSiteSheetData,selectionOf,siteSheetView,siteSheetWorkbook} from './site-sheet-run.mjs';
 import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx';
 import {downloadBlob} from './download-history.mjs';
-import {DecisionButton,DecisionDialog,UndoOtpDialog,ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
-import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
+import {DecisionButton,DecisionDialog,DeleteDialog,UndoOtpDialog,ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
+import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections} from '../shared/site-sheet-saved.mjs';
 import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {sheetAnswerAfterChange} from '../shared/site-sheet-otp-change.mjs';
@@ -56,9 +56,12 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const [book,setBook]=useState(SHEET_TABS[0].key);
  const [tabs,setTabs]=useState(()=>Object.fromEntries(SHEET_TABS.map(b=>[b.key,blankTab()])));
  // Owner, 5 Dec 2026: every Check is saved (src/site-sheet-saved.jsx). busy: the id of the saved check being opened or deleted.
- const [saved,setSaved]=useState({list:null,error:'',showDeleted:false,busy:''});
+ // otp: false only for Mohit Chadda / Manish Chadda, who delete without an OTP. note: what the last Delete did.
+ const [saved,setSaved]=useState({list:null,error:'',note:'',otp:true,showDeleted:false,busy:''});
+ // Owner, 6 Dec 2026: two sub tabs above the page's text: "Upload" (the sheet, the site, Check) and "Saved data site wise".
+ const [pane,setPane]=useState('upload');
  const wantDeleted=useRef(false);
- const loadSaved=shown=>{if(typeof shown==='boolean')wantDeleted.current=shown;const deleted=wantDeleted.current;return savedChecksApi.list(session,deleted).then(list=>setSaved(s=>({...s,list,error:'',showDeleted:deleted})),e=>setSaved(s=>({...s,list:s.list||[],error:e.message,showDeleted:deleted})));};
+ const loadSaved=shown=>{if(typeof shown==='boolean')wantDeleted.current=shown;const deleted=wantDeleted.current;return savedChecksApi.list(session,deleted).then(({list,otp})=>setSaved(s=>({...s,list,otp,error:'',showDeleted:deleted})),e=>setSaved(s=>({...s,list:s.list||[],error:e.message,showDeleted:deleted})));};
  useEffect(()=>{loadSaved(false);},[session.token]);
  useEffect(()=>{
   let live=true;
@@ -117,18 +120,18 @@ export default function SiteSheetTripCard({session,ReportSection}){
   setSaved(s=>({...s,busy:''}));
  };
  // Delete keeps the check with who, when and why (Show deleted). The result on screen stays, no longer tied to it.
- // The reason is asked in the page's own window (ReasonDialog); a refusal is shown there and the window stays open.
+ // Owner, 6 Dec 2026: only with the OTP of Mohit / Manish Chadda (their own logins delete with the reason alone);
+ // several ticked checks go under one OTP. The window (DeleteDialog) asks the reason, sends the OTP and takes it.
  const [ask,setAsk]=useState(null);
- const deleteSaved=row=>setAsk({kind:'delete',row,busy:false,error:''});
- const confirmDelete=async reason=>{
-  const row=ask.row;
-  setAsk(a=>({...a,busy:true,error:''}));
-  try{
-   await savedChecksApi.remove(session,row.id,reason);
-   setTabs(all=>Object.fromEntries(Object.entries(all).map(([key,t])=>[key,t.run.done?.saved?.id===row.id?{...t,run:{...t.run,done:{...t.run.done,saved:null,sortedLines:{},decisions:{}}}}:t])));
-   setAsk(null);
-   await loadSaved();
-  }catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
+ const [pickedSaved,setPickedSaved]=useState({}),[deleting,setDeleting]=useState(null);
+ const tickSaved=(ids,on)=>setPickedSaved(old=>{const next={...old};for(const id of ids){if(on)next[id]=true;else delete next[id];}return next;});
+ const deleteSaved=rows=>{if(rows.length)setDeleting(rows);};
+ const afterDelete=async done=>{
+  const gone=new Set((done.deleted||[]).map(check=>check.id));
+  setTabs(all=>Object.fromEntries(Object.entries(all).map(([key,t])=>[key,gone.has(t.run.done?.saved?.id)?{...t,run:{...t.run,done:{...t.run.done,saved:null,sortedLines:{},decisions:{}}}}:t])));
+  setDeleting(null);setPickedSaved({});
+  setSaved(s=>({...s,note:many(gone.size,'saved check')+' deleted'+(done.otpFrom?' with the OTP of '+done.otpFrom:'')+'. '+(gone.size===1?'It is':'They are')+' kept under Show deleted.'}));
+  await loadSaved();
  };
  // Each tab's result is worked out from what that tab read; only its own batch and dates work it out again.
  const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB'),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter]);
@@ -299,14 +302,18 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const where=pick.all?'All dates':dmy(pick.date)+' · '+shiftName(pick.shift);
 
  return <div className={'asc-page ssc-page'+(allGreen?' ssc-all-green':'')}>
-  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under Saved checks, with only the EMP. ID, name, designation and marks of the sheet. A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP of {CORRECTION_OTP_NAME}.</p>
-  <SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved}/>
-  {ask?.kind==='delete'&&<ReasonDialog key={'delete-'+ask.row.id} title="Delete this saved check?" about={ask.row.site+' · '+ask.row.book+' · '+ask.row.period+'. It is kept under Show deleted with your name, the time and this reason; nothing is erased.'} label="Why is it deleted?" min={DELETE_REASON_MIN} confirmLabel="Delete the check" danger busy={ask.busy} error={ask.error} onConfirm={confirmDelete} onCancel={()=>setAsk(null)}/>}
+  <div className="ssc-panes" role="tablist" aria-label="Site Sheet vs Trip Card">
+   <button type="button" role="tab" aria-selected={pane==='upload'} onClick={()=>setPane('upload')}>Upload</button>
+   <button type="button" role="tab" aria-selected={pane==='saved'} onClick={()=>setPane('saved')}>Saved data site wise{saved.list?' ('+saved.list.filter(c=>!c.deleted).length+')':''}</button>
+  </div>
+  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under <b>Saved data site wise</b>, with only the EMP. ID, name, designation and marks of the sheet. A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP of {CORRECTION_OTP_NAME}.</p>
+  {pane==='saved'&&<SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved} ticked={pickedSaved} onTick={tickSaved} needsOtp={saved.otp}/>}
+  {deleting&&<DeleteDialog key={'delete-'+deleting.map(r=>r.id).join('-')} session={session} rows={deleting} needsOtp={saved.otp} onDone={afterDelete} onCancel={()=>setDeleting(null)}/>}
   {ask?.kind==='sorted'&&<ReasonDialog key={'sorted-'+ask.key} title="Mark this mismatch sorted?" about={[ask.line.id,ask.line.name||ask.line.pulseName,dmy(ask.line.date)].filter(Boolean).join(' · ')+'. The tick stays when this check is compared again.'} label="How was it corrected? (optional)" confirmLabel="Mark sorted" busy={ask.busy} error={ask.error} onConfirm={confirmTick} onCancel={()=>setAsk(null)}/>}
   {ask?.kind==='decide'&&<DecisionDialog key={'decide-'+ask.key} about={ask.about} problem={ask.problem} busy={ask.busy} error={ask.error} onDecide={confirmDecide} onCancel={()=>setAsk(null)}/>}
   {ask?.kind==='undo'&&<UndoOtpDialog key={'undo-'+ask.key} session={session} checkId={ask.id} itemKey={ask.key} about={ask.about} held={ask.held} counts={undoCounts} onDone={afterUndo} onCancel={()=>setAsk(null)}/>}
   {change&&<OtpChangeDialog key={'change-'+change.to} rates={rates} session={session} site={doneSite} to={change.to} lines={tickedLines} changes={change.changes||[]} onDone={afterChange} onCancel={()=>setChange(null)}/>}
-  <section className="ssc-books" aria-label="Log book of the sheet">
+  {pane==='upload'&&<><section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
    <div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">
     {SHEET_TABS.map(b=>{const note=noteOf(b.key);return <button key={b.key} type="button" role="tab" className={b.key===ALL_SHEETS.key?'ssc-book-all':undefined} aria-selected={book===b.key} onClick={()=>setBook(b.key)}>
@@ -345,7 +352,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
     {run.busy&&<p className="asc-note" role="status">Reading Pulse-II attendance of these dates. A full month takes up to a minute.</p>}
     {!sheet&&!file.busy&&<p className="asc-hint">Choose the {name} Excel file first.</p>}{sheet&&!site&&<p className="asc-hint">Select the site.</p>}
    </section>
-  </div>
+  </div></>}
   {run.error&&<p className="asc-error" role="alert">{run.error}</p>}
   {misplaced?.mixed&&<p className="ssc-mixed-sheet" role="status">This file holds the people of other log books too, as one sheet for the whole site does. The {book} result below covers the <b>{many(misplaced.judged,'person','people')} compared with {book} trip cards</b>. {misplaced.books.map(b=>b.people+' belong to '+b.book).join(', ')}{misplaced.shared?' ('+misplaced.shared+' of them to more than one)':''}: they are listed apart under "belongs to another log book" and not counted here. To check them, open the {misplaced.books.map(b=>b.book+' sheet').join(' or ')} tab and upload the same file there, or the <b>All sheets</b> tab to compare everyone at once.</p>}
   {misplaced&&!misplaced.mixed&&<p className="ssc-wrong-tab" role="alert">Is this the {misplaced.book} sheet? {misplaced.whole} of the {result.totals.people} people in this file belong wholly to another log book ({misplaced.book}: {misplaced.people}), and only {result.totals.judged} can be compared with {book} trip cards. Open the <b>{misplaced.book} sheet</b> tab and upload this file there.</p>}

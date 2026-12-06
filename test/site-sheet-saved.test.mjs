@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
 import {createSiteSheetChecks,registerSiteSheetChecks,storedSheet,storedCounts} from '../server/routes/site-sheet-checks.mjs';
-import {DELETE_REASON_MIN,DECISION_KEY,DECISION_REMARK_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,cardDecisionKey,checkCounts,checkVerdict,decisionSubject,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,resultSheet,undoOtpText} from '../shared/site-sheet-saved.mjs';
+import {DELETE_MAX,siteWise,DELETE_REASON_MIN,DECISION_KEY,DECISION_REMARK_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,cardDecisionKey,checkCounts,checkVerdict,decisionSubject,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,resultSheet,undoOtpText} from '../shared/site-sheet-saved.mjs';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {dmy,parseAttendanceSheet} from '../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../shared/site-sheet-days.mjs';
@@ -30,10 +30,14 @@ const body=(extra={})=>({site:'sasti ob',logBook:'ALL',from:'2026-11-01',to:'202
 const fixture=({deliver}={})=>{
  const db=new PGlite();
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
- const clock={now:Date.parse('2026-12-05T13:30:00Z')},sent=[];
- const deliverOtp=deliver===undefined?async request=>{sent.push(request);return {sentTo:[...request.logins],channels:['telegram'],failures:[]};}:deliver;
- return {clock,sent,query,checks:createSiteSheetChecks({pool:{query},now:()=>clock.now,deliverOtp})};
+ const clock={now:Date.parse('2026-12-05T13:30:00Z')},sent=[],otp={nobody:false};
+ // sent: every OTP message asked for; otp.nobody: no Director can be reached.
+ const deliverOtp=deliver===undefined?async request=>{if(otp.nobody)return {sentTo:[],failures:['No Telegram.']};sent.push(request);return {sentTo:[...request.logins],channels:['telegram'],failures:[]};}:deliver;
+ return {clock,sent,otp,query,checks:createSiteSheetChecks({pool:{query},now:()=>clock.now,deliverOtp})};
 };
+const mohit={login:'mohitchadda',name:'Mohit Chadda',role:'user',permissions:{}};
+// Delete as the tests of the other rules need it: done from Mohit Chadda's own login, which needs no OTP.
+const wipe=(checks,id,reason='Wrong file uploaded')=>checks.removeAsk({scope:everySite,session:mohit,ids:[id],reason}).then(done=>done.deleted[0]);
 const refused=(promise,status,words)=>assert.rejects(promise,error=>error.status===status&&words.test(error.message));
 
 test('only the IDs, names, designations and marks of the sheet are stored',()=>{
@@ -60,7 +64,7 @@ test('a check is saved with its site, log book, dates and time, and listed for t
  assert.equal((await checks.list({scope:everySite,session:admin})).length,1);
  assert.equal((await checks.list({scope:majri,session:user('majri.hr')})).length,0,'another site does not see it');
  const other=(await checks.list({scope:sasti,session:user('other.hr')}))[0];
- assert.equal(other.canDelete,false,'only who ran it, or an MIS administrator');
+ assert.equal(other.canDelete,true,'any login of the site may ask to delete it: the OTP is the control');
  assert.equal((await checks.list({scope:everySite,session:admin}))[0].canDelete,true);
  clock.now+=60000;
  const second=await checks.save({scope:everySite,session:admin,body:body({logBook:'VLB'})});
@@ -111,22 +115,74 @@ test('comparing again keeps the new counts and the time; the ticks stay',async()
  assert.equal(new Date(again.at).toISOString(),'2026-12-05T13:30:00.000Z','when it was saved does not move');
 });
 
-test('Delete keeps the check with who, when and why; only who ran it or an MIS administrator deletes',async()=>{
- const {checks}=fixture(),by=user('site.hr','Site HR');
+test('Delete needs the OTP of Mohit / Manish Chadda and keeps the check with who, when and why',async()=>{
+ const {checks,sent,clock}=fixture(),by=user('site.hr','Site HR');
  const saved=await checks.save({scope:sasti,session:by,body:body()});
- await refused(checks.remove({scope:sasti,session:user('other.hr'),id:saved.id,reason:'Checked and done'}),403,/Only Site HR, who ran this check, or an MIS administrator/);
- await refused(checks.remove({scope:sasti,session:by,id:saved.id,reason:'ok 12'}),400,/at least 5 letters/);
- const gone=await checks.remove({scope:sasti,session:by,id:saved.id,reason:'All corrected in Pulse-II'});
- assert.deepEqual([gone.deleted.by,gone.deleted.reason,gone.canDelete],['Site HR','All corrected in Pulse-II',false]);
+ await refused(checks.removeAsk({scope:sasti,session:by,ids:[saved.id],reason:'ok 12'}),400,/at least 5 letters/);
+ await refused(checks.removeAsk({scope:sasti,session:by,ids:[],reason:'All corrected'}),400,/Tick at least one/);
+ await refused(checks.removeAsk({scope:majri,session:user('majri.hr'),ids:[saved.id],reason:'All corrected'}),404,/not found/);
+ // The login that ran the check, and an MIS administrator, delete nothing without the OTP.
+ for(const session of [by,admin]){
+  const asked=await checks.removeAsk({scope:everySite,session,ids:[saved.id],reason:'All corrected in Pulse-II'});
+  assert.equal(asked.deleted,undefined);assert.deepEqual([asked.request.checks,asked.request.sentTo,asked.request.minutes],[1,'Mohit Chadda / Manish Chadda',60]);
+  assert.equal((await checks.list({scope:sasti,session:by})).length,1,'nothing is deleted before the OTP');
+  clock.now+=61000;
+ }
+ assert.deepEqual(sent.at(-1).logins,['mohitchadda','manishchadda']);
+ assert.match(sent.at(-1).message,/OTP to DELETE 1 saved check: \d{6}\nAsked by: MIS Admin\nReason: All corrected in Pulse-II\n\n1\. Sasti OC · ALL · 01-11-2026 to 03-11-2026 · saved by Site HR/);
+ await checks.removeAsk({scope:everySite,session:admin,ids:[saved.id],reason:'All corrected in Pulse-II'});
+ await refused(checks.removeAsk({scope:everySite,session:admin,ids:[saved.id],reason:'All corrected in Pulse-II'}),429,/less than a minute ago/);
+ const mine=await (async()=>{clock.now+=61000;return (await checks.removeAsk({scope:sasti,session:by,ids:[saved.id],reason:'All corrected in Pulse-II'})).request;})();
+ const code=sent.at(-1).otp,wrong=code==='111111'?'222222':'111111';
+ await refused(checks.removeVerify({scope:sasti,session:by,id:mine.id,otp:wrong}),400,/Wrong OTP\. 4 attempts left/);
+ await refused(checks.removeVerify({scope:majri,session:user('majri.hr'),id:mine.id,otp:code}),403,/outside your assigned access/);
+ const done=await checks.removeVerify({scope:sasti,session:by,id:mine.id,otp:code}),gone=done.deleted[0];
+ assert.deepEqual([done.otpFrom,gone.deleted.by,gone.deleted.reason,gone.deleted.otpFrom,gone.canDelete],['Mohit Chadda / Manish Chadda','Site HR','All corrected in Pulse-II','Mohit Chadda / Manish Chadda',false]);
+ await refused(checks.removeVerify({scope:sasti,session:by,id:mine.id,otp:code}),400,/already used/);
  assert.equal((await checks.list({scope:sasti,session:by})).length,0,'gone from the list');
  const shown=await checks.list({scope:sasti,session:by,deleted:true});
  assert.deepEqual([shown.length,shown[0].deleted.reason],[1,'All corrected in Pulse-II'],'kept under Show deleted');
  await refused(checks.open({scope:sasti,session:by,id:saved.id}),409,/was deleted by Site HR/);
  await refused(checks.sort({scope:sasti,session:by,id:saved.id,key:'CMPL901001|2026-11-02|A|card',sorted:true}),409,/was deleted/);
  await refused(checks.checked({scope:sasti,session:by,id:saved.id,counts:{}}),409,/was deleted/);
- await refused(checks.remove({scope:sasti,session:by,id:saved.id,reason:'All corrected in Pulse-II'}),409,/was deleted/);
- const second=await checks.save({scope:sasti,session:by,body:body()});
- assert.equal((await checks.remove({scope:everySite,session:admin,id:second.id,reason:'Wrong file uploaded'})).deleted.by,'MIS Admin');
+ await refused(checks.removeAsk({scope:sasti,session:by,ids:[saved.id],reason:'All corrected in Pulse-II'}),409,/was deleted/);
+});
+
+test('Mohit Chadda and Manish Chadda delete from their own login; several checks go under one OTP; an OTP ends',async()=>{
+ const {checks,sent,otp,clock}=fixture(),by=user('site.hr','Site HR');
+ const ids=[];
+ for(let i=0;i<3;i++)ids.push((await checks.save({scope:sasti,session:by,body:body()})).id);
+ // Their own login: the reason alone, no OTP is sent.
+ const own=await checks.removeAsk({scope:everySite,session:mohit,ids:[ids[0]],reason:'Wrong file uploaded'});
+ assert.deepEqual([own.deleted.length,own.deleted[0].deleted.by,own.deleted[0].deleted.otpFrom,sent.length],[1,'Mohit Chadda','',0]);
+ await refused(checks.removeAsk({scope:everySite,session:{...mohit,login:'manishchadda'},ids:[ids[1]],reason:'ok'}),400,/at least 5 letters/);
+ // Nobody to send the OTP to: nothing is asked and nothing deleted.
+ otp.nobody=true;
+ await refused(checks.removeAsk({scope:sasti,session:by,ids:[ids[1],ids[2]],reason:'Both were test uploads'}),409,/have no Telegram or mobile registered/);
+ otp.nobody=false;
+ // Two checks, one OTP.
+ const asked=(await checks.removeAsk({scope:sasti,session:by,ids:[ids[1],ids[2],ids[1]],reason:'Both were test uploads'})).request;
+ assert.equal(asked.checks,2);assert.equal(sent.length,1);assert.match(sent[0].message,/OTP to DELETE 2 saved checks: /);
+ const done=await checks.removeVerify({scope:sasti,session:by,id:asked.id,otp:sent[0].otp});
+ assert.deepEqual(done.deleted.map(c=>c.id).sort(),[ids[1],ids[2]].sort());
+ assert.equal((await checks.list({scope:sasti,session:by})).length,0);
+ assert.equal((await checks.list({scope:sasti,session:by,deleted:true})).length,3,'all kept under Show deleted');
+ // A new OTP replaces the one before; five wrong attempts end it; it lapses after 60 minutes.
+ const fourth=(await checks.save({scope:sasti,session:by,body:body()})).id;
+ clock.now+=61000;const first=(await checks.removeAsk({scope:sasti,session:by,ids:[fourth],reason:'Test upload again'})).request,firstOtp=sent.at(-1).otp;
+ clock.now+=61000;const next=(await checks.removeAsk({scope:sasti,session:by,ids:[fourth],reason:'Test upload again'})).request,code=sent.at(-1).otp;
+ await refused(checks.removeVerify({scope:sasti,session:by,id:first.id,otp:firstOtp}),400,/cancelled/);
+ const wrong=code==='111111'?'222222':'111111';
+ for(let i=0;i<4;i++)await refused(checks.removeVerify({scope:sasti,session:by,id:next.id,otp:wrong}),400,/Wrong OTP/);
+ await refused(checks.removeVerify({scope:sasti,session:by,id:next.id,otp:wrong}),400,/Too many wrong attempts/);
+ await refused(checks.removeVerify({scope:sasti,session:by,id:next.id,otp:code}),400,/cancelled/);
+ clock.now+=61000;const late=(await checks.removeAsk({scope:sasti,session:by,ids:[fourth],reason:'Test upload again'})).request;
+ clock.now+=61*60000;
+ await refused(checks.removeVerify({scope:sasti,session:by,id:late.id,otp:sent.at(-1).otp}),400,/expired/);
+ assert.equal((await checks.list({scope:sasti,session:by})).length,1,'the check is still there');
+ const none=createSiteSheetChecks({pool:{query:fixture().query}});
+ const lone=await none.save({scope:sasti,session:by,body:body()});
+ await refused(none.removeAsk({scope:sasti,session:by,ids:[lone.id],reason:'Test upload again'}),503,/OTP delivery is not set up/);
 });
 
 test('the routes sit under Reports and are registered with the log book routes',()=>{
@@ -134,14 +190,15 @@ test('the routes sit under Reports and are registered with the log book routes',
  const app={get:(path,...h)=>routes.push('GET '+path),post:(path,...h)=>routes.push('POST '+path)};
  registerSiteSheetChecks(app,{pool:{query:async()=>({rows:[]})},protect:[]});
  const base='/api/reports/manpower/site-sheet-checks';
- assert.deepEqual(routes,['GET '+base,'POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/undo/request','POST '+base+'/:id/undo/verify','POST '+base+'/:id/delete']);
+ assert.deepEqual(routes,['GET '+base,'POST '+base+'/delete','POST '+base+'/delete/verify','POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/undo/request','POST '+base+'/:id/undo/verify']);
  const session=allowed=>({permissions:{separateMisCredentials:true,misDesktopAccess:allowed,misMobileAccess:[]}});
- for(const [path,method] of [[base,'GET'],[base,'POST'],[base+'/7/sorted','POST'],[base+'/7/decided','POST'],[base+'/7/undo/request','POST'],[base+'/7/undo/verify','POST'],[base+'/7/delete','POST']]){
+ for(const [path,method] of [[base,'GET'],[base,'POST'],[base+'/7/sorted','POST'],[base+'/7/decided','POST'],[base+'/7/undo/request','POST'],[base+'/7/undo/verify','POST'],[base+'/delete','POST'],[base+'/delete/verify','POST']]){
   assert.equal(misRequestAllowed(session(['Reports']),{path,method}),true,path);
   assert.equal(misRequestAllowed(session(['Dashboard']),{path,method}),false,path);
  }
  const book=read('../server/routes/log-book.mjs');
- assert.match(book,/registerSiteSheetChecks\(app,\{pool,protect,deliverOtp:approvalOtp\.deliver\|\|null\}\);/,'with the OTP delivery, for Undo');
+ assert.match(book,/registerSiteSheetChecks\(app,\{pool,protect,deliverOtp:approvalOtp\.deliver\|\|null\}\);/,'with the OTP delivery, for Undo and for Delete');
+ assert.doesNotMatch(read('../server/routes/site-sheet-checks.mjs'),/\/:id\/delete|isMisAdministrator/,'no route deletes without the OTP rule');
 });
 
 // ---- The verdict and the RESULT sheet --------------------------------------------------------------------------------
@@ -197,19 +254,27 @@ test('the screen saves every Check, lists the saved checks first and says the ve
  const page=read('../src/site-sheet-trip-card.jsx'),list=read('../src/site-sheet-saved.jsx'),run=read('../src/site-sheet-run.mjs');
  const savedAt=page.indexOf('<SavedChecks '),tabs=page.indexOf('<div className="ssc-book-tabs" role="tablist"'),verdict=page.indexOf('<VerdictLine '),steps=page.indexOf("'Step 1 · '");
  assert.ok(savedAt>0&&savedAt<tabs,'the saved checks come before the upload');
+ // Owner, 6 Dec 2026: two sub tabs above the page's text. Upload opens first; Saved data site wise holds the list.
+ const panes=page.indexOf('<div className="ssc-panes" role="tablist"'),intro=page.indexOf('<p className="asc-intro">');
+ assert.ok(panes>0&&panes<intro,'the sub tabs are above the text of the page');
+ assert.match(page,/useState\('upload'\)/);
+ assert.match(page,/aria-selected=\{pane==='upload'\} onClick=\{\(\)=>setPane\('upload'\)\}>Upload<\/button>\s*<button type="button" role="tab" aria-selected=\{pane==='saved'\} onClick=\{\(\)=>setPane\('saved'\)\}>Saved data site wise/);
+ assert.match(page,/\{pane==='saved'&&<SavedChecks /);assert.match(page,/\{pane==='upload'&&<><section className="ssc-books"/);
+ assert.ok(page.indexOf('</div></>}')<page.indexOf('{run.error&&'),'the result and its steps are under both sub tabs');
  assert.ok(verdict>tabs&&verdict<steps,'the verdict is said before Step 1');
  assert.match(page,/savedChecksApi\.save\(session,\{site:at,logBook:key,from,to,fileName:held\.file\.name,sheet:held\.file\.sheet,counts:checkCounts\(first\)\}\)/);
  assert.match(page,/siteSheetWorkbook\(first,\{fileName:held\.file\.name,resultFirst:true\}\)/,'the downloaded Excel opens on RESULT');
  assert.match(page,/siteSheetWorkbook\(view,\{fileName:file\.name,resultFirst:true,sortedLines,decisions\}\)/);
  assert.match(page,/label:'Sorted out'/);
  assert.doesNotMatch(page,/window\.(prompt|confirm)\(/,'the reason and the remark are asked in the page\'s own window');
- assert.match(page,/<ReasonDialog key=\{'delete-'\+ask\.row\.id\} title="Delete this saved check\?"[^>]* min=\{DELETE_REASON_MIN\}[^>]* danger /);
+ assert.match(page,/\{deleting&&<DeleteDialog key=\{'delete-'\+deleting\.map\(r=>r\.id\)\.join\('-'\)\} session=\{session\} rows=\{deleting\} needsOtp=\{saved\.otp\} /);
+ assert.doesNotMatch(page+list,/savedChecksApi\.remove\(|\/delete',\{reason\}/,'no delete without the OTP rule is left on the screen');
  assert.match(page,/<ReasonDialog key=\{'sorted-'\+ask\.key\} title="Mark this mismatch sorted\?"/);
  assert.match(page,/if\(has\)return sendTick\(\{key,sorted:false,remark:'',tabKey,id\}\)/,'taking a tick off asks nothing');
  assert.match(list,/export function ReasonDialog\(/);assert.match(list,/role="dialog" aria-modal="true" aria-label=\{title\}/);
  assert.match(list,/disabled=\{busy\|\|short\}/,'Delete stays off until the reason is long enough');
  assert.match(page,/A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP/);
- assert.match(list,/Show deleted/);assert.match(list,/title="Saved checks · Site Sheet vs Trip Card"/);
+ assert.match(list,/Show deleted/);assert.match(list,/title="Saved data site wise · Site Sheet vs Trip Card"/);
  assert.match(run,/const sheets=resultFirst\?\[resultSheet\(view,\{sortedLines,decisions,fileName,checkedAt\}\),\.\.\.detail\.map\(sheet=>\(\{\.\.\.sheet,backTo:'RESULT'\}\)\)\]:detail;/,'without resultFirst the workbook is as before');
 });
 
@@ -252,16 +317,16 @@ test('the names on RESULT are links to their sheets and every sheet has a line b
 async function savedScreen(){
  const source=read('../src/site-sheet-saved.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'site-sheet-saved.jsx',{jsx:{runtime:'classic'}});
- const env={React,dmy,sheetTabName,checkVerdict,decisionWords,DELETE_REASON_MIN,DECISION_REMARK_MIN,CORRECTION_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({})};
- const parts=new Function(...Object.keys(env),code+'\n;return {SavedChecks,ReasonDialog,DecisionDialog,DecisionButton,UndoOtpDialog,VerdictLine};')(...Object.values(env));
+ const env={React,dmy,sheetTabName,checkVerdict,decisionWords,siteWise,DELETE_MAX,DELETE_REASON_MIN,DECISION_REMARK_MIN,CORRECTION_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({})};
+ const parts=new Function(...Object.keys(env),code+'\n;return {SavedChecks,DeleteDialog,ReasonDialog,DecisionDialog,DecisionButton,UndoOtpDialog,VerdictLine};')(...Object.values(env));
  const h=React.createElement;
  const ReportSection=({title,rows=[],columns=[],controls=null,emptyMessage,children})=>h('section',{'data-title':title},h('h2',null,title),controls,
   children||h('table',null,h('tbody',null,rows.length?rows.map((row,index)=>h('tr',{key:index},columns.map(column=>h('td',{key:column.key},column.render?column.render(row):String(column.value(row)))))):h('tr',null,h('td',null,emptyMessage)))));
- const draw=saved=>renderToStaticMarkup(h(parts.SavedChecks,{ReportSection,saved:{error:'',showDeleted:false,busy:'',...saved},openId:'',busy:'',onOpen(){},onDelete(){},onShowDeleted(){}}));
+ const draw=(saved,more={})=>renderToStaticMarkup(h(parts.SavedChecks,{ReportSection,saved:{error:'',showDeleted:false,busy:'',...saved},openId:'',busy:'',onOpen(){},onDelete(){},onShowDeleted(){},...more}));
  return {draw,parts,ask:props=>renderToStaticMarkup(h(parts.ReasonDialog,{onConfirm(){},onCancel(){},...props}))};
 }
 test('the saved list is drawn as a table under its Show deleted tick, never in place of it',async()=>{
- const {draw,ask}=await savedScreen();
+ const {draw,ask,parts}=await savedScreen(),h=React.createElement;
  assert.match(read('../src/main.jsx'),/\{children \|\| \(\s*<TableViewport className="reports-detail-table emptytable">/,'the app\'s ReportSection draws its children in place of its table: the stand-in here does the same');
  assert.doesNotMatch(read('../src/site-sheet-saved.jsx'),/<\/ReportSection>/,'so the saved list hands it no children');
  const check={id:'8',site:'Sasti OC',logBook:'ALL',from:'2026-11-01',to:'2026-11-30',fileName:'manual SASTI.xlsx',people:577,
@@ -279,6 +344,27 @@ test('the saved list is drawn as a table under its Show deleted tick, never in p
  assert.ok(gone.includes('Deleted by MIS ADMIN')&&gone.includes('Wrong sheet'));
  assert.doesNotMatch(gone,/ssc-saved-open|ssc-saved-delete/);
  assert.match(gone,/<input type="checkbox"[^>]*checked/);
+ // Owner, 6 Dec 2026: the list opens site wise, the newest first inside a site; ticked checks are deleted with one OTP.
+ const three=[{...check,id:'1',site:'Sasti OC',at:'2026-12-05T10:00:00.000Z'},{...check,id:'2',site:'Dhoptala OC (2nd)',at:'2026-12-05T09:00:00.000Z'},{...check,id:'3',site:'Sasti OC',at:'2026-12-06T10:00:00.000Z'}];
+ assert.deepEqual(siteWise(three).map(c=>c.id),['2','3','1']);
+ const ticks=draw({list:three},{ticked:{2:true,3:true},onTick(){}});
+ assert.ok(ticks.indexOf('Dhoptala OC (2nd)')<ticks.indexOf('Sasti OC'),'site wise');
+ assert.equal((ticks.match(/<input type="checkbox" aria-label="Tick the check of /g)||[]).length,3);
+ assert.ok(ticks.includes('2 saved checks ticked'));
+ assert.match(ticks,/<button type="button" class="ssc-ask-danger">Delete ticked · 2 \(OTP\)<\/button>/);
+ assert.ok(ticks.includes('One OTP of Mohit Chadda / Manish Chadda deletes every ticked check.'));
+ assert.ok(ticks.indexOf('<table>')<ticks.indexOf('Delete ticked'),'the bar is under the list, never in place of it');
+ assert.match(draw({list:three},{ticked:{},onTick(){}}),/class="ssc-ask-danger" disabled="">Delete ticked \(OTP\)/);
+ assert.match(draw({list:three},{ticked:{1:true},onTick(){},needsOtp:false}),/>Delete ticked · 1<\/button>/,'Mohit / Manish Chadda need no OTP');
+ const otpGone=draw({list:[{...check,deleted:{by:'SITE CLERK',at:'2026-12-06T08:00:00.000Z',reason:'Wrong sheet',otpFrom:'Mohit Chadda'},canDelete:false}],showDeleted:true});
+ assert.ok(otpGone.includes('Deleted by SITE CLERK · OTP of Mohit Chadda · '));
+ // The delete window: the reason first, then the OTP is sent; Mohit / Manish Chadda delete with the reason alone.
+ const rowsOf=list=>list.map(c=>({...c,book:'VLB + ELB + LMV + DLB',period:'01-11-2026 to 30-11-2026',savedAt:'x'}));
+ const win=props=>renderToStaticMarkup(h(parts.DeleteDialog,{session:{},rows:rowsOf(three),onDone(){},onCancel(){},...props}));
+ assert.match(win({}),/<h3>Delete 3 saved checks\?<\/h3>/);
+ assert.match(win({}),/class="ssc-ask-danger" disabled="">Send OTP to Mohit Chadda \/ Manish Chadda<\/button>/,'off until the reason is written');
+ assert.match(win({needsOtp:false,rows:rowsOf([check])}),/<h3>Delete this saved check\?<\/h3>[\s\S]*class="ssc-ask-danger" disabled="">Delete the check<\/button>/);
+ assert.doesNotMatch(win({}),/OTP \(6 digits\)/,'the OTP box comes only after it is sent');
  // Nothing saved, the list still being read, and a list that could not be read.
  assert.ok(draw({list:[]}).includes('No check is saved yet'),'an empty list says so');
  assert.ok(draw({list:null}).includes('Reading the saved checks'),'and so does a list still being read');
@@ -351,7 +437,7 @@ test('a decision is kept with who, when and the description; a decided problem i
  await refused(checks.decide({scope:sasti,session:by,id:saved.id,key:other,decision:'pass',remark:'Checked with the site'}),409,/already rejected by MOHIT CHADDA/);
  assert.equal((await checks.list({scope:sasti,session:by}))[0].counts.cardsPassed,1,'without counts the kept counts stay');
  assert.equal(sent.length,0,'a decision itself asks no OTP');
- await checks.remove({scope:everySite,session:admin,id:saved.id,reason:'Wrong file uploaded'});
+ await wipe(checks,saved.id);
  await refused(checks.decide({scope:sasti,session:by,id:saved.id,key:'card|8812|2026-11-03|S1',decision:'pass',remark:'Checked with the site'}),409,/was deleted/);
 });
 
@@ -458,7 +544,7 @@ test('an Undo OTP undoes only the decision it was asked for; no delivery, nobody
  assert.deepEqual([(await checks.open(at)).decisions[UNDO_KEY].decision,(await checks.list(at))[0].counts.left],['pass',0],'nothing was undone and the counts stay');
  // A deleted check: no OTP is sent for it and none is taken.
  const live=await checks.undoRequest({scope:sasti,session:user('office.hr','Office HR'),id:saved.id,key:UNDO_KEY});
- await checks.remove({scope:everySite,session:admin,id:saved.id,reason:'Wrong file uploaded'});
+ await wipe(checks,saved.id);
  await refused(checks.undoRequest({...at,key:UNDO_KEY}),409,/was deleted/);
  await refused(checks.undoVerify({scope:sasti,session:user('office.hr','Office HR'),id:saved.id,request:live.id,otp:sent[1].otp}),409,/was deleted/);
  assert.equal(sent.length,2);

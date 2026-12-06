@@ -6,6 +6,17 @@ import {dmy,CORRECTION_KINDS} from './attendance-sheet-check.mjs';
 import {DAY_KINDS,SHEET_TABS,sheetDayLines} from './site-sheet-days.mjs';
 
 export const SAVED_BOOKS=SHEET_TABS.map(tab=>tab.key);
+// Owner, 6 Dec 2026: a saved check is deleted only with the OTP of Mohit Chadda / Manish Chadda (they delete from their
+// own login without one). Several ticked checks go under one OTP.
+export const DELETE_MAX=50;
+export const deleteOtpText=({requestedBy,reason,otp,labels=[],minutes=60})=>[
+ 'Pulse-II MIS · Site Sheet vs Trip Card',
+ `OTP to DELETE ${labels.length} saved check${labels.length===1?'':'s'}: ${otp}`,
+ `Asked by: ${requestedBy}`,`Reason: ${reason}`,'',
+ ...labels.slice(0,20).map((label,index)=>`${index+1}. ${label}`),...(labels.length>20?[`… and ${labels.length-20} more`]:[]),'',
+ `Valid ${minutes} minutes. Give it only if these saved checks are to be deleted. They are kept under Show deleted; attendance does not change.`].join('\n');
+// The saved list opens site-wise (A to Z), the newest check first inside a site (owner, 6 Dec 2026).
+export const siteWise=list=>[...list].sort((a,b)=>String(a.site||'').localeCompare(String(b.site||''),'en',{sensitivity:'base'})||String(b.at||'').localeCompare(String(a.at||''))||Number(b.id)-Number(a.id));
 export const DELETE_REASON_MIN=5,SORTED_MAX=20000;
 // The counts kept with a saved check, for the list (the lines themselves are worked out again when it is opened).
 export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending',
