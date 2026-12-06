@@ -996,6 +996,13 @@ Owner, 6 December 2026, with a photo of the window "Give the EMP. ID to this lin
 - **Make Present / Make Absent / Take back, the OTP window** (same ruling): under the counts it lists every line the OTP changes: Sr., EMP. ID, name, designation, date, shift, Sheet says, Pulse-II says, trip cards and what it becomes (for Take back: ID, name, date, shift and the change taken back). `OtpChangeDialog` in `src/site-sheet-otp-change.jsx`; `test/site-sheet-otp-change.test.mjs` checks it.
 - Still as they were (told to the owner): the Pass / Reject and Undo windows show one line of ID, name, date and shift; Reopen a frozen day does not list the batches.
 
+# Shared IDs taken out of use
+
+- A shared (dummy) ID the owner retires moves from `DUMMY_EMPLOYEE_IDS` to `RETIRED_EMPLOYEE_IDS` in `shared/dummy-employee-ids.mjs`. It is then not a person and not a shared ID: never fetched, offered or saved on a card (the Fetch box and the save say why), it has no line on the Final Attendance Roster, and its saved cards stand in Caliber ID Re-check until the site names the real driver or operator. No card is deleted or changed by the system.
+- Retired: CMLL15602 "TEASTING", Gauri Pauni (owner, 5 Dec 2026); CMLL18152 "DCH EAST", DCH East OC (owner, 6 Dec 2026: "Retire CMLL18152", after Site Sheet vs Trip Card showed it with 30 duty dates and about 100 November cards with no driver named).
+- Still shared: CMLL12893 (DCH West), CMLL8856 (Jayant), CMLL12238 (Sasti), CMLL17805 (Dhoptala), CMLL12227 (Majri). Do not bring a retired ID back unless the owner asks.
+- `test/dummy-employee-ids.test.mjs` and `test/final-roster-retired-id.test.mjs` check it.
+
 # The server's deletion guard: a delete or clear button works on live only when the guard names its address
 
 Owner, 6 December 2026. Told that two buttons had answered "Deletion is blocked here…" on live from the day they were built, and asked "Should I make those two buttons work as they were designed?", he answered: **"Yes, make both work"**.

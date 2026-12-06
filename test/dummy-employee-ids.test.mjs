@@ -7,12 +7,12 @@ import {shareCardOperator} from '../shared/log-book-shared-shift.mjs';
 import {assertCombinedShiftMeters} from '../server/rules/log-book-shift-hmr.mjs';
 import {buildManpowerReport} from '../server/rules/manpower-report.mjs';
 
-test('the six dummy IDs of temporary drivers are recognised in every spelling',()=>{
- assert.deepEqual(DUMMY_EMPLOYEE_IDS.map(row=>row.id),['CMLL18152','CMLL12893','CMLL8856','CMLL12238','CMLL17805','CMLL12227']);
+test('the five dummy IDs of temporary drivers are recognised in every spelling',()=>{
+ assert.deepEqual(DUMMY_EMPLOYEE_IDS.map(row=>row.id),['CMLL12893','CMLL8856','CMLL12238','CMLL17805','CMLL12227']);
  // Owner, 1 Dec 2026 (R4): the bare number of a dummy ID ("8856", "12238") is the dummy ID too, for duties dated
  // 1 December 2026, Shift A onward (cutoff). An earlier duty, or no date, keeps the earlier reading.
  const december={date:'2026-12-01'},november={date:'2026-11-30'};
- for(const value of ['CMLL18152','cmll 12238','CMPL8856',' CMLL-12227 '])assert.equal(isDummyEmployeeId(value),true,value);
+ for(const value of ['CMLL12893','cmll 12238','CMPL8856',' CMLL-12227 '])assert.equal(isDummyEmployeeId(value),true,value);
  for(const value of ['8856',' 12238 ','88-56'])assert.equal(isDummyEmployeeId(value,december),true,value);
  for(const value of ['8856',' 12238 ','88-56']){assert.equal(isDummyEmployeeId(value),false,value+' without a date');assert.equal(isDummyEmployeeId(value,november),false,value+' in November');}
  for(const value of ['CMLL3228','CMLL188152','3228','88560','CMXX8856','',null])assert.equal(isDummyEmployeeId(value,december),false,String(value));
@@ -23,6 +23,17 @@ test('the six dummy IDs of temporary drivers are recognised in every spelling',(
  assert.equal(isMisOnlyDriver({caliberId:'CMPL12893'}),true);assert.equal(isMisOnlyDriver({caliberId:'CMLL12893'}),true);assert.equal(isMisOnlyDriver({caliberId:'CMLL8856'}),false);
  assert.equal(cardHasDummyEmployee({caliberId:'CMLL12227'}),true);
  assert.equal(cardHasDummyEmployee({caliberId:'CMPL3228'}),false);
+});
+
+// Owner, 6 Dec 2026: "Retire CMLL18152" (DCH East's shared ID, about 100 November cards with no driver named).
+test('CMLL18152 (DCH East) is retired: no longer a dummy ID, on no list, refused with its own reason',()=>{
+ for(const value of ['CMLL18152','CMPL18152','cmpl 18152','18152'])assert.equal(isDummyEmployeeId(value,{date:'2026-12-06'}),false,value);
+ assert.equal(cardHasDummyEmployee({caliberId:'CMPL18152',bookDate:'2026-11-01'}),false);
+ for(const record of [{employeeId:'CMPL18152'},{caliberId:'CMLL18152'}])assert.equal(retiredEmployeeId(record)?.id,'CMLL18152',JSON.stringify(record));
+ assert.equal(retiredEmployeeId({employeeId:'CMPL3000',caliberCode:'CMLL18152'}),null,'a custom Caliber ID that reuses the number is a real person');
+ const shared={employeeId:'CMPL18152',caliberId:'CMPL18152',name:'DCH EAST',designation:'DATA ENTRY OPERATOR',site:'DCH EAST OC',hrListed:true};
+ assert.equal(employeeOnHrList(shared),false);assert.equal(employeeAtLocation(shared,'DCH EAST OC','2026-12-06'),false);
+ assert.match(fetchRefusal(shared,'DCH EAST OC','2026-12-06'),/CMLL18152 \(DCH EAST\) was the shared ID at DCH EAST OC\. It is not used from 06\.12\.2026\. Put the real driver or operator on the card\./);
 });
 
 test('CMLL15602 (Gauri Pauni) is retired: no longer a dummy ID, on no list, refused with its own reason',()=>{
