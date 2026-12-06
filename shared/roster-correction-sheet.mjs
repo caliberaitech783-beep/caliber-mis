@@ -3,7 +3,7 @@
 // line again (correctMany in server/routes/final-roster.mjs).
 // Columns, found by their headings in the first ten rows: Employee ID · Date · Change to (A or P) · Reason (1 to 6, or the
 // reason's own words) · Remark. Name and any other column are ignored.
-import {CORRECTION_REASONS,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget} from './roster-correction.mjs';
+import {CORRECTION_REASONS,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget,correctionMark} from './roster-correction.mjs';
 import {readJoiningDate} from './joining-date.mjs';
 
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -62,7 +62,7 @@ export function readCorrectionSheet(rows,{people=[],days=[]}={}){
   if(!date)return bad('Date not understood. Write it DD-MM-YYYY.');
   if(!inMonth.has(date))return bad('The date is not a day of this roster.');
   if(!to)return bad('Change to: write A (Absent) or P (Present).');
-  const from=text(person.days?.[date]?.mark),target=correctionTarget(from);
+  const from=correctionMark(person.days?.[date]),target=correctionTarget(from);
   if(!target)return bad(`The day is ${from||'blank'}: only a Present, Half day or Absent day is changed here.`);
   if(target!==to)return bad(to==='A'?'The day is already Absent.':'The day is already Present.');
   const reason=reasonOf(at('reason'),to);
@@ -78,4 +78,4 @@ export function readCorrectionSheet(rows,{people=[],days=[]}={}){
 }
 
 // The people of a date who can be changed one way: to 'A' (Present or Half day now) or 'P' (Absent now).
-export const peopleToChange=(people=[],date,to)=>people.filter(person=>correctionTarget(text(person.days?.[date]?.mark))===to);
+export const peopleToChange=(people=[],date,to)=>people.filter(person=>correctionTarget(correctionMark(person.days?.[date]))===to);

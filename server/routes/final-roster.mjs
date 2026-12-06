@@ -31,7 +31,7 @@ import {indiaToday} from '../../shared/vtc-training.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {approversFor,scopeCovers,siteKey as approvalSiteKey,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,otpPeopleNames,CORRECTION_BATCH_MAX,correctionRefusal,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,otpPeopleNames,CORRECTION_BATCH_MAX,correctionRefusal,correctionMark,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
 import {PH_OTP_LOGINS,PH_OTP_NAME,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayClash,holidayTold,holidayMonthsNear} from '../../shared/ph-master.mjs';
 import {sanctionResultLogins,holidayResultRecord,holidayResultFileName,holidayResultCaption,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
 import {buildHolidayResultPdf,buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
@@ -664,7 +664,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(date>today())throw fail(409,'This date has not arrived.');
   const roster=await liveRoster(at),line=roster.people.find(p=>p.number===no),day=line?.days[date];
   if(!line||!day)throw fail(409,'This person is not on the roster of the site for this month.');
-  const refusal=correctionRefusal({mark:day.mark,to,reason:why,remark:note});
+  const refusal=correctionRefusal({mark:correctionMark(day),to,reason:why,remark:note});
   if(refusal)throw fail(400,refusal);
   const id=randomUUID(),requestedName=clean(name,80)||who,at_=iso();
   const values=[id,at.siteKey,at.site,date,no,line.name,day.mark,to,why,note,who,requestedName,at_];
@@ -737,7 +737,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    if(date>today())throw fail(409,`${label}: this date has not arrived.`);
    if(seen.has(no+'|'+date))throw fail(400,`${label}: the same day is ticked twice.`);
    seen.add(no+'|'+date);
-   const refusal=correctionRefusal({mark:day.mark,to:item.to,reason:why,remark:note});
+   const refusal=correctionRefusal({mark:correctionMark(day),to:item.to,reason:why,remark:note});
    if(refusal)throw fail(400,`${label}: ${refusal}`);
    rows.push({id:randomUUID(),no,date,name:line.name,from:day.mark,to:item.to,why,note});
   }

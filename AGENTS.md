@@ -26,6 +26,16 @@ Owner, 6 December 2026, on 20 people of Sasti OB (PH on 9 Nov): "I need this use
 - Pay does not change: Salary Processing paid them the same before (PH-P out of the payable days, no ex-gratia). A holiday inside paid leave stays PL. A roster locked before the list was sanctioned keeps its snapshot until it is unlocked or re-run.
 - If the list cannot be read, the roster shows PH as before and salary still reads the list itself. `test/final-roster-no-ph.test.mjs` checks it.
 
+# Final Attendance Roster: a public holiday not paid shows A, not PH (6 December 2026)
+
+Owner, 6 December 2026, on CMPL17456 at Dhoptala OC (2nd), November (A on 8 and 10 Nov, PH on 9 Nov, paid 0 by Rule 3): "don't show PH if not paid, show A".
+
+- `buildRoster` runs `unpaidHolidayAsAbsent` after `creditHolidays`: a PH that `creditHolidays` decided is not paid (`unpaidHoliday`: Rule 3, absent on both days around it, or before the first working day) is **A**. The day keeps `phMark: 'PH'` and the holiday's name in its note ("public holiday not paid …: A"). Every person, drivers / operators and other staff.
+- A PH whose day around it is still open (`?` not locked, `MP`, a day still to come) stays **PH** until that day is decided. No day around it in the roster (month before not read, month after) is decided, as Rule 3 already was.
+- Pay is unchanged: PH and A are both paid 0. PH-W and PH-P are unchanged; a holiday inside paid leave stays PL.
+- The Present ↔ Absent correction never offers such a day as an Absent to make Present (`correctionMark` in `shared/roster-correction.mjs`, used by the screen, the Excel sheet and the server). `lastDayBefore` passes over it like a PH.
+- A roster locked before keeps its snapshot until it is unlocked or re-run. `test/final-roster-unpaid-ph-absent.test.mjs` checks it.
+
 # Site Staff (SITE): a third salary scheme with no public holiday
 
 Owner, 4 December 2026, in HR Pulse: a new salary scheme SITE_STAFF, "as similar to NON-HPC salary ... the PH (public holiday) should not be calculated"; asked, he chose PH not paid at all, in HR Pulse and Pulse-II. Then: "I need ph should to be calculated in HPC and Non-HPC and for site_staff it should not work. I need the tab for salary scheme for Site_staff to generate the salary differently", and the PH days shown in the working days ("26 days including ph and 1 days worked on ph = 27 days (ph working will be in egrashia)").
