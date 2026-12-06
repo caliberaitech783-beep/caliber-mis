@@ -102,6 +102,11 @@ export function countedWords({noWork=false,open=0,batches=0,inRegister=null}){
 
 const HR_MARK=Object.freeze({present:'Marked present from HR Pulse with OTP (no card)',absent:'Marked absent from HR Pulse with OTP (the card stays)',card:'Set back to what the card says, from HR Pulse with OTP',
  times:'Duty times corrected from HR Pulse with OTP','card-times':'Duty times set back to the card\'s, from HR Pulse with OTP'});
+// A change made on Site Sheet vs Trip Card with the OTP of Mohit Chadda / Manish Chadda (owner, 6 Dec 2026) is kept in the
+// same table; its reason starts with the screen's name (shared/site-sheet-otp-change.mjs SHEET_CHANGE_SOURCE).
+const SHEET_SOURCE='Site Sheet vs Trip Card: ';
+const SHEET_MARK=Object.freeze({present:'Made present on Site Sheet vs Trip Card with the Director OTP (no card)',absent:'Made absent on Site Sheet vs Trip Card with the Director OTP (the card stays)',card:'Set back to what the card says, on Site Sheet vs Trip Card with the Director OTP'});
+const hrMarkWords=row=>(text(row.reason).startsWith(SHEET_SOURCE)?SHEET_MARK[row.mark]:'')||HR_MARK[row.mark]||'Attendance changed from HR Pulse with OTP';
 const PUNCH_DECISION=Object.freeze({P:'Present',HD:'Half day',A:'Absent'});
 const SALARY_KIND=Object.freeze({'sent-back':11,reopened:12,'re-run-reopened':12,held:13,'auto-held':13,'hold-removed':14,released:14,'ledger-released':14});
 export const SALARY_EXCEPTION_ACTIONS=Object.freeze(Object.keys(SALARY_KIND));
@@ -124,7 +129,7 @@ export function monthExceptions({days=[],noWorkLive=new Set(),registerDays=null,
   if(registerDays&&isLocked(day)&&!noWorkLive.has(day.siteKey+'|'+day.date)&&!registerDays.has(day.siteKey+'|'+day.date))
    add(15,{siteKey:day.siteKey,date:day.date,by:lockedBy(day.trail),at:day.lockedAt||null},'Locked by the Directors but not counted in attendance: its shifts do not make the whole day',{opensDay:true});
  }
- for(const row of hrChanges)add(5,row,(HR_MARK[row.mark]||'Attendance changed from HR Pulse with OTP')+(row.shift?' · '+text(row.shift):'')+(row.mark==='times'&&(row.start||row.end)?` · ${text(row.start)} to ${text(row.end)}`:''),{employee:person(row.employeeId,row.employeeName),opensDay:true});
+ for(const row of hrChanges)add(5,row,hrMarkWords(row)+(row.shift?' · '+text(row.shift):'')+(row.mark==='times'&&(row.start||row.end)?` · ${text(row.start)} to ${text(row.end)}`:''),{employee:person(row.employeeId,row.employeeName),opensDay:true});
  for(const row of punches)add(6,row,'Single punch decided by HR: '+(PUNCH_DECISION[row.decision]||text(row.decision)),{employee:person(row.employeeNumber,row.employeeName)});
  for(const row of staffOt)add(7,row,`OT days of other staff entered by HR: ${Number(row.otDays)||0}`,{employee:person(row.employeeNumber,row.employeeName)});
  for(const roster of rosters)for(const entry of Array.isArray(roster.trail)?roster.trail:[]){
