@@ -166,14 +166,26 @@ export default function SiteSheetTripCard({session,ReportSection}){
    setAsk(null);loadSaved();
   }catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
  };
- const decideColumn=open=>({key:'decision',label:'Pass / Reject',value:r=>r.decision?decisionWords(r.decision):'Left',render:r=><DecisionButton held={r.decision} onOpen={()=>open(r)}/>});
+ // Undo beside Passed and beside Rejected (owner, 6 Dec 2026): it asks nothing, as taking a Sorted tick off asks nothing.
+ const [undoing,setUndoing]=useState('');
+ const undoDecision=async key=>{
+  if(!savedNow||undoing)return;
+  const tabKey=book,id=savedNow.id,next={...decisions};delete next[key];
+  setUndoing(key);
+  try{
+   const kept=await savedChecksApi.decide(session,id,{key,decision:'',remark:'',counts:checkCounts(view,sortedLines,next)});
+   patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,decisions:kept}}}:{});loadSaved();
+  }catch(error){patch(tabKey,t=>({run:{...t.run,error:'The decision could not be undone: '+error.message}}));}
+  setUndoing('');
+ };
+ const decideColumn=(open,keyOf)=>({key:'decision',label:'Pass / Reject',value:r=>r.decision?decisionWords(r.decision):'Left',render:r=><DecisionButton held={r.decision} busy={undoing===keyOf(r)} onOpen={()=>open(r)} onUndo={()=>undoDecision(keyOf(r))}/>});
  const openCard=card=>decideOpen({key:cardDecisionKey(card),about:[card.employeeId,card.name,card.dateLabel,card.shiftLabel].filter(Boolean).join(' · '),problem:[card.problem,card.correction].filter(Boolean).join(' — ')});
  const openFix=fix=>decideOpen({key:fix.decisionKey,about:[fix.label,fix.id,fix.name||fix.pulseName,fix.dateLabel].filter(Boolean).join(' · '),problem:fix.correction||''});
- const cardDecide=savedNow?{of:card=>decisions[cardDecisionKey(card)]||null,onOpen:openCard,column:decideColumn(openCard)}:null;
+ const cardDecide=savedNow?{of:card=>decisions[cardDecisionKey(card)]||null,onOpen:openCard,column:decideColumn(openCard,cardDecisionKey)}:null;
  const done=view?{...view,name:run.done.name}:null,result=view?.result;
  const fixes=useMemo(()=>otherCorrections(result).map((fix,index)=>({...fix,decisionKey:fixDecisionKey(fix),key:fixDecisionKey(fix)+'#'+index,dateLabel:dmy(fix.date)})),[result]);
  const fixRows=fixes.map(fix=>({...fix,decision:decisions[fix.decisionKey]||null})),fixLeft=fixRows.filter(fix=>fix.decision?.decision!=='pass').length;
- const fixColumns=[col('label','Correction'),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('correction','Correction required'),...(savedNow?[decideColumn(openFix)]:[])];
+ const fixColumns=[col('label','Correction'),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('correction','Correction required'),...(savedNow?[decideColumn(openFix,fix=>fix.decisionKey)]:[])];
  const lines=view?.lines||[];
  // Owner, 6 Dec 2026: ticked lines of any colour are changed in Pulse-II with one OTP of Mohit Chadda / Manish Chadda
  // (src/site-sheet-otp-change.jsx). ticked: {book|lineSortKey: true}; made: the live changes of this site and dates.
