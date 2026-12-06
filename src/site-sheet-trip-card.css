@@ -156,3 +156,18 @@
 .ssc-id-facts.ssc-id-warn{border-left-color:#d98200;background:#fff8ec}
 .ssc-id-facts.ssc-id-bad{border-left-color:#c62828;background:#fdf1f1}
 .ssc-id-refusal{color:#c62828;font-weight:700}
+
+/* Ask Claude about the saved check (src/site-sheet-ask.jsx). */
+.ssc-askbox{display:flex;flex-direction:column;gap:10px;margin:0;padding:14px 16px;border:2px solid #5b2d91;border-radius:14px;background:#fff;color:#2a1d40}
+.ssc-askbox h2{margin:0;font-size:18px}
+.ssc-askbox p{margin:0}
+.ssc-askbox-row{display:flex;gap:10px;align-items:stretch}
+.ssc-askbox-row textarea{flex:1;min-width:0;box-sizing:border-box;padding:10px 12px;border:1px solid #8a8198;border-radius:10px;font:inherit;font-size:16px;resize:vertical}
+.ssc-askbox-row .ssc-saved-open{min-width:110px;font-size:16px}
+.ssc-askbox-examples{display:flex;flex-wrap:wrap;gap:6px}
+.ssc-askbox-examples button{padding:4px 10px;border:1px solid #c7b5dd;border-radius:999px;background:#faf7fe;color:#3d2a5c;font:inherit;font-size:13px;cursor:pointer}
+.ssc-askbox-examples button:disabled{opacity:.55;cursor:default}
+.ssc-askbox-answer{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid #c7b5dd;border-radius:10px;background:#faf7fe;font-size:16px;line-height:1.45}
+.ssc-askbox-names{flex-basis:100%;border-collapse:collapse;font-size:14px}
+.ssc-askbox-names th,.ssc-askbox-names td{padding:4px 10px;border:1px solid #d9cdea;text-align:left}
+@media (max-width:640px){.ssc-askbox-row{flex-direction:column}}

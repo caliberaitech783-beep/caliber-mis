@@ -199,7 +199,7 @@ test('the routes sit under Reports and are registered with the log book routes',
  const app={get:(path,...h)=>routes.push('GET '+path),post:(path,...h)=>routes.push('POST '+path)};
  registerSiteSheetChecks(app,{pool:{query:async()=>({rows:[]})},protect:[]});
  const base='/api/reports/manpower/site-sheet-checks';
- assert.deepEqual(routes,['GET '+base,'POST '+base+'/delete','POST '+base+'/delete/verify','POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/undo/request','POST '+base+'/:id/undo/verify','POST '+base+'/:id/fixes','POST '+base+'/:id/fixes/back','POST '+base+'/:id/give-id/lookup','POST '+base+'/:id/give-id/request','POST '+base+'/:id/give-id/verify']);
+ assert.deepEqual(routes,['GET '+base,'POST '+base+'/delete','POST '+base+'/delete/verify','POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/undo/request','POST '+base+'/:id/undo/verify','POST '+base+'/:id/fixes','POST '+base+'/:id/fixes/back','POST '+base+'/:id/ask','POST '+base+'/:id/give-id/lookup','POST '+base+'/:id/give-id/request','POST '+base+'/:id/give-id/verify']);
  // The server puts every request through its deletion guard (app.use(enforceContentDeletionPolicy) in server.mjs),
  // which stops an address with delete, clear or purge in it unless the guard names it. No route of this screen may be stopped.
  for(const route of routes){const [method,path]=route.split(' ');assert.equal(contentDeletionBlocked(method,path.replace(':id','7')),false,route+' is not stopped by the deletion guard');}
