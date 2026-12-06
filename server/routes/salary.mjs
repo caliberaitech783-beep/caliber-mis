@@ -548,7 +548,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    if(!works){idle++;continue;}
    const gender=genderOf(person.number);
    // HR Pulse's loans of the month take the place of the typed Salary advance and Loan advance (owner, 1 Dec 2026).
-   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender,noPh:listed.noPh.has(String(person.number)),messExempt:listed.messExempt.has(String(person.number))});
+   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender,number:person.number,noPh:listed.noPh.has(String(person.number)),messExempt:listed.messExempt.has(String(person.number))});
    lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
     // The roster's day counts, for the employee's salary head by head (salaryHeads).
     present:Number(person.present)||0,holidays:Number(person.holidays)||0,od:Number(person.od)||0,paidLeave:Number(person.paidLeave)||0,absent:Number(person.absent)||0,

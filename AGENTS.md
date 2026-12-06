@@ -1129,3 +1129,11 @@ Owner, 6 December 2026, with a photo of Step 1 · Loading → Unloading on the d
 - **Approved exception times** go with that download (`tripExceptions`, the caller's sites only, read at every download and never kept with the shared reading); the screen applies them itself (`approvedRules`), and "Ask for an exception time" stays on the panel.
 - **Loading (Chart) still asks the server**, with two changes of the same day. Only opening the report (`options`: the first press, new dates or filters) and Refresh read the marks; a press that opens a step under the ones on screen is answered from the reading held for those dates and sites, without reading the marks (`respond` with `slot` and no `key` in `server/services/timing-steps-engine.mjs`; `server/routes/timing-steps-api.mjs`). And "Opening the step… N s" stays at the foot of the window until the step opens (`StepWait`, `.op-step-wait`); a step that failed says why in the same place. Not printed.
 - `test/trip-timing-report.test.mjs`, `test/mis-report-controls.test.mjs`, `test/trip-timing-reading.test.mjs`, `test/timing-steps-api.test.mjs` and `test/timing-steps-screens.test.mjs` check it.
+
+# TDS fixed for one person and month (6 December 2026)
+
+Owner, 6 December 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855"; asked which month, he chose the November 2026 salary.
+
+- `FIXED_TDS` in `shared/salary-calc.mjs` (month → employee number → rupees; CMPL = CMLL = leading zeros): `salaryLine` takes that TDS instead of the year-to-date rule and marks the line `tdsFixed`. Salary Processing passes `number`. Every other person and month is unchanged.
+- The month must be calculated (or re-run) for the saved sheet to carry it. Later months read the ₹1,820 from the saved calculation as TDS already deducted.
+- `test/salary-fixed-tds.test.mjs` checks it. Add a line only on the owner's word.

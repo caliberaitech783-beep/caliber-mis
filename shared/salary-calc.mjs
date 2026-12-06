@@ -163,7 +163,13 @@ export function readMasterSheet(rows){
 // the PH worked paid again as ex-gratia, totalDays = payable days + PH worked (+ OT days while OT is paid).
 // noPh: the person is on the site's No-PH list (owner, 4 Dec 2026; shared/pay-lists.mjs): no PH at all, as Site Staff.
 // messExempt: the person is on the site's Mess exemption list: no mess is deducted.
-export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,noPh=false,messExempt=false,phPaid=master?.scheme!=='SITE'&&!noPh}){
+// TDS fixed by the owner for one person and month (6 Dec 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR
+// CMPL7855"; asked, he chose the November 2026 salary). Month → employee number (CMPL = CMLL = leading zeros) → rupees.
+// Only that month is fixed: later months take the year-to-date rule, reading what was deducted here from the saved calculation.
+export const FIXED_TDS=Object.freeze({'2026-11':Object.freeze({'7855':1820})});
+export const fixedTds=(month,number)=>{const amount=FIXED_TDS[month]?.[employeeNumber(number)];return amount===undefined?null:amount;};
+// number: the employee number, only to find a fixed TDS (FIXED_TDS).
+export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,noPh=false,messExempt=false,phPaid=master?.scheme!=='SITE'&&!noPh,number=''}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
  const phNotPaid=phPaid?0:Math.max(0,Number(roster.phPaid)||0);
  const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phNotPaid,monthDays));
@@ -200,13 +206,13 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  const annual=money(prior.paid)+expected*missing+gross+exGratia+expected*fy.after;
  const yearTax=newRegimeTax(Math.max(0,annual-PAY.stdDeduction));
  const deducted=money(prior.tds)+Math.round(newRegimeTax(Math.max(0,expected*12-PAY.stdDeduction))/12*missing);
- const tds=Math.max(0,Math.round((yearTax-deducted)/(fy.after+1)));
+ const fixed=fixedTds(month,number),tds=fixed??Math.max(0,Math.round((yearTax-deducted)/(fy.after+1)));
  const salaryAdvance=money(adjust.salaryAdvance),loanAdvance=money(adjust.loanAdvance),otherDeduction=money(adjust.otherDeduction);
  const deductions=round2(epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction),net=round2(gross-deductions);
  return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
   pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phDays,phWorkedDays,totalDays,exGratia,toPay:round2(net+exGratia),
-  ...(phPaid?{}:{phNotPaid}),...(mess>0&&messDays!==paid?{messDays}:{}),...(noPh?{noPh:true}:{}),...(messExempt?{messExempt:true}:{}),
+  ...(phPaid?{}:{phNotPaid}),...(mess>0&&messDays!==paid?{messDays}:{}),...(noPh?{noPh:true}:{}),...(messExempt?{messExempt:true}:{}),...(fixed===null?{}:{tdsFixed:true}),
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }
 // ---- Arrears (the ERP salary screen's Prepare Arrear, owner 30 Nov 2026) ----
