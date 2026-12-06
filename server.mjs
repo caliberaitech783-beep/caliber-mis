@@ -217,6 +217,7 @@ import {buildSiteFleetReportTables,buildSiteReportMessage,reportSites,siteReport
 import {ADMIN_LOCK_TICKET_CUTOFF,ADMIN_LOCK_POLICY_PAUSED,isLockableAdmin,isTrueSuperAdmin} from './server/rules/admin-lock-policy.mjs';
 import {activeRequestConflictMessage,isActiveMaintenanceRequest} from './shared/request-conflict.mjs';
 import {AUDIT_HIDDEN_EVENT_TYPES,auditChangedFields,auditDateRange,auditIndiaDateKey,auditPayrollRefusal,auditRepeatGate,auditRouteDetails,auditSafeError,auditShouldRecord,auditSubmittedFields} from './server/rules/audit-trail.mjs';
+import {auditDetailsRecord,auditDetailsText} from './shared/audit-details.mjs';
 import {requestDeletionBlocker,requestDeletionSnapshot,normalizeDeletionReferences,REQUEST_BULK_DELETE_LIMIT} from './shared/request-deletion.mjs';
 import {duplicateUsername,lockUsernamesForWrite} from './server/rules/user-username.mjs';
 import {canReadDashboardEquipment,currentDashboardUserCandidate,dashboardEquipmentScope,dashboardEquipmentScopeIsUsable,dashboardSessionFromProfile,scopeDashboardEquipmentRecords} from './server/rules/dashboard-equipment-access.mjs';
@@ -510,7 +511,7 @@ function auditEventHidden(eventType='',action=''){
 const AUDIT_VISIBLE_SCOPE_SQL=`event_type NOT IN ('Activity','Workflow','Workflow timeline') AND NOT (event_type='Security' AND lower(action) IN ('login','logout','administrator login','user login'))`;
 const AUDIT_EVENT_PROJECTION=`id,event_type AS "eventType",outcome,actor_login AS "actorLogin",actor_name AS "actorName",
   actor_role AS "actorRole",module,action,target_type AS "targetType",target_reference AS "targetReference",reason,
-  changed_fields AS "changedFields",ip_address AS "ipAddress",device_id AS "deviceId",user_agent AS "userAgent",session_id AS "sessionId",
+  changed_fields AS "changedFields",details,ip_address AS "ipAddress",device_id AS "deviceId",user_agent AS "userAgent",session_id AS "sessionId",
   request_method AS "requestMethod",request_path AS "requestPath",status_code AS "statusCode",duration_ms AS "durationMs",
   error_code AS "errorCode",request_id AS "requestId",occurred_at AS "occurredAt"`;
 
@@ -521,17 +522,22 @@ async function appendAuditEvent(req,event={}){
     const action=auditClean(event.action||route.action,160);
     if(auditEventHidden(eventType,action))return;
     const session=req.session||{};
-    const changes=event.changedFields||auditSubmittedFields(req.body);
+    // A salary screen's request keeps only its site, month, sheet no., employee no., remark and reason (auditSubmittedFields).
+    const changes=event.changedFields||auditSubmittedFields(req.body,{path:req.path});
+    const auditModule=auditClean(event.module||route.module,120);
+    // Only the details the keep-list of this screen names, never a pay figure, bank detail, OTP or number (shared/audit-details.mjs).
+    const details=auditDetailsRecord(event.details,{module:auditModule,action});
     await pool.query(`INSERT INTO audit_events
       (event_type,outcome,actor_login,actor_name,actor_role,module,action,target_type,target_reference,reason,changed_fields,ip_address,device_id,user_agent,session_id,
-      request_method,request_path,status_code,duration_ms,error_code,request_id)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,[
+      request_method,request_path,status_code,duration_ms,error_code,request_id,details)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::json)`,[
       eventType,auditClean(event.outcome||'Success',30),
       auditClean(event.actorLogin||session.login||req.body?.username,120),auditClean(event.actorName||session.name,160),auditClean(event.actorRole||auditRole(session),100),
-      auditClean(event.module||route.module,120),action,auditClean(event.targetType||'',100),auditClean(event.targetReference||auditTargetReference(req),160),
+      auditModule,action,auditClean(event.targetType||'',100),auditClean(event.targetReference||auditTargetReference(req),160),
       auditClean(event.reason||req.get?.(AUDIT_REASON_HEADER)||'',500),JSON.stringify(changes),auditIpAddress(req),auditClean(req.get?.(AUDIT_DEVICE_ID_HEADER),80),auditClean(req.get?.('user-agent'),500),auditSessionId(req),
       auditClean(req.method,12),auditClean(req.path,300),Number(event.statusCode||req.auditStatusCode||0)||null,Math.max(0,Number(event.durationMs||req.auditDurationMs||0))||0,
       auditClean(event.errorCode||req.auditErrorCode,80),auditClean(req.auditRequestId||req.get?.('x-request-id'),80),
+      JSON.stringify(details),
     ]);
   }catch(error){console.error('Audit event could not be recorded:',error.message)}
 }
@@ -1029,6 +1035,8 @@ async function migrate(){
     ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS duration_ms INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS error_code TEXT NOT NULL DEFAULT '';
     ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS request_id TEXT NOT NULL DEFAULT '';
+    -- The safe details of an action (shared/audit-details.mjs). JSON, not JSONB: JSONB sorts the names, and the Audit Trail shows them in the order the screen gave them.
+    ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS details JSON NOT NULL DEFAULT '{}'::json;
     CREATE INDEX IF NOT EXISTS audit_events_actor_idx ON audit_events (actor_login, occurred_at DESC);
     CREATE INDEX IF NOT EXISTS audit_events_module_idx ON audit_events (module, occurred_at DESC);
     CREATE INDEX IF NOT EXISTS audit_events_outcome_idx ON audit_events (outcome, occurred_at DESC);
@@ -8851,6 +8859,7 @@ const AUDIT_EXPORT_COLUMNS=[
   {label:'HTTP status',key:'statusCode'},
   {label:'Reason / details',key:'reason'},
   {label:'Changes',key:'changedFields'},
+  {label:'Details',key:'details'},
   {label:'IP address',key:'ipAddress'},
   {label:'Device ID',key:'deviceId'},
   {label:'Session ID',key:'sessionId'},
@@ -8874,6 +8883,7 @@ const USER_ACTIVITY_EXPORT_COLUMNS=[
 function auditExportCell(event,key){
   if(key==='occurredAt')return formatDisplayDateTime(event.occurredAt);
   if(key==='changedFields')return Array.isArray(event.changedFields)&&event.changedFields.length?JSON.stringify(event.changedFields):'';
+  if(key==='details')return auditDetailsText(event.details,event.module);
   const transferFields={sourceLocation:'Source location',destinationLocation:'Destination location',workCompleted:'Work completed',workPending:'Work pending'};
   if(transferFields[key])return Array.isArray(event.changedFields)?event.changedFields.find((change)=>change.field===transferFields[key])?.after||'':'';
   return event[key]??'';

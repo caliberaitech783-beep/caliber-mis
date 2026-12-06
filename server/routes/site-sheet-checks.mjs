@@ -448,13 +448,13 @@ export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null,re
  const many=list=>({site:[...new Set(list.map(c=>c.site))].join(', '),id:list.map(c=>c.id).join(', #')});
  app.post(base+'/delete',...protect,route(async req=>{
   const done=await checks.removeAsk({...at(req),ids:req.body?.ids,reason:req.body?.reason});
-  if(done.deleted)audit(req,'Delete saved checks',many(done.deleted),{reason:clean(req.body?.reason,300),checks:done.deleted.length,ranBy:[...new Set(done.deleted.map(c=>c.by))],otp:'own login'});
+  if(done.deleted)audit(req,'Delete saved checks',many(done.deleted),{reason:clean(req.body?.reason,300),checks:done.deleted.length,ranBy:[...new Set(done.deleted.map(c=>c.by))],otpFrom:'own login'});
   else audit(req,'Ask the OTP to delete saved checks',{site:'',id:(req.body?.ids||[]).map(String).join(', #')},{reason:clean(req.body?.reason,300),checks:done.request.checks,sentTo:done.request.sentTo});
   return done;
  }));
  app.post(base+'/delete/verify',...protect,route(async req=>{
   const done=await checks.removeVerify({...at(req),id:req.body?.id,otp:req.body?.otp});
-  audit(req,'Delete saved checks',many(done.deleted),{reason:done.reason,checks:done.deleted.length,ranBy:[...new Set(done.deleted.map(c=>c.by))],otp:done.otpFrom});
+  audit(req,'Delete saved checks',many(done.deleted),{reason:done.reason,checks:done.deleted.length,ranBy:[...new Set(done.deleted.map(c=>c.by))],otpFrom:done.otpFrom});
   return {deleted:done.deleted,otpFrom:done.otpFrom};
  }));
  app.post(base,...protect,route(async req=>{const saved=await checks.save({...at(req),body:req.body});audit(req,'Save a check',saved,{file:saved.fileName,people:saved.people,counts:saved.counts});return {check:saved};}));
@@ -495,7 +495,7 @@ export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null,re
  // Ask Claude: the audit line keeps the question and what was proposed, never the answer or the digest.
  app.post(base+'/:id/ask',...protect,route(async req=>{
   const done=await checks.ask({...at(req),question:req.body?.question,digest:req.body?.digest});
-  audit(req,'Ask Claude about a check',{site:done.site,id:req.params.id},{question:done.question,proposed:done.answer.action.type,listRows:done.answer.list.rows.length});
+  audit(req,'Ask Claude about a check',{site:done.site,id:req.params.id},{question:done.question,proposed:done.answer.action.type,listRows:done.answer.list.rows.length});req.audit.changedFields=[];
   return {answer:done.answer};
  }));
  app.post(base+'/:id/give-id/lookup',...protect,route(async req=>{
