@@ -93,6 +93,10 @@ export function misRequestAllowed(session,req){
  if(route==='/api/print-helper/sign')return req.method==='POST';
  if(['/api/print-helper/setup','/api/print-helper/setup/override.crt'].includes(route))return isMisAdministrator(session)&&(read||req.method==='POST'&&route==='/api/print-helper/setup');
  if(route==='/api/user-sessions'||route==='/api/user-login-history'||route==='/api/audit-events'||route==='/api/log-retention'||route==='/api/storage-overview'||route==='/api/diagnostics'||route==='/api/diagnostics/performance'||route==='/api/diagnostics/speed-test')return read&&isMisAdministrator(session);
+ // User Sessions › Force close (owner, 6 Dec 2026: "Yes, add it"): an MIS administrator may force close one session, named
+ // by its id. Nothing else of that page is opened to an MIS login: a message to a session, remote assistance, an
+ // announcement and clearing the login history stay refused.
+ if(/^\/api\/user-sessions\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(route))return req.method==='DELETE'&&isMisAdministrator(session);
  if(route==='/api/backups'||/^\/api\/backups\/[a-f0-9-]{36}\/download$/.test(route))return read&&isMisAdministrator(session);
  // ELB BD hours repair after the Pulse machine match fix (PR 414): dry run (GET) and apply (POST), MIS administrators only.
  // 17 Nov 2026: the owner's MIS login got "This MIS menu is not assigned to your login" because PR 414 left it off this list.

@@ -174,7 +174,7 @@ import {applyLatestTransfer,equipmentMatchKeys,isAllowedOracleEquipment,latestTr
 import {createTicketMailer,sendTicketRaisedEmail,ticketEmailConfiguration} from './server/services/ticket-email.mjs';
 import {sendScheduledOemEmails} from './server/services/oem-breakdown-email.mjs';
 import {registerOemEmailAdmin} from './server/routes/oem-email-admin.mjs';
-import {requireUserSessionView,isSessionViewOnlyUser} from './shared/user-session-access.mjs';
+import {requireUserSessionView,isSessionViewOnlyUser,canForceCloseUserSessions} from './shared/user-session-access.mjs';
 import {bdAgeingReportHandler} from './shared/bd-ageing-report.mjs';
 import {backupDiagnostic,deliveryDiagnostic,diagnosticState,formatBytes,runDiagnostics} from './server/services/system-diagnostics.mjs';
 import {createPerformanceMonitor,performanceDiagnostic,trackPoolClients,normalizeRoutePath} from './server/services/performance-monitor.mjs';
@@ -3203,6 +3203,10 @@ app.post('/api/user-sessions/:sessionId/messages',requireSuper,requireAdministra
 
 app.delete('/api/user-sessions/:sessionId',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    // An MIS login force closes a session only as an MIS administrator (owner, 6 Dec 2026: "Yes, add it"). Every MIS login
+    // carries the Admin label, so requireAdministrator above passes all of them; the MIS login list is asked first, and this
+    // line asks the same rule again, so a slip in that list cannot hand a site login another person's session.
+    if(!canForceCloseUserSessions(req.session))return res.status(403).json({error:'Only an MIS administrator can force close a session.'});
     const sessionId=String(req.params.sessionId||'').trim();
     const currentToken=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
     const target=await pool.query(`SELECT token,employee_name AS name,login_name AS login
