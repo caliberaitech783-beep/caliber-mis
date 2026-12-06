@@ -136,3 +136,29 @@ test('the app counts each tab opening, and the report page gets the whole menu',
  const screen=readFileSync(new URL('../src/tab-usage.jsx',import.meta.url),'utf8');
  assert.match(screen,/title="Step 1 · Tab usage"/);assert.match(screen,/title=\{`Step 2 · \$\{line\.label\}`\}/);
 });
+
+test('the screen: Step 1 the seven lines, Step 2 the tabs of the line pressed, and a note while 30 days are not yet counted',async()=>{
+ const [{default:React},{renderToStaticMarkup},{transformWithOxc}]=await Promise.all([import('react'),import('react-dom/server'),import('vite')]);
+ const h=React.createElement;
+ const source=readFileSync(new URL('../src/tab-usage.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export default /gm,'');
+ const {code}=await transformWithOxc(source,'tab-usage.jsx',{jsx:{runtime:'classic'}});
+ const data={today:'2026-12-20',since:'2026-12-06',days:[{day:'2026-12-19',page:'Tickets',sub:'',opens:3}],last:[{day:'2026-12-19',page:'Tickets',sub:''}]};
+ // The page's four states in the order it asks for them: what was read, the error, reading, the line pressed.
+ const draw=pick=>{const states=[data,'',false,pick];let at=0;
+  const TabUsage=new Function('React','useEffect','useMemo','useState','tabUsageReport','USAGE_WINDOWS','FEW_CLICKS',code+';return TabUsage;')(React,()=>{},make=>make(),()=>[states[at++],()=>{}],tabUsageReport,USAGE_WINDOWS,FEW_CLICKS);
+  const Section=({title,rows,columns,rowKey})=>h('section',{'data-title':title},h('table',null,h('thead',null,h('tr',null,columns.map(c=>h('th',{key:c.key},c.label)))),h('tbody',null,rows.map(row=>h('tr',{key:rowKey(row)},columns.map(c=>h('td',{key:c.key},String(c.value(row)))))))));
+  return renderToStaticMarkup(h(()=>TabUsage({token:'t',ReportSection:Section,catalogue:menuCatalogue(groups,label)})));};
+ const lines=html=>[...html.matchAll(/<tr>(.*?)<\/tr>/gs)].map(m=>[...m[1].matchAll(/<t[hd]>(.*?)<\/t[hd]>/gs)].map(c=>c[1].replace(/&#x27;/g,"'")));
+ const first=draw('');
+ assert.match(first,/Counting began on 06-12-2026 · 15 days counted · 10 tabs and subtabs/);
+ assert.match(first,/Tab openings were not kept before 06-12-2026/);
+ assert.doesNotMatch(first,/Step 2/);
+ assert.deepEqual(lines(first),[['Report','Tabs and subtabs','Note'],
+  ['Not used in the last 10 days','9',''],['Not used in the last 20 days','9','Counted for 15 of 20 days so far'],['Not used in the last 30 days or more','9','Counted for 15 of 30 days so far'],
+  ['Used in the last 10 days, clicked less than 20 times','1',''],['Used in the last 20 days, clicked less than 20 times','1','Counted for 15 of 20 days so far'],['Used in the last 30 days, clicked less than 20 times','1','Counted for 15 of 30 days so far'],
+  ['All tabs and subtabs','10','']]);
+ const second=draw('few-10');
+ assert.match(second,/data-title="Step 2 · Used in the last 10 days, clicked less than 20 times"/);
+ assert.deepEqual(lines(second).slice(-2),[['Menu','Tab','Subtab','Last opened','Days since last opened','Clicks in last 10 days','Clicks in last 20 days','Clicks in last 30 days'],['Tickets','','','19-12-2026','1','3','3','3']]);
+ assert.deepEqual(lines(draw('unused-10')).at(-1).slice(0,5),['Reports','Production','Trip report','Not opened since counting began','']);
+});
