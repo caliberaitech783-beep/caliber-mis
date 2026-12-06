@@ -110,7 +110,7 @@ test('the screen: changed lines leave at once, and "Compared with Pulse-II again
  const at=text=>{const i=after.indexOf(text);assert.ok(i>=0,text+' is in afterChange');return i;};
  // First the lines leave and the note says Pulse-II is still being read; then the fresh read; only then "Compared".
  assert.ok(at('reading:true')<at('sheetAnswerAfterChange(')&&at('sheetAnswerAfterChange(')<at('readSiteSheetData('));
- assert.match(after,/readSiteSheetData\(\{sheet:held\.file\.sheet,site:held\.run\.done\.site,session,fresh:true\}\)/);
+ assert.match(after,/readSiteSheetData\(\{sheet:sheetOfTab\(held\),site:held\.run\.done\.site,session,fresh:true\}\)/);
  assert.ok(at('readSiteSheetData(')<at('Compared with Pulse-II again.'));
  assert.equal(after.split('Compared with Pulse-II again.').length,2,'said in one place only: after the read');
  // Only the latest read of a tab is taken, and only for the sheet it was asked for.
@@ -119,7 +119,7 @@ test('the screen: changed lines leave at once, and "Compared with Pulse-II again
  // Once the read is back, the saved check is told the counts, once for each read: the saved list follows the change.
  assert.match(after,/done:\{\.\.\.t\.run\.done,data:fresh,recount:turn\}/);
  assert.match(after,/if\(!recount\|\|recounted\.current\[book\]===recount\|\|!savedNow\|\|!view\)return;/);
- assert.match(after,/savedChecksApi\.checked\(session,id,checkCounts\(view,sortedLines,decisions\)\)/);
+ assert.match(after,/savedChecksApi\.checked\(session,id,checkCounts\(view,sortedLines,decisions,sheetFixes\)\)/);
  assert.ok(at('recount:turn')<at('savedChecksApi.checked('));
  // A change taken back has nothing to work out at once: the list of changes is read again at once instead.
  assert.match(after,/else setMadeTurn\(n=>n\+1\);/);

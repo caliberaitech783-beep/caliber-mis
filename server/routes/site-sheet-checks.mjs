@@ -10,6 +10,10 @@
 //  POST /api/reports/manpower/site-sheet-checks/:id/decided   pass or reject one undecided problem with a description: {key,decision,remark,counts}
 //  POST /api/reports/manpower/site-sheet-checks/:id/undo/request   ask the OTP of Mohit / Manish Chadda to undo a decision: {key,about,reason}
 //  POST /api/reports/manpower/site-sheet-checks/:id/undo/verify    the OTP undoes it: {request,otp,counts}
+//  POST /api/reports/manpower/site-sheet-checks/:id/fixes     correct lines of the sheet as it is read: {items:[{kind,row|number,…}],counts}
+//  POST /api/reports/manpower/site-sheet-checks/:id/fixes/back   take corrections back: {keys,counts}
+//  POST /api/reports/manpower/site-sheet-checks/:id/give-id/request   ask the OTP of Mohit / Manish Chadda to give a line its EMP. ID: {row,employeeId,pulseName,reason}
+//  POST /api/reports/manpower/site-sheet-checks/:id/give-id/verify    the OTP gives it: {request,otp}
 //  POST /api/reports/manpower/site-sheet-checks/:id/delete   delete it, with a reason: {reason}
 //
 // What is kept of the site's Excel: the EMP. ID, name, designation and the P / A marks of each line, and its dates. No
@@ -26,6 +30,7 @@ import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY,DECISIONS,DECISION_KEY,DECISION_REMARK_MIN,DECISIONS_MAX,decisionSubject,undoOtpText} from '../../shared/site-sheet-saved.mjs';
+import {FIX_KEY,FIX_BATCH_MAX,FIXES_MAX,GIVE_ID_REASON_MIN,fixKey,fixWords,giveIdOtpText} from '../../shared/site-sheet-fix.mjs';
 import {randomUUID} from 'node:crypto';
 import {dmy} from '../../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../../shared/site-sheet-days.mjs';
@@ -39,6 +44,7 @@ export const SITE_SHEET_CHECKS_SCHEMA=`
   checked_by TEXT NOT NULL DEFAULT '',checked_name TEXT NOT NULL DEFAULT '',checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_by TEXT,deleted_name TEXT,deleted_at TIMESTAMPTZ,delete_reason TEXT);
  ALTER TABLE mis_site_sheet_checks ADD COLUMN IF NOT EXISTS decisions JSONB NOT NULL DEFAULT '{}'::jsonb;
+ ALTER TABLE mis_site_sheet_checks ADD COLUMN IF NOT EXISTS fixes JSONB NOT NULL DEFAULT '{}'::jsonb;
  CREATE TABLE IF NOT EXISTS mis_site_sheet_undo_otps(id UUID PRIMARY KEY,check_id BIGINT NOT NULL,site TEXT NOT NULL,line TEXT NOT NULL,decision JSONB NOT NULL,reason TEXT NOT NULL DEFAULT '',
   requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
@@ -69,7 +75,9 @@ export function storedSheet(sheet){
   if(!id||marks.length!==dates.length)throw fail(400,'A line of this sheet could not be read. Choose the Excel file again.');
   return {row:Number.isInteger(person.row)&&person.row>0?person.row:0,sr:clean(person.sr,12),id,number:employeeNumber(id),name:clean(person.name,120),designation:clean(person.designation,80),marks:marks.map(mark=>clean(mark,MARK_MAX))};
  });
- const noId=(Array.isArray(sheet.noId)?sheet.noId:[]).slice(0,200).map(line=>({row:Number.isInteger(line?.row)?line.row:0,name:clean(line?.name,120)}));
+ // A line with no EMP. ID keeps its marks too (6 Dec 2026), so that it can be compared once its ID is given with the OTP.
+ const noId=(Array.isArray(sheet.noId)?sheet.noId:[]).slice(0,200).map(line=>({row:Number.isInteger(line?.row)?line.row:0,name:clean(line?.name,120),
+  ...(Array.isArray(line?.marks)&&line.marks.length===dates.length?{designation:clean(line.designation,80),marks:line.marks.map(mark=>clean(mark,MARK_MAX))}:{})}));
  return {sheetName:clean(sheet.sheetName,60),headerRow:Number.isInteger(sheet.headerRow)?sheet.headerRow:0,dates,filledDates:dateList(sheet.filledDates||[],'marked dates').filter(d=>dates.includes(d)),
   missingDates:dateList(sheet.missingDates||[],'missing dates'),people,noId};
 }
@@ -97,7 +105,7 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
  const held=async(id,scope,{deleted=false}={})=>{
   if(!/^\d{1,15}$/.test(String(id)))throw fail(404,'This saved check was not found.');
   await ensure();
-  const {rows}=await pool.query(`SELECT ${LIST_COLUMNS},sheet,sorted,decisions FROM mis_site_sheet_checks WHERE id=$1`,[String(id)]);
+  const {rows}=await pool.query(`SELECT ${LIST_COLUMNS},sheet,sorted,decisions,fixes FROM mis_site_sheet_checks WHERE id=$1`,[String(id)]);
   const row=rows[0];
   if(!row||!siteAllowed(scope,row.site))throw fail(404,'This saved check was not found.');
   if(row.deleted_at&&!deleted)throw fail(409,'This saved check was deleted'+(row.deleted_name?' by '+row.deleted_name:'')+'.');
@@ -128,7 +136,7 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
   },
   async open({scope,session,id}){
    const row=await held(id,scope);
-   return {...listOut(row,session),sheet:row.sheet,sortedLines:row.sorted||{},decisions:row.decisions||{}};
+   return {...listOut(row,session),sheet:row.sheet,sortedLines:row.sorted||{},decisions:row.decisions||{},fixes:row.fixes||{}};
   },
   async checked({scope,session,id,counts}){
    const row=await held(id,scope),by=who(session);
@@ -200,6 +208,7 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
    const row=await held(id,scope),by=who(session),fresh=counts&&typeof counts==='object'?JSON.stringify(storedCounts(counts)):null;
    if(!/^[0-9a-f-]{36}$/i.test(String(request||'')))throw fail(400,'Invalid OTP reference.');
    const asked=(await pool.query('SELECT * FROM mis_site_sheet_undo_otps WHERE id=$1 AND check_id=$2',[String(request),String(row.id)])).rows[0];
+   if(asked&&FIX_KEY.test(asked.line))throw fail(400,'This OTP was asked to give an EMP. ID, not to undo a decision.');
    if(asked&&by.login!==asked.requested_by&&!(asked.sent_to||[]).includes(by.login))throw fail(403,`Only the person who asked, or ${CORRECTION_OTP_NAME}, can enter this OTP.`);
    const check=checkOtpAttempt(asked,otp,{now:now()});
    if(!check.ok){
@@ -213,6 +222,110 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
     [asked.id,iso(),by.login,Number(asked.attempts)||0,fresh]);
    if(!rows[0])throw fail(409,'This decision changed since the OTP was asked, or the OTP was used just now. Read the screen again and ask for a new OTP.');
    return {site:row.site,decisions:rows[0].decisions,line:asked.line,undone:asked.decision,reason:asked.reason||'',askedBy:asked.requested_name||asked.requested_by,otpFrom:otpPeopleNames(asked.sent_to)||CORRECTION_OTP_NAME};
+  },
+  // Owner, 6 Dec 2026: the lists behind the summary correct the sheet as it is read (shared/site-sheet-fix.mjs). The
+  // stored sheet is not rewritten: each correction is kept beside it with who and when, and can be taken back.
+  //   name  "Pulse-II correct": the name of a row is read as Pulse-II writes it.
+  //   hr    "Sheet correct": the name is to be corrected in HR Pulse (Employee Master is changed only there).
+  //   add   a person with duties here who is not in the sheet is read as a line with P on the duty dates.
+  // One or many (up to FIX_BATCH_MAX), all or none. An EMP. ID is never given here: giveIdRequest / giveIdVerify.
+  async fix({scope,session,id,items,counts}){
+   const row=await held(id,scope),by=who(session),fresh=counts&&typeof counts==='object'?JSON.stringify(storedCounts(counts)):null;
+   if(!by.login)throw fail(401,'Sign in again.');
+   if(!Array.isArray(items)||!items.length)throw fail(400,'Tick at least one line.');
+   if(items.length>FIX_BATCH_MAX)throw fail(400,`Correct up to ${FIX_BATCH_MAX} lines at a time.`);
+   const people=row.sheet?.people||[],byRow=new Map(people.map(person=>[Number(person.row),person])),numbers=new Set(people.map(person=>String(person.number||'')).filter(Boolean));
+   const stamp={by:by.name||by.login,login:by.login,at:iso()},add={},drop=[];
+   for(const item of items){
+    const kind=String(item?.kind||'');
+    if(kind==='id')throw fail(400,`An EMP. ID is given only with the OTP of ${CORRECTION_OTP_NAME}. Press Give the ID.`);
+    if(kind==='name'||kind==='hr'){
+     const person=byRow.get(Number(item.row));
+     if(!person)throw fail(400,'A ticked line is not a line of this sheet. Open the saved check again.');
+     const pulse=clean(kind==='name'?item.name:item.now,120);
+     if(!pulse)throw fail(400,'The name in Pulse-II of '+person.id+' is not known. Open the saved check again.');
+     add[fixKey(kind,person.row)]=kind==='name'?{name:pulse,old:person.name,...stamp}:{want:person.name,now:pulse,...stamp};
+     drop.push(fixKey(kind==='name'?'hr':'name',person.row));
+    }else if(kind==='add'){
+     const employeeId=clean(item.employeeId,40).toUpperCase(),number=employeeNumber(employeeId);
+     if(!number)throw fail(400,'The EMP. ID of a ticked person could not be read.');
+     if(numbers.has(number))throw fail(409,employeeId+' is already a line of this sheet.');
+     const dates=[...new Set(Array.isArray(item.dates)?item.dates:[])].filter(date=>validDate(date)&&row.sheet.dates.includes(date)).sort();
+     if(!dates.length)throw fail(400,employeeId+' has no duty date inside this sheet.');
+     add[fixKey('add',number)]={id:employeeId,name:clean(item.name,120),designation:clean(item.designation,80),dates,...stamp};
+    }else throw fail(400,'Choose Sheet correct or Pulse-II correct.');
+   }
+   const keys=Object.keys(add);
+   if(keys.some(key=>!FIX_KEY.test(key)))throw fail(400,'A ticked line could not be corrected. Open the saved check again.');
+   if(Object.keys(row.fixes||{}).length+keys.length>FIXES_MAX)throw fail(400,`Up to ${FIXES_MAX} corrections are kept with one check.`);
+   const {rows}=await pool.query(`UPDATE mis_site_sheet_checks SET fixes=(fixes-$2::text[])||$3::jsonb,counts=COALESCE($4::jsonb,counts) WHERE id=$1 AND deleted_at IS NULL RETURNING fixes`,[String(row.id),drop,JSON.stringify(add),fresh]);
+   if(!rows[0])throw fail(409,'This saved check was deleted.');
+   return {site:row.site,fixes:rows[0].fixes,made:keys.map(key=>fixWords(key,add[key]))};
+  },
+  async fixBack({scope,session,id,keys,counts}){
+   const row=await held(id,scope),by=who(session),fresh=counts&&typeof counts==='object'?JSON.stringify(storedCounts(counts)):null;
+   if(!by.login)throw fail(401,'Sign in again.');
+   const list=[...new Set(Array.isArray(keys)?keys.map(String):[])];
+   if(!list.length||list.length>FIX_BATCH_MAX||list.some(key=>!FIX_KEY.test(key)))throw fail(400,'Tick the corrections to take back.');
+   if(list.some(key=>key.startsWith('id|')))throw fail(400,`An EMP. ID given with the OTP is changed only by giving the ID again, with the OTP of ${CORRECTION_OTP_NAME}.`);
+   const gone=list.filter(key=>row.fixes?.[key]);
+   if(!gone.length)throw fail(409,'These corrections were already taken back. Read the screen again.');
+   const {rows}=await pool.query('UPDATE mis_site_sheet_checks SET fixes=fixes-$2::text[],counts=COALESCE($3::jsonb,counts) WHERE id=$1 AND deleted_at IS NULL RETURNING fixes',[String(row.id),gone,fresh]);
+   if(!rows[0])throw fail(409,'This saved check was deleted.');
+   return {site:row.site,fixes:rows[0].fixes,back:gone.map(key=>fixWords(key,row.fixes[key]))};
+  },
+  // Give the ID, step 1 (owner, 6 Dec 2026: "give with mohit chadda otp"): a line of the sheet with no EMP. ID gets one
+  // only with the critical OTP (Mohit Chadda / Manish Chadda, 60 minutes, single use, five wrong attempts, one request a
+  // minute for a line). Nothing changes until the OTP is entered. The OTP rows share the table of the Undo OTPs.
+  async giveIdRequest({scope,session,id,row:rowNo,employeeId,pulseName,reason}){
+   const row=await held(id,scope),by=who(session);
+   if(!by.login)throw fail(401,'Sign in again.');
+   const line=(row.sheet?.noId||[]).find(held=>Number(held.row)===Number(rowNo)&&Number(held.row)>0);
+   if(!line)throw fail(400,'This line was not found among the lines with no EMP. ID. Open the saved check again.');
+   if(!Array.isArray(line.marks)||line.marks.length!==row.sheet.dates.length)throw fail(409,'This check was saved before the marks of a line with no EMP. ID were kept. Choose the Excel file and press Check again, then give the ID in that check.');
+   const given=clean(employeeId,40).toUpperCase().replace(/\s+/g,''),number=employeeNumber(given);
+   if(!number)throw fail(400,'Write the EMP. ID (CMPL or CMLL and the number).');
+   const key=fixKey('id',line.row),already=(row.sheet.people||[]).find(person=>String(person.number)===number);
+   if(already)throw fail(409,given+' is already on row '+already.row+' of this sheet.');
+   const other=Object.entries(row.fixes||{}).find(([held,fix])=>held!==key&&/^(?:id|add)\|/.test(held)&&employeeNumber(fix?.id)===number);
+   if(other)throw fail(409,given+' was already given to another line of this check.');
+   const why=clean(reason,300);
+   if(why.replace(/[^\p{L}]/gu,'').length<GIVE_ID_REASON_MIN)throw fail(400,`Write why this ID belongs to this line (at least ${GIVE_ID_REASON_MIN} letters).`);
+   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+   const waiting=(await pool.query(`SELECT id,requested_at FROM mis_site_sheet_undo_otps WHERE check_id=$1 AND line=$2 AND requested_by=$3 AND status='sent' ORDER BY requested_at DESC LIMIT 1`,[String(row.id),key,by.login])).rows[0];
+   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
+   const request=randomUUID(),otp=generateOtp(),requestedName=by.name||by.login,payload={id:given,pulseName:clean(pulseName,120),name:line.name};
+   const message=giveIdOtpText({site:row.site,book:sheetTabName(row.log_book),period:dmy(row.from)+' to '+dmy(row.to),checkId:String(row.id),row:line.row,sheetName:line.name,id:given,pulseName:payload.pulseName,requestedBy:requestedName,reason:why,otp,minutes:CORRECTION_OTP_MINUTES});
+   const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message,otp,eventKey:'site-sheet-give-id-otp:'+request});
+   if(!delivery?.sentTo?.length)throw fail(409,(CORRECTION_OTP_NAME+' have no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
+   await pool.query("UPDATE mis_site_sheet_undo_otps SET status='cancelled' WHERE check_id=$1 AND line=$2 AND status='sent'",[String(row.id),key]);
+   const expires=correctionExpiresAt(now());
+   await pool.query(`INSERT INTO mis_site_sheet_undo_otps(id,check_id,site,line,decision,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [request,String(row.id),row.site,key,JSON.stringify(payload),why,by.login,requestedName,delivery.sentTo,delivery.channels||[],hashOtp(request,otp),expires,iso()]);
+   return {id:request,site:row.site,line:key,row:line.row,given,reason:why,sentTo:otpPeopleNames(delivery.sentTo)||CORRECTION_OTP_NAME,expiresAt:expires,minutes:CORRECTION_OTP_MINUTES};
+  },
+  // Give the ID, step 2: the OTP is used and the ID kept with the check in ONE statement. Entered by the person who asked
+  // or by one of the two it was sent to. The ID must still be free in the sheet.
+  async giveIdVerify({scope,session,id,request,otp}){
+   const row=await held(id,scope),by=who(session);
+   if(!/^[0-9a-f-]{36}$/i.test(String(request||'')))throw fail(400,'Invalid OTP reference.');
+   const asked=(await pool.query('SELECT * FROM mis_site_sheet_undo_otps WHERE id=$1 AND check_id=$2',[String(request),String(row.id)])).rows[0];
+   if(asked&&!/^id\|ROW\d+$/.test(asked.line))throw fail(400,'This OTP was not asked to give an EMP. ID.');
+   if(asked&&by.login!==asked.requested_by&&!(asked.sent_to||[]).includes(by.login))throw fail(403,`Only the person who asked, or ${CORRECTION_OTP_NAME}, can enter this OTP.`);
+   const check=checkOtpAttempt(asked,otp,{now:now()});
+   if(!check.ok){
+    if(asked&&check.status!=='missing'&&(check.status!==asked.status||(check.attempts??asked.attempts)!==asked.attempts))
+     await pool.query("UPDATE mis_site_sheet_undo_otps SET status=$2,attempts=$3 WHERE id=$1 AND status='sent' AND attempts=$4",[asked.id,check.status,check.attempts??asked.attempts,asked.attempts]);
+    throw fail(check.status==='missing'?404:400,check.message);
+   }
+   const number=employeeNumber(asked.decision?.id);
+   if(Object.entries(row.fixes||{}).some(([held,fix])=>held!==asked.line&&/^(?:id|add)\|/.test(held)&&employeeNumber(fix?.id)===number))throw fail(409,asked.decision.id+' was given to another line of this check since the OTP was asked. Ask for a new OTP.');
+   const entry={...asked.decision,by:asked.requested_name||asked.requested_by,login:asked.requested_by,at:iso(),otpBy:by.login,reason:asked.reason||''};
+   const {rows}=await pool.query(`WITH otp AS (UPDATE mis_site_sheet_undo_otps SET status='used',used_at=$2,used_by=$3 WHERE id=$1 AND status='sent' AND attempts=$4 RETURNING check_id,line)
+    UPDATE mis_site_sheet_checks c SET fixes=c.fixes||jsonb_build_object(otp.line,$5::jsonb) FROM otp WHERE c.id=otp.check_id AND c.deleted_at IS NULL RETURNING c.fixes`,
+    [asked.id,iso(),by.login,Number(asked.attempts)||0,JSON.stringify(entry)]);
+   if(!rows[0])throw fail(409,'The OTP was used just now, or the saved check was deleted. Read the screen again.');
+   return {site:row.site,fixes:rows[0].fixes,line:asked.line,given:asked.decision.id,reason:asked.reason||'',askedBy:asked.requested_name||asked.requested_by,otpFrom:otpPeopleNames(asked.sent_to)||CORRECTION_OTP_NAME};
   },
   async remove({scope,session,id,reason}){
    const row=await held(id,scope),by=who(session),why=clean(reason,300);
@@ -259,6 +372,26 @@ export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null}){
   const done=await checks.undoVerify({...at(req),request:req.body?.request,otp:req.body?.otp,counts:req.body?.counts});
   approval(req,'Undo the decision of a problem with the Director OTP',done,{request:String(req.body?.request),line:done.line,undone:done.undone.decision,decidedBy:done.undone.by||'',description:done.undone.remark||'',reason:done.reason,askedBy:done.askedBy,otpFrom:done.otpFrom});
   return {decisions:done.decisions,otpFrom:done.otpFrom};
+ }));
+ app.post(base+'/:id/fixes',...protect,route(async req=>{
+  const done=await checks.fix({...at(req),items:req.body?.items,counts:req.body?.counts});
+  audit(req,'Correct lines of the sheet as it is read',{site:done.site,id:req.params.id},{lines:done.made.length,made:done.made.slice(0,50)});
+  return {fixes:done.fixes};
+ }));
+ app.post(base+'/:id/fixes/back',...protect,route(async req=>{
+  const done=await checks.fixBack({...at(req),keys:req.body?.keys,counts:req.body?.counts});
+  audit(req,'Take corrections of the sheet back',{site:done.site,id:req.params.id},{lines:done.back.length,back:done.back.slice(0,50)});
+  return {fixes:done.fixes};
+ }));
+ app.post(base+'/:id/give-id/request',...protect,route(async req=>{
+  const asked=await checks.giveIdRequest({...at(req),row:req.body?.row,employeeId:req.body?.employeeId,pulseName:req.body?.pulseName,reason:req.body?.reason});
+  approval(req,'Ask the Director OTP to give a line its EMP. ID',asked,{request:asked.id,row:asked.row,employeeId:asked.given,reason:asked.reason,sentTo:asked.sentTo});
+  return {request:{id:asked.id,sentTo:asked.sentTo,expiresAt:asked.expiresAt,minutes:asked.minutes}};
+ }));
+ app.post(base+'/:id/give-id/verify',...protect,route(async req=>{
+  const done=await checks.giveIdVerify({...at(req),request:req.body?.request,otp:req.body?.otp});
+  approval(req,'Give a line of the sheet its EMP. ID with the Director OTP',done,{request:String(req.body?.request),line:done.line,employeeId:done.given,reason:done.reason,askedBy:done.askedBy,otpFrom:done.otpFrom});
+  return {fixes:done.fixes,otpFrom:done.otpFrom};
  }));
  app.post(base+'/:id/delete',...protect,route(async req=>{const gone=await checks.remove({...at(req),reason:req.body?.reason});audit(req,'Delete a saved check',gone,{reason:gone.deleted.reason,ranBy:gone.by});return {check:gone};}));
  return checks;
