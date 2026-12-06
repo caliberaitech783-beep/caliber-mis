@@ -14,6 +14,7 @@ import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr
 import {cutHrAnswerToSite,HR_FEED_SUPPORTS} from '../../shared/hr-site-cut.mjs';
 import {cutAnswerToSheet} from '../../shared/site-sheet-cut.mjs';
 import {tracedIdentity,peopleDigests} from './attendance-week-people.mjs';
+import {sheetWeekMark} from './site-sheet-week.mjs';
 // duty-times: HR Pulse may ask for corrected duty times with an OTP (mark times / card-times), 28 Nov 2026.
 const FEED_SUPPORTS=[...HR_FEED_SUPPORTS,'duty-times'];
 
@@ -34,7 +35,9 @@ const pick=(row,fields)=>Object.fromEntries(fields.map(k=>[k,row[k]]));
 // now: the time of the read that keyed the week or day (none: the time it is built), as in buildManpowerWeek.
 // trace: an object to fill with the people the week asks the Employee master for (attendance-week-people.mjs); none: the
 // build reads the masters as before.
-export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,mastersJson,attendance=[],batches=[],filters,hr=false,scope,punched=[],hrChanges=[],build=buildManpowerReport,now,trace=null}){
+// sheet (6 Dec 2026): {site, numbers} of a Site Sheet vs Trip Card check; the week is built for that check's own site
+// (server/rules/site-sheet-week.mjs) and holds only its lines. Never with the HR feed.
+export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,mastersJson,attendance=[],batches=[],filters,hr=false,scope,punched=[],hrChanges=[],build=buildManpowerReport,now,trace=null,sheet=null}){
  // hrChanges: the live "absent" changes HR Pulse made with an OTP (shared/hr-attendance-change.mjs).
  const rows=(cards??cardsJson.flatMap(text=>JSON.parse(text))).filter(r=>siteAllowed(scope,r.site));
  const of=links??(linksJson?JSON.parse(linksJson):null);
@@ -42,7 +45,7 @@ export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,
  masters??=JSON.parse(mastersJson);
  const vehicles=linkVlbTripHandovers(withBatches.filter(r=>r.book_type==='vehicle'));
  const records=[...vehicles,...withBatches.filter(r=>r.book_type!=='vehicle')];
- return build({records,attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges,now,...(trace?{identity:tracedIdentity(trace,records,attendance)}:{})});
+ return build({records,attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges,now,...(trace?{identity:tracedIdentity(trace,records,attendance)}:{}),...(sheet&&!hr?{sheet}:{})});
 }
 
 // The answer of the register (hr=false) or of the HR feed (hr=true) from the joined weeks.
@@ -65,6 +68,9 @@ export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,
 // (shared/site-sheet-cut.mjs): one site and the sheet's people, not every site of the login.
 export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',site='',hrTimes=[],otPay=false,sheet=null,generatedAt=new Date().toISOString()}){
  const lockedSet=locked instanceof Set?locked:new Set(locked||[]);
+ // A week built for one sheet's site holds that check's lines only: it answers that sheet's check and nothing else.
+ const forSheet=parts.filter(part=>part?.report?.sheetWeek);
+ if(forSheet.length&&(hr||otPay||!sheet||forSheet.some(part=>part.report.sheetWeek.mark!==sheetWeekMark(sheet))))throw new Error('A week built for one attendance sheet was given to another read.');
  const report=joinAttendanceReports(parts,filters);
  const times=hrDutyTimes(hrTimes),timesOf=row=>times.size&&row.employeeKey&&row.shift?times.get(dutyToken(row)):undefined;
  const timesLine=(row,t)=>({id:String(t.id),start:t.start,end:t.end,window:timesWindow(row.date,t.start,t.end),by:String(t.by||''),reason:String(t.reason||''),at:String(t.at||'')});
@@ -111,7 +117,7 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
 const WEEK_DUTY_FIELDS=[...new Set([...DUTY_FIELDS,...CARD_FIELDS,'logBooks','start','end','km','scanned','sched'])];
 const WEEK_PRESENCE_FIELDS=[...new Set([...PRESENCE_FIELDS,...CARD_FIELDS,'status','reason','remarks','logBooks','actual'])];
 export function trimAttendanceWeek(report){
- return {filters:report.filters,otDuties:report.otDuties.map(row=>pick(row,WEEK_DUTY_FIELDS)),attendanceEquipment:report.attendanceEquipment.map(row=>pick(row,WEEK_PRESENCE_FIELDS)),
+ return {filters:report.filters,...(report.sheetWeek?{sheetWeek:report.sheetWeek}:{}),otDuties:report.otDuties.map(row=>pick(row,WEEK_DUTY_FIELDS)),attendanceEquipment:report.attendanceEquipment.map(row=>pick(row,WEEK_PRESENCE_FIELDS)),
   attendanceShifts:report.attendanceShifts,exceptions:report.exceptions,hrChanges:report.hrChanges||[],ot:report.ot,otSites:report.otSites,attendanceSites:report.attendanceSites,notes:report.notes};
 }
 

@@ -10,6 +10,7 @@
 //  signatures  the card fingerprints of every saved site-day
 //  keys        the keys of the weeks and of the answer
 //  people      marking the kept weeks' people against the masters as they are now (6 Dec 2026; only after a change of them)
+//  shared      waiting for a week another read is building at that moment, instead of building it too (6 Dec 2026)
 //  cards       reading the cards of the weeks that were not kept
 //  build       building those weeks on a report worker
 //  answer      joining the weeks and writing the answer

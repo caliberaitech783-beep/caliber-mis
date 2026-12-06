@@ -14,6 +14,7 @@ import {buildReportInWorker} from '../services/report-build-pool.mjs';
 import {requireHrAttendance} from './hr-attendance-access.mjs';
 import {readHrAbsences,readHrTimes} from './hr-attendance-change.mjs';
 import {createAttendancePunches,punchKeysBetween} from '../services/attendance-punches.mjs';
+import {sheetWeekMark} from '../rules/site-sheet-week.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,attendanceWeekPeople,otDayCards,OT_DAY_KEEP_MS,fingerprint,ATTENDANCE_WEEK_KEEP_MS,ATTENDANCE_RECENT_KEEP_MS,ATTENDANCE_DAY_KEEP_MS,ATTENDANCE_PEOPLE_KEEP_MS} from '../services/attendance-answer-cache.mjs';
 import {attendanceReadTimes,otWeekReadTimes} from '../services/attendance-read-times.mjs';
@@ -275,7 +276,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // keep: the database tier of the stores below (mis_report_kept). clock: the time of a read.
  // viewWeeks: the store of the four Manpower views' weeks (Stage 2, 4 Dec 2026).
  // scopes: where each open notes the site list it was made with (server/services/report-scopes.mjs), for the 4 a.m. warm.
- prebuild=reportPrebuildEnabled(),keep=prebuild,clock=Date.now,viewWeeks=prebuild?answerCache:null,scopes=null,rulesVersion=MANPOWER_RULES.version}){
+ // weekWaitMs: how long a read waits for a week another read is building before it builds the week itself (buildingWeeks).
+ prebuild=reportPrebuildEnabled(),keep=prebuild,clock=Date.now,viewWeeks=prebuild?answerCache:null,scopes=null,rulesVersion=MANPOWER_RULES.version,weekWaitMs=90_000}){
  // The master lists, narrowed to the fields the reports read only while Stage 2 is on (createKeptMasters).
  keptMasters??=createKeptMasters({narrow:prebuild});
  // A date (or a week ending on it) kept in memory: every date with Stage 2 on; with it off, only those before yesterday.
@@ -300,6 +302,30 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  const keptPeople=answerCache&&weekPeople?createKeptPieces({pool,memory:weekPeople,family:'attendance-week-people',keepMs:ATTENDANCE_PEOPLE_KEEP_MS,enabled:keep,version:rulesVersion}):null;
  const peopleMarks=new Map(),rememberMark=(base,people,mark)=>{peopleMarks.delete(base);peopleMarks.set(base,{people,mark});if(peopleMarks.size>4000)peopleMarks.delete(peopleMarks.keys().next().value);};
  const peopleStats={checked:0,same:0,moved:0,outside:0,failed:0};
+ // The register's weeks being built right now, by everything they are built from (owner, 6 Dec 2026: "Same read asked
+ // twice is built once", "Yes, build all"). The lane already shares one read between identical requests; these are the
+ // different requests that need the same week at the same moment (two Site Sheet checks, a check and the register): on
+ // live each built it again, 8 to 17 seconds a week. A read that finds its week here waits for that build and takes its
+ // text; nothing else is shared, and the week it gets is the one its own key names.
+ const buildingWeeks=new Map(),weekFlights={shared:0,failed:0};let waitingWeeks=0;
+ const claimWeek=key=>{
+  let done,fail;const flight=new Promise((resolve,reject)=>{done=resolve;fail=reject;});
+  flight.catch(()=>{});
+  buildingWeeks.set(key,flight);
+  const clear=()=>{if(buildingWeeks.get(key)===flight)buildingWeeks.delete(key);};
+  void flight.then(clear,clear);
+  return {done,fail};
+ };
+ // The week another read is building: its {key,json}; nothing when that build failed or did not end within weekWaitMs
+ // (it is then forgotten, so no later read waits for it either).
+ const sharedWeek=async(key,flying)=>{
+  let timer;waitingWeeks++;
+  const got=await Promise.race([flying.catch(()=>null),new Promise(resolve=>{timer=setTimeout(resolve,weekWaitMs,null);})]).finally(()=>{clearTimeout(timer);waitingWeeks--;});
+  if(got)return got;
+  weekFlights.failed++;
+  if(buildingWeeks.get(key)===flying)buildingWeeks.delete(key);
+  return null;
+ };
  // The Manpower views' weeks (see readWeeks), one family per view (manpower-category, manpower-performance, ...).
  const keptViews=viewWeeks?new Map(Object.keys(MANPOWER_VIEWS).map(view=>[view,createKeptPieces({pool,memory:viewWeeks,family:'manpower-'+view,keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep,version:rulesVersion})])):null;
  const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays,keptPeople,...(keptViews?keptViews.values():[])].filter(Boolean);
@@ -560,7 +586,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    let steps=null;
    const body=await lane.run(sheet?reportKey('manpower-attendance',req,{sheet}):reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
    // claims: the dates of the HR feed this read has taken on to build (see buildingDays); a read that fails gives them up.
-   let client,building=null,claims=[];
+   // flights: the weeks of the register this read has taken on to build (see buildingWeeks); given up if it fails.
+   let client,building=null,claims=[];const flights=[];
    const watch=readTimes.start(),about={feed:hr?'hr':'register',days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1,cut:Boolean(cutSite),only:Boolean(only)};
    try{
    // Who punched (machine and imported), read once for the whole range before a database connection is held (HR Pulse
@@ -749,16 +776,39 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const ready=plans.every(plan=>plan.key)?readyAnswers?.get(answerKeyOf()):null;
    if(ready){await client.query('COMMIT');client.release();client=null;steps=watch.done({...about,from:'kept answer',mastersKept});return ready;}
    if(keptWeeks)await keptWeeks.load(client,plans.filter(plan=>plan.kept&&plan.key).map(plan=>plan.key));
-   const weeks=[];let weeksKept=0;
+   // Site Sheet vs Trip Card (owner, 6 Dec 2026: "Site Sheet vs Trip Card builds only its own site", "Yes, build all"): a
+   // week the register keeps is used as it is; a week it does not keep is built for the sheet's own site and people only
+   // (server/rules/site-sheet-week.mjs; the same answer line for line, test/site-sheet-week.test.mjs). Such a week holds
+   // that check's lines alone, so it is kept in memory only, under the week's key and the sheet's mark, and never where
+   // the register, the HR feed or another sheet could take it (attendanceAnswer refuses it to any other read).
+   const sheetMark=sheet?sheetWeekMark(sheet):'',sheetKeyOf=key=>fingerprint('attendance-week-sheet',key,sheetMark);
+   const weeks=[];let weeksKept=0,weeksShared=0,sheetWeeks=0;
    for(const plan of plans){
-    const kept=plan.kept&&plan.key?keptWeeks.get(plan.key):null;
+    const kept=plan.kept&&plan.key?keptWeeks.get(plan.key)||(sheet?keptWeeks.get(sheetKeyOf(plan.key)):null):null;
     if(kept){weeksKept++;weeks.push(Promise.resolve({window:plan.window,json:kept}));continue;}
+    // The week by what it is built from: its key, or, while its people are not known, its base and the employee lists.
+    // Only a week that is kept is shared (with Stage 2 off, yesterday and today are built at every open, as before).
+    // A sheet's week is shared only with a read of the same sheet; a read of a sheet also takes the register's week.
+    const flightKey=!plan.kept?null:plan.base?fingerprint('attendance-week-flight',plan.base,peopleKey):plan.key;
+    const ownFlight=flightKey&&sheet?fingerprint('attendance-week-flight-sheet',flightKey,sheetMark):flightKey;
+    // Another read is building this very week: wait for it instead of building it too. A build that fails there is not
+    // this read's failure: the week is then built here, as before.
+    let shared=null;
+    for(let tries=0;flightKey&&!shared&&tries<3;tries++){
+     const key=buildingWeeks.has(flightKey)?flightKey:ownFlight,flying=buildingWeeks.get(key);if(!flying)break;
+     shared=await sharedWeek(key,flying);
+     watch.mark('shared');
+    }
+    if(shared){plan.key=shared.key;weeksShared++;weekFlights.shared++;weeks.push(Promise.resolve({window:plan.window,json:shared.json}));continue;}
+    // Taken on here, before the cards are read, so a read that arrives meanwhile waits for it.
+    const flight=ownFlight?claimWeek(ownFlight):null;if(flight)flights.push(flight);
+    if(sheet)sheetWeeks++;
     const read=await lockedDayCards(client,{from:plan.range.contextFrom,to:plan.range.contextTo},{sites,locked,signatures,useStore:useDayStore,asText:true});
     watch.mark('cards');
     // One week is built at a time, so a month of cards is never held at once.
     if(building)await building;
     watch.mark('build');
-    building=buildInWorker('attendance-week',{cardsJson:read.cardsJson,linksJson:plan.linksJson,mastersJson,attendance:plan.attendance,batches,filters:plan.range,hr,scope,punched:plan.punched,hrChanges:plan.hrChanges,now,...(plan.base?{people:true}:{})})
+    building=buildInWorker('attendance-week',{cardsJson:read.cardsJson,linksJson:plan.linksJson,mastersJson,attendance:plan.attendance,batches,filters:plan.range,hr,scope,punched:plan.punched,hrChanges:plan.hrChanges,now,...(plan.base?{people:true}:{}),...(sheet?{sheet}:{})})
      .then(built=>{
       const json=typeof built==='string'?built:built.json;
       if(plan.base){
@@ -771,11 +821,14 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
         if(!plan.questions)keptPeople.set(plan.people,people.questions,ATTENDANCE_PEOPLE_KEEP_MS,{slot:fingerprint('attendance-week-people-slot',plan.slot),date:plan.window.to,sites:scope.sites});
        }else{peopleStats.outside++;plan.key=fingerprint('attendance-week',plan.base,'every employee line',peopleKey);}
       }
-      if(plan.kept)keptWeeks.set(plan.key,json,ATTENDANCE_WEEK_KEEP_MS,{slot:plan.slot,date:plan.window.to,sites:scope.sites});
+      if(plan.kept&&sheet)keptWeeks.set(sheetKeyOf(plan.key),json,ATTENDANCE_WEEK_KEEP_MS);
+      else if(plan.kept)keptWeeks.set(plan.key,json,ATTENDANCE_WEEK_KEEP_MS,{slot:plan.slot,date:plan.window.to,sites:scope.sites});
+      flight?.done({key:plan.key,json});
       return {window:plan.window,json};
      });
-    // A build that fails while the next week is read is reported when it is awaited, not as an unhandled error.
-    building.catch(()=>{});
+    // A build that fails while the next week is read is reported when it is awaited, not as an unhandled error; the
+    // reads waiting for it build the week themselves.
+    building.catch(error=>{flight?.fail(error);});
     weeks.push(building);
    }
    await client.query('COMMIT');
@@ -787,11 +840,12 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,otPay,site:cutSite,hrTimes,sheet});
    readyAnswers?.set(answerKeyOf(),text,plans.every(p=>p.old)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
    watch.mark('answer');
-   steps=watch.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept,byPeople});
+   steps=watch.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,weeksShared,...(sheet?{sheetWeeks}:{}),mastersKept,byPeople});
    return text;
    }catch(error){
     // Dates this read had claimed and not built are given up, so no other read waits for them.
     for(const taken of claims)taken.fail(error);
+    for(const flight of flights)flight.fail(error);
     if(client)await client.query('ROLLBACK').catch(()=>{});await building?.catch(()=>{});throw error;}
    finally{client?.release();}
    // fresh (Site Sheet vs Trip Card right after an OTP change, 6 Dec 2026): the lane keeps a finished answer 15 seconds and
@@ -905,5 +959,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // kept: the database tier of the stores (flush: every write queued so far made; stats: per store).
- return {hrFeedDays,attendanceRead,sheetDuties,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null,people:()=>({...peopleStats})}};
+ return {hrFeedDays,attendanceRead,sheetDuties,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null,people:()=>({...peopleStats}),flights:()=>({...weekFlights,building:buildingWeeks.size,waiting:waitingWeeks})}};
 }

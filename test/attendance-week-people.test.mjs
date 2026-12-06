@@ -12,6 +12,7 @@ import {registerManpowerReports,createKeptMasters,MASTERS_MARK_SQL,MASTERS_KEY_S
 import {createTextCache} from '../server/services/attendance-answer-cache.mjs';
 import {buildReportInWorker} from '../server/services/report-build-pool.mjs';
 import {packJson} from '../server/rules/packed-json.mjs';
+import {attendanceReadTimes} from '../server/services/attendance-read-times.mjs';
 
 const site='Sasti OC';
 const shifts=[['A','05:00','13:00'],['B','13:00','21:00'],['C','21:00','05:00']].map(([shiftCode,startTime,endTime],i)=>({id:String(31+i),site,shiftCode,shiftName:'Shift '+shiftCode,startTime,endTime,status:'Active'}));
@@ -150,8 +151,10 @@ test('the masters key comes in two parts: the employee lists, and the Equipment 
 // mark moves with any edit of a line, a list's hash only with an edit of a field the reports read.
 const fieldHash=(list,fields)=>createHash('md5').update(list.map(line=>line.id+':'+fields.map(f=>JSON.stringify(line[f])??'').join('\u001f')).join('\n')).digest('hex');
 function harness(world,{answerCache=createTextCache(),today='2026-11-30',scope={sites:null},more={}}={}){
- // failing: a task named here is refused once, as a worker that was lost.
- const handlers={},builds=[],failing=new Set();
+ // failing: a task named here is refused once, as a worker that was lost. stalled: a task named here never answers, once.
+ // hold(task): the next build of that task waits until the function given back is called.
+ const handlers={},builds=[],failing=new Set(),stalled=new Set(),held=new Map();
+ const hold=task=>{let release;held.set(task,new Promise(resolve=>{release=resolve;}));return release;};
  const slim=(c,fields)=>({...c,data:Object.fromEntries(Object.entries(c.data).filter(([k])=>fields.includes(k)))});
  const client={async query(sql,args){
   const cards=world.cards;
@@ -174,13 +177,16 @@ function harness(world,{answerCache=createTextCache(),today='2026-11-30',scope={
   return {rows:[]};
  },release(){}};
  const api=registerManpowerReports({get(path,...steps){handlers[path]=steps.at(-1);}},{pool:{connect:async()=>client},protect:[],ensureBooks:async()=>{},today:()=>today,answerCache,keep:false,readPunches:async()=>[],...more,
-  buildInWorker:(task,input)=>{builds.push(task);return failing.delete(task)?Promise.reject(new Error('worker lost')):buildReportInWorker(task,input);}});
+  buildInWorker:(task,input)=>{
+   builds.push(task);if(stalled.delete(task))return new Promise(()=>{});
+   const gate=held.get(task);if(gate){held.delete(task);return gate.then(()=>buildReportInWorker(task,input));}
+   return failing.delete(task)?Promise.reject(new Error('worker lost')):buildReportInWorker(task,input);}});
  const read=async(range={from:'2026-11-01',to:'2026-11-16'})=>{
   let result,status=200;
   await handlers['/api/reports/manpower/attendance']({query:range,logBookScope:scope},{set(){return this;},status(code){status=code;return this;},type(){return this;},send(text){result=JSON.parse(text);},json(value){result=value;}},error=>{throw error;});
   assert.equal(status,200,JSON.stringify(result));return {...result,generatedAt:''};
  };
- return {builds,read,api,failing,since:from=>builds.slice(from)};
+ return {builds,read,api,failing,stalled,hold,since:from=>builds.slice(from)};
 }
 const world=()=>({employees:people(),assets:assets.map(a=>({...a})),entries:entries(),cards:[...weekCards(),card(5,'2026-11-10',1,{employeeId:22,caliberId:'102',employeeName:'Operator Two'}),card(6,'2026-11-16',2)]});
 // The same world read by a server that keeps nothing.
@@ -264,4 +270,116 @@ test('a login of one site, the Site Sheet read and a database without list hashe
   assert.deepEqual(await plain.read(),before);
   assert.deepEqual(plain.since(at),['attendance-week','attendance-week','attendance-week','attendance-answer']);
  }
+});
+
+// 6 Dec 2026 (owner: "Same read asked twice is built once", "Yes, build all"). The lane shares one read between identical
+// requests; two different requests that need the same weeks at the same moment each built them (seen on live: two month
+// reads side by side, each building the same weeks, 8 to 17 seconds a week).
+test('two reads that need the same week at the same moment build it once, and each gets its own answer',async()=>{
+ const state=world(),h=harness(state),long={from:'2026-11-01',to:'2026-11-16'},short={from:'2026-11-01',to:'2026-11-14'};
+ const [a,b]=await Promise.all([h.read(long),h.read(short)]);
+ assert.equal(h.builds.filter(task=>task==='attendance-week').length,3,'1-7 and 8-14 Nov once for both, 15-16 Nov for the read that asked it');
+ assert.equal(h.builds.filter(task=>task==='attendance-answer').length,2,'each read writes its own answer');
+ assert.deepEqual(h.api.kept.flights(),{shared:2,failed:0,building:0,waiting:0});
+ assert.deepEqual(a,await harness(state,{answerCache:null}).read(long),'the same as a read with nothing kept or shared');
+ assert.deepEqual(b,await harness(state,{answerCache:null}).read(short));
+ assert.ok(a.otDuties.some(d=>d.date==='2026-11-16')&&!b.otDuties.some(d=>d.date>'2026-11-14'));
+ // The weeks were kept by the read that built them: a third read builds nothing.
+ const at=h.builds.length;await h.read(short);assert.deepEqual(h.since(at),[]);
+});
+
+test('a read made against other employee lists does not take the week another read is building',async()=>{
+ const state=world(),h=harness(state),range={from:'2026-11-01',to:'2026-11-07'};
+ // The first read is at its build when the driver is renamed; the second read starts then. Both build the same dates at
+ // the same moment, but not the same week: each builds its own.
+ const release=h.hold('attendance-week'),first=h.read(range);
+ while(!h.builds.includes('attendance-week'))await new Promise(resolve=>setImmediate(resolve));
+ state.employees.find(e=>e.id==='21').name='Driver Renamed';
+ const second=h.read(range);
+ while(h.builds.filter(task=>task==='attendance-week').length<2)await new Promise(resolve=>setImmediate(resolve));
+ release();
+ const [a,b]=await Promise.all([first,second]);
+ assert.deepEqual(h.api.kept.flights(),{shared:0,failed:0,building:0,waiting:0});
+ assert.ok(b.otDuties.some(d=>d.employeeName==='Driver Renamed'));assert.ok(!a.otDuties.some(d=>d.employeeName==='Driver Renamed'));
+ assert.deepEqual(b,await harness(state,{answerCache:null}).read(range));
+});
+
+test('a week whose build fails or hangs in another read is built by the read that waited for it',async()=>{
+ const state=world(),long={from:'2026-11-01',to:'2026-11-16'},short={from:'2026-11-01',to:'2026-11-14'},ranges=[long,short];
+ const fresh=range=>harness(state,{answerCache:null}).read(range);
+ // The worker of the read that took the week on is lost: that read fails, the read waiting for the week builds it itself.
+ const h=harness(state);h.failing.add('attendance-week');
+ const settled=await Promise.allSettled(ranges.map(range=>h.read(range))),lost=settled.findIndex(r=>r.status==='rejected'),waited=1-lost;
+ assert.equal(settled.filter(r=>r.status==='rejected').length,1,'only the read whose own build failed fails');
+ assert.match(String(settled[lost].reason?.message),/worker lost/);
+ assert.deepEqual(settled[waited].value,await fresh(ranges[waited]));
+ assert.ok(h.api.kept.flights().failed>=1);assert.equal(h.api.kept.flights().shared,0);assert.equal(h.api.kept.flights().building,0);
+ // A build that never ends: the waiting read gives up after weekWaitMs, forgets that build and builds the week itself.
+ const slow=harness(state,{more:{weekWaitMs:40}});slow.stalled.add('attendance-week');
+ const began=Date.now(),[which,late]=await Promise.race(ranges.map((range,i)=>slow.read(range).then(answer=>[i,answer])));
+ assert.ok(Date.now()-began>=35,'it waited for the other build first');
+ assert.deepEqual(late,await fresh(ranges[which]));
+ assert.ok(slow.api.kept.flights().failed>=1);assert.equal(slow.api.kept.flights().building,0,'the build that never ended is forgotten: no later read waits for it');
+});
+
+// 6 Dec 2026 (owner: "Site Sheet vs Trip Card builds only its own site", "Yes, build all"). A week the register does not
+// keep is built for the sheet's site and people only, and kept apart: the register and the HR feed never take it.
+const sheetAsk={site,from:'2026-11-01',to:'2026-11-16',ids:['101','102']};
+const sheetRead=async(h,ask=sheetAsk)=>{let out,status=200;await h.api.sheetDuties({body:ask,logBookScope:{sites:null}},{set(){return this;},status(code){status=code;return this;},type(){return this;},send(text){out=JSON.parse(text);},json(value){out=value;}},error=>{throw error;});assert.equal(status,200,JSON.stringify(out));return {...out,generatedAt:''};};
+const lastRead=()=>attendanceReadTimes.stats().latest[0];
+
+test('a Site Sheet read builds the weeks the register does not keep for its own site, with the register’s answer',async()=>{
+ const state=world();
+ // The answer cut from the register's own weeks (kept by a register read first).
+ const register=harness(state);await register.read();let at=register.builds.length;
+ const fromRegister=await sheetRead(register);
+ assert.deepEqual(register.since(at),['attendance-answer'],'the register’s weeks are used as they are');
+ // Nothing kept: the sheet's own weeks.
+ const h=harness(state);
+ const own=await sheetRead(h);
+ assert.deepEqual(h.builds,['attendance-week','attendance-week','attendance-week','attendance-answer']);
+ assert.equal(lastRead().sheetWeeks,3);
+ assert.deepEqual(own,fromRegister,'the same answer, line for line');
+ // Kept for the sheet: another range of the same sheet builds no week.
+ at=h.builds.length;
+ assert.deepEqual(await sheetRead(h,{...sheetAsk,to:'2026-11-14'}),await sheetRead(harness(state,{answerCache:null}),{...sheetAsk,to:'2026-11-14'}));
+ assert.deepEqual(h.since(at),['attendance-answer']);
+ // The register never takes a sheet's week: it builds its own, and its answer is the whole register.
+ at=h.builds.length;
+ const whole=await h.read();
+ assert.deepEqual(h.since(at),['attendance-week','attendance-week','attendance-week','attendance-answer']);
+ assert.deepEqual(whole,await harness(state,{answerCache:null}).read());
+ // Another sheet of the same site does not take this sheet's weeks either.
+ const other=harness(state);await sheetRead(other);at=other.builds.length;
+ const otherAsk={...sheetAsk,ids:['101']};
+ assert.deepEqual(await sheetRead(other,otherAsk),await sheetRead(harness(state,{answerCache:null}),otherAsk));
+ assert.deepEqual(other.since(at),['attendance-week','attendance-week','attendance-week','attendance-answer']);
+});
+
+test('a Site Sheet read takes the week the register is building at that moment; the register never takes a sheet’s',async()=>{
+ const state=world(),expected=await sheetRead(harness(state,{answerCache:null})),wholeExpected=await harness(state,{answerCache:null}).read();
+ // The register read starts first and is held at its first build; the sheet read starts then.
+ const h=harness(state),release=h.hold('attendance-week'),whole=h.read();
+ while(h.builds.filter(task=>task==='attendance-week').length<1)await new Promise(resolve=>setImmediate(resolve));
+ // Released only once the sheet read waits for the register's week (not after a fixed time: under load it can come late).
+ const sheet=sheetRead(h);
+ while(h.api.kept.flights().waiting<1)await new Promise(resolve=>setTimeout(resolve,5));
+ release();
+ assert.deepEqual(await sheet,expected);assert.deepEqual(await whole,wholeExpected);
+ const flights=h.api.kept.flights();
+ assert.ok(flights.shared>=1,'the sheet waited for the register’s week rather than build it');
+ assert.equal(h.builds.filter(task=>task==='attendance-week').length,6-flights.shared,'every week shared was built once');
+ // The other way round: the sheet read first, the register after it builds every week itself.
+ const g=harness(state),hold=g.hold('attendance-week'),first=sheetRead(g);
+ while(g.builds.filter(task=>task==='attendance-week').length<1)await new Promise(resolve=>setImmediate(resolve));
+ // The register builds its three weeks while the sheet's first build is held: it never waits for a sheet's build.
+ const after=g.read();
+ while(g.builds.filter(task=>task==='attendance-week').length<4)await new Promise(resolve=>setTimeout(resolve,5));
+ assert.equal(g.api.kept.flights().waiting,0);
+ hold();
+ // The register's answer is the whole register (a sheet's week given to it would be refused). The sheet, once its first
+ // week is let go, may still take the register's weeks 2 and 3 while they are being built: that is allowed.
+ assert.deepEqual(await first,expected);assert.deepEqual(await after,wholeExpected);
+ const later=g.api.kept.flights();
+ assert.ok(later.shared<=2);assert.equal(g.builds.filter(task=>task==='attendance-week').length,6-later.shared,'the register built its three weeks itself');
 });

@@ -203,6 +203,10 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
   stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm,kept:kept?.stats?.()??null,masters:kept?.masters?.()??null,
    // weekPeople (6 Dec 2026): the register's weeks checked against the employee lists after an edit of them: how many kept
    // their mark (same: the week stays kept), how many moved (built again), and builds that asked outside their list.
-   weekPeople:kept?.people?.()??null}),
+   weekPeople:kept?.people?.()??null,
+   // weekFlights (6 Dec 2026): the register's weeks a read took from another read that was building them at that moment
+   // (shared), the builds waited for that failed (the week was then built by the waiting read), those building now and the
+   // reads waiting for one now.
+   weekFlights:kept?.flights?.()??null}),
  };
 }

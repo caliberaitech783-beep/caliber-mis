@@ -118,3 +118,40 @@ test('when HR Pulse does not answer, a month\'s read waits for the punches once,
  assert.equal(asked,2,'only the first two of the eight blocks were asked');
  assert.ok(Date.now()-began<500,'one wait, not eight');
 });
+
+// 6 Dec 2026 (owner, asked whether to keep old-date punches for 30 minutes: "Yes, build all"). A month's read asked HR Pulse
+// for all eight blocks again whenever 5 minutes had passed (10 to 29 seconds on live). Blocks of old dates are kept longer.
+test('a block of dates older than 7 days is kept 30 minutes; today and the 7 days before it stay at 5 minutes',async()=>{
+ const {oldPunchKeepMs,OLD_PUNCH_DAYS,OLD_PUNCH_KEEP_MS}=await import('../server/services/attendance-punches.mjs');
+ assert.equal(OLD_PUNCH_DAYS,7);assert.equal(OLD_PUNCH_KEEP_MS,30*60_000);
+ const start=Date.parse('2026-12-06T10:00:00+05:30');let time=start;const asks=[];
+ const hrPunches=async({from,to})=>{asks.push(from+'..'+to);return {sites:['Majri OC'],punches:[]};};
+ const read=createAttendancePunches({pool:{query:async()=>({rows:[]})},hrPunches,now:()=>time});
+ // Today is 6 Dec: the block 25 to 28 Nov is all older than 7 days; the block 29 Nov to 2 Dec holds 29 Nov, the 7th day back.
+ const month=()=>read({from:'2026-11-25',to:'2026-12-02'});
+ await month();
+ assert.deepEqual(asks,['2026-11-24..2026-11-28','2026-11-28..2026-12-02'],'each block asked once, with its day before');
+ time=start+4*60_000;await month();
+ assert.equal(asks.length,2,'within 5 minutes nothing is asked again');
+ time=start+6*60_000;await month();
+ assert.deepEqual(asks.slice(2),['2026-11-28..2026-12-02'],'after 5 minutes only the block of the last 7 days is asked again');
+ time=start+29*60_000;await month();
+ assert.deepEqual(asks.slice(3),['2026-11-28..2026-12-02'],'the old block is still kept at 29 minutes');
+ time=start+31*60_000;await month();
+ assert.deepEqual(asks.slice(4),['2026-11-24..2026-11-28'],'and asked again after 30 minutes');
+ // The same block is no longer old for a read made on a day when one of its dates is within the last 7 days.
+ let early=Date.parse('2026-12-04T10:00:00+05:30'),earlyAsks=0;
+ const before=createAttendancePunches({pool:{query:async()=>({rows:[]})},hrPunches:async()=>{earlyAsks++;return {sites:[],punches:[]};},now:()=>early});
+ await before({from:'2026-11-25',to:'2026-11-28'});early+=6*60_000;await before({from:'2026-11-25',to:'2026-11-28'});
+ assert.equal(earlyAsks,2,'on 4 Dec, 28 Nov is 6 days back: kept 5 minutes');
+ // The way back: the Azure setting, or the same time for every block.
+ assert.equal(oldPunchKeepMs(undefined),30*60_000);
+ assert.equal(oldPunchKeepMs('off'),5*60_000);
+ assert.equal(oldPunchKeepMs('45'),45*60_000);
+ assert.equal(oldPunchKeepMs('2'),30*60_000,'a figure outside 5 to 240 minutes is not taken');
+ assert.equal(oldPunchKeepMs('soon'),30*60_000);
+ let same=start,sameAsks=0;
+ const flat=createAttendancePunches({pool:{query:async()=>({rows:[]})},hrPunches:async()=>{sameAsks++;return {sites:[],punches:[]};},oldKeepMs:oldPunchKeepMs('off'),now:()=>same});
+ await flat({from:'2026-11-25',to:'2026-11-28'});same+=6*60_000;await flat({from:'2026-11-25',to:'2026-11-28'});
+ assert.equal(sameAsks,2,'switched off, an old block is asked again after 5 minutes');
+});
