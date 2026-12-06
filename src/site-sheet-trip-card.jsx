@@ -120,7 +120,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
   setSaved(s=>({...s,busy:''}));
  };
  // Delete keeps the check with who, when and why (Show deleted). The result on screen stays, no longer tied to it.
- // Owner, 6 Dec 2026: only with the OTP of Mohit / Manish Chadda (their own logins delete with the reason alone);
+ // Owner, 6 Dec 2026: only with the OTP of Mohit Chadda (he and Manish Chadda delete from their own login with the reason alone);
  // several ticked checks go under one OTP. The window (DeleteDialog) asks the reason, sends the OTP and takes it.
  const [ask,setAsk]=useState(null);
  const [pickedSaved,setPickedSaved]=useState({}),[deleting,setDeleting]=useState(null);

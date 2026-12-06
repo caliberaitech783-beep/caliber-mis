@@ -11,7 +11,7 @@
 //  POST /api/reports/manpower/site-sheet-checks/:id/undo/request   ask the OTP of Mohit Chadda to undo a decision: {key,about,reason}
 //  POST /api/reports/manpower/site-sheet-checks/:id/undo/verify    the OTP undoes it: {request,otp,counts}
 //  POST /api/reports/manpower/site-sheet-checks/delete          delete saved checks, with a reason: {ids,reason}. Mohit Chadda
-//                                                              / Manish Chadda signed in: deleted at once. Anyone else: an OTP goes to them.
+//                                                              / Manish Chadda signed in: deleted at once. Anyone else: an OTP goes to Mohit Chadda.
 //  POST /api/reports/manpower/site-sheet-checks/delete/verify   the OTP is entered: {id,otp}; every check of the request is deleted
 //
 // What is kept of the site's Excel: the EMP. ID, name, designation and the P / A marks of each line, and its dates. No
@@ -20,20 +20,22 @@
 // was corrected in Pulse-II drops off by itself. Only the counts of the last comparison are kept, for the list.
 // A check is never erased: Delete keeps it with who, when and why (shown under "Show deleted").
 // Owner, 6 Dec 2026: "delete option also without mohit chadda and manish chadda id should not be allowed without otp".
-// Mohit Chadda and Manish Chadda delete from their own login with a reason. Every other login (an MIS administrator
-// too) writes the reason and ONE OTP goes to Mohit / Manish Chadda (the critical OTP of shared/roster-correction.mjs:
-// 60 minutes, single use, five wrong attempts, one request a minute); several ticked checks go under one OTP. Any
+// Mohit Chadda and Manish Chadda delete from their own login with a reason (DELETE_OWN_LOGINS). Every other login (an
+// MIS administrator too) writes the reason and ONE OTP goes to Mohit Chadda alone (DELETE_OTP_LOGINS: asked the same
+// day whether it goes to him alone, like Undo, the owner answered "Mohit alone"). Its controls are the critical OTP's
+// (shared/roster-correction.mjs: 60 minutes, single use, five wrong attempts, one request a minute); several ticked
+// checks go under one OTP. Any
 // login with the Reports menu and the site may ask: the OTP is the control. The same logins tick "sorted".
 // The routes sit under /api/reports, so the Reports menu right and the login's sites decide who reads and writes.
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {randomUUID} from 'node:crypto';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
 import {generateOtp,hashOtp,checkOtpAttempt,resendTooSoon} from '../../shared/otp-approval.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {SHEET_MAX_PEOPLE,dmy} from '../../shared/attendance-sheet-check.mjs';
-import {DELETE_MAX,deleteOtpText,SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY,DECISIONS,DECISION_KEY,DECISION_REMARK_MIN,DECISIONS_MAX,UNDO_OTP_LOGINS,UNDO_OTP_NAME,decisionSubject,undoOtpText} from '../../shared/site-sheet-saved.mjs';
+import {DELETE_MAX,DELETE_OTP_LOGINS,DELETE_OTP_NAME,DELETE_OWN_LOGINS,deleteOtpText,SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY,DECISIONS,DECISION_KEY,DECISION_REMARK_MIN,DECISIONS_MAX,UNDO_OTP_LOGINS,UNDO_OTP_NAME,decisionSubject,undoOtpText} from '../../shared/site-sheet-saved.mjs';
 import {sheetTabName} from '../../shared/site-sheet-days.mjs';
 
 export const SITE_SHEET_CHECKS_SCHEMA=`
@@ -94,8 +96,8 @@ const listOut=(row,session)=>({id:String(row.id),site:row.site,logBook:row.log_b
  sorted:Number(row.sorted_count)||0,by:row.created_name||row.created_by,at:row.created_at,checkedBy:row.checked_name||'',checkedAt:row.checked_at,
  deleted:row.deleted_at?{by:row.deleted_name||'',at:row.deleted_at,reason:row.delete_reason||'',otpFrom:row.delete_otp||''}:null,
  canDelete:!row.deleted_at});
-// Mohit Chadda and Manish Chadda delete from their own login; everyone else needs their OTP.
-export const deletesWithoutOtp=session=>CORRECTION_OTP_LOGINS.includes(lower(session?.login||session?.name));
+// Mohit Chadda and Manish Chadda delete from their own login; everyone else needs the OTP of Mohit Chadda.
+export const deletesWithoutOtp=session=>DELETE_OWN_LOGINS.includes(lower(session?.login||session?.name));
 
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()}){
@@ -232,7 +234,7 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
    return {site:row.site,decisions:rows[0].decisions,line:asked.line,undone:asked.decision,reason:asked.reason||'',askedBy:asked.requested_name||asked.requested_by,otpFrom:otpPeopleNames(asked.sent_to)||UNDO_OTP_NAME};
   },
   // Delete asked for the ticked checks. Mohit / Manish Chadda: done at once ({deleted}). Anyone else: one OTP is sent
-  // to them for all of the checks ({request}); nothing is deleted until it is entered (removeVerify).
+  // to Mohit Chadda alone for all of the checks ({request}); nothing is deleted until it is entered (removeVerify).
   async removeAsk({scope,session,ids,reason}){
    const by=who(session),why=clean(reason,300),list=[...new Set((Array.isArray(ids)?ids:[]).map(String))];
    if(!by.login)throw fail(401,'Sign in again.');
@@ -244,17 +246,17 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
    if(deletesWithoutOtp(session))return {deleted:await erase(rows.map(row=>String(row.id)),{by,why,otpFrom:null},session)};
    if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
    const waiting=(await pool.query(`SELECT id,requested_at FROM mis_site_sheet_check_deletes WHERE requested_by=$1 AND status='sent' ORDER BY requested_at DESC LIMIT 1`,[by.login])).rows[0];
-   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
+   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${DELETE_OTP_NAME} less than a minute ago. Wait before asking again.`);
    const id=randomUUID(),otp=generateOtp(),labels=rows.map(row=>`${row.site} · ${row.log_book} · ${dmy(row.from)} to ${dmy(row.to)} · saved by ${row.created_name||row.created_by}`);
-   const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:deleteOtpText({requestedBy:by.name||by.login,reason:why,otp,labels,minutes:CORRECTION_OTP_MINUTES}),otp,eventKey:'site-sheet-check-delete-otp:'+id});
-   if(!delivery?.sentTo?.length)throw fail(409,(CORRECTION_OTP_NAME+' have no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
+   const delivery=await deliverOtp({logins:[...DELETE_OTP_LOGINS],message:deleteOtpText({requestedBy:by.name||by.login,reason:why,otp,labels,minutes:CORRECTION_OTP_MINUTES}),otp,eventKey:'site-sheet-check-delete-otp:'+id});
+   if(!delivery?.sentTo?.length)throw fail(409,(DELETE_OTP_NAME+' has no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
    if(waiting)await pool.query("UPDATE mis_site_sheet_check_deletes SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
    const expires=correctionExpiresAt(now());
    await pool.query(`INSERT INTO mis_site_sheet_check_deletes(id,check_ids,sites,labels,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at) VALUES($1,$2::bigint[],$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [id,rows.map(row=>String(row.id)),[...new Set(rows.map(row=>row.site))],JSON.stringify(labels),why,by.login,by.name,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),expires,iso()]);
-   return {request:{id,checks:rows.length,sentTo:otpPeopleNames(delivery.sentTo)||CORRECTION_OTP_NAME,expiresAt:expires,minutes:CORRECTION_OTP_MINUTES}};
+   return {request:{id,checks:rows.length,sentTo:otpPeopleNames(delivery.sentTo)||DELETE_OTP_NAME,expiresAt:expires,minutes:CORRECTION_OTP_MINUTES}};
   },
-  // The OTP of Mohit / Manish Chadda is entered: every check of the request still there is deleted, under the name of
+  // The OTP of Mohit Chadda is entered: every check of the request still there is deleted, under the name of
   // the login that asked. A wrong OTP is counted; five end the request.
   async removeVerify({scope,session,id,otp}){
    if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
@@ -269,7 +271,7 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
    // Single use: only the request that is still 'sent' goes on (two entries at the same moment: one deletes).
    const used=await pool.query("UPDATE mis_site_sheet_check_deletes SET status='used',used_at=$2,used_by=$3 WHERE id=$1 AND status='sent' RETURNING id",[row.id,iso(),who(session).login]);
    if(!used.rowCount)throw fail(400,'This OTP was already used.');
-   const otpFrom=otpPeopleNames(row.sent_to)||CORRECTION_OTP_NAME;
+   const otpFrom=otpPeopleNames(row.sent_to)||DELETE_OTP_NAME;
    return {deleted:await erase(row.check_ids.map(String),{by:{login:row.requested_by,name:row.requested_name||row.requested_by},why:row.reason,otpFrom},session),otpFrom,reason:row.reason};
   },
  };
@@ -284,7 +286,7 @@ export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null}){
   catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  };
  const at=req=>({scope:req.logBookScope,session:req.session,id:req.params?.id});
- app.get(base,...protect,route(async req=>({otp:!deletesWithoutOtp(req.session),otpFrom:CORRECTION_OTP_NAME,max:DELETE_MAX,checks:await checks.list({...at(req),deleted:req.query?.deleted==='1'})})));
+ app.get(base,...protect,route(async req=>({otp:!deletesWithoutOtp(req.session),otpFrom:DELETE_OTP_NAME,max:DELETE_MAX,checks:await checks.list({...at(req),deleted:req.query?.deleted==='1'})})));
  // Delete: before the /:id routes, so "delete" is never read as an id.
  const many=list=>({site:[...new Set(list.map(c=>c.site))].join(', '),id:list.map(c=>c.id).join(', #')});
  app.post(base+'/delete',...protect,route(async req=>{
