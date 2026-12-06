@@ -732,7 +732,10 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     for(const taken of claims)taken.fail(error);
     if(client)await client.query('ROLLBACK').catch(()=>{});await building?.catch(()=>{});throw error;}
    finally{client?.release();}
-   });
+   // fresh (Site Sheet vs Trip Card right after an OTP change, 6 Dec 2026): the lane keeps a finished answer 15 seconds and
+   // lets the same request join a read already running. Such an answer was read before the change and would put the
+   // changed line back on the screen. A fresh read does neither, and its answer takes their place.
+   },req.fresh?{refresh:true}:undefined);
    if(steps?.header)res.set('Server-Timing',steps.header);
    res.set('Cache-Control','private, no-store').type('application/json').send(body);
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
@@ -745,7 +748,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   if(!site||site.length>200)return res.status(400).json({error:'Select the site of this attendance sheet.'});
   if(!siteAllowed(req.logBookScope,site))return res.status(403).json({error:'This location is not assigned to your login.'});
   if(!Array.isArray(ids)||ids.length>SHEET_MAX_PEOPLE)return res.status(400).json({error:`Check up to ${SHEET_MAX_PEOPLE} employees at a time.`});
-  return readAttendance(false)({query:{from:req.body?.from,to:req.body?.to},logBookScope:req.logBookScope,sheetCut:sheetCut(site,ids)},res,next);
+  // fresh: asked right after an OTP change of that screen (see the lane note in readAttendance).
+  return readAttendance(false)({query:{from:req.body?.from,to:req.body?.to},logBookScope:req.logBookScope,sheetCut:sheetCut(site,ids),fresh:req.body?.fresh===true},res,next);
  };
  app.get('/api/integrations/hr/attendance',requireHrAttendance(),readAttendance(true));
  // What the HR feed signs now for every site, at most 31 days, asked by this server itself (no request, so every site):
