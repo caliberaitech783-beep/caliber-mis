@@ -197,7 +197,7 @@ test('the routes sit under Reports and are registered with the log book routes',
  const app={get:(path,...h)=>routes.push('GET '+path),post:(path,...h)=>routes.push('POST '+path)};
  registerSiteSheetChecks(app,{pool:{query:async()=>({rows:[]})},protect:[]});
  const base='/api/reports/manpower/site-sheet-checks';
- assert.deepEqual(routes,['GET '+base,'POST '+base+'/delete','POST '+base+'/delete/verify','POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/undo/request','POST '+base+'/:id/undo/verify']);
+ assert.deepEqual(routes,['GET '+base,'POST '+base+'/delete','POST '+base+'/delete/verify','POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/undo/request','POST '+base+'/:id/undo/verify','POST '+base+'/:id/fixes','POST '+base+'/:id/fixes/back','POST '+base+'/:id/give-id/request','POST '+base+'/:id/give-id/verify']);
  const session=allowed=>({permissions:{separateMisCredentials:true,misDesktopAccess:allowed,misMobileAccess:[]}});
  for(const [path,method] of [[base,'GET'],[base,'POST'],[base+'/7/sorted','POST'],[base+'/7/decided','POST'],[base+'/7/undo/request','POST'],[base+'/7/undo/verify','POST'],[base+'/delete','POST'],[base+'/delete/verify','POST']]){
   assert.equal(misRequestAllowed(session(['Reports']),{path,method}),true,path);
@@ -272,7 +272,7 @@ test('the screen saves every Check, lists the saved checks first and says the ve
  assert.ok(verdict>tabs&&verdict<steps,'the verdict is said before Step 1');
  assert.match(page,/savedChecksApi\.save\(session,\{site:at,logBook:key,from,to,fileName:held\.file\.name,sheet:held\.file\.sheet,counts:checkCounts\(first\)\}\)/);
  assert.match(page,/siteSheetWorkbook\(first,\{fileName:held\.file\.name,resultFirst:true\}\)/,'the downloaded Excel opens on RESULT');
- assert.match(page,/siteSheetWorkbook\(view,\{fileName:file\.name,resultFirst:true,sortedLines,decisions\}\)/);
+ assert.match(page,/siteSheetWorkbook\(view,\{fileName:file\.name,resultFirst:true,sortedLines,decisions,fixes:sheetFixes\}\)/);
  assert.match(page,/label:'Sorted out'/);
  assert.doesNotMatch(page,/window\.(prompt|confirm)\(/,'the reason and the remark are asked in the page\'s own window');
  assert.match(page,/\{deleting&&<DeleteDialog key=\{'delete-'\+deleting\.map\(r=>r\.id\)\.join\('-'\)\} session=\{session\} rows=\{deleting\} needsOtp=\{saved\.otp\} /);
@@ -283,7 +283,7 @@ test('the screen saves every Check, lists the saved checks first and says the ve
  assert.match(list,/disabled=\{busy\|\|short\}/,'Delete stays off until the reason is long enough');
  assert.match(page,/A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP/);
  assert.match(list,/Show deleted/);assert.match(list,/title="Saved data site wise · Site Sheet vs Trip Card"/);
- assert.match(run,/const sheets=resultFirst\?\[resultSheet\(view,\{sortedLines,decisions,fileName,checkedAt\}\),\.\.\.detail\.map\(sheet=>\(\{\.\.\.sheet,backTo:'RESULT'\}\)\)\]:detail;/,'without resultFirst the workbook is as before');
+ assert.match(run,/const sheets=resultFirst\?\[resultSheet\(view,\{sortedLines,decisions,fixes,fileName,checkedAt\}\),\.\.\.detail\.map\(sheet=>\(\{\.\.\.sheet,backTo:'RESULT'\}\)\)\]:detail;/,'without resultFirst the workbook is as before');
 });
 
 // Owner, 5 Dec 2026: "I click on that, it should drill down". The names on RESULT open their sheets, and each sheet goes back.
@@ -608,7 +608,7 @@ test('the Pass / Reject window, the button and the green verdict as drawn',async
  assert.match(screen,/const decideOpen=item=>savedNow&&setAsk\(\{kind:decisions\[item\.key\]\?'undo':'decide',/,'a decided problem opens Undo, never Pass / Reject again');
  assert.match(screen,/\{ask\?\.kind==='decide'&&<DecisionDialog key=\{'decide-'\+ask\.key\}/);
  assert.match(screen,/\{ask\?\.kind==='undo'&&<UndoOtpDialog key=\{'undo-'\+ask\.key\} session=\{session\} checkId=\{ask\.id\} itemKey=\{ask\.key\} about=\{ask\.about\} held=\{ask\.held\} counts=\{undoCounts\} onDone=\{afterUndo\} onCancel=\{\(\)=>setAsk\(null\)\}\/>\}/);
- assert.match(screen,/const undoCounts=\(\)=>\{const next=\{\.\.\.decisions\};delete next\[ask\.key\];return checkCounts\(view,sortedLines,next\);\};/,'the counts without the decision go with the OTP, for the saved list');
+ assert.match(screen,/const undoCounts=\(\)=>\{const next=\{\.\.\.decisions\};delete next\[ask\.key\];return checkCounts\(view,sortedLines,next,sheetFixes\);\};/,'the counts without the decision go with the OTP, for the saved list');
  assert.doesNotMatch(screen,/decision:''|undoDecision/,'the screen has no way to take a decision off without the OTP');
  assert.match(screen,/<DecisionButton held=\{r\.decision\} onOpen=\{\(\)=>open\(r\)\} onUndo=\{\(\)=>open\(r\)\}\/>/);
  assert.match(screen,/decideColumn\(openCard\)/);assert.match(screen,/decideColumn\(openFix\)/,'on trip cards and on other corrections alike');
@@ -622,7 +622,7 @@ test('the Pass / Reject window, the button and the green verdict as drawn',async
  assert.match(css,/\.ssc-all-green \.tcv,\.ssc-all-green \.asc-result\{border:2px solid #15803d/);
  assert.match(page,/className=\{'asc-page ssc-page'\+\(allGreen\?' ssc-all-green':''\)\}/);
  assert.match(page,/decide=\{cardDecide\}/);assert.match(page,/const cardDecide=savedNow\?/,'only a saved check is decided');
- assert.match(page,/savedChecksApi\.decide\(session,id,\{key,decision,remark,counts:checkCounts\(view,sortedLines,next\)\}\)/);
+ assert.match(page,/savedChecksApi\.decide\(session,id,\{key,decision,remark,counts:checkCounts\(view,sortedLines,next,sheetFixes\)\}\)/);
  assert.match(page,/title=\{'Other corrections \(EMP\. ID, name, site or mark\) · '\+fixRows\.length\+' · '\+fixLeft\+' left'\}/);
  assert.match(cards,/\(decide\?' · '\+left\+' left':''\)/);assert.match(cards,/onRowClick=\{decide\?r=>decide\.onOpen\(r\):undefined\}/,'pressing the problem opens the window');
  assert.match(cards,/className=\{'tcv-tile '\+\(decide&&!left\?'ok':'bad'\)\}/,'the tile of what is left turns green at zero');

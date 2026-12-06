@@ -105,7 +105,8 @@ export function parseAttendanceSheet(rows){
   const rowNo=headerAt+i+2,id=text(row[at.id]),name=at.name===undefined?'':text(row[at.name]).replace(/\s+/g,' ');
   const marks=dates.map(d=>text(row[d.index]));
   if(!id&&!name&&!marks.some(Boolean))return;
-  if(!id){if(name||marks.some(m=>markKind(m)==='present'||markKind(m)==='absent'))noId.push({row:rowNo,name});return;}
+  // A line with no EMP. ID keeps its marks (6 Dec 2026): once the ID is given with the OTP it is compared day by day.
+  if(!id){if(name||marks.some(m=>markKind(m)==='present'||markKind(m)==='absent'))noId.push({row:rowNo,name,designation:at.designation===undefined?'':text(row[at.designation]).replace(/s+/g,' '),marks});return;}
   people.push({row:rowNo,sr:at.sr===undefined?'':text(row[at.sr]),id,number:employeeNumber(id),name,designation:at.designation===undefined?'':text(row[at.designation]).replace(/\s+/g,' '),marks});
  });
  if(!people.length)throw Error('No employee line was found under the headings of this sheet.');

@@ -128,7 +128,7 @@ test('Select by: Date to date, Batch wise or Batch + dates (owner, 24 Nov 2026)'
  assert.deepEqual(selectionOf(chosen),selectionOf({...chosen,by:'dates'}),'Date to date is the first choice');
  const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
  assert.match(read('../src/site-sheet-trip-card.jsx'),/ways=\{SELECT_BY\}/);
- assert.match(read('../src/site-sheet-trip-card.jsx'),/siteSheetView\(\{sheet:tab\.file\.sheet,data:tab\.run\.done\.data,site:tab\.run\.done\.site,\.\.\.selectionOf\(tab\.filter\),sheetBook:sheetBookOf\(book\)\}\)/,'each log book tab is seen through its own choice');
+ assert.match(read('../src/site-sheet-trip-card.jsx'),/siteSheetView\(\{sheet:sheetOfTab\(tab\),data:tab\.run\.done\.data,site:tab\.run\.done\.site,\.\.\.selectionOf\(tab\.filter\),sheetBook:sheetBookOf\(book\)\}\)/,'each log book tab is seen through its own choice');
  const bar=read('../src/trip-card-verdict.jsx');
  assert.match(bar,/\{by!=='dates'&&<label>Batch/,'Date to date hides the batch');
  assert.equal(bar.split("{by!=='batch'&&<label>").length,3,'Batch wise hides From and To');
