@@ -100,7 +100,11 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
   const marks=Object.fromEntries(marked.map(c=>[c.date,{mark:c.kind==='holiday'?'PH':c.kind==='present'?'P':c.code}]));
   const number=lineNumber(person),joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
   const credited=creditHolidays(marks,days,null,joining.date,joining.label);
-  return marked.map(c=>c.kind==='holiday'&&credited[c.date]?.mark==='PH-P'?{...c,code:'PH-P',kind:'holiday-paid',paidBy:String(credited[c.date].note||'').split(' · paid: ').pop()}:c);
+  // A holiday not paid shows A, as on the Final Attendance Roster (owner, 6 Dec 2026: "don't show PH if not paid, show A",
+  // then "make it same for every where"): creditHolidays decided it is not paid (unpaidHoliday). One whose days around it
+  // are still open stays PH.
+  return marked.map(c=>c.kind!=='holiday'?c:credited[c.date]?.mark==='PH-P'?{...c,code:'PH-P',kind:'holiday-paid',paidBy:String(credited[c.date].note||'').split(' · paid: ').pop()}
+   :credited[c.date]?.unpaidHoliday?{...c,code:'A',kind:'absent',unpaidHoliday:true}:c);
  };
  const shiftCodes=[...new Set(['S1','S2','S3',...lines.map(l=>l.shift)])].sort(byText);
  const register=siteKey=>{

@@ -28,7 +28,7 @@ test('joined 9 Nov (owner, 4 Dec 2026): the 8 Nov holiday is before the first wo
  const rows=buildAttendanceRegister({duties:[duty('21365','2026-11-09'),duty('21365','2026-11-10')],sites,from:dates[0],to:dates.at(-1),today:'2026-12-03',
   lockedDays:dates.map(d=>MAJRI+'|'+d),holidays:diwali,joinings:[{number:'21365',date:'2026-11-09'}]}).register(MAJRI);
  const p=person(rows,'21365');
- assert.equal(codes(p),'A A PH P1 P1');assert.equal(p.phPaid,0);assert.equal(p.payable,2);
+ assert.equal(codes(p),'A A A P1 P1','not paid: shown A (owner, 6 Dec 2026)');assert.equal(p.cells[2].holiday,'Diwali');assert.equal(p.phPaid,0);assert.equal(p.payable,2);
  const other=buildAttendanceRegister({duties:[duty('7','2026-11-09')],sites,from:dates[0],to:dates.at(-1),today:'2026-12-03',
   lockedDays:dates.map(d=>MAJRI+'|'+d),holidays:diwali,joinings:[{number:'21365',date:'2026-11-09'}]}).register(MAJRI);
  assert.equal(codes(person(other,'7')),'A A PH-P P1 A','another person\'s joining date changes nothing');
@@ -49,9 +49,11 @@ test('Rule 2 the other way: present the day before only → PH-P',()=>{
  assert.equal(codes(p),'P1 P1 PH-P A A');assert.equal(p.payable,3);
 });
 
-test('Rule 3: absent on both sides → PH, not paid',()=>{
+test('Rule 3: absent on both sides → not paid, shown A (owner, 6 Dec 2026: "do not show PH if not paid, show A")',()=>{
  const p=person(build({duties:[duty('8','2026-11-06')]}),'8');
- assert.equal(codes(p),'P1 A PH A A');assert.equal(p.phPaid,0);assert.equal(p.payable,1);assert.equal(p.holiday,1);
+ assert.equal(codes(p),'P1 A A A A');assert.equal(p.phPaid,0);assert.equal(p.payable,1);assert.equal(p.holiday,0);assert.equal(p.cells[2].unpaidHoliday,true);
+ const open=person(build({duties:[duty('8','2026-11-06')],locked:dates.filter(d=>d!=='2026-11-09')}),'8');
+ assert.equal(open.cells[2].code,'PH','the day after is not locked yet: the holiday stays PH');
 });
 
 test('Rule 1: worked on the PH stays a duty day (PH worked), not counted twice here',()=>{

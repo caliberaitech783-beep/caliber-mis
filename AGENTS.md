@@ -34,7 +34,8 @@ Owner, 6 December 2026, on CMPL17456 at Dhoptala OC (2nd), November (A on 8 and 
 - A PH whose day around it is still open (`?` not locked, `MP`, a day still to come) stays **PH** until that day is decided. No day around it in the roster (month before not read, month after) is decided, as Rule 3 already was.
 - Pay is unchanged: PH and A are both paid 0. PH-W and PH-P are unchanged; a holiday inside paid leave stays PL.
 - The Present ↔ Absent correction never offers such a day as an Absent to make Present (`correctionMark` in `shared/roster-correction.mjs`, used by the screen, the Excel sheet and the server). `lastDayBefore` passes over it like a PH.
-- A roster locked before keeps its snapshot until it is unlocked or re-run. `test/final-roster-unpaid-ph-absent.test.mjs` checks it.
+- Everywhere (owner, 6 Dec 2026: "make it same for every where"): the month-wise attendance register (Reports, Step 3, and its Excel) shows such a holiday **A** too (`holidayCells` in `src/attendance-register-model.mjs`, cell `unpaidHoliday`, counted in absent, not in holiday). The roster and the register are the only places that build PH.
+- A roster locked before keeps its snapshot until it is unlocked or re-run. `test/final-roster-unpaid-ph-absent.test.mjs` checks it. Also `test/register-holidays.test.mjs`.
 
 # Site Staff (SITE): a third salary scheme with no public holiday
 
