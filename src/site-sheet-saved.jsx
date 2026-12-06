@@ -35,9 +35,14 @@ export function VerdictLine({verdict,saved}){
 
 // Owner, 6 Dec 2026: a problem (a trip card that needs attention, an other correction) is pressed, a description is
 // written, and it is passed or rejected. Pass: no longer left. Reject: it stays left until corrected or passed.
-export function DecisionButton({held,onOpen}){
- return <button type="button" className={'ssc-decide'+(held?' ssc-decide-'+held.decision:'')} title={held?decisionWords(held)+' · '+when(held.at)+' · press to change':'Write the description, then Pass or Reject'}
+// Owner, 6 Dec 2026 ("give a undo button in approve and reject both"): a passed and a rejected problem each carry an
+// Undo button beside them. Undo asks nothing and takes the decision off: the problem is undecided, so left, again.
+export function DecisionButton({held,onOpen,onUndo,busy=false}){
+ const main=<button type="button" className={'ssc-decide'+(held?' ssc-decide-'+held.decision:'')} title={held?decisionWords(held)+' · '+when(held.at)+' · press to change':'Write the description, then Pass or Reject'}
   onClick={event=>{event.stopPropagation();onOpen();}}>{!held?'Pass / Reject':held.decision==='pass'?'✓ Passed':'✗ Rejected'}</button>;
+ if(!held||!onUndo)return main;
+ return <span className="ssc-decide-set">{main}<button type="button" className="ssc-undo" disabled={busy} title={'Undo: take this '+(held.decision==='pass'?'pass':'rejection')+' off. The problem is undecided again and counts as left.'}
+  onClick={event=>{event.stopPropagation();onUndo();}}>{busy?'Undoing…':'↶ Undo'}</button></span>;
 }
 export function DecisionDialog({about,problem,held=null,min=DECISION_REMARK_MIN,busy=false,error='',onDecide,onCancel}){
  const [text,setText]=React.useState(held?.remark||'');
@@ -54,7 +59,7 @@ export function DecisionDialog({about,problem,held=null,min=DECISION_REMARK_MIN,
    <div className="ssc-ask-buttons">
     <button type="button" className="ssc-ask-pass" disabled={busy||short} onClick={()=>onDecide('pass',text.trim())}>{busy?'Saving…':'Pass'}</button>
     <button type="button" className="ssc-ask-danger" disabled={busy||short} onClick={()=>onDecide('reject',text.trim())}>Reject</button>
-    {held&&<button type="button" className="ssc-ask-cancel" disabled={busy} onClick={()=>onDecide('','')}>Clear the decision</button>}
+    {held&&<button type="button" className="ssc-undo" disabled={busy} onClick={()=>onDecide('','')}>↶ Undo this {held.decision==='pass'?'pass':'rejection'}</button>}
     <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={onCancel}>Cancel</button>
    </div>
   </section>

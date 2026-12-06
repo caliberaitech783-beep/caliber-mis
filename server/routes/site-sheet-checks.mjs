@@ -148,7 +148,8 @@ export function createSiteSheetChecks({pool,now=()=>Date.now()}){
    if(!decision){
     const {rows}=await pool.query('UPDATE mis_site_sheet_checks SET decisions=decisions-$2::text,counts=COALESCE($3::jsonb,counts) WHERE id=$1 AND deleted_at IS NULL RETURNING decisions',[String(row.id),line,fresh]);
     if(!rows[0])throw fail(409,'This saved check was deleted.');
-    return {site:row.site,decisions:rows[0].decisions,held:null};
+    // undone: the decision taken off, for the audit line (the decision itself is not kept once it is undone).
+    return {site:row.site,decisions:rows[0].decisions,held:null,undone:row.decisions?.[line]||null};
    }
    if(!DECISIONS.includes(decision))throw fail(400,'Choose Pass or Reject.');
    const why=clean(remark,300);
@@ -190,7 +191,8 @@ export function registerSiteSheetChecks(app,{pool,protect,now}){
  }));
  app.post(base+'/:id/decided',...protect,route(async req=>{
   const done=await checks.decide({...at(req),key:req.body?.key,decision:req.body?.decision||'',remark:req.body?.remark,counts:req.body?.counts});
-  audit(req,done.held?(done.held.decision==='pass'?'Pass a problem':'Reject a problem'):'Clear the decision of a problem',{site:done.site,id:req.params.id},{line:String(req.body?.key),remark:done.held?.remark||''});
+  audit(req,done.held?(done.held.decision==='pass'?'Pass a problem':'Reject a problem'):'Undo the decision of a problem',{site:done.site,id:req.params.id},
+   {line:String(req.body?.key),remark:done.held?.remark||'',...(done.undone?{undone:done.undone.decision,undoneBy:done.undone.by||'',undoneRemark:done.undone.remark||''}:{})});
   return {decisions:done.decisions};
  }));
  app.post(base+'/:id/delete',...protect,route(async req=>{const gone=await checks.remove({...at(req),reason:req.body?.reason});audit(req,'Delete a saved check',gone,{reason:gone.deleted.reason,ranBy:gone.by});return {check:gone};}));
