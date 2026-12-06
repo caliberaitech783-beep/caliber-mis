@@ -1,8 +1,10 @@
 // Tab Usage (owner, 6 Dec 2026): which tabs and subtabs of the menu were not opened in the last 10, 20 and 30 days,
 // and which were opened but clicked less than 20 times. Rules: shared/tab-usage.mjs; counting: server/routes/tab-usage.mjs.
-// It only reads, when the page opens and on Refresh.
+// It only reads, when the page opens and on Refresh. Download Excel gives the whole report in one file: the lines, then a sheet for each.
 import React,{useEffect,useMemo,useState} from 'react';
-import {tabUsageReport,USAGE_WINDOWS,FEW_CLICKS} from '../shared/tab-usage.mjs';
+import {tabUsageReport,tabUsageSheets,USAGE_WINDOWS,FEW_CLICKS} from '../shared/tab-usage.mjs';
+import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
+import {downloadBlob} from './download-history.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './payroll-dashboard.css';
@@ -35,7 +37,10 @@ export default function TabUsage({token,ReportSection,catalogue=[]}){
  return <section className="panel pagepanel generic payroll-dashboard attendance-masters tab-usage">
   <div className="pd-bar">
    <p className="pd-asof" role="status">{report?`Counting began on ${shortDate(report.since)} · ${report.counted} ${report.counted===1?'day':'days'} counted · ${report.tabs.length} tabs and subtabs`:busy?'Reading the tab usage…':''}</p>
+   <span style={{display:'flex',flexWrap:'wrap',gap:8}}>
    <button type="button" disabled={busy} onClick={read}>{busy?'Reading…':'Refresh'}</button>
+   <button type="button" disabled={busy||!report} onClick={()=>downloadBlob(buildXlsxSheetsWorkbook('Tab Usage',tabUsageSheets(report)),`Tab-Usage-${report.today}.xlsx`,{title:'Tab Usage'})}>Download Excel</button>
+   </span>
   </div>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {short&&<p className="am-note" role="note">Tab openings were not kept before {shortDate(report.since)}, so nothing is known of the days before it. A line marked "Counted for … days so far" covers only the days since then and is complete once that many days have passed. One click is one opening of a tab or subtab from the menu, by any login.</p>}

@@ -95,3 +95,19 @@ export function tabUsageReport({catalogue=[],days=[],last=[],today,since,inner=n
  ];
  return {today,since:since||'',innerSince,counted,tabs,lines};
 }
+
+// The Excel of the report (owner, 6 Dec 2026: "add an excel download button in the Tab Usage report"): one workbook,
+// a Summary sheet with the seven lines, then one sheet for each line with its tabs.
+const SHEET_NAMES={unused:window=>`Not used ${window} days`,few:window=>`Few clicks ${window} days`,all:()=>'All tabs and subtabs'};
+const indiaDate=date=>date?`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(0,4)}`:'';
+export function tabUsageSheets(report){
+ if(!report)return [];
+ const partial=line=>line.partial?`Counted for ${report.counted} of ${line.window} days so far`:'';
+ const title=`Tab Usage · ${indiaDate(report.today)} · counting began ${indiaDate(report.since)}`;
+ const headings=['Menu','Tab','Subtab','Subtab inside the page','Last opened','Days since last opened',...USAGE_WINDOWS.map(window=>`Clicks in last ${window} days`)];
+ return [
+  {name:'Summary',title,columns:['Report','Tabs and subtabs','Note'].map(label=>({label})),rows:report.lines.map(line=>[line.label,line.tabs.length,partial(line)])},
+  ...report.lines.map(line=>({name:SHEET_NAMES[line.kind](line.window),title:`${line.label}${line.partial?` · ${partial(line)}`:''}`,columns:headings.map(label=>({label})),
+   rows:line.tabs.map(tab=>[tab.menu,tab.tab,tab.subtab,tab.inside,tab.lastOpened?indiaDate(tab.lastOpened):'Not opened since counting began',tab.daysSince??'',...USAGE_WINDOWS.map(window=>tab.clicks[window])])})),
+ ];
+}
