@@ -156,3 +156,10 @@
 .ssc-id-facts.ssc-id-warn{border-left-color:#d98200;background:#fff8ec}
 .ssc-id-facts.ssc-id-bad{border-left-color:#c62828;background:#fdf1f1}
 .ssc-id-refusal{color:#c62828;font-weight:700}
+
+.ssc-ask.ssc-ask-wide{width:min(980px,100%)}
+.ssc-otp-people{max-height:260px;overflow:auto;border:1px solid #d6d0de;border-radius:8px}
+.ssc-otp-people table{width:100%;border-collapse:collapse;font-size:13px}
+.ssc-otp-people caption{text-align:left;padding:6px 8px;font-weight:700}
+.ssc-otp-people th,.ssc-otp-people td{padding:4px 8px;border-top:1px solid #ece8f1;text-align:left;vertical-align:top}
+.ssc-otp-people thead th{position:sticky;top:0;background:#f3eff8}
