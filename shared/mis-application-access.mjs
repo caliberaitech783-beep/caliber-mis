@@ -67,6 +67,8 @@ export function misRequestAllowed(session,req){
  if(route==='/api/mis-ticket-sites')return read;
  if(route==='/api/mis-admin/backup')return isMisAdministrator(session)&&req.method==='POST';
  if(route==='/api/mis-admin/status')return isMisAdministrator(session)&&read;
+ // Tab Usage (owner, 6 Dec 2026): every login reports the tab it opened; only an MIS administrator reads the report.
+ if(route==='/api/tab-usage')return req.method==='POST'||(read&&isMisAdministrator(session));
  // Send a PDF on the MIS bot (5 Dec 2026): the route itself lets only Mohit Chadda or Manish Chadda in.
  if(route==='/api/telegram-pdf/people')return read;
  if(route==='/api/telegram-pdf/send')return req.method==='POST';
