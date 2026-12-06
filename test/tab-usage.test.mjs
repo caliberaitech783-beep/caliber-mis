@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {menuCatalogue,tabUsageReport,usageTarget,usageKey,USAGE_WINDOWS,FEW_CLICKS} from '../shared/tab-usage.mjs';
+import {menuCatalogue,tabUsageReport,usageTarget,usageKey,USAGE_WINDOWS,FEW_CLICKS,tabLabel,innerTabName,stripSkipped,innerItems,innerKey,INNER_LIMIT} from '../shared/tab-usage.mjs';
+import {trackInnerTabs,isStrip,isSelected} from '../src/tab-usage-inner.mjs';
 import {registerTabUsageRoutes} from '../server/routes/tab-usage.mjs';
 import {misRequestAllowed,misPageAllowed} from '../shared/mis-application-access.mjs';
 
@@ -56,7 +57,7 @@ test('the report: not used in 10, 20 and 30 days, and used but clicked less than
  assert.deepEqual(keys('few-30'),['Salary Tracker','Tickets','Users & employees','VLB Reports'],`${FEW_CLICKS} clicks or more is not few`);
  assert.equal(report.tabs.length,catalogue.length+1);
  const by=key=>report.tabs.find(tab=>tab.key===key);
- assert.deepEqual(by('Reports|operations-trip'),{key:'Reports|operations-trip',menu:'Reports',tab:'Production',subtab:'Trip report',lastOpened:'2026-12-06',daysSince:25,clicks:{10:0,20:0,30:25}});
+ assert.deepEqual(by('Reports|operations-trip'),{key:'Reports|operations-trip',menu:'Reports',tab:'Production',subtab:'Trip report',inside:'',lastOpened:'2026-12-06',daysSince:25,clicks:{10:0,20:0,30:25}});
  assert.deepEqual([by('Vehicle Log Book').lastOpened,by('Vehicle Log Book').daysSince,by('Vehicle Log Book').subtab],['2026-10-01',91,'VLB Manual']);
  assert.deepEqual([by('Fleet reconciliation').lastOpened,by('Fleet reconciliation').daysSince],['',null]);
  assert.deepEqual([by('Salary Tracker').menu,by('Salary Tracker').tab],['Not in the menu','Salary Tracker']);
@@ -98,9 +99,9 @@ test('an opening adds one to the day\'s count of that tab and writes no audit li
 });
 
 test('the read gives today, the day counting began, the last 30 days and the latest day of every tab',async()=>{
- const {call}=routes({query:async sql=>/AS today/.test(sql)?{rows:[{today:'2026-12-31',since:'2026-12-06'}]}:/GROUP BY page,sub/.test(sql)?{rows:[{page:'Tickets',sub:'',day:'2026-12-25'}]}:/FROM mis_tab_usage WHERE day>/.test(sql)?{rows:[{day:'2026-12-25',page:'Tickets',sub:'',opens:3}]}:{rows:[]}});
+ const {call}=routes({query:async sql=>/AS today/.test(sql)?{rows:[{today:'2026-12-31',since:'2026-12-06'}]}:/FROM mis_tab_usage GROUP BY page,sub/.test(sql)?{rows:[{page:'Tickets',sub:'',day:'2026-12-25'}]}:/FROM mis_tab_usage WHERE day>/.test(sql)?{rows:[{day:'2026-12-25',page:'Tickets',sub:'',opens:3}]}:{rows:[]}});
  const answer=await call('GET /api/tab-usage');
- assert.deepEqual(answer.body,{today:'2026-12-31',since:'2026-12-06',days:[{day:'2026-12-25',page:'Tickets',sub:'',opens:3}],last:[{page:'Tickets',sub:'',day:'2026-12-25'}]});
+ assert.deepEqual(answer.body,{today:'2026-12-31',since:'2026-12-06',days:[{day:'2026-12-25',page:'Tickets',sub:'',opens:3}],last:[{page:'Tickets',sub:'',day:'2026-12-25'}],inner:{since:'2026-12-31',days:[],last:[],seen:[]}});
 });
 
 test('PostgreSQL: openings are added up by India day, and the read leaves out a day older than 30 days',async t=>{
@@ -159,6 +160,124 @@ test('the screen: Step 1 the seven lines, Step 2 the tabs of the line pressed, a
   ['All tabs and subtabs','10','']]);
  const second=draw('few-10');
  assert.match(second,/data-title="Step 2 · Used in the last 10 days, clicked less than 20 times"/);
- assert.deepEqual(lines(second).slice(-2),[['Menu','Tab','Subtab','Last opened','Days since last opened','Clicks in last 10 days','Clicks in last 20 days','Clicks in last 30 days'],['Tickets','','','19-12-2026','1','3','3','3']]);
- assert.deepEqual(lines(draw('unused-10')).at(-1).slice(0,5),['Reports','Production','Trip report','Not opened since counting began','']);
+ assert.deepEqual(lines(second).slice(-2),[['Menu','Tab','Subtab','Subtab inside the page','Last opened','Days since last opened','Clicks in last 10 days','Clicks in last 20 days','Clicks in last 30 days'],['Tickets','','','','19-12-2026','1','3','3','3']]);
+ assert.deepEqual(lines(draw('unused-10')).at(-1).slice(0,6),['Reports','Production','Trip report','','Not opened since counting began','']);
+});
+
+// ---- Subtabs inside a page (owner, 6 Dec 2026: "also count the subtabs inside each page") ----
+
+test('a subtab is named by its strip and its words; a count at the end is not part of the name; filters are left out',()=>{
+ assert.deepEqual(['Pending (3)','All 12','Sr 1 · Salary status','All shifts 5',' VLB  Manual ','Last 24 hours','12'].map(tabLabel),['Pending','All','Sr 1 · Salary status','All shifts','VLB Manual','Last 24 hours','']);
+ assert.equal(innerTabName('Salary sections','Master 5'),'Salary sections › Master');
+ assert.equal(innerTabName('','All'),'All');assert.equal(innerTabName('Stage','7'),'');
+ assert.deepEqual(['Batch sites','Sites','Assigned sites','Chart records by region','Hierarchy site regions','Shift Master filter','Region choices','Login options'].map(stripSkipped),Array(8).fill(true));
+ assert.deepEqual(['Site Sheet vs Trip Card','Salary sections','Report view','Log book of the sheet',''].map(stripSkipped),Array(5).fill(false));
+ assert.deepEqual(innerItems([{name:' A ',opened:false},{name:'A',opened:true},{name:''},{name:'B'},'x']),[{name:'A',opened:true},{name:'B',opened:false}]);
+ assert.equal(innerItems(Array.from({length:200},(_,i)=>({name:'T'+i}))).length,INNER_LIMIT);
+});
+
+test('the report lists a subtab under its tab once a page has shown it, with its own clicks',()=>{
+ const catalogue=menuCatalogue(groups,label),today='2026-12-31';
+ const inner={since:'2026-09-01',
+  seen:[{page:'Tickets',sub:'',name:'Ticket status › Open'},{page:'Tickets',sub:'',name:'Ticket status › Closed'},{page:'Reports',sub:'operations-trip',name:'Report view › Overlaps'},{page:'Salary Tracker',sub:'',name:'Steps'}],
+  days:[{day:'2026-12-30',page:'Tickets',sub:'',name:'Ticket status › Open',opens:5},{day:'2026-12-10',page:'Tickets',sub:'',name:'Ticket status › Old',opens:30}],
+  last:[{page:'Tickets',sub:'',name:'Ticket status › Open',day:'2026-12-30'},{page:'Tickets',sub:'',name:'Ticket status › Old',day:'2026-12-10'}]};
+ const report=tabUsageReport({catalogue,days:[{day:'2026-12-30',page:'Tickets',sub:'',opens:50}],last:[{day:'2026-12-30',page:'Tickets',sub:''}],today,since:'2026-09-01',inner});
+ const by=key=>report.tabs.find(tab=>tab.key===key);
+ assert.deepEqual(by(innerKey('Tickets','','Ticket status › Open')),{key:'Tickets#Ticket status › Open',menu:'Tickets',tab:'',subtab:'',inside:'Ticket status › Open',lastOpened:'2026-12-30',daysSince:1,clicks:{10:5,20:5,30:5}});
+ assert.deepEqual(report.tabs.slice(report.tabs.findIndex(tab=>tab.key==='Tickets')).map(tab=>tab.inside).slice(0,4),['','Ticket status › Closed','Ticket status › Old','Ticket status › Open'],'a tab, then its subtabs by name');
+ const keys=id=>report.lines.find(line=>line.id===id).tabs.map(tab=>tab.key);
+ assert.ok(keys('unused-30').includes('Tickets#Ticket status › Closed'),'shown but never opened');
+ assert.ok(keys('unused-20').includes('Tickets#Ticket status › Old')&&!keys('unused-30').includes('Tickets#Ticket status › Old'));
+ assert.ok(keys('few-10').includes('Tickets#Ticket status › Open')&&!keys('few-10').includes('Tickets'));
+ assert.deepEqual([by('Reports|operations-trip#Report view › Overlaps').subtab,by('Reports|operations-trip#Report view › Overlaps').inside],['Trip report','Report view › Overlaps']);
+ assert.deepEqual([by('Salary Tracker#Steps').menu,by('Salary Tracker').menu],['Not in the menu','Not in the menu'],'a page only its subtabs name is listed too');
+});
+
+test('the days counted are those of whichever counting began later',()=>{
+ const report=tabUsageReport({catalogue:[],today:'2026-12-31',since:'2026-12-06',inner:{since:'2026-12-20',days:[],last:[],seen:[]}});
+ assert.deepEqual([report.since,report.innerSince,report.counted],['2026-12-20','2026-12-20',12]);
+ assert.equal(tabUsageReport({catalogue:[],today:'2026-12-31',since:'2026-12-06',inner:{since:'2026-12-06',days:[],last:[],seen:[]}}).counted,26);
+});
+
+// A screen of plain objects, enough for what the watcher asks of the page.
+function fakeScreen(){
+ const matches=(node,selector)=>selector.split(',').some(part=>{part=part.trim();
+  if(part==='button')return node.tag==='button';
+  if(part==='#admin-primary-navigation')return node.attrs.id==='admin-primary-navigation';
+  const attribute=part.match(/^\[([a-z-]+)(\*)?="([^"]*)"\]$/);
+  if(attribute)return attribute[2]?String(node.attrs[attribute[1]]||'').includes(attribute[3]):node.attrs[attribute[1]]===attribute[3];
+  throw Error('selector not known to the test: '+part);});
+ const make=(tag,attrs={},children=[])=>{const node={tag,attrs:{...attrs},children:[],parentElement:null,
+  getAttribute:name=>node.attrs[name]??null,hasAttribute:name=>name in node.attrs,
+  get textContent(){return node.text??node.children.map(child=>child.textContent).join(' ');},
+  closest:selector=>{for(let at=node;at;at=at.parentElement)if(matches(at,selector))return at;return null;},
+  querySelectorAll:selector=>{const found=[];const walk=from=>from.children.forEach(child=>{if(matches(child,selector))found.push(child);walk(child);});walk(node);return found;},
+  append:(...more)=>{more.forEach(child=>{child.parentElement=node;node.children.push(child);});return node;}};
+  node.append(...children);return node;};
+ const button=(text,attrs={})=>Object.assign(make('button',attrs),{text});
+ const listeners=[];
+ const root=make('body');root.addEventListener=(type,handler)=>listeners.push(handler);root.removeEventListener=(type,handler)=>listeners.splice(listeners.indexOf(handler),1);
+ return {root,make,button,press:node=>listeners.forEach(handler=>handler({target:node})),listeners};
+}
+
+test('the watcher tells which subtabs the page shows, counts the one it opens on once a visit and every one pressed',()=>{
+ const {root,make,button,press,listeners}=fakeScreen();
+ const open=button('Open 4',{role:'tab','aria-selected':'true'}),closed=button('Closed',{role:'tab','aria-selected':'false'});
+ const data=button('Data report',{class:'selected','aria-pressed':'true'}),cards=button('Cards'),remove=button('Delete PDF',{'data-tab-usage':'off'});
+ root.append(
+  make('aside',{id:'admin-primary-navigation'},[make('div',{role:'tablist'},[button('Menu entry')])]),
+  make('div',{role:'tablist','aria-label':'Ticket status'},[open,closed]),
+  make('nav',{class:'scan-workflow-tabs'},[remove,data,make('span',{},[cards])]),
+  make('div',{role:'tablist','aria-label':'Batch sites'},[button('Majri OC',{'aria-selected':'true'})]),
+  make('div',{role:'tablist','data-tab-usage':'off'},[button('Sheet1',{'aria-selected':'true'})]),
+  make('div',{class:'tab-usage tabstrip'},[button('Not a strip')]));
+ assert.deepEqual([isStrip(open.parentElement),isStrip(root.children.at(-1)),isSelected(open),isSelected(closed),isSelected(data)],[true,false,true,false,true]);
+ const sent=[];let on={page:'Tickets',sub:''},day='Mon';
+ const timers=[];const realSet=globalThis.setTimeout,realClear=globalThis.clearTimeout;
+ globalThis.setTimeout=fn=>{timers.push(fn);return timers.length;};globalThis.clearTimeout=()=>{};
+ try{
+  const stop=trackInnerTabs({target:()=>on,send:(target,items)=>sent.push([usageKey(target.page,target.sub),items.map(item=>item.name+(item.opened?' +1':''))]),root,today:()=>day});
+  const scan=()=>timers.at(-1)();
+  scan();
+  assert.deepEqual(sent,[['Tickets',['Ticket status › Open +1','Ticket status › Closed','Data report +1','Cards']]],'the sidebar, the site strip, the strip and the button switched off are not subtabs');
+  sent.length=0;scan();assert.deepEqual(sent,[],'nothing new on the same visit');
+  press(closed);press(closed.parentElement);press(remove);press(root.children[0].children[0].children[0]);press(root.children[3].children[0]);
+  assert.deepEqual(sent,[['Tickets',['Ticket status › Closed +1']]],'a press of a subtab is one opening; nothing else is');
+  sent.length=0;on={page:'Reports',sub:'operations-trip'};scan();
+  assert.deepEqual(sent,[['Reports|operations-trip',['Ticket status › Open +1','Ticket status › Closed','Data report +1','Cards']]],'another page: its own subtabs, the one it opens on counted again');
+  sent.length=0;on={page:'Tickets',sub:''};scan();
+  assert.deepEqual(sent,[['Tickets',['Ticket status › Open +1','Data report +1']]],'a visit again counts the opening, and tells nothing twice in a day');
+  sent.length=0;day='Tue';scan();
+  assert.deepEqual(sent,[['Tickets',['Ticket status › Open','Ticket status › Closed','Data report','Cards']]],'the next day the subtabs are told as shown again, with no opening');
+  sent.length=0;on=null;scan();press(closed);assert.deepEqual(sent,[],'nothing is counted outside the menu shell');
+  stop();assert.equal(listeners.length,0);
+ }finally{globalThis.setTimeout=realSet;globalThis.clearTimeout=realClear;}
+});
+
+test('PostgreSQL: subtabs are noted as shown and counted when opened; the read gives them',async t=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec('CREATE TABLE app_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+ const {call}=routes({query:(sql,values)=>values?db.query(sql,values):db.exec(sql).then(results=>results.at(-1))});
+ const post=inner=>call('POST /api/tab-usage',{body:{page:'Tickets',sub:'',inner}});
+ const first=await post([{name:'Ticket status › Open',opened:true},{name:'Ticket status › Closed',opened:false},{name:'Ticket status › Open',opened:false}]);
+ assert.deepEqual([first.status,first.req.audit],[204,false]);
+ await post([{name:'Ticket status › Open',opened:true}]);await post([]);
+ await db.exec(`INSERT INTO mis_tab_usage_seen VALUES ('Tickets','','Gone',(NOW() AT TIME ZONE 'Asia/Kolkata')::date-90,(NOW() AT TIME ZONE 'Asia/Kolkata')::date-30)`);
+ const {body}=await call('GET /api/tab-usage');
+ assert.deepEqual(body.days,[],'a subtab is not an opening of the page');
+ assert.equal(body.inner.since,body.today);
+ assert.deepEqual(body.inner.days.map(row=>[row.page,row.name,row.opens]),[['Tickets','Ticket status › Open',2]]);
+ assert.deepEqual(body.inner.last.map(row=>[row.name,row.day]),[['Ticket status › Open',body.today]]);
+ assert.deepEqual(body.inner.seen.map(row=>row.name),['Ticket status › Closed','Ticket status › Open'],'one not shown for 30 days has left the list');
+ const report=tabUsageReport({catalogue:menuCatalogue(groups,label),...body});
+ assert.deepEqual(report.tabs.filter(tab=>tab.inside).map(tab=>[tab.menu,tab.inside,tab.clicks[10]]),[['Tickets','Ticket status › Closed',0],['Tickets','Ticket status › Open',2]]);
+});
+
+test('the app watches the page on screen for its subtabs',()=>{
+ const main=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8');
+ assert.match(main,/usageTarget\(renderedActive, activeReportCategory\) : null;/,'the page drawn, not the one just pressed');
+ assert.match(main,/trackInnerTabs\(\{target:\(\)=>tabOnScreen\.current,send:/);
+ assert.match(readFileSync(new URL('../src/download-history.jsx',import.meta.url),'utf8'),/role="tablist" data-tab-usage="off"/,'the sheets of a downloaded file are not subtabs');
 });

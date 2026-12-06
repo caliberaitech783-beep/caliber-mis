@@ -22,13 +22,13 @@ export default function TabUsage({token,ReportSection,catalogue=[]}){
   finally{setBusy(false);}
  };
  useEffect(()=>{read();},[token]);
- const report=useMemo(()=>data?tabUsageReport({catalogue,days:data.days,last:data.last,today:data.today,since:data.since}):null,[data,catalogue]);
+ const report=useMemo(()=>data?tabUsageReport({catalogue,days:data.days,last:data.last,today:data.today,since:data.since,inner:data.inner}):null,[data,catalogue]);
  const line=report?.lines.find(entry=>entry.id===pick)||null;
  const short=report&&report.counted<USAGE_WINDOWS.at(-1);
  const lineColumns=[{key:'label',label:'Report',value:r=>r.label,wrap:true},
   {key:'count',label:'Tabs and subtabs',value:r=>r.tabs.length},
   {key:'note',label:'Note',value:r=>r.partial?`Counted for ${report.counted} of ${r.window} days so far`:'',wrap:true}];
- const tabColumns=[{key:'menu',label:'Menu',value:r=>r.menu},{key:'tab',label:'Tab',value:r=>r.tab,wrap:true},{key:'subtab',label:'Subtab',value:r=>r.subtab,wrap:true},
+ const tabColumns=[{key:'menu',label:'Menu',value:r=>r.menu},{key:'tab',label:'Tab',value:r=>r.tab,wrap:true},{key:'subtab',label:'Subtab',value:r=>r.subtab,wrap:true},{key:'inside',label:'Subtab inside the page',value:r=>r.inside,wrap:true},
   {key:'lastOpened',label:'Last opened',value:r=>r.lastOpened?shortDate(r.lastOpened):'Not opened since counting began'},
   {key:'daysSince',label:'Days since last opened',value:r=>r.daysSince??''},
   ...USAGE_WINDOWS.map(window=>({key:'clicks'+window,label:`Clicks in last ${window} days`,value:r=>r.clicks[window]}))];
@@ -39,6 +39,7 @@ export default function TabUsage({token,ReportSection,catalogue=[]}){
   </div>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {short&&<p className="am-note" role="note">Tab openings were not kept before {shortDate(report.since)}, so nothing is known of the days before it. A line marked "Counted for … days so far" covers only the days since then and is complete once that many days have passed. One click is one opening of a tab or subtab from the menu, by any login.</p>}
+  {report&&<p className="am-note" role="note">A subtab inside a page is listed once a page has shown it to somebody, and is counted when it is pressed and when the page opens on it. A strip that only picks a site, a region or a shift is not a subtab.{report.innerSince?` Counted from ${shortDate(report.innerSince)}.`:''}</p>}
   <ReportSection key="tu-lines" reportKey="Tab Usage" title="Step 1 · Tab usage" category="tab-usage-lines" dataReady={Boolean(report)} recordDateFilter={false}
    description={`Tabs and subtabs of the menu not opened in the last ${USAGE_WINDOWS.join(', ')} days, and those opened but clicked less than ${FEW_CLICKS} times. Press a line for its tabs.`}
    rows={report?.lines||[]} columns={lineColumns} rowKey={r=>r.id} rowClassName={r=>r.id===pick?'report-row-picked':''} onRowClick={r=>setPick(r.id)} emptyMessage={report?'No tab in the menu.':'Reading…'}/>

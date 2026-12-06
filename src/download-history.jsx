@@ -38,7 +38,7 @@ function FileViewer({row,onClose}){
      <button type="button" className="secondary" onClick={()=>downloadBlob(row.blob,row.name,{title:row.title,record:null})}><Download/> Save again</button></header>
     {error&&<p className="dlh-error" role="alert">{error} Use Save again to open it in Excel.</p>}
     {!sheets&&!error&&<p className="dlh-note">Opening…</p>}
-    {sheets&&sheets.length>1&&<div className="dlh-sheets" role="tablist">{sheets.map((s,i)=><button key={s.name+i} type="button" role="tab" aria-selected={i===active} className={i===active?'active':''} onClick={()=>setActive(i)}>{s.name}</button>)}</div>}
+    {sheets&&sheets.length>1&&<div className="dlh-sheets" role="tablist" data-tab-usage="off">{sheets.map((s,i)=><button key={s.name+i} type="button" role="tab" aria-selected={i===active} className={i===active?'active':''} onClick={()=>setActive(i)}>{s.name}</button>)}</div>}
     {sheet&&<>{intro.map(line=><p key={line} className="dlh-intro">{line}</p>)}
      <div className="dlh-table-wrap"><table><thead><tr>{head.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
       <tbody>{body.map((r,i)=><tr key={i}>{head.map((_,c)=><td key={c}>{r[c]??''}</td>)}</tr>)}</tbody></table></div>
