@@ -97,9 +97,9 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
    mode: 'Mode', at: 'At', ids: 'IDs', login: 'Login', caliberId: 'Caliber ID', writtenText: 'Written as', writtenKey: 'Written key', allSites: 'All sites',
    nitishOtpCount: 'OTPs to Nitish'}}),
  'Final Attendance Roster': rule(['employee', 'from', 'to', 'reason', 'remark', 'sentTo', 'madeAbsent', 'waitingForOtp', 'askedBy', 'days', 'name', 'sites',
-  'people', 'payableDays', 'otDays', 'channels', 'directors', 'total', 'added', 'removed', 'pdfSentTo', 'reference'],
+  'people', 'payableDays', 'otDays', 'channels', 'directors', 'total', 'added', 'removed', 'pdfSentTo', 'reference', 'cardOt'],
   {labels: {madeAbsent: 'Made Absent', waitingForOtp: 'Waiting for the OTP', name: 'Holiday', payableDays: 'Payable days', otDays: 'OT days',
-   total: 'People on the list', pdfSentTo: 'Result PDF sent to', reference: 'Request no.'}}),
+   total: 'People on the list', pdfSentTo: 'Result PDF sent to', reference: 'Request no.', cardOt: 'OT from the trip cards'}}),
  // The reason of a leave can name an illness: never kept. The reason a leave was removed, and of a rule change, is kept.
  'Leave Master': rule(['employee', 'days', 'reason', 'sentTo', 'channels', 'directors'], {actions: {'Add a leave': {never: ['reason']}}}),
  'Production release': rule(['actor', 'recipient', 'requestedBy', 'computer', 'runUrl', 'prNumber', 'prTitle', 'changes', 'brief', 'by', 'status', 'told'],
