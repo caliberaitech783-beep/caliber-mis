@@ -11,6 +11,7 @@ import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {formatDisplayDateTime} from '../../shared/date-time-format.mjs';
 import {reportPdfFont as fontFor,reportPdfText,registerReportPdfFonts} from './report-pdf-text.mjs';
 import {laterMonthsNote} from '../../shared/salary-rerun.mjs';
+import {sheetResultParts,sheetResultFooter} from '../../shared/site-sheet-change-result.mjs';
 
 // The logo file is 594 KB; drawn 70 × 30 points it needs a few hundred pixels. Made once, the first time a PDF is built;
 // without it (the picture cannot be drawn) the PDF has no logo rather than no PDF.
@@ -53,24 +54,29 @@ export function sanctionFacts(record){
 // title: the heading; subtitle: its second line; facts: [[label,value]]; notes: [text] written in full under the facts
 // (a reason or remark too long for one line); tables: [{title,columns:[{label,width?,tone?}],rows:[[cells]]}] (a column
 // without a width shares what is left); footer: the words before the page number.
-export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=[],footer,sanctionedAt}){
+// A cell may be {chip:[left,right],text}: two small squares in those colours before the text (Site Sheet vs Trip Card's two
+// colours of a change). more: further parts [{title,subtitle,facts,notes,tables}], each starting on a new page with its own
+// heading (the same result in Hindi after the English pages). A heading or label in Hindi is drawn in the Hindi font.
+export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=[],more=[],footer,sanctionedAt}){
  const doc=new PDFDocument({size:'A4',margin:MARGIN,bufferPages:true,compress:true,info:{Title:clean(title),Author:'Caliber Pulse-II'}});
  registerReportPdfFonts(doc);
  const done=collect(doc),logo=await logoForPdf(),image=logo?doc.openImage(logo):null;
  const left=MARGIN,width=doc.page.width-2*MARGIN,bottom=()=>doc.page.height-MARGIN-FOOT;
 
- // The heading and the sanction, on the first page.
+ // The heading and the sanction, on the first page of a part.
  let y=MARGIN;
+ // continued: the word a table's heading takes on its next pages, in the language of the part.
+ function part({title,subtitle,facts=[],notes=[],tables=[],continued='continued'}){
  doc.roundedRect(left,y,width,54,6).fill(C.navy);
  if(image)doc.image(image,left+width-82,y+12,{fit:[70,30]});
- doc.fillColor(C.white).font('Helvetica-Bold').fontSize(16).text(fit(doc,title,width-110),left+14,y+10,{lineBreak:false});
+ doc.fillColor(C.white).font(fontFor(title,true)).fontSize(16).text(fit(doc,title,width-110),left+14,y+10,{lineBreak:false});
  doc.fillColor('#dce8ff').font(fontFor(subtitle)).fontSize(10).text(fit(doc,subtitle,width-110),left+14,y+33,{lineBreak:false});
  y+=66;
  const factsHeight=facts.length*15+14;
  doc.roundedRect(left,y,width,factsHeight,5).fill(C.soft);
  facts.forEach(([label,value],i)=>{
   const row=y+8+i*15;
-  doc.fillColor(C.muted).font('Helvetica-Bold').fontSize(9).text(label,left+12,row,{lineBreak:false});
+  doc.fillColor(C.muted).font(fontFor(label,true)).fontSize(9).text(label,left+12,row,{lineBreak:false});
   doc.fillColor(C.navy).font(fontFor(value)).fontSize(9).text(fit(doc,value,width-140),left+122,row,{lineBreak:false});
  });
  y+=factsHeight+12;
@@ -89,22 +95,24 @@ export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=
   const widths=columns.map(c=>c.width||Math.max(40,(width-fixed)/Math.max(1,flexible)));
   let label=heading;
   const head=()=>{
-   doc.fillColor(C.navy).font('Helvetica-Bold').fontSize(11).text(label,left,y,{lineBreak:false});y+=17;
+   doc.fillColor(C.navy).font(fontFor(label,true)).fontSize(11).text(label,left,y,{lineBreak:false});y+=17;
    let x=left;
-   columns.forEach((column,c)=>{doc.rect(x,y,widths[c],ROW+2).fill(C.navy);doc.fillColor(C.white).font('Helvetica-Bold').fontSize(8.5).text(fit(doc,column.label,widths[c]-10),x+5,y+5,{lineBreak:false});x+=widths[c];});
+   columns.forEach((column,c)=>{doc.rect(x,y,widths[c],ROW+2).fill(C.navy);doc.fillColor(C.white).font(fontFor(column.label,true)).fontSize(8.5).text(fit(doc,column.label,widths[c]-10),x+5,y+5,{lineBreak:false});x+=widths[c];});
    y+=ROW+2;
   };
   if(y+60>bottom()){doc.addPage();y=MARGIN;}
   head();
   if(!rows.length){doc.fillColor(C.muted).font('Helvetica').fontSize(9).text('Nobody.',left+5,y+5,{lineBreak:false});y+=ROW+12;return;}
   rows.forEach((cells,index)=>{
-   if(y+ROW>bottom()){doc.addPage();y=MARGIN;label=label.replace(/( \(continued\))?$/,' (continued)');head();}
+   if(y+ROW>bottom()){doc.addPage();y=MARGIN;label=`${heading} (${continued})`;head();}
    let x=left;
    columns.forEach((column,c)=>{
     doc.rect(x,y,widths[c],ROW).fill(index%2?C.soft:C.white);
     doc.strokeColor(C.line).lineWidth(.4).rect(x,y,widths[c],ROW).stroke();
-    const value=String(cells[c]??''),tone=value==='Added'?C.green:column.tone||C.navy;
-    doc.fillColor(tone).font(fontFor(value,c===0)).fontSize(9).text(fit(doc,value,widths[c]-10),x+5,y+4,{lineBreak:false});
+    const cell=cells[c],chip=cell&&typeof cell==='object'&&Array.isArray(cell.chip)?cell.chip:null,value=String((chip?cell.text:cell)??''),tone=value==='Added'?C.green:column.tone||C.navy;
+    if(chip){doc.rect(x+5,y+4,8,8).fill(chip[0]);doc.rect(x+13,y+4,8,8).fill(chip[1]||chip[0]);doc.strokeColor(C.line).lineWidth(.4).rect(x+5,y+4,16,8).stroke();}
+    const pad=chip?26:5;
+    doc.fillColor(tone).font(fontFor(value,c===0)).fontSize(9).text(fit(doc,value,widths[c]-pad-5),x+pad,y+4,{lineBreak:false});
     x+=widths[c];
    });
    y+=ROW;
@@ -112,6 +120,9 @@ export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=
   y+=14;
  }
  for(const one of tables)table(one);
+ }
+ part({title,subtitle,facts,notes,tables});
+ for(const next of more){doc.addPage();y=MARGIN;part(next);}
 
  const pages=doc.bufferedPageRange();
  for(let n=0;n<pages.count;n++){
@@ -172,6 +183,13 @@ export function buildCorrectionResultPdf(record){
    rows:record.items.map((item,i)=>[i+1,item.date,...(shift?[item.shift||'']:[]),item.employeeId,item.name,...(times?[item.times||'']:[]),'A → P'])}],
   footer:`Absent → Present · ${record.site}`,sanctionedAt:record.sanctionedAt,
  });
+}
+
+// Site Sheet vs Trip Card: the lines changed with the Director OTP, the English pages first and the same in Hindi after
+// them, each line with its two colours (owner, 6 Dec 2026). Record: shared/site-sheet-change-result.mjs → sheetResultRecord.
+export function buildSheetChangeResultPdf(record){
+ const {en,hi}=sheetResultParts(record);
+ return buildSanctionPdf({...en,more:[hi],footer:sheetResultFooter(record),sanctionedAt:record.sanctionedAt});
 }
 
 // The salary re-run of a month (owner, 5 Dec 2026): the sanction, then Sr-wise per site each scheme's old sheet → new sheet with

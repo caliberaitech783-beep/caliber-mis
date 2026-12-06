@@ -32,7 +32,7 @@ import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx
 import {downloadBlob} from './download-history.mjs';
 import {ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
 import {checkCounts,checkVerdict,lineSortKey,namesNotRead,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
-import {ChangeBar,ChangesMade,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
+import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
@@ -156,14 +156,14 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const lines=view?.lines||[];
  // Owner, 6 Dec 2026: ticked lines of any colour are changed in Pulse-II with one OTP of Mohit Chadda / Manish Chadda
  // (src/site-sheet-otp-change.jsx). ticked: {book|lineSortKey: true}; made: the live changes of this site and dates.
- const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],error:'',ticked:{}}),[changed,setChanged]=useState('');
+ const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],money:false,error:'',ticked:{}}),[changed,setChanged]=useState('');
  const tickKey=line=>book+'|'+lineSortKey(line);
  const tickedLines=useMemo(()=>lines.filter(l=>ticked[book+'|'+lineSortKey(l)]),[lines,ticked,book]);
  const doneSite=run.done?.site||'',rangeFrom=data?.range.from||'',rangeTo=data?.range.to||'';
  useEffect(()=>{
-  if(!doneSite||!rangeFrom)return setMade({list:[],error:'',ticked:{}});
+  if(!doneSite||!rangeFrom)return setMade({list:[],money:false,error:'',ticked:{}});
   let live=true;
-  sheetChangesApi.list(session,{site:doneSite,from:rangeFrom,to:rangeTo}).then(list=>live&&setMade({list,error:'',ticked:{}}),e=>live&&setMade({list:[],error:e.message,ticked:{}}));
+  sheetChangesApi.list(session,{site:doneSite,from:rangeFrom,to:rangeTo}).then(read=>live&&setMade({list:read.list,money:read.money,error:'',ticked:{}}),e=>live&&setMade({list:[],money:false,error:e.message,ticked:{}}));
   return()=>{live=false;};
  },[data,doneSite,rangeFrom,rangeTo,session.token]);
  // Tentative loss and profit (owner, 6 Dec 2026): the per-day rates of the sheet's people, given only to a login that
@@ -181,7 +181,10 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const afterChange=async answer=>{
   const key=book,held=tabs[key];
   setChange(null);setTicked({});
-  setChanged([answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'. Compared with Pulse-II again.');
+  // The result (one PDF, English then Hindi) goes to everyone on the MIS Telegram bot; the line says to how many.
+  const told=Array.isArray(answer.resultSentTo)?answer.resultSentTo.length:0;
+  setChanged([answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'. Compared with Pulse-II again.'
+   +(told?' The result PDF (English and Hindi) is sent to '+many(told,'person','people')+' on the MIS Telegram bot.':''));
   try{const fresh=await readSiteSheetData({sheet:held.file.sheet,site:held.run.done.site,session});patch(key,t=>t.run.done?{run:{...t.run,done:{...t.run.done,data:fresh}}}:{});}
   catch(error){patch(key,t=>({run:{...t.run,error:'The change is made. Pulse-II could not be read again: '+error.message+' Open the check again.'}}));}
  };
@@ -323,7 +326,8 @@ export default function SiteSheetTripCard({session,ReportSection}){
    {opened&&<ChangeBar rates={rates} ticked={tickedLines} shown={listed.length} onTickShown={()=>setTicked(all=>({...all,...Object.fromEntries(listed.map(l=>[tickKey(l),true]))}))} onClear={()=>setTicked({})} onAsk={to=>setChange({to})}/>}
    {person&&<ReportSection key={'ssc-person-'+book+'-'+done.name+'-'+person.row} title={'Step 4 · '+(person.name||person.id)+' · '+person.id+' · day by day'} category="site-sheet-trip-card-person" description={(person.designation||'')+' · Row '+person.row+' of the '+name+' sheet · every date of the sheet, the mark beside Pulse-II.'} rows={days} columns={step4Columns} rowKey={r=>r.id} rowClassName={r=>STATE_TONE[r.state]?'ssc-row-'+STATE_TONE[r.state]:''} recordDateFilter={false}/>}
    {made.error&&<p className="asc-error" role="alert">The changes made with the Director OTP could not be read: {made.error}</p>}
-   {made.list.length>0&&<ChangesMade ReportSection={ReportSection} site={result.site} period={dmy(rangeFrom)+' to '+dmy(rangeTo)} changes={made.list} ticked={made.ticked} onTick={(id,on)=>setMade(m=>({...m,ticked:{...m.ticked,[id]:on}}))} onTakeBack={changes=>setChange({to:'back',changes})}/>}
+   {made.money&&made.list.length>0&&<DoneMoneyLine changes={made.list}/>}
+   {made.list.length>0&&<ChangesMade ReportSection={ReportSection} site={result.site} period={dmy(rangeFrom)+' to '+dmy(rangeTo)} changes={made.list} money={made.money} ticked={made.ticked} onTick={(id,on)=>setMade(m=>({...m,ticked:{...m.ticked,[id]:on}}))} onTakeBack={changes=>setChange({to:'back',changes})}/>}
   </>}
  </div>;
 }
