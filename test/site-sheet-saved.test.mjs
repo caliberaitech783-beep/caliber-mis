@@ -15,6 +15,8 @@ import {sheetTabName} from '../shared/site-sheet-days.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
+import express from 'express';
+import {contentDeletionBlocked,enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 
 const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
 const DATES=['2026-11-01','2026-11-02','2026-11-03'];
@@ -198,6 +200,9 @@ test('the routes sit under Reports and are registered with the log book routes',
  registerSiteSheetChecks(app,{pool:{query:async()=>({rows:[]})},protect:[]});
  const base='/api/reports/manpower/site-sheet-checks';
  assert.deepEqual(routes,['GET '+base,'POST '+base+'/delete','POST '+base+'/delete/verify','POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/undo/request','POST '+base+'/:id/undo/verify','POST '+base+'/:id/fixes','POST '+base+'/:id/fixes/back','POST '+base+'/:id/give-id/request','POST '+base+'/:id/give-id/verify']);
+ // The server puts every request through its deletion guard (app.use(enforceContentDeletionPolicy) in server.mjs),
+ // which stops an address with delete, clear or purge in it unless the guard names it. No route of this screen may be stopped.
+ for(const route of routes){const [method,path]=route.split(' ');assert.equal(contentDeletionBlocked(method,path.replace(':id','7')),false,route+' is not stopped by the deletion guard');}
  const session=allowed=>({permissions:{separateMisCredentials:true,misDesktopAccess:allowed,misMobileAccess:[]}});
  for(const [path,method] of [[base,'GET'],[base,'POST'],[base+'/7/sorted','POST'],[base+'/7/decided','POST'],[base+'/7/undo/request','POST'],[base+'/7/undo/verify','POST'],[base+'/delete','POST'],[base+'/delete/verify','POST']]){
   assert.equal(misRequestAllowed(session(['Reports']),{path,method}),true,path);
@@ -207,6 +212,41 @@ test('the routes sit under Reports and are registered with the log book routes',
  assert.match(book,/registerSiteSheetChecks\(app,\{pool,protect,deliverOtp:approvalOtp\.deliver\|\|null\}\);/,'with the OTP delivery, for Undo and for Delete');
  assert.doesNotMatch(read('../server/routes/site-sheet-checks.mjs'),/\/:id\/delete|isMisAdministrator/,'no route deletes without the OTP rule');
  assert.doesNotMatch(read('../server/routes/site-sheet-checks.mjs')+read('../src/site-sheet-saved.jsx'),/CORRECTION_OTP_LOGINS|CORRECTION_OTP_NAME/,'neither the Delete OTP nor the Undo OTP goes to Manish Chadda, and the screen names Mohit Chadda alone');
+});
+
+// Until 6 Dec 2026 every test above passed while Delete did not work on the live site: the server's deletion guard
+// answered 403 before the route ran. This test goes the way the server goes: the guard first, then the real routes.
+test('Delete runs behind the deletion guard of the server: the OTP is asked, entered and the check is deleted',async()=>{
+ const {query,clock}=fixture(),sent=[],by=user('sasti.mis','Sasti MIS');
+ const deliverOtp=async request=>{sent.push(request);return {sentTo:[...request.logins],channels:['telegram'],failures:[]};};
+ const app=express();
+ app.use(express.json());
+ app.use(enforceContentDeletionPolicy);
+ registerSiteSheetChecks(app,{pool:{query},now:()=>clock.now,deliverOtp,protect:[(req,_res,next)=>{req.session=by;req.logBookScope=sasti;next();}]});
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ try{
+  const base='http://127.0.0.1:'+server.address().port+'/api/reports/manpower/site-sheet-checks';
+  const call=async(path,data)=>{const response=await fetch(base+path,{method:data?'POST':'GET',headers:{'content-type':'application/json'},body:data?JSON.stringify(data):undefined});return {status:response.status,json:await response.json()};};
+  const made=await call('',body());
+  assert.equal(made.status,200,JSON.stringify(made.json));
+  const saved=made.json.check;
+  const asked=await call('/delete',{ids:[saved.id],reason:'Wrong sheet uploaded'});
+  assert.equal(asked.status,200,'the guard lets the OTP request through: '+JSON.stringify(asked.json));
+  assert.equal(asked.json.request.sentTo,DELETE_OTP_NAME,'the screen is told the OTP went to Mohit Chadda');
+  assert.equal(sent.length,1);assert.deepEqual(sent[0].logins,[...DELETE_OTP_LOGINS]);
+  assert.equal((await call('?deleted=1')).json.checks[0].deleted,null,'nothing is deleted before the OTP');
+  const wrong=await call('/delete/verify',{id:asked.json.request.id,otp:sent[0].otp==='000000'?'111111':'000000'});
+  assert.equal(wrong.status,400);assert.match(wrong.json.error,/Wrong OTP/);
+  const done=await call('/delete/verify',{id:asked.json.request.id,otp:sent[0].otp});
+  assert.equal(done.status,200,JSON.stringify(done.json));
+  assert.equal(done.json.deleted[0].id,saved.id);assert.equal(done.json.otpFrom,DELETE_OTP_NAME);
+  const list=(await call('?deleted=1')).json.checks;
+  assert.equal(list[0].deleted.by,'Sasti MIS');assert.equal(list[0].deleted.otpFrom,'Mohit Chadda');assert.equal(list[0].deleted.reason,'Wrong sheet uploaded');
+  assert.deepEqual((await call('')).json.checks,[],'a deleted check leaves the list');
+  // The first address (one check, a reason, no OTP) is stopped by the guard, whoever asks.
+  const old=await call('/'+saved.id+'/delete',{reason:'Wrong sheet uploaded'});
+  assert.equal(old.status,403);assert.equal(old.json.code,'DELETION_APPROVAL_REQUIRED');
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
 // ---- The verdict and the RESULT sheet --------------------------------------------------------------------------------

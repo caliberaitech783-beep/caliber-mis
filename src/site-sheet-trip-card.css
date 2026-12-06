@@ -52,8 +52,8 @@
 .ssc-panes button{padding:10px 22px;border:2px solid #5b2d91;border-radius:10px;background:var(--card,#fff);color:#5b2d91;font:inherit;font-size:17px;font-weight:800;cursor:pointer}
 .ssc-panes button[aria-selected="true"]{background:#5b2d91;color:#fff;box-shadow:0 3px 0 #2a1d40}
 /* The long Result and File wrap, so Open and Delete stay on screen without scrolling sideways. */
-.ssc-saved td:has(.ssc-saved-result){white-space:normal;min-width:240px;max-width:420px}
-.ssc-saved td:has(.ssc-saved-file){white-space:normal;max-width:240px}
+.ssc-saved td:has(.ssc-saved-result){white-space:normal;min-width:320px;max-width:460px}
+.ssc-saved td:has(.ssc-saved-file){white-space:normal;min-width:190px;max-width:260px}
 .ssc-saved-file{overflow-wrap:anywhere}
 .ssc-saved-result{white-space:normal;overflow-wrap:anywhere}
 .ssc-delete-list{margin:0;padding-left:20px;max-height:180px;overflow:auto}
