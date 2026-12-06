@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter } from "lucide-react";
-import { nextSort, sortFromLevels, sortRows } from "./sort-rows.mjs";
+import { nextSort, sortRows } from "./sort-rows.mjs";
 
 export { sortCollator, comparableValue, nextSort, sortRows, sortRowsBlanksLast, sortLevels, sortFromLevels, sortLevelsLabel, SORT_LEVEL_MAX } from "./sort-rows.mjs";
 
@@ -13,7 +13,7 @@ export function useSortableRows(rows, defaultSort = "", valueForKey = (row, key)
   const [sort, setSort] = useState(() => initial);
   const sortedRows = useMemo(() => sortRows(rows, sort, valueForKey, durationSorting), [rows, sort, valueForKey, durationSorting]);
   // `then` is the second and third column of a custom sort (the sort box); a heading click goes back to one column.
-  const changeSort = (key, direction, then) => setSort((current) => direction ? sortFromLevels([{ key, direction }, ...(Array.isArray(then) ? then : [])]) : nextSort(current, key, initial));
+  const changeSort = (key, direction, then) => setSort((current) => direction ? { key, direction, ...(key && Array.isArray(then) && then.length ? { then } : {}) } : nextSort(current, key, initial));
   return [sortedRows, sort, changeSort];
 }
 

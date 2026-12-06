@@ -97,9 +97,9 @@ test('Smart Print prints through the helper and falls back to the browser print 
   assert.match(main,/if \(!\(await printHelperAvailable\(\{ token: \(\) => authToken \}\)\)\) \{\n\s+\/\/ A PC that never used the helper[^\n]*\n\s+if \(!printHelperExpected\(\)\) return false;/,'PCs without the helper still print through the browser, silently');
   assert.match(main,/The print helper \(QZ Tray\) is not running on this PC/,'where the helper is expected, a miss is never silent');
   assert.match(main,/did not accept the connection: \$\{failure \|\| "no answer"\}/,'a refused or unanswered Allow question is explained');
-  assert.match(main,/\? printReportDirect\(\{ title, columns, rows, highlightRow, appendices, pageSize, printOptions \}, buildPdf\) : false;/,'OK tries again with the same complete report, including update appendices; Cancel uses the browser print window');
+  assert.match(main,/\? printReportDirect\(\{ title, columns, rows, highlightRow, appendices, pageSize, printOptions, font \}, buildPdf\) : false;/,'OK tries again with the same complete report, including update appendices; Cancel uses the browser print window');
   assert.match(main,/if \(printHelperExpected\(\)\) alert\(`The report could not be sent through the print helper/);
-  assert.match(main,/highlights, pageSize: page\.name \}\),/,'the PDF is built at the chosen A3 / A4 size');
+  assert.match(main,/highlights, pageSize: page\.name, font: printFont\(font\)\.value \}\),/,'the PDF is built at the chosen A3 / A4 size');
   assert.match(main,/const confirmed = await showPrintPreview\(\{ pdf, title, page, printOptions, printer: printOptions\.printer \|\| rememberedPrinter\(\) \}\);\n\s+if \(!confirmed\) return true;/,'the finished PDF is previewed first; Cancel prints nothing and does not open the browser window');
   assert.match(main,/await printPdfDirect\(\{ pdf, page, jobName: title, token: \(\) => authToken, printOptions \}\)/,'pages, sides and copies chosen in Smart Print reach the helper');
   assert.match(main,/catch \(error\) \{\n    console\.warn\("Direct printing was not possible; using the browser print window\.", error\);\n    if \(printHelperExpected\(\)\) alert\([^\n]+\n    return false;/,'the failure is explained, then the browser print window is used');

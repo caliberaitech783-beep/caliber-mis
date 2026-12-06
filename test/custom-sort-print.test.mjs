@@ -95,6 +95,6 @@ test('Smart Print sends the text size to print and to the PDF',()=>{
   assert.match(print,/onPrint\(\{title:reportTitle,columns:chosen,rows,highlightRow,reportGrouping,appendices,pageSize,printOptions,font\}\)/);
   assert.match(print,/appendices,font\}\)\)/);
   assert.equal((main.match(/font: printFont\(font\)\.value/g)||[]).length,4);
-  assert.match(server,/const fontScale=tableExportFontScale\(req\.body\?\.font\);/);
+  assert.ok(server.includes("const fontScale=({big:1.25,extra:1.5})[String(req.body?.font??'').trim().toLowerCase()]||1;"));
   assert.equal((server.match(/pageSize,fontScale\}\)/g)||[]).length,2);
 });
