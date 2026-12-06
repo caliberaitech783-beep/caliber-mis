@@ -136,7 +136,8 @@ test('attendance weeks and HR feed days kept in the database are found by a fres
  assert.equal(built(first.builds,'attendance-week'),1);assert.equal(built(first.builds,'attendance-days'),1);
  assert.ok(week.otDuties.length>0,'the register lists the locked shift');
  const families=(await pool.query('SELECT family,count(*)::int AS n FROM mis_report_kept GROUP BY family ORDER BY family')).rows;
- assert.deepEqual(families,[{family:'attendance-day',n:1},{family:'attendance-week',n:1}]);
+ // 6 Dec 2026: the week's questions (who it asks the Employee master for) are kept beside it, one row per week slot.
+ assert.deepEqual(families,[{family:'attendance-day',n:1},{family:'attendance-week',n:1},{family:'attendance-week-people',n:1}]);
  // 12:30: a fresh server finds both and builds neither; the answers are the same.
  clock=Date.parse('2026-11-10T12:30:00+05:30');
  const second=await serve();
@@ -147,6 +148,49 @@ test('attendance weeks and HR feed days kept in the database are found by a fres
  await second.register();await second.feed();
  assert.equal(built(second.builds,'attendance-week'),1);assert.equal(built(second.builds,'attendance-days'),1);
  assert.deepEqual((await pool.query('SELECT family,count(*)::int AS n FROM mis_report_kept GROUP BY family ORDER BY family')).rows,families);
+});
+
+// Owner, 6 Dec 2026: "make the month read faster also". A kept week is keyed by the people it names, with the real list
+// hashes of PostgreSQL: an edit of an employee no card names leaves it kept, on a fresh server too; an edit of its driver
+// builds it again (server/rules/attendance-week-people.mjs).
+test('a kept week of the register outlives an edit of an employee it does not name, and is built again for its driver',{skip:!connectionString},async t=>{
+ const {default:express}=await import('express');
+ const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
+ const {createTextCache}=await import('../server/services/attendance-answer-cache.mjs');
+ const {buildReportInWorker}=await import('../server/services/report-build-pool.mjs');
+ const {pool}=await booksFixture(t,'weekpeople');
+ await pool.query("INSERT INTO mis_vlb_batches VALUES($1,'B BATCH','Sasti OC','2026-11-10',NOW(),NULL,NULL,'S2','closed')",[randomUUID()]);
+ await pool.query("INSERT INTO master_records VALUES(22,'Employee master',$1)",[{caliberId:'202',caliberCode:'CMLL202',name:'Somebody Else',designation:'Clerk'}]);
+ const serve=async()=>{
+  const builds=[],app=express();
+  const api=registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,answerCache:createTextCache(),readyAnswers:createTextCache(),dayPieces:createTextCache(),otDays:createTextCache(),
+   clock:()=>Date.parse('2026-11-20T12:00:00+05:30'),today:()=>'2026-11-20',useDayStore:false,readPunches:async()=>[],
+   buildInWorker:(task,input)=>{builds.push(task);return buildReportInWorker(task,input);},protect:[(req,res,next)=>{req.logBookScope={sites:['sasti ob']};next();}]});
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
+  const register=async()=>{
+   const response=await fetch(`http://127.0.0.1:${server.address().port}/api/reports/manpower/attendance?from=2026-11-10&to=2026-11-10`),body=await response.json();
+   assert.equal(response.status,200,JSON.stringify(body));await api.kept.flush();return {...body,generatedAt:''};
+  };
+  return {builds,register,people:api.kept.people};
+ };
+ const first=await serve(),week=await first.register();
+ assert.deepEqual(first.builds,['attendance-week','attendance-answer']);assert.ok(week.otDuties.some(d=>d.employeeName==='Example Driver'));
+ // HR Pulse's copy renames the clerk: a field the reports read, of a person no card names.
+ await pool.query("UPDATE master_records SET record_data=record_data||'{\"name\":\"Renamed Else\"}' WHERE id=22");
+ assert.deepEqual(await first.register(),week);
+ assert.deepEqual(first.builds.slice(2),['attendance-people'],'the same server checks its people once and builds nothing');
+ assert.deepEqual(first.people(),{checked:1,same:1,moved:0,outside:0,failed:0});
+ const second=await serve();
+ assert.deepEqual(await second.register(),week);
+ assert.deepEqual(second.builds,['attendance-people','attendance-answer'],'a fresh server finds the week by its people and builds none');
+ // The card's driver is renamed: the week is built again, and the new piece replaces the old one in its slot.
+ await pool.query("UPDATE master_records SET record_data=record_data||'{\"name\":\"Renamed Driver\"}' WHERE id=21");
+ const renamed=await second.register();
+ assert.deepEqual(second.builds.slice(2),['attendance-people','attendance-week','attendance-answer']);
+ assert.ok(renamed.otDuties.every(d=>d.employeeName==='Renamed Driver'));
+ assert.deepEqual((await pool.query('SELECT family,count(*)::int AS n FROM mis_report_kept GROUP BY family ORDER BY family')).rows,[{family:'attendance-week',n:1},{family:'attendance-week-people',n:1}]);
+ const third=await serve();
+ assert.deepEqual(await third.register(),renamed);assert.deepEqual(third.builds,['attendance-people','attendance-answer']);
 });
 
 // The four Manpower views keep their weeks the same way (Stage 2, 4 Dec 2026).

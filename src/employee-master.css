@@ -22,3 +22,8 @@
 .employee-site-moves th,.employee-site-moves td{padding:6px 8px;border-bottom:1px solid #e6def1;text-align:left;vertical-align:top}
 .employee-site-moves th{font-size:11px;text-transform:uppercase;color:#5b4a73;white-space:nowrap}
 .cdir-hr-compare .cdir-hr-lists{display:flex;gap:8px;flex-wrap:wrap}.cdir-hr-compare .cdir-hr-lists button.active{background:#4b2a7a;color:#fff}
+
+.a-form-person{margin:6px 0 12px;padding:8px 12px;border:1px solid #d6d0de;border-left:5px solid #8a8198;border-radius:8px;background:#faf8fc;font-size:14px}
+.a-form-person-ok{border-left-color:#1e8e4a;background:#f1faf4}
+.a-form-person-warn{border-left-color:#d98200;background:#fff8ec}
+.a-form-person-bad{border-left-color:#c62828;background:#fdf1f1;color:#8e1c1c}

@@ -218,7 +218,10 @@ test('the routes are HR Pulse\'s, the table is made with the log books, and ever
  // 29 Nov 2026: OT is kept date by date; a change of a date or of the day beside it makes a new key for that date.
  assert.match(reports,/const parts=\{mastersKey,batches:batches\.filter\(b=>near\(b\.report_date\)\),entries:present\.filter\(r=>r\.date===date\),changes:hrAbsent\.filter\(c=>near\(c\.date\)\),/,'the changes beside a date are in its key');
  assert.match(reports,/plan\.key=otDateKey\(\{scopeSites:scope\.sites,sites,range,\.\.\.parts\}\)/,'a change makes a new key for a kept OT date');
- assert.match(reports,/inOrder\(plan\.punched\),inOrder\(plan\.hrChanges\),clockMark\(shifts,weekDates,now\)\)/,'a change makes a new cache key');
+ // 6 Dec 2026: the parts of a week's key are one list, taken by the key with the people the week names and by the whole-masters key.
+ assert.match(reports,/inOrder\(plan\.punched\),inOrder\(plan\.hrChanges\),clockMark\(shifts,weekDates,now\)\];/,'a change makes a new cache key');
+ assert.match(reports,/fingerprint\('attendance-week-base',hr,scope\.sites\?\?null,plan\.range,restKey,\.\.\.parts\)/,'the key by people holds the changes');
+ assert.match(reports,/fingerprint\('attendance-week',hr,scope\.sites\?\?null,plan\.range,mastersKey,\.\.\.parts\)/,'the key by the whole masters holds the changes');
  // The HR feed's pieces (28 Nov 2026): a change of a date or of the day beside it makes a new key for that date's piece.
  assert.match(reports,/punched:punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),changes:data\.hrAbsent\.filter\(c=>near\(c\.date\)\),clock:clockMark\(shifts,\[date\],now\)\}\)\}/);
  assert.match(source('AGENTS.md'),/# Trip card attendance has one master: Pulse-II/);

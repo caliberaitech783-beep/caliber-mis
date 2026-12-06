@@ -80,6 +80,8 @@ export function ChangeBar({ticked,shown,rates=null,onTickShown,onClear,onAsk}){
 }
 
 // to: 'P' | 'A' (lines: the ticked mismatch lines) or 'back' (changes: the ticked changes of the list).
+// Owner, 6 Dec 2026 ("no detail of driver given"): the window lists every person, date and shift the OTP changes, not
+// only how many.
 export function OtpChangeDialog({session,site,to,lines=[],changes=[],rates=null,onDone,onCancel}){
  const back=to==='back';
  const plan=React.useMemo(()=>back?{change:changes,skip:[]}:sheetChangePlan(lines,to),[back,changes,lines,to]);
@@ -90,12 +92,20 @@ export function OtpChangeDialog({session,site,to,lines=[],changes=[],rates=null,
  const verify=()=>run(async()=>{onDone(await sheetChangesApi.verify(session,sent.id,otp.trim()));});
  const byKind=back?[]:[...new Set(plan.change.map(l=>l.kind))].map(kind=>plan.change.filter(l=>l.kind===kind).length+' '+kindLabel(kind));
  return <div className="ssc-ask-back" onKeyDown={event=>{if(event.key==='Escape'&&!busy)onCancel();}}>
-  <section role="dialog" aria-modal="true" aria-label={TITLE[to]} className="ssc-ask">
+  <section role="dialog" aria-modal="true" aria-label={TITLE[to]} className="ssc-ask ssc-ask-wide">
    <h3>{TITLE[to]} · {many(n,back?'change':'line')} · {site}</h3>
    {byKind.length>0&&<p>{byKind.join(' · ')}</p>}
    <p>{DOES[to]}</p>
    {rates&&!back&&sheetMoneyWords(moneyOf(plan.change,rates))&&<p className="ssc-money-ticked">{sheetMoneyWords(moneyOf(plan.change,rates))}</p>}
    {plan.skip.length>0&&<p className="ssc-ask-hint">{many(plan.skip.length,'ticked line')} will not change: {[...new Set(plan.skip.map(s=>s.why))].join(' ')}</p>}
+   {n>0&&<div className="ssc-otp-people" role="region" aria-label="The people this OTP changes" tabIndex={0}>
+    <table><caption>{back?'The changes this OTP takes back':'The people this OTP changes'} · {n}</caption>
+     <thead><tr><th scope="col">Sr.</th><th scope="col">EMP. ID</th><th scope="col">Name</th>{!back&&<th scope="col">Designation</th>}<th scope="col">Date</th><th scope="col">Shift</th>{!back&&<><th scope="col">Sheet says</th><th scope="col">Pulse-II says</th><th scope="col">Trip cards</th></>}<th scope="col">{back?'Taken back':'Becomes'}</th></tr></thead>
+     <tbody>{plan.change.map((l,index)=>back
+      ?<tr key={l.id}><td>{index+1}</td><td>{l.employeeId}</td><td>{l.employeeName||'—'}</td><td>{dmy(l.date)}</td><td>{SHIFT_WORD[l.shift]||l.shift||'—'}</td><td>{sheetDoneWord(l)}</td></tr>
+      :<tr key={index}><td>{index+1}</td><td>{l.id}</td><td>{l.pulseName||l.name||'—'}</td><td>{l.designation||'—'}</td><td>{dmy(l.date)}</td><td>{SHIFT_WORD[l.shift]||l.shift||'—'}</td><td>{l.sheetSays||'—'}</td><td>{l.pulseSays||'—'}</td><td>{l.books||'—'}</td><td><b>{to==='P'?'Present':'Absent'}</b></td></tr>)}</tbody>
+    </table>
+   </div>}
    {tooMany&&<p className="asc-error" role="alert">Up to {SHEET_CHANGE_MAX} lines are changed with one OTP. Tick fewer lines.</p>}
    {!sent?<>
     <label className="ssc-ask-field">Why is this attendance changed?<textarea autoFocus rows={3} maxLength={500} value={reason} disabled={busy} onChange={event=>setReason(event.target.value)}/></label>

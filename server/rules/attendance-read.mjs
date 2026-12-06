@@ -13,6 +13,7 @@ import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr-attendance-change.mjs';
 import {cutHrAnswerToSite,HR_FEED_SUPPORTS} from '../../shared/hr-site-cut.mjs';
 import {cutAnswerToSheet} from '../../shared/site-sheet-cut.mjs';
+import {tracedIdentity,peopleDigests} from './attendance-week-people.mjs';
 // duty-times: HR Pulse may ask for corrected duty times with an OTP (mark times / card-times), 28 Nov 2026.
 const FEED_SUPPORTS=[...HR_FEED_SUPPORTS,'duty-times'];
 
@@ -31,14 +32,17 @@ const pick=(row,fields)=>Object.fromEntries(fields.map(k=>[k,row[k]]));
 // scope: the caller's site access ({sites}), so a card of another site is left out as before.
 // punched: who punched the biometric machine in the week (server/services/attendance-punches.mjs).
 // now: the time of the read that keyed the week or day (none: the time it is built), as in buildManpowerWeek.
-export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,mastersJson,attendance=[],batches=[],filters,hr=false,scope,punched=[],hrChanges=[],build=buildManpowerReport,now}){
+// trace: an object to fill with the people the week asks the Employee master for (attendance-week-people.mjs); none: the
+// build reads the masters as before.
+export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,mastersJson,attendance=[],batches=[],filters,hr=false,scope,punched=[],hrChanges=[],build=buildManpowerReport,now,trace=null}){
  // hrChanges: the live "absent" changes HR Pulse made with an OTP (shared/hr-attendance-change.mjs).
  const rows=(cards??cardsJson.flatMap(text=>JSON.parse(text))).filter(r=>siteAllowed(scope,r.site));
  const of=links??(linksJson?JSON.parse(linksJson):null);
  const withBatches=hr||!of?rows:rows.map(r=>Object.hasOwn(of,String(r.id))?{...r,batches:of[String(r.id)]}:r);
  masters??=JSON.parse(mastersJson);
  const vehicles=linkVlbTripHandovers(withBatches.filter(r=>r.book_type==='vehicle'));
- return build({records:[...vehicles,...withBatches.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges,now});
+ const records=[...vehicles,...withBatches.filter(r=>r.book_type!=='vehicle')];
+ return build({records,attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges,now,...(trace?{identity:tracedIdentity(trace,records,attendance)}:{})});
 }
 
 // The answer of the register (hr=false) or of the HR feed (hr=true) from the joined weeks.
@@ -113,7 +117,17 @@ export function trimAttendanceWeek(report){
 
 // The two worker builds (report-builds.mjs). Each hands back JSON text: a week the main thread only holds until the join
 // (or keeps in the answer cache), and the answer it only sends.
-export const attendanceWeekJson=input=>JSON.stringify(trimAttendanceWeek(buildAttendanceWeek(input)));
+// people (6 Dec 2026): the week is to be kept by the people it names. The build then hands back {json, people}: people is
+// {questions (JSON text of the week's list), digest (the mark of their answers)}, or null when the build asked for somebody
+// outside its list. Without it the text alone, as before.
+export const attendanceWeekJson=({people=false,...input})=>{
+ if(!people)return JSON.stringify(trimAttendanceWeek(buildAttendanceWeek(input)));
+ const trace={},json=JSON.stringify(trimAttendanceWeek(buildAttendanceWeek({...input,trace})));
+ return {json,people:trace.questions&&!trace.outside?{questions:JSON.stringify(trace.questions),digest:trace.digest}:null};
+};
+// The marks of kept weeks' people against the masters as they are now: lists holds each week's questions as kept (JSON
+// text, or packed when it came from the database). One mark per list, in the same order.
+export const attendancePeopleMarks=({masters,mastersJson,lists=[]})=>peopleDigests((masters??JSON.parse(mastersJson)).employees,lists.map(list=>JSON.parse(unpackJson(list))));
 // Built days (owner, 28 Nov 2026: "Yes, build it", for sharing built work between neighbouring days of the HR feed).
 //
 // HR Pulse's roster asks for one day at a time, each with the day before and after (it needs them for its own OT rule),
