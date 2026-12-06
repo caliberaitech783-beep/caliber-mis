@@ -57,12 +57,33 @@ export function auditChangedFields(before = {}, after = {}) {
     .map((field) => ({ field: auditText(field, 80), before: auditValue(field, previous[field]), after: auditValue(field, next[field]) }));
 }
 
-export function auditSubmittedFields(body = {}) {
+// The salary screens (owner, 6 Dec 2026, "Yes, build both", part 2). Until then "Changes" copied what such a screen sent:
+// the amounts of other income and deductions, and of a salary master line its fixed salary, other income, PAN, UAN and
+// bank. Now a request of these addresses keeps who (the line's user), the site, month, sheet no., employee no., remark and
+// reason, and what kind of step it was; every other field it sent is named with "[not recorded]". Lines written before
+// stay as they are.
+const PAYROLL_BODY_PATHS = Object.freeze(["/api/salary", "/api/integrations/hr/salary-hold"]);
+export const PAYROLL_BODY_FIELDS = Object.freeze([
+  "site", "sites", "month", "scheme", "calcNo", "fileNo", "arNo", "number", "employeeId", "id", "holdId", "deleteId", "request",
+  "reason", "remark", "source", "purpose", "kind", "action", "apply", "confirmation", "from", "to", "date", "payDate", "arrearDate",
+]);
+export const AUDIT_NOT_RECORDED = "[not recorded]";
+const PAYROLL_FIELD_SET = new Set(PAYROLL_BODY_FIELDS);
+export function auditPayrollPath(path = "") {
+  const route = String(path).replace(/\/+$/, "");
+  return PAYROLL_BODY_PATHS.some((base) => route === base || route.startsWith(base + "/"));
+}
+
+// The fields a request sent, for "Changes". path: the request's address (a salary screen keeps only PAYROLL_BODY_FIELDS).
+export function auditSubmittedFields(body = {}, {path = ""} = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return [];
+  const payroll = auditPayrollPath(path);
   return Object.keys(body).slice(0, 40).map((field) => ({
     field: auditText(field, 80),
     before: "",
-    after: auditValue(field, body[field]),
+    after: payroll && !SENSITIVE_FIELD.test(field) && !PAYROLL_FIELD_SET.has(field)
+      ? (body[field] === undefined || body[field] === null || body[field] === "" ? "" : AUDIT_NOT_RECORDED)
+      : auditValue(field, body[field]),
   }));
 }
 
@@ -181,7 +202,7 @@ export function auditPayrollRefusal(method = "", path = "", {statusCode = 0, sig
   const route = String(path).replace(/\/+$/, "") || "/";
   const family = PAYROLL_REFUSALS.find(([base]) => route === base || route.startsWith(base + "/"));
   if (!family) return null;
-  return {eventType: family[1], module: family[2], action: requestWords(method, route), changedFields: auditSubmittedFields({...plainObject(query), ...plainObject(body)})};
+  return {eventType: family[1], module: family[2], action: requestWords(method, route), changedFields: auditSubmittedFields({...plainObject(query), ...plainObject(body)}, {path: route})};
 }
 
 // The same refusal met again and again (a person pressing Save five times) is recorded once in ten minutes. The gate

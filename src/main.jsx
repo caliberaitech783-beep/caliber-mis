@@ -210,6 +210,7 @@ import {userPermissionOptions,retainedHiddenPermissions} from "./user-permission
 import {maintenanceMetersRequired} from "../shared/maintenance-meter-required.mjs";
 import {profileHeaderDesignation, profileHeaderName} from "./profile-designation.mjs";
 import {auditDeviceDetails} from "../shared/device-details.mjs";
+import {auditDetailsText} from "../shared/audit-details.mjs";
 import {readApiJson} from "./api-response.mjs";
 import {fetchWithTransientRetry,isNetworkFailure,isTransientStatus} from "./api-transient-retry.mjs";
 import {requestWriteConnectionMessage,requestWriteOutcomeConfirmed} from "./request-write-recovery.mjs";
@@ -6769,7 +6770,7 @@ function PurgeWindowFields({ mode, setMode, days, setDays, date, setDate, window
   </>;
 }
 
-// Audit Trail performance: the page shows hundreds of events in 26 columns.
+// Audit Trail performance: the page shows hundreds of events in 27 columns.
 // Each event's display values (formatted time, device details, change labels)
 // are computed once and cached, so cells, filters, sorting and header value
 // lists read them instead of recomputing them on every render.
@@ -6806,6 +6807,8 @@ function auditEventValues(event) {
       requestId: event.requestId,
       reason: event.reason,
       changes: event.changedFields?.length ? auditChangesLabel(event.changedFields) : "No field changes recorded",
+      // The safe details the action handed over, in words (shared/audit-details.mjs); none before 6 Dec 2026.
+      details: auditDetailsText(event.details, event.module),
       ipAddress: event.ipAddress || notRecorded,
       deviceId: event.deviceId || notRecorded,
       sessionId: event.sessionId || notRecorded,
@@ -6873,7 +6876,7 @@ function AuditTrailPage({ session }) {
     ["module", "Module"], ["action", "Action"], ["target", "Target / record"], ["sourceLocation", "Source location"], ["destinationLocation", "Destination location"],
     ["workCompleted", "Work completed"], ["workPending", "Work pending"], ["outcome", "Outcome"], ["statusCode", "HTTP status"],
     ["requestMethod", "Method"], ["requestPath", "Endpoint"], ["durationMs", "Duration"], ["errorCode", "Error code"], ["requestId", "Request ID"],
-    ["reason", "Reason / details"], ["changes", "Changes"], ["ipAddress", "IP address"], ["deviceId", "App Device ID"],
+    ["reason", "Reason / details"], ["changes", "Changes"], ["details", "Details"], ["ipAddress", "IP address"], ["deviceId", "App Device ID"],
     ["deviceType", "Device type"], ["platform", "Platform"], ["browser", "Browser"], ["sessionId", "Session ID"],
   ];
   const filterColumns = columns.map(([key, label]) => ({key, label, value:(event) => valueFor(event, key)}));
@@ -6945,7 +6948,7 @@ function AuditTrailPage({ session }) {
           <td>{event.module}</td><td><b>{event.action}</b></td><td>{valueFor(event,"target")}</td><td>{valueFor(event,"sourceLocation")}</td><td>{valueFor(event,"destinationLocation")}</td>
           <td className="audit-wrap-cell">{valueFor(event,"workCompleted")}</td><td className="audit-wrap-cell">{valueFor(event,"workPending")}</td><td><span className={`audit-outcome ${String(event.outcome).toLowerCase()}`}>{event.outcome}</span></td>
           <td>{valueFor(event,"statusCode")}</td><td><code>{event.requestMethod || "—"}</code></td><td className="audit-wrap-cell">{event.requestPath || "—"}</td><td>{valueFor(event,"durationMs")}</td><td><code>{event.errorCode || "—"}</code></td><td><code>{event.requestId || "—"}</code></td>
-          <td className="audit-wrap-cell">{event.reason || "—"}</td><td className="audit-wrap-cell" title={valueFor(event,"changes")}>{valueFor(event,"changes")}</td><td>{valueFor(event,"ipAddress")}</td><td><code>{valueFor(event,"deviceId")}</code></td>
+          <td className="audit-wrap-cell">{event.reason || "—"}</td><td className="audit-wrap-cell" title={valueFor(event,"changes")}>{valueFor(event,"changes")}</td><td className="audit-wrap-cell" title={valueFor(event,"details")}>{valueFor(event,"details")}</td><td>{valueFor(event,"ipAddress")}</td><td><code>{valueFor(event,"deviceId")}</code></td>
           <td><span className={`audit-device-badge ${valueFor(event,"deviceType").toLowerCase()}`}>{valueFor(event,"deviceType")}</span></td><td>{valueFor(event,"platform")}</td><td title={event.userAgent || ""}>{valueFor(event,"browser")}</td><td><code>{valueFor(event,"sessionId")}</code></td>
         </tr>) : <tr><td colSpan={columns.length} className="empty-state">{loading ? "Loading audit events..." : "No audit events found."}</td></tr>}</tbody>
       </ActionsTable>

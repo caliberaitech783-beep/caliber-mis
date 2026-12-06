@@ -86,7 +86,9 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   if(input.intervalHours!==undefined&&![1,2,3,4,6,8,12,24].includes(Number(input.intervalHours)))return res.status(400).json({error:'Choose how often to check: 1, 2, 3, 4, 6, 8, 12 or 24 hours.'});
   if(input.logins!==undefined&&!Array.isArray(input.logins)&&typeof input.logins!=='string')return res.status(400).json({error:'Enter the logins or mobile numbers separated by commas.'});
   const saved=await writeMismatchSettings(pool,{...await readMismatchSettings(pool),...input});
-  req.audit={eventType:'Administration',module:'Automation Centre',action:'Change equipment list mismatch automation',targetReference:'equipment-mismatch',details:saved};
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Change equipment list mismatch automation',targetReference:'equipment-mismatch',
+   // The people may be typed as mobile numbers: the Audit Trail keeps only how many (shared/audit-details.mjs).
+   details:{enabled:saved.enabled,intervalHours:saved.intervalHours,popup:saved.popup,telegram:saved.telegram,whatsapp:saved.whatsapp,people:saved.logins.length}};
   res.set('Cache-Control','private, no-store').json({...await centre.overview(),mismatchSettings:saved,recipientCheck:await people(saved)});
  }catch(e){next(e);}});
  // A24 "Send sample to Telegram": the batch completion report of the most recently closed batch.
