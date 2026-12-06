@@ -8,8 +8,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
 import {createSiteSheetChecks,registerSiteSheetChecks,storedSheet,storedCounts} from '../server/routes/site-sheet-checks.mjs';
-import {DELETE_REASON_MIN,DECISION_KEY,DECISION_REMARK_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,cardDecisionKey,checkCounts,checkVerdict,decisionSubject,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,resultSheet,undoOtpText} from '../shared/site-sheet-saved.mjs';
-import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
+import {DELETE_REASON_MIN,DECISION_KEY,DECISION_REMARK_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,cardDecisionKey,checkCounts,checkVerdict,decisionSubject,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,resultSheet,undoOtpText,UNDO_OTP_LOGINS,UNDO_OTP_NAME} from '../shared/site-sheet-saved.mjs';
+import {CORRECTION_OTP_LOGINS} from '../shared/roster-correction.mjs';
 import {dmy,parseAttendanceSheet} from '../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../shared/site-sheet-days.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
@@ -252,7 +252,7 @@ test('the names on RESULT are links to their sheets and every sheet has a line b
 async function savedScreen(){
  const source=read('../src/site-sheet-saved.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'site-sheet-saved.jsx',{jsx:{runtime:'classic'}});
- const env={React,dmy,sheetTabName,checkVerdict,decisionWords,DELETE_REASON_MIN,DECISION_REMARK_MIN,CORRECTION_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({})};
+ const env={React,dmy,sheetTabName,checkVerdict,decisionWords,DELETE_REASON_MIN,DECISION_REMARK_MIN,UNDO_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({})};
  const parts=new Function(...Object.keys(env),code+'\n;return {SavedChecks,ReasonDialog,DecisionDialog,DecisionButton,UndoOtpDialog,VerdictLine};')(...Object.values(env));
  const h=React.createElement;
  const ReportSection=({title,rows=[],columns=[],controls=null,emptyMessage,children})=>h('section',{'data-title':title},h('h2',null,title),controls,
@@ -341,9 +341,9 @@ test('a decision is kept with who, when and the description; a decided problem i
  assert.equal(checkVerdict(listed.counts).tone,'done');
  // Owner, 6 Dec 2026: "make sure undo is done with otp to mohit chadda id". So nothing here takes a decision off, and a
  // decided problem is not decided again (Passed to Rejected would be an undo with no OTP), not by Mohit Chadda either.
- await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'reject',remark:'Wrong Caliber ID on the card'}),409,/already passed by MOHIT CHADDA\. Undo it first, with the OTP of Mohit Chadda \/ Manish Chadda\./);
+ await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'reject',remark:'Wrong Caliber ID on the card'}),409,/already passed by MOHIT CHADDA\. Undo it first, with the OTP of Mohit Chadda\./);
  await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'pass',remark:'Checked with the site again'}),409,/already passed/);
- await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:''}),400,/undone only with the OTP of Mohit Chadda \/ Manish Chadda\. Press Undo\./);
+ await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:''}),400,/undone only with the OTP of Mohit Chadda\. Press Undo\./);
  assert.deepEqual((await checks.open({scope:sasti,session:by,id:saved.id})).decisions[key].remark,'Contract driver, not on the sheet','the decision stands as it was');
  // Another problem of the same check is decided on its own.
  const rejected=await checks.decide({scope:sasti,session:by,id:saved.id,key:other,decision:'reject',remark:'Wrong Caliber ID on the card'});
@@ -356,8 +356,9 @@ test('a decision is kept with who, when and the description; a decided problem i
 });
 
 // ---- Undo with the OTP (owner, 6 Dec 2026) -----------------------------------------------------------------------------
-// "also make sure undo is done with otp to mohit chadda id." The critical OTP of shared/roster-correction.mjs: one OTP to
-// Mohit Chadda and Manish Chadda, either gives it, 60 minutes, single use, five wrong attempts, one request a minute.
+// "also make sure undo is done with otp to mohit chadda id." Asked whether it goes to Mohit Chadda alone or to Mohit Chadda
+// and Manish Chadda as the other critical OTPs do, he answered "Mohit Chadda alone". 60 minutes, single use, five wrong
+// attempts, one request a minute.
 const UNDO_KEY='card|901001|2026-11-02|S1';
 const LEFT_ONE={mismatches:0,open:0,cardsAttention:1,cardsPassed:0,left:1,datesCompared:3},LEFT_NONE={...LEFT_ONE,cardsPassed:1,left:0};
 async function decided(options){
@@ -383,17 +384,18 @@ test('the OTP message names the problem, the decision, who asks and why',()=>{
  assert.doesNotMatch(undoOtpText({site:'Sasti OC',checkId:'13',subject:'x',decision:{decision:'pass'},requestedBy:'Site HR',otp:'123456',minutes:60}),/Why:|On screen:/,'no reason and no screen words: no such lines');
 });
 
-test('Undo takes a decision off only with the OTP of Mohit Chadda / Manish Chadda',async()=>{
+test('Undo takes a decision off only with the OTP of Mohit Chadda, alone',async()=>{
  const {checks,sent,query,hr,saved,at}=await decided(),mohit=user('mohitchadda','MOHIT CHADDA');
+ assert.deepEqual([[...UNDO_OTP_LOGINS],UNDO_OTP_NAME,[...CORRECTION_OTP_LOGINS]],[['mohitchadda'],'Mohit Chadda',['mohitchadda','manishchadda']],'only this OTP is his alone; the other critical OTPs keep both');
  await refused(checks.undoRequest({...at,key:'card|901001|2026-11-03|S1'}),409,/no decision to undo/);
  await refused(checks.undoRequest({...at,key:'<script>'}),400,/could not be found/);
  await refused(checks.undoRequest({scope:majri,session:user('majri.hr'),id:saved.id,key:UNDO_KEY}),404,/not found/);
  assert.equal(sent.length,0);
  const asked=await checks.undoRequest({...at,key:UNDO_KEY,about:'CMPL901001 · RAM KUMAR · 02-11-2026 · Shift A',reason:'  Passed by\n mistake '});
- assert.deepEqual([asked.sentTo,asked.minutes,asked.expiresAt,asked.line,asked.decision.decision,asked.reason],['Mohit Chadda / Manish Chadda',60,'2026-12-05T14:30:00.000Z',UNDO_KEY,'pass','Passed by mistake']);
+ assert.deepEqual([asked.sentTo,asked.minutes,asked.expiresAt,asked.line,asked.decision.decision,asked.reason],['Mohit Chadda',60,'2026-12-05T14:30:00.000Z',UNDO_KEY,'pass','Passed by mistake']);
  assert.equal(sent.length,1,'ONE OTP');
  const [{logins,eventKey,message,otp}]=sent;
- assert.deepEqual(logins,['mohitchadda','manishchadda'],'to Mohit Chadda and Manish Chadda, nobody else');
+ assert.deepEqual(logins,['mohitchadda'],'to Mohit Chadda alone: not to Manish Chadda, not to anybody else');
  assert.equal(eventKey,'site-sheet-undo-otp:'+asked.id);
  assert.match(otp,/^\d{6}$/);
  for(const text of ['Pulse-II Site Sheet vs Trip Card','Undo a decision: Passed → undecided','Sasti OC · VLB + ELB + LMV + DLB · 01-11-2026 to 03-11-2026 · saved check no. '+saved.id,'Trip card that needs attention · CMPL901001 RAM KUMAR · 02-11-2026 · Shift A',
@@ -402,12 +404,13 @@ test('Undo takes a decision off only with the OTP of Mohit Chadda / Manish Chadd
  const kept=(await query('SELECT * FROM mis_site_sheet_undo_otps WHERE id=$1',[asked.id])).rows[0];
  assert.match(kept.otp_hash,/^[0-9a-f]{64}$/);
  assert.ok(!JSON.stringify(kept).includes(otp)&&!JSON.stringify(asked).includes(otp),'the OTP itself is kept nowhere');
- assert.deepEqual([kept.status,kept.sent_to,kept.requested_by,kept.attempts],['sent',['mohitchadda','manishchadda'],'site.hr',0]);
+ assert.deepEqual([kept.status,kept.sent_to,kept.requested_by,kept.attempts],['sent',['mohitchadda'],'site.hr',0]);
  assert.equal((await checks.open(at)).decisions[UNDO_KEY].decision,'pass','nothing changes until the OTP is entered');
  assert.equal((await checks.list(at))[0].counts.left,0);
  // One request a minute for a problem; only the one who asked or the two it went to enter it; a wrong OTP is counted.
- await refused(checks.undoRequest({...at,key:UNDO_KEY}),429,/sent to Mohit Chadda \/ Manish Chadda less than a minute ago/);
- await refused(checks.undoVerify({scope:sasti,session:user('other.hr','Other HR'),id:saved.id,request:asked.id,otp,counts:LEFT_ONE}),403,/Only the person who asked, or Mohit Chadda \/ Manish Chadda, can enter this OTP\./);
+ await refused(checks.undoRequest({...at,key:UNDO_KEY}),429,/sent to Mohit Chadda less than a minute ago/);
+ await refused(checks.undoVerify({scope:sasti,session:user('other.hr','Other HR'),id:saved.id,request:asked.id,otp,counts:LEFT_ONE}),403,/Only the person who asked, or Mohit Chadda, can enter this OTP\./);
+ await refused(checks.undoVerify({scope:sasti,session:user('manishchadda','MANISH CHADDA'),id:saved.id,request:asked.id,otp,counts:LEFT_ONE}),403,/Only the person who asked, or Mohit Chadda, can enter this OTP\./);
  await refused(checks.undoVerify({...at,request:'nope',otp}),400,/Invalid OTP reference/);
  await refused(checks.undoVerify({...at,request:'00000000-0000-4000-8000-000000000000',otp}),404,/no longer available/);
  await refused(checks.undoVerify({...at,request:asked.id,otp:'12'}),400,/six-digit OTP/);
@@ -415,7 +418,7 @@ test('Undo takes a decision off only with the OTP of Mohit Chadda / Manish Chadd
  assert.equal((await checks.open(at)).decisions[UNDO_KEY].decision,'pass','a wrong OTP undoes nothing');
  // The right OTP, entered by Mohit Chadda himself: the decision is taken off and the saved list counts it as left again.
  const undone=await checks.undoVerify({scope:sasti,session:mohit,id:saved.id,request:asked.id,otp,counts:LEFT_ONE});
- assert.deepEqual([undone.decisions,undone.line,undone.undone.decision,undone.undone.by,undone.undone.remark,undone.reason,undone.askedBy,undone.otpFrom],[{},UNDO_KEY,'pass','Site HR','Contract driver, not on the sheet','Passed by mistake','Site HR','Mohit Chadda / Manish Chadda']);
+ assert.deepEqual([undone.decisions,undone.line,undone.undone.decision,undone.undone.by,undone.undone.remark,undone.reason,undone.askedBy,undone.otpFrom],[{},UNDO_KEY,'pass','Site HR','Contract driver, not on the sheet','Passed by mistake','Site HR','Mohit Chadda']);
  const after=(await checks.list(at))[0];
  assert.deepEqual([after.counts.cardsPassed,after.counts.left,checkVerdict(after.counts).tone],[0,1,'bad']);
  const used=(await query('SELECT status,used_by,used_at,attempts FROM mis_site_sheet_undo_otps WHERE id=$1',[asked.id])).rows[0];
@@ -462,11 +465,11 @@ test('an Undo OTP undoes only the decision it was asked for; no delivery, nobody
  await refused(checks.undoRequest({...at,key:UNDO_KEY}),409,/was deleted/);
  await refused(checks.undoVerify({scope:sasti,session:user('office.hr','Office HR'),id:saved.id,request:live.id,otp:sent[1].otp}),409,/was deleted/);
  assert.equal(sent.length,2);
- // A server with no OTP delivery, and Mohit / Manish Chadda not reachable: nothing is undone and no OTP is kept.
+ // A server with no OTP delivery, and Mohit Chadda not reachable: nothing is undone and no OTP is kept.
  const none=await decided({deliver:null});
  await refused(none.checks.undoRequest({...none.at,key:UNDO_KEY}),503,/OTP delivery is not set up/);
  const unreachable=await decided({deliver:async()=>({sentTo:[],channels:[],failures:['mohitchadda: no Telegram.']})});
- await refused(unreachable.checks.undoRequest({...unreachable.at,key:UNDO_KEY}),409,/Mohit Chadda \/ Manish Chadda have no Telegram or mobile registered\. mohitchadda: no Telegram\./);
+ await refused(unreachable.checks.undoRequest({...unreachable.at,key:UNDO_KEY}),409,/^Mohit Chadda has no Telegram or mobile registered\. mohitchadda: no Telegram\.$/);
  assert.equal((await unreachable.query('SELECT count(*)::int AS n FROM mis_site_sheet_undo_otps')).rows[0].n,0);
 });
 
@@ -485,21 +488,21 @@ test('the Pass / Reject window, the button and the green verdict as drawn',async
  // Owner, 6 Dec 2026: "give a undo button in approve and reject both", then "make sure undo is done with otp to mohit
  // chadda id". Undo sits beside Passed and beside Rejected, never beside an undecided problem, and says it needs the OTP.
  const undoPassed=draw(parts.DecisionButton,{held:{...held,decision:'pass'},onOpen(){},onUndo(){}}),undoRejected=draw(parts.DecisionButton,{held,onOpen(){},onUndo(){}});
- assert.match(undoPassed,/<span class="ssc-decide-set"><button type="button" class="ssc-decide ssc-decide-pass"[^>]*>✓ Passed<\/button><button type="button" class="ssc-undo" title="Undo this pass with the OTP of Mohit Chadda \/ Manish Chadda\.[^"]*counts as left\.">↶ Undo \(OTP\)<\/button><\/span>/);
- assert.match(undoRejected,/<button type="button" class="ssc-decide ssc-decide-reject"[^>]*>✗ Rejected<\/button><button type="button" class="ssc-undo" title="Undo this rejection with the OTP of Mohit Chadda \/ Manish Chadda\.[^"]*">↶ Undo \(OTP\)<\/button>/);
- assert.match(undoPassed,/class="ssc-decide ssc-decide-pass" title="Passed by MOHIT CHADDA · Wrong Caliber ID on the card[^"]*it is changed only by Undo, with the OTP of Mohit Chadda \/ Manish Chadda"/);
+ assert.match(undoPassed,/<span class="ssc-decide-set"><button type="button" class="ssc-decide ssc-decide-pass"[^>]*>✓ Passed<\/button><button type="button" class="ssc-undo" title="Undo this pass with the OTP of Mohit Chadda\.[^"]*counts as left\.">↶ Undo \(OTP\)<\/button><\/span>/);
+ assert.match(undoRejected,/<button type="button" class="ssc-decide ssc-decide-reject"[^>]*>✗ Rejected<\/button><button type="button" class="ssc-undo" title="Undo this rejection with the OTP of Mohit Chadda\.[^"]*">↶ Undo \(OTP\)<\/button>/);
+ assert.match(undoPassed,/class="ssc-decide ssc-decide-pass" title="Passed by MOHIT CHADDA · Wrong Caliber ID on the card[^"]*it is changed only by Undo, with the OTP of Mohit Chadda"/);
  assert.doesNotMatch(draw(parts.DecisionButton,{held:null,onOpen(){},onUndo(){}}),/Undo/);
  // The Undo window: the decision as it stands and Send OTP; once sent, the six digits. Nothing in it undoes without the OTP.
  const undo={session:{},checkId:'13',itemKey:'card|8812|2026-11-02|S1',about:'CMPL8812 · RAM · 02-11-2026',held,onDone(){},onCancel(){}};
  const first=draw(parts.UndoOtpDialog,undo);
  assert.match(first,/role="dialog" aria-modal="true" aria-label="Undo this rejection with the OTP"/);
  assert.ok(first.includes('<h3>Undo this rejection?</h3>')&&first.includes('CMPL8812 · RAM · 02-11-2026')&&first.includes('Rejected by MOHIT CHADDA · Wrong Caliber ID on the card'));
- assert.ok(first.includes('Undo needs the OTP of <b>Mohit Chadda / Manish Chadda</b>.')&&first.includes('Why is it undone? (optional)'));
- assert.match(first,/<button type="button" class="ssc-saved-open">Send OTP to Mohit Chadda \/ Manish Chadda<\/button><button type="button" class="ssc-ask-cancel">Cancel<\/button>/);
+ assert.ok(first.includes('Undo needs the OTP of <b>Mohit Chadda</b>.')&&first.includes('Why is it undone? (optional)'));
+ assert.match(first,/<button type="button" class="ssc-saved-open">Send OTP to Mohit Chadda<\/button><button type="button" class="ssc-ask-cancel">Cancel<\/button>/);
  assert.doesNotMatch(first,/OTP \(6 digits\)|Enter OTP and undo|Send a new OTP/,'no OTP box before the OTP is sent');
- const second=draw(parts.UndoOtpDialog,{...undo,held:{...held,decision:'pass'},sent:{id:'r1',sentTo:'Mohit Chadda / Manish Chadda',minutes:60}});
+ const second=draw(parts.UndoOtpDialog,{...undo,held:{...held,decision:'pass'},sent:{id:'r1',sentTo:'Mohit Chadda',minutes:60}});
  assert.match(second,/aria-label="Undo this pass with the OTP"/);
- assert.ok(second.includes('The OTP was sent to <b>Mohit Chadda / Manish Chadda</b>. It is valid 60 minutes. Nothing changes until it is entered here.'));
+ assert.ok(second.includes('The OTP was sent to <b>Mohit Chadda</b>. It is valid 60 minutes. Nothing changes until it is entered here.'));
  assert.match(second,/OTP \(6 digits\)<input[^>]*inputMode="numeric" maxLength="6"/);
  assert.match(second,/<button type="button" class="ssc-saved-open" disabled="">Enter OTP and undo this pass<\/button><button type="button" class="ssc-ask-cancel">Send a new OTP<\/button><button type="button" class="ssc-ask-cancel">Cancel<\/button>/,'Undo stays off until six digits are typed');
  assert.doesNotMatch(second,/Why is it undone|Send OTP to/);
@@ -514,7 +517,7 @@ test('the Pass / Reject window, the button and the green verdict as drawn',async
  assert.doesNotMatch(screen,/decision:''|undoDecision/,'the screen has no way to take a decision off without the OTP');
  assert.match(screen,/<DecisionButton held=\{r\.decision\} onOpen=\{\(\)=>open\(r\)\} onUndo=\{\(\)=>open\(r\)\}\/>/);
  assert.match(screen,/decideColumn\(openCard\)/);assert.match(screen,/decideColumn\(openFix\)/,'on trip cards and on other corrections alike');
- assert.match(screen,/const UNDO_NOTE='A decision is undone only with the OTP of '\+CORRECTION_OTP_NAME\+': press Undo beside it\.';/);
+ assert.match(screen,/const UNDO_NOTE='A decision is undone only with the OTP of '\+UNDO_OTP_NAME\+': press Undo beside it\.';/);
  assert.match(read('../src/trip-card-verdict.jsx'),/\(decide\.note\?' '\+decide\.note:''\)/,'and both lists say so');
  assert.match(draw(parts.VerdictLine,{verdict:{tone:'done',left:0,text:'ALL SORTED: 0 problems left'},saved:null}),/class="ssc-verdict ssc-verdict-done"[^>]*><strong>ALL SORTED: 0 problems left<\/strong>/);
  const css=read('../src/site-sheet-trip-card.css'),page=read('../src/site-sheet-trip-card.jsx'),cards=read('../src/trip-card-verdict.jsx');
