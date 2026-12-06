@@ -307,7 +307,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // different requests that need the same week at the same moment (two Site Sheet checks, a check and the register): on
  // live each built it again, 8 to 17 seconds a week. A read that finds its week here waits for that build and takes its
  // text; nothing else is shared, and the week it gets is the one its own key names.
- const buildingWeeks=new Map(),weekFlights={shared:0,failed:0};
+ const buildingWeeks=new Map(),weekFlights={shared:0,failed:0};let waitingWeeks=0;
  const claimWeek=key=>{
   let done,fail;const flight=new Promise((resolve,reject)=>{done=resolve;fail=reject;});
   flight.catch(()=>{});
@@ -319,8 +319,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // The week another read is building: its {key,json}; nothing when that build failed or did not end within weekWaitMs
  // (it is then forgotten, so no later read waits for it either).
  const sharedWeek=async(key,flying)=>{
-  let timer;
-  const got=await Promise.race([flying.catch(()=>null),new Promise(resolve=>{timer=setTimeout(resolve,weekWaitMs,null);})]).finally(()=>clearTimeout(timer));
+  let timer;waitingWeeks++;
+  const got=await Promise.race([flying.catch(()=>null),new Promise(resolve=>{timer=setTimeout(resolve,weekWaitMs,null);})]).finally(()=>{clearTimeout(timer);waitingWeeks--;});
   if(got)return got;
   weekFlights.failed++;
   if(buildingWeeks.get(key)===flying)buildingWeeks.delete(key);
@@ -959,5 +959,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // kept: the database tier of the stores (flush: every write queued so far made; stats: per store).
- return {hrFeedDays,attendanceRead,sheetDuties,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null,people:()=>({...peopleStats}),flights:()=>({...weekFlights,building:buildingWeeks.size})}};
+ return {hrFeedDays,attendanceRead,sheetDuties,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null,people:()=>({...peopleStats}),flights:()=>({...weekFlights,building:buildingWeeks.size,waiting:waitingWeeks})}};
 }

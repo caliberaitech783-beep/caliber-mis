@@ -280,7 +280,7 @@ test('two reads that need the same week at the same moment build it once, and ea
  const [a,b]=await Promise.all([h.read(long),h.read(short)]);
  assert.equal(h.builds.filter(task=>task==='attendance-week').length,3,'1-7 and 8-14 Nov once for both, 15-16 Nov for the read that asked it');
  assert.equal(h.builds.filter(task=>task==='attendance-answer').length,2,'each read writes its own answer');
- assert.deepEqual(h.api.kept.flights(),{shared:2,failed:0,building:0});
+ assert.deepEqual(h.api.kept.flights(),{shared:2,failed:0,building:0,waiting:0});
  assert.deepEqual(a,await harness(state,{answerCache:null}).read(long),'the same as a read with nothing kept or shared');
  assert.deepEqual(b,await harness(state,{answerCache:null}).read(short));
  assert.ok(a.otDuties.some(d=>d.date==='2026-11-16')&&!b.otDuties.some(d=>d.date>'2026-11-14'));
@@ -299,7 +299,7 @@ test('a read made against other employee lists does not take the week another re
  while(h.builds.filter(task=>task==='attendance-week').length<2)await new Promise(resolve=>setImmediate(resolve));
  release();
  const [a,b]=await Promise.all([first,second]);
- assert.deepEqual(h.api.kept.flights(),{shared:0,failed:0,building:0});
+ assert.deepEqual(h.api.kept.flights(),{shared:0,failed:0,building:0,waiting:0});
  assert.ok(b.otDuties.some(d=>d.employeeName==='Driver Renamed'));assert.ok(!a.otDuties.some(d=>d.employeeName==='Driver Renamed'));
  assert.deepEqual(b,await harness(state,{answerCache:null}).read(range));
 });
@@ -361,8 +361,10 @@ test('a Site Sheet read takes the week the register is building at that moment; 
  // The register read starts first and is held at its first build; the sheet read starts then.
  const h=harness(state),release=h.hold('attendance-week'),whole=h.read();
  while(h.builds.filter(task=>task==='attendance-week').length<1)await new Promise(resolve=>setImmediate(resolve));
+ // Released only once the sheet read waits for the register's week (not after a fixed time: under load it can come late).
  const sheet=sheetRead(h);
- await new Promise(resolve=>setTimeout(resolve,50));release();
+ while(h.api.kept.flights().waiting<1)await new Promise(resolve=>setTimeout(resolve,5));
+ release();
  assert.deepEqual(await sheet,expected);assert.deepEqual(await whole,wholeExpected);
  const flights=h.api.kept.flights();
  assert.ok(flights.shared>=1,'the sheet waited for the register’s week rather than build it');
@@ -370,7 +372,14 @@ test('a Site Sheet read takes the week the register is building at that moment; 
  // The other way round: the sheet read first, the register after it builds every week itself.
  const g=harness(state),hold=g.hold('attendance-week'),first=sheetRead(g);
  while(g.builds.filter(task=>task==='attendance-week').length<1)await new Promise(resolve=>setImmediate(resolve));
- const after=g.read();await new Promise(resolve=>setTimeout(resolve,50));hold();
+ // The register builds its three weeks while the sheet's first build is held: it never waits for a sheet's build.
+ const after=g.read();
+ while(g.builds.filter(task=>task==='attendance-week').length<4)await new Promise(resolve=>setTimeout(resolve,5));
+ assert.equal(g.api.kept.flights().waiting,0);
+ hold();
+ // The register's answer is the whole register (a sheet's week given to it would be refused). The sheet, once its first
+ // week is let go, may still take the register's weeks 2 and 3 while they are being built: that is allowed.
  assert.deepEqual(await first,expected);assert.deepEqual(await after,wholeExpected);
- assert.equal(g.api.kept.flights().shared,0);assert.equal(g.builds.filter(task=>task==='attendance-week').length,6);
+ const later=g.api.kept.flights();
+ assert.ok(later.shared<=2);assert.equal(g.builds.filter(task=>task==='attendance-week').length,6-later.shared,'the register built its three weeks itself');
 });
