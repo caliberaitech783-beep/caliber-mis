@@ -431,6 +431,20 @@ export function creditHolidays(marks,days,before=null,joinedOn='',joinedFrom=JOI
  });
  return out;
 }
+// The No-PH list on the roster (owner, 6 Dec 2026, on 20 people of Sasti OB: "I need this users PH not to be calculate.
+// if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present
+// single day wage", then "make the roster show A instead of PH for them"). Salary already paid them so (salaryLine noPh);
+// the roster now shows it: a holiday not worked (PH, PH-P) is A, a holiday worked (PH-W) is P, one day, no PH day.
+// A holiday inside paid leave stays PL (holidayInLeave, hard rule of 5 Dec 2026). Applied after creditHolidays.
+const NO_PH_MARK=Object.freeze({'PH':'A','PH-P':'A','PH-W':'P'});
+export function noPhDays(marks){
+ const out={};
+ for(const [date,day] of Object.entries(marks||{})){
+  const mark=NO_PH_MARK[day?.mark];
+  out[date]=mark?{...day,mark,noPh:true,phMark:day.mark,note:`${text(day.note)} · on the site's No-PH list: ${mark==='A'?'holiday not worked is A':'holiday worked is P, one day'}`}:day;
+ }
+ return out;
+}
 const NOT_WORKED_HOLIDAY=new Set(['PH','PH-P']);
 // The month before's roster (a locked snapshot or the live one) → Map number → {date,day}: each person's last day of it
 // that is not a holiday not worked. Only a roster whose last day is the day before `firstDay` is read.
@@ -484,7 +498,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
 //           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],otEdits=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),plBalancesRead=true,
- vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],noPh=new Set(),rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const balanceFrom=plBalanceFrom(env),onBalance=Boolean(balanceFrom)&&month>=balanceFrom;
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
@@ -584,6 +598,9 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   }
   const joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
   Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label));
+  // noPh: the employee numbers on the site's No-PH list (noPhDays).
+  const onNoPh=noPh instanceof Set&&noPh.has(number);
+  if(onNoPh)Object.assign(marks,noPhDays(marks));
   const counts=countMarks(marks),entered=category===STAFF&&STAFF_OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
@@ -591,6 +608,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0,counts['PH-P']||0),
    ...(account?{leave:account.closing()}:{}),
    joinedOn:joining.date,joinedFrom:joining.from,
+   ...(onNoPh?{noPh:true}:{}),
    ...(entered?{otEntry:{by:text(entered.name)||text(entered.by),reason:text(entered.reason),at:entered.at||null}}:{})};
  }).sort((a,b)=>(a.category===b.category?0:a.category===DRIVER?-1:1)||a.name.localeCompare(b.name)||a.number.localeCompare(b.number,undefined,{numeric:true}));
  const pendingDates=days.filter(date=>(!today||date<=today)&&!lockedSet.has(date));

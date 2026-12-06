@@ -8208,7 +8208,7 @@ registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteS
 // which leave days are paid (shared/leave-master.mjs). finalRoster is set on the next line and read when a leave changes.
 const leaveMaster=createLeaveMaster({pool,monthPaid:place=>finalRoster.monthPaid(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
 registerLeaveMaster(app,{leave:leaveMaster,requireSession,requireAdministrator,getSiteScope:logBookScope});
-const finalRoster=createFinalRoster({pool,sendPdf:sendSanctionResultPdf,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
+const finalRoster=createFinalRoster({pool,noPhFor:site=>payLists.forSite(site),sendPdf:sendSanctionResultPdf,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
  // A roster whose salary sheet the Director has approved is not unlocked; salaryApproval is set below and read when a request comes.
  salaryApproved:place=>salaryApproval.approvedFor(place),
  // A fix for a locked month waits for the re-run; only a month whose bank file went to the bank is closed to it (salaryBank is made below).
