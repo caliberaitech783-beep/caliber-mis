@@ -6,7 +6,9 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget} from '../shared/roster-correction.mjs';
-import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS} from '../shared/roster-correction-sheet.mjs';
+import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS,correctionTemplateSheets} from '../shared/roster-correction-sheet.mjs';
+import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
+import {downloadBlob} from './download-history.mjs';
 import {PH_OTP_NAME,PH_OTP_MINUTES,PH_NEAR_DAYS,holidayScopeLabel,holidaySource,holidaysAt,holidayClash} from '../shared/ph-master.mjs';
 import {JOINED_FROM} from '../shared/joining-date.mjs';
 import {waitingHeading} from '../shared/salary-rerun.mjs';
@@ -357,6 +359,7 @@ function CorrectMany({ask,roster,site,onChanged}){
    setSheet({...result,file:file.name});
   });
  };
+ const downloadTemplate=()=>downloadBlob(buildXlsxSheetsWorkbook('Final Attendance Correction Template',correctionTemplateSheets()),'Final-Attendance-Correction-Template.xlsx',{title:'Final Attendance Correction Template'});
  const sheetA=sheet?sheet.items.filter(i=>i.to==='A').length:0,sheetP=sheet?sheet.items.length-sheetA:0;
  return <div className="fr-many">
   {waiting&&<form className="am-form" onSubmit={e=>{e.preventDefault();void verify();}}>
@@ -397,7 +400,7 @@ function CorrectMany({ask,roster,site,onChanged}){
      <div><strong>Present to Absent (A)</strong><ol>{CORRECTION_REASONS.A.map(r=><li key={r}>{r}</li>)}</ol></div>
      <div><strong>Absent to Present (P)</strong><ol>{CORRECTION_REASONS.P.map(r=><li key={r}>{r}</li>)}</ol></div>
     </div>
-    <label className="fr-many-file">Excel file (.xlsx)<input type="file" accept=".xlsx" disabled={Boolean(busy)} onChange={readFile}/></label>
+    <div className="fr-many-file-actions"><button type="button" onClick={downloadTemplate}>Download Excel Template</button><label className="fr-many-file">Excel file (.xlsx)<input type="file" accept=".xlsx" disabled={Boolean(busy)} onChange={readFile}/></label></div>
     {busy==='read'&&<p className="cr-progress" role="status">Reading the Excel…</p>}
     {sheet&&<>
      <p className="am-note" role="status"><strong>{sheet.file}</strong>: {sheet.items.length} line{sheet.items.length===1?'':'s'} ready ({sheetA} to Absent, {sheetP} to Present) · {sheet.problems.length} not taken.</p>
