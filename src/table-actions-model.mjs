@@ -216,6 +216,11 @@ export function selectTableRows(rows, columns, filters, sort) {
   }));
   const column = columns.find((item) => item.key === sort.key);
   if (!column) return filtered;
+  // A custom sort of two or three columns: each column read as it is when sorted alone.
+  if (Array.isArray(sort.then) && sort.then.length) {
+    const byKey = new Map(columns.map((item) => [item.key, item]));
+    return sortRows(filtered, sort, (row, key) => { const item = byKey.get(key); return item ? (item.sortValue ? item.sortValue(row) : item.value(row)) : ""; }, (key) => isDurationColumn(byKey.get(key)?.label, key));
+  }
   const sortValue = (row) => column.sortValue ? column.sortValue(row) : column.value(row);
   if (isDurationColumn(column.label, column.key)) return [...filtered].sort((a, b) => compareDurationValues(sortValue(a), sortValue(b), sort.direction));
   // Smart sorting (₹ amounts, word dates, months, times); rows without a value ("—" or blank)

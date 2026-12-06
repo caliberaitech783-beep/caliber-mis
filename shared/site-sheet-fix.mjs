@@ -10,7 +10,7 @@
 //   hr|ROW<n>     "Sheet correct": the name in Pulse-II is wrong. Employee Master is changed only in HR Pulse (owner,
 //                 23 Nov 2026), so the line is marked for HR and counted apart ("waiting in HR Pulse", not left); once
 //                 HR Pulse is corrected the minute copy brings the name and the line drops off. {want, now}
-//   id|ROW<n>     "Give the ID" for a line with no EMP. ID, only with the OTP of Mohit / Manish Chadda: the line is
+//   id|ROW<n>     "Give the ID" for a line with no EMP. ID, only with the OTP of Mohit Chadda: the line is
 //                 then compared day by day as that person. {id, name}
 //   add|<number>  "Pulse-II correct" for a person with duties here who is not in the sheet: a line is read for the
 //                 person with P on the duty dates. {id, name, designation, dates}
@@ -22,6 +22,10 @@ import {CORRECTION_KINDS,dmy,markKind} from './attendance-sheet-check.mjs';
 
 export const FIX_KINDS=['name','hr','id','add'];
 export const FIX_BATCH_MAX=200,FIXES_MAX=5000,GIVE_ID_REASON_MIN=10;
+// Owner, 6 Dec 2026, of Give the ID: "give with mohit chadda otp". The same day he ruled the Undo and the Delete OTP of this
+// screen to Mohit Chadda alone, so this one goes to him alone too.
+export const GIVE_ID_OTP_LOGINS=Object.freeze(['mohitchadda']);
+export const GIVE_ID_OTP_NAME='Mohit Chadda';
 export const FIX_KEY=/^(?:(?:name|hr|id)\|ROW\d{1,7}|add\|\d{1,12})$/;
 // The row of a line read for a person who is not in the sheet: far past any row of a real sheet, the same every time.
 export const ADDED_ROW=1000000;

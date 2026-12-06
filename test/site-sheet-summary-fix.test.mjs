@@ -15,7 +15,6 @@ import {personDays,shiftName} from '../shared/site-sheet-days.mjs';
 import {siteSheetView,siteSheetWorkbook} from '../src/site-sheet-run.mjs';
 import {checkCounts,checkVerdict,fixDecisionKey,SAVED_COUNTS} from '../shared/site-sheet-saved.mjs';
 import * as fix from '../shared/site-sheet-fix.mjs';
-import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
@@ -150,7 +149,7 @@ test('corrections are kept with the saved check, one or many, all or none, and a
  await refused(checks.fix({...at,id,items:[{kind:'name',row:2,name:''}]}),400,/name in Pulse-II/);
  await refused(checks.fix({...at,id,items:[{kind:'add',employeeId:'CMPL902001',name:'X',dates:[iso(1)]}]}),409,/already a line/);
  await refused(checks.fix({...at,id,items:[{kind:'add',employeeId:'CMPL902009',name:'X',dates:['2026-12-01']}]}),400,/no duty date/);
- await refused(checks.fix({...at,id,items:[{kind:'id',row:4,employeeId:'CMPL902005'}]}),400,new RegExp('only with the OTP of '+CORRECTION_OTP_NAME));
+ await refused(checks.fix({...at,id,items:[{kind:'id',row:4,employeeId:'CMPL902005'}]}),400,/only with the OTP of Mohit Chadda\./);
  await refused(checks.fix({...at,id,items:Array.from({length:fix.FIX_BATCH_MAX+1},()=>({kind:'name',row:2,name:'X'}))}),400,/up to 200/);
  await refused(checks.fix({scope:majri,session:hr,id,items:[{kind:'name',row:2,name:'X'}]}),404,/not found/);
  // Taken back.
@@ -161,7 +160,7 @@ test('corrections are kept with the saved check, one or many, all or none, and a
  await refused(checks.fixBack({...at,id,keys:['drop table']}),400,/Tick the corrections/);
 });
 
-test('an EMP. ID is given only with the OTP of Mohit Chadda / Manish Chadda',async()=>{
+test('an EMP. ID is given only with the OTP of Mohit Chadda, alone',async()=>{
  const {checks,sent,clock,query}=fixture(),id=(await checks.save({...at,body:body()})).id;
  const ask=(extra={})=>checks.giveIdRequest({...at,id,row:4,employeeId:'cmpl 902005',pulseName:'MOHAN OPERATOR',reason:'Same man, ID missed in the sheet',...extra});
  await refused(ask({reason:'ok'}),400,/at least 10 letters/);
@@ -171,7 +170,8 @@ test('an EMP. ID is given only with the OTP of Mohit Chadda / Manish Chadda',asy
  assert.equal(sent.length,0,'nothing is sent for a refused request');
  const asked=await ask();
  assert.equal(sent.length,1);
- assert.deepEqual(sent[0].logins,['mohitchadda','manishchadda']);
+ assert.deepEqual(sent[0].logins,['mohitchadda'],'Mohit Chadda alone, as Undo and Delete of this screen');
+ assert.deepEqual([...fix.GIVE_ID_OTP_LOGINS],['mohitchadda']);
  assert.match(sent[0].eventKey,/^site-sheet-give-id-otp:/);
  for(const words of ['Give the EMP. ID','Row 4 of the sheet: MOHAN OPERATOR','EMP. ID to give: CMPL902005 (MOHAN OPERATOR in Pulse-II)','Asked by: Site HR','Why: Same man, ID missed in the sheet','saved check no. '+id,'Valid 60 minutes'])assert.ok(sent[0].message.includes(words),words);
  assert.ok(!JSON.stringify(asked).includes(sent[0].otp),'the OTP is not in the answer');
@@ -181,9 +181,10 @@ test('an EMP. ID is given only with the OTP of Mohit Chadda / Manish Chadda',asy
  await refused(checks.giveIdVerify({...at,id,request:asked.id,otp:'000000'===sent[0].otp?'111111':'000000'}),400,/Wrong OTP/);
  await refused(checks.giveIdVerify({scope:sasti,session:user('other.user'),id,request:asked.id,otp:sent[0].otp}),403,/Only the person who asked/);
  await refused(checks.undoVerify({...at,id,request:asked.id,otp:sent[0].otp}),400,/asked to give an EMP. ID/);
- // Either of the two it was sent to may enter it.
- const done=await checks.giveIdVerify({scope:sasti,session:user('manishchadda','Manish Chadda'),id,request:asked.id,otp:sent[0].otp});
- assert.deepEqual([done.line,done.given,done.fixes['id|ROW4'].id,done.fixes['id|ROW4'].by,done.fixes['id|ROW4'].otpBy],['id|ROW4','CMPL902005','CMPL902005','Site HR','manishchadda']);
+ await refused(checks.giveIdVerify({scope:sasti,session:user('manishchadda','Manish Chadda'),id,request:asked.id,otp:sent[0].otp}),403,/Only the person who asked, or Mohit Chadda,/);
+ // Mohit Chadda, whom it was sent to, may enter it himself.
+ const done=await checks.giveIdVerify({scope:sasti,session:user('mohitchadda','Mohit Chadda'),id,request:asked.id,otp:sent[0].otp});
+ assert.deepEqual([done.line,done.given,done.fixes['id|ROW4'].id,done.fixes['id|ROW4'].by,done.fixes['id|ROW4'].otpBy],['id|ROW4','CMPL902005','CMPL902005','Site HR','mohitchadda']);
  await refused(checks.giveIdVerify({...at,id,request:asked.id,otp:sent[0].otp}),400,/./,'single use');
  const {rows}=await query('SELECT otp_hash,status FROM mis_site_sheet_undo_otps WHERE id=$1',[asked.id]);
  assert.ok(rows[0].status==='used'&&!rows[0].otp_hash.includes(sent[0].otp),'only the hash is kept');
@@ -216,7 +217,7 @@ test('the routes are registered under Reports and audited; a given ID is an appr
 async function summaryScreen(){
  const source=read('../src/site-sheet-summary.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'site-sheet-summary.jsx',{jsx:{runtime:'classic'}});
- const env={React,dmy,personDays,shiftName,...fix,fixDecisionKey,CORRECTION_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({}),SAVED_API:'/api'};
+ const env={React,dmy,personDays,shiftName,...fix,fixDecisionKey,formatDisplayDateTime,sheetApi:async()=>({}),SAVED_API:'/api'};
  const parts=new Function(...Object.keys(env),code+'\n;return {SummaryTable,SummaryDrill,GiveIdDialog,FixesMade};')(...Object.values(env));
  const h=React.createElement;
  // The stand-in keeps the app's rule: children are drawn in place of the table.
@@ -243,7 +244,7 @@ test('the summary as drawn: Sr. No., figures that open, tick buttons, Give the I
  // No EMP. ID: Give the ID, with the OTP. A person not in the sheet: both choices, Sheet correct through the OTP.
  const noId=drill('kind:no-id');
  assert.match(noId,/<button type="button" class="ssc-saved-open">Give the ID \(OTP\)<\/button>/);
- assert.ok(noId.includes('only with the OTP of '+CORRECTION_OTP_NAME));
+ assert.ok(noId.includes('only with the OTP of Mohit Chadda,'));
  const absent=drill('kind:not-in-sheet');
  for(const words of ['Pulse-II correct: the person worked here','Sheet correct: Make Absent (OTP)','Caliber ID Re-check'])assert.ok(absent.includes(words),words);
  // A plain list offers nothing; a check that is not saved only lists.
@@ -253,7 +254,7 @@ test('the summary as drawn: Sr. No., figures that open, tick buttons, Give the I
  const give=draw('GiveIdDialog',{session:{},checkId:'8',line:{row:4,name:'MOHAN OPERATOR'},candidates:fix.idCandidates(view,'MOHAN OPERATOR',SITE_PEOPLE),onDone(){},onCancel(){}});
  assert.match(give,/role="dialog" aria-modal="true" aria-label="Give the EMP\. ID with the OTP"/);
  assert.ok(give.includes('Row 4 of the sheet · MOHAN OPERATOR')&&give.includes('MOHAN OPERATOR · 902005')&&give.includes('Write at least 10 letters (0 so far).'));
- assert.match(give,/<button type="button" class="ssc-saved-open" disabled="">Send OTP to /,'no OTP without the ID and the reason');
+ assert.match(give,/<button type="button" class="ssc-saved-open" disabled="">Send OTP to Mohit Chadda<\/button>/,'no OTP without the ID and the reason');
  const made=draw('FixesMade',{fixes:{'name|ROW2':{name:'RAM KUMAR DRIVER',old:'RAM DRIVER',...who},'id|ROW4':{id:'CMPL902005',...who}},onBack(){}});
  assert.ok(made.includes('Corrections made from the summary · 2')&&made.includes('Pulse-II correct: sheet name')&&made.includes('Give the ID again (OTP)'));
  assert.equal((made.match(/class="ssc-undo"/g)||[]).length,1,'a given ID has no plain Take back');

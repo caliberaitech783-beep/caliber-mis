@@ -7,9 +7,8 @@
 import React from 'react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
 import {personDays,shiftName} from '../shared/site-sheet-days.mjs';
-import {FIX_BATCH_MAX,GIVE_ID_REASON_MIN,NAME_KINDS,dutyLinesOf,fixKey,fixRowLabel,fixWords,summaryAction,summaryList} from '../shared/site-sheet-fix.mjs';
+import {FIX_BATCH_MAX,GIVE_ID_REASON_MIN,GIVE_ID_OTP_NAME,NAME_KINDS,dutyLinesOf,fixKey,fixRowLabel,fixWords,summaryAction,summaryList} from '../shared/site-sheet-fix.mjs';
 import {fixDecisionKey} from '../shared/site-sheet-saved.mjs';
-import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {sheetApi} from './attendance-sheet-run.mjs';
 import {SAVED_API} from './site-sheet-saved.jsx';
@@ -60,8 +59,8 @@ export function SummaryDrill({ReportSection,line,view,saved,fixes={},decisions={
  const duties=at&&list.opens==='duties'?dutyLinesOf(view,at.number).map((duty,index)=>({...duty,key:'duty-'+index,dateLabel:dmy(duty.date),shiftLabel:shiftName(duty.shift)})):null;
  const hint=list.opens==='person'?' Press a line for that person day by day.':list.opens==='date'?' Press a date for its people in Step 3.':list.opens==='duties'?' Press a line for the duties of that person here.':'';
  const about={names:' Tick one line or many, then choose: Pulse-II correct (the sheet is read with the Pulse-II name) or Sheet correct (the name goes to HR Pulse to be corrected; it waits and is not counted as left).'+(single?' Another name on one EMP. ID may be a wrong ID: these are corrected one line at a time.':''),
-  id:' Give the ID opens a window: the ID is given only with the OTP of '+CORRECTION_OTP_NAME+', and the line is then compared day by day.',
-  absent:' Tick one line or many, then choose: Pulse-II correct (the person worked here: read as a line of the sheet with P on the duty dates) or Sheet correct (the person did not work here: Make Absent with the OTP of '+CORRECTION_OTP_NAME+').'}[action]||'';
+  id:' Give the ID opens a window: the ID is given only with the OTP of '+GIVE_ID_OTP_NAME+', and the line is then compared day by day.',
+  absent:' Tick one line or many, then choose: Pulse-II correct (the person worked here: read as a line of the sheet with P on the duty dates) or Sheet correct (the person did not work here: Make Absent with the OTP of '+GIVE_ID_OTP_NAME+').'}[action]||'';
  return <>
   <ReportSection key={'ssc-sum-'+line.key} title={'Summary · Sr. '+line.sr+' · '+line.label+' · '+rows.length} category="site-sheet-trip-card-summary"
    description={many(rows.length,'line')+'.'+hint+about} rows={rows} columns={columns} rowKey={r=>r.key} recordDateFilter={false} emptyMessage="Nothing here."
@@ -81,7 +80,7 @@ export function SummaryDrill({ReportSection,line,view,saved,fixes={},decisions={
    <button type="button" className="ssc-change-a" disabled={busy||!chosen.length} onClick={()=>onAbsent(chosen.flatMap(r=>dutyLinesOf(view,r.number)))}>Sheet correct: Make Absent (OTP){chosen.length?' · '+chosen.length:''}</button>
    <button type="button" className="ssc-ask-cancel" disabled={busy||!rows.length} onClick={()=>setTicked(Object.fromEntries(rows.slice(0,FIX_BATCH_MAX).map(r=>[r.key,true])))}>Tick all shown ({Math.min(rows.length,FIX_BATCH_MAX)})</button>
    <button type="button" className="ssc-ask-cancel" disabled={busy||!chosen.length} onClick={()=>setTicked({})}>Clear ticks</button>
-   <span className="ssc-ask-hint">Pulse-II correct changes nothing in Pulse-II: the person is read as a line of this sheet. Sheet correct changes attendance and pay: every duty of the person here on these dates is not counted (the trip card stays), only with the OTP of {CORRECTION_OTP_NAME}. If the card only names the wrong driver, correct it on Caliber ID Re-check instead.</span>
+   <span className="ssc-ask-hint">Pulse-II correct changes nothing in Pulse-II: the person is read as a line of this sheet. Sheet correct changes attendance and pay: every duty of the person here on these dates is not counted (the trip card stays), only with the OTP of {GIVE_ID_OTP_NAME}. If the card only names the wrong driver, correct it on Caliber ID Re-check instead.</span>
   </div>}
   {person&&<ReportSection key={'ssc-sum-person-'+person.row} title={'Summary · '+(person.name||person.id)+' · '+person.id+' · day by day'} category="site-sheet-trip-card-summary-person"
    description={(person.designation||person.pulse?.designation||'')+' · every date of the sheet, the mark beside Pulse-II.'+(person.remark?' '+person.remark:'')} rows={personDays(person).map(d=>({...d,dateLabel:dmy(d.date)}))}
@@ -110,14 +109,14 @@ export function GiveIdDialog({session,checkId,line,candidates=[],onDone,onCancel
     </div>}
     <label className="ssc-ask-field">EMP. ID<input className="ssc-id-input" autoFocus={!candidates.length} maxLength={40} value={id} disabled={busy} placeholder="CMPL12345" onChange={event=>{setId(event.target.value.toUpperCase());setPulseName('');}}/></label>
     <label className="ssc-ask-field">Why does this ID belong to this line?<textarea rows={2} maxLength={300} value={reason} disabled={busy} onChange={event=>setReason(event.target.value)}/></label>
-    <p className="ssc-ask-hint">{short?'Write at least '+GIVE_ID_REASON_MIN+' letters ('+letters+' so far).':'The ID is given only with the OTP of '+CORRECTION_OTP_NAME+'. The line is then compared day by day with the trip cards of that person; nothing changes in Pulse-II attendance.'}</p>
+    <p className="ssc-ask-hint">{short?'Write at least '+GIVE_ID_REASON_MIN+' letters ('+letters+' so far).':'The ID is given only with the OTP of '+GIVE_ID_OTP_NAME+'. The line is then compared day by day with the trip cards of that person; nothing changes in Pulse-II attendance.'}</p>
    </>:<>
     <p role="status">EMP. ID <b>{given}</b>{pulseName?' ('+pulseName+')':''}. The OTP was sent to <b>{sent.sentTo}</b>. It is valid {sent.minutes} minutes. Nothing changes until it is entered here.</p>
     <label className="ssc-ask-field">OTP (6 digits)<input autoFocus inputMode="numeric" maxLength={6} value={otp} disabled={busy} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))} onKeyDown={event=>{if(event.key==='Enter'&&otp.length===6&&!busy)verify();}}/></label>
    </>}
    {error&&<p className="asc-error" role="alert">{error}</p>}
    <div className="ssc-ask-buttons">
-    {!sent?<button type="button" className="ssc-saved-open" disabled={busy||short||!given} onClick={ask}>{busy?'Sending…':'Send OTP to '+CORRECTION_OTP_NAME}</button>
+    {!sent?<button type="button" className="ssc-saved-open" disabled={busy||short||!given} onClick={ask}>{busy?'Sending…':'Send OTP to '+GIVE_ID_OTP_NAME}</button>
      :<><button type="button" className="ssc-saved-open" disabled={busy||otp.length!==6} onClick={verify}>{busy?'Giving…':'Enter OTP and give the ID'}</button>
       <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={ask}>Send a new OTP</button></>}
     <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={onCancel}>Cancel</button>

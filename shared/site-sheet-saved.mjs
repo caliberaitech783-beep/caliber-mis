@@ -7,6 +7,25 @@ import {DAY_KINDS,SHEET_TABS,sheetDayLines} from './site-sheet-days.mjs';
 import {hrWaitingKeys,fixKey} from './site-sheet-fix.mjs';
 
 export const SAVED_BOOKS=SHEET_TABS.map(tab=>tab.key);
+// Owner, 6 Dec 2026: a saved check is deleted only with an OTP; Mohit Chadda and Manish Chadda delete from their own
+// login without one (his words: "without mohit chadda and manish chadda id should not be allowed without otp").
+// Several ticked checks go under one OTP.
+export const DELETE_MAX=50;
+export const DELETE_OWN_LOGINS=Object.freeze(['mohitchadda','manishchadda']);
+// Who gets the Delete OTP. It first went to Mohit Chadda and Manish Chadda, as every critical OTP. Asked the same day
+// "Should the Delete OTP also go to Mohit Chadda alone, like Undo?", the owner answered "Mohit alone". That answer is
+// about who gets the OTP: the two logins above still delete from their own login. Only this OTP and the Undo OTP are
+// his alone; the other critical OTPs keep their list (CORRECTION_OTP_LOGINS in shared/roster-correction.mjs).
+export const DELETE_OTP_LOGINS=Object.freeze(['mohitchadda']);
+export const DELETE_OTP_NAME='Mohit Chadda';
+export const deleteOtpText=({requestedBy,reason,otp,labels=[],minutes=60})=>[
+ 'Pulse-II MIS · Site Sheet vs Trip Card',
+ `OTP to DELETE ${labels.length} saved check${labels.length===1?'':'s'}: ${otp}`,
+ `Asked by: ${requestedBy}`,`Reason: ${reason}`,'',
+ ...labels.slice(0,20).map((label,index)=>`${index+1}. ${label}`),...(labels.length>20?[`… and ${labels.length-20} more`]:[]),'',
+ `Valid ${minutes} minutes. Give it only if these saved checks are to be deleted. They are kept under Show deleted; attendance does not change.`].join('\n');
+// The saved list opens site-wise (A to Z), the newest check first inside a site (owner, 6 Dec 2026).
+export const siteWise=list=>[...list].sort((a,b)=>String(a.site||'').localeCompare(String(b.site||''),'en',{sensitivity:'base'})||String(b.at||'').localeCompare(String(a.at||''))||Number(b.id)-Number(a.id));
 export const DELETE_REASON_MIN=5,SORTED_MAX=20000;
 // The counts kept with a saved check, for the list (the lines themselves are worked out again when it is opened).
 export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending',
@@ -39,9 +58,14 @@ export const otherCorrections=result=>(result?.corrections||[]).filter(fix=>!DAY
 export const decisionWords=held=>!held?'':(held.decision==='pass'?'Passed':'Rejected')+(held.by?' by '+held.by:'')+(held.remark?' · '+held.remark:'');
 
 // Owner, 6 Dec 2026: "make sure undo is done with otp to mohit chadda id". A decision is taken off only with the
-// critical OTP (shared/roster-correction.mjs: one OTP to Mohit Chadda and Manish Chadda, either gives it), and a decided
+// OTP of Mohit Chadda (UNDO_OTP_LOGINS below), and a decided
 // problem is not decided again without that Undo: otherwise Passed could be turned to Rejected, or Rejected to Passed,
 // with no OTP at all.
+// Who gets the Undo OTP. Owner, 6 Dec 2026: asked whether it goes to Mohit Chadda alone or to Mohit Chadda and Manish
+// Chadda (as every critical OTP since 5 Dec 2026, CORRECTION_OTP_LOGINS), he answered "Mohit Chadda alone". Only this
+// OTP: the other critical OTPs keep their list. Its other controls are the critical OTP's (shared/roster-correction.mjs).
+export const UNDO_OTP_LOGINS=Object.freeze(['mohitchadda']);
+export const UNDO_OTP_NAME='Mohit Chadda';
 const SHIFT_WORDS={S1:'Shift A',S2:'Shift B',S3:'Shift C',A:'Shift A',B:'Shift B',C:'Shift C',D:'Day',N:'Night'};
 // What a decision key names, in words, from the key and the saved sheet: for the OTP message and the audit line.
 export function decisionSubject(key,sheet=null){

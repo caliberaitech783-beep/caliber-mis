@@ -47,6 +47,16 @@
 .ssc-notice{margin:0;padding:10px 12px;border:1px dashed #c7b5dd;border-radius:10px;background:#faf7fe;color:#3d2a5c}
 /* Saved checks, the verdict line and the "sorted" ticks (owner, 5 Dec 2026; src/site-sheet-saved.jsx). */
 .ssc-saved{display:flex;flex-direction:column;gap:8px}
+/* Owner, 6 Dec 2026: two sub tabs above the page's text, Upload and Saved data site wise. */
+.ssc-panes{display:flex;flex-wrap:wrap;gap:8px}
+.ssc-panes button{padding:10px 22px;border:2px solid #5b2d91;border-radius:10px;background:var(--card,#fff);color:#5b2d91;font:inherit;font-size:17px;font-weight:800;cursor:pointer}
+.ssc-panes button[aria-selected="true"]{background:#5b2d91;color:#fff;box-shadow:0 3px 0 #2a1d40}
+/* The long Result and File wrap, so Open and Delete stay on screen without scrolling sideways. */
+.ssc-saved td:has(.ssc-saved-result){white-space:normal;min-width:240px;max-width:420px}
+.ssc-saved td:has(.ssc-saved-file){white-space:normal;max-width:240px}
+.ssc-saved-file{overflow-wrap:anywhere}
+.ssc-saved-result{white-space:normal;overflow-wrap:anywhere}
+.ssc-delete-list{margin:0;padding-left:20px;max-height:180px;overflow:auto}
 .ssc-saved-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;font-weight:600;cursor:pointer}
 .ssc-saved-open,.ssc-saved-delete,.ssc-tick{padding:5px 12px;border:1px solid #5b2d91;border-radius:8px;background:#5b2d91;color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
 .ssc-saved-delete{border-color:#b42318;background:#fff;color:#b42318}
