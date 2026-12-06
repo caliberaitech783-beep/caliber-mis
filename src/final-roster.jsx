@@ -5,6 +5,7 @@
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
+import {OT_EDIT_REASON_MIN,cardOtOf} from '../shared/roster-ot-edit.mjs';
 import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget} from '../shared/roster-correction.mjs';
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS,correctionTemplateSheets} from '../shared/roster-correction-sheet.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
@@ -50,7 +51,7 @@ const TRAIL={'roster1-final':'Roster 1 marked final','roster1-taken-back':'Roste
 // Owner, 5 Dec 2026 ("Yes, let them wait"): a Present / Absent change, a single-punch decision, a holiday and a leave are made on
 // a locked roster too. The locked roster does not change; the fix waits for the re-run of the month's salary (Salary Processing).
 const WAITS_FOR_RERUN="This roster is locked for salary. The change is saved now and reaches pay only when Mohit / Manish Chadda re-run the month's salary with an OTP.";
-const WAITING_KIND={correction:'Present / Absent','single punch':'Single punch',holiday:'Public holiday',leave:'Leave'};
+const WAITING_KIND={correction:'Present / Absent',ot:'OT days','single punch':'Single punch',holiday:'Public holiday',leave:'Leave'};
 
 export default function FinalRoster({session,ReportSection}){
  const headers=useMemo(()=>({Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'}),[session.token]);
@@ -168,7 +169,7 @@ export default function FinalRoster({session,ReportSection}){
     stepSearch stepColumnFilters
     description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day or to decide a single punch."
     rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>openPerson(r.number)} emptyMessage="No one at this site in the month."/>
-   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} requests={roster.correctionRequests||[]} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
+   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} otEditMonth={roster.otEditMonth||''} requests={roster.correctionRequests||[]} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
    <ReportSection key={'fr-salary-'+site} reportKey="Final Attendance Roster salary" title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} category="final-roster-salary" dataReady={!reading} recordDateFilter={false}
     description={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
     rows={totalLine?[...people,totalLine]:[]} columns={salaryColumns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="No one at this site in the month."/>
@@ -228,7 +229,7 @@ function FinalAndLock({ask,roster,site,month,onChanged,showOpen=false,onShowOpen
 }
 
 // Step 3: one person's days with the rule behind each. A single punch is decided here; OT days of other staff are entered here.
-function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onChanged,startDate=''}){
+function PersonDays({ask,person,site,month,locked,otEditMonth='',requests=[],ReportSection,onChanged,startDate=''}){
  const staff=person.category===STAFF;
  const single=Object.entries(person.days).filter(([,day])=>day.single).map(([date])=>date);
  const [date,setDate]=useState(single.includes(startDate)?startDate:single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
@@ -266,10 +267,42 @@ function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onCh
    <p className="am-note">A punch carries no trips or hours, so OT days of other staff are entered by HR. A driver's or operator's OT days come from the trip cards: every extra shift of a day that has trips (VLB) or working hours (ELB, LMV).</p>
    <button type="submit" disabled={Boolean(busy)}>{busy==='ot'?'Saving…':'Save OT days'}</button>
   </form>}
+  {OT_PAID&&!staff&&otEditMonth===month&&<EditOt ask={ask} person={person} site={site} locked={locked} onChanged={onChanged}/>}
   <CorrectDay ask={ask} person={person} site={site} locked={locked} requests={requests} onChanged={onChanged}/>
   {!staff&&<p className="am-note">A driver or operator is judged by the trip card of a day the Directors locked. A full punch for staff is {STAFF_RULES.fullDayHours} hours or more; this person's punches are not read.</p>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </>;
+}
+
+// OT days of a driver's or operator's date, lowered by HR (owner, 6 Dec 2026: "OT kam karna hai ... mujhe edit karne ka
+// option dijeye", "HR seedha bina otp lakin ise mahine ke liye"). Saved at once, no OTP; never above the trip cards' OT;
+// setting it back to the cards' OT takes the edit back. shared/roster-ot-edit.mjs, POST /api/final-roster/ot-edit.
+function EditOt({ask,person,site,locked,onChanged}){
+ const days=Object.entries(person.days).filter(([,day])=>cardOtOf(day)>0).map(([date])=>date);
+ const [date,setDate]=useState(days[0]||''),[ot,setOt]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ if(!days.length)return null;
+ const day=person.days[date]||{},card=cardOtOf(day),choices=Array.from({length:card+1},(_,i)=>i);
+ const submit=async()=>{
+  setBusy(true);setError('');
+  try{
+   const answer=await ask('/api/final-roster/ot-edit',{method:'POST',body:JSON.stringify({site,date,number:person.number,ot:Number(ot),reason})});
+   setOt('');setReason('');
+   onChanged(answer.takenBack?`OT of ${person.name} on ${shortDate(date)} is back to the trip cards' ${answer.cardOt}.`:`OT of ${person.name} on ${shortDate(date)} made ${answer.ot} (trip cards: ${answer.cardOt})${locked?", waiting for the re-run of the month's salary":''}.`);
+  }catch(e){setError(e.message);}finally{setBusy(false);}
+ };
+ return <form className="am-form" onSubmit={e=>{e.preventDefault();void submit();}}>
+  <h2>Edit OT days of a date</h2>
+  {locked&&<p className="cr-refused">{WAITS_FOR_RERUN}</p>}
+  <p className="am-note">The trip cards give the OT of each date. HR may lower it here (for example 1 to 0), with a reason; it is saved at once, without an OTP. It can never be more than the trip cards give. Choose the cards' figure again to take the edit back.</p>
+  <div className="am-grid">
+   <label>Date<select required value={date} onChange={e=>{setDate(e.target.value);setOt('');}}>{days.map(d=><option key={d} value={d}>{shortDate(d)} · cards {cardOtOf(person.days[d])} OT · now {person.days[d].ot||0}</option>)}</select></label>
+   <label>OT days for this date<select required value={ot} onChange={e=>setOt(e.target.value)}><option value="">Choose</option>{choices.map(n=><option key={n} value={n}>{n}{n===card?' (as the trip cards)':''}</option>)}</select></label>
+   <label>Reason (kept for audit)<input required minLength={OT_EDIT_REASON_MIN} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why the OT is lowered"/></label>
+  </div>
+  {day.otEdited&&<p className="am-note">Edited by {day.otEdited.by}: OT {day.otEdited.from} made {day.otEdited.to}. {day.otEdited.reason}</p>}
+  <button type="submit" disabled={busy||ot===''}>{busy?'Saving…':'Save OT days'}</button>
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+ </form>;
 }
 
 // Present ↔ Absent (owner, 4 Dec 2026): a Present or Half day is made Absent at once; an Absent day is made Present only
