@@ -1089,3 +1089,11 @@ Owner, 6 December 2026, with a photo of the summary of a Dudhichua East OC check
 - Not built: the box on other screens; a conversation (each question stands alone); a fallback model when Claude declines a question (the box then says to ask another way).
 - On 6 Dec 2026 the route was run on the built server with a throw-away database and a stand-in for Claude; no real answer of Claude was seen before release, because the PC it was built on has no key.
 - `test/site-sheet-ask.test.mjs` checks it.
+
+# Trip Timing & Gap and Loading (Chart): a step opens from the reading on screen
+
+Owner, 6 December 2026, with a photo of Step 1 · Loading → Unloading on the dashboard: "On clicking 281, it is not [drilling] down." Pressed on live, read only: Step 2 did open, after 52 seconds, with nothing on the screen saying it was on its way. One card had been saved after the report opened, so the press read all 11 days again (`held:false`, list 17.7 s, build 18.5 s).
+
+- **Only opening the report and Refresh read again.** The press that opens the report (`options`: the first one, new dates or new filters) and Refresh read the marks, and so show a card saved since. A press that opens a step under the ones on screen is answered from the reading held for those dates and sites, the one Step 1 came from, without reading the marks (`respond` with `slot` and no `key` in `server/services/timing-steps-engine.mjs`; `server/routes/timing-steps-api.mjs`). So the steps add up to Step 1 and open at once. It reads only when no reading is held (let go, or the thread restarted). Never make a step press read the marks again.
+- **A step on its way says so.** "Opening the step… N s" stays at the foot of the window until the step opens (`StepWait`, `.op-step-wait` in `src/operations-reports.jsx` / `.css`); a step that failed says why in the same place. Not printed.
+- `test/timing-steps-api.test.mjs` and `test/timing-steps-screens.test.mjs` check it.

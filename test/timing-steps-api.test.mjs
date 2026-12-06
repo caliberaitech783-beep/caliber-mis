@@ -27,11 +27,11 @@ const dayList=(from,to)=>[...byDay.values()].filter(d=>d.date>=from&&d.date<=to)
 const dayRows=days=>({days:days.map(d=>({key:d.key,date:d.date,fingerprint:d.fingerprint,rows:byDay.get(d.key).rows})),stats:{stored:days.length,built:0}});
 
 async function setup(t,{scope={sites:null},pulse=null,approvedRules}={}){
- let reads=0,pulseReads=0,marks={pieces:['Sasti OC|2026-11-28|1'],edges:[],batches:[],fleet:[],masters:'m1'};
+ let reads=0,pulseReads=0,markCount=0,marks={pieces:['Sasti OC|2026-11-28|1'],edges:[],batches:[],fleet:[],masters:'m1'};
  const app=express();app.use(express.json());
  const steps=registerTimingSteps(app,{protect:[(req,res,next)=>{req.logBookScope=scope;req.session={login:req.get('x-login')||'tester'};next();}],
   runner:createTimingRunner({useWorker:false}),
-  readMarks:async()=>marks,
+  readMarks:async()=>{markCount++;return marks;},
   // The site-days as the server lists them: every mine, so the test shows the route keeps to the caller's sites itself.
   readDayList:async(req,{from,to})=>{reads++;await new Promise(r=>setTimeout(r,20));
    return {days:dayList(from,to),partners:[],assets,shifts:[],batches:[],fleet:[],stats:{listMs:20}};},
@@ -45,7 +45,7 @@ async function setup(t,{scope={sites:null},pulse=null,approvedRules}={}){
   const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(login?{'x-login':login}:{})},body:JSON.stringify({id:'timing',from:DATES[0],to:DATES[2],filters:{},state:{},...body})});
   return {status:r.status,body:await r.json()};
  };
- return {post,prime:steps.prime,reads:()=>reads,pulseReads:()=>pulseReads,change:next=>{marks={...marks,...next};}};
+ return {post,prime:steps.prime,reads:()=>reads,markReads:()=>markCount,pulseReads:()=>pulseReads,change:next=>{marks={...marks,...next};}};
 }
 
 test('the first press reads the dates once; every later press, of either report and any step, reads nothing',async t=>{
@@ -72,17 +72,45 @@ test('the first press reads the dates once; every later press, of either report 
  assert.equal(reads(),1,'one reading served both reports and every step');
 });
 
-test('a card saved after the reading changes the marks: the next press reads again (Show at once); so does Refresh',async t=>{
+test('a card saved after the reading changes the marks: opening the report reads again (Show at once); so does Refresh',async t=>{
  const {post,reads,change}=await setup(t);
- await post();await post({state:{site:EVERY}});
+ const open={options:true};
+ await post(open);await post({state:{site:EVERY}});
  assert.equal(reads(),1);
  change({pieces:['Sasti OC|2026-11-28|2']});
- assert.equal((await post()).body.stats.held,false);
+ assert.equal((await post(open)).body.stats.held,false);
  assert.equal(reads(),2);
- change({edges:['Sasti OC|2026-12-01|1']});await post();assert.equal(reads(),3,'a handover card on the next day');
- change({masters:'m2'});await post();assert.equal(reads(),4,'a master changed');
+ change({edges:['Sasti OC|2026-12-01|1']});await post(open);assert.equal(reads(),3,'a handover card on the next day');
+ change({masters:'m2'});await post(open);assert.equal(reads(),4,'a master changed');
  await post({fresh:true});assert.equal(reads(),5,'Refresh');
- await post();assert.equal(reads(),5);
+ await post(open);assert.equal(reads(),5);
+});
+
+// 6 Dec 2026: on live a press on "281" of Step 1 took 52 s, because a card had been saved after the report opened and
+// the press read all the dates again before it opened Step 2.
+test('a card saved while the report is open: a step under the ones on screen opens from the reading on screen, reading nothing',async t=>{
+ const {post,reads,change,markReads}=await setup(t);
+ const one=await post({options:true,state:{mode:'load-unload'}});
+ assert.equal(reads(),1);
+ change({pieces:['Sasti OC|2026-11-28|2']});
+ const marksBefore=markReads();
+ const site=one.body.view.sites.rows[0];
+ const two=await post({state:{mode:'load-unload',site:site.key,band:'b3'}});
+ assert.equal(two.status,200,JSON.stringify(two.body));
+ assert.equal(two.body.view.level,2);
+ assert.equal(two.body.stats.held,true);
+ assert.equal(two.body.stats.readySince,one.body.stats.readySince,'the reading Step 1 came from');
+ assert.deepEqual(restoreView(two.body.view).sites.rows.find(r=>r.key===site.key),site,'Step 1 still reads the same under Step 2');
+ assert.equal(reads(),1,'no date was read again');
+ assert.equal(markReads(),marksBefore,'the marks were not read either');
+ const rows=await post({state:{mode:'rows'},rows:true});
+ assert.equal(rows.body.stats.held,true);assert.equal(reads(),1);
+ // Opening the report again (or new dates, new filters) shows the saved card.
+ assert.equal((await post({options:true,state:{mode:'load-unload'}})).body.stats.held,false);
+ assert.equal(reads(),2);
+ // Dates with no reading held: their first step press reads.
+ const other=await post({from:DATES[0],to:DATES[1],state:{mode:'load-unload',site:EVERY}});
+ assert.equal(other.body.stats.held,false);assert.equal(reads(),3);
 });
 
 test('the 4 a.m. run reads the all-mines reading, so the first press of the day is held',async t=>{
