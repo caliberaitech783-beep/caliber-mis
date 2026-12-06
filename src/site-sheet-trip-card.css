@@ -149,3 +149,10 @@
 .ssc-id-people{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto;padding:8px;border:1px solid #d6d0de;border-radius:8px}
 .ssc-id-people label{font-weight:400}
 .ssc-ask-field input.ssc-id-input{font-size:16px;letter-spacing:1px}
+.ssc-id-fetch{display:flex;gap:10px;align-items:flex-end}
+.ssc-id-fetch .ssc-ask-field{flex:1}
+.ssc-id-facts{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid #d6d0de;border-left:5px solid #8a8198;border-radius:8px;background:#faf8fc;font-size:14px}
+.ssc-id-facts.ssc-id-ok{border-left-color:#1e8e4a;background:#f1faf4}
+.ssc-id-facts.ssc-id-warn{border-left-color:#d98200;background:#fff8ec}
+.ssc-id-facts.ssc-id-bad{border-left-color:#c62828;background:#fdf1f1}
+.ssc-id-refusal{color:#c62828;font-weight:700}

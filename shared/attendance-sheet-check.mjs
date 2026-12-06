@@ -126,6 +126,11 @@ export function markKind(mark){
  return 'unknown';
 }
 
+// A total line of the sheet ("TOTAL", "GRAND TOTAL", "TOTAL PRESENT" …) is not an employee (owner, 6 Dec 2026: row 749
+// "TOTAL" of a sheet was listed as a line with no EMP. ID and offered an ID). Read on the name and the Sr. No. cell.
+const TOTAL_WORDS=/^(?:(?:grand|sub|net|day|site|shift|overall|over all|g)[\s.-]*)?totals?(?![a-z])/i;
+export const isTotalLine=line=>TOTAL_WORDS.test(text(line?.name))||TOTAL_WORDS.test(text(line?.sr));
+
 // rows: the cells of one worksheet, row by row (read-excel-file gives a date cell as a Date).
 // month: YYYY-MM, used only when the date headings are day numbers; '' = not chosen yet.
 // Returns the people, the dates of the sheet and what is wrong with the sheet itself. Throws when it is not such a sheet;
@@ -154,6 +159,7 @@ export function parseAttendanceSheet(rows,{month=''}={}){
   const marks=dates.map(d=>text(row[d.index]));
   if(!id&&!name&&!marks.some(Boolean))return;
   // A line with no EMP. ID keeps its marks (6 Dec 2026): once the ID is given with the OTP it is compared day by day.
+  if(!id&&isTotalLine({name,sr:at.sr===undefined?'':row[at.sr]}))return;
   if(!id){if(name||marks.some(m=>markKind(m)==='present'||markKind(m)==='absent'))noId.push({row:rowNo,name,designation:at.designation===undefined?'':text(row[at.designation]).replace(/\s+/g,' '),marks});return;}
   for(const d of beyond)if(text(row[d.index]))skipped.add(d.day);
   people.push({row:rowNo,sr:at.sr===undefined?'':text(row[at.sr]),id,number:employeeNumber(id),name,designation:at.designation===undefined?'':text(row[at.designation]).replace(/\s+/g,' '),marks});
@@ -457,7 +463,10 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
     :elsewhere?'Days not compared under '+(logBook||'this log book')+': every trip card of this person is '+books+'.'
     :!judge?'Days not compared: not a driver or operator, and no duty in Pulse-II.':[!onCards?'Only days with a duty in Pulse-II are compared: not a driver or operator.':'',bookNote].filter(Boolean).join(' ')};
  });
- for(const line of sheet.noId)corrections.push({kind:'no-id',label:CORRECTION_KINDS['no-id'],row:line.row,id:'',name:line.name,pulseName:'',designation:'',date:'',sheetSays:'(blank)',pulseSays:'',books:'',pulseSite:'',correction:'This line has no EMP. ID. Write the ID, or the line cannot be compared.'});
+ // A total line kept by a check saved before 6 Dec 2026 is passed over here, so it leaves the saved check by itself.
+ // The line carries what the sheet says of it (designation, P and A days), for the list and the Give the ID window.
+ for(const line of sheet.noId||[])if(!isTotalLine(line))corrections.push({kind:'no-id',label:CORRECTION_KINDS['no-id'],row:line.row,id:'',name:line.name,pulseName:'',designation:text(line.designation),
+  sheetP:Array.isArray(line.marks)?line.marks.filter(mark=>markKind(mark)==='present').length:'',sheetA:Array.isArray(line.marks)?line.marks.filter(mark=>markKind(mark)==='absent').length:'',date:'',sheetSays:'(blank)',pulseSays:'',books:'',pulseSite:'',correction:'This line has no EMP. ID. Write the ID, or the line cannot be compared.'});
  // In Pulse-II, not in the sheet: people with a duty at this site on a compared date, then people Employee Master holds here.
  const inSheet=new Set(sheet.people.map(p=>p.number).filter(Boolean)),judgedSet=new Set(judged),dutyPeople=new Map();
  for(const [key,list] of byDay){
