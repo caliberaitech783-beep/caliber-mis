@@ -975,3 +975,10 @@ Owner, 6 December 2026, with a photo of the window "Give the EMP. ID to this lin
 - The designation of a line with no EMP. ID was read with every letter "s" turned into a space (a typing mistake in the reader, corrected on main the same day). A check saved before that keeps the wrong designation of those lines until the Excel is checked again.
 - `noIdLineFacts`, `noIdLineWords`, `personStatus`, `personWords` in `shared/site-sheet-fix.mjs`; `giveIdLookup`, `idPerson` in `server/routes/site-sheet-checks.mjs` (`readIndex`, a test passes its own); `GiveIdDialog` in `src/site-sheet-summary.jsx`. `test/site-sheet-summary-fix.test.mjs` checks it.
 - Found in the same search and not built (told to the owner): A Form Master › Add line types a CMLL id with no lookup; the Make Present / Make Absent OTP window shows counts, not the people.
+
+# Shared IDs taken out of use
+
+- A shared (dummy) ID the owner retires moves from `DUMMY_EMPLOYEE_IDS` to `RETIRED_EMPLOYEE_IDS` in `shared/dummy-employee-ids.mjs`. It is then not a person and not a shared ID: never fetched, offered or saved on a card (the Fetch box and the save say why), it has no line on the Final Attendance Roster, and its saved cards stand in Caliber ID Re-check until the site names the real driver or operator. No card is deleted or changed by the system.
+- Retired: CMLL15602 "TEASTING", Gauri Pauni (owner, 5 Dec 2026); CMLL18152 "DCH EAST", DCH East OC (owner, 6 Dec 2026: "Retire CMLL18152", after Site Sheet vs Trip Card showed it with 30 duty dates and about 100 November cards with no driver named).
+- Still shared: CMLL12893 (DCH West), CMLL8856 (Jayant), CMLL12238 (Sasti), CMLL17805 (Dhoptala), CMLL12227 (Majri). Do not bring a retired ID back unless the owner asks.
+- `test/dummy-employee-ids.test.mjs` and `test/final-roster-retired-id.test.mjs` check it.

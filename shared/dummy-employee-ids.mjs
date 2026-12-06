@@ -4,7 +4,6 @@
 // limit across vehicles, no "same driver" duplicate card, no relief-operator refusal,
 // and no OT / multiple-duty flags. Checks on the machine itself (asset HMR, KMR) stay.
 export const DUMMY_EMPLOYEE_IDS=Object.freeze([
- {id:'CMLL18152',name:'DCH EAST',site:'DCH EAST OC'},
  {id:'CMLL12893',name:'DCH OB',site:'DCH WEST OC'},
  {id:'CMLL8856',name:'ABC',site:'JAYANT OC'},
  {id:'CMLL12238',name:'ABC',site:'SASTI OC'},
@@ -19,6 +18,8 @@ export const DUMMY_EMPLOYEE_IDS=Object.freeze([
 // the site names the real driver or operator (server/routes/caliber-recheck.mjs).
 export const RETIRED_EMPLOYEE_IDS=Object.freeze([
  {id:'CMLL15602',name:'TEASTING',site:'GAURI POUNI OC',retiredOn:'2026-12-05'},
+ // Owner, 6 Dec 2026 ("Retire CMLL18152"): DCH East's shared ID stood on about 100 November cards with no driver named.
+ {id:'CMLL18152',name:'DCH EAST',site:'DCH EAST OC',retiredOn:'2026-12-06'},
 ]);
 
 import {newRulesApplyOn} from './duty-date-rules.mjs';
