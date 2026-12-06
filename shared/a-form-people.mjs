@@ -42,6 +42,13 @@ export function aFormPerson(people,number){
  const everyone=people.byNumber.get(number)||[],working=preferredPeople(everyone.filter(person=>person.listed))[0]||null;
  return {working,known:working||preferredPeople(everyone)[0]||null};
 }
+// What the page shows of a CMLL id when Fetch is pressed (6 Dec 2026). siteKey: the site chosen for the line, '' = none yet.
+export function aFormPersonFacts(people,number,siteKey=''){
+ const {working,known}=aFormPerson(people,number);
+ const status=!known?'Not in Employee Master':known.left?'HR marks LEFT':!working?"Not on HR's list":!siteKey?'Working':working.siteKeys.includes(siteKey)?'Working at this site':'Employee Master holds '+(working.siteLabel||'no site');
+ return {number,employeeId:'CMLL'+number,found:Boolean(known),name:known?.name||'',designation:known?.designation||'',siteLabel:known?.siteLabel||'',working:Boolean(working),left:Boolean(known?.left),
+  atSite:Boolean(siteKey&&working?.siteKeys.includes(siteKey)),status};
+}
 // The state of one A Form Master line (siteKey of the line, keys of its A Form no.).
 export const A_FORM_SETTLED_STATES=['Linked','No A Form no.','HR marks LEFT'];
 export function aFormLineState(people,number,siteKey,keys){

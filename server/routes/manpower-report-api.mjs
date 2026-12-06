@@ -15,7 +15,7 @@ import {requireHrAttendance} from './hr-attendance-access.mjs';
 import {readHrAbsences,readHrTimes} from './hr-attendance-change.mjs';
 import {createAttendancePunches,punchKeysBetween} from '../services/attendance-punches.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
-import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,otDayCards,OT_DAY_KEEP_MS,fingerprint,ATTENDANCE_WEEK_KEEP_MS,ATTENDANCE_RECENT_KEEP_MS,ATTENDANCE_DAY_KEEP_MS} from '../services/attendance-answer-cache.mjs';
+import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,attendanceWeekPeople,otDayCards,OT_DAY_KEEP_MS,fingerprint,ATTENDANCE_WEEK_KEEP_MS,ATTENDANCE_RECENT_KEEP_MS,ATTENDANCE_DAY_KEEP_MS,ATTENDANCE_PEOPLE_KEEP_MS} from '../services/attendance-answer-cache.mjs';
 import {attendanceReadTimes,otWeekReadTimes} from '../services/attendance-read-times.mjs';
 import {HISTORY_CARD_FIELDS,ATTENDANCE_CARD_FIELDS,ATTENDANCE_BATCH_COLUMNS,attendanceDayStoreEnabled,cardSignatures,lockedDayCards,lockedSignedDays,dayCardBatchesText} from '../services/attendance-day-store.mjs';
 
@@ -136,6 +136,12 @@ export const MASTERS_MARK_SQL=`SELECT count(*)::int AS n,md5(COALESCE(string_agg
 // changed: the lists whose hash moved ([] when kept). stats(): marks moved, of them with the same key, text reads, last change.
 // narrow:false (REPORT_PREBUILD=0, the way back if a list ever misses a field the reports read): the hashes are not asked,
 // every mark move reads the text again and the key is the text's fingerprint, as before 4 Dec 2026.
+// 6 Dec 2026: the key in two parts as well, for the register's weeks (server/rules/attendance-week-people.mjs). peopleKey is
+// the four employee lists, restKey the Equipment master and the Shift Master. A week is keyed by restKey and by the people
+// it names, so an edit of anybody else in the employee lists leaves it kept. Both are given only when the database gives
+// the list hashes; without them (and with REPORT_PREBUILD=0) a week is keyed by mastersKey, as before.
+export const EMPLOYEE_LISTS=MASTER_NAMES.slice(2);
+const partKey=(name,hashes,lists)=>fingerprint(name,lists.map(list=>[list,hashes[list]??null]));
 const listHashes=(rows,lines)=>{
  if(!Array.isArray(rows)||!rows.every(r=>typeof r?.master_name==='string'&&/^[0-9a-f]{32}$/.test(r?.hash??'')))return null;
  // A database that answers the mark but not the hash question gives no rows although the mark counts lines.
@@ -153,7 +159,8 @@ export function createKeptMasters({read=reportMastersText,narrow=true}={}){
   const hashes=mark&&narrow?listHashes((await client.query(MASTERS_KEY_SQL,[MASTER_NAMES])).rows,Number(row.n)>0):null;
   const hashKey=hashes?fingerprint('masters',Object.entries(hashes).sort(([a],[b])=>a<b?-1:a>b?1:0)):null;
   if(hashKey&&held?.hashKey===hashKey){stats.sameKey++;held.mark=mark;return {...held.value,kept:true,changed:[]};}
-  const {shifts,mastersJson}=await read(client),value={shifts,mastersJson,mastersKey:hashKey??fingerprint(mastersJson)};
+  const {shifts,mastersJson}=await read(client),value={shifts,mastersJson,mastersKey:hashKey??fingerprint(mastersJson),
+   ...(hashes?{peopleKey:partKey('masters-people',hashes,EMPLOYEE_LISTS),restKey:partKey('masters-rest',hashes,MASTER_NAMES.slice(0,2))}:{})};
   stats.reads++;
   const changed=held?.hashes&&hashes?[...new Set([...Object.keys(held.hashes),...Object.keys(hashes)])].filter(name=>held.hashes[name]!==hashes[name]).sort():[];
   if(changed.length)stats.lastChange={at:new Date().toISOString(),lists:changed};
@@ -260,7 +267,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  readyAnswers=answerCache===attendanceAnswerCache?attendanceReadyAnswers:answerCache,
  // dayPieces: the store of the HR feed's built days, packed (29 Nov 2026: its own, so a month read for the roster cannot
  // push out the weeks the attendance screens keep). The same rule for a test that gives one store.
- dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,keptMasters=null,readTimes=attendanceReadTimes,otDates=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches}),
+ dayPieces=answerCache===attendanceAnswerCache?attendanceDayPieces:answerCache,
+ // weekPeople: the store of the questions of the kept weeks (6 Dec 2026; server/rules/attendance-week-people.mjs).
+ weekPeople=answerCache===attendanceAnswerCache?attendanceWeekPeople:answerCache,keptMasters=null,readTimes=attendanceReadTimes,otDates=answerCache,otDays=answerCache===attendanceAnswerCache?otDayCards:null,otTimes=otWeekReadTimes,readPunches=createAttendancePunches({pool,hrPunches:createHrEmployeeSync({pool}).biometricPunches}),
  // prebuild: Stage 2 on (REPORT_PREBUILD, default on). Off, the reads are those of before Stage 2: the database tier is off,
  // yesterday and today are built at every open and the views keep no week (the way back if a key ever misses something).
  // keep: the database tier of the stores below (mis_report_kept). clock: the time of a read.
@@ -285,9 +294,15 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // The register's weeks and the HR feed's days, the same way.
  const keptWeeks=answerCache?createKeptPieces({pool,memory:answerCache,family:'attendance-week',keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep,version:rulesVersion}):null;
  const keptDays=dayPieces?createKeptPieces({pool,memory:dayPieces,family:'attendance-day',keepMs:ATTENDANCE_DAY_KEEP_MS,enabled:keep,version:rulesVersion}):null;
+ // Who each kept week of the register asks the Employee master for, kept the same way (6 Dec 2026), and the mark of the
+ // answers last worked out for a week (by the week's base key, with the employee lists it was worked out against), so a
+ // read asks a worker for the marks again only after an employee list changed.
+ const keptPeople=answerCache&&weekPeople?createKeptPieces({pool,memory:weekPeople,family:'attendance-week-people',keepMs:ATTENDANCE_PEOPLE_KEEP_MS,enabled:keep,version:rulesVersion}):null;
+ const peopleMarks=new Map(),rememberMark=(base,people,mark)=>{peopleMarks.delete(base);peopleMarks.set(base,{people,mark});if(peopleMarks.size>4000)peopleMarks.delete(peopleMarks.keys().next().value);};
+ const peopleStats={checked:0,same:0,moved:0,outside:0,failed:0};
  // The Manpower views' weeks (see readWeeks), one family per view (manpower-category, manpower-performance, ...).
  const keptViews=viewWeeks?new Map(Object.keys(MANPOWER_VIEWS).map(view=>[view,createKeptPieces({pool,memory:viewWeeks,family:'manpower-'+view,keepMs:ATTENDANCE_WEEK_KEEP_MS,enabled:keep,version:rulesVersion})])):null;
- const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays,...(keptViews?keptViews.values():[])].filter(Boolean);
+ const keptStores=[keptOt,keptOtCards,keptWeeks,keptDays,keptPeople,...(keptViews?keptViews.values():[])].filter(Boolean);
  const otSeen=new Map(),rememberOt=(slot,parts)=>{otSeen.delete(slot);otSeen.set(slot,parts);if(otSeen.size>4000)otSeen.delete(otSeen.keys().next().value);};
  // The order the OT readings began in (see readOtWeeks): the step thread never replaces a reading with an older one.
  let otReadingSeq=0;
@@ -562,7 +577,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,[filters.from,filters.to,req.logBookScope.sites]);
    if(attendance.length>50000)throw Object.assign(new Error('This range contains too many attendance entries. Select a shorter date range.'),{status:400});
    watch.mark('entries');
-   const {shifts,mastersJson,mastersKey,kept:mastersKept}=await keptMasters(client);
+   const {shifts,mastersJson,mastersKey,peopleKey,restKey,kept:mastersKept}=await keptMasters(client);
    watch.mark('masters');
    const batches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.contextFrom,filters.contextTo])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
@@ -685,6 +700,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     steps=watch.done({...about,from:missing.length?'build':'kept days',dates:plans.length,datesFound:plans.length-missing.length,datesBuilt:claims.length,ahead,mastersKept});
     return text;
    }
+   const byPeople=Boolean(keptPeople&&peopleKey&&restKey),weekKey=(base,mark)=>fingerprint('attendance-week',base,mark);
    const plans=attendanceWindows(filters.from,filters.to).map(window=>{const range=manpowerFilters(window);
     return {window,range,days:lockedSignedDays(signatures,{from:range.contextFrom,to:range.contextTo},locked),attendance:present.filter(r=>r.date>=window.from&&r.date<=window.to),punched:punchKeysBetween(punched,range.contextFrom,range.contextTo),hrChanges:hrAbsent.filter(c=>c.date>=range.contextFrom&&c.date<=range.contextTo),kept:Boolean(answerCache)&&keepsDate(window.to),old:window.to<keepBefore};});
    for(const plan of plans){
@@ -692,26 +708,72 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     const weekBatches=batches.filter(b=>b.report_date>=plan.range.contextFrom&&b.report_date<=plan.range.contextTo).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
     const weekDates=[];for(let date=plan.window.from;date<=plan.window.to;date=nextReportDate(date))weekDates.push(date);
     // Every list in one fixed order (review, 4 Dec 2026): rows that come back in another order give the same key.
-    plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,inOrder(siteNames),weekBatches,inOrder(plan.days.map(d=>[d.site,d.date,d.signature])),plan.linksJson,
-     inOrder(plan.attendance),inOrder(plan.punched),inOrder(plan.hrChanges),clockMark(shifts,weekDates,now));
+    const parts=[inOrder(siteNames),weekBatches,inOrder(plan.days.map(d=>[d.site,d.date,d.signature])),plan.linksJson,
+     inOrder(plan.attendance),inOrder(plan.punched),inOrder(plan.hrChanges),clockMark(shifts,weekDates,now)];
     plan.slot=fingerprint('attendance-week-slot',hr,scope.sites??null,plan.range);
+    // 6 Dec 2026 (owner: "make the month read faster also"): a kept week is keyed by everything above, by the Equipment and
+    // Shift masters (restKey) and by the people it names (server/rules/attendance-week-people.mjs), not by the whole employee
+    // lists: on live every edit of anybody in them (several an hour) had every week of every date built again, 41 s a month.
+    // base: the key without the people; the week's questions are kept under it, and the mark of their answers completes the
+    // key below. Without the list hashes, or for a week that is not kept, the whole masters key as before.
+    if(byPeople&&plan.kept){plan.base=fingerprint('attendance-week-base',hr,scope.sites??null,plan.range,restKey,...parts);plan.people=fingerprint('attendance-week-people',plan.base);}
+    else plan.key=fingerprint('attendance-week',hr,scope.sites??null,plan.range,mastersKey,...parts);
    }
-   const answerKey=fingerprint(otPay?'attendance-answer-ot-pay':'attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes,...(sheet?[sheet]:[]));
    watch.mark('keys');
-   const ready=readyAnswers?.get(answerKey);
+   // The mark of each week's people: remembered while the employee lists are the same; after an edit of them one worker
+   // build works the marks out again against the lists as they are now (the main thread never unpacks the masters).
+   const based=plans.filter(plan=>plan.base);
+   if(based.length){
+    await keptPeople.load(client,based.map(plan=>plan.people));
+    const ask=[];
+    for(const plan of based){
+     plan.questions=keptPeople.get(plan.people);
+     if(!plan.questions)continue;
+     const held=peopleMarks.get(plan.base);
+     if(held?.people===peopleKey)plan.key=weekKey(plan.base,held.mark);else ask.push([plan,held?.mark]);
+    }
+    if(ask.length){
+     // A check that fails (a kept list that cannot be read) never fails the read: such a week is built, as one with no
+     // list kept, and its list is kept again. It is counted for /api/health.
+     const marks=await buildInWorker('attendance-people',{mastersJson,lists:ask.map(([plan])=>plan.questions)}).catch(()=>null);
+     ask.forEach(([plan,before],i)=>{
+      if(typeof marks?.[i]!=='string'||!marks[i]){peopleStats.failed++;plan.questions=null;return;}
+      peopleStats.checked++;if(before)peopleStats[before===marks[i]?'same':'moved']++;
+      rememberMark(plan.base,peopleKey,marks[i]);plan.key=weekKey(plan.base,marks[i]);
+     });
+    }
+    watch.mark('people');
+   }
+   // A week whose questions are not kept yet has no key until it is built; no finished answer can hold it.
+   const answerKeyOf=()=>fingerprint(otPay?'attendance-answer-ot-pay':'attendance-answer',hr,scope.sites??null,filters,plans.map(p=>p.key),[...locked].sort(),only,cutSite,hrTimes,...(sheet?[sheet]:[]));
+   const ready=plans.every(plan=>plan.key)?readyAnswers?.get(answerKeyOf()):null;
    if(ready){await client.query('COMMIT');client.release();client=null;steps=watch.done({...about,from:'kept answer',mastersKept});return ready;}
-   if(keptWeeks)await keptWeeks.load(client,plans.filter(plan=>plan.kept).map(plan=>plan.key));
+   if(keptWeeks)await keptWeeks.load(client,plans.filter(plan=>plan.kept&&plan.key).map(plan=>plan.key));
    const weeks=[];let weeksKept=0;
    for(const plan of plans){
-    const kept=plan.kept?keptWeeks.get(plan.key):null;
+    const kept=plan.kept&&plan.key?keptWeeks.get(plan.key):null;
     if(kept){weeksKept++;weeks.push(Promise.resolve({window:plan.window,json:kept}));continue;}
     const read=await lockedDayCards(client,{from:plan.range.contextFrom,to:plan.range.contextTo},{sites,locked,signatures,useStore:useDayStore,asText:true});
     watch.mark('cards');
     // One week is built at a time, so a month of cards is never held at once.
     if(building)await building;
     watch.mark('build');
-    building=buildInWorker('attendance-week',{cardsJson:read.cardsJson,linksJson:plan.linksJson,mastersJson,attendance:plan.attendance,batches,filters:plan.range,hr,scope,punched:plan.punched,hrChanges:plan.hrChanges,now})
-     .then(json=>{if(plan.kept)keptWeeks.set(plan.key,json,ATTENDANCE_WEEK_KEEP_MS,{slot:plan.slot,date:plan.window.to,sites:scope.sites});return {window:plan.window,json};});
+    building=buildInWorker('attendance-week',{cardsJson:read.cardsJson,linksJson:plan.linksJson,mastersJson,attendance:plan.attendance,batches,filters:plan.range,hr,scope,punched:plan.punched,hrChanges:plan.hrChanges,now,...(plan.base?{people:true}:{})})
+     .then(built=>{
+      const json=typeof built==='string'?built:built.json;
+      if(plan.base){
+       // The build names its people and the mark of their answers: the week is kept by that mark, and its questions under
+       // its base key. A build that asked for somebody outside its list (none does) keeps no list: its week is built at
+       // every read, as a week that is not kept, and counted for /api/health.
+       const people=typeof built==='string'?null:built.people;
+       if(people?.digest&&typeof people.questions==='string'){
+        plan.key=weekKey(plan.base,people.digest);rememberMark(plan.base,peopleKey,people.digest);
+        if(!plan.questions)keptPeople.set(plan.people,people.questions,ATTENDANCE_PEOPLE_KEEP_MS,{slot:fingerprint('attendance-week-people-slot',plan.slot),date:plan.window.to,sites:scope.sites});
+       }else{peopleStats.outside++;plan.key=fingerprint('attendance-week',plan.base,'every employee line',peopleKey);}
+      }
+      if(plan.kept)keptWeeks.set(plan.key,json,ATTENDANCE_WEEK_KEEP_MS,{slot:plan.slot,date:plan.window.to,sites:scope.sites});
+      return {window:plan.window,json};
+     });
     // A build that fails while the next week is read is reported when it is awaited, not as an unhandled error.
     building.catch(()=>{});
     weeks.push(building);
@@ -723,9 +785,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    watch.mark('build');
    // The weeks are joined and the answer written as JSON text on the worker too; it is sent as it is.
    const text=await buildInWorker('attendance-answer',{weeks:built,filters,hr,scope,locked:[...locked],only,otPay,site:cutSite,hrTimes,sheet});
-   readyAnswers?.set(answerKey,text,plans.every(p=>p.old)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
+   readyAnswers?.set(answerKeyOf(),text,plans.every(p=>p.old)?ATTENDANCE_WEEK_KEEP_MS:ATTENDANCE_RECENT_KEEP_MS);
    watch.mark('answer');
-   steps=watch.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept});
+   steps=watch.done({...about,from:weeksKept===plans.length?'kept weeks':'build',weeks:plans.length,weeksKept,mastersKept,byPeople});
    return text;
    }catch(error){
     // Dates this read had claimed and not built are given up, so no other read waits for them.
@@ -843,5 +905,5 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // kept: the database tier of the stores (flush: every write queued so far made; stats: per store).
- return {hrFeedDays,attendanceRead,sheetDuties,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null}};
+ return {hrFeedDays,attendanceRead,sheetDuties,warm,otReading,kept:{flush:()=>Promise.all(keptStores.map(store=>store.flush())),stats:()=>keptStores.map(store=>store.stats()),masters:()=>keptMasters.stats?.()??null,people:()=>({...peopleStats})}};
 }

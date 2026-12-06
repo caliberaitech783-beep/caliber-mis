@@ -8,7 +8,7 @@ import {A_FORM_MASTER,A_FORM_MAX_LINES,readAFormSheet,planAFormMaster,aFormLine,
 import {employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
-import {aFormPerson,aFormLineState,A_FORM_SETTLED_STATES} from '../../shared/a-form-people.mjs';
+import {aFormPerson,aFormPersonFacts,aFormLineState,A_FORM_SETTLED_STATES} from '../../shared/a-form-people.mjs';
 
 const LINES_SQL='SELECT id,record_data FROM master_records WHERE master_name=$1 ORDER BY id';
 const INSERT_SQL='INSERT INTO master_records(master_name,record_data) SELECT $1,d FROM jsonb_array_elements($2::jsonb) AS d';
@@ -87,9 +87,22 @@ export function registerAFormMaster(app,{pool,requireSession,requireAdministrato
    details:{lines:result.summary.lines,added:result.summary.added,changed:result.summary.changed,removed:result.summary.removed,linesLeftOut:sheet.problems.length}};
   res.json(result);
  }));
+ // Fetch (owner, 6 Dec 2026, of typed IDs: "fetch option not given", "no detail of driver given"): what Employee Master
+ // says of a CMLL id before a line is typed for it, and the A Form lines that id already has. Reads only.
+ app.post('/api/employee-master/a-form/person',...protect,wrap(async(req,res)=>{
+  req.audit=false;
+  const number=employeeNumber(req.body?.employeeId),siteName=hrSiteName(req.body?.site)||'';
+  if(!number)throw fail(400,'Enter the CMLL id, for example CMLL12345.');
+  const rows=(await pool.query(LINES_SQL,[A_FORM_MASTER])).rows;
+  res.set('Cache-Control','no-store').json({person:aFormPersonFacts(await readAFormPeople(pool),number,siteName?canonicalSiteName(siteName):''),
+   lines:rows.filter(row=>employeeNumber(row.record_data?.employeeId)===number).map(row=>({site:String(row.record_data?.site||''),aFormNo:String(row.record_data?.aFormNo||'')}))});
+ }));
  // One line typed on the page: a new line, or the A Form no. of the line that CMLL id already has at that site.
+ // A CMLL id nobody holds in Employee Master is refused (6 Dec 2026); the A Form Excel still keeps such lines, unused.
  app.post('/api/employee-master/a-form/line',...protect,wrap(async(req,res)=>{
-  const line=aFormLine(req.body),client=await pool.connect();
+  const line=aFormLine(req.body);
+  if(!aFormPerson(await readAFormPeople(pool),line.number).known)throw fail(400,line.data.employeeId+' is not in Employee Master. Check the number; a new employee is added in HR Pulse.');
+  const client=await pool.connect();
   try{
    await client.query('BEGIN');
    await client.query('SELECT pg_advisory_xact_lock(709224110)');

@@ -36,6 +36,16 @@ export default function AFormMaster({session}){
  const [data,setData]=useState({lines:[],total:0,page:0,pageSize:100,sites:[],counts:null}),[q,setQ]=useState(''),[site,setSite]=useState(''),[only,setOnly]=useState(''),[page,setPage]=useState(0);
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[preview,setPreview]=useState(null),[sure,setSure]=useState(false),[reload,setReload]=useState(0);
  const [line,setLine]=useState({aFormNo:'',employeeId:'',site:''});
+ // Fetch (owner, 6 Dec 2026): the CMLL id typed is read in Employee Master, and the line is saved only for an id that was
+ // fetched and found. fetched: {asked, site, person, lines}.
+ const [fetched,setFetched]=useState(null);
+ const typedId=line.employeeId.trim().toUpperCase().replace(/\s+/g,''),person=fetched&&fetched.asked===typedId&&fetched.site===line.site?fetched.person:null;
+ const fetchPerson=async()=>{
+  setBusy('Fetching from Employee Master…');setError('');setNotice('');setFetched(null);
+  try{const answer=await api('/person',{method:'POST',body:{employeeId:typedId,site:line.site}});setFetched({...answer,asked:typedId,site:line.site});}
+  catch(e){setError(e.message);}
+  finally{setBusy('');}
+ };
  const file=useRef(),sheet=useRef(null);
  const api=async(path,{method='GET',body}={})=>{
   const response=await fetch('/api/employee-master/a-form'+path,{method,headers:{Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
@@ -127,8 +137,14 @@ export default function AFormMaster({session}){
    <label>A Form no.<input value={line.aFormNo} maxLength={60} onChange={e=>setLine(v=>({...v,aFormNo:e.target.value}))} placeholder="for example 467" required/></label>
    <label>CMLL id<input value={line.employeeId} maxLength={20} onChange={e=>setLine(v=>({...v,employeeId:e.target.value}))} placeholder="for example CMLL12345" required/></label>
    <label>Site<select value={line.site} onChange={e=>setLine(v=>({...v,site:e.target.value}))} required><option value="">Choose the site</option>{SITES.map(name=><option key={name}>{name}</option>)}</select></label>
-   <button type="submit" disabled={Boolean(busy)}>Add or correct this line</button>
+   <button type="button" disabled={Boolean(busy)||!typedId} onClick={fetchPerson}>Fetch</button>
+   <button type="submit" disabled={Boolean(busy)||!person?.found} title={person?.found?'':'Fetch the CMLL id first'}>Add or correct this line</button>
   </form>
+  {person?<p role="status" className={'a-form-person '+(!person.found?'a-form-person-bad':person.atSite?'a-form-person-ok':'a-form-person-warn')}>
+    <strong>{person.employeeId} in Employee Master:</strong> {person.found?<>{person.name||'no name'} · {person.designation||'no designation'} · {person.siteLabel||'no site'} · <strong>{person.status}</strong></>:<strong>Not in Employee Master. Check the number; a new employee is added in HR Pulse.</strong>}
+    {fetched.lines.length>0&&<> · A Form lines this id already has: {fetched.lines.map(held=>held.site+' '+(held.aFormNo||'(no A Form no.)')).join('; ')}</>}
+   </p>
+   :<p className="a-form-person">Write the CMLL id, choose the site and press Fetch: the name, designation, site and status in Employee Master are shown here, and the line is saved only for an id that was found.</p>}
   <div className="employee-search">
    <label>Search<input placeholder="A Form no., CMLL id or name" value={q} onChange={e=>{setQ(e.target.value);setPage(0);}}/></label>
    <label>Site<select value={site} onChange={e=>{setSite(e.target.value);setPage(0);}}><option value="">All sites</option>{data.sites.map(name=><option key={name}>{name}</option>)}</select></label>
