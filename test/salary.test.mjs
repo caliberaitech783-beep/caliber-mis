@@ -203,6 +203,15 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
  // Only real changes are saved.
  assert.deepEqual([pickChanges(saved,{skill:'A'}),pickChanges(saved,{skill:'D'}),pickChanges(fresh,{}),pickChanges(fresh,{scheme:'HPC'})],[false,true,false,true]);
  assert.deepEqual([sitePtState('MH'),sitePtState('MP'),sitePtState('UP'),sitePtState(undefined)],['Maharashtra','Madhya Pradesh','None','None']);
+ // Owner, 6 Dec 2026: "MP default for NCL" (Jayant and Dudhichua are in Singrauli, MP; the region list marks NCL UP).
+ assert.deepEqual([sitePtState('UP','NCL'),sitePtState('MH','WCL'),sitePtState('UP','XYZ')],['Madhya Pradesh','Maharashtra','None']);
+ // A line the salary master built itself takes the site's PT state in place of the None it was given before; HR's own
+ // line, a state HR Pulse sends and a state already saved stay.
+ const builtNone={origin:'hr',scheme:'FIX',fixedSalary:30000,ptState:'None',messUnit:'none',messAmount:0};
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000},existing:builtNone,ptState:'Madhya Pradesh'}).ptState,'Madhya Pradesh');
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000},existing:{...builtNone,ptState:'Maharashtra'},ptState:'Madhya Pradesh'}).ptState,'Maharashtra');
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000,ptState:'Maharashtra'},existing:builtNone,ptState:'Madhya Pradesh'}).ptState,'Maharashtra');
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000},existing:{...builtNone,origin:'manual'},ptState:'Madhya Pradesh'}).ptState,'None');
  const page=source('src/salary-processing.jsx');
  assert.match(page,/aria-label=\{`Scheme of \$\{r\.name\}`\}/,'every line has a scheme dropdown');
  assert.match(page,/fixedScheme\(current\(r,'scheme'\)\)\?'—'/,'Non-HPC and Site Staff lines show skill as not applicable');

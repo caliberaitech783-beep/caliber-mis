@@ -191,7 +191,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   return hrKept;
  }
  const readRules=async(db=pool)=>new Map((await db.query('SELECT * FROM mis_salary_designation_rules')).rows.map(row=>[row.designation_key,ruleOut(row)]));
- const ptOf=site=>sitePtState(REGION_DATA.find(region=>region.sites.includes(site))?.state);
+ const ptOf=site=>{const region=REGION_DATA.find(region=>region.sites.includes(site));return sitePtState(region?.state,region?.code);};
  // The copy of HR Pulse's details as it is kept at this moment, never waited for (Payroll Dashboard): one older than
  // its keep time is asked again behind, and a server that has not read HR Pulse yet says so.
  function hrKeptNow(){
