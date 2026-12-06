@@ -205,7 +205,7 @@ test('the screen saves every Check, lists the saved checks first and says the ve
  assert.match(page,/if\(has\)return sendTick\(\{key,sorted:false,remark:'',tabKey,id\}\)/,'taking a tick off asks nothing');
  assert.match(list,/export function ReasonDialog\(/);assert.match(list,/role="dialog" aria-modal="true" aria-label=\{title\}/);
  assert.match(list,/disabled=\{busy\|\|short\}/,'Delete stays off until the reason is long enough');
- assert.match(page,/Nothing is changed in Pulse-II/);
+ assert.match(page,/A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP/);
  assert.match(list,/Show deleted/);assert.match(list,/title="Saved checks · Site Sheet vs Trip Card"/);
  assert.match(run,/const sheets=resultFirst\?\[resultSheet\(view,\{sortedLines,fileName,checkedAt\}\),\.\.\.detail\.map\(sheet=>\(\{\.\.\.sheet,backTo:'RESULT'\}\)\)\]:detail;/,'without resultFirst the workbook is as before');
 });

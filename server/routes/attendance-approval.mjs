@@ -24,6 +24,12 @@ const LOCK_GUARD=`
   $f$SELECT EXISTS(SELECT 1 FROM mis_attendance_locked_sites WHERE site=lower(btrim(p_site)) AND book_date=p_date)$f$;
  CREATE OR REPLACE FUNCTION mis_attendance_lock_guard() RETURNS trigger LANGUAGE plpgsql AS $g$
  BEGIN
+  -- Site Sheet vs Trip Card (owner, 6 Dec 2026): the OTP of Mohit Chadda / Manish Chadda changes attendance on a frozen or
+  -- locked day directly. Only a Present entry, only in the transaction that checked that OTP (hr-attendance-change.mjs).
+  IF TG_TABLE_NAME='mis_shift_attendance' AND current_setting('mis.director_otp_change',true)='1' THEN
+   IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+   RETURN NEW;
+  END IF;
   -- A card's own content, site, date, machine or deletion is what a lock keeps; housekeeping columns (a search key
   -- filled in later, a counter) may still be written.
   -- Nested: the inner test names card columns, so it must only be planned for mis_log_books.

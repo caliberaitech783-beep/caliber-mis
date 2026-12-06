@@ -100,7 +100,7 @@ test('the tab sits just beside Attendance Month-wise; Attendance Sheet Mismatch 
  assert.match(screen,/:siteSheet\?<SiteSheetTripCard session=\{session\} ReportSection=\{ReportSection\}\/>:<AttendanceSheetMismatch session=\{session\} ReportSection=\{ReportSection\}\/>/);
  assert.match(screen,/sheetCheck=reportId==='attendance-sheet'\|\|siteSheet\|\|tripBio/,'neither upload tab starts the Manpower read');
  const page=read('../src/site-sheet-trip-card.jsx');
- assert.match(page,/accept="\.xlsx,\.xlsm,\.xlk"/);assert.match(page,/Nothing is changed in Pulse-II/);
+ assert.match(page,/accept="\.xlsx,\.xlsm,\.xlk"/);assert.match(page,/A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP/);
  for(const step of ["'Step 1 · '","'Step 2 · '","'Step 3 · '","'Step 4 · '"])assert.ok(page.includes(step),step);
  assert.match(page,/<DateShiftGrid /);
 });

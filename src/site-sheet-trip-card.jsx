@@ -32,6 +32,8 @@ import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx
 import {downloadBlob} from './download-history.mjs';
 import {ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
 import {checkCounts,checkVerdict,lineSortKey,namesNotRead,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
+import {ChangeBar,ChangesMade,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
+import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
 
@@ -152,6 +154,37 @@ export default function SiteSheetTripCard({session,ReportSection}){
  };
  const done=view?{...view,name:run.done.name}:null,result=view?.result;
  const lines=view?.lines||[];
+ // Owner, 6 Dec 2026: ticked lines of any colour are changed in Pulse-II with one OTP of Mohit Chadda / Manish Chadda
+ // (src/site-sheet-otp-change.jsx). ticked: {book|lineSortKey: true}; made: the live changes of this site and dates.
+ const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],error:'',ticked:{}}),[changed,setChanged]=useState('');
+ const tickKey=line=>book+'|'+lineSortKey(line);
+ const tickedLines=useMemo(()=>lines.filter(l=>ticked[book+'|'+lineSortKey(l)]),[lines,ticked,book]);
+ const doneSite=run.done?.site||'',rangeFrom=data?.range.from||'',rangeTo=data?.range.to||'';
+ useEffect(()=>{
+  if(!doneSite||!rangeFrom)return setMade({list:[],error:'',ticked:{}});
+  let live=true;
+  sheetChangesApi.list(session,{site:doneSite,from:rangeFrom,to:rangeTo}).then(list=>live&&setMade({list,error:'',ticked:{}}),e=>live&&setMade({list:[],error:e.message,ticked:{}}));
+  return()=>{live=false;};
+ },[data,doneSite,rangeFrom,rangeTo,session.token]);
+ // Tentative loss and profit (owner, 6 Dec 2026): the per-day rates of the sheet's people, given only to a login that
+ // may see the site's salary (Office HR, RHR, Director, MIS administrator); null for everyone else, and nothing is shown.
+ const [rates,setRates]=useState(null);
+ const sheetPeople=tab.file.sheet?.people;
+ useEffect(()=>{
+  setRates(null);
+  if(!doneSite||!rangeFrom||!sheetPeople?.length)return;
+  let live=true;
+  sheetChangesApi.rates(session,{site:doneSite,from:rangeFrom,to:rangeTo,ids:sheetPeople.map(p=>p.id)}).then(answer=>live&&setRates(answer.allowed?answer.rates||{}:null),()=>{});
+  return()=>{live=false;};
+ },[doneSite,rangeFrom,rangeTo,sheetPeople,session.token]);
+ // After the OTP: Pulse-II is read again for the same sheet, so the changed lines drop off the mismatch by themselves.
+ const afterChange=async answer=>{
+  const key=book,held=tabs[key];
+  setChange(null);setTicked({});
+  setChanged([answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'. Compared with Pulse-II again.');
+  try{const fresh=await readSiteSheetData({sheet:held.file.sheet,site:held.run.done.site,session});patch(key,t=>t.run.done?{run:{...t.run,done:{...t.run.done,data:fresh}}}:{});}
+  catch(error){patch(key,t=>({run:{...t.run,error:'The change is made. Pulse-II could not be read again: '+error.message+' Open the check again.'}}));}
+ };
  // The verdict is of the whole sheet in the dates compared, every batch; it is said before the steps.
  const verdict=useMemo(()=>view?checkVerdict(checkCounts(view,sortedLines)):null,[view,sortedLines]);
  const setChoice=change=>patch(book,t=>({filter:{...t.filter,...change},pick:noPick}));
@@ -188,8 +221,9 @@ export default function SiteSheetTripCard({session,ReportSection}){
   ...(isAll?[]:[{key:'book',label:'Sheet P, belongs to another log book',value:r=>r.book,render:r=><button type="button" className="ssc-num ssc-teal" disabled={!r.book} aria-pressed={pick.others} aria-label={'Sheet P, belongs to another log book · '+many(r.book,'person','people')} onClick={()=>setPick(p=>({...p,others:!p.others}))}>{r.book}<small>{r.book===1?'person':'people'}</small></button>}])];
  const exported=dateShiftExport(grid,{count:r=>r.total,countLabel:'people',boxes,shiftLabel:shiftName,dayColumns});
  // A box is one date and shift: those two columns show only when every date is open.
- const step3Columns=[...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
-  col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[]),
+ const step3Columns=[{key:'pick',label:'Tick',value:()=>'',render:r=><input type="checkbox" aria-label={'Tick '+r.id+' '+r.dateLabel} checked={Boolean(ticked[tickKey(r)])} onClick={event=>event.stopPropagation()} onChange={event=>setTicked(all=>{const next={...all};if(event.target.checked)next[tickKey(r)]=true;else delete next[tickKey(r)];return next;})}/>},
+  ...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
+  col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),...(rates?[{key:'money',label:'Tentative amount',value:r=>lineMoneyWords(r,rates)}]:[]),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[]),
   // A line of a saved check is ticked once it is corrected; the tick stays when the sheet is compared again.
   ...(savedNow?[{key:'tick',label:'Sorted out',value:r=>r.tick?'Sorted · '+r.tick.by+(r.tick.remark?' · '+r.tick.remark:''):'',
    render:r=><button type="button" className={'ssc-tick'+(r.tick?' ssc-ticked':'')} aria-pressed={Boolean(r.tick)} title={r.tick?'Sorted by '+r.tick.by+(r.tick.remark?' · '+r.tick.remark:'')+' · press to take the tick off':'Tick once this line is corrected'} onClick={event=>{event.stopPropagation();tick(r);}}>{r.tick?'✓ Sorted':'Mark sorted'}</button>}]:[])];
@@ -201,10 +235,11 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const where=pick.all?'All dates':dmy(pick.date)+' · '+shiftName(pick.shift);
 
  return <div className="asc-page ssc-page">
-  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under Saved checks, with only the EMP. ID, name, designation and marks of the sheet. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under Saved checks, with only the EMP. ID, name, designation and marks of the sheet. A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP of {CORRECTION_OTP_NAME}.</p>
   <SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved}/>
   {ask?.kind==='delete'&&<ReasonDialog key={'delete-'+ask.row.id} title="Delete this saved check?" about={ask.row.site+' · '+ask.row.book+' · '+ask.row.period+'. It is kept under Show deleted with your name, the time and this reason; nothing is erased.'} label="Why is it deleted?" min={DELETE_REASON_MIN} confirmLabel="Delete the check" danger busy={ask.busy} error={ask.error} onConfirm={confirmDelete} onCancel={()=>setAsk(null)}/>}
   {ask?.kind==='sorted'&&<ReasonDialog key={'sorted-'+ask.key} title="Mark this mismatch sorted?" about={[ask.line.id,ask.line.name||ask.line.pulseName,dmy(ask.line.date)].filter(Boolean).join(' · ')+'. The tick stays when this check is compared again.'} label="How was it corrected? (optional)" confirmLabel="Mark sorted" busy={ask.busy} error={ask.error} onConfirm={confirmTick} onCancel={()=>setAsk(null)}/>}
+  {change&&<OtpChangeDialog key={'change-'+change.to} rates={rates} session={session} site={doneSite} to={change.to} lines={tickedLines} changes={change.changes||[]} onDone={afterChange} onCancel={()=>setChange(null)}/>}
   <section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
    <div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">
@@ -281,9 +316,14 @@ export default function SiteSheetTripCard({session,ReportSection}){
      isPicked={r=>!pick.all&&pick.date===r.date&&pick.shift===r.shift} pickedBox={pick.box} allPicked={pick.all} ariaLabel={name+' trip card against the sheet by date and shift'}
      emptyMessage={lines.length?'Nothing this way.':'No date of this sheet differs from Pulse-II '+name+' trip cards.'}/>
    </ReportSection>
-   {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(r.tick?' ssc-row-sorted':'')+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
+   {changed&&<p className="asc-note" role="status">{changed}</p>}
+   {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day. Tick lines and press Make Present or Make Absent under this step to change them in Pulse-II with the OTP of '+CORRECTION_OTP_NAME+'.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(r.tick?' ssc-row-sorted':'')+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
     :lines.length?<p className="ssc-notice">Press a box in the date by shift table to see its people, then a person for his days.</p>:null}
+   {rates&&<MoneyLine lines={lines} rates={rates}/>}
+   {opened&&<ChangeBar rates={rates} ticked={tickedLines} shown={listed.length} onTickShown={()=>setTicked(all=>({...all,...Object.fromEntries(listed.map(l=>[tickKey(l),true]))}))} onClear={()=>setTicked({})} onAsk={to=>setChange({to})}/>}
    {person&&<ReportSection key={'ssc-person-'+book+'-'+done.name+'-'+person.row} title={'Step 4 · '+(person.name||person.id)+' · '+person.id+' · day by day'} category="site-sheet-trip-card-person" description={(person.designation||'')+' · Row '+person.row+' of the '+name+' sheet · every date of the sheet, the mark beside Pulse-II.'} rows={days} columns={step4Columns} rowKey={r=>r.id} rowClassName={r=>STATE_TONE[r.state]?'ssc-row-'+STATE_TONE[r.state]:''} recordDateFilter={false}/>}
+   {made.error&&<p className="asc-error" role="alert">The changes made with the Director OTP could not be read: {made.error}</p>}
+   {made.list.length>0&&<ChangesMade ReportSection={ReportSection} site={result.site} period={dmy(rangeFrom)+' to '+dmy(rangeTo)} changes={made.list} ticked={made.ticked} onTick={(id,on)=>setMade(m=>({...m,ticked:{...m.ticked,[id]:on}}))} onTakeBack={changes=>setChange({to:'back',changes})}/>}
   </>}
  </div>;
 }

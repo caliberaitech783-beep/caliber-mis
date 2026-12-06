@@ -12,11 +12,16 @@
 // 29 Nov 2026) is not changed; a Director reopens it with an OTP first.
 import {randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {HR_PRESENT_KIND,HR_PRESENT_REASON,HR_TIME_MARKS,marksOfTrack,hrChangeInput,hrChangeOtpMessage,hrChangeDoneMessage,presentRemarks} from '../../shared/hr-attendance-change.mjs';
+import {HR_PRESENT_KIND,HR_PRESENT_REASON,HR_TIME_MARKS,HR_CHANGE_FROM,marksOfTrack,hrChangeInput,hrChangeOtpMessage,hrChangeDoneMessage,presentRemarks,personToken,indiaToday} from '../../shared/hr-attendance-change.mjs';
 import {ATTENDANCE_LOCKED_SQLSTATE,approversFor,siteKey,siteLabel,siteRegion} from '../../shared/attendance-approval.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
+import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_CHANGE_SOURCE,sheetLineOps,sheetPresentRemarks,sheetChangeOtpText,sheetChangeMoney} from '../../shared/site-sheet-otp-change.mjs';
+import {hpcRate,monthDaysOf} from '../../shared/salary-calc.mjs';
+import {salaryRole} from '../../shared/salary-approval.mjs';
+import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
+import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {sanctionResultLogins,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
 import {buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
 
@@ -33,6 +38,11 @@ export const HR_ATTENDANCE_CHANGE_SCHEMA=`
    ALTER TABLE mis_hr_attendance_changes ADD CONSTRAINT mis_hr_attendance_changes_mark_check CHECK(mark IN ('present','absent','card','times','card-times'));
   END IF;
  END$$;
+ ALTER TABLE mis_hr_attendance_changes ADD COLUMN IF NOT EXISTS batch_id UUID;
+ CREATE TABLE IF NOT EXISTS mis_site_sheet_otp_changes(id UUID PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,ops JSONB NOT NULL,reason TEXT NOT NULL,
+  requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
+ CREATE INDEX IF NOT EXISTS mis_site_sheet_otp_changes_site ON mis_site_sheet_otp_changes(site_key,requested_at DESC);
  CREATE INDEX IF NOT EXISTS mis_hr_attendance_changes_day ON mis_hr_attendance_changes(book_date,site_key);
  CREATE INDEX IF NOT EXISTS mis_hr_attendance_changes_duty ON mis_hr_attendance_changes(site_key,book_date,shift,person,requested_at DESC);`;
 
@@ -41,6 +51,7 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 const text=value=>String(value??'').trim();
+const HR_PRESENCE=['present','absent','card'];
 // The number of a master line, read like recordNumber() (CMPL123 = CMLL123 = 123): the first ID field that holds one.
 const numberOf=field=>`NULLIF(substring(regexp_replace(upper(COALESCE(record_data->>'${field}','')),'[[:space:]/-]','','g') from '^(?:CMPL|CMLL)?0*([1-9][0-9]{0,8})$'),'')`;
 const RECORD_NUMBER=`COALESCE(${numberOf('caliberId')},${numberOf('employeeId')},${numberOf('caliberCode')})`;
@@ -228,7 +239,163 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
    AND (status='used' OR (status='sent' AND expires_at>$3)) ORDER BY book_date,site_key,shift,person,requested_at LIMIT 5001`,[from,to,iso()]);
   return rows.filter(r=>siteAllowed(scope,r.site)).map(publicChange);
  }
- return {request,verify,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
+ // ---- Site Sheet vs Trip Card: many lines changed with ONE OTP of Mohit Chadda / Manish Chadda (owner, 6 Dec 2026) ----
+ // Rules: shared/site-sheet-otp-change.mjs. Every change is a used line of mis_hr_attendance_changes (batch_id), so every
+ // attendance read counts it as it counts a change from HR Pulse. A day frozen or locked by attendance approval is
+ // changed too (his ruling): the transaction says so to the lock trigger (mis.director_otp_change).
+ const dmy=d=>`${d.slice(8,10)}-${d.slice(5,7)}-${d.slice(0,4)}`;
+ const realDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+ async function sheetOps(db,{site,items}){
+  const here=siteKey(site),last=today?today():indiaToday(now()),ops=[],seen=new Set(),people=new Map();
+  const personFor=async change=>people.get(change.person)||people.set(change.person,await personOf(db,change)).get(change.person);
+  for(const item of items){
+   if(item?.changeId!==undefined){
+    if(!/^[0-9a-f-]{36}$/i.test(String(item.changeId)))throw fail(400,'This change could not be found. Open the list again.');
+    const row=(await db.query(`SELECT c.*,c.book_date::text AS date FROM mis_hr_attendance_changes c JOIN mis_site_sheet_otp_changes b ON b.id=c.batch_id
+     WHERE c.id=$1 AND b.site_key=$2 AND c.status='used' AND c.replaced_at IS NULL AND c.mark IN ('present','absent')`,[item.changeId,here])).rows[0];
+    if(!row)throw fail(409,'A change chosen is no longer live. Open the list again.');
+    ops.push({mark:'card',undo:row.mark,siteKey:row.site_key,site:row.site,date:row.date,shift:row.shift,person:row.person,employeeId:row.employee_id,name:row.employee_name||'',record:row.employee_record,ids:[String(row.employee_record)]});
+    continue;
+   }
+   const date=text(item?.date),employee=clean(item?.employeeId,60),at=`${employee||'?'} · ${realDate(date)?dmy(date):'?'}`;
+   if(!realDate(date)||date<HR_CHANGE_FROM||date>last)throw fail(400,at+': the date cannot be changed (trip card attendance runs from 01-11-2026 up to today).');
+   if(!personToken(employee))throw fail(400,'A ticked line has no EMP. ID.');
+   const plan=sheetLineOps({kind:item.kind,to:item.to,shift:item.shift});
+   if(plan.error)throw fail(400,at+': '+plan.error);
+   for(const step of plan.ops){
+    const away=step.where==='away',place=away?clean(item.awaySite,120):site,key=siteKey(place);
+    if(away&&(!key||key===here||/[;|]/.test(place)))throw fail(400,at+': the duty is at more than one other site, or its site is not known. Correct it on the trip card.');
+    const change={siteKey:key,site:siteLabel(place),date,shift:step.shift,person:personToken(employee),mark:step.mark,employee};
+    const person=await personFor(change),state=await held(db,change,person),who=`${person.name||person.employeeId} (${person.employeeId}) · ${dmy(date)}`;
+    if(state.live?.mark==='absent')throw fail(409,who+': this duty was already made Absent with an OTP. Take that back from the list of changes first.');
+    if(step.mark==='present'&&state.entry)throw fail(409,who+': already has a Present entry in Pulse-II for this shift.');
+    if(step.mark==='absent'&&!state.card&&!state.entry)throw fail(409,who+`: Pulse-II holds no trip card and no Present entry at ${change.site}. There is nothing to make Absent.`);
+    const id=[change.siteKey,date,step.shift,change.person].join('|');
+    if(seen.has(id))throw fail(400,who+': this line is ticked twice.');
+    seen.add(id);
+    ops.push({mark:step.mark,where:step.where,kind:item.kind,siteKey:change.siteKey,site:change.site,date,shift:step.shift,person:change.person,employeeId:person.employeeId,name:person.name,record:person.record,ids:person.ids});
+   }
+  }
+  return ops;
+ }
+ // The per-day rate of each person in each month of the dates, from the salary master as it is saved (read only; a line
+ // Salary Processing has not built yet gives none). {number: {'YYYY-MM': rupees a day}}.
+ async function dayRates(db,numbers,months){
+  const out={},list=[...new Set(numbers.map(String).filter(Boolean))];
+  if(!list.length||!months.length||!await hasTable(db,'mis_salary_master'))return out;
+  const {rows}=await db.query('SELECT employee_number AS number,scheme,skill,fixed_salary AS fixed FROM mis_salary_master WHERE employee_number=ANY($1::text[])',[list]);
+  for(const row of rows)for(const month of months){
+   const days=monthDaysOf(month),rate=row.scheme==='HPC'?Number(hpcRate(row.skill,month))||0:days?Number(row.fixed)/days:0;
+   if(rate>0)(out[row.number]??={})[month]=Math.round(rate*100)/100;
+  }
+  return out;
+ }
+ const monthsOf=(from,to)=>{const out=[];for(let m=from.slice(0,7);m<=to.slice(0,7)&&out.length<24;){out.push(m);const [y,mo]=m.split('-').map(Number);m=mo===12?`${y+1}-01`:`${y}-${String(mo+1).padStart(2,'0')}`;}return out;};
+ // The rates for the screen: only for a login that may see the site's salary (Office HR, RHR, Director, MIS administrator).
+ async function sheetRates({site,ids,from,to,scope=null,session=null}){
+  const place=clean(site,120);
+  if(!siteKey(place)||!realDate(from)||!realDate(to)||to<from)throw fail(400,'Choose the site and the dates.');
+  if(!siteAllowed(scope,place))throw fail(403,'This site is outside your assigned access.');
+  if(!Array.isArray(ids)||ids.length>SHEET_MAX_PEOPLE)throw fail(400,`Ask for up to ${SHEET_MAX_PEOPLE} employees at a time.`);
+  const role=salaryRole(await approvers(),lower(session?.login||session?.name),siteLabel(place),isMisAdministrator(session));
+  if(!role.view)return {allowed:false,rates:{}};
+  await ensure();
+  return {allowed:true,rates:await dayRates(pool,ids.map(id=>personToken(id)),monthsOf(from,to))};
+ }
+ // The lines of the OTP message and of the answer: a purple line is one line (present here, the other site not counted).
+ const sheetLines=ops=>ops.filter(op=>op.where!=='away').map(op=>({date:op.date,employee:`${op.employeeId} ${op.name||''}`.trim(),mark:op.mark,kind:op.kind||'',
+  site:op.kind==='away'?ops.find(o=>o.where==='away'&&o.person===op.person&&o.date===op.date)?.site||'':''}));
+ async function sheetRequest({site,items,reason,scope=null,actor,actorName}){
+  const place=clean(site,120),why=clean(reason,500),by=lower(actor);
+  if(!siteKey(place))throw fail(400,'Select the site.');
+  if(!siteAllowed(scope,place))throw fail(403,'This site is outside your assigned access.');
+  if(!by)throw fail(401,'Sign in again.');
+  if(!Array.isArray(items)||!items.length)throw fail(400,'Tick at least one line.');
+  if(items.length>SHEET_CHANGE_MAX)throw fail(400,`Up to ${SHEET_CHANGE_MAX} lines are changed with one OTP. Tick fewer lines.`);
+  if(why.replace(/[^\p{L}]/gu,'').length<SHEET_CHANGE_REASON_MIN)throw fail(400,`Write why this attendance is changed (at least ${SHEET_CHANGE_REASON_MIN} letters).`);
+  if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+  await ensure();
+  const label=siteLabel(place),key=siteKey(place),ops=await sheetOps(pool,{site:place,items});
+  const waiting=(await pool.query(`SELECT id,requested_at FROM mis_site_sheet_otp_changes WHERE site_key=$1 AND requested_by=$2 AND status='sent' ORDER BY requested_at DESC LIMIT 1`,[key,by])).rows[0];
+  if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
+  const id=randomUUID(),otp=generateOtp(),requestedName=clean(actorName,80)||by,lines=sheetLines(ops);
+  // The Directors are told the tentative loss and profit with the OTP (a line taken back is not counted).
+  const priced=ops.filter(op=>op.where!=='away'&&op.mark!=='card').map(op=>({id:op.person,date:op.date,kind:op.kind}));
+  const money=priced.length?sheetChangeMoney(priced,await dayRates(pool,priced.map(p=>p.id),[...new Set(priced.map(p=>p.date.slice(0,7)))]),value=>String(value)):null;
+  const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:sheetChangeOtpText({site:label,requestedBy:requestedName,reason:why,otp,lines,money}),otp,eventKey:'site-sheet-change-otp:'+id});
+  if(!delivery?.sentTo?.length)throw fail(409,(CORRECTION_OTP_NAME+' have no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
+  if(waiting)await pool.query("UPDATE mis_site_sheet_otp_changes SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
+  const expires=correctionExpiresAt(now());
+  await pool.query(`INSERT INTO mis_site_sheet_otp_changes(id,site_key,site,ops,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12)`,
+   [id,key,label,JSON.stringify(ops),why,by,requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),expires,iso()]);
+  return {id,site:label,lines:lines.length,sentTo:otpPeopleNames(delivery.sentTo)||CORRECTION_OTP_NAME,expiresAt:expires,minutes:CORRECTION_OTP_MINUTES};
+ }
+ async function sheetVerify({id,otp,scope=null,actor}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const who=lower(actor),at=iso(),client=await pool.connect();
+  let row;
+  try{
+   await client.query('BEGIN');
+   row=(await client.query('SELECT * FROM mis_site_sheet_otp_changes WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(row&&!siteAllowed(scope,row.site)){await client.query('ROLLBACK');throw fail(403,'This site is outside your assigned access.');}
+   const check=checkOtpAttempt(row,otp,{now:now()});
+   if(!check.ok){
+    if(row&&check.status!=='missing'&&(check.status!==row.status||(check.attempts??row.attempts)!==row.attempts))await client.query('UPDATE mis_site_sheet_otp_changes SET status=$2,attempts=$3 WHERE id=$1',[row.id,check.status,check.attempts??row.attempts]);
+    await client.query('COMMIT');
+    throw fail(check.status==='missing'?404:400,check.message);
+   }
+   // The Director's OTP changes a frozen or locked day directly (mis_attendance_lock_guard reads this, for Present entries only).
+   await client.query("SELECT set_config('mis.director_otp_change','1',true)");
+   const byName=row.requested_name||row.requested_by;
+   for(const op of row.ops){
+    const duty=[op.siteKey,op.date,op.shift,op.person],label=`${op.name||op.employeeId} (${op.employeeId}) · ${dmy(op.date)}`;
+    if(op.mark==='card'){
+     const live=await client.query(`UPDATE mis_hr_attendance_changes SET replaced_at=$5,replaced_by=$6 WHERE ${DUTY} AND status='used' AND replaced_at IS NULL AND mark=ANY($7::text[]) RETURNING id`,[...duty,at,row.id,HR_PRESENCE]);
+     if(!live.rowCount){await client.query('ROLLBACK');throw fail(409,label+': this change is no longer live. Nothing was changed; open the list again.');}
+    }else await client.query(`UPDATE mis_hr_attendance_changes SET replaced_at=$5,replaced_by=$6 WHERE ${DUTY} AND status='used' AND replaced_at IS NULL AND mark=ANY($7::text[])`,[...duty,at,row.id,HR_PRESENCE]);
+    await client.query(`DELETE FROM mis_shift_attendance WHERE book_date=$1::date AND shift=$2 AND kind=$3 AND employee_id=ANY($4::bigint[]) AND site=$5`,[op.date,op.shift,HR_PRESENT_KIND,op.ids,op.siteKey]);
+    if(op.mark==='present'){
+     const made=await client.query(`INSERT INTO mis_shift_attendance(book_date,site,shift,employee_id,asset_id,kind,reason,remarks,recorded_by)
+      VALUES($1::date,$2,$3,$4::bigint,NULL,$5,$6,$7,$8) ON CONFLICT (book_date,site,shift,employee_id) DO NOTHING`,
+      [op.date,op.siteKey,op.shift,op.record,HR_PRESENT_KIND,HR_PRESENT_REASON,sheetPresentRemarks({by:byName,reason:row.reason,approvedBy:row.sent_to||[]}),'site-sheet:'+who]);
+     if(!made.rowCount){await client.query('ROLLBACK');throw fail(409,label+': already has a Present entry in Pulse-II for this shift. Nothing was changed; ask for a new OTP without this line.');}
+    }
+    await client.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,employee_name,employee_record,mark,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,status,used_at,used_by,batch_id)
+     VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'used',$19,$20,$21)`,
+     [randomUUID(),op.siteKey,op.site,op.date,op.shift,op.person,op.employeeId,op.name||'',op.record,op.mark,SHEET_CHANGE_SOURCE+': '+row.reason,row.requested_by,byName,row.sent_to,row.channels||[],'batch:'+row.id,row.expires_at,row.requested_at,at,who,row.id]);
+   }
+   row=(await client.query("UPDATE mis_site_sheet_otp_changes SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1 RETURNING *",[row.id,at,who,check.attempts])).rows[0];
+   await client.query('COMMIT');
+  }catch(error){
+   await client.query('ROLLBACK').catch(()=>{});
+   if(error?.code===ATTENDANCE_LOCKED_SQLSTATE)throw fail(423,error.message);
+   throw error;
+  }finally{client.release();}
+  const count=mark=>row.ops.filter(op=>op.where!=='away'&&op.mark===mark).length;
+  // The days made Present go as the sanction result PDF, as every Absent → Present does. It never undoes the change.
+  const present=row.ops.filter(op=>op.mark==='present');
+  let resultSentTo=[];
+  if(sendPdf&&present.length)try{
+   const record=correctionResultRecord({requestId:row.id,source:SHEET_CHANGE_SOURCE,site:row.site,items:present.map(op=>({date:op.date,shift:op.shift,employeeId:op.employeeId,name:op.name,reason:row.reason})),
+    askedBy:row.requested_name||row.requested_by,askedLogin:row.requested_by,askedAt:row.requested_at,sentTo:row.sent_to||[],enteredBy:row.used_by,sanctionedAt:row.used_at});
+   const sent=await sendPdf({logins:sanctionResultLogins(await approvers(),[row.site],{askedBy:row.requested_by}),buffer:await buildPdf(record),filename:correctionResultFileName(record),caption:correctionResultCaption(record),eventKey:'site-sheet-change-result:'+row.id});
+   resultSentTo=Array.isArray(sent)?sent:[];
+  }catch(error){log('Site sheet change result not sent:',error?.message||error);}
+  return {id:row.id,site:row.site,reason:row.reason,present:count('present'),absent:count('absent'),back:count('card'),otpFrom:otpPeopleNames(row.sent_to)||CORRECTION_OTP_NAME,resultSentTo};
+ }
+ // The live changes made from this screen for a site and dates (a purple line shows both of its changes).
+ async function sheetList({site,from,to,scope=null}){
+  const place=clean(site,120);
+  if(!siteKey(place)||!realDate(from)||!realDate(to)||to<from)throw fail(400,'Choose the site and the dates.');
+  if(!siteAllowed(scope,place))throw fail(403,'This site is outside your assigned access.');
+  await ensure();
+  const {rows}=await pool.query(`SELECT c.id::text AS id,c.site,c.book_date::text AS date,c.shift,c.employee_id,c.employee_name,c.mark,b.reason,COALESCE(NULLIF(c.requested_name,''),c.requested_by) AS by,c.sent_to,c.used_at
+   FROM mis_hr_attendance_changes c JOIN mis_site_sheet_otp_changes b ON b.id=c.batch_id
+   WHERE b.site_key=$1 AND c.book_date BETWEEN $2::date AND $3::date AND c.status='used' AND c.replaced_at IS NULL AND c.mark IN ('present','absent') ORDER BY c.book_date,c.employee_id,c.used_at LIMIT 2001`,[siteKey(place),from,to]);
+  return rows.map(r=>({id:r.id,site:r.site,date:r.date,shift:r.shift,employeeId:r.employee_id,employeeName:r.employee_name||'',mark:r.mark,reason:r.reason,by:r.by,otpFrom:otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME,at:r.used_at}));
+ }
+ return {sheetRequest,sheetVerify,sheetList,sheetRates,request,verify,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
 }
 
 // requireHr: the Pulse HR grant check (requireHrAttendance()); it sets req.logBookScope and req.securitySession.
@@ -250,5 +417,29 @@ export function registerHrAttendanceChange(app,{changes,requireHr}){
  }));
  app.get('/api/integrations/hr/attendance/changes',requireHr,wrap(async(req,res)=>{
   res.json({changes:await changes.list({from:req.query.from,to:req.query.to,scope:req.logBookScope})});
+ }));
+}
+
+// Site Sheet vs Trip Card (owner, 6 Dec 2026): ticked mismatch lines are changed with one OTP of Mohit Chadda / Manish Chadda.
+// protect: the Reports menu right and the login's sites (as the saved checks). changes: createHrAttendanceChange().
+export function registerSiteSheetOtpChange(app,{changes,protect}){
+ const base='/api/reports/manpower/site-sheet-changes';
+ const route=handler=>async(req,res,next)=>{
+  try{res.set('Cache-Control','private, no-store').json(await handler(req));}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
+ };
+ const actorOf=req=>({actor:clean(req.session?.login||req.session?.name,120),actorName:clean(req.session?.name||req.session?.login,80)});
+ app.get(base,...protect,route(async req=>({otpFrom:CORRECTION_OTP_NAME,max:SHEET_CHANGE_MAX,changes:await changes.sheetList({site:req.query?.site,from:req.query?.from,to:req.query?.to,scope:req.logBookScope})})));
+ app.post(base+'/rates',...protect,route(async req=>changes.sheetRates({site:req.body?.site,ids:req.body?.ids,from:req.body?.from,to:req.body?.to,scope:req.logBookScope,session:req.session})));
+ app.post(base+'/request',...protect,route(async req=>{
+  const items=Array.isArray(req.body?.items)?req.body.items:[];
+  req.audit={eventType:'Approval',module:SHEET_CHANGE_SOURCE,action:'Ask the Director OTP for an attendance change',targetType:'Site',targetReference:clean(req.body?.site,120),details:{lines:items.length,reason:clean(req.body?.reason,500)}};
+  return {request:await changes.sheetRequest({site:req.body?.site,items,reason:req.body?.reason,scope:req.logBookScope,...actorOf(req)})};
+ }));
+ app.post(base+'/verify',...protect,route(async req=>{
+  req.audit={eventType:'Approval',module:SHEET_CHANGE_SOURCE,action:'Attendance changed with the Director OTP',targetType:'Site',targetReference:clean(req.body?.id,60),details:{}};
+  const done=await changes.sheetVerify({id:req.body?.id,otp:req.body?.otp,scope:req.logBookScope,actor:actorOf(req).actor});
+  req.audit.targetReference=clean(done.site,120);req.audit.details={request:done.id,present:done.present,absent:done.absent,takenBack:done.back,reason:done.reason,otpFrom:done.otpFrom};
+  return {done};
  }));
 }
