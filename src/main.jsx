@@ -99,6 +99,7 @@ import ApproverTelegramNotice from "./approver-telegram-notice.jsx";
 import DiagnosticsPage from "./diagnostics-page.jsx";
 import SpeedTestPage from "./speed-test-page.jsx";
 import {menuCatalogue,usageTarget,usageKey} from "../shared/tab-usage.mjs";
+import {trackInnerTabs} from "./tab-usage-inner.mjs";
 import { PurgeDataPage, RetentionRulesPage } from "./data-housekeeping-page.jsx";
 import StorageManagementPage from "./storage-management-page.jsx";
 import TicketResolutionNotices from "./ticket-resolution-notices.jsx";
@@ -11900,6 +11901,14 @@ function App() {
     lastCountedTab.current = key;
     void fetch("/api/tab-usage", {method:"POST",keepalive:true,headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.token}`},body:JSON.stringify(target)}).catch(() => {});
   }, [active,activeReportCategory,session?.token]);
+  // The subtabs inside the page on screen (owner, 6 Dec 2026): src/tab-usage-inner.mjs watches the screen for them.
+  const tabOnScreen = useRef(null);
+  tabOnScreen.current = session?.token && renderedActive && (session.role === "super" || ["HR User","HR Manager"].includes(session.assignedRole)) ? usageTarget(renderedActive, activeReportCategory) : null;
+  useEffect(() => {
+    if (!session?.token) return undefined;
+    const token = session.token;
+    return trackInnerTabs({target:()=>tabOnScreen.current,send:(target,inner)=>{void fetch("/api/tab-usage", {method:"POST",keepalive:true,headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({...target,inner})}).catch(() => {});}});
+  }, [session?.token]);
   const stepBack = useStepBack();
   // Clicking the page name in the header (Operations > <page>) opens that
   // page again from the start: drill-downs and steps close and the page is
