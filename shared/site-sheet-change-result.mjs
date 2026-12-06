@@ -46,7 +46,7 @@ const WORDS={
    salary:'A roster already locked for salary and a salary already saved keep their figures until they are locked and saved again.',
    colours:'Colours: orange / black, red / black and purple / black = made Present. Blue / green = made Absent. One colour = the change was taken back.',
   },
-  table:'Lines changed',columns:['Sr','Date','Shift','Employee ID','Name','Colour','Change'],
+  table:'Lines changed',columns:['Sr','Date','Shift','Employee ID','Name','Colour','Change'],continued:'continued',
   awayTable:'Made Present here: the duty at the other site is not counted',awayColumns:['Sr','Date','Employee ID','Name','Other site'],
   backAwayTable:'Taken back: the duty at the other site is counted again',
   was:way=>`Back: was ${way}`,otherSite:'Not counted (present at the sheet\'s site)',
@@ -66,7 +66,7 @@ const WORDS={
    salary:'जिस महीने का रोस्टर सैलरी के लिए लॉक हो चुका है या जिसकी सैलरी सेव हो चुकी है, उसके आँकड़े दोबारा लॉक और सेव करने तक नहीं बदलते।',
    colours:'रंग: नारंगी / काला, लाल / काला और बैंगनी / काला = प्रेज़ेंट किया गया। नीला / हरा = एब्सेंट किया गया। एक रंग = बदलाव वापस लिया गया।',
   },
-  table:'बदली गई लाइनें',columns:['क्र.','तारीख','शिफ्ट','कर्मचारी ID','नाम','रंग','बदलाव'],
+  table:'बदली गई लाइनें',columns:['क्र.','तारीख','शिफ्ट','कर्मचारी ID','नाम','रंग','बदलाव'],continued:'जारी',
   awayTable:'यहाँ प्रेज़ेंट किया गया: दूसरी साइट की ड्यूटी नहीं गिनी जाती',awayColumns:['क्र.','तारीख','कर्मचारी ID','नाम','दूसरी साइट'],
   backAwayTable:'वापस लिया गया: दूसरी साइट की ड्यूटी फिर गिनी जाती है',
   was:way=>`वापस: पहले ${way}`,otherSite:'नहीं गिनी गई (शीट की साइट पर प्रेज़ेंट)',
@@ -75,7 +75,7 @@ const WORDS={
 };
 export const SHEET_RESULT_LANGUAGES=Object.freeze(['en','hi']);
 
-// One language of the result, as buildSanctionPdf draws it: {title,subtitle,facts,notes,tables}. A cell of the Colour
+// One language of the result, as buildSanctionPdf draws it: {title,subtitle,facts,notes,tables,continued}. A cell of the Colour
 // column is {chip:[left,right],text}: two squares in the two colours (one colour twice for a change taken back).
 export function sheetResultPart(record,language){
  const w=WORDS[language]||WORDS.en,c=record.counts,lines=record.lines;
@@ -87,7 +87,7 @@ export function sheetResultPart(record,language){
  const awayRows=list=>list.map((line,i)=>[i+1,dmy(line.date),line.employeeId,line.name,line.awaySite]);
  const has=test=>lines.some(test);
  return {
-  title:w.title,subtitle:`${record.site} · ${parts.join(' · ')}`,
+  title:w.title,subtitle:`${record.site} · ${parts.join(' · ')}`,continued:w.continued,
   facts:[[w.by,w.byValue(record.sanctionedBy)],[w.on,when(record.sanctionedAt)],[w.sent,(record.sentTo||[]).join(', ')||'—'],[w.entered,record.enteredBy||'—'],
    [w.asked,w.askedValue(`${record.askedBy}${record.askedLogin&&record.askedLogin!==record.askedBy?` (${record.askedLogin})`:''}`,record.askedAt?when(record.askedAt):'—')],
    [w.change,w.changeValue(c)],[w.reference,String(record.requestId||'—')]],

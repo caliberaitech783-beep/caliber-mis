@@ -253,8 +253,18 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
  // kept, read from what its request did.
  const kindOfRow=(row,ops)=>SHEET_CHANGE_KINDS.includes(row.sheet_kind)?row.sheet_kind:(Array.isArray(ops)?ops:[]).find(o=>o.siteKey===row.site_key&&o.date===row.date&&o.shift===row.shift&&String(o.person)===String(row.person)&&o.mark===row.mark)?.kind||'';
  // Every login that has connected the MIS Telegram bot (owner, 6 Dec 2026: "send to all the 19 telegram people").
+ // One copy a person: logins connected from the same Telegram chat (one phone) get it once, under the first by name.
  async function linkedPeople(){
-  const list=telegramPeople?await telegramPeople():await hasTable(pool,'mis_telegram_links')?(await pool.query('SELECT login_name FROM mis_telegram_links')).rows.map(r=>r.login_name):[];
+  let list=[];
+  if(telegramPeople)list=await telegramPeople();
+  else if(await hasTable(pool,'mis_telegram_links')){
+   const chats=new Set();
+   for(const row of (await pool.query('SELECT login_name,chat_id FROM mis_telegram_links ORDER BY login_name')).rows){
+    const chat=text(row.chat_id);
+    if(chat&&chats.has(chat))continue;
+    chats.add(chat);list.push(row.login_name);
+   }
+  }
   return [...new Set((Array.isArray(list)?list:[]).map(lower).filter(Boolean))];
  }
  async function sheetOps(db,{site,items}){

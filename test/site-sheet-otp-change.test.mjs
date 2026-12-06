@@ -56,7 +56,8 @@ test('what each colour does: orange, red and purple are made Present, blue is ma
  assert.match(message,/2 lines · Sasti OC/);assert.match(message,/1 Absent → Present · 1 Present → Absent/);assert.match(message,/OTP: 123456/);assert.match(message,/ONE OTP makes all 2 changes/);
 });
 
-// telegramPeople: the logins on the MIS Telegram bot as the server would read them; links: the same, kept in the table.
+// telegramPeople: the logins on the MIS Telegram bot as the server would read them; links: the same, kept in the table
+// (a login, or [login, chat] for a login connected from another login's Telegram chat).
 const fixture=async({sendPdf=null,telegramPeople=null,links=null,buildSheetPdf=async()=>Buffer.from('sheet pdf')}={})=>{
  const db=new PGlite();
  await db.exec(`
@@ -65,7 +66,7 @@ const fixture=async({sendPdf=null,telegramPeople=null,links=null,buildSheetPdf=a
   ${SHIFT_ATTENDANCE_SCHEMA}${HR_ATTENDANCE_CHANGE_SCHEMA}${ATTENDANCE_APPROVAL_SCHEMA}`);
  await db.query(`INSERT INTO master_records VALUES(21,'Employee master',$1),(22,'Employee master',$2),(23,'Employee master',$3)`,
   [{caliberId:'CMPL101',name:'Driver One'},{caliberId:'CMPL102',name:'Driver Two'},{caliberId:'CMPL103',name:'Driver Three'}].map(JSON.stringify));
- if(links){await db.exec('CREATE TABLE mis_telegram_links(login_name TEXT PRIMARY KEY,chat_id TEXT)');for(const login of links)await db.query('INSERT INTO mis_telegram_links VALUES($1,$2)',[login,'chat-'+login]);}
+ if(links){await db.exec('CREATE TABLE mis_telegram_links(login_name TEXT PRIMARY KEY,chat_id TEXT)');for(const link of links){const [login,chat]=Array.isArray(link)?link:[link,'chat-'+link];await db.query('INSERT INTO mis_telegram_links VALUES($1,$2)',[login,chat]);}}
  // Driver Two has a trip card here (blue when the sheet is not P); Driver Three has one at Majri OC (purple here).
  await db.query(`INSERT INTO mis_log_books(book_type,book_date,site,asset_id,data) VALUES('vehicle',$1,'Sasti OC',1,$2),('vehicle',$1,'Majri OC',2,$3)`,[date,JSON.stringify({caliberId:'CMPL102',employeeId:22}),JSON.stringify({caliberId:'CMPL103',employeeId:23})]);
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
@@ -362,6 +363,26 @@ test('the result of a change: one PDF, the English page then the Hindi page, two
  assert.ok(pages.every(text=>!NO_RUPEES.test(text)),'no rupee figure in the PDF');
 });
 
+test('a result of many lines: its table runs over the pages and says so in the language of the page',async()=>{
+ // Found on the run of a real month (Gauri Pauni OC (2nd), November 2026, 100 lines in one OTP): the Hindi pages said
+ // "(continued)" in English above the table.
+ const ops=Array.from({length:70},(_,i)=>({mark:'present',kind:'noCard',where:'here',site:'Sasti OC',siteKey:'sasti ob',date:'2026-11-'+String(1+i%30).padStart(2,'0'),shift:'S1',person:String(500+i),employeeId:'CMPL'+(500+i),name:'Driver '+(500+i)}));
+ const record=sheetResultRecord({id:'00000000-0000-4000-8000-000000000070',site:'Sasti OC',reason:'Verified by the shift in-charge',ops,requested_by:'asha.mis',requested_name:'Asha',requested_at:'2026-12-06T06:00:00Z',
+  sent_to:['mohitchadda','manishchadda'],used_by:'asha.mis',used_at:'2026-12-06T06:05:00Z'});
+ assert.deepEqual([record.lines.length,record.counts.present],[70,70]);
+ assert.deepEqual([sheetResultPart(record,'en').continued,sheetResultPart(record,'hi').continued],['continued','जारी']);
+ const pages=await pdfText(await buildSheetChangeResultPdf(record)),hindi=pages.map(text=>(text.match(/[\u0900-\u097f]/g)||[]).length>10),first=hindi.indexOf(true);
+ assert.ok(pages.length>=4&&first>=2,'more than one page a language');
+ assert.ok(hindi.slice(0,first).every(page=>!page)&&hindi.slice(first).every(Boolean),'the English pages first, the Hindi pages after them');
+ const squeezed=pages.map(text=>text.replace(/\s+/g,''));
+ assert.ok(squeezed.slice(1,first).every(text=>text.includes('Lineschanged(continued)')),'English pages: (continued)');
+ assert.ok(squeezed.slice(first+1).every(text=>text.includes('(जारी)')&&!text.includes('(continued)')),'Hindi pages: (जारी), never the English word');
+ // Every line is in both languages, and the heading of each language is on its first page only.
+ for(const part of [squeezed.slice(0,first).join(''),squeezed.slice(first).join('')])assert.ok(ops.every(op=>part.includes(op.employeeId)));
+ assert.ok(!squeezed[0].includes('(continued)')&&!squeezed[first].includes('(जारी)'));
+ assert.ok(pages.every(text=>!NO_RUPEES.test(text)));
+});
+
 test('the result PDF goes after every change, to everyone on the MIS Telegram bot; a PDF that fails undoes nothing',async()=>{
  // No list from the server: the logins are read from mis_telegram_links. Made Absent only still sends the result.
  const sent=[];
@@ -391,6 +412,11 @@ test('the result PDF goes after every change, to everyone on the MIS Telegram bo
  const asked=await other.ask([other.orange]);
  await other.changes.sheetVerify({id:asked.id,otp:other.otps[0].otp,scope:other.all,actor:'asha.mis'});
  assert.deepEqual(none.map(request=>request.logins),[['mohitchadda','manishchadda','rohitkarade']]);
+ // Two logins connected from one Telegram chat (one phone): that chat gets the PDF once, not twice.
+ const one=[],shared=await fixture({sendPdf:async request=>{one.push(request);return request.logins;},links:['site.hr',['office.hr','chat-site.hr'],'director.one']});
+ const again=await shared.ask([shared.orange]);
+ const told=await shared.changes.sheetVerify({id:again.id,otp:shared.otps[0].otp,scope:shared.all,actor:'asha.mis'});
+ assert.deepEqual(one.map(request=>request.logins),[['director.one','office.hr']]);assert.deepEqual(told.resultSentTo,['director.one','office.hr']);
  // A PDF that cannot be built or sent never undoes the change.
  for(const broken of [{sendPdf:async()=>{throw new Error('Telegram is down');}},{sendPdf:async request=>request.logins,buildSheetPdf:async()=>{throw new Error('no font');}}]){
   const f=await fixture({telegramPeople:async()=>['site.hr'],...broken});

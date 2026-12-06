@@ -65,7 +65,8 @@ export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=
 
  // The heading and the sanction, on the first page of a part.
  let y=MARGIN;
- function part({title,subtitle,facts=[],notes=[],tables=[]}){
+ // continued: the word a table's heading takes on its next pages, in the language of the part.
+ function part({title,subtitle,facts=[],notes=[],tables=[],continued='continued'}){
  doc.roundedRect(left,y,width,54,6).fill(C.navy);
  if(image)doc.image(image,left+width-82,y+12,{fit:[70,30]});
  doc.fillColor(C.white).font(fontFor(title,true)).fontSize(16).text(fit(doc,title,width-110),left+14,y+10,{lineBreak:false});
@@ -103,7 +104,7 @@ export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=
   head();
   if(!rows.length){doc.fillColor(C.muted).font('Helvetica').fontSize(9).text('Nobody.',left+5,y+5,{lineBreak:false});y+=ROW+12;return;}
   rows.forEach((cells,index)=>{
-   if(y+ROW>bottom()){doc.addPage();y=MARGIN;label=label.replace(/( \(continued\))?$/,' (continued)');head();}
+   if(y+ROW>bottom()){doc.addPage();y=MARGIN;label=`${heading} (${continued})`;head();}
    let x=left;
    columns.forEach((column,c)=>{
     doc.rect(x,y,widths[c],ROW).fill(index%2?C.soft:C.white);
