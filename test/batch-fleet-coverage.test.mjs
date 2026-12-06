@@ -5,6 +5,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pulseShiftStatus,sitePulseRequests,shiftWindow,pulseTime} from '../shared/pulse-shift-status.mjs';
 import {PGlite} from '@electric-sql/pglite';
+import express from 'express';
+import {randomUUID} from 'node:crypto';
+import {registerVlbBatches} from '../server/routes/vlb-batches.mjs';
+import {LOG_BOOK_SCHEMA} from '../server/routes/log-book.mjs';
+import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {batchFleetCoverage,siteRoster,assetCoverageKind,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator,IDLE_REASONS,HAND_ANSWERS,rosterCode} from '../shared/batch-fleet-coverage.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,readBatchMachineAnswers,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../server/rules/batch-machine-answers.mjs';
 
@@ -285,4 +290,47 @@ test('the routes save and clear several machines at once, each with a batch audi
  const route=read('server/routes/vlb-batches.mjs');
  assert.match(route,/app\.put\('\/api\/vlb-batches\/:id\/machines\/answers'[\s\S]*?mayEnterFleet[\s\S]*?saveBulkAnswers[\s\S]*?machine_answer_bulk/);
  assert.match(route,/app\.post\('\/api\/vlb-batches\/:id\/machines\/answers\/clear'[\s\S]*?mayEnterFleet[\s\S]*?clearBulkAnswers[\s\S]*?machine_answer_cleared/);
+});
+
+// Until 6 Dec 2026 the tests above passed while Clear answer did not work on the live site: its address ends in
+// "clear", so the server's deletion guard (server/rules/content-deletion-policy.mjs) answered 403 before the route
+// ran. This test goes the way the server goes: the guard first, then the real routes. Owner, 6 Dec 2026, asked
+// "Should I make those two buttons work as they were designed?": "Yes, make both work".
+test('Clear answer runs behind the deletion guard of the server',async t=>{
+ const kept={two:process.env.VLB_TWO_STAGE_BATCHES,from:process.env.VLB_BATCH_ORDER_FROM,multi:process.env.VLB_MULTI_DAY_BATCHES_UNTIL,pause:process.env.VLB_BATCH_LOCK_PAUSE_UNTIL};
+ process.env.VLB_TWO_STAGE_BATCHES='1';process.env.VLB_BATCH_ORDER_FROM='2026-11-19';process.env.VLB_MULTI_DAY_BATCHES_UNTIL='2099-12-31';process.env.VLB_BATCH_LOCK_PAUSE_UNTIL='off';
+ t.after(()=>{for(const [key,value] of [['VLB_TWO_STAGE_BATCHES',kept.two],['VLB_BATCH_ORDER_FROM',kept.from],['VLB_MULTI_DAY_BATCHES_UNTIL',kept.multi],['VLB_BATCH_LOCK_PAUSE_UNTIL',kept.pause]])value===undefined?delete process.env[key]:process.env[key]=value;});
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB);'+LOG_BOOK_SCHEMA);
+ await db.exec(BATCH_MACHINE_ANSWER_SCHEMA);
+ for(const one of assets)await db.query("INSERT INTO master_records(id,master_name,record_data) VALUES($1,'Equipment master',$2::jsonb)",[one.id,JSON.stringify(one)]);
+ const query=(sql,args)=>sql.includes('pg_advisory_xact_lock')?Promise.resolve({rows:[]}):!args&&sql.includes(';')?db.exec(sql):db.query(sql,args);
+ const pool={query,connect:async()=>({query,release(){}})};
+ const app=express();app.use(express.json());
+ app.use(enforceContentDeletionPolicy);
+ const session=(req,_res,next)=>{req.session={login:'alice'};req.logBookScope={sites:['sasti ob']};next();};
+ registerVlbBatches(app,{pool,protect:[session],ensureBooks:async()=>{},getActor:async who=>({login:who.login,mis:true,admin:true,pm:false,pmScope:{sites:[]}})});
+ app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:error.message}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const call=async(route,method='GET',body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/vlb-batches'+route,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()};};
+ const made=await call('','POST',{site:'Sasti OC',date:'2026-11-25',shift:'S1',requestKey:randomUUID()});
+ assert.equal(made.status,201,JSON.stringify(made.data));
+ const id=(await db.query('SELECT id FROM mis_vlb_batches')).rows[0].id;
+ const answers=async()=>(await db.query('SELECT asset_id::text AS id,status FROM mis_batch_machine_answers WHERE batch_id=$1 ORDER BY asset_id',[id])).rows;
+ const typed=await call('/'+id+'/machines/answers','PUT',{book:'vlb',status:'no_work',reason:'Face closed',assetIds:['2','3']});
+ assert.equal(typed.status,200,JSON.stringify(typed.data));
+ assert.deepEqual(await answers(),[{id:'2',status:'no_work'},{id:'3',status:'no_work'}]);
+ // The button: the ticked machines answered by hand are cleared together, with a batch audit line.
+ const cleared=await call('/'+id+'/machines/answers/clear','POST',{assetIds:['2','3']});
+ assert.equal(cleared.status,200,'the guard lets Clear answer through: '+JSON.stringify(cleared.data));
+ assert.equal(cleared.data.cleared,2);assert.deepEqual([...cleared.data.assetIds].sort(),['2','3']);
+ assert.deepEqual(await answers(),[],'both answers are gone');
+ const audit=(await db.query("SELECT actor,detail FROM mis_vlb_batch_audit WHERE batch_id=$1 AND action='machine_answer_cleared'",[id])).rows;
+ assert.equal(audit.length,1);assert.equal(audit[0].actor,'alice');assert.deepEqual([...audit[0].detail.assetIds].sort(),['2','3']);
+ // The address of one machine has no screen; it and every other shape stay stopped by the guard.
+ for(const [method,route] of [['DELETE','/'+id+'/machines/2/answer'],['POST','/'+id+'/machines/clear'],['DELETE','/'+id+'/machines/answers/clear']]){
+  const stopped=await call(route,method);
+  assert.equal(stopped.status,403,method+' '+route);assert.equal(stopped.data.code,'DELETION_APPROVAL_REQUIRED',method+' '+route);
+ }
 });

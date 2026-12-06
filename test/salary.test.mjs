@@ -11,6 +11,8 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
+import express from 'express';
+import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 // Shift OT is always paid (shared/ot-switch.mjs, test/ot-pay-hard-rule.test.mjs).
 
@@ -558,6 +560,43 @@ test('the ERP salary screen: other income a month paid pro rata, the heads in it
  assert.match(page,/\['employee','Employee salary'\]/);
  assert.match(page,/Prepare for all<\/button>/);
  assert.match(page,/Delete salary for given month<\/button>/);
+});
+
+// Until 6 Dec 2026 the lines above passed while the button did not work on the live site: the server's deletion
+// guard (server/rules/content-deletion-policy.mjs) answered 403 before the route ran. This test goes the way the
+// server goes: the guard first, then the real route. Owner, 6 Dec 2026: "Yes, make both work".
+test('Delete salary for given month runs behind the deletion guard of the server',async t=>{
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
+ state.locked=true;
+ const saved=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ let session={login:'office.hr',name:'Office HR'};
+ const app=express();
+ app.use(express.json());
+ app.use(enforceContentDeletionPolicy);
+ registerSalary(app,{salary,requireSession:(req,_res,next)=>{req.session=session;next();},isAdministrator:who=>who.login==='mis.admin'});
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const call=async(path,body,method='POST')=>{const response=await fetch('http://127.0.0.1:'+server.address().port+path,{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)});return {status:response.status,json:await response.json()};};
+ const ask={site:'Majri OC',month:'2026-11',scheme:'HPC',reason:'Roster to be corrected'};
+ // The route's own checks answer now, not the guard: RHR may not delete, and a short reason is refused.
+ session={login:'rhr.wcl',name:'RHR'};
+ const notTheirs=await call('/api/salary/delete',ask);
+ assert.equal(notTheirs.status,403);assert.equal(notTheirs.json.code,undefined,'the route answers, not the guard: '+JSON.stringify(notTheirs.json));
+ session={login:'office.hr',name:'Office HR'};
+ const short=await call('/api/salary/delete',{...ask,reason:'oops'});
+ assert.equal(short.status,400);assert.match(short.json.error,/at least 10 letters/);
+ const gone=await call('/api/salary/delete',ask);
+ assert.equal(gone.status,200,JSON.stringify(gone.json));
+ assert.deepEqual(gone.json,{site:'Majri OC',month:'2026-11',scheme:'HPC',schemeLabel:'HPC',calcNo:saved.calcNo,deleted:true});
+ assert.match((await db.query('SELECT replaced_by FROM mis_salary_runs WHERE calc_no=$1',[saved.calcNo])).rows[0].replaced_by,/^deleted by office\.hr \(Office HR\): Roster to be corrected$/,'kept, with who and why');
+ assert.equal((await call('/api/salary/delete',ask)).status,404,'nothing is left to delete');
+ // Every other way to the same words stays stopped by the guard.
+ for(const [method,path] of [['DELETE','/api/salary/delete'],['POST','/api/salary/delete/all'],['POST','/api/salary/run/delete']]){
+  const stopped=await call(path,ask,method);
+  assert.equal(stopped.status,403,method+' '+path);assert.equal(stopped.json.code,'DELETION_APPROVAL_REQUIRED',method+' '+path);
+ }
 });
 
 test('arrears: a revised salary pays the difference of the months already saved, with the month\'s salary',async t=>{
