@@ -30,7 +30,7 @@ import {readAttendanceFile,sheetApi} from './attendance-sheet-run.mjs';
 import {SELECT_BY,readSiteSheetData,selectionOf,siteSheetView,siteSheetWorkbook} from './site-sheet-run.mjs';
 import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx';
 import {downloadBlob} from './download-history.mjs';
-import {DecisionButton,DecisionDialog,ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
+import {DecisionButton,DecisionDialog,UndoOtpDialog,ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
 import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
 import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
@@ -43,6 +43,8 @@ const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',boo
 const TONE_COLOUR={blue:'#1d5fd1',orange:'#d46a00',purple:'#6a3fa0',pink:'#c2185b'};
 const noPick={kind:'',date:'',shift:'',box:'',all:false,person:'',others:false};
 const col=(key,label,extra={})=>({key,label,value:r=>r[key]===''||r[key]===undefined||r[key]===null?'—':r[key],...extra});
+// A Pass or a Reject is undone only with the critical OTP (owner, 6 Dec 2026).
+const UNDO_NOTE='A decision is undone only with the OTP of '+CORRECTION_OTP_NAME+': press Undo beside it.';
 const lineKey=l=>[l.row,l.date,l.shift,l.kind].join('|');
 // What one log book tab holds: its file, its check, what is opened in its result and its batch and dates.
 const blankTab=()=>({file:{busy:false,name:'',sheet:null,error:''},run:{busy:false,error:'',done:null},pick:noPick,filter:{by:'dates',from:'',to:'',batch:''}});
@@ -155,10 +157,11 @@ export default function SiteSheetTripCard({session,ReportSection}){
  // Owner, 6 Dec 2026: a trip card that needs attention and an other correction are passed or rejected with a
  // description ({key: {decision, by, at, remark}}, kept with the saved check). The counts go with it, for the saved list.
  const decisions=run.done?.decisions||{};
- const decideOpen=item=>savedNow&&setAsk({kind:'decide',...item,held:decisions[item.key]||null,tabKey:book,id:savedNow.id,busy:false,error:''});
+ // An undecided problem opens Pass / Reject. A decided one opens Undo, which needs the OTP of Mohit / Manish Chadda
+ // (owner, 6 Dec 2026: "make sure undo is done with otp to mohit chadda id"); it is not decided again without it.
+ const decideOpen=item=>savedNow&&setAsk({kind:decisions[item.key]?'undo':'decide',...item,held:decisions[item.key]||null,tabKey:book,id:savedNow.id,busy:false,error:''});
  const confirmDecide=async(decision,remark)=>{
-  const {key,tabKey,id}=ask,next={...decisions};
-  if(decision)next[key]={decision};else delete next[key];
+  const {key,tabKey,id}=ask,next={...decisions,[key]:{decision}};
   setAsk(a=>({...a,busy:true,error:''}));
   try{
    const kept=await savedChecksApi.decide(session,id,{key,decision,remark,counts:checkCounts(view,sortedLines,next)});
@@ -166,26 +169,18 @@ export default function SiteSheetTripCard({session,ReportSection}){
    setAsk(null);loadSaved();
   }catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
  };
- // Undo beside Passed and beside Rejected (owner, 6 Dec 2026): it asks nothing, as taking a Sorted tick off asks nothing.
- const [undoing,setUndoing]=useState('');
- const undoDecision=async key=>{
-  if(!savedNow||undoing)return;
-  const tabKey=book,id=savedNow.id,next={...decisions};delete next[key];
-  setUndoing(key);
-  try{
-   const kept=await savedChecksApi.decide(session,id,{key,decision:'',remark:'',counts:checkCounts(view,sortedLines,next)});
-   patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,decisions:kept}}}:{});loadSaved();
-  }catch(error){patch(tabKey,t=>({run:{...t.run,error:'The decision could not be undone: '+error.message}}));}
-  setUndoing('');
- };
- const decideColumn=(open,keyOf)=>({key:'decision',label:'Pass / Reject',value:r=>r.decision?decisionWords(r.decision):'Left',render:r=><DecisionButton held={r.decision} busy={undoing===keyOf(r)} onOpen={()=>open(r)} onUndo={()=>undoDecision(keyOf(r))}/>});
+ // Undo beside Passed and beside Rejected: the OTP window (UndoOtpDialog) sends the OTP and takes it; after it the
+ // decisions it answers with are kept and the saved list is read again. The counts sent are the counts without the decision.
+ const undoCounts=()=>{const next={...decisions};delete next[ask.key];return checkCounts(view,sortedLines,next);};
+ const afterUndo=kept=>{const {tabKey,id}=ask;patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,decisions:kept}}}:{});setAsk(null);loadSaved();};
+ const decideColumn=open=>({key:'decision',label:'Pass / Reject',value:r=>r.decision?decisionWords(r.decision):'Left',render:r=><DecisionButton held={r.decision} onOpen={()=>open(r)} onUndo={()=>open(r)}/>});
  const openCard=card=>decideOpen({key:cardDecisionKey(card),about:[card.employeeId,card.name,card.dateLabel,card.shiftLabel].filter(Boolean).join(' · '),problem:[card.problem,card.correction].filter(Boolean).join(' — ')});
  const openFix=fix=>decideOpen({key:fix.decisionKey,about:[fix.label,fix.id,fix.name||fix.pulseName,fix.dateLabel].filter(Boolean).join(' · '),problem:fix.correction||''});
- const cardDecide=savedNow?{of:card=>decisions[cardDecisionKey(card)]||null,onOpen:openCard,column:decideColumn(openCard,cardDecisionKey)}:null;
+ const cardDecide=savedNow?{of:card=>decisions[cardDecisionKey(card)]||null,onOpen:openCard,column:decideColumn(openCard),note:UNDO_NOTE}:null;
  const done=view?{...view,name:run.done.name}:null,result=view?.result;
  const fixes=useMemo(()=>otherCorrections(result).map((fix,index)=>({...fix,decisionKey:fixDecisionKey(fix),key:fixDecisionKey(fix)+'#'+index,dateLabel:dmy(fix.date)})),[result]);
  const fixRows=fixes.map(fix=>({...fix,decision:decisions[fix.decisionKey]||null})),fixLeft=fixRows.filter(fix=>fix.decision?.decision!=='pass').length;
- const fixColumns=[col('label','Correction'),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('correction','Correction required'),...(savedNow?[decideColumn(openFix,fix=>fix.decisionKey)]:[])];
+ const fixColumns=[col('label','Correction'),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('correction','Correction required'),...(savedNow?[decideColumn(openFix)]:[])];
  const lines=view?.lines||[];
  // Owner, 6 Dec 2026: ticked lines of any colour are changed in Pulse-II with one OTP of Mohit Chadda / Manish Chadda
  // (src/site-sheet-otp-change.jsx). ticked: {book|lineSortKey: true}; made: the live changes of this site and dates.
@@ -278,7 +273,8 @@ export default function SiteSheetTripCard({session,ReportSection}){
   <SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved}/>
   {ask?.kind==='delete'&&<ReasonDialog key={'delete-'+ask.row.id} title="Delete this saved check?" about={ask.row.site+' · '+ask.row.book+' · '+ask.row.period+'. It is kept under Show deleted with your name, the time and this reason; nothing is erased.'} label="Why is it deleted?" min={DELETE_REASON_MIN} confirmLabel="Delete the check" danger busy={ask.busy} error={ask.error} onConfirm={confirmDelete} onCancel={()=>setAsk(null)}/>}
   {ask?.kind==='sorted'&&<ReasonDialog key={'sorted-'+ask.key} title="Mark this mismatch sorted?" about={[ask.line.id,ask.line.name||ask.line.pulseName,dmy(ask.line.date)].filter(Boolean).join(' · ')+'. The tick stays when this check is compared again.'} label="How was it corrected? (optional)" confirmLabel="Mark sorted" busy={ask.busy} error={ask.error} onConfirm={confirmTick} onCancel={()=>setAsk(null)}/>}
-  {ask?.kind==='decide'&&<DecisionDialog key={'decide-'+ask.key} about={ask.about} problem={ask.problem} held={ask.held} busy={ask.busy} error={ask.error} onDecide={confirmDecide} onCancel={()=>setAsk(null)}/>}
+  {ask?.kind==='decide'&&<DecisionDialog key={'decide-'+ask.key} about={ask.about} problem={ask.problem} busy={ask.busy} error={ask.error} onDecide={confirmDecide} onCancel={()=>setAsk(null)}/>}
+  {ask?.kind==='undo'&&<UndoOtpDialog key={'undo-'+ask.key} session={session} checkId={ask.id} itemKey={ask.key} about={ask.about} held={ask.held} counts={undoCounts} onDone={afterUndo} onCancel={()=>setAsk(null)}/>}
   {change&&<OtpChangeDialog key={'change-'+change.to} rates={rates} session={session} site={doneSite} to={change.to} lines={tickedLines} changes={change.changes||[]} onDone={afterChange} onCancel={()=>setChange(null)}/>}
   <section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
@@ -328,7 +324,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
   {result&&namesNotRead(result)&&<p className="ssc-notice" role="status">Names were not compared: no NAME column of this sheet was read. Head the column NAME (or EMPLOYEE NAME) and check again.</p>}
   {result&&<TripCardVerdict key={'ssc-verdict-'+book+'-'+done.name} view={view} ReportSection={ReportSection} withSheet against={'the '+name+' sheet'} site={result.site} period={period} decide={cardDecide}/>}
   {result&&fixRows.length>0&&<ReportSection key={'ssc-fixes-'+book+'-'+done.name} title={'Other corrections (EMP. ID, name, site or mark) · '+fixRows.length+' · '+fixLeft+' left'} category="site-sheet-trip-card-fixes"
-   description={'The corrections that are not one person on one date: an EMP. ID, a name, a site, a mark or a person not in the sheet.'+(savedNow?' Press a line, write the description, then Pass or Reject. A passed line is no longer left; a rejected one stays left until it is corrected.':'')}
+   description={'The corrections that are not one person on one date: an EMP. ID, a name, a site, a mark or a person not in the sheet.'+(savedNow?' Press a line, write the description, then Pass or Reject. A passed line is no longer left; a rejected one stays left until it is corrected. '+UNDO_NOTE:'')}
    rows={fixRows} columns={fixColumns} rowKey={r=>r.key} rowClassName={r=>r.decision?.decision==='pass'?'tcv-row-passed':r.decision?.decision==='reject'?'tcv-row-rejected':''} onRowClick={savedNow?openFix:undefined} recordDateFilter={false}/>}
   {result&&<>
    <section className="asc-result" aria-label={'Result of the '+name+' check'}>

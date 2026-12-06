@@ -2,7 +2,7 @@
 // "sorted" ticks and the RESULT sheet of the Excel. The routes are server/routes/site-sheet-checks.mjs, the screen
 // src/site-sheet-saved.jsx. Why: the Dhoptala check of November 2026 gave an Excel of nine sheets with no line saying
 // "no mismatch", and the owner could not tell whether there was one.
-import {dmy} from './attendance-sheet-check.mjs';
+import {dmy,CORRECTION_KINDS} from './attendance-sheet-check.mjs';
 import {DAY_KINDS,SHEET_TABS,sheetDayLines} from './site-sheet-days.mjs';
 
 export const SAVED_BOOKS=SHEET_TABS.map(tab=>tab.key);
@@ -36,6 +36,25 @@ export const DECISION_KEY=/^(card\|\d{1,12}\|\d{4}-\d{2}-\d{2}\|[A-Za-z0-9 ._-]{
 // The corrections that are not one person on one date (those are the mismatch lines of Step 3).
 export const otherCorrections=result=>(result?.corrections||[]).filter(fix=>!DAY_CORRECTIONS.includes(fix.kind));
 export const decisionWords=held=>!held?'':(held.decision==='pass'?'Passed':'Rejected')+(held.by?' by '+held.by:'')+(held.remark?' · '+held.remark:'');
+
+// Owner, 6 Dec 2026: "make sure undo is done with otp to mohit chadda id". A decision is taken off only with the
+// critical OTP (shared/roster-correction.mjs: one OTP to Mohit Chadda and Manish Chadda, either gives it), and a decided
+// problem is not decided again without that Undo: otherwise Passed could be turned to Rejected, or Rejected to Passed,
+// with no OTP at all.
+const SHIFT_WORDS={S1:'Shift A',S2:'Shift B',S3:'Shift C',A:'Shift A',B:'Shift B',C:'Shift C',D:'Day',N:'Night'};
+// What a decision key names, in words, from the key and the saved sheet: for the OTP message and the audit line.
+export function decisionSubject(key,sheet=null){
+ const [what,a='',b='',c='']=String(key||'').split('|'),people=sheet?.people||[];
+ const person=found=>found?[found.id,found.name].filter(Boolean).join(' '):'';
+ if(what==='card')return ['Trip card that needs attention',person(people.find(p=>p.number&&String(Number(p.number))===String(Number(a))))||'No. '+a,dmy(b),SHIFT_WORDS[c]||c].filter(Boolean).join(' · ');
+ const row=/^ROW(\d+)$/.exec(b);
+ return ['Other correction: '+(CORRECTION_KINDS[a]||a),row?person(people.find(p=>Number(p.row)===Number(row[1])))||'row '+row[1]+' of the sheet':b,c?dmy(c):''].filter(Boolean).join(' · ');
+}
+// The OTP message. about: the problem as the screen names it (the name of a person who is not in the sheet is only there).
+export const undoOtpText=({site,book,period,checkId,subject,about='',decision,requestedBy,reason='',otp,minutes})=>[
+ 'Pulse-II Site Sheet vs Trip Card','Undo a decision: '+(decision?.decision==='pass'?'Passed':'Rejected')+' → undecided (counts as left again)',
+ [site,book,period,'saved check no. '+checkId].filter(Boolean).join(' · '),subject,...(about?['On screen: '+about]:[]),decisionWords(decision),
+ 'Asked by: '+requestedBy,...(reason?['Why: '+reason]:[]),'','OTP: '+otp,`Valid ${minutes} minutes, single use. Give it only if this decision should be undone.`].join('\n');
 
 // What a comparison found, for the verdict and the list. view: siteSheetView(); sortedLines: {lineSortKey: tick}.
 // The day lines are of the whole sheet in the dates compared, every batch (view.allLines), so a batch chosen on screen

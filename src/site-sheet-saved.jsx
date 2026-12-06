@@ -5,6 +5,7 @@ import React from 'react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../shared/site-sheet-days.mjs';
 import {checkVerdict,decisionWords,DELETE_REASON_MIN,DECISION_REMARK_MIN} from '../shared/site-sheet-saved.mjs';
+import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {sheetApi} from './attendance-sheet-run.mjs';
 
@@ -18,6 +19,8 @@ export const savedChecksApi={
  checked:(session,id,counts)=>post(session,'/'+encodeURIComponent(id)+'/checked',{counts}).then(answer=>answer.check),
  sort:(session,id,key,sorted,remark)=>post(session,'/'+encodeURIComponent(id)+'/sorted',{key,sorted,remark}).then(answer=>answer.sortedLines||{}),
  decide:(session,id,body)=>post(session,'/'+encodeURIComponent(id)+'/decided',body).then(answer=>answer.decisions||{}),
+ undoRequest:(session,id,body)=>post(session,'/'+encodeURIComponent(id)+'/undo/request',body).then(answer=>answer.request),
+ undoVerify:(session,id,body)=>post(session,'/'+encodeURIComponent(id)+'/undo/verify',body).then(answer=>answer.decisions||{}),
  remove:(session,id,reason)=>post(session,'/'+encodeURIComponent(id)+'/delete',{reason}).then(answer=>answer.check),
 };
 // The verdict of a saved check from the counts kept with it; the ticks made since count as sorted.
@@ -36,30 +39,62 @@ export function VerdictLine({verdict,saved}){
 // Owner, 6 Dec 2026: a problem (a trip card that needs attention, an other correction) is pressed, a description is
 // written, and it is passed or rejected. Pass: no longer left. Reject: it stays left until corrected or passed.
 // Owner, 6 Dec 2026 ("give a undo button in approve and reject both"): a passed and a rejected problem each carry an
-// Undo button beside them. Undo asks nothing and takes the decision off: the problem is undecided, so left, again.
-export function DecisionButton({held,onOpen,onUndo,busy=false}){
- const main=<button type="button" className={'ssc-decide'+(held?' ssc-decide-'+held.decision:'')} title={held?decisionWords(held)+' · '+when(held.at)+' · press to change':'Write the description, then Pass or Reject'}
+// Undo button beside them. Then: "make sure undo is done with otp to mohit chadda id": Undo opens the OTP window
+// (UndoOtpDialog); nothing is undone until the OTP of Mohit / Manish Chadda is entered. A decided problem is not decided
+// again without that Undo, so pressing Passed or Rejected opens the same window.
+export function DecisionButton({held,onOpen,onUndo}){
+ const main=<button type="button" className={'ssc-decide'+(held?' ssc-decide-'+held.decision:'')} title={held?decisionWords(held)+' · '+when(held.at)+' · it is changed only by Undo, with the OTP of '+CORRECTION_OTP_NAME:'Write the description, then Pass or Reject'}
   onClick={event=>{event.stopPropagation();onOpen();}}>{!held?'Pass / Reject':held.decision==='pass'?'✓ Passed':'✗ Rejected'}</button>;
  if(!held||!onUndo)return main;
- return <span className="ssc-decide-set">{main}<button type="button" className="ssc-undo" disabled={busy} title={'Undo: take this '+(held.decision==='pass'?'pass':'rejection')+' off. The problem is undecided again and counts as left.'}
-  onClick={event=>{event.stopPropagation();onUndo();}}>{busy?'Undoing…':'↶ Undo'}</button></span>;
+ return <span className="ssc-decide-set">{main}<button type="button" className="ssc-undo" title={'Undo this '+(held.decision==='pass'?'pass':'rejection')+' with the OTP of '+CORRECTION_OTP_NAME+'. The problem is then undecided again and counts as left.'}
+  onClick={event=>{event.stopPropagation();onUndo();}}>↶ Undo (OTP)</button></span>;
 }
-export function DecisionDialog({about,problem,held=null,min=DECISION_REMARK_MIN,busy=false,error='',onDecide,onCancel}){
- const [text,setText]=React.useState(held?.remark||'');
+// Only an undecided problem is passed or rejected here; a decided one goes through UndoOtpDialog first.
+export function DecisionDialog({about,problem,min=DECISION_REMARK_MIN,busy=false,error='',onDecide,onCancel}){
+ const [text,setText]=React.useState('');
  const letters=text.replace(/[^\p{L}]/gu,'').length,short=letters<min;
  return <div className="ssc-ask-back" onKeyDown={event=>{if(event.key==='Escape'&&!busy)onCancel();}}>
   <section role="dialog" aria-modal="true" aria-label="Pass or reject this problem" className="ssc-ask">
    <h3>Pass or reject this problem?</h3>
    {about&&<p><b>{about}</b></p>}
    {problem&&<p>{problem}</p>}
-   {held&&<p className={'ssc-decided ssc-decided-'+held.decision}>{decisionWords(held)} · {when(held.at)}</p>}
    <label className="ssc-ask-field">Description<textarea autoFocus rows={3} maxLength={300} value={text} disabled={busy} onChange={event=>setText(event.target.value)}/></label>
-   <p className="ssc-ask-hint">{short?'Write at least '+min+' letters ('+letters+' so far).':'Pass: accepted as it is, no longer counted as left. Reject: not accepted, it stays left until it is corrected or passed.'}</p>
+   <p className="ssc-ask-hint">{short?'Write at least '+min+' letters ('+letters+' so far).':'Pass: accepted as it is, no longer counted as left. Reject: not accepted, it stays left until it is corrected. Either is undone only with the OTP of '+CORRECTION_OTP_NAME+'.'}</p>
    {error&&<p className="asc-error" role="alert">{error}</p>}
    <div className="ssc-ask-buttons">
     <button type="button" className="ssc-ask-pass" disabled={busy||short} onClick={()=>onDecide('pass',text.trim())}>{busy?'Saving…':'Pass'}</button>
     <button type="button" className="ssc-ask-danger" disabled={busy||short} onClick={()=>onDecide('reject',text.trim())}>Reject</button>
-    {held&&<button type="button" className="ssc-undo" disabled={busy} onClick={()=>onDecide('','')}>↶ Undo this {held.decision==='pass'?'pass':'rejection'}</button>}
+    <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={onCancel}>Cancel</button>
+   </div>
+  </section>
+ </div>;
+}
+// Undo with the OTP (owner, 6 Dec 2026). First the decision as it stands and "Send OTP"; then the six digits. The OTP
+// goes to Mohit Chadda and Manish Chadda (the critical OTP); nothing changes until it is entered here.
+// sent: an OTP already asked (the window drawn in its second step); counts(): the counts without this decision, for the list.
+export function UndoOtpDialog({session,checkId,itemKey,about,held,counts=()=>null,sent:first=null,onDone,onCancel}){
+ const [reason,setReason]=React.useState(''),[sent,setSent]=React.useState(first),[otp,setOtp]=React.useState(''),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
+ const word=held?.decision==='pass'?'pass':'rejection';
+ const run=async work=>{setBusy(true);setError('');try{await work();}catch(failed){setError(failed.message);}setBusy(false);};
+ const ask=()=>run(async()=>{setOtp('');setSent(await savedChecksApi.undoRequest(session,checkId,{key:itemKey,about,reason:reason.trim()}));});
+ const verify=()=>run(async()=>{onDone(await savedChecksApi.undoVerify(session,checkId,{request:sent.id,otp:otp.trim(),counts:counts()}));});
+ return <div className="ssc-ask-back" onKeyDown={event=>{if(event.key==='Escape'&&!busy)onCancel();}}>
+  <section role="dialog" aria-modal="true" aria-label={'Undo this '+word+' with the OTP'} className="ssc-ask">
+   <h3>Undo this {word}?</h3>
+   {about&&<p><b>{about}</b></p>}
+   {held&&<p className={'ssc-decided ssc-decided-'+held.decision}>{decisionWords(held)} · {when(held.at)}</p>}
+   {!sent?<>
+    <p>Undo needs the OTP of <b>{CORRECTION_OTP_NAME}</b>. After it the problem is undecided again and counts as left; it can then be passed or rejected afresh.</p>
+    <label className="ssc-ask-field">Why is it undone? (optional)<textarea autoFocus rows={2} maxLength={300} value={reason} disabled={busy} onChange={event=>setReason(event.target.value)}/></label>
+   </>:<>
+    <p role="status">The OTP was sent to <b>{sent.sentTo}</b>. It is valid {sent.minutes} minutes. Nothing changes until it is entered here.</p>
+    <label className="ssc-ask-field">OTP (6 digits)<input autoFocus inputMode="numeric" maxLength={6} value={otp} disabled={busy} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))} onKeyDown={event=>{if(event.key==='Enter'&&otp.length===6&&!busy)verify();}}/></label>
+   </>}
+   {error&&<p className="asc-error" role="alert">{error}</p>}
+   <div className="ssc-ask-buttons">
+    {!sent?<button type="button" className="ssc-saved-open" disabled={busy} onClick={ask}>{busy?'Sending…':'Send OTP to '+CORRECTION_OTP_NAME}</button>
+     :<><button type="button" className="ssc-saved-open" disabled={busy||otp.length!==6} onClick={verify}>{busy?'Undoing…':'Enter OTP and undo this '+word}</button>
+      <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={ask}>Send a new OTP</button></>}
     <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={onCancel}>Cancel</button>
    </div>
   </section>

@@ -40,7 +40,7 @@ export function TripCardFilters({filter,onChange,min,max,logBooks,batches,disabl
 }
 
 // decide (optional; owner, 6 Dec 2026, Site Sheet vs Trip Card): {of: card => its decision or null, onOpen: card => opens
-// the Pass / Reject window, column: the "Pass / Reject" column}. A passed card is no longer left; the tile counts what is left.
+// the Pass / Reject window (the Undo window for a decided card), column: the "Pass / Reject" column, note: a sentence for the description}. A passed card is no longer left; the tile counts what is left.
 export function TripCardVerdict({view,ReportSection,withSheet=false,withBio=false,against,site,period,decide=null}){
  const [show,setShow]=useState({ok:false,issue:''});
  const {judged,summary}=view;
@@ -74,7 +74,7 @@ export function TripCardVerdict({view,ReportSection,withSheet=false,withBio=fals
       rows={good} columns={columns} rowKey={r=>r.key} recordDateFilter={false} emptyMessage="No trip card is OK yet."/>
     :summary.attention
      ?<ReportSection key={'tcv-bad-'+choice+'-'+show.issue} title={'Trip cards that need attention · '+choice+' · '+bad.length+(decide?' · '+left+' left':'')} category="trip-card-attention"
-       description={'Only the cards that do not agree with '+against+', each with its problem and the correction. The '+summary.ok+' OK cards are not listed.'+(decide?' Press a card, write the description, then Pass or Reject. A passed card is no longer left; a rejected one stays left until it is corrected.':'')}
+       description={'Only the cards that do not agree with '+against+', each with its problem and the correction. The '+summary.ok+' OK cards are not listed.'+(decide?' Press a card, write the description, then Pass or Reject. A passed card is no longer left; a rejected one stays left until it is corrected.'+(decide.note?' '+decide.note:''):'')}
        rows={bad} columns={[...columns,col('problem','Problem'),col('correction','Correction required'),...(decide?[decide.column]:[])]} rowKey={r=>r.key}
        rowClassName={r=>r.decision?.decision==='pass'?'tcv-row-passed':r.decision?.decision==='reject'?'tcv-row-rejected':'tcv-row-bad'} onRowClick={decide?r=>decide.onOpen(r):undefined} recordDateFilter={false}/>
      :<p className="tcv-allok"><CheckCircle2 size={18}/>All {summary.total} trip cards agree with {against}. Nothing needs attention.</p>}
