@@ -92,6 +92,7 @@ test('A Form Master is a page of the Masters menu and follows the Employee maste
 test('the A Form Excel is previewed, applied, listed with the Employee Master name, and one line is corrected and removed',async t=>{
  const [{PGlite},{default:express},{createServer}]=await Promise.all([import('@electric-sql/pglite'),import('express'),import('node:http')]);
  const {registerAFormMaster}=await import('../server/routes/a-form-master.mjs');
+ const {enforceContentDeletionPolicy}=await import('../server/rules/content-deletion-policy.mjs');
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
  const employee=(number,name,site,designation,extra={})=>db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1)",[JSON.stringify({caliberId:'CMPL'+number,employeeId:'CMPL'+number,name,site,currentDesignationName:designation,...extra})]);
@@ -100,7 +101,8 @@ test('the A Form Excel is previewed, applied, listed with the Employee Master na
  await employee(91002,'GONE','Dhoptala OC (2nd)','VOLVO DRIVER',{hrListed:true,hrLeft:true,status:'Left'});await employee(91006,'UNLISTED','Dudhichua East OC','VOLVO DRIVER',{hrListed:false});
  const query=(sql,args)=>sql.includes('pg_advisory_xact_lock')?Promise.resolve({rows:[]}):db.query(sql,args);
  const pool={query,connect:async()=>({query,release(){}})};
- const app=express();app.use(express.json({limit:'5mb'}));
+ // Behind the deletion guard of the server, as in server.mjs: it stopped the remove of one line on live until 6 Dec 2026.
+ const app=express();app.use(express.json({limit:'5mb'}));app.use(enforceContentDeletionPolicy);
  const audits=[];
  app.use((req,res,next)=>{res.on('finish',()=>{if(req.audit)audits.push(req.audit.action);});next();});
  registerAFormMaster(app,{pool,requireSession:(q,s,n)=>{q.session={login:'tester'};n();},requireAdministrator:(q,s,n)=>n()});
@@ -151,6 +153,8 @@ test('the A Form Excel is previewed, applied, listed with the Employee Master na
  assert.deepEqual(majri.map(l=>[l.aFormNo,l.employeeId,l.name,l.state]),[['12','CMLL91004','ANIL','Linked']]);
  assert.equal((await call('/line/'+majri[0].id,null,'DELETE')).body.removed,true);
  assert.equal((await call('/line/'+majri[0].id,null,'DELETE')).status,404);
+ // Owner, 6 Dec 2026 ("Yes, open 1 to 6"): only the number of one line gets through the guard.
+ for(const path of ['/line','/line/all','/line/'+majri[0].id+'/now']){const stopped=await call(path,null,'DELETE');assert.equal(stopped.status,403,path);assert.equal(stopped.body.code,'DELETION_APPROVAL_REQUIRED',path);}
  assert.equal((await stored()).find(r=>r.employeeId==='CMLL91001').aFormNo,'468');
  assert.deepEqual(audits,['Apply A Form Excel','Change A Form line','Add A Form line','Remove A Form line']);
 

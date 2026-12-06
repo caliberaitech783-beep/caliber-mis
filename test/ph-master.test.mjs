@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {createFinalRoster} from '../server/routes/final-roster.mjs';
+import express from 'express';
+import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
+import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {PH_OTP_LOGINS,PH_OTP_MINUTES,PH_REQUEST_MAX,PH_NEAR_DAYS,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayScopeLabel,holidayClash,holidaysAt,holidayMonthsNear} from '../shared/ph-master.mjs';
 
@@ -106,6 +108,46 @@ test('the OTP lasts 60 minutes, dies after five wrong tries, and a holiday is re
  const kept=(await db.query('SELECT delete_reason,deleted_name,delete_request_id FROM mis_public_holidays WHERE id=$1',[added[0].id])).rows[0];
  assert.deepEqual([kept.delete_reason,kept.deleted_name,kept.delete_request_id],['Entered on the wrong date','HR One',removal.id]);
  await refused(roster.requestHolidayRemoval({id:added[0].id,reason:'Entered on the wrong date',...hr,scope:all,administrator:false}),404);
+});
+
+// Owner, 6 Dec 2026 ("Yes, open 1 to 6"). The server's deletion guard stopped Remove of the PH Master from the day it
+// was built: the request that asks for the OTP is a DELETE, so a holiday could not be removed from the screen and
+// "remove it first, then add it again" could not be done. The real routes behind the real guard.
+test('Remove of the PH Master goes through the deletion guard of the server: the OTP is asked, and the holiday leaves only with it',async t=>{
+ const {db,roster,clock,otps,calendar}=await fixture();
+ const app=express();app.use(express.json());app.use(enforceContentDeletionPolicy);
+ registerFinalRoster(app,{roster,requireSession:(req,_res,next)=>{req.session={login:'hr.one',name:'HR One',role:'super',permissions:{}};next();},requireAdministrator:(_req,_res,next)=>next(),getSiteScope:async()=>({sites:null}),isAdministrator:()=>false});
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();});
+ const call=async(method,path,body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,body:await response.json().catch(()=>({}))};};
+ const asked=await call('POST','/api/final-roster/holidays',DIWALI);
+ assert.equal(asked.status,202);
+ const added=await call('POST','/api/final-roster/holidays/verify',{id:asked.body.waiting.id,otp:otps[0].otp});
+ assert.equal(added.status,200);assert.equal((await calendar()).length,2);
+ const majri=added.body.holidays.find(holiday=>holiday.scope==='Majri OC');
+ clock.now+=61_000;
+ // The guard lets only the number of one holiday through: not the list, a word, or anything after the number.
+ for(const path of ['/api/final-roster/holidays','/api/final-roster/holidays/all','/api/final-roster/holidays/'+majri.id+'/now']){
+  const stopped=await call('DELETE',path,{reason:'Entered on the wrong date'});
+  assert.equal(stopped.status,403,path);assert.equal(stopped.body.code,'DELETION_APPROVAL_REQUIRED',path);
+ }
+ assert.equal(otps.length,1,'a stopped address asks for no OTP');
+ // Past the guard the handler keeps its own checks: a written reason, a holiday that exists.
+ const short=await call('DELETE','/api/final-roster/holidays/'+majri.id,{reason:'short'});
+ assert.equal(short.status,400);assert.match(short.body.error,/at least/);
+ assert.equal((await call('DELETE','/api/final-roster/holidays/999999',{reason:'Entered on the wrong date'})).status,404);
+ const removal=await call('DELETE','/api/final-roster/holidays/'+majri.id,{reason:'Entered on the wrong date'});
+ assert.equal(removal.status,202);
+ assert.deepEqual([removal.body.waiting.action,removal.body.waiting.sentTo,removal.body.waiting.reason,otps.length],['remove',['mohitchadda','manishchadda'],'Entered on the wrong date',2]);
+ assert.equal((await calendar()).length,2,'asked is not removed: the holiday stays until the OTP is entered');
+ const wrong=otps[1].otp==='000000'?'111111':'000000';
+ assert.equal((await call('POST','/api/final-roster/holidays/verify',{id:removal.body.waiting.id,otp:wrong})).status,400);
+ assert.equal((await calendar()).length,2,'a wrong OTP removes nothing');
+ const gone=await call('POST','/api/final-roster/holidays/verify',{id:removal.body.waiting.id,otp:otps[1].otp});
+ assert.equal(gone.status,200);
+ assert.deepEqual([gone.body.action,(await calendar()).map(holiday=>holiday[2])],['remove',['Sasti OC']]);
+ const kept=(await db.query('SELECT delete_reason,deleted_name FROM mis_public_holidays WHERE id=$1',[majri.id])).rows[0];
+ assert.deepEqual([kept.delete_reason,kept.deleted_name],['Entered on the wrong date','HR One'],'the holiday removed is kept with who and why');
 });
 
 test('a month paid after the OTP was asked stops the whole request; a month only locked does not; no delivery means no request',async t=>{
