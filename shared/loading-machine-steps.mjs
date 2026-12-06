@@ -3,7 +3,7 @@
 // Every value returned is plain data (JSON carries it unchanged).
 import {BANDS,summarise,loadingLines,shiftsNotWorked,groupKey} from './loading-machine-report.mjs';
 import {bdLines,summariseBd,machineShiftLines,MISMATCH_KINDS} from './bd-hours-report.mjs';
-import {tripEntries} from './trip-timing-report.mjs';
+import {tripEntries,siteLabels} from './trip-timing-report.mjs';
 
 export const EVERY='*';
 const isBand=key=>BANDS.some(b=>b.key===key);
@@ -15,10 +15,24 @@ export const stripOrder=(a,b)=>String(b.date).localeCompare(String(a.date))||a.s
 export const loadingMatcher=loading=>e=>e.names.includes(loading)||e.door===loading;
 const requestRows=e=>list=>(list||[]).map((r,i)=>({...r,id:e.id+'|bd|'+i,site:e.site,date:e.date,shift:e.shift,door:e.door,machineName:e.machineName}));
 
+// The trip rows of one card, for the screen that works its steps out itself (owner, 6 Dec 2026: Loading (Chart) "the same
+// old way"). Working every trip of the dates out to show one card took about two seconds a press on live's 11 days, so the
+// card is worked out alone and its site is named as the whole reading names it. The rows drawn are the same; only the
+// overlaps with other cards, which this step never shows, are not marked.
+export function cardRowsOf(records){
+ let byId=null,label=null;
+ return card=>{
+  if(!byId){byId=new Map();for(const r of records)if(r.kind==='vehicle')byId.set(String(r.id),r);label=siteLabels(records);}
+  const record=byId.get(String(card));
+  return record?tripEntries([record]).map(e=>({...e,site:label(record.location)})):[];
+ };
+}
+
 // "Machine working and idle time": site → date and shift → category → machine → strip, with the colour chip `only`.
-export function loadingView(entries,{site='',slot=null,category=null,item=null,strip='',only='',chartAll=false,bdShift='',card='',loading=''}={},records=[]){
+// rowsOfCard: the trip rows of a card by its id (cardRowsOf above); without it every trip of `records` is worked out.
+export function loadingView(entries,{site='',slot=null,category=null,item=null,strip='',only='',chartAll=false,bdShift='',card='',loading=''}={},records=[],rowsOfCard=null){
  const visible=loading?entries.filter(loadingMatcher(loading)):entries;
- const cardRows=card?tripEntries(records).filter(e=>e.recordId===card):[];
+ const cardRows=!card?[]:rowsOfCard?rowsOfCard(card):tripEntries(records).filter(e=>e.recordId===card);
  const band=isBand(only)?only:'';
  // The green chip belongs to the time-line of Step 4 only, so the steps above it read the colour chosen without it.
  const upper=only==='ok'?'':only;

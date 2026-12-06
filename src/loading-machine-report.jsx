@@ -2,7 +2,7 @@ import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {StepBackButton,StepHeadingBack} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport,dateLine,siteDateLine} from './date-shift-grid.jsx';
 import {BANDS,BAND_LABELS,IDLE_LIMIT,RED_AFTER,WAIT_LIMIT,STATES,TONE_LABELS,machineShifts,shiftTimeline,clockTags,idleText,clockAt,breakdownText} from '../shared/loading-machine-report.mjs';
-import {EVERY,canDraw,stripOrder,loadingMatcher,loadingView} from '../shared/loading-machine-steps.mjs';
+import {EVERY,canDraw,stripOrder,loadingMatcher,loadingView,cardRowsOf} from '../shared/loading-machine-steps.mjs';
 import {stepKind,agreedLevel,sameStep} from './timing-steps-client.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {RequestTimelineContent} from './request-timeline.jsx';
@@ -261,9 +261,11 @@ export default function LoadingMachineReport({records=[],assets=[],fleet=[],batc
  const remote=Boolean(onState);
  const entries=useMemo(()=>remote?[]:machineShifts(records,{assets,fleet,batches,filters,pulseBreakdowns}),[remote,records,assets,fleet,batches,filters,pulseBreakdowns]);
  const visible=useMemo(()=>loading?entries.filter(loadingMatcher(loading)):entries,[entries,loading]);
+ // The last step, a trip card, is worked out from that card alone (6 Dec 2026), so it opens at once like the steps above it.
+ const rowsOfCard=useMemo(()=>cardRowsOf(records),[records]);
  // The open steps of the first tab (worked out only while it is shown; hooks stay above the tab returns below).
- const view=useMemo(()=>mode==='idle'&&!remote?loadingView(entries,{site,slot,category,item,strip,only,chartAll,bdShift,card,loading},records):null,
-  [remote,mode,entries,records,site,slot,category,item,strip,only,chartAll,bdShift,card,loading]);
+ const view=useMemo(()=>mode==='idle'&&!remote?loadingView(entries,{site,slot,category,item,strip,only,chartAll,bdShift,card,loading},records,rowsOfCard):null,
+  [remote,mode,entries,records,rowsOfCard,site,slot,category,item,strip,only,chartAll,bdShift,card,loading]);
  // What is open, for the server (the two BD tabs say it from their own steps).
  useEffect(()=>{if(remote&&mode!=='bd'&&mode!=='mismatch')onState({state:mode==='rows'?{mode}:{mode,site,slot,category,item,strip,only,chartAll,bdShift,card},rules:null});},
   [remote,mode,site,slot,category,item,strip,only,chartAll,bdShift,card]);

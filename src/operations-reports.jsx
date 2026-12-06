@@ -119,8 +119,10 @@ function useStepReading({id,filters,monthly,open,token,reload,enabled}){
 // Owner, 6 Dec 2026, shown the two ways side by side ("Do this way"): Trip Timing & Gap is worked out in the browser
 // again. The cards of the dates are downloaded once when the report opens (the loading clock runs), and after that every
 // press down to Step 6 is instant, because nothing goes back to the server; a card saved meanwhile shows on Refresh.
-// The approved exception times come with that download (tripExceptions). Loading (Chart) still asks the server.
-const SERVED_STEPS=new Set(['loading']);
+// The approved exception times come with that download (tripExceptions).
+// The same evening ("do the same old way for loading chart also and all the connected report"): Loading (Chart) too,
+// with its four tabs, from the same download. No report is in this list now; a report named here asks the server again.
+const SERVED_STEPS=new Set();
 // The clock while the step reading's first answer for these dates is on its way.
 function StepClock({startedAt}){
  const [,redraw]=useState(0);

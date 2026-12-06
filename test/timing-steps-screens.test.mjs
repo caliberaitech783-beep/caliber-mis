@@ -217,10 +217,14 @@ test('while the next answer is on its way the steps already answered stay and no
  assert.deepEqual(titles(draw(LoadingMachineReport,{mode:'bd',site:EVERY},{view:loadingAnswer.view,answered:idle})),[]);
 });
 
-// 6 Dec 2026 (owner: "Do this way"): Trip Timing & Gap went back to the browser; Loading (Chart) still asks the server.
-test('the report screen asks the server for Loading (Chart) and no longer reads its cards; Trip Timing is worked out in the browser',()=>{
+// 6 Dec 2026 (owner: "Do this way"): Trip Timing & Gap went back to the browser; the same evening ("do the same old way
+// for loading chart also and all the connected report") Loading (Chart) followed. No report is named in SERVED_STEPS, so
+// none asks the server for a step; the lines below stay for a report that is named there again.
+test('no report screen asks the server for its steps: Trip Timing and Loading (Chart) are worked out in the browser',()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
- assert.ok(source.includes("const SERVED_STEPS=new Set(['loading']);"));
+ assert.ok(source.includes("const SERVED_STEPS=new Set();"));
+ assert.ok(source.includes("const OPERATIONS_LOGBOOKS_ONLY=new Set(['timing','loading']);"),'both read the cards of the dates once, without the scanned cards');
+ assert.ok(source.includes("id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''}"),'Loading (Chart) is drawn from the cards downloaded');
  assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,view:screenState\.view,token:session\.token,reload,enabled:served&&valid\}\)/);
  assert.match(source,/if\(!valid\|\|stepped\|\|served\)\{setBusy\(false\);return;\}/,'no reading of every card for them');
  assert.match(source,/servedLoadText\(timing\.stats,timing\.loadMs\)/,'the header says loaded in N s and ready since or mine-days updated');
