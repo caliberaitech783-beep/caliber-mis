@@ -170,7 +170,9 @@ const rowMatches=(r,f,{dates=true}={})=>(!dates||r.date>=f.from&&r.date<=f.to)&&
 // one Employee Master person counts for its Caliber ID when that ID punched that day at that site. Nobody is counted
 // without a card, and a card that matches is counted as before.
 // dayOptions: also give the filter lists date by date (optionsByDate), for the OT read kept by date (manpower-week.mjs).
-export function buildManpowerReport({records=[],attendance=[],assets=[],employees=[],shifts=[],batches=[],filters,now=Date.now(),parts='all',lockedOnly=false,punched=[],hrChanges=[],dayOptions=false}){
+// identity: the index that names a card's person (identityIndex). A kept week of the register is built with one that notes
+// what it was asked (server/rules/attendance-week-people.mjs); the Employee master is read through it and nowhere else.
+export function buildManpowerReport({records=[],attendance=[],assets=[],employees=[],shifts=[],batches=[],filters,now=Date.now(),parts='all',lockedOnly=false,punched=[],hrChanges=[],dayOptions=false,identity=identityIndex}){
  const punchedSet=new Set(punched);
  // Said in other words than the error itself: a card counted by its punch is not one that attendance leaves out.
  const PUNCH_RESCUE_WHY=error=>/ambiguous/.test(error)?'two lines hold this ID':/conflicts/.test(error)?'its Employee ID and Caliber ID name different people':'its ID is not in Employee Master';
@@ -181,7 +183,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   return {employeeId:written,employeeName:text(d.employeeName),caliberCode:written,designation:'',employeeKey:identityKey};
  };
  const lockedDays=lockedOnly?lockedSiteDays(shifts,batches):null,dayLocked=(site,date)=>!lockedDays||lockedDays.has(canonicalSiteName(site)+'|'+date);
- const hr=parts==='hr-attendance',full=!hr&&parts!=='attendance'&&parts!=='ot',listOptions=full||parts==='ot',f=manpowerFilters(filters),exceptions=[],rows=[],resolveEmployee=identityIndex(employees),assetMap=new Map(assets.map(a=>[String(a.id),a]));
+ const hr=parts==='hr-attendance',full=!hr&&parts!=='attendance'&&parts!=='ot',listOptions=full||parts==='ot',f=manpowerFilters(filters),exceptions=[],rows=[],resolveEmployee=identity(employees),assetMap=new Map(assets.map(a=>[String(a.id),a]));
  const addIssue=(r,reason)=>{r.issues.push(reason);exceptions.push({id:`${r.id}:${r.issues.length}`,date:r.date,site:r.site,shift:r.shift,door:r.door,employeeId:r.employeeId||r.savedEmployeeId,employeeName:r.employeeName,book:r.book,batches:sourceLabel(r),reason,record:r});};
  const assetDoors=new Map();
  for(const asset of assets){const door=key(asset.door||asset.doorNo||equipmentDoorNumber(asset)),site=canonicalSiteName(asset.currentLocation||asset.site||asset.location);if(!door||!site)continue;const identity=site+'|'+door;if(!assetDoors.has(identity))assetDoors.set(identity,new Set());assetDoors.get(identity).add(String(asset.id));}

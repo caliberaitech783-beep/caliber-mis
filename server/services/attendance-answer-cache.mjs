@@ -61,6 +61,14 @@ export const attendanceDayBytes=(env=process.env)=>{
  const mb=Number(env.ATTENDANCE_DAY_CACHE_MB);
  return (env.ATTENDANCE_DAY_CACHE_MB!==undefined&&env.ATTENDANCE_DAY_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:30)*1024*1024;
 };
+// The questions of the kept weeks (6 Dec 2026, server/rules/attendance-week-people.mjs): who each week asks the Employee
+// master for. A week's list is small (about 60 KB for a week of every site) and is asked for at every read of its dates, so
+// it has a store of its own that a week can never push out (ATTENDANCE_PEOPLE_CACHE_MB, 16 MB), and stays three hours.
+export const ATTENDANCE_PEOPLE_KEEP_MS=3*60*60_000;
+export const attendancePeopleBytes=(env=process.env)=>{
+ const mb=Number(env.ATTENDANCE_PEOPLE_CACHE_MB);
+ return (env.ATTENDANCE_PEOPLE_CACHE_MB!==undefined&&env.ATTENDANCE_PEOPLE_CACHE_MB!==''&&Number.isFinite(mb)&&mb>=0?mb:16)*1024*1024;
+};
 export const OT_DAY_KEEP_MS=60*60_000;
 export const otDayBytes=(env=process.env)=>{
  const mb=Number(env.OT_DAY_CACHE_MB);
@@ -96,5 +104,7 @@ export const attendanceAnswerCache=createTextCache();
 export const attendanceReadyAnswers=createTextCache({maxBytes:attendanceAnswerBytes()});
 // The built days of the HR feed, packed (see the note of 29 Nov 2026 above).
 export const attendanceDayPieces=createTextCache({maxBytes:attendanceDayBytes()});
+// The questions of the kept weeks of the register (see ATTENDANCE_PEOPLE_KEEP_MS above).
+export const attendanceWeekPeople=createTextCache({maxBytes:attendancePeopleBytes()});
 // The cards of each site-day an OT & Multiple Duties read used, packed (see the note of 29 Nov 2026, evening, above).
 export const otDayCards=createTextCache({maxBytes:otDayBytes()});
