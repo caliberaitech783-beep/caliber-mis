@@ -340,7 +340,12 @@ test('a decision is kept with who, when and the description; it needs a descript
  assert.deepEqual([rejected.decisions[key].decision,Object.keys(rejected.decisions).length],['reject',1],'a second decision replaces the first');
  assert.equal((await checks.list({scope:sasti,session:by}))[0].counts.cardsPassed,1,'without counts the kept counts stay');
  assert.deepEqual((await checks.open({scope:sasti,session:by,id:saved.id})).decisions[key].remark,'Wrong Caliber ID on the card');
- assert.deepEqual((await checks.decide({scope:sasti,session:by,id:saved.id,key,decision:''})).decisions,{});
+ // Undo: the decision is taken off, the problem is undecided (left) again, and what was undone is told for the audit line.
+ const undone=await checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'',counts:{mismatches:0,open:0,cardsAttention:1,cardsPassed:0,left:1,datesCompared:3}});
+ assert.deepEqual([undone.decisions,undone.held,undone.undone.decision,undone.undone.remark],[{},null,'reject','Wrong Caliber ID on the card']);
+ const after=(await checks.list({scope:sasti,session:by}))[0];
+ assert.deepEqual([after.counts.cardsPassed,after.counts.left,checkVerdict(after.counts).tone],[0,1,'bad'],'the saved list counts it as left again');
+ assert.deepEqual((await checks.decide({scope:sasti,session:by,id:saved.id,key,decision:''})).undone,null,'undoing twice changes nothing');
  await checks.remove({scope:everySite,session:admin,id:saved.id,reason:'Wrong file uploaded'});
  await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'pass',remark:'Checked with the site'}),409,/was deleted/);
 });
@@ -351,14 +356,26 @@ test('the Pass / Reject window, the button and the green verdict as drawn',async
  assert.match(fresh,/role="dialog" aria-modal="true" aria-label="Pass or reject this problem"/);
  assert.match(fresh,/<button type="button" class="ssc-ask-pass" disabled="">Pass<\/button><button type="button" class="ssc-ask-danger" disabled="">Reject<\/button>/,'Pass and Reject stay off until the description is written');
  assert.ok(fresh.includes('Write at least '+DECISION_REMARK_MIN+' letters (0 so far).')&&fresh.includes('Person not in the site sheet'));
- assert.doesNotMatch(fresh,/Clear the decision/);
+ assert.doesNotMatch(fresh,/Undo/,'nothing to undo before a decision');
  const held={decision:'reject',by:'MOHIT CHADDA',at:'2026-12-06T07:00:00Z',remark:'Wrong Caliber ID on the card'};
  const again=draw(parts.DecisionDialog,{about:'x',held,onDecide(){},onCancel(){}});
- assert.ok(again.includes('Rejected by MOHIT CHADDA · Wrong Caliber ID on the card')&&again.includes('Clear the decision'));
+ assert.ok(again.includes('Rejected by MOHIT CHADDA · Wrong Caliber ID on the card')&&again.includes('↶ Undo this rejection'));
+ assert.ok(draw(parts.DecisionDialog,{about:'x',held:{...held,decision:'pass'},onDecide(){},onCancel(){}}).includes('↶ Undo this pass'));
  assert.match(again,/<button type="button" class="ssc-ask-pass">Pass<\/button>/,'the description written before is there, so it can be passed at once');
  assert.match(draw(parts.DecisionButton,{held:null,onOpen(){}}),/class="ssc-decide"[^>]*>Pass \/ Reject</);
  assert.match(draw(parts.DecisionButton,{held:{...held,decision:'pass'},onOpen(){}}),/class="ssc-decide ssc-decide-pass"[^>]*>✓ Passed</);
  assert.match(draw(parts.DecisionButton,{held,onOpen(){}}),/class="ssc-decide ssc-decide-reject"[^>]*>✗ Rejected</);
+ // Owner, 6 Dec 2026: "give a undo button in approve and reject both". Undo sits beside Passed and beside Rejected, never
+ // beside an undecided problem, and asks nothing.
+ const undoPassed=draw(parts.DecisionButton,{held:{...held,decision:'pass'},onOpen(){},onUndo(){}}),undoRejected=draw(parts.DecisionButton,{held,onOpen(){},onUndo(){}});
+ assert.match(undoPassed,/<span class="ssc-decide-set"><button type="button" class="ssc-decide ssc-decide-pass"[^>]*>✓ Passed<\/button><button type="button" class="ssc-undo" title="Undo: take this pass off\.[^"]*counts as left\.">↶ Undo<\/button><\/span>/);
+ assert.match(undoRejected,/<button type="button" class="ssc-decide ssc-decide-reject"[^>]*>✗ Rejected<\/button><button type="button" class="ssc-undo" title="Undo: take this rejection off\.[^"]*">↶ Undo<\/button>/);
+ assert.doesNotMatch(draw(parts.DecisionButton,{held:null,onOpen(){},onUndo(){}}),/Undo/);
+ assert.match(draw(parts.DecisionButton,{held,busy:true,onOpen(){},onUndo(){}}),/class="ssc-undo" disabled=""[^>]*>Undoing…</);
+ const screen=read('../src/site-sheet-trip-card.jsx');
+ assert.match(screen,/savedChecksApi\.decide\(session,id,\{key,decision:'',remark:'',counts:checkCounts\(view,sortedLines,next\)\}\)/,'Undo takes the decision off and sends the counts without it');
+ assert.match(screen,/<DecisionButton held=\{r\.decision\} busy=\{undoing===keyOf\(r\)\} onOpen=\{\(\)=>open\(r\)\} onUndo=\{\(\)=>undoDecision\(keyOf\(r\)\)\}\/>/);
+ assert.match(screen,/decideColumn\(openCard,cardDecisionKey\)/);assert.match(screen,/decideColumn\(openFix,fix=>fix\.decisionKey\)/,'on trip cards and on other corrections alike');
  assert.match(draw(parts.VerdictLine,{verdict:{tone:'done',left:0,text:'ALL SORTED: 0 problems left'},saved:null}),/class="ssc-verdict ssc-verdict-done"[^>]*><strong>ALL SORTED: 0 problems left<\/strong>/);
  const css=read('../src/site-sheet-trip-card.css'),page=read('../src/site-sheet-trip-card.jsx'),cards=read('../src/trip-card-verdict.jsx');
  assert.match(css,/\.ssc-verdict\{[^}]*font-size:17px/);
