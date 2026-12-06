@@ -7,7 +7,8 @@
 //  GET  /api/reports/manpower/site-sheet-checks/:id        one saved check with its sheet and its "sorted" ticks
 //  POST /api/reports/manpower/site-sheet-checks/:id/checked   it was compared with Pulse-II again: {counts}
 //  POST /api/reports/manpower/site-sheet-checks/:id/sorted    tick or untick one mismatch: {key,sorted,remark}
-//  POST /api/reports/manpower/site-sheet-checks/:id/delete    delete it, with a reason: {reason}
+//  POST /api/reports/manpower/site-sheet-checks/:id/decided   pass or reject one problem with a description, or clear it: {key,decision,remark,counts}
+//  POST /api/reports/manpower/site-sheet-checks/:id/delete   delete it, with a reason: {reason}
 //
 // What is kept of the site's Excel: the EMP. ID, name, designation and the P / A marks of each line, and its dates. No
 // other column of the workbook is sent or stored (a site sheet often holds salary columns).
@@ -22,7 +23,7 @@ import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
-import {SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY} from '../../shared/site-sheet-saved.mjs';
+import {SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY,DECISIONS,DECISION_KEY,DECISION_REMARK_MIN,DECISIONS_MAX} from '../../shared/site-sheet-saved.mjs';
 
 export const SITE_SHEET_CHECKS_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_site_sheet_checks(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,log_book TEXT NOT NULL,
@@ -30,6 +31,7 @@ export const SITE_SHEET_CHECKS_SCHEMA=`
   sorted JSONB NOT NULL DEFAULT '{}'::jsonb,created_by TEXT NOT NULL,created_name TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   checked_by TEXT NOT NULL DEFAULT '',checked_name TEXT NOT NULL DEFAULT '',checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_by TEXT,deleted_name TEXT,deleted_at TIMESTAMPTZ,delete_reason TEXT);
+ ALTER TABLE mis_site_sheet_checks ADD COLUMN IF NOT EXISTS decisions JSONB NOT NULL DEFAULT '{}'::jsonb;
  CREATE INDEX IF NOT EXISTS mis_site_sheet_checks_live ON mis_site_sheet_checks(site_key,created_at DESC) WHERE deleted_at IS NULL;`;
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
@@ -83,7 +85,7 @@ export function createSiteSheetChecks({pool,now=()=>Date.now()}){
  const held=async(id,scope,{deleted=false}={})=>{
   if(!/^\d{1,15}$/.test(String(id)))throw fail(404,'This saved check was not found.');
   await ensure();
-  const {rows}=await pool.query(`SELECT ${LIST_COLUMNS},sheet,sorted FROM mis_site_sheet_checks WHERE id=$1`,[String(id)]);
+  const {rows}=await pool.query(`SELECT ${LIST_COLUMNS},sheet,sorted,decisions FROM mis_site_sheet_checks WHERE id=$1`,[String(id)]);
   const row=rows[0];
   if(!row||!siteAllowed(scope,row.site))throw fail(404,'This saved check was not found.');
   if(row.deleted_at&&!deleted)throw fail(409,'This saved check was deleted'+(row.deleted_name?' by '+row.deleted_name:'')+'.');
@@ -114,7 +116,7 @@ export function createSiteSheetChecks({pool,now=()=>Date.now()}){
   },
   async open({scope,session,id}){
    const row=await held(id,scope);
-   return {...listOut(row,session),sheet:row.sheet,sortedLines:row.sorted||{}};
+   return {...listOut(row,session),sheet:row.sheet,sortedLines:row.sorted||{},decisions:row.decisions||{}};
   },
   async checked({scope,session,id,counts}){
    const row=await held(id,scope),by=who(session);
@@ -137,6 +139,25 @@ export function createSiteSheetChecks({pool,now=()=>Date.now()}){
    const {rows}=await pool.query('UPDATE mis_site_sheet_checks SET sorted=sorted-$2::text WHERE id=$1 AND deleted_at IS NULL RETURNING sorted',[String(row.id),line]);
    if(!rows[0])throw fail(409,'This saved check was deleted.');
    return {site:row.site,sortedLines:rows[0].sorted,tick:null};
+  },
+  // One problem (a trip card that needs attention, or an other correction: shared/site-sheet-saved.mjs DECISION_KEY) is
+  // passed or rejected with a description, or the decision is cleared. counts: the counts with this decision, for the list.
+  async decide({scope,session,id,key,decision,remark,counts}){
+   const row=await held(id,scope),by=who(session),line=String(key??''),fresh=counts&&typeof counts==='object'?JSON.stringify(storedCounts(counts)):null;
+   if(!DECISION_KEY.test(line))throw fail(400,'This problem could not be decided. Open the saved check again.');
+   if(!decision){
+    const {rows}=await pool.query('UPDATE mis_site_sheet_checks SET decisions=decisions-$2::text,counts=COALESCE($3::jsonb,counts) WHERE id=$1 AND deleted_at IS NULL RETURNING decisions',[String(row.id),line,fresh]);
+    if(!rows[0])throw fail(409,'This saved check was deleted.');
+    return {site:row.site,decisions:rows[0].decisions,held:null};
+   }
+   if(!DECISIONS.includes(decision))throw fail(400,'Choose Pass or Reject.');
+   const why=clean(remark,300);
+   if(why.replace(/[^\p{L}]/gu,'').length<DECISION_REMARK_MIN)throw fail(400,`Write the description (at least ${DECISION_REMARK_MIN} letters).`);
+   if(!row.decisions?.[line]&&Object.keys(row.decisions||{}).length>=DECISIONS_MAX)throw fail(400,`Up to ${DECISIONS_MAX} problems of one check can be decided.`);
+   const entry={decision,by:by.name||by.login,login:by.login,at:iso(),remark:why};
+   const {rows}=await pool.query(`UPDATE mis_site_sheet_checks SET decisions=decisions||jsonb_build_object($2::text,$3::jsonb),counts=COALESCE($4::jsonb,counts) WHERE id=$1 AND deleted_at IS NULL RETURNING decisions`,[String(row.id),line,JSON.stringify(entry),fresh]);
+   if(!rows[0])throw fail(409,'This saved check was deleted.');
+   return {site:row.site,decisions:rows[0].decisions,held:entry};
   },
   async remove({scope,session,id,reason}){
    const row=await held(id,scope),by=who(session),why=clean(reason,300);
@@ -166,6 +187,11 @@ export function registerSiteSheetChecks(app,{pool,protect,now}){
   const done=await checks.sort({...at(req),key:req.body?.key,sorted:req.body?.sorted!==false,remark:req.body?.remark});
   audit(req,done.tick?'Tick a mismatch as sorted':'Take the sorted tick off a mismatch',{site:done.site,id:req.params.id},{line:String(req.body?.key),remark:done.tick?.remark||''});
   return {sortedLines:done.sortedLines};
+ }));
+ app.post(base+'/:id/decided',...protect,route(async req=>{
+  const done=await checks.decide({...at(req),key:req.body?.key,decision:req.body?.decision||'',remark:req.body?.remark,counts:req.body?.counts});
+  audit(req,done.held?(done.held.decision==='pass'?'Pass a problem':'Reject a problem'):'Clear the decision of a problem',{site:done.site,id:req.params.id},{line:String(req.body?.key),remark:done.held?.remark||''});
+  return {decisions:done.decisions};
  }));
  app.post(base+'/:id/delete',...protect,route(async req=>{const gone=await checks.remove({...at(req),reason:req.body?.reason});audit(req,'Delete a saved check',gone,{reason:gone.deleted.reason,ranBy:gone.by});return {check:gone};}));
  return checks;

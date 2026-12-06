@@ -39,11 +39,15 @@ export function TripCardFilters({filter,onChange,min,max,logBooks,batches,disabl
  </section>;
 }
 
-export function TripCardVerdict({view,ReportSection,withSheet=false,withBio=false,against,site,period}){
+// decide (optional; owner, 6 Dec 2026, Site Sheet vs Trip Card): {of: card => its decision or null, onOpen: card => opens
+// the Pass / Reject window, column: the "Pass / Reject" column}. A passed card is no longer left; the tile counts what is left.
+export function TripCardVerdict({view,ReportSection,withSheet=false,withBio=false,against,site,period,decide=null}){
  const [show,setShow]=useState({ok:false,issue:''});
  const {judged,summary}=view;
  const choice=[view.logBook||'All log books',view.batch?'batch '+view.batch:''].filter(Boolean).join(' · ');
- const bad=judged.filter(c=>!c.ok&&(!show.issue||c.issues.includes(show.issue))),good=judged.filter(c=>c.ok);
+ const attention=judged.filter(c=>!c.ok).map(c=>decide?{...c,decision:decide.of(c)}:c);
+ const passed=attention.filter(c=>c.decision?.decision==='pass').length,rejected=attention.filter(c=>c.decision?.decision==='reject').length,left=attention.length-passed;
+ const bad=attention.filter(c=>!show.issue||c.issues.includes(show.issue)),good=judged.filter(c=>c.ok);
  const issues=CARD_ISSUES.filter(i=>summary.issues[i.key]>0);
  const columns=[col('dateLabel','Date'),col('shiftLabel','Shift'),col('employeeId','EMP. ID'),col('name','Name'),col('logBook','Log book'),col('batch','Batch'),
   col('books','Trip card / log book no.'),col('doors','Equipment'),col('sourceLabel','How it came in'),
@@ -54,8 +58,9 @@ export function TripCardVerdict({view,ReportSection,withSheet=false,withBio=fals
    <div className="tcv-tiles">
     <button type="button" className="tcv-tile ok" aria-pressed={show.ok} onClick={()=>setShow(s=>({ok:!s.ok,issue:''}))}>
      <CheckCircle2 size={22}/><b>{summary.ok}</b><span>OK · need no attention</span><small>{show.ok?'Hide them':'Show them'}</small></button>
-    <button type="button" className="tcv-tile bad" aria-pressed={!show.ok} onClick={()=>setShow({ok:false,issue:''})}>
-     <AlertTriangle size={22}/><b>{summary.attention}</b><span>Need attention</span><small>{many(summary.peopleAttention,'person','people')}</small></button>
+    <button type="button" className={'tcv-tile '+(decide&&!left?'ok':'bad')} aria-pressed={!show.ok} onClick={()=>setShow({ok:false,issue:''})}>
+     {decide&&!left?<CheckCircle2 size={22}/>:<AlertTriangle size={22}/>}<b>{decide?left:summary.attention}</b><span>{decide?'Left · need attention':'Need attention'}</span>
+     <small>{decide&&(passed||rejected)?'of '+summary.attention+' · '+passed+' passed · '+rejected+' rejected':many(summary.peopleAttention,'person','people')}</small></button>
     <div className="tcv-tile all"><b>{summary.total}</b><span>Trip card attendances</span><small>{many(summary.people,'person','people')} · one per person per shift</small></div>
    </div>
    <p className="tcv-sources">{SOURCES.filter(s=>summary.sources[s.key]).map(s=><span key={s.key}>{s.label} <b>{summary.sources[s.key]}</b></span>)}
@@ -68,9 +73,10 @@ export function TripCardVerdict({view,ReportSection,withSheet=false,withBio=fals
     ?<ReportSection key={'tcv-ok-'+choice} title={'OK trip cards · '+choice+' · '+good.length} category="trip-card-ok" description={'These trip cards agree with '+against+'. Nothing to do.'}
       rows={good} columns={columns} rowKey={r=>r.key} recordDateFilter={false} emptyMessage="No trip card is OK yet."/>
     :summary.attention
-     ?<ReportSection key={'tcv-bad-'+choice+'-'+show.issue} title={'Trip cards that need attention · '+choice+' · '+bad.length} category="trip-card-attention"
-       description={'Only the cards that do not agree with '+against+', each with its problem and the correction. The '+summary.ok+' OK cards are not listed.'}
-       rows={bad} columns={[...columns,col('problem','Problem'),col('correction','Correction required')]} rowKey={r=>r.key} rowClassName={()=>'tcv-row-bad'} recordDateFilter={false}/>
+     ?<ReportSection key={'tcv-bad-'+choice+'-'+show.issue} title={'Trip cards that need attention · '+choice+' · '+bad.length+(decide?' · '+left+' left':'')} category="trip-card-attention"
+       description={'Only the cards that do not agree with '+against+', each with its problem and the correction. The '+summary.ok+' OK cards are not listed.'+(decide?' Press a card, write the description, then Pass or Reject. A passed card is no longer left; a rejected one stays left until it is corrected.':'')}
+       rows={bad} columns={[...columns,col('problem','Problem'),col('correction','Correction required'),...(decide?[decide.column]:[])]} rowKey={r=>r.key}
+       rowClassName={r=>r.decision?.decision==='pass'?'tcv-row-passed':r.decision?.decision==='reject'?'tcv-row-rejected':'tcv-row-bad'} onRowClick={decide?r=>decide.onOpen(r):undefined} recordDateFilter={false}/>
      :<p className="tcv-allok"><CheckCircle2 size={18}/>All {summary.total} trip cards agree with {against}. Nothing needs attention.</p>}
   </>}
  </section>;
