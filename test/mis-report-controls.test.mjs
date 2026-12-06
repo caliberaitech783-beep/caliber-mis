@@ -63,6 +63,19 @@ test('all operational reports use shared controls with full filtered data, prese
     const expected=operations.buildOperationReport(id,selected,{...data,filters,monthly:false});
     // Trip Timing and Loading (Chart) draw their screen at once, with no cards: it tells the page what is open and the
     // server answers it; the "All rows" table comes from the server too, when its tab is open.
+    // 6 Dec 2026 (owner: "Do this way"): Trip Timing & Gap is worked out in the browser again, from the cards of the
+    // dates downloaded once, with the approved exception times that came with them; it tells the server nothing.
+    if(id==='timing'){
+      const [screen]=nodes(tree,TripTimingReport);
+      assert.ok(screen,'timing draws its screen');
+      assert.equal(screen.props.onState,undefined,'timing: no press goes to the server');
+      assert.equal(screen.props.served,undefined,'timing: no step comes from the server');
+      assert.equal(screen.props.records.length,selected.length,'timing: every card of the filters is worked out in the browser');
+      assert.deepEqual(screen.props.approvedRules,[],'timing: the approved exception times of the download');
+      const again=nodes(render({session:{token:'test'},reportId:id}),TripTimingReport)[0];
+      assert.equal(again.props.approvedRules,screen.props.approvedRules,'the same list at each draw, so the trips are not worked out again');
+      continue;
+    }
     if(['timing','loading'].includes(id)){
       const [screen]=nodes(tree,id==='timing'?TripTimingReport:LoadingMachineReport);
       assert.ok(screen,id+' draws its screen');

@@ -88,7 +88,9 @@ test('a site opens date by date and shift by shift, and a driver line carries hi
 
 test('the shared screen shows the delay views on the Trip Timing tab only',()=>{
  const screen=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
- assert.match(screen,/id==='timing'\?<TripTimingReport records=\{selected\} assets=\{data\.assets\} loading=\{filters\.loading\}/);
+ assert.ok(screen.includes("id==='timing'?<TripTimingReport records={selected} assets={data.assets} approvedRules={data.tripExceptions||NO_TRIP_EXCEPTIONS} canAskException={canAskTripException(session,misView())} loading={filters.loading}"));
+ // Owner, 6 Dec 2026 ("Do this way"): the browser works Trip Timing's steps out again, so every press is instant.
+ assert.ok(screen.includes("const SERVED_STEPS=new Set(['loading']);"),'Trip Timing is not asked from the server step by step');
  const view=fs.readFileSync(new URL('../src/trip-timing-report.jsx',import.meta.url),'utf8');
  for(const text of ['All trip rows','Step 1 · ','Step 2 · ','Step 3 · ',' · by equipment category','Step 4 · ','Step 5 · ','Step 6 · Trip card ',' · date by shift · ','<DateShiftGrid grid={shiftGrid}'])assert.ok(view.includes(text),text);
  // Owner, 16 Nov 2026: the equipment category sits between the date by shift table and the drivers.

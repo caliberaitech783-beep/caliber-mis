@@ -478,7 +478,10 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        readBreakdowns:pulseMasterSync?(login,options)=>readReportBreakdowns(()=>readBreakdownRows(login),options):null});
       res.set('Cache-Control','no-store');
       // scanConnected is null when the scanned cards were not asked for, so a screen cannot read it as "not connected".
-      return await sendJsonInChunks(res,{...reading,cards:[],scanConnected:null});
+      // 6 Dec 2026: Trip Timing & Gap works its steps out in the browser again, so the approved exception times of the
+      // dates (the caller's sites only) go with the cards; read at each download, never kept with the reading.
+      const tripExceptions=await approvedExceptionRules(pool,{from,to,scope:req.logBookScope});
+      return await sendJsonInChunks(res,{...reading,cards:[],scanConnected:null,tripExceptions});
      }
      // A month of cards with all their details, read again by everyone who opens the report: it goes through the report
      // lane with Batch Status and Manpower, so only a few heavy readings hold database connections at once, and people

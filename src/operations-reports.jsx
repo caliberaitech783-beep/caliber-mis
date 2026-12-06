@@ -29,6 +29,8 @@ const sharedReadings=new Map();
 // '' reads the other reports' data. Since 16 Nov 2026 the full reading keeps only the trip counts of each trip row, so it can
 // no longer serve a screen that needs the log books with their trip rows: each kind of reading is held apart.
 const OPERATIONS_LOGBOOKS_ONLY=new Set(['timing','loading']);
+// One list for a download with no approved exception time, so the report does not work its trips out again at each draw.
+const NO_TRIP_EXCEPTIONS=[];
 // The answer is read piece by piece so the loading clock can say how much has arrived (16 Nov 2026). A browser without
 // a readable stream reads it whole, as before.
 async function readReportJson(response,onBytes){
@@ -114,7 +116,11 @@ function useStepReading({id,filters,monthly,open,token,reload,enabled}){
 // Trip Timing & Gap and Loading (Chart) (owner, 3 Dec 2026) ask the server for the steps their screen has open
 // (src/timing-steps-client.mjs): the dates are read at 4 a.m. (or by the first person to open them) and held on the
 // server, so opening the report no longer downloads every card of the dates.
-const SERVED_STEPS=new Set(['timing','loading']);
+// Owner, 6 Dec 2026, shown the two ways side by side ("Do this way"): Trip Timing & Gap is worked out in the browser
+// again. The cards of the dates are downloaded once when the report opens (the loading clock runs), and after that every
+// press down to Step 6 is instant, because nothing goes back to the server; a card saved meanwhile shows on Refresh.
+// The approved exception times come with that download (tripExceptions). Loading (Chart) still asks the server.
+const SERVED_STEPS=new Set(['loading']);
 // The clock while the step reading's first answer for these dates is on its way.
 function StepClock({startedAt}){
  const [,redraw]=useState(0);
@@ -186,7 +192,7 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
     :<LoadingMachineReport key={id} served={timing} onState={onScreenState} pulseBreakdownsError={timing.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={table}/>}
    {timing.busy&&timing.current&&stepKind(id,timing.answered)===stepKind(id,screenState.state)&&<StepWait startedAt={timing.startedAt}/>}
    {!timing.busy&&timing.error&&timing.view&&<p role="alert" className="op-step-wait op-step-wait-error">{timing.error}</p>}</>}
-  {!stepped&&!served&&data&&valid&&!error&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{selected.length}</b> logbooks</span><span><b>{new Set(selected.map(r=>r.assetId)).size}</b> assets</span><span><b>{selected.reduce((s,r)=>s+r.tripsTotal,0)}</b> trips</span><span><b>{report.rows.length}</b> report rows</span></div>{requirements[id]&&<p className="op-notice"><b>Additional data required:</b> {requirements[id]}.</p>}{report.note&&id!=='timing'&&<p className="op-notice">{report.note}</p>}{id==='scans'&&data.scanConnected===false&&<p role="status">Scan data source is not available.</p>}{id==='timing'?<TripTimingReport records={selected} assets={data.assets} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>:id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={table}/>:table}</>}
+  {!stepped&&!served&&data&&valid&&!error&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{selected.length}</b> logbooks</span><span><b>{new Set(selected.map(r=>r.assetId)).size}</b> assets</span><span><b>{selected.reduce((s,r)=>s+r.tripsTotal,0)}</b> trips</span><span><b>{report.rows.length}</b> report rows</span></div>{requirements[id]&&<p className="op-notice"><b>Additional data required:</b> {requirements[id]}.</p>}{report.note&&id!=='timing'&&<p className="op-notice">{report.note}</p>}{id==='scans'&&data.scanConnected===false&&<p role="status">Scan data source is not available.</p>}{id==='timing'?<TripTimingReport records={selected} assets={data.assets} approvedRules={data.tripExceptions||NO_TRIP_EXCEPTIONS} canAskException={canAskTripException(session,misView())} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>:id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={table}/>:table}</>}
  </section>;
 }
 
