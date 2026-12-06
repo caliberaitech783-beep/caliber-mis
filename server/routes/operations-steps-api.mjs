@@ -12,6 +12,8 @@
 import {hasReportSteps} from '../../src/saved-report-steps-model.mjs';
 import {operationsDayTexts,operationsDayStoreEnabled} from '../services/operations-day-store.mjs';
 import {createStepsRunner,STEP_READING_MS} from '../services/operations-steps-engine.mjs';
+import {sendJsonWithBody} from '../services/chunked-json.mjs';
+import {BROWSER_STEP_DAYS,stepsInBrowser} from '../../shared/browser-steps.mjs';
 
 export {STEP_READING_MS};
 export const STEP_FILTER_KEYS=['site','shift','asset','employee','workOrder'];
@@ -53,6 +55,32 @@ export function registerOperationsSteps(app,{pool,protect,ensure=async()=>{},lan
    res.set('Cache-Control','no-store');
    res.json({id,range:from+'|'+to,...body,stats:{...stats,ms:now()-started,worker:thread!==0}});
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}
+ });
+ // The reading itself, for a browser that works the steps out (owner, 6 Dec 2026: "do the same old way for loading chart
+ // also and all the connected report"). A step report downloads it once when it opens: the step records of the dates
+ // inside the caller's sites, the masters and, for the Scans report (cards=1), the scanned cards. No press comes back
+ // here, so a step never waits for the server. It is read as a step reading is read (the stored closed days plus a live
+ // read of the rest); the step thread parses it, cuts it to the caller's sites and writes its bytes. Dates longer than
+ // the browser keeps (shared/browser-steps.mjs) are refused: those still ask for each step above.
+ app.get('/api/reports/operations/steps-reading',...protect,async(req,res,next)=>{
+  try{
+   const q=req.query,from=String(q.from||''),to=String(q.to||'');
+   if(!validDate(from)||!validDate(to)||from<'2026-11-01'||to<from)return res.status(400).json({error:'Choose a valid date range.'});
+   if(!stepsInBrowser(from,to))return res.status(400).json({error:'This reading is given for at most '+BROWSER_STEP_DAYS+' days.'});
+   await ensure();
+   const started=now(),withCards=q.cards==='1',fresh=q.fresh==='1',scope={sites:req.logBookScope?.sites??null};
+   // People asking for the same dates and sites at once share one read; Refresh (fresh=1) reads again.
+   const reading=await lane.run('operations-steps-reading'+JSON.stringify([from,to,scope.sites,withCards]),async()=>{
+    const texts=await operationsDayTexts(pool,{from,to},{useStore});
+    const masters=await readMasters(req.logBookScope);
+    const scans=withCards?await readScanCards({from,to},req.logBookScope):{cards:[],scanConnected:null};
+    const made=await runner.run('download',{texts,scope,cards:scans.cards});
+    return {masters,scanConnected:scans.scanConnected,made,stats:{stored:texts.stored,live:texts.live,readMs:now()-started}};
+   },fresh?{refresh:true}:{});
+   res.set('Cache-Control','no-store');
+   await sendJsonWithBody(res,{range:from+'|'+to,withCards,assets:reading.masters.assets,shifts:reading.masters.shifts,scanConnected:reading.scanConnected,
+    stats:{...reading.stats,records:reading.made.count,ms:now()-started,worker:reading.made.thread!==0}},reading.made.body);
+  }catch(error){if(error.status&&!res.headersSent)return res.status(error.status).json({error:error.message});next(error)}
  });
  return runner;
 }

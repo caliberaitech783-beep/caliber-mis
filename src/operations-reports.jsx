@@ -6,6 +6,8 @@ import MeterContinuityReport from './meter-continuity-report.jsx';
 import BatchStatusReport from './batch-status-report.jsx';
 import SavedReportSteps,{CLOSED_STEPS} from './saved-report-steps.jsx';
 import {hasReportSteps} from './saved-report-steps-model.mjs';
+import {stepReport,stepAnswer,stepOpening} from './saved-report-steps-answer.mjs';
+import {stepsInBrowser} from '../shared/browser-steps.mjs';
 import TripTimingReport from './trip-timing-report.jsx';
 import {canAskTripException} from '../shared/mis-application-access.mjs';
 // The same 900 px line the menu uses (main.jsx responsiveMobile), so the link and the menu agree on a phone.
@@ -13,7 +15,7 @@ const misView=()=>typeof window!=='undefined'&&window.matchMedia?.('(max-width: 
 import LoadingMachineReport from './loading-machine-report.jsx';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useTimingSteps,servedLoadText,stepKind} from './timing-steps-client.mjs';
-import {operationReports,requirements,normalise,filterRecords,reportRecords,buildOperationReport} from './operations-report-model.mjs';
+import {operationReports,requirements,normalise,filterRecords,reportRecords,buildOperationReport,operationFilterOptions} from './operations-report-model.mjs';
 import './operations-reports.css';
 import {encodeDateRange,parseDateRange} from './date-range-filter.mjs';
 import {monthStartDate} from '../shared/operational-start.mjs';
@@ -29,6 +31,15 @@ const sharedReadings=new Map();
 // '' reads the other reports' data. Since 16 Nov 2026 the full reading keeps only the trip counts of each trip row, so it can
 // no longer serve a screen that needs the log books with their trip rows: each kind of reading is held apart.
 const OPERATIONS_LOGBOOKS_ONLY=new Set(['timing','loading']);
+// The reading of a step report that works its steps out in the browser (owner, 6 Dec 2026: "do the same old way for
+// loading chart also and all the connected report"): the step records of the dates (VLB, ELB, LMV and DLB cards cut down
+// to what the step reports read), with the scanned cards for the Scans report. GET /api/reports/operations/steps-reading.
+const STEP_PARTS='steps',STEP_PARTS_CARDS='steps-cards';
+const isStepParts=parts=>parts===STEP_PARTS||parts===STEP_PARTS_CARDS;
+// Refresh reads the step reading again on the server too (fresh=1); the other readings are read as before.
+const readingAddress=(from,to,parts,fresh)=>isStepParts(parts)
+ ?'/api/reports/operations/steps-reading?'+new URLSearchParams({from,to,...(parts===STEP_PARTS_CARDS?{cards:'1'}:{}),...(fresh?{fresh:'1'}:{})})
+ :'/api/reports/operations?'+new URLSearchParams(parts?{from,to,parts}:{from,to});
 // One list for a download with no approved exception time, so the report does not work its trips out again at each draw.
 const NO_TRIP_EXCEPTIONS=[];
 // The answer is read piece by piece so the loading clock can say how much has arrived (16 Nov 2026). A browser without
@@ -41,6 +52,8 @@ async function readReportJson(response,onBytes){
   for(;;){const {done,value}=await reader.read();if(done)break;pieces.push(value);received+=value.byteLength;onBytes(received);}
   return JSON.parse(await new Blob(pieces).text());
  }catch(error){
+  // More cards than a browser can hold in one piece (about 500 MB of text): say so, not "Invalid string length".
+  if(response.ok&&(error instanceof RangeError||error?.name==='NotReadableError'))throw Error('These dates hold more cards than the browser can open at once. Choose fewer days.');
   // A refused request may carry no JSON (a gateway page): say the report is unavailable, not a parse error.
   if(response.ok||error?.name==='AbortError')throw error;
   return {};
@@ -53,7 +66,7 @@ function operationsData(from,to,token,fresh,parts=''){
   const controller=new AbortController(),reading={at:Date.now(),users:0,done:false,controller,progress:{phase:'waiting',received:0},stats:null,listeners:new Set()};
   // Each change of step (waiting → receiving → building) is told to the loading clocks at once; the bytes they read every half second.
   const step=phase=>{reading.progress={...reading.progress,phase};for(const listener of reading.listeners){try{listener();}catch{/* a closed screen */}}};
-  reading.promise=fetch('/api/reports/operations?'+new URLSearchParams(parts?{from,to,parts}:{from,to}),{headers:{Authorization:`Bearer ${token}`},signal:controller.signal}).then(async response=>{
+  reading.promise=fetch(readingAddress(from,to,parts,fresh),{headers:{Authorization:`Bearer ${token}`},signal:controller.signal}).then(async response=>{
    step('receiving');
    const result=await readReportJson(response,received=>{reading.progress={phase:'receiving',received};});
    if(!response.ok)throw Error(result?.error||'Report data unavailable ('+response.status+')');
@@ -142,29 +155,48 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  const [filters,setFilters]=useState(()=>({from:initialFrom||monthStartDate(today()),to:initialTo||today(),site:'',shift:'',asset:'',employee:'',workOrder:'',loading:''}));
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[monthly,setMonthly]=useState(false);
  const id=operationReports.some(r=>r.id===reportId)?reportId:'daily',definition=operationReports.find(r=>r.id===id);
- const parts=OPERATIONS_LOGBOOKS_ONLY.has(id)?'logbooks':'';
+ // Up to a month of dates (BROWSER_STEP_DAYS) a step report works its steps out here, from one download of the dates
+ // (owner, 6 Dec 2026: the old way, so no press waits for the server); longer dates ask the server for each step, as
+ // before. That limit is the build's, not his ruling: a browser cannot hold much more than a month of every site.
+ const here=hasReportSteps(id)&&stepsInBrowser(filters.from,filters.to);
+ const parts=OPERATIONS_LOGBOOKS_ONLY.has(id)?'logbooks':here?(id==='scans'?STEP_PARTS_CARDS:STEP_PARTS):'';
  const valid=filters.from&&filters.to&&filters.from>='2026-11-01'&&filters.to>='2026-11-01'&&filters.from<=filters.to&&(Date.parse(filters.to)-Date.parse(filters.from))/86400000<=365;
  const days=rangeDays(filters.from,filters.to),[loadReading,setLoadReading]=useState(null);
  const stepped=hasReportSteps(id);
  // What is open in the steps, for this report only: picking another report starts it again at Step 1.
  const [stepsOpen,setStepsOpen]=useState({id,open:CLOSED_STEPS});
  const open=stepsOpen.id===id?stepsOpen.open:CLOSED_STEPS,setOpen=next=>setStepsOpen({id,open:next});
- const step=useStepReading({id,filters,monthly,open,token:session.token,reload,enabled:stepped&&valid});
+ const step=useStepReading({id,filters,monthly,open,token:session.token,reload,enabled:stepped&&!here&&valid});
  // Trip Timing & Gap and Loading (Chart): the screen says what it has open (onScreenState) and the server answers it.
- const served=SERVED_STEPS.has(id);
+ // Since 6 Dec 2026 both are worked out in the browser. Only dates longer than the browser keeps (a month,
+ // shared/browser-steps.mjs) still ask the server, as both did from 3 to 6 Dec 2026: the cards of such dates are more
+ // than a browser can download in one piece. That limit is the build's, not the owner's ruling.
+ const served=SERVED_STEPS.has(id)||OPERATIONS_LOGBOOKS_ONLY.has(id)&&!stepsInBrowser(filters.from,filters.to);
  const [lifted,setLifted]=useState({id:'',state:null,view:'approved'});
  const screenState=lifted.id===id?lifted:{state:null,view:'approved'};
  const onScreenState=useCallback(({state,view})=>setLifted(previous=>{const next={id,state,view:view==='standard'?'standard':'approved'};return JSON.stringify(previous)===JSON.stringify(next)?previous:next;}),[id]);
  const timing=useTimingSteps({id,filters,state:screenState.state,view:screenState.view,token:session.token,reload,enabled:served&&valid});
  const servedReady=served&&timing.current&&!timing.busy&&!timing.error&&JSON.stringify(timing.answered)===JSON.stringify(screenState.state)&&timing.answeredView===screenState.view;
- useEffect(()=>{let stopped=false;setError('');if(!valid||stepped||served){setBusy(false);return;}
+ useEffect(()=>{let stopped=false;setError('');if(!valid||stepped&&!here||served){setBusy(false);return;}
    // The commercial reports have no data source yet: they show what they need without reading any card.
    if(requirements[id]){setBusy(false);setData({records:[],cards:[],assets:[],shifts:[],reportRange:filters.from+'|'+filters.to});return;}
    setBusy(true);const reading=operationsData(filters.from,filters.to,session.token,reload>0,parts);setLoadReading(reading);reading.promise.then(result=>{
    // The time is kept once per reading, on this computer, so the next clock can say how long it took last time.
    const stats=reading.stats();if(stats&&!stats.kept){stats.kept=true;rememberLoadTime(loadTimeKey(parts,days),stats.ms);}
-   if(!stopped)setData({...result,reportRange:filters.from+'|'+filters.to,loadStats:stats});}).catch(e=>{if(!stopped)setError(e.message);}).finally(()=>{if(!stopped)setBusy(false);});return()=>{stopped=true;reading.release();};},[filters.from,filters.to,session.token,reload,valid,parts,stepped,served,Boolean(requirements[id])]);
+   if(!stopped)setData({...result,reportRange:filters.from+'|'+filters.to,loadStats:stats,readParts:parts});}).catch(e=>{if(!stopped)setError(e.message);}).finally(()=>{if(!stopped)setBusy(false);});return()=>{stopped=true;reading.release();};},[filters.from,filters.to,session.token,reload,valid,parts,stepped,served,here,Boolean(requirements[id])]);
  const all=useMemo(()=>normalise(data?.records||[]),[data]);
+ // The steps of a step report, worked out here from the reading with the arithmetic the server answers with
+ // (src/saved-report-steps-answer.mjs): the report is built once for its filters and a press only narrows it, so every
+ // step opens at once and asks the server nothing. The server is given no loading-equipment filter; neither is this.
+ const stepFilters=useMemo(()=>({...filters,loading:''}),[filters]);
+ const hereReading=useMemo(()=>here&&data&&data.readParts===parts?{all,assets:data.assets||[],shifts:data.shifts||[],cards:data.cards||[],scanConnected:data.scanConnected??null}:null,[here,data,all,parts]);
+ const hereBuilt=useMemo(()=>hereReading?stepReport(hereReading,id,stepFilters,monthly):null,[hereReading,id,stepFilters,monthly]);
+ const hereOptions=useMemo(()=>hereReading?operationFilterOptions(hereReading.all,{cards:hereReading.cards,assets:hereReading.assets,shifts:hereReading.shifts},stepFilters):null,[hereReading,stepFilters]);
+ const openKey=JSON.stringify([open.site,open.slot?.key||'',open.slot?.siteKey||'',open.category?.key||'']);
+ const hereResult=useMemo(()=>hereBuilt?stepAnswer(hereReading,hereBuilt,{id,filters:stepFilters,open:stepOpening(open)}):null,[hereBuilt,openKey]);
+ // What the steps draw: worked out here (always for what is open now), or the server's answer for longer dates. While
+ // other dates are being read the steps of the reading before stay on screen, not ready for export.
+ const steps=here?{result:hereResult,answered:open,options:hereOptions,error,busy,current:Boolean(hereResult)&&!busy&&!error&&data.reportRange===filters.from+'|'+filters.to,startedAt:0}:step;
  const effective=id==='missing'?{...filters,employee:'',workOrder:''}:filters;
  const selected=useMemo(()=>reportRecords(id,filterRecords(all,effective)),[all,filters,id]);
  // The step reports are built on the server; only the other reports are built here.
@@ -176,7 +208,7 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  const field=(key,label,choices)=> <label>{label}<SmartSelect value={filters[key]} onChange={e=>set(key,e.target.value)} disabled={id==='missing'&&['employee','workOrder'].includes(key)}><option value="">All</option>{choices.map(([value,text])=><option key={value} value={value}>{text}</option>)}</SmartSelect></label>;
  const canExport=served?servedReady&&Boolean(timing.rows):Boolean(data)&&!busy&&!error&&valid&&data.reportRange===filters.from+'|'+filters.to;
  // The filter choices of the reports built on the server come with their answer.
- const asksServer=stepped||served,remoteOptions=stepped?step.options:served?timing.options:null;
+ const asksServer=stepped||served,remoteOptions=stepped?steps.options:served?timing.options:null;
  const recordDateFilter={value:encodeDateRange(filters.from,filters.to),onChange:value=>{const range=parseDateRange(value);setFilters(current=>({...current,from:range?.from||monthStartDate(today()),to:range?.to||today()}));}};
  // The table of the chosen report. The Trip Timing tab shows it as its "All trip rows" view, beside the two delay views,
  // and the Loading Equipment-wise tab as its "All machines list" view, beside the working and idle time view.
@@ -185,16 +217,16 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
   <header><div><small>MIS / REPORTS / {definition.group}</small><h1>{definition.title}</h1><p>Saved operational records · {filters.from} to {filters.to}{!busy&&data?.loadStats&&data.reportRange===filters.from+'|'+filters.to?' · '+loadedText(data.loadStats):''}{served&&timing.current&&!timing.busy&&timing.stats?' · '+servedLoadText(timing.stats,timing.loadMs):''}</p></div><div className="op-actions"><button onClick={()=>setReload(v=>v+1)} disabled={busy}>Refresh</button></div></header>
   <div className="op-report-picker"><label>Report<SmartSelect value={id} onChange={e=>onSelect(e.target.value)}>{[...new Set(operationReports.map(r=>r.group))].map(group=><optgroup label={group} key={group}>{operationReports.filter(r=>r.group===group).map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</optgroup>)}</SmartSelect></label></div>
   <div className="op-filters"><label>From<input type="date" min="2026-11-01" value={filters.from} onChange={e=>set('from',e.target.value)}/></label><label>To<input type="date" min="2026-11-01" value={filters.to} onChange={e=>set('to',e.target.value)}/></label>{field('site','Site',asksServer?remoteOptions?.site||[]:siteChoices([...all.map(r=>r.location),...(data?.assets||[]).map(a=>a.site)]).map(v=>[v,v]))}{field('shift','Shift',asksServer?remoteOptions?.shift||[]:shiftChoices(optionRows.filter(r=>!filters.site||sameSite(r.location,filters.site)).map(r=>r.shiftName)).map(v=>[v,v]))}{field('asset','Vehicle / equipment',asksServer?remoteOptions?.asset||[]:options('assetId','door'))}{field('employee','Driver / operator',asksServer?remoteOptions?.employee||[]:options('employeeId','employeeName'))}{field('workOrder','Work order',asksServer?remoteOptions?.workOrder||[]:options('workOrderContract','workOrderContract'))}{['loading','timing'].includes(id)&&field('loading','Loading equipment',served?remoteOptions?.loading||[]:[...new Set(all.flatMap(r=>(r.trips||[]).map(t=>t.equipmentName)))].sort().map(v=>[v,v]))}{id==='trends'&&<label>Grouping<SmartSelect value={monthly?'monthly':'daily'} onChange={e=>setMonthly(e.target.value==='monthly')}><option value="daily">Daily</option><option value="monthly">Monthly</option></SmartSelect></label>}</div>
-  {!valid&&<p role="alert">Choose a valid date range of at most 366 days.</p>}{(stepped?step.error:served?timing.error:error)&&<p role="alert">{stepped?step.error:served?timing.error:error}</p>}{!stepped&&busy&&<LoadClock reading={loadReading} days={days} parts={parts}/>}{stepped&&step.busy&&!step.current&&<StepClock startedAt={step.startedAt}/>}
+  {!valid&&<p role="alert">Choose a valid date range of at most 366 days.</p>}{(stepped?steps.error:served?timing.error:error)&&<p role="alert">{stepped?steps.error:served?timing.error:error}</p>}{!stepped&&busy&&<LoadClock reading={loadReading} days={days} parts={parts}/>}{here&&busy&&<LoadClock reading={loadReading} days={days} parts={parts}/>}{stepped&&!here&&step.busy&&!step.current&&<StepClock startedAt={step.startedAt}/>}
   {served&&timing.busy&&(!timing.current||stepKind(id,timing.answered)!==stepKind(id,screenState.state))&&<StepClock startedAt={timing.startedAt}/>}
-  {stepped&&valid&&!step.error&&step.result&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{step.result.totals.logbooks}</b> logbooks</span><span><b>{step.result.totals.assets}</b> assets</span><span><b>{step.result.totals.trips}</b> trips</span><span><b>{step.result.totals.reportRows}</b> report rows</span></div>{step.result.note&&<p className="op-notice">{step.result.note}</p>}{id==='scans'&&step.result.scanConnected===false&&<p role="status">Scan data source is not available.</p>}
-   <SavedReportSteps key={id} id={id} title={definition.title} period={filters.from+' to '+filters.to} levels={step.result.levels} answered={step.answered} open={open} onOpen={setOpen} busy={step.busy} ReportSection={ReportSection} dataReady={step.current&&!step.busy} recordDateFilter={recordDateFilter}/></>}
+  {stepped&&valid&&!steps.error&&steps.result&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{steps.result.totals.logbooks}</b> logbooks</span><span><b>{steps.result.totals.assets}</b> assets</span><span><b>{steps.result.totals.trips}</b> trips</span><span><b>{steps.result.totals.reportRows}</b> report rows</span></div>{steps.result.note&&<p className="op-notice">{steps.result.note}</p>}{id==='scans'&&steps.result.scanConnected===false&&<p role="status">Scan data source is not available.</p>}
+   <SavedReportSteps key={id} id={id} title={definition.title} period={filters.from+' to '+filters.to} levels={steps.result.levels} answered={steps.answered} open={open} onOpen={setOpen} busy={steps.busy} ReportSection={ReportSection} dataReady={steps.current&&!steps.busy} recordDateFilter={recordDateFilter}/></>}
   {served&&valid&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p>{timing.totals&&<div className="op-totals"><span><b>{timing.totals.logbooks}</b> logbooks</span><span><b>{timing.totals.assets}</b> assets</span><span><b>{timing.totals.trips}</b> trips</span><span><b>{timing.totals.reportRows}</b> report rows</span></div>}
    {id==='timing'?<TripTimingReport key={id} served={timing} onState={onScreenState} canAskException={canAskTripException(session,misView())} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>
     :<LoadingMachineReport key={id} served={timing} onState={onScreenState} pulseBreakdownsError={timing.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={table}/>}
    {timing.busy&&timing.current&&stepKind(id,timing.answered)===stepKind(id,screenState.state)&&<StepWait startedAt={timing.startedAt}/>}
    {!timing.busy&&timing.error&&timing.view&&<p role="alert" className="op-step-wait op-step-wait-error">{timing.error}</p>}</>}
-  {!stepped&&!served&&data&&valid&&!error&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{selected.length}</b> logbooks</span><span><b>{new Set(selected.map(r=>r.assetId)).size}</b> assets</span><span><b>{selected.reduce((s,r)=>s+r.tripsTotal,0)}</b> trips</span><span><b>{report.rows.length}</b> report rows</span></div>{requirements[id]&&<p className="op-notice"><b>Additional data required:</b> {requirements[id]}.</p>}{report.note&&id!=='timing'&&<p className="op-notice">{report.note}</p>}{id==='scans'&&data.scanConnected===false&&<p role="status">Scan data source is not available.</p>}{id==='timing'?<TripTimingReport records={selected} assets={data.assets} approvedRules={data.tripExceptions||NO_TRIP_EXCEPTIONS} canAskException={canAskTripException(session,misView())} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>:id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={table}/>:table}</>}
+  {!stepped&&!served&&data&&!isStepParts(data.readParts)&&valid&&!error&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{selected.length}</b> logbooks</span><span><b>{new Set(selected.map(r=>r.assetId)).size}</b> assets</span><span><b>{selected.reduce((s,r)=>s+r.tripsTotal,0)}</b> trips</span><span><b>{report.rows.length}</b> report rows</span></div>{requirements[id]&&<p className="op-notice"><b>Additional data required:</b> {requirements[id]}.</p>}{report.note&&id!=='timing'&&<p className="op-notice">{report.note}</p>}{id==='scans'&&data.scanConnected===false&&<p role="status">Scan data source is not available.</p>}{id==='timing'?<TripTimingReport records={selected} assets={data.assets} approvedRules={data.tripExceptions||NO_TRIP_EXCEPTIONS} canAskException={canAskTripException(session,misView())} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>:id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={table}/>:table}</>}
  </section>;
 }
 

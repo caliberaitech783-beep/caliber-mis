@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {registerManpowerReports} from '../server/routes/manpower-report-api.mjs';
+import {OT_STEP_FIELDS} from '../shared/ot-steps.mjs';
 import {SHIFT_ATTENDANCE_SCHEMA} from '../server/routes/shift-attendance.mjs';
 import {VLB_TRIP_HANDOVER_SCHEMA} from '../server/rules/vlb-trip-handover-schema.mjs';
 import {REPORT_KEPT_SCHEMA} from '../server/services/report-kept.mjs';
@@ -30,7 +31,9 @@ test('manpower HTTP report reads scoped saved books and batches from PostgreSQL'
  const {default:express}=await import('express');
  const {withVlbTripHandovers}=await import('../shared/vlb-trip-handover.mjs');
  const {pool,batchId}=await booksFixture(t,'manpower');
- const app=express();registerManpowerReports(app,{pool,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,protect:[(req,res,next)=>{if(req.headers.authorization!=='Bearer fixture')return res.status(401).json({error:'Sign in'});req.logBookScope={sites:['sasti ob']};next();}]});app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message}));
+ // The lane is written down, to see what each read asks of it (it runs every read, as the direct lane does).
+ const laneAsked=[],lane={run:(key,compute,options)=>{laneAsked.push({key,options});return compute();},stats:()=>null};
+ const app=express();registerManpowerReports(app,{pool,lane,ensureBooks:async()=>{},withHandovers:withVlbTripHandovers,protect:[(req,res,next)=>{if(req.headers.authorization!=='Bearer fixture')return res.status(401).json({error:'Sign in'});req.logBookScope={sites:['sasti ob']};next();}]});app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
  const url=`http://127.0.0.1:${server.address().port}/api/reports/manpower?from=2026-11-10&to=2026-11-10`;
  assert.equal((await fetch(url)).status,401);
@@ -43,6 +46,19 @@ test('manpower HTTP report reads scoped saved books and batches from PostgreSQL'
  const ot=await (await fetch(url+'&view=ot',{headers:{Authorization:'Bearer fixture'}})).json();
  assert.deepEqual(ot.ot,payload.ot);assert.deepEqual(ot.otDuties,payload.otDuties);assert.deepEqual(ot.otSites,payload.otSites);assert.deepEqual(ot.options.batches,payload.options.batches);
  assert.match(ot.ot[0].batches,/TEST BATCH/);
+ // 6 Dec 2026 (owner: "do the same old way ... and all the connected report"): the OT screen downloads only what its
+ // steps read (parts=steps) once, and works every step out in the browser.
+ const otSteps=await (await fetch(url+'&view=ot&parts=steps',{headers:{Authorization:'Bearer fixture'}})).json();
+ assert.deepEqual(Object.keys(otSteps),OT_STEP_FIELDS.filter(field=>field in ot),'only the fields the steps read');
+ for(const field of Object.keys(otSteps))if(field!=='generatedAt')assert.deepEqual(otSteps[field],ot[field],field);
+ assert.ok(Object.keys(ot).some(field=>!OT_STEP_FIELDS.includes(field)),'the whole answer holds lists the steps never read');
+ // Refresh on that screen (fresh=1): the lane is told to read again, under the key of the ordinary read, so the answer
+ // read now takes the kept one's place. An ordinary read asks nothing of the kind.
+ const stepsAsk=laneAsked.at(-1);assert.deepEqual(stepsAsk.options,{refresh:false});
+ const otFresh=await (await fetch(url+'&view=ot&parts=steps&fresh=1',{headers:{Authorization:'Bearer fixture'}})).json();
+ assert.deepEqual({...otFresh,generatedAt:''},{...otSteps,generatedAt:''},'the same reading');
+ assert.deepEqual(laneAsked.at(-1),{key:stepsAsk.key,options:{refresh:true}});
+ assert.doesNotMatch(stepsAsk.key,/fresh/);
  const otBatch=await (await fetch(url+'&view=ot&batch='+batchId,{headers:{Authorization:'Bearer fixture'}})).json();assert.deepEqual(otBatch.ot,filtered.ot);
  // 29 Nov 2026: 10 Nov is long finished, so its week is kept; a repeat gives the same answer, and a card put into another
  // batch (of another date, so neither the card nor the week's batches change) is still seen: its week is built again.

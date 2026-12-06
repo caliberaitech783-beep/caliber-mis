@@ -13,6 +13,11 @@ export const OT_MODES=['dates','shift'];
 export const OT_LOG_BOOKS=['','VLB','ELB','LMV'];
 export const noOtPick={siteKey:'',filter:'',scope:false,date:'',shift:'',equipment:'',flag:''};
 export const noOsPick={siteKey:'',shift:'',flag:'',equipment:'',driver:'',duty:''};
+// What the steps read of the joined OT answer, and what an answer sends besides. The attendance lists of the other Manpower
+// views (attendanceEquipment, attendanceShifts, hrChanges) are not among them: the step thread lets them go at once
+// (server/services/ot-steps-engine.mjs), and the reading a browser downloads to work the steps out itself leaves them out
+// (GET /api/reports/manpower?view=ot&parts=steps; owner, 6 Dec 2026: the old way).
+export const OT_STEP_FIELDS=['filters','otDuties','ot','otSites','attendanceSites','exceptions','notes','options','generatedAt'];
 const FLAG_IDS=['red','orange','yellow','lightyellow','review'];
 const FLAG_ORDER={red:0,orange:1,yellow:2,lightyellow:3,review:4,normal:5};
 const OT_LEVELS=['red','orange','review'],TWO_SITES=['yellow','lightyellow'];

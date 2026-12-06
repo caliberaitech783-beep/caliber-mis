@@ -17,8 +17,8 @@ import {canonicalSiteName} from '../shared/site-location.mjs';
 import {OPERATIONAL_START,monthStartDate} from '../shared/operational-start.mjs';
 import './manpower-reports.css';
 import OtReviewDialog from './ot-review-dialog.jsx';
-// OT & Multiple Duties asks the server for the steps on screen (4 Dec 2026).
-import {useOtSteps,askOtSteps,otStepsBody} from './ot-steps-client.mjs';
+// OT & Multiple Duties works its steps out in the browser, from its reading (6 Dec 2026; it asked the server from 4 Dec).
+import {useOtSteps} from './ot-steps-browser.mjs';
 
 const views=[['manpower','Manpower by Category'],['manpower-reconciliation','Manpower by Category Reconciliation'],['employee','Shift Performance'],['attendance','Shift Attendance Equipment Wise'],['ot','OT & Multiple Duties'],['attendance-batch','Attendance Batch-wise'],['attendance-month','Attendance Month-wise'],['attendance-site-sheet','Site Sheet vs Trip Card'],['attendance-sheet','Attendance Sheet Mismatch'],['attendance-trip-bio','Trip Card vs Bio-punch']];
 // MIS-HR OT Report (owner, 28 Nov 2026): two tabs, Payroll (locked days) and Live (every saved card).
@@ -737,7 +737,7 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  // MIS-HR OT Report (owner, 28 Nov 2026): Payroll reads the register's locked days (with=ot-pay adds Shift Master and HR
  // times), Live reads the OT & Multiple Duties duties (every saved card). src/mis-hr-ot-report.jsx.
  const otPayroll=reportId==='ot-payroll',otLive=reportId==='ot-live',misHrOt=otPayroll||otLive,attendanceRead=register||otPayroll;
- const query=useMemo(()=>new URLSearchParams(register?{from:filters.from,to:filters.to,view:'attendance'}:otPayroll?{from:filters.from,to:filters.to,view:'attendance',with:'ot-pay'}:reportId==='ot'||otLive?{...filters,site:'',view:'ot'}:{...filters,view:REPORT_VIEWS[reportId]||'category'}).toString(),[filters,reportId,register,otPayroll,otLive]);
+ const query=useMemo(()=>new URLSearchParams(register?{from:filters.from,to:filters.to,view:'attendance'}:otPayroll?{from:filters.from,to:filters.to,view:'attendance',with:'ot-pay'}:reportId==='ot'?{...filters,site:'',view:'ot',parts:'steps'}:otLive?{...filters,site:'',view:'ot'}:{...filters,view:REPORT_VIEWS[reportId]||'category'}).toString(),[filters,reportId,register,otPayroll,otLive]);
  // The register has its own lighter read (only its duties, presence and batches); `view` keeps its result apart from the full report's.
  const source=(register?'/api/reports/manpower/attendance?':otPayroll?'/api/reports/manpower/attendance?':'/api/reports/manpower?')+query;
  const valid=filters.from>=OPERATIONAL_START&&filters.to>=filters.from&&Date.parse(filters.to)-Date.parse(filters.from)<=30*86400000;
@@ -745,12 +745,18 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  // Two upload tabs that read no saved report: Attendance Sheet Mismatch and Site Sheet vs Trip Card (owner, 23 Nov 2026).
  // Trip Card vs Bio-punch (owner, 24 Nov 2026) reads for itself too.
  const siteSheet=reportId==='attendance-site-sheet',tripBio=reportId==='attendance-trip-bio',sheetCheck=reportId==='attendance-sheet'||siteSheet||tripBio;
- // OT & Multiple Duties never reads the whole answer here: it asks the server for the steps on screen (useOtSteps below).
+ // OT & Multiple Duties reads its reading here once (view=ot&parts=steps: the joined answer with only what its steps read)
+ // and works every step out in the browser (useOtSteps below; owner, 6 Dec 2026: the old way, so no press waits for the
+ // server). From 4 to 6 Dec 2026 it read nothing here and asked the server for the steps of every press.
+ // Refresh reads the OT reading again on the server too (fresh=1): the report lane keeps a finished answer 15 seconds and
+ // lets the same request join a read already running, and either could be from before a card was saved. Only the read
+ // that Refresh itself starts asks for it; other dates or filters are read as before.
+ const lastRefresh=useRef(refresh);
  useEffect(()=>{
-  const controller=new AbortController();setError('');setData(null);if(!valid||sheetCheck||otTab){setBusy(false);return ()=>controller.abort();}setBusy(true);
-  fetch(source,{headers:{Authorization:`Bearer ${session.token}`},signal:controller.signal}).then(async response=>{const payload=await response.json().catch(()=>{throw Error(cutOffAnswer(response));});if(!response.ok)throw Error(payload.error||'Unable to load saved manpower records.');return payload;}).then(payload=>{if(!controller.signal.aborted){setData({query,payload});if(attendanceRead)setOptions(current=>({...current,sites:registerSites(payload)}));else setOptions(payload.options);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
+  const controller=new AbortController();const fresh=otTab&&lastRefresh.current!=null&&lastRefresh.current!==refresh;lastRefresh.current=refresh;setError('');setData(null);if(!valid||sheetCheck){setBusy(false);return ()=>controller.abort();}setBusy(true);
+  fetch(source+(fresh?'&fresh=1':''),{headers:{Authorization:`Bearer ${session.token}`},signal:controller.signal}).then(async response=>{const payload=await response.json().catch(()=>{throw Error(cutOffAnswer(response));});if(!response.ok)throw Error(payload.error||'Unable to load saved manpower records.');return payload;}).then(payload=>{if(!controller.signal.aborted){setData({query,payload});if(attendanceRead)setOptions(current=>({...current,sites:registerSites(payload)}));else setOptions(payload.options);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
   return()=>controller.abort();
- },[query,attendanceRead,session.token,refresh,valid,sheetCheck,otTab]);
+ },[query,attendanceRead,session.token,refresh,valid,sheetCheck]);
  // The public holidays of the register's dates (owner, 3 Dec 2026): PH / PH-P as the Final Attendance Roster pays them.
  const holidayKey=register&&valid?filters.from+'|'+filters.to:'';
  const [registerHolidays,setRegisterHolidays]=useState({key:'',holidays:[],hrRead:true,error:''});
@@ -763,15 +769,17 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  // OT & Multiple Duties (Stage 2b, 4 Dec 2026): the list for the MIS team open, and the linked duties of the REVIEW row
  // open (kept after the other state).
  const [otExceptionsOpen,setOtExceptionsOpen]=useState(false),[reviewLinked,setReviewLinked]=useState({id:'',lines:null,error:''});
- // The OT tab asks the server for the steps on screen (src/ot-steps-client.mjs); the server marks the resolved REVIEW rows
- // (R6) itself. An answer is drawn only for the sub-tab it was asked for, and with the log book it was asked for, so a step
- // of one choice never stands beside a step of another; the next answer replaces it.
+ // The OT tab works its steps out here, from the reading read above (src/ot-steps-browser.mjs, with the step model the
+ // server answered with, shared/ot-steps.mjs): a press is answered at once and asks the server nothing. The resolved
+ // REVIEW rows (R6) are read beside the reading and again after a row is resolved. An answer is drawn only for the sub-tab
+ // and the log book it was worked out for, so a step of one choice never stands beside a step of another.
  const otWanted=shiftWise?'shift':'dates';
- const ot=useOtSteps({filters,mode:otWanted,logBook,pick:shiftWise?osPick:otPick,token:session.token,reload:refresh,again:reviewRun,enabled:otTab&&valid,exceptions:otExceptionsOpen});
+ const ready=data?.query===query&&valid&&!busy&&!error;
+ const ot=useOtSteps({reading:otTab&&ready?data.payload:null,filters,mode:otWanted,logBook,pick:shiftWise?osPick:otPick,token:session.token,reload:refresh,again:reviewRun,enabled:otTab&&valid,exceptions:otExceptionsOpen});
  const otAnswer=otTab&&valid&&ot.current?ot.answer:null,otReady=Boolean(otAnswer)&&ot.answered?.mode===otWanted,otLogBook=otAnswer?ot.answered.logBook:logBook;
- const ready=data?.query===query&&valid&&!busy&&!error,report=otTab?otAnswer:ready?data.payload:null;
- // The Dhruv lines of Step 2 and the linked duties of a REVIEW row are asked once, when needed, beside the steps.
- const askOt=extra=>askOtSteps(otStepsBody({filters,mode:'dates',logBook:otLogBook,pick:otPick,...extra}),{token:session.token});
+ const report=otTab?otAnswer:ready?data.payload:null;
+ // The Dhruv lines of Step 2 and the linked duties of a REVIEW row are worked out when needed, from the same reading.
+ const askOt=extra=>ot.ask({mode:'dates',logBook:otLogBook,pick:otPick,...extra});
  const askDayFile=pick=>askOt({pick:{...noOtPick,...pick},dayFile:true}).then(answer=>answer.dayFile||{lines:[],dates:[]});
  const openReview=row=>{setReviewRow(row);setReviewLinked({id:row.id,lines:null,error:''});
   askOt({linked:row.id}).then(answer=>setReviewLinked(held=>held.id===row.id?{id:row.id,lines:answer.linked||[],error:''}:held),e=>setReviewLinked(held=>held.id===row.id?{id:row.id,lines:null,error:e.message}:held));};
@@ -822,8 +830,8 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  const exceptions=!report?[]:otTab?report.exceptions||[]:report.exceptions.filter(e=>e.logBook!=='LMV'),exceptionCount=otTab?report?.exceptionCount||0:exceptions.length;
  // Cards with a data problem are for the MIS team to correct. The attendance and OT pages keep them behind one line.
  const review=report&&<ReportSection key={'exceptions-'+query} title="Manpower Data Review" category="manpower-review" description="Saved cards with a data problem that affects the counts: an employee ID that matches nobody, a machine missing from the Equipment master, the same card saved twice, a shift written two ways or impossible meter hours. Correct the card or the master and the row disappears." rows={exceptions} columns={exceptionColumns} rowKey={r=>r.id} recordDateFilter={false} emptyMessage="No card needs correction in these selections."/>;
- // The OT tab is sent its filter choices with the first answer of the dates (and after Refresh).
- const choices=otTab?ot.options||{}:options;
+ // The filter choices come with the reading; the OT tab keeps the last ones while its next reading is on its way.
+ const choices=otTab?ot.options||options:options;
  const selectors=<><label>From<input type="date" min={OPERATIONAL_START} value={filters.from} onChange={e=>set('from',e.target.value)}/></label><label>To<input type="date" min={OPERATIONAL_START} value={filters.to} onChange={e=>set('to',e.target.value)}/></label>{choice('site','Site',(choices.sites||[]).filter(isSiteName))}{choice('shift','Shift',(choices.shifts||[]).map(code=>({value:code,label:shiftName(code)})).sort((x,y)=>compareShiftLabels(x.label,y.label)))}{choice('batch','Saved batch',choices.batches)}{choice('employee','Employee',choices.employees)}{choice('asset','Door / equipment',choices.assets)}<button type="button" onClick={()=>{const date=today();setFilters(f=>({...f,from:date,to:date}));}}>Today</button><button type="button" onClick={()=>setFilters(f=>({...f,site:'',shift:'',batch:'',employee:'',asset:''}))}>Clear selections</button></>;
  // Attendance Sheet Mismatch: the same heading and tabs, then its own upload; no date or site selectors of this page.
  if(sheetCheck)return <section className="mp-reports" aria-label="Manpower and OT reports">

@@ -113,7 +113,11 @@ test('the Operations reading sends each card the shift of its batch and each shi
 test('the Operations screen draws these reports through the steps, each step under the one before',()=>{
  const screen=readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
  assert.match(screen,/const stepped=hasReportSteps\(id\);/);
- assert.match(screen,/<SavedReportSteps key=\{id\} id=\{id\} [^>]*levels=\{step\.result\.levels\}/,'the steps draw the server’s answer');
+ // 6 Dec 2026 (owner: "do the same old way ... and all the connected report"): up to a month of dates the lines are
+ // worked out in the browser from one download; longer dates still draw the server's answer (test/operations-steps-browser.test.mjs).
+ assert.match(screen,/<SavedReportSteps key=\{id\} id=\{id\} [^>]*levels=\{steps\.result\.levels\}/,'the steps draw the lines worked out here, or the server’s answer');
+ assert.match(screen,/const steps=here\?\{result:hereResult,answered:open,options:hereOptions,/,'within a month of dates: worked out here');
+ assert.match(screen,/enabled:stepped&&!here&&valid\}\)/,'the server is asked only for longer dates');
  assert.match(screen,/const open=stepsOpen\.id===id\?stepsOpen\.open:CLOSED_STEPS/,'another report starts again at Step 1');
  const steps=readFileSync(new URL('../src/saved-report-steps.jsx',import.meta.url),'utf8');
  for(const n of [1,2,3,4])assert.match(steps,new RegExp("'Step "+n+" · '"));

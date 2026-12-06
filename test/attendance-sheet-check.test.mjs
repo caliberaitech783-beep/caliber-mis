@@ -320,7 +320,9 @@ test('the tab sits after the sheet upload tab, which is beside Attendance Month-
  const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
  const screen=read('../src/manpower-reports.jsx');
  assert.match(screen,/\['attendance-month','Attendance Month-wise'\],\['attendance-site-sheet','Site Sheet vs Trip Card'\],\['attendance-sheet','Attendance Sheet Mismatch'\],\['attendance-trip-bio','Trip Card vs Bio-punch'\]\];/);
- // Stage 2b (4 Dec 2026): the OT tab does not start it either; it asks the server for its steps (src/ot-steps-client.mjs).
+ // Stage 2b (4 Dec 2026): the OT tab did not start it either; it asked the server for its steps. Since 6 Dec 2026 (owner:
+ // the old way) the OT tab reads its reading here again (view=ot&parts=steps) and works its steps out in the browser
+ // (src/ot-steps-browser.mjs), so only the sheet check leaves the read off.
  assert.match(screen,/if\(!valid\|\|sheetCheck(?:\|\|otTab)?\)\{setBusy\(false\)/,'the tab does not start the Manpower read');
  // Owner, 25 Nov 2026: the tab holds two checks, HR sheet vs Biometric first and this one (Trip card vs Biometric).
  assert.match(screen,/if\(sheetCheck\)return <section[\s\S]*?<AttendanceSheetMismatch session=\{session\} ReportSection=\{ReportSection\}\/>/);

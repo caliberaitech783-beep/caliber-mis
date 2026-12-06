@@ -1,33 +1,25 @@
-// The OT & Multiple Duties screen asks the server for the steps on screen (src/ot-steps-client.mjs useOtSteps, Stage 2b,
-// 4 Dec 2026). The screen tests render ManpowerReports without React, so they stand the hook in with this stub: it answers
-// each render at once, from the reading the test holds (the screen's own data slot), with the model the server answers
-// with (shared/ot-steps.mjs otStepsAnswer). It is the hook as it stands once the answer of the press has come.
-import {otStepsAnswer} from '../../shared/ot-steps.mjs';
-import {otStepsBody,otFiltersKey} from '../../src/ot-steps-client.mjs';
+// The OT & Multiple Duties screen works its steps out in the browser, from the reading it downloaded once
+// (src/ot-steps-browser.mjs useOtSteps; owner, 6 Dec 2026: the old way). The screen tests render ManpowerReports without
+// React, so they stand the hook in with this stub: the hook's own arithmetic (otAnswerHere) on the reading the test holds
+// (the screen's own data slot), with no resolution read. It is the hook as it stands once the reading has come.
+import {otAnswerHere} from '../../src/ot-steps-browser.mjs';
+import {OT_LOG_BOOKS} from '../../shared/ot-steps.mjs';
 
-export const idleOtSteps={answer:null,answered:null,answeredFilters:'',options:null,stats:null,busy:false,error:'',startedAt:0,loadMs:0,current:false};
+const notRead=()=>Promise.reject(new Error('The report is still being read.'));
+export const idleOtSteps={answer:null,answered:null,options:null,stats:null,busy:false,error:'',startedAt:0,loadMs:0,current:false,ask:notRead};
 
-// The answer of one press, as the route sends it (the reading's generatedAt and notes with the steps).
-export function otAnswerFor(payload,body){
- return {...otStepsAnswer(payload,{...body,site:body.filters.site}),generatedAt:payload.generatedAt,notes:payload.notes||[]};
-}
-
-// reading(): the whole OT answer the server holds for the dates (or nothing yet).
+// reading(): the OT reading the screen holds for the dates (or nothing yet). hook.asks keeps every one-off question
+// (the Dhruv lines, a REVIEW row's linked duties), which the hook answers from the same reading.
 export function otStepsStub(reading){
- return ({filters,mode,logBook='',pick={},enabled=true,exceptions=false})=>{
+ const asks=[];
+ const hook=({filters,mode,logBook='',pick={},enabled=true,exceptions=false})=>{
   const payload=reading();
   if(!enabled||!payload)return idleOtSteps;
-  const body=otStepsBody({filters,mode,logBook,pick,exceptions});
-  return {...idleOtSteps,answer:otAnswerFor(payload,body),answered:{mode:body.mode,logBook:body.logBook,pick:body.pick,exceptions:Boolean(body.exceptions)},
-   answeredFilters:otFiltersKey(filters),current:true};
+  const answer=otAnswerHere(payload,{filters,mode,logBook,pick,exceptions});
+  return {...idleOtSteps,answer,answered:{mode:answer.mode,logBook:OT_LOG_BOOKS.includes(logBook)?logBook:'',pick:{...(pick||{})},exceptions:Boolean(exceptions)},
+   options:payload.options||null,current:true,
+   ask:extra=>{asks.push(extra);return Promise.resolve().then(()=>otAnswerHere(payload,{filters,mode,logBook,pick,...extra}));}};
  };
-}
-
-// askOtSteps for the one-off asks of the screen (the Dhruv lines, a REVIEW row's linked duties): answered from the same
-// reading; `asked` keeps every body.
-export function otAskStub(reading){
- const asked=[];
- const ask=async body=>{asked.push(body);return otAnswerFor(reading(),body);};
- ask.asked=asked;
- return ask;
+ hook.asks=asks;
+ return hook;
 }
