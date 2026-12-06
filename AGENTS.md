@@ -868,6 +868,20 @@ Owner, 6 December 2026, on a saved check that read "0 mismatches · 2 other corr
 - A decision is named by the person's number, date and shift (a card) or the kind and the sheet's row (a correction): `cardDecisionKey`, `fixDecisionKey` in `shared/site-sheet-saved.mjs`. A decision whose problem is gone counts nowhere.
 - `test/site-sheet-saved.test.mjs` checks it.
 
+# Site Sheet vs Trip Card: a changed line leaves the steps at once
+
+Owner, 6 December 2026, with a photo of Step 3 still showing CMPL1695 (Majri OC, 01-11-2026, sheet P, no trip card) after his OTP: "I have done this. I have given OTP also, but still it is not getting removed."
+
+Looked up on live, read only: the OTP had made the Present entry (06:36:52 UTC) and the register counted it; the saved check compared two minutes later showed no mismatch. The line stayed on his screen because the screen wrote "Compared with Pulse-II again" the moment the OTP was taken, while that read of the month was still running (about 90 seconds for a login of all sites), with nothing saying it was waiting.
+
+- **The lines sent with the OTP leave Steps 1 to 3 at once.** The answer already on screen is changed as the register will give it (`sheetAnswerAfterChange` in `shared/site-sheet-otp-change.mjs`, from the same `sheetLineOps` the server applies): a line made Present gets its Present entry here, a duty made Absent or not counted at the other site is taken out. It only stands in until the read below arrives; nothing is saved by it. A change taken back is not worked out on the screen: the list "Changed with the Director OTP" is read again at once and the steps follow the read.
+- **The note says what is true.** After the OTP: what was made, "The changed lines have left the steps below", and in bold "Pulse-II is being read again to confirm; a month can take a minute or two. Nothing more needs to be done." It says "Compared with Pulse-II again" only once that read has ended. Never write that sentence before the read is back.
+- **That read is fresh** (`fresh:true` on `POST /api/reports/manpower/attendance-sheet/duties`, `readSiteSheetData({fresh:true})`): the report lane keeps a finished answer 15 seconds and lets the same request join a read already running; both were read before the change and would put the changed line back. A fresh read takes neither (`refresh:true` on the lane) and its answer takes their place. Only the screen's read after an OTP change asks for it.
+- **Only the latest read of a tab is taken**, and only for the sheet and site it was asked for (`rereads` in `src/site-sheet-trip-card.jsx`): a second OTP given while the first read still runs is not overwritten by the older answer.
+- **The Saved checks list follows.** Once that read is back, the saved check is told the counts found (`recount`, `…/site-sheet-checks/:id/checked`), so its result and problems left are right without opening the check again.
+- Not changed: the read of a month is still slow for a login of all sites (the register's weeks are built for every site before the cut).
+- `test/site-sheet-after-otp.test.mjs` checks it: the screen at once shows the same lines as the register read again (orange, purple and blue), the fresh read on the screen, the route and the lane, and the order of the note.
+
 # Tab Usage
 
 Asked for by the owner on 6 December 2026: "Which are the tabs and subtabs not used in last 10 days, 20 days and 30 days plus ... And if some tabs are used ... and it has been clicked less than 20 times, also show that report also separately." Nothing kept this before: a page opening goes to `/api/user-activity` as an "Activity" event, which the Audit Trail drops, and a site MIS login is refused on that route. So the report starts from the day this went live; it cannot say anything of the days before.

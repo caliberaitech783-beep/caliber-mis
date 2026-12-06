@@ -34,6 +34,7 @@ import {DecisionButton,DecisionDialog,ReasonDialog,SavedChecks,VerdictLine,saved
 import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
 import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
+import {sheetAnswerAfterChange} from '../shared/site-sheet-otp-change.mjs';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
 
@@ -189,7 +190,10 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const lines=view?.lines||[];
  // Owner, 6 Dec 2026: ticked lines of any colour are changed in Pulse-II with one OTP of Mohit Chadda / Manish Chadda
  // (src/site-sheet-otp-change.jsx). ticked: {book|lineSortKey: true}; made: the live changes of this site and dates.
- const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],money:false,error:'',ticked:{}}),[changed,setChanged]=useState('');
+ // changed: {text, reading} said after an OTP change (reading: Pulse-II is still being read again). madeTurn: reads the
+ // list of changes again at once after a change taken back. rereads: {tab: the number of its latest read after a change}.
+ const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],money:false,error:'',ticked:{}}),[changed,setChanged]=useState(null);
+ const [madeTurn,setMadeTurn]=useState(0),rereads=useRef({});
  const tickKey=line=>book+'|'+lineSortKey(line);
  const tickedLines=useMemo(()=>lines.filter(l=>ticked[book+'|'+lineSortKey(l)]),[lines,ticked,book]);
  const doneSite=run.done?.site||'',rangeFrom=data?.range.from||'',rangeTo=data?.range.to||'';
@@ -198,7 +202,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
   let live=true;
   sheetChangesApi.list(session,{site:doneSite,from:rangeFrom,to:rangeTo}).then(read=>live&&setMade({list:read.list,money:read.money,error:'',ticked:{}}),e=>live&&setMade({list:[],money:false,error:e.message,ticked:{}}));
   return()=>{live=false;};
- },[data,doneSite,rangeFrom,rangeTo,session.token]);
+ },[data,doneSite,rangeFrom,rangeTo,session.token,madeTurn]);
  // Tentative loss and profit (owner, 6 Dec 2026): the per-day rates of the sheet's people, given only to a login that
  // may see the site's salary (Office HR, RHR, Director, MIS administrator); null for everyone else, and nothing is shown.
  const [rates,setRates]=useState(null);
@@ -210,17 +214,43 @@ export default function SiteSheetTripCard({session,ReportSection}){
   sheetChangesApi.rates(session,{site:doneSite,from:rangeFrom,to:rangeTo,ids:sheetPeople.map(p=>p.id)}).then(answer=>live&&setRates(answer.allowed?answer.rates||{}:null),()=>{});
   return()=>{live=false;};
  },[doneSite,rangeFrom,rangeTo,sheetPeople,session.token]);
- // After the OTP: Pulse-II is read again for the same sheet, so the changed lines drop off the mismatch by themselves.
+ // After the OTP (owner, 6 Dec 2026: "I have given OTP also, but still it is not getting removed"): the change was made,
+ // but reading a month of Pulse-II again takes a minute or more, and until then the line stayed on screen under "Compared
+ // with Pulse-II again". Now the lines sent with the OTP leave the steps at once (sheetAnswerAfterChange), the note says
+ // that Pulse-II is still being read, and says "Compared" only when that read has ended. The read is asked fresh, and
+ // only the latest one of a tab is taken (rereads), for the sheet it was asked for.
  const afterChange=async answer=>{
-  const key=book,held=tabs[key];
+  const key=book,held=tabs[key],to=change?.to,sent=to==='P'||to==='A'?tickedLines:[];
   setChange(null);setTicked({});
   // The result (one PDF, English then Hindi) goes to everyone on the MIS Telegram bot; the line says to how many.
   const told=Array.isArray(answer.resultSentTo)?answer.resultSentTo.length:0;
-  setChanged([answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'. Compared with Pulse-II again.'
-   +(told?' The result PDF (English and Hindi) is sent to '+many(told,'person','people')+' on the MIS Telegram bot.':''));
-  try{const fresh=await readSiteSheetData({sheet:held.file.sheet,site:held.run.done.site,session});patch(key,t=>t.run.done?{run:{...t.run,done:{...t.run.done,data:fresh}}}:{});}
-  catch(error){patch(key,t=>({run:{...t.run,error:'The change is made. Pulse-II could not be read again: '+error.message+' Open the check again.'}}));}
+  const said=[answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'.';
+  const pdf=told?' The result PDF (English and Hindi) is sent to '+many(told,'person','people')+' on the MIS Telegram bot.':'';
+  const turn=(rereads.current[key]||0)+1,mine=t=>rereads.current[key]===turn&&t.run.done&&t.file.sheet===held.file.sheet&&t.run.done.site===held.run.done.site;
+  rereads.current[key]=turn;
+  setChanged({text:said+(sent.length?' The changed lines have left the steps below.':'')+pdf,reading:true});
+  if(sent.length)patch(key,t=>mine(t)?{run:{...t.run,done:{...t.run.done,data:{...t.run.done.data,attendance:sheetAnswerAfterChange(t.run.done.data.attendance,{site:t.run.done.site,lines:sent,to})}}}}:{});
+  else setMadeTurn(n=>n+1);
+  try{
+   const fresh=await readSiteSheetData({sheet:held.file.sheet,site:held.run.done.site,session,fresh:true});
+   if(rereads.current[key]!==turn)return;
+   patch(key,t=>mine(t)?{run:{...t.run,done:{...t.run.done,data:fresh,recount:turn}}}:{});
+   setChanged({text:said+' Compared with Pulse-II again.'+pdf,reading:false});
+  }catch(error){
+   if(rereads.current[key]!==turn)return;
+   setChanged({text:said+pdf,reading:false});
+   patch(key,t=>mine(t)?{run:{...t.run,error:'The change is made. Pulse-II could not be read again: '+error.message+' Open the check again.'}}:{});
+  }
  };
+ // Once that read is back, the saved check is told the counts it found (recount), so the Saved checks list shows the
+ // problems left after the change without the check being opened again. Once for each read, also across tab changes.
+ const recount=run.done?.recount||0,recounted=useRef({});
+ useEffect(()=>{
+  if(!recount||recounted.current[book]===recount||!savedNow||!view)return;
+  recounted.current[book]=recount;
+  const key=book,id=savedNow.id;
+  savedChecksApi.checked(session,id,checkCounts(view,sortedLines,decisions)).then(kept=>{patch(key,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,saved:{...t.run.done.saved,...kept}}}}:{});loadSaved();},()=>{});
+ },[book,recount]);
  // The verdict is of the whole sheet in the dates compared, every batch; it is said before the steps.
  const verdict=useMemo(()=>view?checkVerdict(checkCounts(view,sortedLines,decisions)):null,[view,sortedLines,decisions]);
  // Nothing left: the whole result turns green (owner, 6 Dec 2026).
@@ -359,7 +389,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
      isPicked={r=>!pick.all&&pick.date===r.date&&pick.shift===r.shift} pickedBox={pick.box} allPicked={pick.all} ariaLabel={name+' trip card against the sheet by date and shift'}
      emptyMessage={lines.length?'Nothing this way.':'No date of this sheet differs from Pulse-II '+name+' trip cards.'}/>
    </ReportSection>
-   {changed&&<p className="asc-note" role="status">{changed}</p>}
+   {changed&&<p className="asc-note" role="status" aria-busy={changed.reading}>{changed.text}{changed.reading&&<b> Pulse-II is being read again to confirm; a month can take a minute or two. Nothing more needs to be done.</b>}</p>}
    {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day. Tick lines and press Make Present or Make Absent under this step to change them in Pulse-II with the OTP of '+CORRECTION_OTP_NAME+'.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(r.tick?' ssc-row-sorted':'')+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
     :lines.length?<p className="ssc-notice">Press a box in the date by shift table to see its people, then a person for his days.</p>:null}
    {rates&&<MoneyLine lines={lines} rates={rates}/>}
