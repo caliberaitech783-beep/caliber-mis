@@ -8,7 +8,7 @@
 //  POST /api/reports/manpower/site-sheet-checks/:id/checked   it was compared with Pulse-II again: {counts}
 //  POST /api/reports/manpower/site-sheet-checks/:id/sorted    tick or untick one mismatch: {key,sorted,remark}
 //  POST /api/reports/manpower/site-sheet-checks/:id/decided   pass or reject one undecided problem with a description: {key,decision,remark,counts}
-//  POST /api/reports/manpower/site-sheet-checks/:id/undo/request   ask the OTP of Mohit / Manish Chadda to undo a decision: {key,about,reason}
+//  POST /api/reports/manpower/site-sheet-checks/:id/undo/request   ask the OTP of Mohit Chadda to undo a decision: {key,about,reason}
 //  POST /api/reports/manpower/site-sheet-checks/:id/undo/verify    the OTP undoes it: {request,otp,counts}
 //  POST /api/reports/manpower/site-sheet-checks/:id/delete   delete it, with a reason: {reason}
 //
@@ -25,12 +25,12 @@ import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
-import {SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY,DECISIONS,DECISION_KEY,DECISION_REMARK_MIN,DECISIONS_MAX,decisionSubject,undoOtpText} from '../../shared/site-sheet-saved.mjs';
+import {SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY,DECISIONS,DECISION_KEY,DECISION_REMARK_MIN,DECISIONS_MAX,UNDO_OTP_LOGINS,UNDO_OTP_NAME,decisionSubject,undoOtpText} from '../../shared/site-sheet-saved.mjs';
 import {randomUUID} from 'node:crypto';
 import {dmy} from '../../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../../shared/site-sheet-days.mjs';
 import {generateOtp,hashOtp,checkOtpAttempt,resendTooSoon} from '../../shared/otp-approval.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
 
 export const SITE_SHEET_CHECKS_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_site_sheet_checks(id BIGSERIAL PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,log_book TEXT NOT NULL,
@@ -159,9 +159,9 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
   async decide({scope,session,id,key,decision,remark,counts}){
    const row=await held(id,scope),by=who(session),line=String(key??''),fresh=counts&&typeof counts==='object'?JSON.stringify(storedCounts(counts)):null;
    if(!DECISION_KEY.test(line))throw fail(400,'This problem could not be decided. Open the saved check again.');
-   if(!DECISIONS.includes(decision))throw fail(400,decision?'Choose Pass or Reject.':`A decision is undone only with the OTP of ${CORRECTION_OTP_NAME}. Press Undo.`);
+   if(!DECISIONS.includes(decision))throw fail(400,decision?'Choose Pass or Reject.':`A decision is undone only with the OTP of ${UNDO_OTP_NAME}. Press Undo.`);
    const before=row.decisions?.[line];
-   if(before)throw fail(409,`This problem is already ${before.decision==='pass'?'passed':'rejected'}${before.by?' by '+before.by:''}. Undo it first, with the OTP of ${CORRECTION_OTP_NAME}.`);
+   if(before)throw fail(409,`This problem is already ${before.decision==='pass'?'passed':'rejected'}${before.by?' by '+before.by:''}. Undo it first, with the OTP of ${UNDO_OTP_NAME}.`);
    const why=clean(remark,300);
    if(why.replace(/[^\p{L}]/gu,'').length<DECISION_REMARK_MIN)throw fail(400,`Write the description (at least ${DECISION_REMARK_MIN} letters).`);
    if(Object.keys(row.decisions||{}).length>=DECISIONS_MAX)throw fail(400,`Up to ${DECISIONS_MAX} problems of one check can be decided.`);
@@ -171,7 +171,8 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
    if(!rows[0])throw fail(409,'This problem was decided just now, or the saved check was deleted. Read the screen again.');
    return {site:row.site,decisions:rows[0].decisions,held:entry};
   },
-  // Undo, step 1: one OTP goes to Mohit Chadda and Manish Chadda (the critical OTP of shared/roster-correction.mjs: 60
+  // Undo, step 1: one OTP goes to Mohit Chadda alone (owner, 6 Dec 2026: "Mohit Chadda alone"; UNDO_OTP_LOGINS). Its
+  // other controls are the critical OTP's (shared/roster-correction.mjs): 60
   // minutes, single use, five wrong attempts, one request a minute for a problem). Only its hash is kept. Nothing changes.
   async undoRequest({scope,session,id,key,about,reason}){
    const row=await held(id,scope),by=who(session),line=String(key??'');
@@ -181,26 +182,26 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
    if(!decision)throw fail(409,'This problem has no decision to undo. Read the screen again.');
    if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
    const waiting=(await pool.query(`SELECT id,requested_at FROM mis_site_sheet_undo_otps WHERE check_id=$1 AND line=$2 AND requested_by=$3 AND status='sent' ORDER BY requested_at DESC LIMIT 1`,[String(row.id),line,by.login])).rows[0];
-   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
+   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${UNDO_OTP_NAME} less than a minute ago. Wait before asking again.`);
    const request=randomUUID(),otp=generateOtp(),why=clean(reason,300),requestedName=by.name||by.login;
    const message=undoOtpText({site:row.site,book:sheetTabName(row.log_book),period:dmy(row.from)+' to '+dmy(row.to),checkId:String(row.id),subject:decisionSubject(line,row.sheet),about:clean(about,160),decision,requestedBy:requestedName,reason:why,otp,minutes:CORRECTION_OTP_MINUTES});
-   const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message,otp,eventKey:'site-sheet-undo-otp:'+request});
-   if(!delivery?.sentTo?.length)throw fail(409,(CORRECTION_OTP_NAME+' have no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
+   const delivery=await deliverOtp({logins:[...UNDO_OTP_LOGINS],message,otp,eventKey:'site-sheet-undo-otp:'+request});
+   if(!delivery?.sentTo?.length)throw fail(409,(UNDO_OTP_NAME+' has no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
    // A new OTP for a problem ends the OTP asked for it before.
    await pool.query("UPDATE mis_site_sheet_undo_otps SET status='cancelled' WHERE check_id=$1 AND line=$2 AND status='sent'",[String(row.id),line]);
    const expires=correctionExpiresAt(now());
    await pool.query(`INSERT INTO mis_site_sheet_undo_otps(id,check_id,site,line,decision,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [request,String(row.id),row.site,line,JSON.stringify(decision),why,by.login,requestedName,delivery.sentTo,delivery.channels||[],hashOtp(request,otp),expires,iso()]);
-   return {id:request,site:row.site,line,decision,reason:why,sentTo:otpPeopleNames(delivery.sentTo)||CORRECTION_OTP_NAME,expiresAt:expires,minutes:CORRECTION_OTP_MINUTES};
+   return {id:request,site:row.site,line,decision,reason:why,sentTo:otpPeopleNames(delivery.sentTo)||UNDO_OTP_NAME,expiresAt:expires,minutes:CORRECTION_OTP_MINUTES};
   },
   // Undo, step 2: the OTP takes the decision off, so the problem is undecided (left) again. The OTP is used and the
   // decision removed in ONE statement; it undoes only the decision it was asked for (same decision, same time).
-  // Entered by the person who asked for it or by one of the two it was sent to, as every critical OTP.
+  // Entered by the person who asked for it or by Mohit Chadda, whom it was sent to.
   async undoVerify({scope,session,id,request,otp,counts}){
    const row=await held(id,scope),by=who(session),fresh=counts&&typeof counts==='object'?JSON.stringify(storedCounts(counts)):null;
    if(!/^[0-9a-f-]{36}$/i.test(String(request||'')))throw fail(400,'Invalid OTP reference.');
    const asked=(await pool.query('SELECT * FROM mis_site_sheet_undo_otps WHERE id=$1 AND check_id=$2',[String(request),String(row.id)])).rows[0];
-   if(asked&&by.login!==asked.requested_by&&!(asked.sent_to||[]).includes(by.login))throw fail(403,`Only the person who asked, or ${CORRECTION_OTP_NAME}, can enter this OTP.`);
+   if(asked&&by.login!==asked.requested_by&&!(asked.sent_to||[]).includes(by.login))throw fail(403,`Only the person who asked, or ${UNDO_OTP_NAME}, can enter this OTP.`);
    const check=checkOtpAttempt(asked,otp,{now:now()});
    if(!check.ok){
     if(asked&&check.status!=='missing'&&(check.status!==asked.status||(check.attempts??asked.attempts)!==asked.attempts))
@@ -212,7 +213,7 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
     WHERE c.id=otp.check_id AND c.deleted_at IS NULL AND c.decisions->otp.line->>'at'=otp.decision->>'at' AND c.decisions->otp.line->>'decision'=otp.decision->>'decision' RETURNING c.decisions`,
     [asked.id,iso(),by.login,Number(asked.attempts)||0,fresh]);
    if(!rows[0])throw fail(409,'This decision changed since the OTP was asked, or the OTP was used just now. Read the screen again and ask for a new OTP.');
-   return {site:row.site,decisions:rows[0].decisions,line:asked.line,undone:asked.decision,reason:asked.reason||'',askedBy:asked.requested_name||asked.requested_by,otpFrom:otpPeopleNames(asked.sent_to)||CORRECTION_OTP_NAME};
+   return {site:row.site,decisions:rows[0].decisions,line:asked.line,undone:asked.decision,reason:asked.reason||'',askedBy:asked.requested_name||asked.requested_by,otpFrom:otpPeopleNames(asked.sent_to)||UNDO_OTP_NAME};
   },
   async remove({scope,session,id,reason}){
    const row=await held(id,scope),by=who(session),why=clean(reason,300);
@@ -248,7 +249,7 @@ export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null}){
   audit(req,done.held.decision==='pass'?'Pass a problem':'Reject a problem',{site:done.site,id:req.params.id},{line:String(req.body?.key),remark:done.held.remark||''});
   return {decisions:done.decisions};
  }));
- // Undo is an approval: the OTP of Mohit / Manish Chadda. The audit lines say what was undone, whose it was and why.
+ // Undo is an approval: the OTP of Mohit Chadda. The audit lines say what was undone, whose it was and why.
  const approval=(req,action,done,details)=>{audit(req,action,{site:done.site,id:req.params.id},details);req.audit.eventType='Approval';};
  app.post(base+'/:id/undo/request',...protect,route(async req=>{
   const asked=await checks.undoRequest({...at(req),key:req.body?.key,about:req.body?.about,reason:req.body?.reason});
