@@ -496,7 +496,11 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   const pick=(await pool.query("SELECT id,site,book_no FROM mis_caliber_corrections WHERE logbook_id=$1 AND status='pending'",[req.params.logbookId])).rows[0];
   if(!pick)return res.json({removed:false});
   requireLogBookSite(scope,pick.site);
-  await pool.query("UPDATE mis_caliber_corrections SET status='cancelled' WHERE id=$1 AND status='pending'",[pick.id]);
+  const cancelled=await pool.query("UPDATE mis_caliber_corrections SET status='cancelled' WHERE id=$1 AND status='pending' RETURNING id",[pick.id]);
+  // The line stays, marked cancelled, with who had been chosen and by whom; the Audit Trail says who took the choice
+  // back and on which card (6 Dec 2026: this take-back works on live from the day the deletion guard named its
+  // address, and until then it wrote no audit line).
+  if(cancelled.rows.length)req.audit={eventType:'Log book',module:'Caliber ID re-check',action:'Take back the chosen driver',targetType:'Log book',targetReference:pick.book_no,details:{site:pick.site,correction:String(pick.id)}};
   res.json({removed:true});
  }));
 

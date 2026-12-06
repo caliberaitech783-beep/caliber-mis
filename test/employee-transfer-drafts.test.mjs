@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {CDIR_DELETION_SCHEMA} from '../server/routes/cdir-deletion.mjs';
 import {EMPLOYEE_TRANSFER_SCHEMA,registerEmployeeTransfers,restoreDraftDetails} from '../server/routes/employee-transfer.mjs';
+import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {employeeTransferDraftTerms} from '../shared/employee-transfer-terms.mjs';
 import {CDIR_MASTERS} from '../shared/cdir-masters.mjs';
 
@@ -28,7 +29,8 @@ test('HTTP drafts and attachments stay with their owner until the transfer is su
   const session={hr:{role:'normal',assignedRole:'HR User',login:'hr',name:'HR'},hr2:{role:'normal',assignedRole:'HR User',login:'hr2',name:'HR Two'},destination:{role:'super',login:'destination',permissions:{adminLevel:'Manager',managerRoles:['Project Manager']}},other:{role:'super',login:'other',permissions:{adminLevel:'Manager',managerRoles:['Project Manager']}}};
   const users={destination:{managerSites:'Jayant OC'},other:{managerSites:'Sasti OC'}};
   const masters=async(names,connection=client)=>{const {rows}=await connection.query('SELECT master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])',[names]);return Object.fromEntries(names.map(name=>[name,rows.filter(r=>r.master_name===name).map(r=>r.record_data)]));};
-  const app=express();app.use(express.json({limit:'20mb'}));registerEmployeeTransfers(app,{pool,requireSession:(req,res,next)=>{req.session=session[req.headers['x-user']];if(!req.session)return res.status(401).json({error:'Sign in'});next();},loadViewer:async s=>users[s.login]||{},loadMasters:masters,pmLogins:async(db,site)=>site==='Majri OC'?['source']:site==='Jayant OC'?['destination']:[],notify:async()=>{}});
+  // Behind the deletion guard of the server, as in server.mjs: it stopped both removals on live until 6 Dec 2026.
+  const app=express();app.use(express.json({limit:'20mb'}));app.use(enforceContentDeletionPolicy);registerEmployeeTransfers(app,{pool,requireSession:(req,res,next)=>{req.session=session[req.headers['x-user']];if(!req.session)return res.status(401).json({error:'Sign in'});next();},loadViewer:async s=>users[s.login]||{},loadMasters:masters,pmLogins:async(db,site)=>site==='Majri OC'?['source']:site==='Jayant OC'?['destination']:[],notify:async()=>{}});
   app.use((error,req,res,next)=>res.status(error.status||500).json({error:error.message}));const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();});
   const raw=(user,path,method='GET',body)=>fetch(`http://127.0.0.1:${server.address().port}/api/cdir/employee-transfers${path}`,{method,headers:{'x-user':user,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const call=async(...args)=>{const response=await raw(...args);return {status:response.status,body:await response.json()};};
@@ -69,6 +71,9 @@ test('HTTP drafts and attachments stay with their owner until the transfer is su
   assert.equal((await call('hr2',`/drafts/${later.body.id}`,'DELETE')).status,404);
   assert.equal((await call('hr',`/drafts/${later.body.id}`,'DELETE')).status,200);
   assert.equal((await call('hr',`/drafts/${later.body.id}`,'DELETE')).status,404);
+  // Owner, 6 Dec 2026 ("Yes, open 1 to 6"): only the number of one draft or one file gets through the guard; a
+  // transfer itself is never deleted.
+  for(const path of ['/drafts','/drafts/all','/files/all',`/drafts/${later.body.id}/now`,`/${created.body.id}`]){const stopped=await call('hr',path,'DELETE');assert.equal(stopped.status,403,path);assert.equal(stopped.body.code,'DELETION_APPROVAL_REQUIRED',path);}
 });
 
 test('transfer form offers Save draft, a draft list and file attachments',()=>{
