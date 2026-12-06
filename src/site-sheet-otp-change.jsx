@@ -7,7 +7,7 @@
 import React from 'react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
 import {kindLabel} from '../shared/site-sheet-days.mjs';
-import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_TONE_LEGEND,sheetChangeItem,sheetChangeKind,sheetChangeMoney,sheetChangePlan,sheetChangeTone,sheetDoneLineMoney,sheetDoneMoney,sheetDoneMoneyWords,sheetDoneWord,sheetLineRate,sheetLineSide,sheetMoneyWords,rupees} from '../shared/site-sheet-otp-change.mjs';
+import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_NO_CHANGE,SHEET_TONE_LEGEND,sheetChangeItem,sheetChangeKind,sheetChangeMoney,sheetChangePlan,sheetChangeTone,sheetDoneLineMoney,sheetDoneMoney,sheetDoneMoneyWords,sheetDoneWord,sheetLineRate,sheetLineSide,sheetMoneyWords,rupees} from '../shared/site-sheet-otp-change.mjs';
 import {employeeNumber} from '../shared/hr-employee-master.mjs';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
@@ -27,6 +27,7 @@ const numberOf=id=>employeeNumber(id)||'';
 export const moneyOf=(lines,rates)=>sheetChangeMoney(lines,rates,numberOf);
 // What one line says in the "Tentative amount" column.
 export function lineMoneyWords(line,rates){
+ if(SHEET_NO_CHANGE[line.kind])return 'Not changed with the OTP';
  const side=sheetLineSide(line.kind);
  if(side==='nil')return 'Nil: paid once, here or there';
  const rate=sheetLineRate(line,rates,numberOf);

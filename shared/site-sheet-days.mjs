@@ -9,10 +9,12 @@
 //   away    the sheet says P; Pulse-II has that date's duty at another site (purple)
 //   uncounted the sheet says P; a trip card of that date is saved but attendance does not count it: its driver matches no
 //           single Employee Master person, or its shift or date conflicts (pink). Corrected on Caliber ID Re-check.
+//   vtc     the sheet says V (VTC; owner, 6 Dec 2026: "yes v is vtc"); Pulse-II has no VTC Training entry for that date
+//           at this site (brown). A V with the entry is the same in both; a V with a trip card is a "card" line (blue).
 // The site's sheet has dates only, no shift. A line takes the shift of its Pulse-II duty; a "sheet P, no trip card" line
 // has no duty, so its shift is not known and it sits in its own column. Its nearest worked shift at this site is given as a
 // hint for finding the missing card; it is never counted as that shift.
-import {dmy} from './attendance-sheet-check.mjs';
+import {dmy,VTC_ADVICE} from './attendance-sheet-check.mjs';
 
 export const UNKNOWN_SHIFT='zz-not-in-sheet';
 export const DAY_KINDS=[
@@ -20,7 +22,12 @@ export const DAY_KINDS=[
  {key:'noCard',label:'Sheet P, no trip card',short:'Sheet P, no trip card',tone:'orange'},
  {key:'away',label:'Sheet P, trip card at another site',short:'Sheet P, card at another site',tone:'purple'},
  {key:'uncounted',label:'Sheet P, trip card saved but not counted',short:'Sheet P, card not counted',tone:'pink'},
+ {key:'vtc',label:'Sheet VTC, no VTC Training entry',short:'Sheet VTC, no VTC entry',tone:'brown'},
 ];
+// The kinds that are shown only where the check found one (a column of the Excel, a button on the screen).
+export const RARE_KINDS=['uncounted','vtc'];
+// The kinds with no trip card of their own, so no log book, batch or shift: shown only when every log book and batch is.
+const NO_CARD_KINDS=['noCard','vtc'];
 export const kindLabel=key=>DAY_KINDS.find(k=>k.key===key)?.label||'';
 // Owner, 24 Nov 2026: the site's sheet is uploaded one log book at a time. The user first says which log book the file is
 // (VLB, ELB or LMV), uploads it, and gets the result of that log book only: its sheet against its own trip cards. Each
@@ -54,6 +61,7 @@ const ADVICE={
  noCard:'The sheet says P; Pulse-II has no trip card, log book or zero-trip entry for this date. Save the missing card or zero-trip entry, or correct the sheet to A.',
  away:'The sheet says P here; Pulse-II has the duty of this date at another site. Correct the sheet, or correct the site or the Caliber ID on that card.',
  uncounted:'A trip card of this date is saved, but attendance does not count it. Open Masters > Caliber ID Re-check: put the right person on the card, or correct the duplicate line in HR Pulse Employee Master, or save the shift. Not a missing card.',
+ vtc:VTC_ADVICE,
 };
 
 // The nearest dates before and after `date` with a duty at this site, with their shifts: a hint for a missing card.
@@ -66,10 +74,10 @@ export function nearestShift(worked,date){
 // The log books and batches of a line's duties (for the VLB / ELB / LMV tab and the batch choice).
 const tags=duties=>({logBooks:uniq(duties.flatMap(d=>d.logBooks||[])),batches:uniq(duties.flatMap(d=>d.batches||[]))});
 // The lines of a log book tab and a batch. "Sheet P, no trip card" has no card, so no log book or batch: it is shown only
-// when every log book and batch is chosen.
+// when every log book and batch is chosen. "Sheet VTC, no VTC Training entry" is the same.
 export function selectDayLines(lines,{logBook='',batch=''}={}){
  if(!logBook&&!batch)return lines;
- return lines.filter(l=>l.kind!=='noCard'&&(!logBook||l.logBooks.includes(logBook))&&(!batch||(batch==='(no batch)'?!l.batches.length:l.batches.includes(batch))));
+ return lines.filter(l=>!NO_CARD_KINDS.includes(l.kind)&&(!logBook||l.logBooks.includes(logBook))&&(!batch||(batch==='(no batch)'?!l.batches.length:l.batches.includes(batch))));
 }
 
 // One line per person, date and shift for the three kinds.
@@ -77,7 +85,8 @@ export function sheetDayLines(result){
  const lines=[];
  for(const r of result?.rows||[]){
   if(!r.pulse?.found)continue;
-  const worked=r.cells.filter(c=>c.duties?.length).map(c=>({date:c.date,shifts:uniq(c.duties.map(d=>d.shift))}));
+  // The shifts worked here, for the "nearest shift" hint: a VTC Training or OD entry is a presence with no shift of its own.
+  const worked=r.cells.map(c=>({date:c.date,shifts:uniq((c.duties||[]).filter(d=>!d.entry).map(d=>d.shift))})).filter(w=>w.shifts.length);
   const base={row:r.row,id:r.id,name:r.name,pulseName:r.pulse?.name||'',designation:r.designation||r.pulse?.designation||''};
   for(const c of r.cells){
    if(c.state==='duty'){
@@ -100,6 +109,15 @@ export function sheetDayLines(result){
      const own=away.filter(d=>d.shift===shift);
      lines.push({...base,...tags(own),kind:'away',date:c.date,shift,sheetSays:c.mark,pulseSays:'Duty at '+(joined(own,'site')||'another site')+(shift?' in '+shiftName(shift):''),books:joined(own,'books'),equipment:joined(own,'doors'),site:joined(own,'site'),nearest:nearestShift(worked,c.date),correction:ADVICE.away});
     }
+   }else if(c.state==='vtc'){
+    // One line for the date: V has no shift. What Pulse-II holds instead is said: a duty or an entry at another site, a
+    // saved card that is not counted, or nothing.
+    const away=c.away||[],duties=away.filter(d=>!d.entry),entries=away.filter(d=>d.entry),cards=c.uncounted||[],held=[...away,...cards];
+    lines.push({...base,logBooks:[],batches:[],kind:'vtc',date:c.date,shift:UNKNOWN_SHIFT,sheetSays:c.mark,
+     pulseSays:duties.length?'Duty at '+(joined(duties,'site')||'another site')+' in '+uniq(duties.map(d=>shiftName(d.shift))).join(' + ')
+      :entries.length?uniq(entries.map(d=>d.entry)).join(' + ')+' entry at '+(joined(entries,'site')||'another site')
+      :cards.length?'Card saved, not counted: '+joined(cards,'reason'):'No VTC Training entry',
+     books:joined(held,'books'),equipment:joined(held,'doors'),site:joined(held,'site'),nearest:'',correction:ADVICE.vtc});
    }
   }
  }
@@ -107,11 +125,12 @@ export function sheetDayLines(result){
 }
 
 // The boxes of the date by shift grid: one row per date and shift with the count of each kind.
+export const DAY_SUM_KEYS=['total',...DAY_KINDS.map(k=>k.key)];
 export function dayShiftRows(lines){
  const rows=new Map();
  for(const l of lines){
   const id=l.date+'|'+l.shift;
-  const row=rows.get(id)||rows.set(id,{id,date:l.date,shift:l.shift,total:0,card:0,noCard:0,away:0,uncounted:0}).get(id);
+  const row=rows.get(id)||rows.set(id,{id,date:l.date,shift:l.shift,...Object.fromEntries(DAY_SUM_KEYS.map(key=>[key,0]))}).get(id);
   row.total++;row[l.kind]++;
  }
  return [...rows.values()].sort(byDateShift);
@@ -123,21 +142,25 @@ export function kindTotals(lines){
 }
 
 // One person day by day: the sheet's mark beside Pulse-II for every date of the sheet that is filled.
-const STATE_WORDS={duty:'Trip card present, sheet not P',noDuty:'Sheet P, no trip card',site:'Sheet P, trip card at another site',uncounted:'Sheet P, trip card saved but not counted',book:'Sheet P, belongs to another log book',skip:'Not compared',
+const STATE_WORDS={duty:'Trip card present, sheet not P',noDuty:'Sheet P, no trip card',site:'Sheet P, trip card at another site',uncounted:'Sheet P, trip card saved but not counted',vtc:'Sheet VTC, no VTC Training entry',book:'Sheet P, belongs to another log book',skip:'Not compared',
  '':'Same in both'};
 // A duty of another log book on a date (only when the sheet was uploaded as one log book): "ELB card in Shift A".
 const otherSays=c=>uniq(c.other.flatMap(d=>d.logBooks)).join(' + ')+' card in '+uniq(c.other.map(d=>shiftName(d.shift))).join(' + ');
+// What Pulse-II holds on a date, in words. A VTC Training or OD entry (entry) is named as itself, never as a duty in Shift A.
+const dutySays=duties=>duties.every(d=>d.entry)?uniq(duties.map(d=>d.entry)).join(' + '):'Duty in '+uniq(duties.filter(d=>!d.entry).map(d=>shiftName(d.shift))).join(' + ');
+const awaySays=away=>away.every(d=>d.entry)?uniq(away.map(d=>d.entry)).join(' + ')+' entry at '+joined(away,'site'):'Duty at '+joined(away.filter(d=>!d.entry),'site');
 export function personDays(row){
  return (row?.cells||[]).map(c=>{
   const cards=[...(c.duties||[]),...(c.away||[]),...(c.uncounted||[]),...(c.other||[])],own=c.duties?.length||c.away?.length;
   return {id:c.date,date:c.date,sheetSays:c.mark||'(blank)',
-   pulseSays:c.duties?.length?'Duty in '+uniq(c.duties.map(d=>shiftName(d.shift))).join(' + '):c.away?.length?'Duty at '+joined(c.away,'site')
+   pulseSays:c.duties?.length?dutySays(c.duties):c.away?.length?awaySays(c.away)
     :c.uncounted?.length?'Card saved, not counted: '+joined(c.uncounted,'reason'):c.other?.length?otherSays(c)
     :c.state==='book'?(row.byDesignation?'No trip card in any log book; the designation belongs to '+row.otherBooks:'No trip card; his trip cards are '+(row.otherBooks||'in another log book'))
-    :c.pulse==='?'?'Date not locked yet':c.pulse?'No duty':'Not compared',
+    :c.pulse==='?'?'Date not locked yet':c.pulse?(c.state==='vtc'?'No VTC Training entry':'No duty'):'Not compared',
    books:joined(cards,'books'),equipment:joined(cards,'doors'),
    state:c.state,result:c.state?STATE_WORDS[c.state]??'':!c.pulse?'Not compared':c.other?.length&&!own?'Trip card in another log book: not compared here'
-    :c.kind==='present'&&!own?'Not judged: not a driver or operator':STATE_WORDS['']};
+    :c.kind==='present'&&!own?'Not judged: not a driver or operator'
+    :c.kind==='vtc'&&!own?(row.elsewhere?'Not compared here: belongs to another log book':'Not judged: not a driver or operator'):STATE_WORDS['']};
  });
 }
 // A file uploaded under the wrong tab (the ELB sheet under VLB): more people of the file belong wholly to another log
@@ -167,22 +190,26 @@ export const otherBookRows=result=>(result?.otherBook||[]).map(p=>({...p,key:'ot
 // ---- The Excel ------------------------------------------------------------------------------------------------------
 // Three sheets for buildXlsxSheetsWorkbook, put after the site's own sheet: the date by shift counts, then the lines of
 // each way, date and shift in order.
+export const VTC_SHEET_NAME='Sheet VTC, no VTC entry';
 export function sheetDaySheets(result,lines=sheetDayLines(result)){
  const period=result.dates?.compared?.length?dmy(result.dates.compared[0])+' to '+dmy(result.dates.compared.at(-1)):'';
  const rows=dayShiftRows(lines);
  const shifts=uniq(rows.map(r=>r.shift)).sort((a,b)=>shiftRank(a)-shiftRank(b)||a.localeCompare(b));
  // One column per shift and kind that occurs, then the day totals.
- // "Card not counted" is new (24 Nov 2026): its day column and its sheet are there only when such a line is.
- const dayKinds=DAY_KINDS.filter(k=>k.key!=='uncounted'||rows.some(r=>r.uncounted>0));
+ // "Card not counted" (24 Nov 2026) and "Sheet VTC, no VTC entry" (6 Dec 2026): the day column and the sheet of each are
+ // there only when such a line is.
+ const dayKinds=DAY_KINDS.filter(k=>!RARE_KINDS.includes(k.key)||rows.some(r=>r[k.key]>0));
+ const hasVtc=lines.some(l=>l.kind==='vtc');
  const cols=shifts.flatMap(shift=>DAY_KINDS.filter(k=>rows.some(r=>r.shift===shift&&r[k.key]>0)).map(k=>({shift,kind:k.key,label:shiftName(shift)+' · '+k.short})));
  const dates=uniq(rows.map(r=>r.date)).sort();
  const count=(date,shift,kind)=>rows.filter(r=>(!date||r.date===date)&&(!shift||r.shift===shift)).reduce((n,r)=>n+(kind?r[kind]:r.total),0);
  const gridRow=date=>[date?dmy(date):'All dates',...cols.map(c=>String(count(date,c.shift,c.kind))),...dayKinds.map(k=>String(count(date,'',k.key))),String(count(date,'',''))];
  const grid={name:'Date x shift',title:result.site+' · Trip card against the sheet · date by shift · '+period,plainSerial:true,
   headerRows:[result.site+' · Trip card against the sheet · date by shift · '+period,
-   'Each figure is people on that date and shift. Trip card, sheet not P: Pulse-II has a duty, the sheet says A, PL, - or blank. Sheet P, no trip card: the sheet says P, Pulse-II has no duty that date.',
+   'Each figure is people on that date and shift. Trip card, sheet not P: Pulse-II has a duty, the sheet says A, PL, V (VTC), - or blank. Sheet P, no trip card: the sheet says P, Pulse-II has no duty that date.',
    'The site sheet has dates only, no shift: a "sheet P, no trip card" line has no duty to take a shift from, so it is under "Shift not in sheet".',
-   'Sheet P, card not counted: a trip card of that date is saved, but attendance does not count it (its driver matches no single person in Employee Master, or its shift conflicts). Correct it on Caliber ID Re-check; it is not a missing card.'],
+   'Sheet P, card not counted: a trip card of that date is saved, but attendance does not count it (its driver matches no single person in Employee Master, or its shift conflicts). Correct it on Caliber ID Re-check; it is not a missing card.',
+   ...(hasVtc?['Sheet VTC, no VTC entry: the sheet says V (VTC) and Pulse-II has no VTC Training entry for that date at this site. Save the entry on VLB Manual or ELB Manual > VTC Training, or correct the sheet. A V with the entry is the same in both and is not listed.']:[])],
   columns:['Date',...cols.map(c=>c.label),...dayKinds.map(k=>'Day · '+k.short),'Day · all'].map(label=>({label})),
   rows:[...dates.map(gridRow),gridRow('')],highlightedRows:new Set([dates.length])};
  const detail=(kinds,name,title,withNearest)=>({name,title:result.site+' · '+title+' · '+period,plainSerial:true,
@@ -191,7 +218,8 @@ export function sheetDaySheets(result,lines=sheetDayLines(result)){
  return [grid,
   detail(['card'],'Trip card, sheet not P','Trip card present, sheet not P',false),
   detail(['noCard','away'],'Sheet P, no trip card','Sheet P, no trip card at this site',true),
-  ...(lines.some(l=>l.kind==='uncounted')?[detail(['uncounted'],'Card not counted','Sheet P, trip card saved but not counted',false)]:[])];
+  ...(lines.some(l=>l.kind==='uncounted')?[detail(['uncounted'],'Card not counted','Sheet P, trip card saved but not counted',false)]:[]),
+  ...(hasVtc?[detail(['vtc'],VTC_SHEET_NAME,'Sheet VTC, no VTC Training entry in Pulse-II',false)]:[])];
 }
 // One more sheet when the file was uploaded as one log book: the people marked P whose trip card is in another log book.
 export function otherBookSheet(result){

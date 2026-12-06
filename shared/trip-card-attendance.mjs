@@ -7,7 +7,7 @@
 // A card with nothing wrong is OK and is only counted; a card with a problem is listed with every problem it has.
 // Nothing is saved: the rules are pure, the screens are src/site-sheet-trip-card.jsx and src/trip-card-biopunch.jsx.
 import {canonicalSiteName} from './site-location.mjs';
-import {lineNumber,markKind,dmy} from './attendance-sheet-check.mjs';
+import {AWAY_SOURCES,lineNumber,markKind,dmy} from './attendance-sheet-check.mjs';
 
 export const LOG_BOOK_TABS=[
  {key:'',label:'All log books'},
@@ -40,7 +40,7 @@ const ADVICE={
  'not-in-sheet':'Add the person to the site sheet, or correct the Caliber ID written on the card.',
  'sheet-not-p':'Correct the sheet to P, or correct the Caliber ID on the card if another person worked.',
  'sheet-blank':'Mark the date P in the sheet.',
- 'sheet-mark':'Write P, A, PL or - in the sheet.',
+ 'sheet-mark':'Write P, A, PL, V or - in the sheet.',
  'no-punch':'Ask the person to punch, regularise the day in HR Pulse, or correct the Caliber ID on the card.',
  'punch-other-site':'Correct the site on the card, or the machine the person punched on.',
  'miss-punch':'Regularise the missing IN or OUT punch in HR Pulse.',
@@ -126,7 +126,9 @@ export function judgeCards(cards,{sheet=null,punches=null}={}){
     sheetSays=m.mark||'(blank)';
     if(m.kind==='blank')issues.push('sheet-blank');
     else if(m.kind==='unknown')issues.push('sheet-mark');
-    else if(m.kind!=='present')issues.push('sheet-not-p');
+    // V (VTC) in the sheet beside a VTC Training or OD entry is the same in both (owner, 6 Dec 2026: "yes v is vtc");
+    // beside a trip card or a zero-trip entry it is a sheet that does not say P.
+    else if(m.kind!=='present'&&!(m.kind==='vtc'&&AWAY_SOURCES.includes(c.source)))issues.push('sheet-not-p');
    }else{sheetSays='(no mark)';issues.push('sheet-blank');}
   }
   if(punches){
