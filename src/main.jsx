@@ -3822,8 +3822,8 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
   // Every sheet is named before any is written, so a link can point at a later sheet (RESULT of Site Sheet vs Trip Card).
   const names = sheets.map((sheet, index) => sheetName(sheet?.name, index));
   const sheetAt = (target, self) => sheets.findIndex((other, at) => at !== self && other?.name === target);
-  const worksheets = sheets.map(({ name, title: sheetTitle, columns = [], rows: exportRows = [], headerRows, highlightedRows = new Set(), fills, cellFills, headerFills, plainSerial = false, includeSerial = true, freezeColumns = 0, links, backTo }, sheetIndex) => {
-    const serial = includeSerial===false?{columns,rows:exportRows}:withSerialColumn(columns, exportRows);
+  const worksheets = sheets.map(({ name, title: sheetTitle, columns = [], rows: exportRows = [], headerRows, highlightedRows = new Set(), fills, cellFills, headerFills, plainSerial = false, freezeColumns = 0, links, backTo }, sheetIndex) => {
+    const serial = withSerialColumn(columns, exportRows);
     // The sheet's own column number of each written column (-1 for a Sr. No. column added here).
     const ownColumn = serial.columns.map((column) => columns.indexOf(column));
     const usedLabels = new Set();
