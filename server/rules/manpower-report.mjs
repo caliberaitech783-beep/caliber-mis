@@ -13,6 +13,7 @@ import {isAwayEntry,awayPresence} from '../../shared/vtc-training.mjs';
 import {hrAbsences,dutyToken,absentNote,isHrPresentEntry} from '../../shared/hr-attendance-change.mjs';
 import {isOtherStaff,OTHER_STAFF_CATEGORY} from '../../shared/caliber-id-check.mjs';
 import {batchStage} from './vlb-two-stage.mjs';
+import {sheetWeekScope} from './site-sheet-week.mjs';
 import {fleetAssetKind,assetIdentity} from './fleet-reconciliation.mjs';
 
 const text=v=>String(v??'').trim();
@@ -172,7 +173,11 @@ const rowMatches=(r,f,{dates=true}={})=>(!dates||r.date>=f.from&&r.date<=f.to)&&
 // dayOptions: also give the filter lists date by date (optionsByDate), for the OT read kept by date (manpower-week.mjs).
 // identity: the index that names a card's person (identityIndex). A kept week of the register is built with one that notes
 // what it was asked (server/rules/attendance-week-people.mjs); the Employee master is read through it and nowhere else.
-export function buildManpowerReport({records=[],attendance=[],assets=[],employees=[],shifts=[],batches=[],filters,now=Date.now(),parts='all',lockedOnly=false,punched=[],hrChanges=[],dayOptions=false,identity=identityIndex}){
+// sheet: {site, numbers} of a Site Sheet vs Trip Card check (shared/site-sheet-cut.mjs), with parts 'attendance' only. The
+// week is then built for that check alone (server/rules/site-sheet-week.mjs): every card is read as before, and the
+// duties, the OT colours and the presence are worked out only for the people and cards the check can show a line of. It
+// hands back those duty lines, presence lines and review items, each as the build of every site gives it, and no other table.
+export function buildManpowerReport({records=[],attendance=[],assets=[],employees=[],shifts=[],batches=[],filters,now=Date.now(),parts='all',lockedOnly=false,punched=[],hrChanges=[],dayOptions=false,identity=identityIndex,sheet=null}){
  const punchedSet=new Set(punched);
  // Said in other words than the error itself: a card counted by its punch is not one that attendance leaves out.
  const PUNCH_RESCUE_WHY=error=>/ambiguous/.test(error)?'two lines hold this ID':/conflicts/.test(error)?'its Employee ID and Caliber ID name different people':'its ID is not in Employee Master';
@@ -255,7 +260,21 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  // A Driver Trainer or a Lathe Operator is normal staff (isOtherStaff; owner, 28 Nov 2026): the card stands for machines,
  // performance and OT, but the person's attendance is not trip card attendance, so the register and the HR feed leave it out.
  for(const r of deduped)if(r.employeeKey&&isOtherStaff(r.designation)){r.otherStaff=true;addIssue(r,`Attendance not counted: ${r.designation} is ${OTHER_STAFF_CATEGORY.toLowerCase()}, not trip card attendance.`);}
- for(const sameAsset of group(deduped.filter(r=>r.assetKey&&r.shift),r=>JSON.stringify([r.date,canonicalSiteName(r.site),r.shift,r.assetKey]))){
+ // The cards whose HMR is compared with each other: one machine in one shift of one date at one site.
+ const sameAssetKey=r=>JSON.stringify([r.date,canonicalSiteName(r.site),r.shift,r.assetKey]);
+ // A week for one sheet's site (see sheet above): from here on only the cards and entries its check can show a line of.
+ // The second operator and the entry's person are asked for here more widely than the lines below count them (a person
+ // more is taken whole, which changes no line); they must never be asked for more narrowly.
+ let scope=null;
+ if(sheet&&parts==='attendance'){
+  const personOf=data=>{const person=resolveEmployee(data);return person.error?null:person;};
+  scope=sheetWeekScope({sheet,rows:deduped,entries:attendance,groupOf:r=>r.assetKey&&r.shift?sameAssetKey(r):'',
+   secondOf:r=>{const split=r.data.operatorSplit;return split?.secondOperatorId?personOf({employeeId:split.secondOperatorId,caliberId:split.secondOperatorCaliberId}):null;},
+   entryPerson:entry=>personOf({employeeId:entry.employee_id})});
+  let held=0;for(const r of deduped)if(scope.row(r))deduped[held++]=r;deduped.length=held;
+  attendance=attendance.filter(scope.entry);
+ }
+ for(const sameAsset of group(deduped.filter(r=>r.assetKey&&r.shift),sameAssetKey)){
   for(let i=0;i<sameAsset.length;i++)for(let j=i+1;j<sameAsset.length;j++){const a=sameAsset[i],b=sameAsset[j];if(a.hours>0&&b.hours>0&&Math.max(Number(a.data.openingHmr),Number(b.data.openingHmr))<Math.min(Number(a.data.closingHmr),Number(b.data.closingHmr))){for(const r of [a,b])if(r.performanceValid){r.performanceValid=false;addIssue(r,'Overlapping HMR intervals on this asset/shift; performance totals unavailable.');}}}
  }
  const dutiesOf=(saved,review)=>group(saved.filter(r=>r.eligible&&r.employeeKey&&r.shift),r=>JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift])).map(cards=>{
@@ -375,6 +394,10 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
     machineBook:line.list.some(s=>s.card)||training?'':unique(line.list.map(s=>s.machineBook)).join(' + ')};
   });
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.site.localeCompare(b.site)||a.shift.localeCompare(b.shift)||a.employeeName.localeCompare(b.employeeName)||Number(b.actual)-Number(a.actual));
+ // A week built for a sheet's site hands back only what that check reads: the lines at the site and of the people taken
+ // whole, and the review items the cut keeps. The other tables would be of the cards kept, not of the week: none is given.
+ if(scope)return {filters:f,sheetWeek:{site:scope.siteKey,mark:scope.mark},otDuties:otDutyLines.filter(scope.line),attendanceEquipment:attendanceEquipment.filter(scope.line),exceptions:visibleExceptions.filter(scope.exception),
+  hrChanges:[],attendanceShifts:[],attendanceSites:[],ot:[],otSites:[],notes:[]};
  // Every known site is listed, including those with no flagged driver, so an
  // empty card means "checked, nothing found" rather than "not loaded".
  const knownSites=[...sitesByKey].filter(([siteKey])=>siteKey&&(!f.site||siteKey===canonicalSiteName(f.site)));

@@ -29,7 +29,25 @@ export const SITE_ALIASES = new Map([
   ["dudhichua ob west", "dudhichua ob"],
 ]);
 
+// The answer for a text is remembered (6 Dec 2026): the report builds ask for the same few site names once or more for
+// every card and line, and the five replacements below were 16 to 19% of the time of a week's attendance build. The same
+// text always gives the same answer (nothing changes SITE_ALIASES while the server runs), so remembering it changes none.
+const canonicalNames = new Map();
+const CANONICAL_NAMES_KEPT = 5000;
+
 export function canonicalSiteName(value = "") {
+  if (typeof value === "string") {
+    const held = canonicalNames.get(value);
+    if (held !== undefined) return held;
+    const name = canonicalSiteNameOf(value);
+    if (canonicalNames.size >= CANONICAL_NAMES_KEPT) canonicalNames.clear();
+    canonicalNames.set(value, name);
+    return name;
+  }
+  return canonicalSiteNameOf(value);
+}
+
+function canonicalSiteNameOf(value) {
   const normalized = String(value ?? "")
     .trim()
     .toLowerCase()

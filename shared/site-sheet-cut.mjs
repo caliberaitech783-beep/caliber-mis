@@ -17,14 +17,21 @@ export function sheetCut(site,ids){
  return {site:canonicalSiteName(site),numbers:[...new Set((Array.isArray(ids)?ids:[]).map(employeeNumber).filter(Boolean))].sort()};
 }
 
-export function cutAnswerToSheet(answer,cut){
+// What a cut keeps, as tests of one line: here (the line is at the sheet's site), line (a duty or presence line the check
+// reads) and exception (a review item it reads). The week built for a sheet's own site (server/rules/site-sheet-week.mjs)
+// asks the same tests, so it can never keep less than the cut does.
+export function sheetCutTests(cut){
  const siteKey=canonicalSiteName(cut?.site),numbers=new Set((cut?.numbers||[]).map(String));
  const here=row=>canonicalSiteName(row?.siteKey||row?.site)===siteKey;
- const line=row=>here(row)||numbers.has(lineNumber(row));
+ return {siteKey,numbers,here,line:row=>here(row)||numbers.has(lineNumber(row)),exception:row=>here(row)||numbers.has(employeeNumber(row?.employeeId))};
+}
+
+export function cutAnswerToSheet(answer,cut){
+ const {siteKey,numbers,line,exception}=sheetCutTests(cut);
  const siteOfKey=key=>canonicalSiteName(String(key).slice(0,String(key).lastIndexOf('|')));
  return {filters:answer.filters,sheetCut:{site:siteKey,people:numbers.size},
   lockedDays:(answer.lockedDays||[]).filter(key=>siteOfKey(key)===siteKey),
   otDuties:(answer.otDuties||[]).filter(line),attendanceEquipment:(answer.attendanceEquipment||[]).filter(line),
-  exceptions:(answer.exceptions||[]).filter(row=>here(row)||numbers.has(employeeNumber(row?.employeeId))),
+  exceptions:(answer.exceptions||[]).filter(exception),
   generatedAt:answer.generatedAt};
 }
