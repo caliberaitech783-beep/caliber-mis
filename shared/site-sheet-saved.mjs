@@ -6,9 +6,17 @@ import {dmy,CORRECTION_KINDS} from './attendance-sheet-check.mjs';
 import {DAY_KINDS,SHEET_TABS,sheetDayLines} from './site-sheet-days.mjs';
 
 export const SAVED_BOOKS=SHEET_TABS.map(tab=>tab.key);
-// Owner, 6 Dec 2026: a saved check is deleted only with the OTP of Mohit Chadda / Manish Chadda (they delete from their
-// own login without one). Several ticked checks go under one OTP.
+// Owner, 6 Dec 2026: a saved check is deleted only with an OTP; Mohit Chadda and Manish Chadda delete from their own
+// login without one (his words: "without mohit chadda and manish chadda id should not be allowed without otp").
+// Several ticked checks go under one OTP.
 export const DELETE_MAX=50;
+export const DELETE_OWN_LOGINS=Object.freeze(['mohitchadda','manishchadda']);
+// Who gets the Delete OTP. It first went to Mohit Chadda and Manish Chadda, as every critical OTP. Asked the same day
+// "Should the Delete OTP also go to Mohit Chadda alone, like Undo?", the owner answered "Mohit alone". That answer is
+// about who gets the OTP: the two logins above still delete from their own login. Only this OTP and the Undo OTP are
+// his alone; the other critical OTPs keep their list (CORRECTION_OTP_LOGINS in shared/roster-correction.mjs).
+export const DELETE_OTP_LOGINS=Object.freeze(['mohitchadda']);
+export const DELETE_OTP_NAME='Mohit Chadda';
 export const deleteOtpText=({requestedBy,reason,otp,labels=[],minutes=60})=>[
  'Pulse-II MIS · Site Sheet vs Trip Card',
  `OTP to DELETE ${labels.length} saved check${labels.length===1?'':'s'}: ${otp}`,

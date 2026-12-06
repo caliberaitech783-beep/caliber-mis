@@ -8,8 +8,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
 import {createSiteSheetChecks,registerSiteSheetChecks,storedSheet,storedCounts} from '../server/routes/site-sheet-checks.mjs';
-import {DELETE_MAX,siteWise,DELETE_REASON_MIN,DECISION_KEY,DECISION_REMARK_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,cardDecisionKey,checkCounts,checkVerdict,decisionSubject,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,resultSheet,undoOtpText,UNDO_OTP_LOGINS,UNDO_OTP_NAME} from '../shared/site-sheet-saved.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
+import {DELETE_MAX,DELETE_OTP_LOGINS,DELETE_OTP_NAME,DELETE_OWN_LOGINS,siteWise,DELETE_REASON_MIN,DECISION_KEY,DECISION_REMARK_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,cardDecisionKey,checkCounts,checkVerdict,decisionSubject,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,resultSheet,undoOtpText,UNDO_OTP_LOGINS,UNDO_OTP_NAME} from '../shared/site-sheet-saved.mjs';
+import {CORRECTION_OTP_LOGINS} from '../shared/roster-correction.mjs';
 import {dmy,parseAttendanceSheet} from '../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../shared/site-sheet-days.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
@@ -115,7 +115,7 @@ test('comparing again keeps the new counts and the time; the ticks stay',async()
  assert.equal(new Date(again.at).toISOString(),'2026-12-05T13:30:00.000Z','when it was saved does not move');
 });
 
-test('Delete needs the OTP of Mohit / Manish Chadda and keeps the check with who, when and why',async()=>{
+test('Delete needs the OTP of Mohit Chadda alone and keeps the check with who, when and why',async()=>{
  const {checks,sent,clock}=fixture(),by=user('site.hr','Site HR');
  const saved=await checks.save({scope:sasti,session:by,body:body()});
  await refused(checks.removeAsk({scope:sasti,session:by,ids:[saved.id],reason:'ok 12'}),400,/at least 5 letters/);
@@ -124,11 +124,13 @@ test('Delete needs the OTP of Mohit / Manish Chadda and keeps the check with who
  // The login that ran the check, and an MIS administrator, delete nothing without the OTP.
  for(const session of [by,admin]){
   const asked=await checks.removeAsk({scope:everySite,session,ids:[saved.id],reason:'All corrected in Pulse-II'});
-  assert.equal(asked.deleted,undefined);assert.deepEqual([asked.request.checks,asked.request.sentTo,asked.request.minutes],[1,'Mohit Chadda / Manish Chadda',60]);
+  assert.equal(asked.deleted,undefined);assert.deepEqual([asked.request.checks,asked.request.sentTo,asked.request.minutes],[1,'Mohit Chadda',60]);
   assert.equal((await checks.list({scope:sasti,session:by})).length,1,'nothing is deleted before the OTP');
   clock.now+=61000;
  }
- assert.deepEqual(sent.at(-1).logins,['mohitchadda','manishchadda']);
+ // Owner, 6 Dec 2026: "Mohit alone". The OTP goes to Mohit Chadda only; who deletes from their own login is not changed.
+ assert.deepEqual(sent.map(request=>request.logins),[['mohitchadda'],['mohitchadda']],'to Mohit Chadda alone: not to Manish Chadda, not to anybody else');
+ assert.deepEqual([[...DELETE_OTP_LOGINS],DELETE_OTP_NAME,[...DELETE_OWN_LOGINS],[...CORRECTION_OTP_LOGINS]],[['mohitchadda'],'Mohit Chadda',['mohitchadda','manishchadda'],['mohitchadda','manishchadda']],'the other critical OTPs keep both');
  assert.match(sent.at(-1).message,/OTP to DELETE 1 saved check: \d{6}\nAsked by: MIS Admin\nReason: All corrected in Pulse-II\n\n1\. Sasti OC · ALL · 01-11-2026 to 03-11-2026 · saved by Site HR/);
  await checks.removeAsk({scope:everySite,session:admin,ids:[saved.id],reason:'All corrected in Pulse-II'});
  await refused(checks.removeAsk({scope:everySite,session:admin,ids:[saved.id],reason:'All corrected in Pulse-II'}),429,/less than a minute ago/);
@@ -137,7 +139,7 @@ test('Delete needs the OTP of Mohit / Manish Chadda and keeps the check with who
  await refused(checks.removeVerify({scope:sasti,session:by,id:mine.id,otp:wrong}),400,/Wrong OTP\. 4 attempts left/);
  await refused(checks.removeVerify({scope:majri,session:user('majri.hr'),id:mine.id,otp:code}),403,/outside your assigned access/);
  const done=await checks.removeVerify({scope:sasti,session:by,id:mine.id,otp:code}),gone=done.deleted[0];
- assert.deepEqual([done.otpFrom,gone.deleted.by,gone.deleted.reason,gone.deleted.otpFrom,gone.canDelete],['Mohit Chadda / Manish Chadda','Site HR','All corrected in Pulse-II','Mohit Chadda / Manish Chadda',false]);
+ assert.deepEqual([done.otpFrom,gone.deleted.by,gone.deleted.reason,gone.deleted.otpFrom,gone.canDelete],['Mohit Chadda','Site HR','All corrected in Pulse-II','Mohit Chadda',false]);
  await refused(checks.removeVerify({scope:sasti,session:by,id:mine.id,otp:code}),400,/already used/);
  assert.equal((await checks.list({scope:sasti,session:by})).length,0,'gone from the list');
  const shown=await checks.list({scope:sasti,session:by,deleted:true});
@@ -155,10 +157,15 @@ test('Mohit Chadda and Manish Chadda delete from their own login; several checks
  // Their own login: the reason alone, no OTP is sent.
  const own=await checks.removeAsk({scope:everySite,session:mohit,ids:[ids[0]],reason:'Wrong file uploaded'});
  assert.deepEqual([own.deleted.length,own.deleted[0].deleted.by,own.deleted[0].deleted.otpFrom,sent.length],[1,'Mohit Chadda','',0]);
- await refused(checks.removeAsk({scope:everySite,session:{...mohit,login:'manishchadda'},ids:[ids[1]],reason:'ok'}),400,/at least 5 letters/);
+ // Manish Chadda's own login deletes too, with the reason, though the OTP itself goes to Mohit Chadda alone.
+ const manish={...mohit,login:'manishchadda',name:'Manish Chadda'};
+ await refused(checks.removeAsk({scope:everySite,session:manish,ids:[ids[1]],reason:'ok'}),400,/at least 5 letters/);
+ const extra=(await checks.save({scope:sasti,session:by,body:body()})).id;
+ const his=await checks.removeAsk({scope:everySite,session:manish,ids:[extra],reason:'Wrong file uploaded'});
+ assert.deepEqual([his.deleted.length,his.deleted[0].deleted.by,his.deleted[0].deleted.otpFrom,sent.length],[1,'Manish Chadda','',0]);
  // Nobody to send the OTP to: nothing is asked and nothing deleted.
  otp.nobody=true;
- await refused(checks.removeAsk({scope:sasti,session:by,ids:[ids[1],ids[2]],reason:'Both were test uploads'}),409,/have no Telegram or mobile registered/);
+ await refused(checks.removeAsk({scope:sasti,session:by,ids:[ids[1],ids[2]],reason:'Both were test uploads'}),409,/^Mohit Chadda has no Telegram or mobile registered\. No Telegram\.$/);
  otp.nobody=false;
  // Two checks, one OTP.
  const asked=(await checks.removeAsk({scope:sasti,session:by,ids:[ids[1],ids[2],ids[1]],reason:'Both were test uploads'})).request;
@@ -166,7 +173,7 @@ test('Mohit Chadda and Manish Chadda delete from their own login; several checks
  const done=await checks.removeVerify({scope:sasti,session:by,id:asked.id,otp:sent[0].otp});
  assert.deepEqual(done.deleted.map(c=>c.id).sort(),[ids[1],ids[2]].sort());
  assert.equal((await checks.list({scope:sasti,session:by})).length,0);
- assert.equal((await checks.list({scope:sasti,session:by,deleted:true})).length,3,'all kept under Show deleted');
+ assert.equal((await checks.list({scope:sasti,session:by,deleted:true})).length,4,'all kept under Show deleted');
  // A new OTP replaces the one before; five wrong attempts end it; it lapses after 60 minutes.
  const fourth=(await checks.save({scope:sasti,session:by,body:body()})).id;
  clock.now+=61000;const first=(await checks.removeAsk({scope:sasti,session:by,ids:[fourth],reason:'Test upload again'})).request,firstOtp=sent.at(-1).otp;
@@ -199,6 +206,7 @@ test('the routes sit under Reports and are registered with the log book routes',
  const book=read('../server/routes/log-book.mjs');
  assert.match(book,/registerSiteSheetChecks\(app,\{pool,protect,deliverOtp:approvalOtp\.deliver\|\|null\}\);/,'with the OTP delivery, for Undo and for Delete');
  assert.doesNotMatch(read('../server/routes/site-sheet-checks.mjs'),/\/:id\/delete|isMisAdministrator/,'no route deletes without the OTP rule');
+ assert.doesNotMatch(read('../server/routes/site-sheet-checks.mjs')+read('../src/site-sheet-saved.jsx'),/CORRECTION_OTP_LOGINS|CORRECTION_OTP_NAME/,'neither the Delete OTP nor the Undo OTP goes to Manish Chadda, and the screen names Mohit Chadda alone');
 });
 
 // ---- The verdict and the RESULT sheet --------------------------------------------------------------------------------
@@ -317,7 +325,7 @@ test('the names on RESULT are links to their sheets and every sheet has a line b
 async function savedScreen(){
  const source=read('../src/site-sheet-saved.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'site-sheet-saved.jsx',{jsx:{runtime:'classic'}});
- const env={React,dmy,sheetTabName,checkVerdict,decisionWords,siteWise,DELETE_MAX,DELETE_REASON_MIN,DECISION_REMARK_MIN,CORRECTION_OTP_NAME,UNDO_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({})};
+ const env={React,dmy,sheetTabName,checkVerdict,decisionWords,siteWise,DELETE_MAX,DELETE_REASON_MIN,DECISION_REMARK_MIN,DELETE_OTP_NAME,UNDO_OTP_NAME,formatDisplayDateTime,sheetApi:async()=>({})};
  const parts=new Function(...Object.keys(env),code+'\n;return {SavedChecks,DeleteDialog,ReasonDialog,DecisionDialog,DecisionButton,UndoOtpDialog,VerdictLine};')(...Object.values(env));
  const h=React.createElement;
  const ReportSection=({title,rows=[],columns=[],controls=null,emptyMessage,children})=>h('section',{'data-title':title},h('h2',null,title),controls,
@@ -352,7 +360,8 @@ test('the saved list is drawn as a table under its Show deleted tick, never in p
  assert.equal((ticks.match(/<input type="checkbox" aria-label="Tick the check of /g)||[]).length,3);
  assert.ok(ticks.includes('2 saved checks ticked'));
  assert.match(ticks,/<button type="button" class="ssc-ask-danger">Delete ticked · 2 \(OTP\)<\/button>/);
- assert.ok(ticks.includes('One OTP of Mohit Chadda / Manish Chadda deletes every ticked check.'));
+ assert.ok(ticks.includes('One OTP of Mohit Chadda deletes every ticked check.'));
+ assert.doesNotMatch(ticks,/Manish Chadda/,'the screen names Mohit Chadda alone for the Delete OTP');
  assert.ok(ticks.indexOf('<table>')<ticks.indexOf('Delete ticked'),'the bar is under the list, never in place of it');
  assert.match(draw({list:three},{ticked:{},onTick(){}}),/class="ssc-ask-danger" disabled="">Delete ticked \(OTP\)/);
  assert.match(draw({list:three},{ticked:{1:true},onTick(){},needsOtp:false}),/>Delete ticked · 1<\/button>/,'Mohit / Manish Chadda need no OTP');
@@ -362,7 +371,7 @@ test('the saved list is drawn as a table under its Show deleted tick, never in p
  const rowsOf=list=>list.map(c=>({...c,book:'VLB + ELB + LMV + DLB',period:'01-11-2026 to 30-11-2026',savedAt:'x'}));
  const win=props=>renderToStaticMarkup(h(parts.DeleteDialog,{session:{},rows:rowsOf(three),onDone(){},onCancel(){},...props}));
  assert.match(win({}),/<h3>Delete 3 saved checks\?<\/h3>/);
- assert.match(win({}),/class="ssc-ask-danger" disabled="">Send OTP to Mohit Chadda \/ Manish Chadda<\/button>/,'off until the reason is written');
+ assert.match(win({}),/class="ssc-ask-danger" disabled="">Send OTP to Mohit Chadda<\/button>/,'off until the reason is written');
  assert.match(win({needsOtp:false,rows:rowsOf([check])}),/<h3>Delete this saved check\?<\/h3>[\s\S]*class="ssc-ask-danger" disabled="">Delete the check<\/button>/);
  assert.doesNotMatch(win({}),/OTP \(6 digits\)/,'the OTP box comes only after it is sent');
  // Nothing saved, the list still being read, and a list that could not be read.
