@@ -18,6 +18,16 @@ Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime 
   - The package is zipped right after the staging slot starts, inside the 90 seconds the upload has to wait after the start anyway (moved there 28 Nov 2026: zipped before the start, it still added about 90 seconds).
   - The pull request checks (`ci.yml`) build first, then test, and record the Git tree they passed (`tested-tree-<tree>` artifact). A release of exactly that tree skips the repeat full tests (lane `tested`, `scripts/release-tested-tree.mjs`); a fork, a failed or unfinished check, or any other tree runs them. `test/release-tested-tree.test.mjs` checks this.
 
+# Driver / operator OT days reduced with the RHR's OTP (6 Dec 2026)
+
+Asked on 6 December 2026 for a form to edit a driver's OT days directly; the owner's answers (through HR): the RHR gives the OTP, reduce only, the owner approved this exception to the 5 Dec 2026 OT pay rule.
+
+- The trip card shifts still decide OT first (`otDaysOf`, `shared/ot-switch.mjs`). Final Attendance Roster › a driver's or operator's Step 3 › **Reduce OT days (RHR's OTP)**: a date whose shifts give OT, the OT days after the change (fewer than the shifts give; 0 rejects that date's OT) and a reason (10 letters). Never more OT than the shifts give.
+- The OTP goes to the RHR (Masters › Attendance Approval, Level 3) of the site: six digits, 10 minutes, single use, five wrong tries; the person who asked or that RHR enters it. Nothing changes before it. Choosing the shifts' own number over a live reduction puts the date **back to the shifts** with the same OTP.
+- `reducedDay` (`shared/ot-reduction.mjs`) applies the live reduction in `buildRoster` after a Present ↔ Absent correction; the day keeps `shiftOt` and `otReduced`, and its note names who reduced it and why. A reduction whose date now gives no more OT than it says (a card changed since) changes nothing. Salary Processing reads the roster's OT days as before (ex-gratia).
+- Refused on a roster locked for salary (a Director unlocks it with an OTP first), and when the site has no RHR. Table `mis_roster_ot_reductions` (one live per site, date and person; every earlier one kept: replaced, restored, cancelled). Audit list `GET /api/final-roster/ot-reductions`.
+- `test/final-roster-ot-reduction.test.mjs` checks it.
+
 # Site Staff (SITE): a third salary scheme with no public holiday
 
 Owner, 4 December 2026, in HR Pulse: a new salary scheme SITE_STAFF, "as similar to NON-HPC salary ... the PH (public holiday) should not be calculated"; asked, he chose PH not paid at all, in HR Pulse and Pulse-II. Then: "I need ph should to be calculated in HPC and Non-HPC and for site_staff it should not work. I need the tab for salary scheme for Site_staff to generate the salary differently", and the PH days shown in the working days ("26 days including ph and 1 days worked on ph = 27 days (ph working will be in egrashia)").

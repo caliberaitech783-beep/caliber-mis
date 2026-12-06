@@ -5,6 +5,9 @@
 //  POST   /api/final-roster/sanction                      HR decides a single punch: {site,date,number,decision,reason}
 //  GET    /api/final-roster/sanctions?month=&site=        the user-wise report of those decisions, for audit
 //  PUT    /api/final-roster/staff-ot                      OT days of an other-staff person: {site,month,number,days,reason}
+//  POST   /api/final-roster/ot-reduction                  a driver's OT days of a date, reduce only: {site,date,number,days,reason} → an OTP to the site's RHR
+//  POST   /api/final-roster/ot-reduction/verify           {id,otp}: the date's OT is reduced (or back to the shifts)
+//  GET    /api/final-roster/ot-reductions?month=&site=    every OT reduction of the month, for audit
 //  GET    /api/final-roster/holidays?month=               the Public Holiday calendar
 //  POST   /api/final-roster/holidays                      PH Master: {name,items:[{scope,date}]} → an OTP to Mohit Chadda / Manish Chadda (60 minutes)
 //  DELETE /api/final-roster/holidays/:id                  {reason} → the same OTP; the holiday stays until it is entered
@@ -40,6 +43,7 @@ import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {personChanges} from '../../shared/salary-rerun.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
+import {otReductionRefusal,otReductionOtpText} from '../../shared/ot-reduction.mjs';
 import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,ROSTER_FIRST_MONTH,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
@@ -78,7 +82,14 @@ export const FINAL_ROSTER_SCHEMA=`
  ALTER TABLE mis_roster_day_corrections ADD COLUMN IF NOT EXISTS batch_id UUID;
  CREATE INDEX IF NOT EXISTS mis_roster_day_corrections_batch ON mis_roster_day_corrections(batch_id) WHERE batch_id IS NOT NULL;
  CREATE UNIQUE INDEX IF NOT EXISTS mis_roster_day_corrections_live ON mis_roster_day_corrections(site_key,book_date,employee_number) WHERE status='live' AND replaced_at IS NULL;
- CREATE INDEX IF NOT EXISTS mis_roster_day_corrections_day ON mis_roster_day_corrections(book_date,site_key);`;
+ CREATE INDEX IF NOT EXISTS mis_roster_day_corrections_day ON mis_roster_day_corrections(book_date,site_key);
+ CREATE TABLE IF NOT EXISTS mis_roster_ot_reductions(id UUID PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,book_date DATE NOT NULL,employee_number TEXT NOT NULL,
+  employee_name TEXT NOT NULL DEFAULT '',shift_ot INTEGER NOT NULL,ot_days INTEGER NOT NULL CHECK(ot_days>=0),reason TEXT NOT NULL,
+  requested_by TEXT NOT NULL,requested_name TEXT NOT NULL DEFAULT '',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),status TEXT NOT NULL DEFAULT 'sent',
+  sent_to TEXT[] NOT NULL DEFAULT '{}',channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
+  used_at TIMESTAMPTZ,used_by TEXT,replaced_at TIMESTAMPTZ,replaced_by TEXT);
+ CREATE UNIQUE INDEX IF NOT EXISTS mis_roster_ot_reductions_live ON mis_roster_ot_reductions(site_key,book_date,employee_number) WHERE status='live' AND replaced_at IS NULL;
+ CREATE INDEX IF NOT EXISTS mis_roster_ot_reductions_day ON mis_roster_ot_reductions(book_date,site_key);`;
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const PUNCH_KEEP_MS=60_000;
@@ -283,8 +294,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const punches=read.days.map(d=>({...d,site:d.site&&canonicalSiteName(d.site)!==siteKey?displaySiteName(hrSiteName(d.site)||d.site)||d.site:''}));
   const finalAttendance=(finalRead.attendance||[]).filter(line=>canonicalSiteName(line.site)===siteKey).map(line=>({...line,caliberCode:line.employeeCode}));
   const before=await monthBeforeDays({site,siteKey,month,range,holidayList:[...hr.holidays,...holidayList]});
-  const corrections=await liveCorrections(pool,siteKey,range);
-  const roster=buildRoster({corrections,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,plBalances:hr.plBalances,plBalancesRead:Boolean(hr.status?.read),
+  const corrections=await liveCorrections(pool,siteKey,range),otReductions=await liveReductions(pool,siteKey,range);
+  const roster=buildRoster({corrections,otReductions,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,plBalances:hr.plBalances,plBalancesRead:Boolean(hr.status?.read),
    vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
@@ -317,7 +328,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const request=row?.locked_at?await liveUnlock(at.siteKey,month):null;
   if(row?.locked_at&&row.snapshot)return {...row.snapshot,locked:true,state,unlockRequest:request,directors:approversFor(await approvers(),at.site,4),...(waiting?await waitingOf(at,month,row.locked_at):{})};
   const roster=await liveRoster(at),noPunch=punchRefusal(roster);
-  return {...roster,locked:false,state,correctionRequests:await waitingCorrections(at.siteKey,at.range),
+  return {...roster,locked:false,state,correctionRequests:await waitingCorrections(at.siteKey,at.range),otReductionRequests:await waitingReductions(at.siteKey,at.range),
    refusals:{roster1:finalRefusal(1,state,roster.summary),roster2:noPunch||finalRefusal(2,state,roster.summary),lock:noPunch||lockRefusal(state,roster.summary)}};
  }
  const refuseLocked=async(db,siteKey,month)=>{if((await readState(db,siteKey,month))?.locked_at)throw fail(423,`The roster of ${monthLabel(month)} is locked for salary. A Director unlocks it with an OTP.`);};
@@ -643,6 +654,87 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   from:row.from_mark,to:row.to_mark,reason:row.reason,remark:row.remark,status:row.replaced_at?'replaced':row.status,by:row.requested_name||row.requested_by,at:row.requested_at,sentTo:row.sent_to||[],channels:row.channels||[],
   expiresAt:row.expires_at||null,approvedBy:row.used_by||'',approvedAt:row.used_at||null,replacedAt:row.replaced_at||null,batch:row.batch_id||''};
  const CORRECTION_COLUMNS='*,book_date::text AS date';
+
+ // ---- Driver / operator OT reduced with the RHR's OTP (owner, 6 Dec 2026; rules: shared/ot-reduction.mjs) ----
+ const liveReductions=async(db,siteKey,range)=>{
+  try{return (await db.query(`SELECT employee_number AS number,book_date::text AS date,ot_days AS days,reason,requested_by AS by,requested_name AS name,used_at AS at,sent_to AS "approvedBy",used_by AS "enteredBy"
+   FROM mis_roster_ot_reductions WHERE status='live' AND replaced_at IS NULL AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date`,[siteKey,range.from,range.to])).rows.map(r=>({...r,days:Number(r.days)}));}
+  catch(error){if(missing(error))return [];throw error;}
+ };
+ const publicReduction=row=>row&&{id:row.id,site:row.site,date:dateOf(row.date||row.book_date),number:row.employee_number,name:row.employee_name,from:Number(row.shift_ot),to:Number(row.ot_days),
+  reason:row.reason,status:row.replaced_at?'replaced':row.status,by:row.requested_name||row.requested_by,at:row.requested_at,sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at||null,
+  enteredBy:row.used_by||'',enteredAt:row.used_at||null};
+ const waitingReductions=async(siteKey,range)=>{
+  try{return (await pool.query(`SELECT *,book_date::text AS date FROM mis_roster_ot_reductions WHERE status='sent' AND expires_at>$4 AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date ORDER BY requested_at DESC`,[siteKey,range.from,range.to,iso()])).rows.map(publicReduction);}
+  catch(error){if(missing(error))return [];throw error;}
+ };
+ // Ask the RHR of the site for the OTP that sets one date's OT days of a driver or operator to `days` (reduce only).
+ async function requestOtReduction({site,date,number,days,reason,login,name}){
+  if(!validDate(date))throw fail(400,'Choose the date.');
+  const at=place(site,date.slice(0,7)),who=lower(login),no=employeeNumber(number),why=clean(reason,500),count=Number(days);
+  if(!no)throw fail(400,'Choose the employee.');
+  if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+  await ensure();
+  await refuseLocked(pool,at.siteKey,at.month);
+  const roster=await liveRoster(at),line=roster.people.find(p=>p.number===no),day=line?.days[date];
+  if(!line||!day)throw fail(409,'This person is not on the roster of the site for this month.');
+  if(line.category===STAFF)throw fail(409,'Only a driver\'s or operator\'s OT is reduced here.');
+  const reduced=day.otReduced?{days:day.otReduced.to}:null,shiftOt=day.otReduced?day.otReduced.from:Number(day.ot)||0;
+  const refusal=otReductionRefusal({shiftOt,days:count,reason:why,reduced});
+  if(refusal)throw fail(400,refusal);
+  const rhr=approversFor(await approvers(),at.site,3);
+  if(!rhr.length)throw fail(409,`No RHR is set for ${at.site} on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.`);
+  const waiting=(await pool.query("SELECT * FROM mis_roster_ot_reductions WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND status='sent' ORDER BY requested_at DESC",[at.siteKey,date,no])).rows;
+  if(waiting.some(w=>resendTooSoon(w.requested_at,{now:now()})))throw fail(429,'An OTP was sent to the RHR less than a minute ago. Wait before asking again.');
+  const id=randomUUID(),otp=generateOtp(),requestedName=clean(name,80)||who;
+  const delivery=await deliverOtp({logins:rhr,message:otReductionOtpText({site:at.site,date,employee:`CMPL${no} ${line.name}`,from:shiftOt,to:count,requestedBy:requestedName,reason:why,otp,minutes:OTP_TTL_MINUTES}),otp,eventKey:'final-roster-ot-reduction-otp:'+id});
+  if(!delivery?.sentTo?.length)throw fail(409,(`The RHR of ${at.site} has no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
+  return transaction(async client=>{
+   if(waiting.length)await client.query("UPDATE mis_roster_ot_reductions SET status='cancelled' WHERE id=ANY($1::uuid[]) AND status='sent'",[waiting.map(w=>w.id)]);
+   const saved=(await client.query(`INSERT INTO mis_roster_ot_reductions(id,site_key,site,book_date,employee_number,employee_name,shift_ot,ot_days,reason,requested_by,requested_name,requested_at,sent_to,channels,otp_hash,expires_at)
+    VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *,book_date::text AS date`,[id,at.siteKey,at.site,date,no,line.name,shiftOt,count,why,who,requestedName,iso(),delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now())])).rows[0];
+   return {waiting:publicReduction(saved)};
+  });
+ }
+ // The OTP, entered by the person who asked or an RHR it went to. Right: the date's OT is reduced (or back to the shifts).
+ async function verifyOtReduction({id,otp,login,allowed=null}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const who=lower(login),at_=iso();
+  const client=await pool.connect();
+  try{
+   await client.query('BEGIN');
+   const row=(await client.query('SELECT *,book_date::text AS date FROM mis_roster_ot_reductions WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(row&&who!==row.requested_by&&!(row.sent_to||[]).includes(who))throw fail(403,'Only the person who asked, or the RHR the OTP went to, can enter this OTP.');
+   if(row&&allowed&&!allowed(row.site)&&!(row.sent_to||[]).includes(who))throw fail(403,'This location is not assigned to your login.');
+   // A reduction already made (live, restored or replaced) is a used OTP.
+   const asOtp=row&&{...row,status:['live','restored'].includes(row.status)?'used':row.status};
+   const check=checkOtpAttempt(asOtp,otp,{now:now()});
+   if(!check.ok){
+    if(asOtp&&check.status!=='missing'&&(check.status!==asOtp.status||(check.attempts??row.attempts)!==row.attempts))await client.query('UPDATE mis_roster_ot_reductions SET status=$2,attempts=$3 WHERE id=$1',[row.id,check.status,check.attempts??row.attempts]);
+    await client.query('COMMIT');
+    throw fail(400,check.message);
+   }
+   if((await readState(client,row.site_key,row.date.slice(0,7)))?.locked_at){
+    await client.query("UPDATE mis_roster_ot_reductions SET status='cancelled' WHERE id=$1",[row.id]);await client.query('COMMIT');
+    throw fail(423,`The roster of ${monthLabel(row.date.slice(0,7))} was locked for salary after this OTP was asked. A Director unlocks it with an OTP, then ask again.`);
+   }
+   await client.query("UPDATE mis_roster_ot_reductions SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND status='live' AND replaced_at IS NULL",[row.site_key,row.date,row.employee_number,at_,who]);
+   // Back to the shifts: the earlier reduction is replaced and nothing new is live.
+   const back=Number(row.ot_days)>=Number(row.shift_ot);
+   await client.query('UPDATE mis_roster_ot_reductions SET status=$2,used_at=$3,used_by=$4,attempts=$5 WHERE id=$1',[row.id,back?'restored':'live',at_,who,check.attempts]);
+   await client.query('COMMIT');
+   return {reduction:publicReduction({...row,status:back?'restored':'live',used_at:at_,used_by:who}),back};
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
+ }
+ // Every OT reduction of the month, newest first, for audit.
+ async function otReductions({month,site='',scope}){
+  if(!validMonth(month))throw fail(400,'Choose a month from November 2026.');
+  await ensure();
+  const range=monthRange(month),key=site?canonicalSiteName(knownSite(site)):'';
+  const {rows}=await pool.query(`SELECT *,book_date::text AS date FROM mis_roster_ot_reductions WHERE book_date BETWEEN $1::date AND $2::date AND ($3='' OR site_key=$3) ORDER BY requested_at DESC LIMIT 2000`,[range.from,range.to,key]);
+  return {month,reductions:rows.filter(r=>siteAllowed(scope,r.site)).map(publicReduction)};
+ }
  const retire=(client,siteKey,date,number,at_,by)=>client.query("UPDATE mis_roster_day_corrections SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND status='live' AND replaced_at IS NULL",[siteKey,date,number,at_,by]);
  async function correct({site,date,number,to,reason,remark,login,name}){
   if(!validDate(date))throw fail(400,'Choose the date.');
@@ -916,7 +1008,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
+ return {ensure,overview,siteRoster,sanction,sanctions,correct,correctMany,verifyCorrection,corrections,requestOtReduction,verifyOtReduction,otReductions,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
@@ -954,6 +1046,17 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
   res.json(result);
  }));
  app.get('/api/final-roster/corrections',...protect,wrap(async(req,res)=>{res.json(await roster.corrections({month:month(req),site:req.query.site?mine(req,req.query.site):'',scope:req.logBookScope}));}));
+ app.post('/api/final-roster/ot-reduction',...protect,wrap(async(req,res)=>{
+  const body=req.body||{},site=mine(req,body.site),result=await roster.requestOtReduction({site,date:body.date,number:body.number,days:body.days,reason:body.reason,...who(req)}),w=result.waiting;
+  audit(req,'Ask the RHR for the OTP to reduce a driver\'s OT days',`${site} ${w.date} CMPL${w.number}`,{employee:w.name,from:w.from,to:w.to,reason:w.reason,sentTo:w.sentTo});
+  res.status(202).json(result);
+ }));
+ app.post('/api/final-roster/ot-reduction/verify',...protect,wrap(async(req,res)=>{
+  const result=await roster.verifyOtReduction({id:req.body?.id,otp:req.body?.otp,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)}),r=result.reduction;
+  audit(req,result.back?'Put a driver\'s OT back to the shifts with the RHR\'s OTP':'Reduce a driver\'s OT days with the RHR\'s OTP',`${r.site} ${r.date} CMPL${r.number}`,{employee:r.name,from:r.from,to:r.to,reason:r.reason,askedBy:r.by,rhr:r.sentTo});
+  res.json(result);
+ }));
+ app.get('/api/final-roster/ot-reductions',...protect,wrap(async(req,res)=>{res.json(await roster.otReductions({month:month(req),site:req.query.site?mine(req,req.query.site):'',scope:req.logBookScope}));}));
  app.get('/api/final-roster/sanctions',...protect,wrap(async(req,res)=>{res.json(await roster.sanctions({month:month(req),site:req.query.site?mine(req,req.query.site):'',scope:req.logBookScope}));}));
  app.put('/api/final-roster/staff-ot',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await roster.staffOt({site,month:body.month,number:body.number,days:body.days,reason:body.reason,...who(req)});

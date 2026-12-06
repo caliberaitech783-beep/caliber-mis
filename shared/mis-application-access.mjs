@@ -186,7 +186,7 @@ export function misRequestAllowed(session,req){
  // unlock OTP, for the people of the pages above (the route checks the site; a wide holiday needs an MIS administrator there).
  if(route==='/api/final-roster'||route.startsWith('/api/final-roster/')){
   if(!allowed('Final Attendance Roster'))return false;
-  if(['/api/final-roster','/api/final-roster/site','/api/final-roster/sanctions','/api/final-roster/corrections','/api/final-roster/salary'].includes(route))return read;
+  if(['/api/final-roster','/api/final-roster/site','/api/final-roster/sanctions','/api/final-roster/corrections','/api/final-roster/ot-reductions','/api/final-roster/salary'].includes(route))return read;
   if(route==='/api/final-roster/holidays')return read||req.method==='POST';
   if(/^\/api\/final-roster\/holidays\/\d{1,18}$/.test(route))return req.method==='DELETE';
   if(route==='/api/final-roster/pay-lists')return read||req.method==='POST';
@@ -194,7 +194,7 @@ export function misRequestAllowed(session,req){
   if(route==='/api/final-roster/pay-lists/pdf')return read;
   if(route==='/api/final-roster/pay-lists/result')return req.method==='POST';
   if(route==='/api/final-roster/staff-ot')return req.method==='PUT';
-  if(['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/correction','/api/final-roster/correction/many','/api/final-roster/correction/verify','/api/final-roster/holidays/verify'].includes(route))return req.method==='POST';
+  if(['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/correction','/api/final-roster/correction/many','/api/final-roster/correction/verify','/api/final-roster/ot-reduction','/api/final-roster/ot-reduction/verify','/api/final-roster/holidays/verify'].includes(route))return req.method==='POST';
   return false;
  }
  // Leave Master: the leaves of other staff, for the same people; the rule and a site's work type change only with a Director's OTP.

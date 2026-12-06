@@ -168,7 +168,7 @@ export default function FinalRoster({session,ReportSection}){
     stepSearch stepColumnFilters
     description="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day or to decide a single punch."
     rows={people} columns={rosterColumns} rowKey={r=>r.number} rowClassName={r=>(r.openIssues?'fr-has-open ':'')+(r.number===person?'report-row-picked':'')} onRowClick={r=>openPerson(r.number)} emptyMessage="No one at this site in the month."/>
-   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} requests={roster.correctionRequests||[]} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
+   {chosen&&<PersonDays key={chosen.number+month+pickDate} startDate={pickDate} ask={ask} person={chosen} site={site} month={month} locked={roster.locked} requests={roster.correctionRequests||[]} otRequests={roster.otReductionRequests||[]} ReportSection={ReportSection} onChanged={message=>void reload(message)}/>}
    <ReportSection key={'fr-salary-'+site} reportKey="Final Attendance Roster salary" title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} category="final-roster-salary" dataReady={!reading} recordDateFilter={false}
     description={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
     rows={totalLine?[...people,totalLine]:[]} columns={salaryColumns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)} emptyMessage="No one at this site in the month."/>
@@ -227,8 +227,48 @@ function FinalAndLock({ask,roster,site,month,onChanged,showOpen=false,onShowOpen
  </div>;
 }
 
+// A driver's or operator's OT days of a date, reduced with the RHR's OTP (owner, 6 Dec 2026; shared/ot-reduction.mjs).
+// Only dates whose shifts give OT are offered, and only fewer OT days than the shifts give (or back to the shifts).
+export function ReduceOt({ask,person,site,locked,requests=[],onChanged}){
+ const dates=Object.entries(person.days).filter(([,day])=>(day.otReduced?day.otReduced.from:Number(day.ot)||0)>0).map(([date])=>date);
+ const mine=requests.filter(r=>r.number===person.number);
+ const [date,setDate]=useState(dates[0]||''),[days,setDays]=useState('0'),[reason,setReason]=useState(''),[waiting,setWaiting]=useState(mine[0]||null),[otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('');
+ if(!dates.length&&!waiting)return null;
+ const day=person.days[date]||{},from=day.otReduced?day.otReduced.from:Number(day.ot)||0,now=Number(day.ot)||0;
+ const choices=[...Array(from).keys(),...(day.otReduced?[from]:[])].filter(n=>n!==now);
+ const choose=value=>{setDate(value);setDays('');};
+ const picked=choices.map(String).includes(days)?days:String(choices[0]??'');
+ const send=async(what,url,body,done)=>{
+  setBusy(what);setError('');
+  try{done(await ask(url,{method:'POST',body:JSON.stringify(body)}));}
+  catch(e){setError(e.message);}finally{setBusy('');}
+ };
+ return <div className="am-form fr-ot-reduce">
+  <h2>Reduce OT days (RHR's OTP)</h2>
+  <p className="am-note">OT comes from the trip card shifts. Here it can only be lowered for a date (0 rejects the OT of that date), never raised above what the shifts give. The RHR of the site gets an OTP on Telegram; nothing changes until it is entered.</p>
+  {locked&&<p className="cr-refused">This roster is locked for salary. A Director unlocks it with an OTP before OT can be reduced.</p>}
+  {!locked&&!waiting&&dates.length>0&&<form onSubmit={e=>{e.preventDefault();void send('ask','/api/final-roster/ot-reduction',{site,date,number:person.number,days:Number(picked),reason},answer=>{setWaiting(answer.waiting);setReason('');});}}>
+   <div className="am-grid">
+    <label>Date<select required value={date} onChange={e=>choose(e.target.value)}>{dates.map(d=>{const x=person.days[d];return <option key={d} value={d}>{shortDate(d)} · {x.shifts?.join(' + ')||'shifts'} · {x.otReduced?`${x.otReduced.from} OT, reduced to ${x.ot}`:`${x.ot} OT day${x.ot===1?'':'s'}`}</option>;})}</select></label>
+    <label>OT days after the change<select value={picked} onChange={e=>setDays(e.target.value)}>{choices.map(n=><option key={n} value={n}>{n===from?`${n} · back to the shifts`:n===0?'0 · reject the OT':String(n)}</option>)}</select></label>
+    <label>Reason (kept for audit)<input required minLength={10} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why this OT is not paid"/></label>
+   </div>
+   <button type="submit" disabled={Boolean(busy)||!choices.length}>{busy==='ask'?'Sending…':'Send OTP request to the RHR'}</button>
+  </form>}
+  {waiting&&<>
+   <p className="am-note">OTP sent to {waiting.sentTo.join(', ')} on {waiting.channels.join(' / ')||'Telegram'} for {shortDate(waiting.date)}: {waiting.from} → {waiting.to} OT day{waiting.to===1?'':'s'}. Valid until {stamp(waiting.expiresAt)}.</p>
+   <label>RHR's OTP<input inputMode="numeric" maxLength={6} autoComplete="off" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
+   <div className="am-actions">
+    <button type="button" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/final-roster/ot-reduction/verify',{id:waiting.id,otp},answer=>{setOtp('');setWaiting(null);const r=answer.reduction;onChanged(answer.back?`OT of ${person.name} on ${shortDate(r.date)} is back to the shifts (${r.from}).`:`OT of ${person.name} on ${shortDate(r.date)} reduced ${r.from} → ${r.to}.`);})}>{busy==='verify'?'Checking…':'Reduce with OTP'}</button>
+    <button type="button" disabled={Boolean(busy)} onClick={()=>{setOtp('');setWaiting(null);}}>Ask again</button>
+   </div>
+  </>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+ </div>;
+}
+
 // Step 3: one person's days with the rule behind each. A single punch is decided here; OT days of other staff are entered here.
-function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onChanged,startDate=''}){
+function PersonDays({ask,person,site,month,locked,requests=[],otRequests=[],ReportSection,onChanged,startDate=''}){
  const staff=person.category===STAFF;
  const single=Object.entries(person.days).filter(([,day])=>day.single).map(([date])=>date);
  const [date,setDate]=useState(single.includes(startDate)?startDate:single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
@@ -267,6 +307,7 @@ function PersonDays({ask,person,site,month,locked,requests=[],ReportSection,onCh
    <button type="submit" disabled={Boolean(busy)}>{busy==='ot'?'Saving…':'Save OT days'}</button>
   </form>}
   <CorrectDay ask={ask} person={person} site={site} locked={locked} requests={requests} onChanged={onChanged}/>
+  {!staff&&OT_PAID&&<ReduceOt ask={ask} person={person} site={site} locked={locked} requests={otRequests} onChanged={onChanged}/>}
   {!staff&&<p className="am-note">A driver or operator is judged by the trip card of a day the Directors locked. A full punch for staff is {STAFF_RULES.fullDayHours} hours or more; this person's punches are not read.</p>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </>;
