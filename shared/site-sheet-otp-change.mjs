@@ -21,6 +21,9 @@
 import {UNKNOWN_SHIFT,kindLabel} from './site-sheet-days.mjs';
 import {TRAINING_SHIFT} from './vtc-training.mjs';
 import {CORRECTION_OTP_MINUTES} from './roster-correction.mjs';
+import {canonicalSiteName} from './site-location.mjs';
+import {employeeNumber} from './hr-employee-master.mjs';
+import {lineNumber} from './attendance-sheet-check.mjs';
 
 export const SHEET_CHANGE_MAX=100;
 export const SHEET_CHANGE_REASON_MIN=10;
@@ -52,6 +55,32 @@ export function sheetChangePlan(lines,to){
 }
 // What the server is sent for a line.
 export const sheetChangeItem=(line,to)=>({employeeId:text(line.id),name:text(line.pulseName||line.name),date:line.date,shift:line.shift===UNKNOWN_SHIFT?'':text(line.shift),kind:line.kind,to,...(line.kind==='away'?{awaySite:text(line.site)}:{})});
+// ---- The screen right after the OTP (owner, 6 Dec 2026: "I have given OTP also, but still it is not getting removed") ----
+// The change was made in Pulse-II, but reading a month of attendance again takes a minute or more (Majri OC, November:
+// about 90 seconds), and until that read ended the screen still showed the changed line under "Compared with Pulse-II
+// again". sheetAnswerAfterChange gives the attendance the screen holds (the answer of /attendance-sheet/duties) as it
+// stands once the lines sent with the OTP are changed; the server changes all of them or none. So the changed lines leave
+// the steps at once:
+//   made Present here: a presence line here in the shift of the change, as the register writes a Present entry;
+//   made Absent here (blue), or not counted at the other site (purple): the duty lines of that person, date and shift
+//   there are gone (the card stays in Pulse-II; only its attendance is not counted).
+// It only stands in until the read that is running arrives and takes its place. A change taken back is not worked out
+// here (the card's own lines are not on the screen any more): the screen waits for that read.
+export function sheetAnswerAfterChange(attendance,{site,lines=[],to}){
+ const here=canonicalSiteName(site),at=row=>canonicalSiteName(row?.siteKey||row?.site);
+ let duties=[...(attendance?.otDuties||[])],presence=[...(attendance?.attendanceEquipment||[])];
+ for(const line of sheetChangePlan(lines,to).change){
+  const number=employeeNumber(line.id);if(!number)continue;
+  for(const op of sheetLineOps({kind:line.kind,to,shift:line.shift}).ops){
+   if(op.mark==='absent'){
+    const gone=row=>lineNumber(row)===number&&row.date===line.date&&row.shift===op.shift&&(op.where==='here'?at(row)===here:at(row)!==here);
+    duties=duties.filter(row=>!gone(row));presence=presence.filter(row=>!gone(row));
+   }else presence.push({date:line.date,shift:op.shift,site,siteKey:here,employeeKey:'CMLL'+number,employeeId:text(line.id),caliberCode:'CMLL'+number,employeeName:text(line.pulseName||line.name),
+    equipment:'No equipment assigned',doors:'',makeModel:'',flag:'zero',flagLabel:'BLUE — Present with 0 trips',trips:0,actual:true,logBooks:[],source:'zero-trip',batches:'',machineBook:''});
+  }
+ }
+ return {...attendance,otDuties:duties,attendanceEquipment:presence};
+}
 // The lines of a request as people read them, from what it does (ops: [{where:'here'|'away',mark,person,date,shift,…}]).
 // A purple line is one line: its change here, with its other change (the duty at the other site) beside it. A change at
 // the other site whose change here is not in the request is a line of its own (alone).

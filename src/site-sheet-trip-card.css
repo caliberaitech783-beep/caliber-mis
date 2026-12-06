@@ -108,6 +108,10 @@
 .ssc-decide.ssc-decide-reject{border-color:#b91c1c;background:#b91c1c;color:#fff}
 .ssc-ask-pass{padding:8px 18px;border:1px solid #15803d;border-radius:8px;background:#15803d;color:#fff;font:inherit;font-weight:700;cursor:pointer}
 .ssc-ask-pass:disabled{opacity:.5;cursor:not-allowed}
+.ssc-decide-set{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.ssc-undo{padding:5px 10px;border:1px solid #6b7280;border-radius:8px;background:#fff;color:#374151;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.ssc-undo:hover{background:#f3f4f6}
+.ssc-undo:disabled{opacity:.55;cursor:default}
 .ssc-decided{margin:0;padding:8px 10px;border-radius:8px;font-weight:600}
 .ssc-decided.ssc-decided-pass{background:#dff5e7;color:#14532d}
 .ssc-decided.ssc-decided-reject{background:#fde8e8;color:#7f1d1d}
