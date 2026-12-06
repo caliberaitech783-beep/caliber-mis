@@ -38,6 +38,7 @@ import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {sheetAnswerAfterChange} from '../shared/site-sheet-otp-change.mjs';
 import {applySheetFixes,dutyLinesOf,fixNeedsRead,idCandidates,summaryLines} from '../shared/site-sheet-fix.mjs';
 import {FixesMade,GiveIdDialog,SummaryDrill,SummaryTable,sheetFixesApi} from './site-sheet-summary.jsx';
+import {AskBox} from './site-sheet-ask.jsx';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
 
@@ -414,6 +415,9 @@ export default function SiteSheetTripCard({session,ReportSection}){
     <p className="asc-hint">Press a figure to see its list under this table.{savedNow?' Names, a line with no EMP. ID and a person who is not in the sheet are corrected from their lists.':''}</p>
     {done.range.cut&&<p className="asc-hint">The sheet covers more than 31 days: only the first 31 are compared.</p>}
    </section>
+   {/* Owner, 6 Dec 2026: type the problem; Claude answers from this check and suggests, the user presses (src/site-sheet-ask.jsx). */}
+   {savedNow&&<AskBox key={'ssc-askbox-'+book+'-'+savedNow.id} ReportSection={ReportSection} session={session} checkId={savedNow.id} view={view} name={name} sumLines={sumLines} fixes={sheetFixes} decisions={decisions} sortedLines={sortedLines}
+    onOpen={key=>setSum(all=>({...all,[book]:key}))} onFix={sendFix} onLines={(to,picked)=>setChange({to,lines:picked})} onGiveId={row=>setGive({line:row,tabKey:book,id:savedNow.id})}/>}
    {sumLine&&<SummaryDrill key={'ssc-sum-'+book+'-'+sumLine.key} ReportSection={ReportSection} line={sumLine} view={view} saved={savedNow} fixes={sheetFixes} decisions={decisions} decideColumn={savedNow?decideColumn(openFix):null} openFix={savedNow?openFix:null}
     onFix={sendFix} onBack={backFix} onGiveId={row=>setGive({line:row,tabKey:book,id:savedNow.id})} onAbsent={picked=>setChange({to:'A',lines:picked})} onOpenDate={date=>setPick(p=>({...noPick,others:p.others,day:date}))}/>}
    {savedNow&&<FixesMade key={'ssc-fixes-made-'+book} ReportSection={ReportSection} fixes={sheetFixes} onBack={backFix}/>}

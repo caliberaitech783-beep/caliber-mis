@@ -35,6 +35,8 @@
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
+import {ASK_DIGEST_MAX,ASK_PER_HOUR,askQuestionIssue} from '../../shared/site-sheet-ask.mjs';
+import {sheetAskerFromEnvironment} from '../services/site-sheet-ask.mjs';
 import {FIX_KEY,FIX_BATCH_MAX,FIXES_MAX,GIVE_ID_REASON_MIN,GIVE_ID_OTP_LOGINS,GIVE_ID_OTP_NAME,fixKey,fixWords,giveIdOtpText,noIdLineFacts,noIdLineWords,personWords} from '../../shared/site-sheet-fix.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {sheetPeopleAnswer} from './attendance-sheet-check.mjs';
@@ -112,7 +114,9 @@ export const deletesWithoutOtp=session=>DELETE_OWN_LOGINS.includes(lower(session
 
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
 // readIndex: the employee lists by number (server/services/a-form-people-index.mjs); a test passes its own.
-export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now(),readIndex=readAFormPeople}){
+export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now(),readIndex=readAFormPeople,asker=null}){
+ // Ask Claude (owner, 6 Dec 2026; shared/site-sheet-ask.mjs): the client is made at the first question. asked: {login: [times]}.
+ let askerReady=asker;const asked=new Map();
  let schema=null;
  const ensure=()=>schema??=pool.query(SITE_SHEET_CHECKS_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -397,6 +401,20 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now(),r
   },
   // The OTP of Mohit Chadda is entered: every check of the request still there is deleted, under the name of
   // the login that asked. A wrong OTP is counted; five end the request.
+  // Ask Claude about this saved check: the question and the digest of the check as the screen holds it go to Claude,
+  // and its answer comes back. Nothing is read from or written to the check here but that the login may open it.
+  async ask({scope,session,id,question,digest}){
+   const row=await held(id,scope),asks=clean(question,600),issue=askQuestionIssue(asks);
+   if(issue)throw fail(400,issue);
+   if(typeof digest!=='string'||digest.length<20)throw fail(400,'The check on screen was not sent with the question. Open the check again.');
+   if(digest.length>ASK_DIGEST_MAX)throw fail(400,'This check is too large to send in one question.');
+   const login=who(session).login,hour=now()-3600000,times=(asked.get(login)||[]).filter(at=>at>hour);
+   if(times.length>=ASK_PER_HOUR)throw fail(429,`Up to ${ASK_PER_HOUR} questions an hour for one login. Ask again later.`);
+   asked.set(login,[...times,now()]);
+   askerReady??=sheetAskerFromEnvironment();
+   const answer=await (await askerReady).ask({question:asks,digest});
+   return {site:row.site,question:asks,answer};
+  },
   async removeVerify({scope,session,id,otp}){
    if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
    await ensure();
@@ -416,8 +434,8 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now(),r
  };
 }
 
-export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null,readIndex}){
- const checks=createSiteSheetChecks({pool,now,deliverOtp,readIndex});
+export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null,readIndex,asker=null}){
+ const checks=createSiteSheetChecks({pool,now,deliverOtp,readIndex,asker});
  const base='/api/reports/manpower/site-sheet-checks';
  const audit=(req,action,saved,details={})=>{req.audit={eventType:'Master data',module:'Site Sheet vs Trip Card',action,targetType:'Saved check',targetReference:`${saved.site} ${saved.logBook||''} ${saved.from||''} to ${saved.to||''} #${saved.id}`.replace(/\s+/g,' '),details};};
  const route=handler=>async(req,res,next)=>{
@@ -473,6 +491,12 @@ export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null,re
   const done=await checks.fixBack({...at(req),keys:req.body?.keys,counts:req.body?.counts});
   audit(req,'Take corrections of the sheet back',{site:done.site,id:req.params.id},{lines:done.back.length,back:done.back.slice(0,50)});
   return {fixes:done.fixes};
+ }));
+ // Ask Claude: the audit line keeps the question and what was proposed, never the answer or the digest.
+ app.post(base+'/:id/ask',...protect,route(async req=>{
+  const done=await checks.ask({...at(req),question:req.body?.question,digest:req.body?.digest});
+  audit(req,'Ask Claude about a check',{site:done.site,id:req.params.id},{question:done.question,proposed:done.answer.action.type,listRows:done.answer.list.rows.length});
+  return {answer:done.answer};
  }));
  app.post(base+'/:id/give-id/lookup',...protect,route(async req=>{
   req.audit=false;

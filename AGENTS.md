@@ -1021,3 +1021,21 @@ Owner, 6 December 2026. Told that two buttons had answered "Deletion is blocked 
 - **Stopped on purpose** (the guard's first test names them): deleting a saved report, a master record (one, the selected or all) or a backup; Requests bulk delete; data housekeeping purge; log retention (change and run); restoring an imported backup.
 - **Stopped, and no screen calls them:** `DELETE /api/attendance-masters/:id`, `DELETE /api/leave-master/:id`, `DELETE /api/vlb-batches/:id/machines/:assetId/answer`.
 - Do not open any of these without the owner's word, and do not rename an address to get past the guard.
+
+# Site Sheet vs Trip Card: Ask Claude about a saved check
+
+Owner, 6 December 2026, with a photo of the summary of a Dudhichua East OC check: "Can you make a Claude integrated agent where you can type the problem and it suggests the mismatch and sets it right away there to be put very fast". He was told the two ways (corrections from the lists with no AI; a box to ask Claude, which only suggests) and answered "Can you give me both options? I will use as per my convenience", then "merge it make it live". The first way is the summary's own lists (section "the summary has a Sr. No., every figure opens, and lines are corrected from it"); this section is the second.
+
+- **The box** "Ask Claude about this check" sits under the summary table of a saved check (`AskBox` in `src/site-sheet-ask.jsx`). The question is typed in English or Hindi (500 letters at most) and sent with Ask or Enter.
+- **Claude only suggests.** It is given no tool. Its answer is words, a list (drawn under the box as its own `ReportSection`, so it sorts, prints and goes to Excel) and at most one proposal. A proposal is a button; pressing it runs what the page already has, with the same controls:
+  - open a list of the summary;
+  - name corrections: **Pulse-II correct** / **Sheet correct** (the suggested one first; both offered), kept with the saved check and taken back as before;
+  - a line with no EMP. ID: opens Give the ID (Fetch, then the OTP of Mohit Chadda);
+  - mismatch lines: opens the Make Present / Make Absent window (at most 100 lines; the OTP of Mohit Chadda / Manish Chadda).
+  Never let an answer change a fix, attendance or a card by itself, and never give Claude a route or a tool that writes.
+- **A proposal is checked on the screen against the check as it is** (`askProposal` in `shared/site-sheet-ask.mjs`): only rows that are name corrections, only a row that has no EMP. ID, Present only from orange / red / purple lines and Absent only from blue, only a summary line that has something in it; "another name" on one EMP. ID one line at a time. What does not stand is not offered.
+- **What is sent to Claude (Anthropic)**: the digest of the check on screen (`askDigest`): site, sheet, dates, the summary lines, the corrections, the mismatch lines (L1, L2 …) and the people of the sheet with their EMP. ID, names, designation, marks counted and what Pulse-II says. **No salary rate, amount or bank detail is ever in it**; do not add one. The box says so. A check larger than 1,500 mismatch lines or people is sent in its first part and the answer box says what was left out.
+- **Server**: `POST /api/reports/manpower/site-sheet-checks/:id/ask` ({question, digest} → {answer}), for a saved check the login may open; it reads and writes nothing of the check. One Messages API call (`server/services/site-sheet-ask.mjs`): model `claude-opus-5-5` (the Azure setting `SITE_SHEET_ASK_MODEL` names another), low effort, the answer as JSON by schema (`ASK_SCHEMA`), read and cut by `readAskAnswer`. It uses the server's `ANTHROPIC_API_KEY`, the key the complaint translation uses; without it the box answers "Ask Claude is not switched on for this server". 40 questions an hour a login (in memory, per server instance). The audit line "Ask Claude about a check" keeps the question and what was proposed, never the answer or the digest.
+- Not built: the box on other screens; a conversation (each question stands alone); a fallback model when Claude declines a question (the box then says to ask another way).
+- On 6 Dec 2026 the route was run on the built server with a throw-away database and a stand-in for Claude; no real answer of Claude was seen before release, because the PC it was built on has no key.
+- `test/site-sheet-ask.test.mjs` checks it.
