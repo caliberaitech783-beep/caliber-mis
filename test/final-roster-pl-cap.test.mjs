@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {buildRoster,plMonthMax,capPaidLeave,PL_MONTH_MAX_DEFAULT} from '../shared/final-roster.mjs';
 
 const people=[{number:'5001',name:'Staff One',designation:'CLERK'}];
-const env={FINAL_ROSTER_PRESENT_UNTIL:'off'};
+// The 10 PL days a month apply only where the PL balance rule is off (it is on from November 2026 by default).
+const env={FINAL_ROSTER_PRESENT_UNTIL:'off',FINAL_ROSTER_PL_BALANCE_FROM:'off'};
 const roster=(leaves,extra={})=>buildRoster({site:'Majri OB',month:'2026-11',today:'2026-12-03',people,leaves,env:{...env,...extra}}).people[0];
 const hrLeave=(id,from,to)=>({id,number:'5001',from,to,reason:'Personal',source:'hr',paid:'Yes',asWorking:true});
 

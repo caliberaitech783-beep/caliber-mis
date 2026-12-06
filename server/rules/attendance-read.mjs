@@ -12,6 +12,7 @@ import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr-attendance-change.mjs';
 import {cutHrAnswerToSite,HR_FEED_SUPPORTS} from '../../shared/hr-site-cut.mjs';
+import {cutAnswerToSheet} from '../../shared/site-sheet-cut.mjs';
 // duty-times: HR Pulse may ask for corrected duty times with an OTP (mark times / card-times), 28 Nov 2026.
 const FEED_SUPPORTS=[...HR_FEED_SUPPORTS,'duty-times'];
 
@@ -56,7 +57,9 @@ export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,
 // otPay (MIS-HR OT Report, Payroll tab, 28 Nov 2026): the register answer also carries each duty's Shift Master times
 // (sched), HR's corrected duty times (hrTimes) and the locked days from the day before the dates, so an OT shift gets its
 // hours and an overnight Shift C → Shift A at the first date is judged only once both days are locked.
-export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',site='',hrTimes=[],otPay=false,generatedAt=new Date().toISOString()}){
+// sheet (Site Sheet vs Trip Card, 6 Dec 2026): {site, numbers}; the register answer is cut to what that check reads
+// (shared/site-sheet-cut.mjs): one site and the sheet's people, not every site of the login.
+export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',site='',hrTimes=[],otPay=false,sheet=null,generatedAt=new Date().toISOString()}){
  const lockedSet=locked instanceof Set?locked:new Set(locked||[]);
  const report=joinAttendanceReports(parts,filters);
  const times=hrDutyTimes(hrTimes),timesOf=row=>times.size&&row.employeeKey&&row.shift?times.get(dutyToken(row)):undefined;
@@ -90,12 +93,13 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
  // register's double-duty days tell a Day / Night card over a Shift A / B / C card (same work) from a separate duty by them
  // (shared/duty-overlap.mjs). Before, only the OT pay read had them, so both always took the no-times fallback.
  const dutyLine=otPay?d=>{const line=pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']),t=timesOf(d);return t?{...line,hrTimes:timesLine(d,t)}:line;}:d=>pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']);
- return {filters:report.filters,lockedDays,otDuties:report.otDuties.map(dutyLine),
+ const answer={filters:report.filters,lockedDays,otDuties:report.otDuties.map(dutyLine),
   // Only presence the duty lines do not already hold: a zero-trip entry without a card, or the second operator of a card.
   attendanceEquipment:report.attendanceEquipment.filter(r=>r.actual&&r.employeeKey&&r.shift&&!held.has(dutyKey(r))).map(r=>pick(r,[...PRESENCE_FIELDS,...CARD_FIELDS])),
   attendanceShifts:report.attendanceShifts.filter(s=>siteAllowed(scope,s.siteKey)),
   otSites:report.otSites.filter(s=>siteAllowed(scope,s.site)),attendanceSites:report.attendanceSites.filter(s=>siteAllowed(scope,s.site)),
   exceptions:report.exceptions,hrChanges:report.hrChanges,notes:report.notes,generatedAt};
+ return sheet?cutAnswerToSheet(answer,sheet):answer;
 }
 
 // A week keeps only what the join and both answers read (24 Nov 2026: 22.7 MB a week of every site before, kept in the

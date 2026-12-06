@@ -70,6 +70,7 @@ import {VLB_TRIP_HANDOVER_SCHEMA} from '../rules/vlb-trip-handover-schema.mjs';
 import {savedLogBookFilters} from '../rules/saved-log-book-filters.mjs';
 import {scanImageMime} from '../rules/scan-image-format.mjs';
 import {employeeIdentity} from '../../shared/employee-identity.mjs';
+import {retiredEmployeeId,retiredEmployeeMessage} from '../../shared/dummy-employee-ids.mjs';
 import {mirrorReadAt,readBreakdownRowsWithMirror,withPulseCopyTime} from '../services/pulse-breakdown-mirror.mjs';
 import {registerElbPulseRepair} from './elb-pulse-repair.mjs';
 import {logBookSiteScope,logBookAccountLocation,siteAllowed,requireLogBookSite,employeeAtLocation} from '../../shared/log-book-access.mjs';
@@ -260,6 +261,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
      const baseShift=masters.find(row=>String(row.id)===String(data.shiftId)&&row.master_name==='Shift Master')?.record_data;
      const manualShifts=manualEntry&&['day','night'].includes(input.manualShift)?(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)})):[];
      const shift=manualEntry&&isManualShift(input.manualShift)&&baseShift?manualShiftWindow({...input,shiftHours:data.shiftHours},baseShift,manualShifts,{flexible:kind==='lmv'}):baseShift;
+     const retiredId=enforceEmployeeSite&&employee&&retiredEmployeeId(employee);if(retiredId)fail(retiredEmployeeMessage(retiredId));
      if(enforceEmployeeSite&&employee&&!employeeAtLocation(employee,data.location,data.bookDate))fail('The selected employee is not assigned to this location.');
      const employeeOptional=kind==='equipment'&&NON_WORKING_STATUSES.includes(data.shiftStatus)&&!data.employeeId;
      if(!asset||!employee&&!employeeOptional||(!optionalShift||data.shiftId)&&(!baseShift||!shift))fail('An asset, employee or shift no longer exists. Refresh the masters and select again.');
@@ -434,6 +436,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   readResolutions:async input=>{await otReview.ensure();return validResolutions(pool,input);},noteScope:sites=>reportScopes.note(sites)});
  registerBiometricAttendance(app,{pool,protect,ensureBooks:ensure});
  registerAttendanceSheetCheck(app,{pool,protect});
+ // Site Sheet vs Trip Card reads the register cut to one site and the sheet's people (6 Dec 2026, shared/site-sheet-cut.mjs).
+ app.post('/api/reports/manpower/attendance-sheet/duties',...protect,manpowerReports.sheetDuties);
  // Saved checks of Site Sheet vs Trip Card (owner, 5 Dec 2026): kept with a reason on delete, never erased.
  registerSiteSheetChecks(app,{pool,protect});
  // Its ticked lines are changed in Pulse-II with one Director OTP (owner, 6 Dec 2026).

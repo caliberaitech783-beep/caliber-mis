@@ -22,11 +22,13 @@ export function limitSheet(sheet,from,to){
 }
 
 // Reads Pulse-II once for the dates of the sheet. Returns {range, attendance, master}.
+// 6 Dec 2026: the attendance is asked for this site and the sheet's people only (shared/site-sheet-cut.mjs), not the
+// register of every site of the login; a saved check of a login of all sites took minutes to open.
 export async function readSiteSheetData({sheet,site,session,today=todayIst(),read=sheetApi}){
  const range=sheetReadRange(sheet,today);
  if(!range)throw Error('No date of this sheet can be compared: Pulse-II holds attendance from 01-11-2026 up to today.');
  const [attendance,master]=await Promise.all([
-  read('/api/reports/manpower/attendance?'+new URLSearchParams({from:range.from,to:range.to,view:'attendance'}),session),
+  read('/api/reports/manpower/attendance-sheet/duties',session,{method:'POST',body:JSON.stringify({site,from:range.from,to:range.to,ids:sheet.people.map(person=>person.id)})}),
   read('/api/reports/manpower/attendance-sheet/people',session,{method:'POST',body:JSON.stringify({site,ids:sheet.people.map(person=>person.id)})}),
  ]);
  return {range,attendance,master};

@@ -33,10 +33,11 @@ export function sitesOfScope(scope){
 }
 
 // approvers: [{level,scope,login}] from Masters; sites: the sites the sanction touches; askedBy: the login that asked.
-export function sanctionResultLogins(approvers,sites,{askedBy=''}={}){
- const list=Array.isArray(approvers)?approvers:[],out=new Set(SANCTION_RESULT_NAMED_LOGINS);
+// siteHr false: not the Site HR (Level 1); the salary re-run's result goes to Office HR and RHR only (owner, 5 Dec 2026).
+export function sanctionResultLogins(approvers,sites,{askedBy='',siteHr=true}={}){
+ const list=Array.isArray(approvers)?approvers:[],out=new Set(SANCTION_RESULT_NAMED_LOGINS),levels=siteHr?[1,2]:[2];
  for(const site of [...new Set((sites||[]).filter(Boolean))]){
-  for(const a of list)if([1,2].includes(Number(a.level))&&a.scope!==ALL_SITES&&siteKey(a.scope)===siteKey(site))out.add(lower(a.login));
+  for(const a of list)if(levels.includes(Number(a.level))&&a.scope!==ALL_SITES&&siteKey(a.scope)===siteKey(site))out.add(lower(a.login));
   for(const login of approversFor(list,site,3))out.add(login);
  }
  const asker=lower(askedBy);

@@ -13,6 +13,7 @@ import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
 import {PersonSearch,personMatches} from './salary-search.jsx';
 import {RUN_SCHEME_LABEL} from '../shared/salary-calc.mjs';
+import {waitingFixesNote} from '../shared/salary-rerun.mjs';
 
 const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -55,6 +56,8 @@ export function BankFile({ask,site,month,scheme,kind,ReportSection,onChanged}){
    <span className="fr-state fr-locked">Nothing waiting</span>
    <span>{run.calcNo} · approved by {run.approvedBy} · {stamp(run.approvedAt)}</span>
   </div>}
+  {/* A warning, not a stop: fixes made on the locked roster reach pay only by the re-run of the month. */}
+  {data.waitingFixes>0&&<p className="cr-refused" role="status">{waitingFixesNote(data.waitingFixes,data.waitingPaid)}</p>}
   {data.refusal&&!rows.length&&!exported.length&&<p className="am-note">{data.refusal}</p>}
   {run&&check&&rows.length>0&&<p className={check.ok?'am-notice':'cr-refused'} role="status">Match check · {check.line}</p>}
   {kind==='main'&&run?.status==='approved'&&(data.onHold>0||data.nothingToPay>0)&&<p className="am-note">{data.onHold>0?`${data.onHold} ${plural(data.onHold,'salary was','salaries were')} on hold at the approval and ${plural(data.onHold,'is','are')} not in this file: ${plural(data.onHold,'it waits','they wait')} in the Hold salary ledger. `:''}{data.nothingToPay>0?`${data.nothingToPay} ${plural(data.nothingToPay,'salary has','salaries have')} nothing to pay (₹0 or less) and ${plural(data.nothingToPay,'is','are')} in no bank file.`:''}</p>}

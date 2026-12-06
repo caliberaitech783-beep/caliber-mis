@@ -41,6 +41,8 @@
 .caliber-recheck .cr-chosen button{padding:2px 8px;font-size:12px}
 .caliber-recheck .cr-said{display:block;margin:0 0 6px;padding:2px 6px;border-radius:4px;background:#eaf7f0;color:#14532d;font-size:12px;line-height:1.4;white-space:normal}
 .caliber-recheck .cr-said-bad{background:#fff1f2;color:#991b1b}
+/* The red outcome badge (Skipped, Failed) of the salary re-run at night, as the green and amber badges beside it (final-roster.css). */
+:root[data-theme="dark"] .caliber-recheck .fr-state.cr-said-bad{background:#4a1616;color:#ffd0d0}
 /* "This card is right": the button under the Fetch box, the named Yes it asks for, and the line said above Step 3. */
 .caliber-recheck .cr-keep{display:block;width:100%;margin-top:6px;padding:6px 8px;border:1px solid #1f7a4d;border-radius:6px;background:#fff;color:#14532d;font-weight:700;cursor:pointer}
 .caliber-recheck .cr-keep:hover,.caliber-recheck .cr-keep:focus-visible{background:#eaf7f0;outline:2px solid #1f7a4d;outline-offset:1px}

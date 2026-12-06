@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DUMMY_EMPLOYEE_IDS,isDummyEmployeeId,dummyEmployeeId,isMisOnlyDriver,cardHasDummyEmployee} from '../shared/dummy-employee-ids.mjs';
+import {DUMMY_EMPLOYEE_IDS,isDummyEmployeeId,dummyEmployeeId,isMisOnlyDriver,cardHasDummyEmployee,retiredEmployeeId} from '../shared/dummy-employee-ids.mjs';
+import {employeeOnHrList,employeeAtLocation} from '../shared/log-book-access.mjs';
+import {fetchRefusal} from '../shared/caliber-id-check.mjs';
 import {shareCardOperator} from '../shared/log-book-shared-shift.mjs';
 import {assertCombinedShiftMeters} from '../server/rules/log-book-shift-hmr.mjs';
 import {buildManpowerReport} from '../server/rules/manpower-report.mjs';
 
-test('the seven dummy IDs of temporary drivers are recognised in every spelling',()=>{
- assert.deepEqual(DUMMY_EMPLOYEE_IDS.map(row=>row.id),['CMLL18152','CMLL12893','CMLL8856','CMLL12238','CMLL17805','CMLL15602','CMLL12227']);
+test('the six dummy IDs of temporary drivers are recognised in every spelling',()=>{
+ assert.deepEqual(DUMMY_EMPLOYEE_IDS.map(row=>row.id),['CMLL18152','CMLL12893','CMLL8856','CMLL12238','CMLL17805','CMLL12227']);
  // Owner, 1 Dec 2026 (R4): the bare number of a dummy ID ("8856", "12238") is the dummy ID too, for duties dated
  // 1 December 2026, Shift A onward (cutoff). An earlier duty, or no date, keeps the earlier reading.
  const december={date:'2026-12-01'},november={date:'2026-11-30'};
@@ -19,8 +21,21 @@ test('the seven dummy IDs of temporary drivers are recognised in every spelling'
  assert.equal(cardHasDummyEmployee({employeeCode:'8856',bookDate:'2026-12-01'}),true,'the number written on a December card');
  assert.equal(cardHasDummyEmployee({employeeCode:'8856',bookDate:'2026-11-30'}),false,'a November card keeps the earlier reading');
  assert.equal(isMisOnlyDriver({caliberId:'CMPL12893'}),true);assert.equal(isMisOnlyDriver({caliberId:'CMLL12893'}),true);assert.equal(isMisOnlyDriver({caliberId:'CMLL8856'}),false);
- assert.equal(cardHasDummyEmployee({caliberId:'CMLL15602'}),true);
+ assert.equal(cardHasDummyEmployee({caliberId:'CMLL12227'}),true);
  assert.equal(cardHasDummyEmployee({caliberId:'CMPL3228'}),false);
+});
+
+test('CMLL15602 (Gauri Pauni) is retired: no longer a dummy ID, on no list, refused with its own reason',()=>{
+ for(const value of ['CMLL15602','CMPL15602','cmpl 15602'])assert.equal(isDummyEmployeeId(value,{date:'2026-12-05'}),false,value);
+ assert.equal(cardHasDummyEmployee({caliberId:'CMPL15602',bookDate:'2026-11-18'}),false);
+ for(const record of [{employeeId:'CMPL15602'},{caliberId:'CMLL15602'},{employeeId:'CMPL015602'}])assert.equal(retiredEmployeeId(record)?.id,'CMLL15602',JSON.stringify(record));
+ assert.equal(retiredEmployeeId({employeeId:'CMPL3000',caliberCode:'CMLL15602'}),null,'a custom Caliber ID that reuses the number is a real person');
+ assert.equal(retiredEmployeeId({employeeId:'CMPL1560'}),null);
+ const testing={employeeId:'CMPL15602',caliberId:'CMPL15602',name:'TESTING',site:'Gauri Pauni OC'};
+ assert.equal(employeeOnHrList(testing),false);assert.equal(employeeOnHrList({...testing,hrListed:true}),false,'an HR mark does not bring it back');
+ assert.equal(employeeAtLocation(testing,'Gauri Pauni OC','2026-12-05'),false);
+ assert.match(fetchRefusal(testing,'Gauri Pauni OC','2026-12-05'),/CMLL15602 \(TEASTING\) was the shared ID at GAURI POUNI OC\. It is not used from 05\.12\.2026\. Put the real driver or operator on the card\./);
+ assert.equal(employeeOnHrList({employeeId:'CMPL3000',caliberCode:'CMLL15602',name:'Real'}),true);
 });
 
 test('two cards under one dummy ID are different drivers, except for the second sheet of one trip card',()=>{
@@ -53,4 +68,18 @@ test('a dummy ID in all three shifts of one day raises no OT flag',()=>{
  const dummy=report([1,2,3].map(s=>card(s,s,77,'CMLL8856')));
  assert.equal(dummy.ot.length,0);
  assert.equal(dummy.performance.length,3);
+});
+
+test('the Fetch box refuses CMPL15602 at Gauri Pauni and names the reason',async t=>{
+ const {PGlite}=await import('@electric-sql/pglite'),{default:express}=await import('express'),{registerErpEmployees}=await import('../server/routes/erp-employee-source.mjs');
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
+ await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1)",[JSON.stringify({caliberId:'CMPL15602',employeeId:'CMPL15602',name:'TESTING',designation:'PC Operator',site:'Gauri Pauni OC'})]);
+ const app=express();app.use(express.json());
+ registerErpEmployees(app,{getSiteScope:async()=>({sites:null}),pool:{query:(...args)=>db.query(...args)},requireSession:(r,s,n)=>n(),requireAdministrator:(r,s,n)=>n()});
+ const server=app.listen(0);t.after(()=>server.close());
+ for(const id of ['CMPL15602','CMLL15602','15602']){
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/log-books/employee-lookup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({caliberId:id,location:'Gauri Pauni OC',bookDate:'2026-12-05'})});
+  const body=await r.json();assert.equal(r.status,403,id);assert.match(body.error,/was the shared ID at GAURI POUNI OC/,id);
+ }
 });

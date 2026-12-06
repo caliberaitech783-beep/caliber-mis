@@ -71,6 +71,7 @@ import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-maste
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
+import {createSalaryRerun,registerSalaryRerun} from './server/routes/salary-rerun.mjs';
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
 import {createWorkingNowHr,registerWorkingNowHr} from './server/routes/working-now-hr.mjs';
 import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
@@ -8188,11 +8189,13 @@ registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteS
 // the biometric punches, the Public Holiday calendar, and a lock only a Director's OTP opens (shared/final-roster.mjs).
 // Leave Master, for other staff (owner, 28 Nov 2026): the rule per work type (OB, Coal) and each person's leaves; the roster works out
 // which leave days are paid (shared/leave-master.mjs). finalRoster is set on the next line and read when a leave changes.
-const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+const leaveMaster=createLeaveMaster({pool,monthPaid:place=>finalRoster.monthPaid(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
 registerLeaveMaster(app,{leave:leaveMaster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 const finalRoster=createFinalRoster({pool,sendPdf:sendSanctionResultPdf,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
  // A roster whose salary sheet the Director has approved is not unlocked; salaryApproval is set below and read when a request comes.
- salaryApproved:place=>salaryApproval.approvedFor(place)});
+ salaryApproved:place=>salaryApproval.approvedFor(place),
+ // A fix for a locked month waits for the re-run; only a month whose bank file went to the bank is closed to it (salaryBank is made below).
+ monthPaid:(place,db)=>salaryBank.paidFor(place,db)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
 // The PDF of every list change sanctioned with its OTP goes to Mohit Chadda through the MIS bot (owner, 5 Dec 2026).
@@ -8214,12 +8217,16 @@ const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
-const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames()});
+const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames(),waitingFixes:place=>finalRoster.waitingCount(place)});
 registerSalaryBank(app,{bank:salaryBank,requireSession});
 // Salary approval, payroll steps 4, 9 and 10 (owner, 28 Nov 2026): RHR reviews and holds, the Director approves, a hold is released
 // and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.
 const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
+// Re-run salary for the month with one OTP (owner, 5 Dec 2026): a locked month re-locked with today's rules and its sheets replaced, site by
+// site, after the OTP of Mohit / Manish Chadda; the result PDF to them, Rohit and each site's Office HR and RHR (shared/salary-rerun.mjs).
+const salaryRerun=createSalaryRerun({pool,roster:finalRoster,salary,approval:salaryApproval,bank:salaryBank,hrLoans:salaryHrLoans,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),sendPdf:sendSanctionResultPdf});
+registerSalaryRerun(app,{rerun:salaryRerun,requireSession});
 // Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
 // Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
 registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});

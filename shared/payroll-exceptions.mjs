@@ -108,7 +108,7 @@ const SHEET_SOURCE='Site Sheet vs Trip Card: ';
 const SHEET_MARK=Object.freeze({present:'Made present on Site Sheet vs Trip Card with the Director OTP (no card)',absent:'Made absent on Site Sheet vs Trip Card with the Director OTP (the card stays)',card:'Set back to what the card says, on Site Sheet vs Trip Card with the Director OTP'});
 const hrMarkWords=row=>(text(row.reason).startsWith(SHEET_SOURCE)?SHEET_MARK[row.mark]:'')||HR_MARK[row.mark]||'Attendance changed from HR Pulse with OTP';
 const PUNCH_DECISION=Object.freeze({P:'Present',HD:'Half day',A:'Absent'});
-const SALARY_KIND=Object.freeze({'sent-back':11,reopened:12,held:13,'auto-held':13,'hold-removed':14,released:14,'ledger-released':14});
+const SALARY_KIND=Object.freeze({'sent-back':11,reopened:12,'re-run-reopened':12,held:13,'auto-held':13,'hold-removed':14,released:14,'ledger-released':14});
 export const SALARY_EXCEPTION_ACTIONS=Object.freeze(Object.keys(SALARY_KIND));
 const person=(id,name)=>[text(id),text(name)].filter(Boolean).join(' ');
 const isLocked=day=>day.status==='locked'||Number(day.level)>=LOCKED_LEVEL;

@@ -651,3 +651,58 @@ test('readiness by scheme (owner, 1 Dec 2026): a scheme that is all right proces
  assert.match(page,/\/api\/salary\/readiness\?site=/);
  assert.match(page,/Salary is not processed for these/);
 });
+
+// Re-run salary (owner, 5 Dec 2026): a sheet worked out without writing, and a run written inside a transaction the caller owns.
+test('sheetOf with write false reads the master as it would be built and writes nothing; calculate answers the same',async t=>{
+ let hrAnswer={people:[{number:'8812',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''}]};
+ const {db,salary,state,office,admin}=await fixture({hrDetails:async()=>hrAnswer});
+ t.after(()=>db.close());
+ await salary.rulesSave({rules:[{designation:'DUMPER OPERATOR',scheme:'HPC',skill:'C'}],user:admin});
+ state.locked=true;
+ const count=async table=>(await db.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
+ const given={site:'Majri OC',month:'2026-11',scheme:'HPC',people:state.people,locked:true,rosterLockedAt:'2026-12-01T10:00:00.000Z'};
+ const peek=await salary.sheetOf({...given,write:false});
+ assert.deepEqual([await count('mis_salary_master'),await count('mis_salary_master_log')],[0,0],'nothing written to the salary master');
+ assert.deepEqual(peek.lines.map(l=>l.employeeId),['CMPL8812'],'the planned line of the person with no master line is used');
+ const real=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office});
+ assert.equal(await count('mis_salary_master'),1,'calculate still builds the line');
+ assert.deepEqual(peek,real,'the same sheet');
+ assert.deepEqual((await salary.sheetOf({...given,write:true})).lines,real.lines);
+});
+
+test('sheetOf ignoreOtherSchemes: a person on the other scheme\'s live run goes by the master alone',async t=>{
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:MASTER,source:'import',user:office});
+ state.locked=true;
+ await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ await salary.masterSave({site:'Majri OC',lines:[{...MASTER[0],scheme:'FIX',skill:'C',fixedSalary:30000}],user:office});
+ const given={site:'Majri OC',month:'2026-11',scheme:'FIX',people:state.people,locked:true,rosterLockedAt:'2026-12-01T10:00:00.000Z'};
+ const by=await salary.sheetOf(given),ignoring=await salary.sheetOf({...given,ignoreOtherSchemes:true});
+ assert.deepEqual([by.elsewhere.map(p=>p.employeeId),by.lines.some(l=>l.number==='8812')],[['CMPL8812'],false]);
+ assert.deepEqual([ignoring.elsewhere,ignoring.lines.some(l=>l.number==='8812')],[[],true]);
+ assert.deepEqual([ignoring.saved,ignoring.rosterLockedAt,ignoring.locked],[null,'2026-12-01T10:00:00.000Z',true],'saved still comes from the live runs');
+ assert.equal((await salary.liveRunsFor(db,'majri ob','2026-11')).length,1);
+});
+
+test('writeRun writes inside the given transaction and moveRunLock moves a run\'s roster lock',async t=>{
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:MASTER,source:'import',user:office});
+ state.locked=true;
+ const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office});
+ const runs=async()=>(await db.query('SELECT id,calc_no,replaced_at,roster_locked_at FROM mis_salary_runs ORDER BY id')).rows;
+ const args={site:'Majri OC',siteKey:'majri ob',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',sheet,by:{login:'office.hr',name:'Office HR'},old:null};
+ await db.exec('BEGIN');
+ const inside=await salary.writeRun(db,args);
+ assert.deepEqual([inside.calcNo,inside.replaced,(await runs()).length],['SC-0001','',1]);
+ await db.exec('ROLLBACK');
+ assert.deepEqual(await runs(),[],'rolled back: no run is left');
+ await db.exec('BEGIN');
+ const first=await salary.writeRun(db,args),old=(await salary.liveRunsFor(db,'majri ob','2026-11'))[0];
+ const second=await salary.writeRun(db,{...args,old,rerun:{reason:'Rule changed'}});
+ await db.exec('COMMIT');
+ assert.deepEqual([second.replaced,first.calcNo===second.calcNo,(await runs()).filter(r=>!r.replaced_at).length],[first.calcNo,false,1]);
+ await salary.moveRunLock(db,{runId:old.id,rosterLockedAt:'2026-12-04T00:00:00.000Z'});
+ assert.equal(new Date((await runs())[0].roster_locked_at).toISOString(),'2026-12-04T00:00:00.000Z');
+});
