@@ -36,7 +36,7 @@ import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,li
 import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {sheetAnswerAfterChange} from '../shared/site-sheet-otp-change.mjs';
-import {applySheetFixes,fixNeedsRead,idCandidates,summaryLines} from '../shared/site-sheet-fix.mjs';
+import {applySheetFixes,dutyLinesOf,fixNeedsRead,idCandidates,summaryLines} from '../shared/site-sheet-fix.mjs';
 import {FixesMade,GiveIdDialog,SummaryDrill,SummaryTable,sheetFixesApi} from './site-sheet-summary.jsx';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
@@ -350,7 +350,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
   {ask?.kind==='sorted'&&<ReasonDialog key={'sorted-'+ask.key} title="Mark this mismatch sorted?" about={[ask.line.id,ask.line.name||ask.line.pulseName,dmy(ask.line.date)].filter(Boolean).join(' · ')+'. The tick stays when this check is compared again.'} label="How was it corrected? (optional)" confirmLabel="Mark sorted" busy={ask.busy} error={ask.error} onConfirm={confirmTick} onCancel={()=>setAsk(null)}/>}
   {ask?.kind==='decide'&&<DecisionDialog key={'decide-'+ask.key} about={ask.about} problem={ask.problem} busy={ask.busy} error={ask.error} onDecide={confirmDecide} onCancel={()=>setAsk(null)}/>}
   {ask?.kind==='undo'&&<UndoOtpDialog key={'undo-'+ask.key} session={session} checkId={ask.id} itemKey={ask.key} about={ask.about} held={ask.held} counts={undoCounts} onDone={afterUndo} onCancel={()=>setAsk(null)}/>}
-  {give&&<GiveIdDialog key={'give-'+give.line.row} session={session} checkId={give.id} line={give.line} candidates={idCandidates(view,give.line.name,data?.master?.sitePeople)} onDone={afterGive} onCancel={()=>setGive(null)}/>}
+  {give&&<GiveIdDialog key={'give-'+give.line.row} session={session} checkId={give.id} line={give.line} candidates={idCandidates(view,give.line.name,data?.master?.sitePeople)} dutiesOf={number=>dutyLinesOf(view,number)} onDone={afterGive} onCancel={()=>setGive(null)}/>}
   {change&&<OtpChangeDialog key={'change-'+change.to} rates={rates} session={session} site={doneSite} to={change.to} lines={change.lines||tickedLines} changes={change.changes||[]} onDone={afterChange} onCancel={()=>setChange(null)}/>}
   {pane==='upload'&&<><section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>

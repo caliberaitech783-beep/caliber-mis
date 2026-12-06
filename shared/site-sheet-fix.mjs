@@ -77,11 +77,27 @@ export function fixWords(key,fix){
 }
 export const fixRowLabel=key=>{const at=String(key).split('|')[1]||'';return /^ROW/.test(at)?'Row '+at.slice(3):'No. '+at;};
 
+// Give the ID, Fetch (owner, 6 Dec 2026: "fetch option not given", "no detail of driver given from the sheet or from
+// pulse-2"): what the sheet says of a line with no EMP. ID, and what Employee Master says of the ID typed.
+//   sheet: the stored sheet; line: its noId line. Marks are counted over every date of the sheet.
+export function noIdLineFacts(sheet,line){
+ const marks=Array.isArray(line?.marks)?line.marks:null,dates=sheet?.dates||[],on=kind=>marks?dates.filter((_,index)=>markKind(marks[index])===kind):[];
+ const present=on('present'),absent=on('absent');
+ return {row:Number(line?.row)||0,name:text(line?.name),designation:text(line?.designation),marks:Boolean(marks),dates:dates.length,present:present.length,absent:absent.length,
+  other:marks?dates.length-present.length-absent.length:0,firstP:present[0]||'',lastP:present.at(-1)||''};
+}
+export const noIdLineWords=facts=>[facts.name,facts.designation,facts.marks?'P '+many(facts.present,'day')+', A '+many(facts.absent,'day')+' of '+many(facts.dates,'date'):''].filter(Boolean).join(' · ');
+// person: one line of sheetPeopleAnswer ({found,name,designation,siteLabel,atSite,working,left}).
+export const personStatus=person=>!person?.found?'Not in Employee Master':person.left?'HR marks LEFT':!person.working?"Not on HR's list":person.atSite?'Working at this site':'Held at another site';
+export const personWords=person=>[text(person?.name),text(person?.designation),text(person?.siteLabel)||'No site',personStatus(person)].filter(Boolean).join(' · ');
+
 // The OTP message of "Give the ID".
-export const giveIdOtpText=({site,book,period,checkId,row,sheetName,id,pulseName='',requestedBy,reason,otp,minutes})=>[
+// sheetLine / pulseLine (6 Dec 2026): what the sheet says of the line and what Employee Master says of the person, so
+// the Director sees whose ID is given to which line.
+export const giveIdOtpText=({site,book,period,checkId,row,sheetName,id,pulseName='',sheetLine='',pulseLine='',requestedBy,reason,otp,minutes})=>[
  'Pulse-II Site Sheet vs Trip Card','Give the EMP. ID to a line of the sheet that has none',
  [site,book,period,'saved check no. '+checkId].filter(Boolean).join(' · '),
- 'Row '+row+' of the sheet'+(sheetName?': '+sheetName:''),'EMP. ID to give: '+id+(pulseName?' ('+pulseName+' in Pulse-II)':''),
+ 'Row '+row+' of the sheet'+(sheetName?': '+sheetName:''),...(sheetLine?['In the sheet: '+sheetLine]:[]),'EMP. ID to give: '+id+(pulseName?' ('+pulseName+' in Pulse-II)':''),...(pulseLine?['In Pulse-II: '+pulseLine]:[]),
  'The line is then compared day by day with the trip cards of this person. Nothing changes in Pulse-II attendance.',
  'Asked by: '+requestedBy,'Why: '+reason,'','OTP: '+otp,`Valid ${minutes} minutes, single use. Give it only if this ID belongs to this line.`].join('\n');
 
@@ -141,7 +157,7 @@ export function summaryList(key,view){
   const kind=key.slice(5),numberOf=new Map((result.notInSheet||[]).map(person=>[person.id,person.number]));
   const rows=result.corrections.filter(fix=>fix.kind===kind).map((fix,index)=>({...fix,key:kind+'-'+(fix.row||fix.id||'x')+'-'+(fix.date||'')+'-'+index,rowLabel:fix.row?String(fix.row):'',dateLabel:/^\d{4}-\d{2}-\d{2}$/.test(String(fix.date))?dmy(fix.date):fix.date,number:numberOf.get(fix.id)||''}));
   if(kind==='not-in-sheet')return {opens:'duties',rows,columns:[col('id','EMP. ID'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),col('pulseSays','Pulse-II says'),col('dateLabel','Dates'),col('books','Trip cards / log books')]};
-  if(kind==='no-id')return {opens:'',rows,columns:[col('rowLabel','Row in sheet'),col('name','Name in sheet'),col('correction','Correction required')]};
+  if(kind==='no-id')return {opens:'',rows,columns:[col('rowLabel','Row in sheet'),col('name','Name in sheet'),col('designation','Designation in sheet'),col('sheetP','P days in sheet'),col('sheetA','A days in sheet'),col('correction','Correction required')]};
   if(NAME_KINDS.includes(kind))return {opens:'person',rows,columns:[col('rowLabel','Row in sheet'),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation')]};
   return {opens:rows.some(row=>row.row)?'person':'',rows,columns:[col('rowLabel','Row in sheet'),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('correction','Correction required')]};
  }
