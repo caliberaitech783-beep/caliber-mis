@@ -854,6 +854,19 @@ Owner, 6 December 2026, after the Director OTP change went live: "once done make
 - The OTP itself is unchanged: Mohit Chadda / Manish Chadda (`CORRECTION_OTP_LOGINS`).
 - `test/site-sheet-otp-change.test.mjs` checks it: the colours, the totals and who sees them, the purple line taken back whole, the record and the words in both languages, the PDF's two pages, who it is sent to, and the list as drawn. Run on 6 Dec 2026 on a real month before release (the owner's Gauri Pauni OC (2nd) check of November 2026: 168 orange and 56 blue lines, on a throw-away database): that run found the English "(continued)" on the Hindi pages.
 
+# Site Sheet vs Trip Card: problems are passed or rejected, and the result is green at zero
+
+Owner, 6 December 2026, on a saved check that read "0 mismatches · 2 other corrections · 6 trip cards need attention": "once it is matched, then it has to show me how many problems are left. If clicking on that problem, I will write the description, and if required, I will pass. If required, I will reject. And once it is done, it has to show me how many mismatches are left. Once the mismatch are zero, make everything green. In a bold, double the size."
+
+- **What is decided**: a trip card that needs attention (the list under the tiles) and an "other correction" (EMP. ID, name, site, mark, person not in the sheet: its own list **Other corrections**, under the trip cards). A mismatch line of Step 3 keeps its Sorted tick. Only on a saved check (every Check is saved by itself).
+- **The window**: pressing the problem, or its **Pass / Reject** button, opens the page's own window (`DecisionDialog`): the description (at least 5 letters, `DECISION_REMARK_MIN`), then **Pass** or **Reject**; a decided problem can be decided again or cleared. Who, when and the description are kept (`mis_site_sheet_checks.decisions`, `POST …/site-sheet-checks/:id/decided`, audit module "Site Sheet vs Trip Card").
+- **Pass** = accepted as it is: no longer left, drawn green. **Reject** = not accepted: it stays left, drawn red, until it is corrected (then it drops off by itself) or passed. That a rejected problem stays left is the build's reading of his words, not his ruling; he was told.
+- **Problems left** = open mismatches + other corrections not passed + trip cards not passed (`left` in `checkCounts` / `checkVerdict`). The verdict says it first ("MISMATCH: 8 problems left · …"), the Need attention tile counts what is left, both lists say "N left", the saved list and the Excel's RESULT sheet (first line PROBLEMS LEFT) say the same. The counts go with each decision so the saved list is right without opening the check.
+- **At zero** (NO MISMATCH or ALL SORTED): the verdict is green, bold and double the size (34px against 17px), the tile turns green, the log book tab says "Checked: 0 problems left" and the result under the verdict is framed green (`ssc-all-green`).
+- Any login with the Reports menu and the site decides, as with the Sorted tick. A decision changes nothing in Pulse-II's attendance.
+- A decision is named by the person's number, date and shift (a card) or the kind and the sheet's row (a correction): `cardDecisionKey`, `fixDecisionKey` in `shared/site-sheet-saved.mjs`. A decision whose problem is gone counts nowhere.
+- `test/site-sheet-saved.test.mjs` checks it.
+
 # Site Sheet vs Trip Card: a changed line leaves the steps at once
 
 Owner, 6 December 2026, with a photo of Step 3 still showing CMPL1695 (Majri OC, 01-11-2026, sheet P, no trip card) after his OTP: "I have done this. I have given OTP also, but still it is not getting removed."
@@ -864,6 +877,7 @@ Looked up on live, read only: the OTP had made the Present entry (06:36:52 UTC) 
 - **The note says what is true.** After the OTP: what was made, "The changed lines have left the steps below", and in bold "Pulse-II is being read again to confirm; a month can take a minute or two. Nothing more needs to be done." It says "Compared with Pulse-II again" only once that read has ended. Never write that sentence before the read is back.
 - **That read is fresh** (`fresh:true` on `POST /api/reports/manpower/attendance-sheet/duties`, `readSiteSheetData({fresh:true})`): the report lane keeps a finished answer 15 seconds and lets the same request join a read already running; both were read before the change and would put the changed line back. A fresh read takes neither (`refresh:true` on the lane) and its answer takes their place. Only the screen's read after an OTP change asks for it.
 - **Only the latest read of a tab is taken**, and only for the sheet and site it was asked for (`rereads` in `src/site-sheet-trip-card.jsx`): a second OTP given while the first read still runs is not overwritten by the older answer.
+- **The Saved checks list follows.** Once that read is back, the saved check is told the counts found (`recount`, `…/site-sheet-checks/:id/checked`), so its result and problems left are right without opening the check again.
 - Not changed: the read of a month is still slow for a login of all sites (the register's weeks are built for every site before the cut).
 - `test/site-sheet-after-otp.test.mjs` checks it: the screen at once shows the same lines as the register read again (orange, purple and blue), the fresh read on the screen, the route and the lane, and the order of the note.
 

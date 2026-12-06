@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
 import {createSiteSheetChecks,registerSiteSheetChecks,storedSheet,storedCounts} from '../server/routes/site-sheet-checks.mjs';
-import {DELETE_REASON_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,checkCounts,checkVerdict,lineSortKey,namesNotRead,resultSheet} from '../shared/site-sheet-saved.mjs';
+import {DELETE_REASON_MIN,DECISION_KEY,DECISION_REMARK_MIN,SAVED_BOOKS,SAVED_COUNTS,SORTED_KEY,cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,resultSheet} from '../shared/site-sheet-saved.mjs';
 import {dmy,parseAttendanceSheet} from '../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../shared/site-sheet-days.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
@@ -131,9 +131,9 @@ test('the routes sit under Reports and are registered with the log book routes',
  const app={get:(path,...h)=>routes.push('GET '+path),post:(path,...h)=>routes.push('POST '+path)};
  registerSiteSheetChecks(app,{pool:{query:async()=>({rows:[]})},protect:[]});
  const base='/api/reports/manpower/site-sheet-checks';
- assert.deepEqual(routes,['GET '+base,'POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/delete']);
+ assert.deepEqual(routes,['GET '+base,'POST '+base,'GET '+base+'/:id','POST '+base+'/:id/checked','POST '+base+'/:id/sorted','POST '+base+'/:id/decided','POST '+base+'/:id/delete']);
  const session=allowed=>({permissions:{separateMisCredentials:true,misDesktopAccess:allowed,misMobileAccess:[]}});
- for(const [path,method] of [[base,'GET'],[base,'POST'],[base+'/7/sorted','POST'],[base+'/7/delete','POST']]){
+ for(const [path,method] of [[base,'GET'],[base,'POST'],[base+'/7/sorted','POST'],[base+'/7/decided','POST'],[base+'/7/delete','POST']]){
   assert.equal(misRequestAllowed(session(['Reports']),{path,method}),true,path);
   assert.equal(misRequestAllowed(session(['Dashboard']),{path,method}),false,path);
  }
@@ -150,14 +150,14 @@ const LINES=[{id:'CMPL901001',date:'2026-11-02',shift:'A',kind:'card'},{id:'CMPL
 test('the verdict is said first: no mismatch, mismatch with what is open, or all sorted',()=>{
  const clean=checkCounts(view([]));
  assert.deepEqual([clean.mismatches,clean.open,clean.other,clean.judged,clean.notJudged,clean.datesCompared,clean.cardsOk],[0,0,0,6,4,3,5]);
- assert.deepEqual(checkVerdict(clean),{tone:'ok',text:'NO MISMATCH: every compared day of the 6 drivers and operators agrees with the trip cards and log books.'});
+ assert.deepEqual(checkVerdict(clean),{tone:'ok',left:0,text:'NO MISMATCH: every compared day of the 6 drivers and operators agrees with the trip cards and log books.'});
  const open=checkCounts(view(LINES,{other:2}));
  assert.deepEqual([open.mismatches,open.sorted,open.open,open.card,open.noCard,open.other,open.corrections],[2,0,2,1,1,2,4]);
- assert.deepEqual(checkVerdict(open),{tone:'bad',text:'MISMATCH: 2 mismatches (one person on one date) · 0 sorted · 2 open · 2 other corrections (EMP. ID, name, site or mark)'});
+ assert.deepEqual(checkVerdict(open),{tone:'bad',left:4,text:'MISMATCH: 4 problems left · 2 mismatches (one person on one date) · 0 sorted · 2 open · 2 other corrections (EMP. ID, name, site or mark)'});
  const ticks=Object.fromEntries(LINES.map(line=>[lineSortKey(line),{by:'Site HR'}]));
  const half=checkCounts(view(LINES),{[lineSortKey(LINES[0])]:{by:'Site HR'}});
  assert.deepEqual([half.sorted,half.open,checkVerdict(half).tone],[1,1,'bad']);
- assert.deepEqual(checkVerdict(checkCounts(view(LINES),ticks)),{tone:'done',text:'ALL SORTED: 2 mismatches (one person on one date) · 2 sorted · 0 open'});
+ assert.deepEqual(checkVerdict(checkCounts(view(LINES),ticks)),{tone:'done',left:0,text:'ALL SORTED: 0 problems left · 2 mismatches (one person on one date) · 2 sorted · 0 open'});
  assert.equal(checkVerdict(checkCounts(view([],{attention:1}))).tone,'bad','a trip card that needs attention is not "no mismatch"');
  assert.equal(checkVerdict({...clean,datesCompared:0}).tone,'none','no locked date: not compared, never "no mismatch"');
  for(const line of LINES)assert.match(lineSortKey(line),SORTED_KEY);
@@ -169,7 +169,7 @@ test('the RESULT sheet opens the Excel with the verdict and every check with its
  const sheet=resultSheet(view(LINES,{names:false,pending:['2026-11-04']}),{fileName:'site.xlsx',checkedAt:'x'});
  assert.deepEqual([sheet.name,sheet.plainSerial,sheet.headerFills,sheet.columns.map(c=>c.label)],['RESULT',true,{1:'bad'},['Check','Count','Result','Open the sheet']]);
  assert.match(sheet.headerRows[0],/Sasti OC · All log books · Site sheet against trip cards · RESULT · 01-11-2026 to 03-11-2026 · file: site\.xlsx · checked x/);
- assert.match(sheet.headerRows[1],/^MISMATCH: 2 mismatches/);
+ assert.match(sheet.headerRows[1],/^MISMATCH: 2 problems left · 2 mismatches/);
  const row=label=>sheet.rows.find(r=>r[0].startsWith(label));
  assert.deepEqual(row('Trip card present, sheet not P'),['Trip card present, sheet not P','1','To correct','Trip card, sheet not P']);
  assert.deepEqual(row('Sheet P, no trip card'),['Sheet P, no trip card','1','To correct','Sheet P, no trip card']);
@@ -197,7 +197,7 @@ test('the screen saves every Check, lists the saved checks first and says the ve
  assert.ok(verdict>tabs&&verdict<steps,'the verdict is said before Step 1');
  assert.match(page,/savedChecksApi\.save\(session,\{site:at,logBook:key,from,to,fileName:held\.file\.name,sheet:held\.file\.sheet,counts:checkCounts\(first\)\}\)/);
  assert.match(page,/siteSheetWorkbook\(first,\{fileName:held\.file\.name,resultFirst:true\}\)/,'the downloaded Excel opens on RESULT');
- assert.match(page,/siteSheetWorkbook\(view,\{fileName:file\.name,resultFirst:true,sortedLines\}\)/);
+ assert.match(page,/siteSheetWorkbook\(view,\{fileName:file\.name,resultFirst:true,sortedLines,decisions\}\)/);
  assert.match(page,/label:'Sorted out'/);
  assert.doesNotMatch(page,/window\.(prompt|confirm)\(/,'the reason and the remark are asked in the page\'s own window');
  assert.match(page,/<ReasonDialog key=\{'delete-'\+ask\.row\.id\} title="Delete this saved check\?"[^>]* min=\{DELETE_REASON_MIN\}[^>]* danger /);
@@ -207,7 +207,7 @@ test('the screen saves every Check, lists the saved checks first and says the ve
  assert.match(list,/disabled=\{busy\|\|short\}/,'Delete stays off until the reason is long enough');
  assert.match(page,/A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP/);
  assert.match(list,/Show deleted/);assert.match(list,/title="Saved checks · Site Sheet vs Trip Card"/);
- assert.match(run,/const sheets=resultFirst\?\[resultSheet\(view,\{sortedLines,fileName,checkedAt\}\),\.\.\.detail\.map\(sheet=>\(\{\.\.\.sheet,backTo:'RESULT'\}\)\)\]:detail;/,'without resultFirst the workbook is as before');
+ assert.match(run,/const sheets=resultFirst\?\[resultSheet\(view,\{sortedLines,decisions,fileName,checkedAt\}\),\.\.\.detail\.map\(sheet=>\(\{\.\.\.sheet,backTo:'RESULT'\}\)\)\]:detail;/,'without resultFirst the workbook is as before');
 });
 
 // Owner, 5 Dec 2026: "I click on that, it should drill down". The names on RESULT open their sheets, and each sheet goes back.
@@ -249,13 +249,13 @@ test('the names on RESULT are links to their sheets and every sheet has a line b
 async function savedScreen(){
  const source=read('../src/site-sheet-saved.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'site-sheet-saved.jsx',{jsx:{runtime:'classic'}});
- const env={React,dmy,sheetTabName,checkVerdict,DELETE_REASON_MIN,formatDisplayDateTime,sheetApi:async()=>({})};
- const parts=new Function(...Object.keys(env),code+'\n;return {SavedChecks,ReasonDialog};')(...Object.values(env));
+ const env={React,dmy,sheetTabName,checkVerdict,decisionWords,DELETE_REASON_MIN,DECISION_REMARK_MIN,formatDisplayDateTime,sheetApi:async()=>({})};
+ const parts=new Function(...Object.keys(env),code+'\n;return {SavedChecks,ReasonDialog,DecisionDialog,DecisionButton,VerdictLine};')(...Object.values(env));
  const h=React.createElement;
  const ReportSection=({title,rows=[],columns=[],controls=null,emptyMessage,children})=>h('section',{'data-title':title},h('h2',null,title),controls,
   children||h('table',null,h('tbody',null,rows.length?rows.map((row,index)=>h('tr',{key:index},columns.map(column=>h('td',{key:column.key},column.render?column.render(row):String(column.value(row)))))):h('tr',null,h('td',null,emptyMessage)))));
  const draw=saved=>renderToStaticMarkup(h(parts.SavedChecks,{ReportSection,saved:{error:'',showDeleted:false,busy:'',...saved},openId:'',busy:'',onOpen(){},onDelete(){},onShowDeleted(){}}));
- return {draw,ask:props=>renderToStaticMarkup(h(parts.ReasonDialog,{onConfirm(){},onCancel(){},...props}))};
+ return {draw,parts,ask:props=>renderToStaticMarkup(h(parts.ReasonDialog,{onConfirm(){},onCancel(){},...props}))};
 }
 test('the saved list is drawn as a table under its Show deleted tick, never in place of it',async()=>{
  const {draw,ask}=await savedScreen();
@@ -265,7 +265,7 @@ test('the saved list is drawn as a table under its Show deleted tick, never in p
   counts:{people:577,judged:577,mismatches:5,open:5,card:4,noCard:1,datesCompared:30},sorted:0,by:'SITE CLERK',at:'2026-12-05T15:06:42.581Z',checkedBy:'SITE CLERK',checkedAt:'2026-12-05T15:06:42.581Z',deleted:null,canDelete:true};
  const listed=draw({list:[check]});
  assert.match(listed,/<table>/,'the list is on the page');
- for(const text of ['Sasti OC','manual SASTI.xlsx','SITE CLERK','577',dmy('2026-11-01')+' to '+dmy('2026-11-30'),'MISMATCH: 5 mismatches'])assert.ok(listed.includes(text),text+' is in the list');
+ for(const text of ['Sasti OC','manual SASTI.xlsx','SITE CLERK','577',dmy('2026-11-01')+' to '+dmy('2026-11-30'),'MISMATCH: 5 problems left · 5 mismatches'])assert.ok(listed.includes(text),text+' is in the list');
  assert.match(listed,/<button type="button" class="ssc-saved-open"[^>]*>Open<\/button>/);
  assert.match(listed,/<button type="button" class="ssc-saved-delete"[^>]*>Delete<\/button>/);
  assert.match(listed,/class="ssc-saved-result ssc-verdict-bad"/);
@@ -289,4 +289,86 @@ test('the saved list is drawn as a table under its Show deleted tick, never in p
  const remark=ask({title:'Mark this mismatch sorted?',label:'Remark',confirmLabel:'Mark sorted'});
  assert.match(remark,/class="ssc-saved-open"[^>]*>Mark sorted<\/button>/);
  assert.doesNotMatch(remark,/class="ssc-saved-open"[^>]*disabled/,'the remark may be left empty');
+});
+
+// ---- Pass / Reject (owner, 6 Dec 2026) --------------------------------------------------------------------------------
+// "clicking on that problem, I will write the description, and if required, I will pass. If required, I will reject ...
+// it has to show me how many mismatches are left. Once the mismatch are zero, make everything green. In a bold, double the size."
+const CARDS=[{number:'8812',date:'2026-11-02',shift:'S1',ok:false},{number:'8812',date:'2026-11-03',shift:'S1',ok:false},{number:'77',date:'2026-11-02',shift:'S2',ok:true}];
+const FIXES=[{kind:'not-in-sheet',row:'',id:'cmpl 8812',date:'02-11-2026 to 03-11-2026'},{kind:'name-other',row:7,id:'CMPL901001',date:''},{kind:'duty',row:7,id:'CMPL901001',date:'2026-11-02'}];
+const decidedView=()=>{const made=view([],{other:2,attention:2});return {...made,judged:CARDS,result:{...made.result,corrections:FIXES}};};
+
+test('a problem is passed or rejected: a passed one is no longer left, a rejected one stays left',()=>{
+ const made=decidedView(),cards=CARDS.filter(c=>!c.ok).map(cardDecisionKey),fixes=otherCorrections(made.result).map(fixDecisionKey);
+ assert.deepEqual(cards,['card|8812|2026-11-02|S1','card|8812|2026-11-03|S1']);
+ assert.deepEqual(fixes,['fix|not-in-sheet|CMPL8812|','fix|name-other|ROW7|'],'a correction of one person on one date is a mismatch line, not listed here');
+ for(const key of [...cards,...fixes,'fix|no-column||2026-11-04','fix|mark|ROW3|2026-11-02'])assert.match(key,DECISION_KEY);
+ for(const key of ['<script>','card|x|2026-11-02|A','fix|Name|ROW1|','CMPL901001|2026-11-02|A|card'])assert.doesNotMatch(key,DECISION_KEY);
+ const none=checkCounts(made);
+ assert.deepEqual([none.left,none.cardsPassed,none.otherPassed,checkVerdict(none).text],[4,0,0,'MISMATCH: 4 problems left · 0 mismatches (one person on one date) · 0 sorted · 0 open · 2 other corrections (EMP. ID, name, site or mark) · 2 trip cards need attention']);
+ const some=checkCounts(made,{},{[cards[0]]:{decision:'pass'},[cards[1]]:{decision:'reject'},[fixes[0]]:{decision:'pass'},'card|1|2026-11-02|S1':{decision:'pass'}});
+ assert.deepEqual([some.left,some.cardsPassed,some.cardsRejected,some.otherPassed,some.otherRejected],[2,1,1,1,0],'a decision of a problem that is gone counts nowhere');
+ assert.deepEqual(checkVerdict(some),{tone:'bad',left:2,text:'MISMATCH: 2 problems left · 0 mismatches (one person on one date) · 0 sorted · 0 open · 2 other corrections (EMP. ID, name, site or mark), 1 passed · 2 trip cards need attention, 1 passed, 1 rejected'});
+ const all=checkCounts(made,{},Object.fromEntries([...cards,...fixes].map(key=>[key,{decision:'pass'}])));
+ assert.deepEqual(checkVerdict(all),{tone:'done',left:0,text:'ALL SORTED: 0 problems left · 0 mismatches (one person on one date) · 0 sorted · 0 open · 2 other corrections (EMP. ID, name, site or mark), 2 passed · 2 trip cards need attention, 2 passed'});
+ // An open mismatch line of Step 3 keeps the check open whatever is passed.
+ const withLine={...made,allLines:LINES.slice(0,1)};
+ assert.equal(checkVerdict(checkCounts(withLine,{},Object.fromEntries([...cards,...fixes].map(key=>[key,{decision:'pass'}])))).left,1);
+ // The counts kept for the list say the same when read back, and an older saved check (no such counts) reads as before.
+ assert.equal(checkVerdict(storedCounts(all)).tone,'done');
+ assert.equal(checkVerdict(storedCounts({mismatches:0,open:0,other:2,cardsAttention:6,datesCompared:30})).left,8);
+ const sheet=resultSheet(made,{decisions:{[cards[0]]:{decision:'pass'},[cards[1]]:{decision:'reject'}}});
+ assert.deepEqual(sheet.rows[0].slice(1,3),['3','To correct']);assert.match(sheet.rows[0][0],/^PROBLEMS LEFT/);
+ assert.deepEqual([sheet.rows.find(r=>r[0].startsWith('· passed on screen'))[1],sheet.rows.find(r=>r[0].startsWith('· rejected on screen'))[1]],['1','1']);
+ assert.equal(decisionWords({decision:'reject',by:'MOHIT CHADDA',remark:'Card of another person'}),'Rejected by MOHIT CHADDA · Card of another person');
+});
+
+test('a decision is kept with who, when and the description; it needs a description and is cleared again',async()=>{
+ const {checks}=fixture(),by=user('mohitchadda','MOHIT CHADDA');
+ const saved=await checks.save({scope:sasti,session:user('site.hr','Site HR'),body:body()});
+ const key='card|8812|2026-11-02|S1';
+ await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'pass',remark:'ok 1'}),400,/description \(at least 5 letters\)/);
+ await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'maybe',remark:'Checked with the site'}),400,/Pass or Reject/);
+ await refused(checks.decide({scope:sasti,session:by,id:saved.id,key:'<script>',decision:'pass',remark:'Checked with the site'}),400,/could not be decided/);
+ await refused(checks.decide({scope:majri,session:user('majri.hr'),id:saved.id,key,decision:'pass',remark:'Checked with the site'}),404,/not found/);
+ const passed=await checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'pass',remark:'  Contract driver,\n not on the sheet ',counts:{mismatches:0,open:0,cardsAttention:1,cardsPassed:1,left:0,datesCompared:3,salary:9}});
+ assert.deepEqual([passed.decisions[key].decision,passed.decisions[key].by,passed.decisions[key].remark,passed.decisions[key].at],['pass','MOHIT CHADDA','Contract driver, not on the sheet','2026-12-05T13:30:00.000Z']);
+ const listed=(await checks.list({scope:sasti,session:by}))[0];
+ assert.deepEqual([listed.counts.cardsPassed,listed.counts.left,listed.counts.salary],[1,0,undefined],'the counts for the list go with the decision');
+ assert.equal(checkVerdict(listed.counts).tone,'done');
+ const rejected=await checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'reject',remark:'Wrong Caliber ID on the card'});
+ assert.deepEqual([rejected.decisions[key].decision,Object.keys(rejected.decisions).length],['reject',1],'a second decision replaces the first');
+ assert.equal((await checks.list({scope:sasti,session:by}))[0].counts.cardsPassed,1,'without counts the kept counts stay');
+ assert.deepEqual((await checks.open({scope:sasti,session:by,id:saved.id})).decisions[key].remark,'Wrong Caliber ID on the card');
+ assert.deepEqual((await checks.decide({scope:sasti,session:by,id:saved.id,key,decision:''})).decisions,{});
+ await checks.remove({scope:everySite,session:admin,id:saved.id,reason:'Wrong file uploaded'});
+ await refused(checks.decide({scope:sasti,session:by,id:saved.id,key,decision:'pass',remark:'Checked with the site'}),409,/was deleted/);
+});
+
+test('the Pass / Reject window, the button and the green verdict as drawn',async()=>{
+ const {parts}=await savedScreen(),h=React.createElement,draw=(part,props)=>renderToStaticMarkup(h(part,props));
+ const fresh=draw(parts.DecisionDialog,{about:'CMPL8812 · RAM · 02-11-2026',problem:'Person not in the site sheet',onDecide(){},onCancel(){}});
+ assert.match(fresh,/role="dialog" aria-modal="true" aria-label="Pass or reject this problem"/);
+ assert.match(fresh,/<button type="button" class="ssc-ask-pass" disabled="">Pass<\/button><button type="button" class="ssc-ask-danger" disabled="">Reject<\/button>/,'Pass and Reject stay off until the description is written');
+ assert.ok(fresh.includes('Write at least '+DECISION_REMARK_MIN+' letters (0 so far).')&&fresh.includes('Person not in the site sheet'));
+ assert.doesNotMatch(fresh,/Clear the decision/);
+ const held={decision:'reject',by:'MOHIT CHADDA',at:'2026-12-06T07:00:00Z',remark:'Wrong Caliber ID on the card'};
+ const again=draw(parts.DecisionDialog,{about:'x',held,onDecide(){},onCancel(){}});
+ assert.ok(again.includes('Rejected by MOHIT CHADDA · Wrong Caliber ID on the card')&&again.includes('Clear the decision'));
+ assert.match(again,/<button type="button" class="ssc-ask-pass">Pass<\/button>/,'the description written before is there, so it can be passed at once');
+ assert.match(draw(parts.DecisionButton,{held:null,onOpen(){}}),/class="ssc-decide"[^>]*>Pass \/ Reject</);
+ assert.match(draw(parts.DecisionButton,{held:{...held,decision:'pass'},onOpen(){}}),/class="ssc-decide ssc-decide-pass"[^>]*>✓ Passed</);
+ assert.match(draw(parts.DecisionButton,{held,onOpen(){}}),/class="ssc-decide ssc-decide-reject"[^>]*>✗ Rejected</);
+ assert.match(draw(parts.VerdictLine,{verdict:{tone:'done',left:0,text:'ALL SORTED: 0 problems left'},saved:null}),/class="ssc-verdict ssc-verdict-done"[^>]*><strong>ALL SORTED: 0 problems left<\/strong>/);
+ const css=read('../src/site-sheet-trip-card.css'),page=read('../src/site-sheet-trip-card.jsx'),cards=read('../src/trip-card-verdict.jsx');
+ assert.match(css,/\.ssc-verdict\{[^}]*font-size:17px/);
+ assert.match(css,/\.ssc-verdict\.ssc-verdict-ok strong,\.ssc-verdict\.ssc-verdict-done strong\{font-size:34px;font-weight:800/,'nothing left: bold and double the size');
+ assert.match(css,/\.ssc-verdict\.ssc-verdict-ok,\.ssc-verdict\.ssc-verdict-done\{border-color:#15803d;background:#dff5e7/);
+ assert.match(css,/\.ssc-all-green \.tcv,\.ssc-all-green \.asc-result\{border:2px solid #15803d/);
+ assert.match(page,/className=\{'asc-page ssc-page'\+\(allGreen\?' ssc-all-green':''\)\}/);
+ assert.match(page,/decide=\{cardDecide\}/);assert.match(page,/const cardDecide=savedNow\?/,'only a saved check is decided');
+ assert.match(page,/savedChecksApi\.decide\(session,id,\{key,decision,remark,counts:checkCounts\(view,sortedLines,next\)\}\)/);
+ assert.match(page,/title=\{'Other corrections \(EMP\. ID, name, site or mark\) · '\+fixRows\.length\+' · '\+fixLeft\+' left'\}/);
+ assert.match(cards,/\(decide\?' · '\+left\+' left':''\)/);assert.match(cards,/onRowClick=\{decide\?r=>decide\.onOpen\(r\):undefined\}/,'pressing the problem opens the window');
+ assert.match(cards,/className=\{'tcv-tile '\+\(decide&&!left\?'ok':'bad'\)\}/,'the tile of what is left turns green at zero');
 });

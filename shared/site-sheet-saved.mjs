@@ -8,7 +8,8 @@ import {DAY_KINDS,SHEET_TABS,sheetDayLines} from './site-sheet-days.mjs';
 export const SAVED_BOOKS=SHEET_TABS.map(tab=>tab.key);
 export const DELETE_REASON_MIN=5,SORTED_MAX=20000;
 // The counts kept with a saved check, for the list (the lines themselves are worked out again when it is opened).
-export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending'];
+export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending',
+ 'cardsPassed','cardsRejected','otherPassed','otherRejected','left'];
 // The corrections that are one person on one date; every other kind is about the line itself (EMP. ID, name, site, mark).
 const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site'];
 
@@ -17,48 +18,79 @@ const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site'];
 export const lineSortKey=line=>[String(line.id||'').replace(/\s+/g,'').toUpperCase(),line.date,line.shift||'',line.kind].join('|');
 export const SORTED_KEY=/^[A-Z0-9._\/-]{1,40}\|\d{4}-\d{2}-\d{2}\|[A-Za-z0-9 ._-]{0,24}\|[A-Za-z]{1,16}$/;
 
+// Owner, 6 Dec 2026: "clicking on that problem, I will write the description, and if required, I will pass. If required,
+// I will reject ... it has to show me how many mismatches are left. Once the mismatch are zero, make everything green."
+// A trip card that needs attention and an "other correction" (EMP. ID, name, site, mark) are decided on a saved check:
+// Pass (accepted as it is, with a description: no longer left) or Reject (not accepted: it stays left until it is
+// corrected or passed). A mismatch line of Step 3 keeps its Sorted tick. decisions: {key: {decision, by, at, remark}}.
+export const DECISIONS=['pass','reject'],DECISION_REMARK_MIN=5,DECISIONS_MAX=20000;
+const idKey=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9._\/-]+/g,'').slice(0,40);
+const ISO_DATE=/^\d{4}-\d{2}-\d{2}$/;
+// One trip card attendance: the person's number, the date and the shift.
+export const cardDecisionKey=card=>['card',String(card.number||'').replace(/\D+/g,''),card.date,String(card.shift||'').replace(/[^A-Za-z0-9 ._-]+/g,'').slice(0,24)].join('|');
+// One other correction: its kind, the row of the saved sheet (the EMP. ID when it is not a line of the sheet), and the
+// date for the kinds that are one date.
+const DATED_FIXES=['mark','no-column','blank'];
+export const fixDecisionKey=fix=>['fix',fix.kind,Number(fix.row)>0?'ROW'+Number(fix.row):idKey(fix.id),DATED_FIXES.includes(fix.kind)&&ISO_DATE.test(String(fix.date))?fix.date:''].join('|');
+export const DECISION_KEY=/^(card\|\d{1,12}\|\d{4}-\d{2}-\d{2}\|[A-Za-z0-9 ._-]{0,24}|fix\|[a-z-]{1,24}\|[A-Z0-9._\/-]{0,48}\|(\d{4}-\d{2}-\d{2})?)$/;
+// The corrections that are not one person on one date (those are the mismatch lines of Step 3).
+export const otherCorrections=result=>(result?.corrections||[]).filter(fix=>!DAY_CORRECTIONS.includes(fix.kind));
+export const decisionWords=held=>!held?'':(held.decision==='pass'?'Passed':'Rejected')+(held.by?' by '+held.by:'')+(held.remark?' · '+held.remark:'');
+
 // What a comparison found, for the verdict and the list. view: siteSheetView(); sortedLines: {lineSortKey: tick}.
 // The day lines are of the whole sheet in the dates compared, every batch (view.allLines), so a batch chosen on screen
 // does not change the verdict of the check.
-export function checkCounts(view,sortedLines={}){
+export function checkCounts(view,sortedLines={},decisions={}){
  const {result}=view,lines=view.allLines||sheetDayLines(result),ticked=lines.filter(line=>sortedLines?.[lineSortKey(line)]).length;
  const of=kind=>lines.filter(line=>line.kind===kind).length;
  const other=Object.entries(result.counts||{}).reduce((sum,[kind,n])=>sum+(DAY_CORRECTIONS.includes(kind)?0:Number(n)||0),0);
+ const is=(key,what)=>decisions?.[key]?.decision===what;
+ const cards=(view.judged||[]).filter(card=>!card.ok).map(cardDecisionKey),fixes=otherCorrections(result).map(fixDecisionKey);
+ const cardsAttention=view.summary?.attention||0,cardsPassed=Math.min(cardsAttention,cards.filter(key=>is(key,'pass')).length),otherPassed=Math.min(other,fixes.filter(key=>is(key,'pass')).length);
  return {people:result.totals.people,judged:result.totals.judged,notJudged:result.totals.notJudged||0,mismatches:lines.length,sorted:ticked,open:lines.length-ticked,
   card:of('card'),noCard:of('noCard'),away:of('away'),uncounted:of('uncounted'),other,corrections:result.totals.corrections,
-  cardsOk:view.summary?.ok||0,cardsAttention:view.summary?.attention||0,datesCompared:result.dates.judged.length,datesPending:result.dates.pending.length};
+  cardsOk:view.summary?.ok||0,cardsAttention,datesCompared:result.dates.judged.length,datesPending:result.dates.pending.length,
+  cardsPassed,cardsRejected:cards.filter(key=>is(key,'reject')).length,otherPassed,otherRejected:fixes.filter(key=>is(key,'reject')).length,
+  left:lines.length-ticked+other-otherPassed+cardsAttention-cardsPassed};
 }
 // A sheet whose NAME column was not read: no name can be compared, and the result must say so, not "Same".
 export const namesNotRead=result=>Boolean(result?.rows?.length)&&result.rows.every(row=>!row.name);
 
 const many=(n,one,more=one+'s')=>n+' '+(n===1?one:more);
 // The verdict, said first on screen and on the RESULT sheet. tone: ok (nothing differs), done (every mismatch ticked
-// sorted), bad (something is open), none (no locked date could be compared).
+// sorted, every other correction and trip card passed), bad (something is left), none (no locked date could be compared).
+// left: the problems left = open mismatches + other corrections not passed + trip cards not passed (owner, 6 Dec 2026).
 export function checkVerdict(counts){
  const found=counts.mismatches+counts.other;
- if(!counts.datesCompared)return {tone:'none',text:'NOT COMPARED: no date of this sheet is locked in Pulse-II yet.'};
- if(!found&&!counts.cardsAttention)return {tone:'ok',text:'NO MISMATCH: every compared day of the '+many(counts.judged,'driver or operator','drivers and operators')+' agrees with the trip cards and log books.'};
- const parts=[many(counts.mismatches,'mismatch','mismatches')+' (one person on one date)',counts.sorted+' sorted',counts.open+' open'];
- if(counts.other)parts.push(many(counts.other,'other correction')+' (EMP. ID, name, site or mark)');
- if(counts.cardsAttention)parts.push(many(counts.cardsAttention,'trip card needs','trip cards need')+' attention');
- return {tone:counts.open||counts.other||counts.cardsAttention?'bad':'done',text:(counts.open||counts.other||counts.cardsAttention?'MISMATCH: ':'ALL SORTED: ')+parts.join(' · ')};
+ if(!counts.datesCompared)return {tone:'none',left:0,text:'NOT COMPARED: no date of this sheet is locked in Pulse-II yet.'};
+ if(!found&&!counts.cardsAttention)return {tone:'ok',left:0,text:'NO MISMATCH: every compared day of the '+many(counts.judged,'driver or operator','drivers and operators')+' agrees with the trip cards and log books.'};
+ const otherPassed=Math.min(counts.other,Number(counts.otherPassed)||0),cardsPassed=Math.min(counts.cardsAttention,Number(counts.cardsPassed)||0);
+ const left=counts.open+counts.other-otherPassed+counts.cardsAttention-cardsPassed;
+ const decided=(passed,rejected)=>[passed?passed+' passed':'',Number(rejected)?rejected+' rejected':''].filter(Boolean).map(words=>', '+words).join('');
+ const parts=[many(left,'problem')+' left',many(counts.mismatches,'mismatch','mismatches')+' (one person on one date)',counts.sorted+' sorted',counts.open+' open'];
+ if(counts.other)parts.push(many(counts.other,'other correction')+' (EMP. ID, name, site or mark)'+decided(otherPassed,counts.otherRejected));
+ if(counts.cardsAttention)parts.push(many(counts.cardsAttention,'trip card needs','trip cards need')+' attention'+decided(cardsPassed,counts.cardsRejected));
+ return {tone:left?'bad':'done',left,text:(left?'MISMATCH: ':'ALL SORTED: ')+parts.join(' · ')};
 }
 
 export const RESULT_FILLS={ok:'FF9FE0B0',done:'FF9FE0B0',bad:'FFFFC78A',none:'FFD9D9D9'};
 // The first sheet of the Excel: the verdict, then every check with its count and the sheet that lists it.
-export function resultSheet(view,{sortedLines={},fileName='',checkedAt=''}={}){
- const {result}=view,counts=checkCounts(view,sortedLines),verdict=checkVerdict(counts),lines=view.allLines||sheetDayLines(result);
+export function resultSheet(view,{sortedLines={},decisions={},fileName='',checkedAt=''}={}){
+ const {result}=view,counts=checkCounts(view,sortedLines,decisions),verdict=checkVerdict(counts),lines=view.allLines||sheetDayLines(result);
  const period=result.dates.compared.length?dmy(result.dates.compared[0])+' to '+dmy(result.dates.compared.at(-1)):'no date to compare';
  const title=result.site+' · '+(view.sheetBook||'All log books')+' · Site sheet against trip cards · RESULT · '+period;
  const say=n=>n?'To correct':'OK · none';
  const sheetOf={card:'Trip card, sheet not P',noCard:'Sheet P, no trip card',away:'Sheet P, no trip card',uncounted:'Card not counted'};
  const rows=[
+  ['PROBLEMS LEFT (open mismatches, and other corrections and trip cards not passed)',String(counts.left),counts.left?'To correct':'OK · none',''],
   ...DAY_KINDS.map(kind=>[kind.label,String(counts[kind.key]),say(counts[kind.key]),sheetOf[kind.key]]),
   ['Mismatches in all (one person on one date)',String(counts.mismatches),say(counts.mismatches),'Date x shift'],
   ['· ticked sorted on screen',String(counts.sorted),'',''],
   ['· still open',String(counts.open),say(counts.open),''],
   ['Other corrections (EMP. ID, name, site, mark not understood)',String(counts.other),say(counts.other),'Corrections'],
   ['Trip cards that need attention',String(counts.cardsAttention),say(counts.cardsAttention),'Needs attention'],
+  ['· passed on screen (trip cards and other corrections)',String(counts.cardsPassed+counts.otherPassed),'',''],
+  ['· rejected on screen: still to correct',String(counts.cardsRejected+counts.otherRejected),'',''],
   ['Trip cards matched to the sheet',String(counts.cardsOk),'OK','OK cards'],
   ['Employees in the sheet',String(counts.people),'','Attendance check'],
   ['Compared day by day (drivers and operators, or anyone with a duty in Pulse-II)',String(counts.judged),'','Attendance check'],
