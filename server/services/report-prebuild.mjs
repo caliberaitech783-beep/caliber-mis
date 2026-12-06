@@ -200,6 +200,9 @@ export function reportPrebuild({pool,ensure=async()=>{},now=()=>Date.now(),log=c
   // kept: the kept stores' figures (asked, found, written, failed, megabytes per family); the table's size is in nightly.
   // masters: how often the master lists' mark moved, how many of those kept the same key (no field the reports read
   // changed), the text reads, and the last change by list (createKeptMasters in manpower-report-api.mjs).
-  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm,kept:kept?.stats?.()??null,masters:kept?.masters?.()??null}),
+  stats:()=>({enabled:reportPrebuildEnabled(env),live:isLive(),running,nightly:lastClaim,lastRun,warm:lastWarm,kept:kept?.stats?.()??null,masters:kept?.masters?.()??null,
+   // weekPeople (6 Dec 2026): the register's weeks checked against the employee lists after an edit of them: how many kept
+   // their mark (same: the week stays kept), how many moved (built again), and builds that asked outside their list.
+   weekPeople:kept?.people?.()??null}),
  };
 }
