@@ -4,7 +4,7 @@
 import React from 'react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
 import {sheetTabName} from '../shared/site-sheet-days.mjs';
-import {checkVerdict,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
+import {checkVerdict,decisionWords,DELETE_REASON_MIN,DECISION_REMARK_MIN} from '../shared/site-sheet-saved.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {sheetApi} from './attendance-sheet-run.mjs';
 
@@ -17,6 +17,7 @@ export const savedChecksApi={
  save:(session,body)=>post(session,'',body).then(answer=>answer.check),
  checked:(session,id,counts)=>post(session,'/'+encodeURIComponent(id)+'/checked',{counts}).then(answer=>answer.check),
  sort:(session,id,key,sorted,remark)=>post(session,'/'+encodeURIComponent(id)+'/sorted',{key,sorted,remark}).then(answer=>answer.sortedLines||{}),
+ decide:(session,id,body)=>post(session,'/'+encodeURIComponent(id)+'/decided',body).then(answer=>answer.decisions||{}),
  remove:(session,id,reason)=>post(session,'/'+encodeURIComponent(id)+'/delete',{reason}).then(answer=>answer.check),
 };
 // The verdict of a saved check from the counts kept with it; the ticks made since count as sorted.
@@ -27,8 +28,37 @@ export function savedVerdict(check){
 
 // The verdict, said before anything else of a result.
 export function VerdictLine({verdict,saved}){
+ // Owner, 6 Dec 2026: nothing left (ok, done) is green, bold and double the size (.ssc-verdict-ok / -done strong).
  return <p className={'ssc-verdict ssc-verdict-'+verdict.tone} role="status"><strong>{verdict.text}</strong>
   {saved&&<span>Saved check no. {saved.id} · saved {when(saved.at)} by {saved.by}{saved.checkedAt&&saved.checkedAt!==saved.at?' · compared again '+when(saved.checkedAt):''}</span>}</p>;
+}
+
+// Owner, 6 Dec 2026: a problem (a trip card that needs attention, an other correction) is pressed, a description is
+// written, and it is passed or rejected. Pass: no longer left. Reject: it stays left until corrected or passed.
+export function DecisionButton({held,onOpen}){
+ return <button type="button" className={'ssc-decide'+(held?' ssc-decide-'+held.decision:'')} title={held?decisionWords(held)+' · '+when(held.at)+' · press to change':'Write the description, then Pass or Reject'}
+  onClick={event=>{event.stopPropagation();onOpen();}}>{!held?'Pass / Reject':held.decision==='pass'?'✓ Passed':'✗ Rejected'}</button>;
+}
+export function DecisionDialog({about,problem,held=null,min=DECISION_REMARK_MIN,busy=false,error='',onDecide,onCancel}){
+ const [text,setText]=React.useState(held?.remark||'');
+ const letters=text.replace(/[^\p{L}]/gu,'').length,short=letters<min;
+ return <div className="ssc-ask-back" onKeyDown={event=>{if(event.key==='Escape'&&!busy)onCancel();}}>
+  <section role="dialog" aria-modal="true" aria-label="Pass or reject this problem" className="ssc-ask">
+   <h3>Pass or reject this problem?</h3>
+   {about&&<p><b>{about}</b></p>}
+   {problem&&<p>{problem}</p>}
+   {held&&<p className={'ssc-decided ssc-decided-'+held.decision}>{decisionWords(held)} · {when(held.at)}</p>}
+   <label className="ssc-ask-field">Description<textarea autoFocus rows={3} maxLength={300} value={text} disabled={busy} onChange={event=>setText(event.target.value)}/></label>
+   <p className="ssc-ask-hint">{short?'Write at least '+min+' letters ('+letters+' so far).':'Pass: accepted as it is, no longer counted as left. Reject: not accepted, it stays left until it is corrected or passed.'}</p>
+   {error&&<p className="asc-error" role="alert">{error}</p>}
+   <div className="ssc-ask-buttons">
+    <button type="button" className="ssc-ask-pass" disabled={busy||short} onClick={()=>onDecide('pass',text.trim())}>{busy?'Saving…':'Pass'}</button>
+    <button type="button" className="ssc-ask-danger" disabled={busy||short} onClick={()=>onDecide('reject',text.trim())}>Reject</button>
+    {held&&<button type="button" className="ssc-ask-cancel" disabled={busy} onClick={()=>onDecide('','')}>Clear the decision</button>}
+    <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={onCancel}>Cancel</button>
+   </div>
+  </section>
+ </div>;
 }
 
 // The reason of a Delete and the remark of a Sorted tick are asked in the page's own window, not the browser's prompt.

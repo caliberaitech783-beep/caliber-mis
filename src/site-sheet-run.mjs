@@ -81,13 +81,13 @@ export function siteSheetView({sheet,data,site,from='',to='',logBook='',batch=''
 
 // The Excel of a selection: the site's own sheet coloured, the trip cards that need attention and the OK ones, the date by
 // shift sheets, then the corrections, who is not in the sheet and the summary.
-export function siteSheetWorkbook(view,{fileName='',build=buildXlsxSheetsWorkbook,checkedAt=formatDisplayDateTime(new Date()),resultFirst=false,sortedLines={}}={}){
+export function siteSheetWorkbook(view,{fileName='',build=buildXlsxSheetsWorkbook,checkedAt=formatDisplayDateTime(new Date()),resultFirst=false,sortedLines={},decisions={}}={}){
  const {result}=view,book=attendanceSheetWorkbook(result,{fileName,checkedAt});
  const choice=[view.logBook||'All log books',view.batch?'batch '+view.batch:''].filter(Boolean).join(' · ');
  // resultFirst (owner, 5 Dec 2026): the RESULT sheet opens the workbook, the verdict before the nine sheets of detail.
  const detail=[book.sheets[0],...cardSheets(view.judged,{title:result.site+' · '+choice,withSheet:true}),...sheetDaySheets(result,view.lines),...(view.sheetBook?[otherBookSheet(result)]:[]),...book.sheets.slice(1)];
  // With RESULT first, every other sheet gets a line at the top that goes back to it.
- const sheets=resultFirst?[resultSheet(view,{sortedLines,fileName,checkedAt}),...detail.map(sheet=>({...sheet,backTo:'RESULT'}))]:detail;
+ const sheets=resultFirst?[resultSheet(view,{sortedLines,decisions,fileName,checkedAt}),...detail.map(sheet=>({...sheet,backTo:'RESULT'}))]:detail;
  const siteSlug=result.site.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,''),compared=result.dates.compared;
  const tag=[view.logBook,view.batch].filter(Boolean).join('-').replace(/[^A-Za-z0-9]+/g,'-');
  return {title:book.title,blob:build(book.title,sheets),
