@@ -311,7 +311,9 @@ export function pickChanges(person,pick={}){
  return Object.entries(pick).some(([key,value])=>String(value??'')!==String(old[key]??''));
 }
 // PT state a site's people start on: the region's state (Maharashtra for WCL); any other state starts on None for HR to set.
-export function sitePtState(regionState){return regionState==='MH'?'Maharashtra':regionState==='MP'?'Madhya Pradesh':'None';}
+// NCL is Madhya Pradesh for PT (owner, 6 Dec 2026: "MP default for NCL"): its sites here, Jayant and Dudhichua, are in
+// Singrauli (MP), although the region list marks NCL as UP. regionCode: the region's code (REGION_DATA code).
+export function sitePtState(regionState,regionCode=''){return regionState==='MH'?'Maharashtra':regionState==='MP'||regionCode==='NCL'?'Madhya Pradesh':'None';}
 
 // ---- The salary master builds itself (owner, 30 Nov 2026: "i need not need the excel file to generate and upload ...
 // take the details of every employee from masters and build the salary generation form") ----
@@ -371,7 +373,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
  if(!scheme&&!skill)return null;
  const pay={scheme,skill,fixedSalary,origin:hrScheme||hrSkill?'hr':'rule'};
  const old=existing||{};
- return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState||ptState,...(mess||{messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0}),
+ return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState&&old.ptState!=='None'?old.ptState:ptState,...(mess||{messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0}),
   pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...(bank||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
   aadhaarLast4:old.aadhaarLast4||''};
 }

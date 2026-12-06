@@ -281,7 +281,7 @@ function EditOt({ask,person,site,locked,onChanged}){
  const days=Object.entries(person.days).filter(([,day])=>cardOtOf(day)>0).map(([date])=>date);
  const [date,setDate]=useState(days[0]||''),[ot,setOt]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  if(!days.length)return null;
- const day=person.days[date]||{},card=cardOtOf(day),choices=Array.from({length:card+1},(_,i)=>i);
+ const day=person.days[date]||{},card=cardOtOf(day),choices=Array.from({length:card},(_,i)=>i);
  const submit=async()=>{
   setBusy(true);setError('');
   try{
@@ -293,10 +293,10 @@ function EditOt({ask,person,site,locked,onChanged}){
  return <form className="am-form" onSubmit={e=>{e.preventDefault();void submit();}}>
   <h2>Edit OT days of a date</h2>
   {locked&&<p className="cr-refused">{WAITS_FOR_RERUN}</p>}
-  <p className="am-note">The trip cards give the OT of each date. HR may lower it here (for example 1 to 0), with a reason; it is saved at once, without an OTP. It can never be more than the trip cards give. Choose the cards' figure again to take the edit back.</p>
+  <p className="am-note">The trip cards give the OT of each date. HR may lower it here (for example 1 to 0), with a reason; it is saved at once, without an OTP. It can never be more than the trip cards give.</p>
   <div className="am-grid">
    <label>Date<select required value={date} onChange={e=>{setDate(e.target.value);setOt('');}}>{days.map(d=><option key={d} value={d}>{shortDate(d)} · cards {cardOtOf(person.days[d])} OT · now {person.days[d].ot||0}</option>)}</select></label>
-   <label>OT days for this date<select required value={ot} onChange={e=>setOt(e.target.value)}><option value="">Choose</option>{choices.map(n=><option key={n} value={n}>{n}{n===card?' (as the trip cards)':''}</option>)}</select></label>
+   <label>OT days for this date<select required value={ot} onChange={e=>setOt(e.target.value)}><option value="">Choose</option>{choices.map(n=><option key={n} value={n}>{n}</option>)}</select></label>
    <label>Reason (kept for audit)<input required minLength={OT_EDIT_REASON_MIN} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why the OT is lowered"/></label>
   </div>
   {day.otEdited&&<p className="am-note">Edited by {day.otEdited.by}: OT {day.otEdited.from} made {day.otEdited.to}. {day.otEdited.reason}</p>}

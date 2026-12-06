@@ -344,7 +344,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
  const m=key=>r=>r.master?.[key]??'';
  // Dropdowns on every line (owner, 30 Nov 2026): picks[number] holds what Office HR chose; nothing is saved until "Save".
  const [picks,setPicks]=useState({});
- const ptDefault=sitePtState(REGION_DATA.find(r=>r.sites.includes(site.site))?.state);
+ const ptRegion=REGION_DATA.find(r=>r.sites.includes(site.site)),ptDefault=sitePtState(ptRegion?.state,ptRegion?.code);
  const current=(r,key)=>picks[r.number]?.[key]!==undefined?picks[r.number][key]:r.master?.[key]??(key==='ptState'?ptDefault:'');
  const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value,...(key==='scheme'&&fixedScheme(value)?{skill:''}:{})}}));};
  const edit=site.role.prepare;
