@@ -124,11 +124,14 @@ export function summaryList(key,view){
  }
  if(key==='dates'){
   const of=(date,kind)=>lines.filter(line=>line.date===date&&line.kind===kind).length;
-  return {opens:'date',columns:[col('dateLabel','Date'),col('sheetP','Sheet P (people compared)'),col('withCard','With a trip card here'),col('card','Trip card, sheet not P'),col('noCard','Sheet P, no trip card'),col('away','Sheet P, card at another site'),col('uncounted','Sheet P, card not counted'),col('total','Mismatches')],
+  // "Sheet VTC, no VTC Training entry" (V in a site sheet is VTC; owner, 6 Dec 2026) is a column only when the check
+  // found such a line, as on the steps: a sheet with no V lists its dates as before. It counts in Mismatches.
+  const vtc=lines.some(line=>line.kind==='vtc');
+  return {opens:'date',columns:[col('dateLabel','Date'),col('sheetP','Sheet P (people compared)'),col('withCard','With a trip card here'),col('card','Trip card, sheet not P'),col('noCard','Sheet P, no trip card'),col('away','Sheet P, card at another site'),col('uncounted','Sheet P, card not counted'),...(vtc?[col('vtc','Sheet VTC, no VTC entry')]:[]),col('total','Mismatches')],
    rows:result.dates.judged.map(date=>{
     const cells=result.rows.filter(row=>row.judge).map(row=>row.cells.find(cell=>cell.date===date)).filter(Boolean);
-    const counts={card:of(date,'card'),noCard:of(date,'noCard'),away:of(date,'away'),uncounted:of(date,'uncounted')};
-    return {key:'date-'+date,date,dateLabel:dmy(date),sheetP:cells.filter(cell=>present(cell.mark)).length,withCard:cells.filter(cell=>cell.duties?.length).length,...counts,total:counts.card+counts.noCard+counts.away+counts.uncounted};
+    const counts={card:of(date,'card'),noCard:of(date,'noCard'),away:of(date,'away'),uncounted:of(date,'uncounted'),...(vtc?{vtc:of(date,'vtc')}:{})};
+    return {key:'date-'+date,date,dateLabel:dmy(date),sheetP:cells.filter(cell=>present(cell.mark)).length,withCard:cells.filter(cell=>cell.duties?.length).length,...counts,total:counts.card+counts.noCard+counts.away+counts.uncounted+(counts.vtc||0)};
    })};
  }
  if(key==='pending')return {opens:'',columns:[col('dateLabel','Date'),col('sheetP','P marks of the sheet waiting'),col('note','Why not compared')],

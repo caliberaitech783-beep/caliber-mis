@@ -267,6 +267,13 @@ test('the verdict is said first: no mismatch, mismatch with what is open, or all
  assert.deepEqual([half.sorted,half.open,checkVerdict(half).tone],[1,1,'bad']);
  assert.deepEqual(checkVerdict(checkCounts(view(LINES),ticks)),{tone:'done',left:0,text:'ALL SORTED: 0 problems left · 2 mismatches (one person on one date) · 2 sorted · 0 open'});
  assert.equal(checkVerdict(checkCounts(view([],{attention:1}))).tone,'bad','a trip card that needs attention is not "no mismatch"');
+ // No day differs, but something else is to correct: the three day figures are left out, so the verdict never reads
+ // "MISMATCH: … 0 mismatches · 0 sorted · 0 open" (owner's saved list, 6 Dec 2026). The problems left are still said first.
+ assert.deepEqual(checkVerdict(checkCounts(view([],{attention:1}))),{tone:'bad',left:1,text:'MISMATCH: 1 problem left · 1 trip card needs attention'});
+ assert.deepEqual(checkVerdict(checkCounts(view([],{other:2}))),{tone:'bad',left:2,text:'MISMATCH: 2 problems left · 2 other corrections (EMP. ID, name, site or mark)'});
+ assert.deepEqual(checkVerdict(checkCounts(view([],{other:1,attention:3}))),{tone:'bad',left:4,text:'MISMATCH: 4 problems left · 1 other correction (EMP. ID, name, site or mark) · 3 trip cards need attention'});
+ for(const counts of [checkCounts(view([])),checkCounts(view([],{attention:1})),checkCounts(view([],{other:2})),checkCounts(view(LINES)),checkCounts(view(LINES,{other:2})),checkCounts(view(LINES),ticks)])
+  assert.doesNotMatch(checkVerdict(counts).text,/\b0 mismatch/,'a verdict never says "0 mismatches"');
  assert.equal(checkVerdict({...clean,datesCompared:0}).tone,'none','no locked date: not compared, never "no mismatch"');
  for(const line of LINES)assert.match(lineSortKey(line),SORTED_KEY);
  assert.deepEqual(SAVED_BOOKS,['VLB','ELB','LMV','DLB','ALL']);
@@ -282,6 +289,8 @@ test('the RESULT sheet opens the Excel with the verdict and every check with its
  assert.deepEqual(row('Trip card present, sheet not P'),['Trip card present, sheet not P','1','To correct','Trip card, sheet not P']);
  assert.deepEqual(row('Sheet P, no trip card'),['Sheet P, no trip card','1','To correct','Sheet P, no trip card']);
  assert.deepEqual(row('Sheet P, trip card at another site').slice(1,3),['0','OK · none']);
+ // The fifth way (V in the sheet, no VTC Training entry; 6 Dec 2026) is a check like the others, said also when none was found.
+ assert.deepEqual(row('Sheet VTC, no VTC Training entry'),['Sheet VTC, no VTC Training entry','0','OK · none','Sheet VTC, no VTC entry']);
  assert.deepEqual(row('NOT compared day by day').slice(1,3),['4','Not checked: Pulse-II has no trip card attendance for them']);
  assert.deepEqual(row('Dates NOT compared').slice(1,3),['1','Not checked: lock the dates and check again']);
  assert.deepEqual(row('In Pulse-II Employee Master at this site, not in the sheet').slice(1,2),['2']);
@@ -443,12 +452,12 @@ test('a problem is passed or rejected: a passed one is no longer left, a rejecte
  for(const key of [...cards,...fixes,'fix|no-column||2026-11-04','fix|mark|ROW3|2026-11-02'])assert.match(key,DECISION_KEY);
  for(const key of ['<script>','card|x|2026-11-02|A','fix|Name|ROW1|','CMPL901001|2026-11-02|A|card'])assert.doesNotMatch(key,DECISION_KEY);
  const none=checkCounts(made);
- assert.deepEqual([none.left,none.cardsPassed,none.otherPassed,checkVerdict(none).text],[4,0,0,'MISMATCH: 4 problems left · 0 mismatches (one person on one date) · 0 sorted · 0 open · 2 other corrections (EMP. ID, name, site or mark) · 2 trip cards need attention']);
+ assert.deepEqual([none.left,none.cardsPassed,none.otherPassed,checkVerdict(none).text],[4,0,0,'MISMATCH: 4 problems left · 2 other corrections (EMP. ID, name, site or mark) · 2 trip cards need attention'],'no day differs: the three day figures are left out, never "0 mismatches" (6 Dec 2026)');
  const some=checkCounts(made,{},{[cards[0]]:{decision:'pass'},[cards[1]]:{decision:'reject'},[fixes[0]]:{decision:'pass'},'card|1|2026-11-02|S1':{decision:'pass'}});
  assert.deepEqual([some.left,some.cardsPassed,some.cardsRejected,some.otherPassed,some.otherRejected],[2,1,1,1,0],'a decision of a problem that is gone counts nowhere');
- assert.deepEqual(checkVerdict(some),{tone:'bad',left:2,text:'MISMATCH: 2 problems left · 0 mismatches (one person on one date) · 0 sorted · 0 open · 2 other corrections (EMP. ID, name, site or mark), 1 passed · 2 trip cards need attention, 1 passed, 1 rejected'});
+ assert.deepEqual(checkVerdict(some),{tone:'bad',left:2,text:'MISMATCH: 2 problems left · 2 other corrections (EMP. ID, name, site or mark), 1 passed · 2 trip cards need attention, 1 passed, 1 rejected'});
  const all=checkCounts(made,{},Object.fromEntries([...cards,...fixes].map(key=>[key,{decision:'pass'}])));
- assert.deepEqual(checkVerdict(all),{tone:'done',left:0,text:'ALL SORTED: 0 problems left · 0 mismatches (one person on one date) · 0 sorted · 0 open · 2 other corrections (EMP. ID, name, site or mark), 2 passed · 2 trip cards need attention, 2 passed'});
+ assert.deepEqual(checkVerdict(all),{tone:'done',left:0,text:'ALL SORTED: 0 problems left · 2 other corrections (EMP. ID, name, site or mark), 2 passed · 2 trip cards need attention, 2 passed'});
  // An open mismatch line of Step 3 keeps the check open whatever is passed.
  const withLine={...made,allLines:LINES.slice(0,1)};
  assert.equal(checkVerdict(checkCounts(withLine,{},Object.fromEntries([...cards,...fixes].map(key=>[key,{decision:'pass'}])))).left,1);

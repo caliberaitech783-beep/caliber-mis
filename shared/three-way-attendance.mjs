@@ -8,7 +8,7 @@
 //   bio-punch   the punches Pulse-II holds (machine direct + imported)
 // Drivers and operators only, as in the rest of this report: helpers, mechanics and staff keep no trip card.
 // Nothing is saved. Screens: src/trip-card-biopunch.jsx; the run: src/trip-card-biopunch-run.mjs.
-import {markKind,dmy} from './attendance-sheet-check.mjs';
+import {AWAY_SOURCES,markKind,dmy} from './attendance-sheet-check.mjs';
 import {isDriverOrOperator} from './trip-biometric-check.mjs';
 
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -62,10 +62,13 @@ export function personDays({cards,sheet=null,punches,people=[],dates,locked,all=
    const key=number+'|'+date,own=cardsOf.get(key)||[],m=sheet?.marks.get(key),p=punches.here.get(key),away=punches.away.get(key);
    const inSheet=Boolean(sheet?.people.has(number)),sheetHasDate=Boolean(sheet?.dates.has(date)),isLocked=locked.has(date);
    const sheetP=m?.kind==='present',card=own.length>0,bioFull=Boolean(p?.inTime&&p?.outTime),bioAny=Boolean(p);
+   // V in your sheet is VTC (owner, 6 Dec 2026: "yes v is vtc"): beside a VTC Training or OD entry, the day's only
+   // "trip card", your sheet and Pulse-II say the same. V beside a real trip card is "trip card, your sheet not P".
+   const sheetSame=sheetP||(m?.kind==='vtc'&&card&&own.every(c=>AWAY_SOURCES.includes(c.source)));
    const diffs=[];
    if(isLocked){
     if(sheet&&sheetHasDate&&sheetP&&!card&&all)diffs.push('sheetNoCard');
-    if(sheet&&card&&inSheet&&sheetHasDate&&!sheetP)diffs.push('cardNotP');
+    if(sheet&&card&&inSheet&&sheetHasDate&&!sheetSame)diffs.push('cardNotP');
     if(sheet&&card&&!inSheet)diffs.push('cardNotInSheet');
     if(card&&!bioAny)diffs.push(away?'punchAway':'cardNoBio');
     if(bioAny&&!card&&all)diffs.push('bioNoCard');
@@ -82,8 +85,8 @@ export function personDays({cards,sheet=null,punches,people=[],dates,locked,all=
     cardSays:!isLocked?'Date not locked':card?uniq(own.map(c=>c.shiftLabel)).join(' + ')+' · '+uniq(own.flatMap(c=>c.logBooks)).join(' + ')+' · '+sources.map(s=>SOURCE_SHORT[s]||s).join(' + '):'No trip card',
     card,sources,logBook:uniq(own.flatMap(c=>c.logBooks)).join(' + '),books:uniq(own.map(c=>c.books)).join('; '),doors:uniq(own.map(c=>c.doors)).join('; '),
     bioSays:p?(p.inTime||'—')+' → '+(p.outTime||'—'):away?'At '+text(away.site)+' '+(away.inTime||'—')+' → '+(away.outTime||'—'):'No punch',bioIn:text(p?.inTime),bioOut:text(p?.outTime),bioAny,bioFull,
-    diffs,agree:!diffs.length&&isLocked&&card&&bioFull&&(!sheet||sheetP),
-    result:!diffs.length?(isLocked&&card&&bioFull&&(!sheet||sheetP)?(sheet?'All three agree':'Trip card and bio-punch agree'):!isLocked?'Date not locked yet':'No difference'):diffs.map(d=>DAY_DIFFERENCES.find(x=>x.key===d).label).join(' · ')});
+    diffs,agree:!diffs.length&&isLocked&&card&&bioFull&&(!sheet||sheetSame),
+    result:!diffs.length?(isLocked&&card&&bioFull&&(!sheet||sheetSame)?(sheet?'All three agree':'Trip card and bio-punch agree'):!isLocked?'Date not locked yet':'No difference'):diffs.map(d=>DAY_DIFFERENCES.find(x=>x.key===d).label).join(' · ')});
   }
  }
  return lines.sort((a,b)=>a.date.localeCompare(b.date)||Number(a.agree)-Number(b.agree)||a.name.localeCompare(b.name));
@@ -129,7 +132,9 @@ export function pulseSheet({lines,sheet=null,dates,locked,title}){
    const value=code(l)||'A';
    if(sheet&&sheet.people.has(p.number)&&sheet.dates.has(date)){
     const mine=sheet.marks.get(p.number+'|'+date),sheetP=mine?.kind==='present';
-    fills[4+i]=sheetP&&!l?.card?'missing':!sheetP&&l?.card?'extra':sheetP&&l?.card?'same':'';
+    // V (VTC) in your sheet beside a VTC Training or OD entry is the same, as in personDays.
+    const vtcSame=mine?.kind==='vtc'&&Boolean(l?.card)&&l.sources.every(source=>AWAY_SOURCES.includes(source));
+    fills[4+i]=sheetP&&!l?.card?'missing':vtcSame?'same':!sheetP&&l?.card?'extra':sheetP&&l?.card?'same':'';
    }
    if(!fills[4+i]&&l?.bioAny&&!l.card)fills[4+i]='punch';
    if(!fills[4+i])delete fills[4+i];

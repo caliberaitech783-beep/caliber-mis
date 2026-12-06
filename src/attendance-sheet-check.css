@@ -10,6 +10,12 @@
 .asc-upload.busy{opacity:.6;cursor:progress}
 .asc-upload input{display:none}
 .asc-run:disabled{opacity:.5;cursor:not-allowed}
+/* "Month of this sheet" (src/sheet-month-ask.jsx): asked when the date headings of the Excel are only day numbers. */
+.asc-month{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;align-self:stretch;padding:12px 14px;border:2px solid #d46a00;border-radius:10px;background:#fff4e6;color:#3b2410}
+.asc-month p{flex-basis:100%;margin:0;line-height:1.45}
+.asc-month label{display:flex;flex-direction:column;gap:5px;min-width:min(240px,100%);font-weight:700}
+.asc-month select{font-weight:400}
+.asc-month .asc-hint{color:#5a2b00}
 .asc-note{margin:0;padding:8px 12px;border:1px solid #d9cdee;border-radius:8px;background:#f3eefb;color:#3d2a5c;overflow-wrap:anywhere}
 .asc-hint{margin:0;color:var(--muted,#665e75);font-size:13px}
 .asc-error{margin:0;color:#a31f20;font-weight:600;overflow-wrap:anywhere}

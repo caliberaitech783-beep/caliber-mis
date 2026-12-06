@@ -22,7 +22,7 @@ export const sheetFixesApi={
  giveRequest:(session,id,body)=>post(session,id,'/give-id/request',body).then(answer=>answer.request),
  giveVerify:(session,id,body)=>post(session,id,'/give-id/verify',body),
 };
-const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',book:'teal',skip:'grey'};
+const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',book:'teal',skip:'grey'};
 const col=(key,label,extra={})=>({key,label,value:r=>r[key]===''||r[key]===undefined||r[key]===null?'—':r[key],...extra});
 
 // The count table: every line has its Sr. No., and its figure is a button that opens the list behind it.

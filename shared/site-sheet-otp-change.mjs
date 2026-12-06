@@ -29,6 +29,9 @@ export const SHEET_CHANGE_MAX=100;
 export const SHEET_CHANGE_REASON_MIN=10;
 export const SHEET_CHANGE_OTP_LINES=25;
 export const SHEET_CHANGE_KINDS=['card','noCard','away','uncounted'];
+// A line that is never changed with the OTP, with why. Brown, "sheet VTC, no VTC Training entry" (6 Dec 2026): a Present
+// entry is not a VTC Training entry, so the day is put right where VTC Training is saved, or in the sheet.
+export const SHEET_NO_CHANGE={vtc:'A VTC day is not changed here: save the VTC Training entry on VLB Manual or ELB Manual > VTC Training, or correct the sheet.'};
 export const SHEET_CHANGE_SOURCE='Site Sheet vs Trip Card';
 const SHIFT_CODE={A:'S1',B:'S2',C:'S3',DAY:'D',NIGHT:'N',S1:'S1',S2:'S2',S3:'S3',D:'D',N:'N'};
 const text=value=>String(value??'').trim();
@@ -38,6 +41,7 @@ export const sheetShiftCode=shift=>shift===UNKNOWN_SHIFT?'':SHIFT_CODE[text(shif
 // What a ticked line does: {ops:[{where:'here'|'away',mark:'present'|'absent',shift}]} or {error}.
 export function sheetLineOps({kind,to,shift}){
  const code=sheetShiftCode(shift);
+ if(SHEET_NO_CHANGE[kind])return {error:SHEET_NO_CHANGE[kind]};
  if(!SHEET_CHANGE_KINDS.includes(kind)||(to!=='P'&&to!=='A'))return {error:'Choose Make Present or Make Absent.'};
  if(to==='P'){
   if(kind==='card')return {error:'Pulse-II already has this person present on a trip card. Nothing to make Present.'};
