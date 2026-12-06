@@ -57,7 +57,7 @@ test('the download template has the exact upload columns, a blank entry sheet an
  const sheets=correctionTemplateSheets();
  assert.deepEqual(sheets.map(sheet=>sheet.name),['Corrections','Example - do not upload','Instructions']);
  assert.deepEqual(sheets[0].columns.map(column=>column.label),CORRECTION_SHEET_HEADINGS);
- assert.deepEqual(sheets[0].rows,[]);assert.equal(sheets[0].includeSerial,false);
+ assert.deepEqual(sheets[0].rows,[]);assert.equal(sheets[0].columns[0].key,'__rowNumber');
  assert.match(sheets[1].headerRows[0][0],/EXAMPLE ONLY.*do not upload/i);
  assert.deepEqual(sheets[1].rows[0],['CMLL20658','09-11-2026','P','3','Biometric punch was not recorded']);
  assert.match(sheets[2].rows.map(row=>row.join(' ')).join('|'),/DD-MM-YYYY.*only A.*1 to 6.*Minimum 10.*one row per Employee ID and date/i);

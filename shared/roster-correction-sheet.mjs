@@ -17,11 +17,13 @@ const HEADINGS={
 };
 export const CORRECTION_SHEET_HEADINGS=['Employee ID','Date','Change to (A or P)','Reason (1 to 6)','Remark'];
 export function correctionTemplateSheets(){
- const columns=CORRECTION_SHEET_HEADINGS.map(label=>({label,text:true}));
+ // Owning the report builder's serial contract key on the first external field keeps
+ // the upload schema at exactly five columns without changing any other report export.
+ const columns=CORRECTION_SHEET_HEADINGS.map((label,index)=>({key:index===0?'__rowNumber':undefined,label,text:true}));
  return [
-  {name:'Corrections',title:'Final Attendance Correction Upload',includeSerial:false,headerRows:[['Fill this sheet, then upload it in Final Attendance. One employee and date per row.'],['Date: DD-MM-YYYY · Change to: A or P · Reason: 1 to 6 · Remark: minimum 10 characters.']],columns,rows:[]},
-  {name:'Example - do not upload',title:'Example only — copy the format, not this row',includeSerial:false,headerRows:[['EXAMPLE ONLY — do not upload this sheet. Enter real corrections in the Corrections sheet.']],columns,rows:[['CMLL20658','09-11-2026','P','3','Biometric punch was not recorded']]},
-  {name:'Instructions',title:'How to complete the correction template',includeSerial:false,columns:[{label:'Field',text:true},{label:'Rule',text:true}],rows:[
+  {name:'Corrections',title:'Final Attendance Correction Upload',headerRows:[['Fill this sheet, then upload it in Final Attendance. One employee and date per row.'],['Date: DD-MM-YYYY · Change to: A or P · Reason: 1 to 6 · Remark: minimum 10 characters.']],columns,rows:[]},
+  {name:'Example - do not upload',title:'Example only — copy the format, not this row',headerRows:[['EXAMPLE ONLY — do not upload this sheet. Enter real corrections in the Corrections sheet.']],columns,rows:[['CMLL20658','09-11-2026','P','3','Biometric punch was not recorded']]},
+  {name:'Instructions',title:'How to complete the correction template',columns:[{key:'__rowNumber',label:'Field',text:true},{label:'Rule',text:true}],rows:[
    ['Employee ID','Required. Must match the HR Employee ID on this site roster.'],
    ['Date','Required. Use DD-MM-YYYY and a date in the selected roster month.'],
    ['Change to (A or P)','Required. Enter only A (Absent) or P (Present).'],
