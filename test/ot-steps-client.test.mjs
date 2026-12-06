@@ -1,19 +1,12 @@
-// OT & Multiple Duties asks the server for the steps on screen (Stage 2b of "every report ready at 4 a.m.", 4 Dec 2026):
-// src/ot-steps-client.mjs, and the screen (src/manpower-reports.jsx) that no longer downloads the whole OT answer of the
-// dates (about 143 MB on live for a month of every site).
+// src/ot-steps-client.mjs: the server asker of the OT & Multiple Duties steps (Stage 2b of "every report ready at 4 a.m.",
+// 4 Dec 2026). From 4 to 6 Dec 2026 the screen asked the server for the steps of every press with it. Since 6 Dec 2026 the
+// screen downloads its reading once and works the steps out in the browser (src/ot-steps-browser.mjs,
+// test/ot-steps-browser.test.mjs; owner: "do the same old way for loading chart also and all the connected report"), so no
+// screen uses this asker; it stays in place with the route it asks (POST /api/reports/manpower/ot-steps).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import React from 'react';
-import {transformWithOxc} from 'vite';
 import {otStepsBody,askOtSteps,createOtAsker,otFiltersKey} from '../src/ot-steps-client.mjs';
-import {otStepsStub,otAskStub} from './helpers/ot-steps-stub.mjs';
-import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
-import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
-import {compactLogBookLabel} from '../shared/log-book-labels.mjs';
-import {canonicalSiteName} from '../shared/site-location.mjs';
-import * as filterOptions from '../shared/report-filter-options.mjs';
-import * as otUnits from '../src/ot-duty-units.mjs';
 
 const F={from:'2026-11-01',to:'2026-11-30',site:'Jayant OC',shift:'S1',batch:'',employee:'',asset:'V12'};
 
@@ -120,103 +113,4 @@ test('a newer press aborts the older; the older answer is never kept',async()=>{
  assert.deepEqual([pending[4].signal.aborted,asker.state.busy],[true,false]);
  pending[4].resolve({view:{late:true}});
  assert.equal(await c,false);assert.deepEqual(asker.state.answer.view,{siteKey:'sasti ob'});
-});
-
-// The screen, rendered without React (as test/ot-shift-drivers.test.mjs does), with the hook stood in by a stub.
-const ReportSection=()=>null,OtReviewDialog=()=>null;
-const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);};visit(tree);return found;};
-async function screen(initial,extra={}){
- const source=readFileSync(new URL('../src/manpower-reports.jsx',import.meta.url),'utf8');
- const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),'manpower-reports.jsx',{jsx:{runtime:'classic'}});
- const slots=[...initial];let cursor=0;
- const environment={...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement('table',rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,compactLogBookLabel,canonicalSiteName,OPERATIONAL_START:'2026-11-01',monthStartDate:d=>d.slice(0,8)+'01',React,
-  OtReviewDialog,otStepsBody,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value];},...extra};
- const render=new Function(...Object.keys(environment),code+';return ManpowerReports')(...Object.values(environment));
- return (props={})=>{cursor=0;return render({session:{token:'test'},reportId:'ot',onSelect:()=>{},ReportSection,...props});};
-}
-const filters={from:'2026-11-01',to:'2026-11-02',site:'',shift:'',batch:'',employee:'',asset:''};
-const duty=(key,date,shift,flag,site='Jayant OC',siteKey='jayant ob')=>({id:key+date+shift,date,shift,site,siteKey,employeeKey:key,employeeId:key,caliberCode:'C'+key,employeeName:'Driver '+key,category:'Volvo Driver',equipment:'Volvo Tippers',doors:'V'+key,makeModel:'Volvo FMX',logBooks:['VLB'],logBook:'VLB',flag,flagLabel:flag,others:'',hours:8,trips:5,books:'CARD-'+key+'-'+date+'-'+shift,batches:'B'});
-// E1: red, Shift A + Shift B on 01-11. E3: a REVIEW duty on 02-11 Shift A, and a normal Shift C the night before. S1 at Sasti OC.
-const otDuties=[duty('E1','2026-11-01','S1','red'),duty('E1','2026-11-01','S2','red'),duty('E3','2026-11-01','S3','normal'),duty('E3','2026-11-02','S1','review'),duty('S1','2026-11-01','S1','normal','Sasti OC','sasti ob')];
-const event=(id,key,severity,shifts)=>({id,employeeKey:key,siteKey:'jayant ob',site:'Jayant OC',severity,reason:severity.toUpperCase(),logBook:'VLB',logBooks:['VLB'],shifts,combinedHours:16,books:'CARD'});
-const payload={generatedAt:'2026-11-28T10:00:00Z',ot:[event('c1','E1','red','2026-11-01 S1; 2026-11-01 S2'),event('c2','E3','review','2026-11-02 S1')],otDuties,
- otSites:[{site:'Jayant OC',siteKey:'jayant ob'},{site:'Sasti OC',siteKey:'sasti ob'}],
- exceptions:[{id:'x',date:'2026-11-01',site:'Sasti OC',siteKey:'sasti ob',shift:'S1',logBook:'VLB',reason:'Equipment master match is missing.'}],notes:['How the OT is counted.'],options:{}};
-const blank={key:'',data:null,error:''},closed={siteKey:'',filter:'',scope:false,date:'',shift:'',equipment:'',flag:''};
-// State slots: filters, data, error, busy, refresh, options, autoHide, filtersOpen, logBook, tally, driverOpen, pick, otPick,
-// mpPick, rcPick, pfPick, mpCards, stepSorts, the OT sub-tab and its Shift-wise steps.
-const slotsFor=({otPick=closed,logBook='',otMode=''}={})=>[filters,null,'',false,0,{},false,false,logBook,blank,'',undefined,otPick,undefined,undefined,undefined,undefined,{},otMode];
-const recorder=(answer=otStepsStub(()=>payload))=>{const asked=[];const hook=args=>{asked.push(args);return answer(args);};hook.asked=asked;return hook;};
-const section=(tree,category)=>nodes(tree,ReportSection).find(n=>n.props.category===category)?.props;
-const categories=tree=>nodes(tree,ReportSection).map(n=>n.props.category);
-
-test('the OT tab asks for no whole answer',async()=>{
- // Effects run as the screen draws, and every fetch is written down.
- const fetched=[],useOtSteps=recorder();
- const fetch=url=>{fetched.push(String(url));return new Promise(()=>{});};
- const view=await screen(slotsFor(),{fetch,useOtSteps,useEffect:effect=>{effect();}});
- view();
- assert.deepEqual(fetched.filter(url=>url.startsWith('/api/reports/manpower?')),[],'no /api/reports/manpower?…view=ot read');
- const last=useOtSteps.asked.at(-1);
- assert.deepEqual([last.enabled,last.mode,last.logBook,last.token,last.filters.from,last.filters.to],[true,'dates','','test','2026-11-01','2026-11-02']);
- assert.deepEqual(categories(view()),['manpower-ot-sites'],'Step 1 is drawn from the answer');
- // Every other tab leaves the OT asks off.
- const other=await screen([filters,null,'',false,0,{}],{fetch,useOtSteps});
- other({reportId:'attendance'});
- assert.equal(useOtSteps.asked.at(-1).enabled,false);
-});
-
-test('a sub-tab switch shows no step of the other sub-tab while its answer is on its way; a log book shows the steps it was answered for',async()=>{
- const stub=otStepsStub(()=>payload);
- const waiting=args=>({...stub({...args,mode:'dates',logBook:'VLB'}),busy:true});
- const shift=await screen(slotsFor({otMode:'shift'}),{useOtSteps:waiting});
- assert.deepEqual(categories(shift()),[],'Date by shift answered: Shift-wise shows none of it');
- assert.ok(nodes(shift(),'p').some(n=>n.props.role==='status'),'it says it is loading');
- const dates=await screen(slotsFor({logBook:''}),{useOtSteps:waiting});
- const books=nodes(dates(),'div').find(n=>n.props['aria-label']==='Log book');
- assert.deepEqual(nodes(books,'button').filter(n=>n.props['aria-pressed']).map(n=>n.props.children),['VLB'],'the steps on screen are the VLB ones until the new answer comes');
- assert.match(section(dates(),'manpower-ot-sites').title,/ · VLB$/);
-});
-
-test('the Dhruv files ask the server for the lines of Step 2',async()=>{
- const askOtSteps=otAskStub(()=>payload),files=[];
- const view=await screen(slotsFor({otPick:{...closed,siteKey:'jayant ob'}}),{useOtSteps:recorder(),askOtSteps,downloadOtDayFile:file=>{files.push(file);return {name:'x.xlsx'};}});
- const dhruv=section(view(),'manpower-ot-dates').extraExports;
- assert.deepEqual(dhruv.map(d=>d.label),['Dhruv-1','Dhruv-2']);
- assert.deepEqual(await dhruv[1].run(),{name:'x.xlsx'});
- const body=askOtSteps.asked[0];
- assert.deepEqual([body.mode,body.logBook,body.dayFile,body.pick.siteKey,body.pick.filter],['dates','',true,'jayant ob','']);
- assert.deepEqual(files.map(f=>[f.mode,f.lines.map(r=>r.id),f.dates,f.siteLabel,f.allSites,f.from,f.to]),
-  [['dhruv-2',otDuties.filter(r=>r.siteKey==='jayant ob').map(r=>r.id),['2026-11-01','2026-11-02'],'Jayant OC',false,'2026-11-01','2026-11-02']]);
-});
-
-test('the review dialog opens once the linked duties of its row have come, and a resolution asks the steps again',async()=>{
- const askOtSteps=otAskStub(()=>payload),useOtSteps=recorder();
- const view=await screen(slotsFor({otPick:{...closed,siteKey:'jayant ob',scope:true,date:'2026-11-02',shift:'S1',equipment:'*'}}),{useOtSteps,askOtSteps});
- const drivers=section(view(),'manpower-ot-drivers'),row=drivers.rows.find(r=>r.flag==='review');
- assert.equal(nodes(view(),OtReviewDialog).length,0);
- drivers.columns.find(c=>c.key==='resolve').render(row).props.onClick();
- assert.equal(nodes(view(),OtReviewDialog).length,0,'not before its linked duties have come');
- assert.ok(nodes(view(),'p').some(n=>n.props.role==='status'&&/linked duties/.test([].concat(n.props.children).join(''))));
- assert.deepEqual([askOtSteps.asked[0].linked,askOtSteps.asked[0].mode],[row.id,'dates']);
- await tick();
- const dialog=nodes(view(),OtReviewDialog)[0];
- assert.equal(dialog.props.row.id,row.id);
- assert.deepEqual(dialog.props.lines.map(r=>r.id),['E32026-11-01S3','E32026-11-02S1'],'the same driver a day either side');
- const before=useOtSteps.asked.at(-1).again;
- dialog.props.onResolved();
- view();
- assert.equal(useOtSteps.asked.at(-1).again,before+1,'the steps are asked again, with the resolution');
-});
-
-test('the list for the MIS team is asked when it is opened',async()=>{
- const useOtSteps=recorder();
- const view=await screen(slotsFor(),{useOtSteps});
- const line=()=>nodes(view(),'details').find(n=>n.props.className==='mp-notes mp-review');
- assert.equal(nodes(line(),'summary')[0].props.children.join(''),'1 saved card needs correction (list for the MIS team)','the count comes with every answer');
- assert.equal(nodes(line(),ReportSection).length,0,'the list is not sent until asked');
- assert.equal(useOtSteps.asked.at(-1).exceptions,false);
- line().props.onToggle({currentTarget:{open:true}});
- assert.deepEqual(nodes(line(),ReportSection).map(n=>[n.props.category,n.props.rows.map(r=>r.id)]),[['manpower-review',['x']]]);
- assert.equal(useOtSteps.asked.at(-1).exceptions,true);
 });

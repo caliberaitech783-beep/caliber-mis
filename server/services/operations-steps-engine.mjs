@@ -5,8 +5,8 @@
 // database as unparsed text and passes it on. If no worker can run, the same engine runs on the main thread, as before.
 import {threadId} from 'node:worker_threads';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
-import {normalise,filterRecords,reportRecords,buildOperationReport,effectiveOperationFilters,operationFilterOptions} from '../../src/operations-report-model.mjs';
-import {stepItems,stepLevels} from '../../src/saved-report-steps-model.mjs';
+import {normalise} from '../../src/operations-report-model.mjs';
+import {stepReport,stepAnswer} from '../../src/saved-report-steps-answer.mjs';
 import {operationsRecordsFromTexts} from './operations-day-store.mjs';
 
 export const STEP_READING_MS=3*60000;
@@ -29,12 +29,8 @@ export function createStepsEngine({now=()=>Date.now(),readingMs=STEP_READING_MS}
   const key=JSON.stringify([id,filters,monthly]);
   let built=reading.reports.get(key);
   if(built)return built;
-  const effective=effectiveOperationFilters(id,filters),data={assets:reading.assets,shifts:reading.shifts,cards:reading.cards};
-  const selected=reportRecords(id,filterRecords(reading.all,effective));
-  const report=buildOperationReport(id,selected,{...data,filters:effective,monthly});
-  const items=stepItems(id,{records:selected,cards:reading.cards,report,assets:reading.assets,shifts:reading.shifts});
-  const build=opened=>buildOperationReport(id,id==='scans'?selected:opened,{...data,...(id==='scans'?{cards:opened}:{}),filters:effective,monthly});
-  built={selected,report,items,build};
+  // The arithmetic is src/saved-report-steps-answer.mjs, which the browser uses too (6 Dec 2026).
+  built=stepReport(reading,id,filters,monthly);
   reading.reports.set(key,built);
   while(reading.reports.size>MAX_REPORTS)reading.reports.delete(reading.reports.keys().next().value);
   return built;
@@ -45,14 +41,16 @@ export function createStepsEngine({now=()=>Date.now(),readingMs=STEP_READING_MS}
   prune();
   const reading=readings.get(key);
   if(!reading)return {missing:true};
-  const {selected,report,items,build}=reportOf(reading,id,filters,monthly);
-  return {
-   totals:{logbooks:selected.length,assets:new Set(selected.map(r=>r.assetId)).size,trips:selected.reduce((s,r)=>s+r.tripsTotal,0),reportRows:report.rows.length},
-   note:report.note||'',scanConnected:reading.scanConnected,
-   ...(options?{options:operationFilterOptions(reading.all,{cards:reading.cards,assets:reading.assets,shifts:reading.shifts},filters)}:{}),
-   levels:stepLevels(id,{items,report,build},open),stats:reading.stats,thread:threadId};
+  return {...stepAnswer(reading,reportOf(reading,id,filters,monthly),{id,filters,open,options}),stats:reading.stats,thread:threadId};
  }
- return {load,answer,prune,held:()=>readings.size};
+ // The reading itself for a browser that works the steps out (owner, 6 Dec 2026: the old way): the step records of the
+ // dates inside the caller's sites, in the reading's order, with the scanned cards when the Scans report asks, as the
+ // bytes of their JSON. Parsed, cut to the sites and written here, off the main thread; nothing is kept.
+ function download({texts,scope,cards=[]}){
+  const records=operationsRecordsFromTexts(texts).filter(r=>siteAllowed(scope,r.data.location));
+  return {count:records.length,body:new TextEncoder().encode(JSON.stringify({records,cards})),thread:threadId};
+ }
+ return {load,answer,download,prune,held:()=>readings.size};
 }
 
 // The main thread's side: one worker thread holding the engine, started on first use. A worker that cannot start or

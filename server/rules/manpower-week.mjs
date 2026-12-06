@@ -55,7 +55,12 @@ export function otAnswerOf({days,filters,scope,generatedAt=new Date().toISOStrin
  const report=joinOtDays(days.map(({date,json})=>({window:{from:date,to:date},report:JSON.parse(unpackJson(json))})),filters),allowed=site=>siteAllowed(scope,site);
  return {...report,otSites:report.otSites.filter(s=>allowed(s.site)),attendanceSites:report.attendanceSites.filter(s=>allowed(s.site)),attendanceShifts:report.attendanceShifts.filter(s=>allowed(s.siteKey)),generatedAt};
 }
-export const otAnswerJson=input=>JSON.stringify(otAnswerOf(input));
+// fields (the reading a browser works the OT steps out from, view=ot&parts=steps): only those fields of the answer are
+// written, in that order; without it the whole answer, as before.
+export const otAnswerJson=({fields,...input})=>{
+ const answer=otAnswerOf(input);
+ return JSON.stringify(Array.isArray(fields)?Object.fromEntries(fields.filter(field=>field in answer).map(field=>[field,answer[field]])):answer);
+};
 // The Manpower by Category counts of a month's card keys (JSON text of the joined weeks' details lines).
 export const manpowerCellsOf=detailsJson=>manpowerCategoryCells(typeof detailsJson==='string'?JSON.parse(detailsJson):detailsJson);
 // The four Manpower views kept a week at a time (Stage 2 of "every report ready at 4 a.m.", 4 Dec 2026): a week is built

@@ -95,11 +95,13 @@ test('the shared reading is kept for the lane\'s short window only',async t=>{
 test('the screens ask for the log books only for Trip Timing and Loading Equipment-wise, each kind of reading held apart',async()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
  assert.match(source,/const OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading'\]\);/);
- assert.match(source,/const parts=OPERATIONS_LOGBOOKS_ONLY\.has\(id\)\?'logbooks':'';/);
+ // 6 Dec 2026: a step report within a month of dates downloads the step reading, a kind of its own, held apart too.
+ assert.match(source,/const parts=OPERATIONS_LOGBOOKS_ONLY\.has\(id\)\?'logbooks':here\?\(id==='scans'\?STEP_PARTS_CARDS:STEP_PARTS\):'';/);
  assert.match(source,/operationsData\(filters\.from,filters\.to,session\.token,reload>0,parts\)/);
  // stepped and requirements: since 18 Nov 2026 the step reports read through the step reading and the commercial ones read nothing.
  // served: since 3 Dec 2026 Trip Timing and Loading (Chart) ask the server for their steps (test/timing-steps-screens.test.mjs).
- assert.match(source,/\},\[filters\.from,filters\.to,session\.token,reload,valid,parts,stepped,served,Boolean\(requirements\[id\]\)\]\);/,'moving from Trip Timing to another report reads again');
+ // here: since 6 Dec 2026 a step report within a month of dates reads its reading here too and works its steps out in the browser.
+ assert.match(source,/\},\[filters\.from,filters\.to,session\.token,reload,valid,parts,stepped,served,here,Boolean\(requirements\[id\]\)\]\);/,'moving from Trip Timing to another report reads again');
  assert.match(source,/id==='scans'&&data\.scanConnected===false&&/,'a reading without scanned cards does not say the scan source is down');
  const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function'),'operations-reports.jsx',{jsx:{runtime:'classic'}});
  const urls=[];

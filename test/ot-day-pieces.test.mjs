@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildManpowerWeek,sliceOtDay,otDaysJson,otDaysPacked,otAnswerJson,otAnswerOf} from '../server/rules/manpower-week.mjs';
 import {createOtStepsRunner} from '../server/services/ot-steps-engine.mjs';
-import {otStepsAnswer,noOtPick} from '../shared/ot-steps.mjs';
+import {otStepsAnswer,noOtPick,OT_STEP_FIELDS} from '../shared/ot-steps.mjs';
 import {manpowerFilters,joinOtReports,nextReportDate} from '../server/rules/manpower-report.mjs';
 import {unpackJson} from '../server/rules/packed-json.mjs';
 import {REPORT_BUILDS} from '../server/services/report-builds.mjs';
@@ -154,6 +154,13 @@ test('the OT step worker joins real pieces as this thread does and answers the s
  const whole=JSON.parse(otAnswerJson({days:pieces,filters,scope:{sites:null},generatedAt:'now'}));
  assert.deepEqual(otAnswerOf({days:pieces,filters,scope:{sites:null},generatedAt:'now'}),whole,'the object is the answer that was sent');
  const press={key:'k',mode:'dates',from:day(6),to:day(8),site:'',logBook:'',pick:{...noOtPick,siteKey:whole.otSites[0].siteKey},exceptions:true,dayFile:true};
+ // 6 Dec 2026 (owner: the old way): the OT screen downloads the joined answer cut to what the steps read (fields) and
+ // works every step out in the browser. The cut answer holds those fields as the whole one does, and gives the same steps.
+ const cut=JSON.parse(otAnswerJson({days:pieces,filters,scope:{sites:null},generatedAt:'now',fields:OT_STEP_FIELDS}));
+ assert.deepEqual(Object.keys(cut),OT_STEP_FIELDS.filter(field=>field in whole),'only what the steps read');
+ for(const field of Object.keys(cut))assert.deepEqual(cut[field],whole[field],field);
+ assert.ok(Object.keys(whole).some(field=>!OT_STEP_FIELDS.includes(field)),'the whole answer holds lists the steps never read');
+ assert.deepEqual(otStepsAnswer(cut,press),otStepsAnswer(whole,press),'the steps of the cut answer are the steps of the whole one');
  const job={key:'k',slot:'s',seq:1,days:pieces,filters,scope:{sites:null},press};
  const worker=createOtStepsRunner(),here=createOtStepsRunner({useWorker:false});t.after(()=>worker.close());
  const body=got=>{const {generatedAt,...answer}=JSON.parse(new TextDecoder().decode(got.body));return answer;};

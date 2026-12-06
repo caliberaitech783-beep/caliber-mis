@@ -9,6 +9,7 @@ import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {directLane,reportKey} from '../services/report-lane.mjs';
 import {sheetCut} from '../../shared/site-sheet-cut.mjs';
+import {OT_STEP_FIELDS} from '../../shared/ot-steps.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {buildReportInWorker} from '../services/report-build-pool.mjs';
 import {requireHrAttendance} from './hr-attendance-access.mjs';
@@ -341,7 +342,15 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    // The Category card list is one day's cards, read when a date is opened; a longer list is the old 38 MB read.
    if(req.query.view==='category-cards'&&filters.from!==filters.to)return res.status(400).json({error:'The saved card list is read one day at a time. Open a date first.'});
    if(req.query.view==='ot'){
-    const timing={},body=await readOtWeeks(req,filters,timing);
+    // parts=steps (owner, 6 Dec 2026: "do the same old way ... and all the connected report"): the reading the OT &
+    // Multiple Duties screen downloads once and works every step out from, in the browser (src/ot-steps-browser.mjs).
+    // It is the same joined answer with only what the steps read (OT_STEP_FIELDS): about half the size.
+    // fresh=1 (Refresh on that screen): read again now, taking neither the answer the lane kept (15 s) nor a read already
+    // running, either of which may be from before a card was saved. The lane key leaves `fresh` out, so the answer read
+    // now takes the kept one's place and the next open of the same dates gets it.
+    const forSteps=req.query.parts==='steps',fresh=forSteps&&req.query.fresh==='1';
+    const {fresh:asked,...query}=req.query;
+    const timing={},body=await readOtWeeks(fresh?{query,logBookScope:req.logBookScope}:req,filters,timing,{forSteps,fresh});
     if(timing.header)res.set('Server-Timing',timing.header);
     return res.set('Cache-Control','private, no-store').type('application/json').send(body);
    }
@@ -400,7 +409,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // keeps by its key: the keys of its dates, so any change to a date gives a new key. Every date gets its key, kept or not.
  // The plan is kept 15 s on the lane, so the step presses of one open read the database once; fresh (Refresh) reads it
  // again and the presses after it use that plan. Its lane key holds the filters (the press's are in its body).
- const readOtWeeks=(req,filters,timing={},{piecesOnly=false,reading=false,fresh=false}={})=>lane.run(reportKey(reading?'manpower-ot-reading':piecesOnly?'manpower-ot-pieces':'manpower-ot',req,{filters}),async()=>{
+ // forSteps (view=ot&parts=steps): the answer with only the fields the OT steps read, for a browser that works them out.
+ // fresh with forSteps (Refresh on the screen): the lane reads again and keeps this answer in place of the one it held.
+ const readOtWeeks=(req,filters,timing={},{piecesOnly=false,reading=false,fresh=false,forSteps=false}={})=>lane.run(reportKey(reading?'manpower-ot-reading':piecesOnly?'manpower-ot-pieces':forSteps?'manpower-ot-steps':'manpower-ot',req,{filters}),async()=>{
   let client;const builds=[];const seq=++otReadingSeq;
   const watch=otTimes.start(),about={days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1};
   try{
@@ -482,7 +493,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    await Promise.all(builds);
    watch.mark('build');
    if(piecesOnly)return {dates:plans.length,built:missing.length};
-   const text=reading?null:await buildInWorker('manpower-ot-answer',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope});
+   const text=reading?null:await buildInWorker('manpower-ot-answer',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope,...(forSteps?{fields:OT_STEP_FIELDS}:{})});
    if(!reading)watch.mark('answer');
    const steps=watch.done({...about,from:missing.length?'build':'kept dates',dates:plans.length,datesKept:plans.length-missing.length,datesBuilt:missing.length,builds:runs.length,
     ...(why.size?{builtAgain:[...why].sort().slice(0,12)}:{}),mastersKept,...(otDays?{daysRead,daysKept}:{}),...(reading?{reading:true}:{})});
@@ -492,7 +503,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    return text;
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await Promise.allSettled(builds);throw error;}
   finally{client?.release();}
- },reading?{refresh:fresh}:{});
+ },reading||forSteps?{refresh:fresh}:{});
  // The plan of the OT dates for the step presses (see readOtWeeks), within the caller's sites. It is read for every site of
  // the caller, as the OT screen read the report (site ''): a site chosen narrows the steps (shared/ot-steps.mjs), so a
  // driver's duty at another site still makes his two-site case and shows in Step 3, Step 6, the review dialog and Dhruv-2.

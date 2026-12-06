@@ -17,7 +17,7 @@
 import {threadId} from 'node:worker_threads';
 import {performance} from 'node:perf_hooks';
 import {otAnswerOf} from '../rules/manpower-week.mjs';
-import {otStepsAnswer} from '../../shared/ot-steps.mjs';
+import {otStepsAnswer,OT_STEP_FIELDS} from '../../shared/ot-steps.mjs';
 import {unpackJson} from '../rules/packed-json.mjs';
 import {createTimingRunner} from './timing-steps-engine.mjs';
 
@@ -26,7 +26,7 @@ const mb=value=>Number(value)>0?Number(value)*1e6:0;
 export const otStepsLimits=(env=process.env)=>({readingBytes:mb(env.OT_STEPS_READINGS_MB)||300e6,readingIdleMs:4*3600000});
 // What a reading keeps of the joined answer: what the steps read, and what the answer sends besides. The attendance
 // lists of the other Manpower views (attendanceEquipment, attendanceShifts, hrChanges) are let go at once.
-const KEPT=['filters','otDuties','ot','otSites','attendanceSites','exceptions','notes','options','generatedAt'];
+const KEPT=OT_STEP_FIELDS;
 
 export function createOtStepsEngine({now=()=>Date.now(),limits={},join=otAnswerOf}={}){
  const {readingBytes,readingIdleMs}={...otStepsLimits(),...limits};

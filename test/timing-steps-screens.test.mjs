@@ -226,7 +226,8 @@ test('no report screen asks the server for its steps: Trip Timing and Loading (C
  assert.ok(source.includes("const OPERATIONS_LOGBOOKS_ONLY=new Set(['timing','loading']);"),'both read the cards of the dates once, without the scanned cards');
  assert.ok(source.includes("id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''}"),'Loading (Chart) is drawn from the cards downloaded');
  assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,view:screenState\.view,token:session\.token,reload,enabled:served&&valid\}\)/);
- assert.match(source,/if\(!valid\|\|stepped\|\|served\)\{setBusy\(false\);return;\}/,'no reading of every card for them');
+ // 6 Dec 2026: a step report within a month of dates (here) does read its reading; one that asks the server does not.
+ assert.match(source,/if\(!valid\|\|stepped&&!here\|\|served\)\{setBusy\(false\);return;\}/,'no reading of every card for a report that asks the server for its steps');
  assert.match(source,/servedLoadText\(timing\.stats,timing\.loadMs\)/,'the header says loaded in N s and ready since or mine-days updated');
  assert.match(source,/<StepClock startedAt=\{timing\.startedAt\}\/>/,'"Loading the report… N s" while the answer is awaited');
  assert.match(source,/timing\.answeredView===screenState\.view;/,'ready only when the answer was built for the view pressed (R8)');
