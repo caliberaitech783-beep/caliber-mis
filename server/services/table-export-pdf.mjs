@@ -37,6 +37,12 @@ function tableFontSize(columnCount){
   return columnCount<=7?10:columnCount<=10?9:columnCount<=13?8.2:columnCount<=17?7.4:6.6;
 }
 
+// Text size chosen in Smart Print (owner, 6 Dec 2026: "A3 page big font, fit to page"): the columns still share the page
+// width, so a bigger text wraps into more lines and the report runs to more pages; nothing is cut off.
+const FONT_SCALES={normal:1,big:1.25,extra:1.5};
+export const tableExportFontScale=value=>FONT_SCALES[String(value??'').trim().toLowerCase()]||1;
+const safeScale=value=>Math.min(1.5,Math.max(1,Number(value)||1));
+
 function drawReportHeading(doc,title,count){
   const left=doc.page.margins.left,width=doc.page.width-doc.page.margins.left-doc.page.margins.right,y=doc.y;
   doc.font(fontFor(title,true)).fontSize(16);
@@ -80,10 +86,10 @@ function footer(doc,generatedAt){
   }
 }
 
-function drawTable(doc,{title,columns=[],rows=[],highlights=[]},drawHeading=()=>drawReportHeading(doc,title,rows.length)){
+function drawTable(doc,{title,columns=[],rows=[],highlights=[],fontScale=1},drawHeading=()=>drawReportHeading(doc,title,rows.length)){
   ({columns,rows}=withSerialColumn(columns,rows.map(row=>row.map(reportTime12))));
   const highlighted=new Set(highlights);
-  const fontSize=tableFontSize(columns.length);
+  const fontSize=tableFontSize(columns.length)*safeScale(fontScale);
   const width=doc.page.width-doc.page.margins.left-doc.page.margins.right,widths=columnWidths(columns,width,rows),bottom=doc.page.height-68;// clear of the logo and page line at the foot (the logo starts 62 pt above the edge)
   let pageStart=drawTablePage(doc,drawHeading,columns,widths,fontSize),y=pageStart;
   const newTablePage=()=>{doc.addPage();pageStart=drawTablePage(doc,drawHeading,columns,widths,fontSize);y=pageStart;};
@@ -127,19 +133,19 @@ function createTableDocument(title,generatedAt,pageSize){
   return doc;
 }
 
-export async function buildTableExportPdf({title='Caliber Pulse report',columns=[],rows=[],highlights=[],pageSize='A3'}={}){
+export async function buildTableExportPdf({title='Caliber Pulse report',columns=[],rows=[],highlights=[],pageSize='A3',fontScale=1}={}){
   const doc=createTableDocument(title,undefined,pageSize),result=collect(doc);
-  drawTable(doc,{title,columns,rows,highlights});
+  drawTable(doc,{title,columns,rows,highlights,fontScale});
   footer(doc);doc.end();return result;
 }
 
 /** One site PDF: title identifies the site; subtitle carries its reporting window. */
-export async function buildTableBundlePdf({title='Caliber Pulse report',subtitle='',tables=[],generatedAt=new Date(),pageSize='A3'}={}){
+export async function buildTableBundlePdf({title='Caliber Pulse report',subtitle='',tables=[],generatedAt=new Date(),pageSize='A3',fontScale=1}={}){
   const sections=tables.length?tables.filter((table,index)=>index===0||table.rows?.length):[{title:'Report',columns:[],rows:[]}];
   const doc=createTableDocument(title,generatedAt,pageSize),result=collect(doc);
   sections.forEach((table,index)=>{
     if(index)doc.addPage();
-    drawTable(doc,table,()=>{
+    drawTable(doc,{...table,fontScale},()=>{
       drawReportHeading(doc,title,table.rows?.length||0);
       const left=doc.page.margins.left,width=doc.page.width-left-doc.page.margins.right;
       if(clean(subtitle,'')){

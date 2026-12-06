@@ -39,7 +39,7 @@ import {assignedUserRoles,ACCOUNT_PRIVILEGES,accountPrivileges} from "../shared/
 import { siteReportHtml } from "./site-report.mjs";
 import { isIdleVehicleRequest } from "../shared/request-idle.mjs";
 import { requestStatusLabel, requestStatusSortRank } from "./request-status.mjs";
-import { openSmartPrint, printFitScale, printPageSize, setSmartPrintExporter, setSmartPrintPrinterSource, smartPrintReportParts } from "./smart-print.mjs";
+import { openSmartPrint, printFitScale, printFont, printFontScale, printPageSize, setSmartPrintExporter, setSmartPrintPrinterSource, smartPrintReportParts } from "./smart-print.mjs";
 import { saveOutcomeMessage } from "./save-as.mjs";
 import { downloadBlob } from "./download-history.mjs";
 import DownloadHistoryButton from "./download-history.jsx";
@@ -91,7 +91,7 @@ import { filterRecordsByDate } from "./record-date-range.mjs";
 import { primaryRecordDateColumn } from "./record-date-range.mjs";
 import RecordDateRange from "./record-date-range.jsx";
 import { isDurationColumn, compareDurationValues, defaultDurationSort } from "./duration-sort.mjs";
-import { sortCollator, useSortableRows, SortableHeader, sortRowsBlanksLast } from "./sortable-table.jsx";
+import { sortCollator, useSortableRows, SortableHeader, sortRowsBlanksLast, sortLevels, sortLevelsLabel, SORT_LEVEL_MAX } from "./sortable-table.jsx";
 import { closedTimeAfterStartedColumns, ensureJobReferenceVisibleKeys } from "./table-actions-model.mjs";
 import UserProfile from "./user-profile.jsx";
 import TelegramGate from "./telegram-gate.jsx";
@@ -3902,7 +3902,7 @@ function buildXlsxWorkbook(title, columns, exportRows, highlightedRows = new Set
 function printTableReport(report) {
   void printReportDirect(report).then((sent) => { if (!sent) printTableReportInBrowser(report); });
 }
-async function printReportDirect({ title, columns = [], rows = [], highlightRow, appendices = [], pageSize, printOptions = {} }, buildPdf = null) {
+async function printReportDirect({ title, columns = [], rows = [], highlightRow, appendices = [], pageSize, printOptions = {}, font = "" }, buildPdf = null) {
   try {
     if (!(await printHelperAvailable({ token: () => authToken }))) {
       // A PC that never used the helper prints through the browser. Where it has been used, never fall back silently.
@@ -3912,7 +3912,7 @@ async function printReportDirect({ title, columns = [], rows = [], highlightRow,
         ? "The print helper (QZ Tray) is not running on this PC, so the paper size cannot be set automatically.\n\nStart \"QZ Tray\" from the Windows Start menu, wait for its icon near the clock, then click OK to try again."
         : `The print helper (QZ Tray) did not accept the connection: ${failure || "no answer"}.\n\nIf QZ Tray asked for permission, click Allow (not Block), then click OK to try again.`;
       return window.confirm(`${reason}\n\nClick Cancel to use the browser print window instead and choose the Paper size there.`)
-        ? printReportDirect({ title, columns, rows, highlightRow, appendices, pageSize, printOptions }, buildPdf) : false;
+        ? printReportDirect({ title, columns, rows, highlightRow, appendices, pageSize, printOptions, font }, buildPdf) : false;
     }
     const page = printPageSize(pageSize);
     // A dashboard brings a PDF of itself as it is on screen; every other report is the server-built table.
@@ -3932,8 +3932,8 @@ async function printReportDirect({ title, columns = [], rows = [], highlightRow,
         body: JSON.stringify(appendixTables.length ? {
           title: reportPdfHeading(title, rows, columns),
           tables: [{ title: "Report", columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights }, ...appendixTables],
-          pageSize: page.name,
-        } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights, pageSize: page.name }),
+          pageSize: page.name, font: printFont(font).value,
+        } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights, pageSize: page.name, font: printFont(font).value }),
       });
       if (!response.ok) {
         const details = await response.json().catch(() => ({}));
@@ -3968,7 +3968,10 @@ function printDashboardReport({ dashboard, section = null, title, pageSize, prin
     .then(async (sent) => { if (!sent) await (await loadCapture()).printDashboard(dashboard, title, section); })
     .catch((error) => alert(error?.message || "The dashboard could not be printed."));
 }
-function printTableReportInBrowser({ title, columns = [], rows = [], highlightRow, reportGrouping, appendices = [], pageSize }) {
+function printTableReportInBrowser({ title, columns = [], rows = [], highlightRow, reportGrouping, appendices = [], pageSize, font = "" }) {
+  // Text size (owner, 6 Dec 2026): Big and Extra big enlarge the table's text; the fit-to-page scale below is then
+  // measured on the bigger text, with the columns held inside the page so the text wraps instead of shrinking back.
+  const fontScale = printFontScale(font), bigText = fontScale > 1 ? `table{font-size:${10 * fontScale}px;table-layout:fixed}th{font-size:${9 * fontScale}px}td,th{overflow-wrap:anywhere}td>.cell{max-width:none;min-width:0}` : "";
   // The page (A3 landscape since 16 Nov 2026: "all in A3 view") sets the fit-to-page scale and the @page size, so the
   // print window opens on A3 by itself. A printer without A3 paper shrinks the A3 page onto its own paper.
   // Headings and cells wrap inside their column; the heading row is navy with white text, as in Excel and the PDF.
@@ -4006,7 +4009,7 @@ function printTableReportInBrowser({ title, columns = [], rows = [], highlightRo
     return;
   }
   printDocument.open();
-  printDocument.write(`<!doctype html><html><head><title>${escapeExportHtml(title)}</title><style>body{font-family:Arial,sans-serif;color:#17233c;margin:12mm}h1{font-size:20px;margin:0 0 6px;padding:10px 14px;border-radius:6px;background:#10284c;color:#fff}h2{font-size:16px;margin:0 0 5px}p{color:#65758b;font-size:12px;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th,td{padding:8px;border:1px solid #000;text-align:left;vertical-align:top}th{background:#10284c;color:#fff;font-weight:700;font-size:9px;text-transform:uppercase;white-space:normal}tr:nth-child(even){background:#f2f2f2}tr.highlight-row td{background:#f8caca}.site-print-table{margin:16px 0;table-layout:fixed}.site-print-table td{overflow-wrap:anywhere;white-space:pre-wrap}.site-print-table tr{break-inside:avoid}.site-print-title th{background:#eee8f6;color:#522e90;font-size:12px;text-transform:none}.site-print-summary{margin:12px 0 16px;font-size:11px;line-height:1.5;color:#17233c}.print-appendix{break-before:page;page-break-before:always;padding-top:2mm}.print-appendix table{table-layout:auto}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}td,th{overflow-wrap:break-word}td{white-space:pre-wrap}td>.cell{max-width:70mm;min-width:12mm}tr{break-inside:avoid}html,body{height:auto}body>:last-child{margin-bottom:0}.paper-warning{display:none;margin:6px 0 10px;padding:8px 10px;border:2px solid #c62828;border-radius:4px;color:#c62828;font-size:13px;font-weight:700}@media print{@page{size:${page.name} landscape;margin:0}body{margin:12mm}thead{display:table-header-group}}@media print and (${page.name === "A3" ? "max-width" : "min-width"}:350mm){.paper-warning{display:block}}</style></head><body><h1>${escapeExportHtml(title)}</h1><div class="paper-warning">Paper size does not match: this report was prepared for ${page.name}. In this print window open More settings and set Paper size to ${page.name}. This notice disappears once it matches.</div><p>${exportRows.length.toLocaleString("en-IN")} record${exportRows.length === 1 ? "" : "s"} · Generated ${escapeExportHtml(formatDisplayDateTime(new Date()))}</p>${groupedReport || `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`}${appendixHtml}</body></html>`);
+  printDocument.write(`<!doctype html><html><head><title>${escapeExportHtml(title)}</title><style>body{font-family:Arial,sans-serif;color:#17233c;margin:12mm}h1{font-size:20px;margin:0 0 6px;padding:10px 14px;border-radius:6px;background:#10284c;color:#fff}h2{font-size:16px;margin:0 0 5px}p{color:#65758b;font-size:12px;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th,td{padding:8px;border:1px solid #000;text-align:left;vertical-align:top}th{background:#10284c;color:#fff;font-weight:700;font-size:9px;text-transform:uppercase;white-space:normal}tr:nth-child(even){background:#f2f2f2}tr.highlight-row td{background:#f8caca}.site-print-table{margin:16px 0;table-layout:fixed}.site-print-table td{overflow-wrap:anywhere;white-space:pre-wrap}.site-print-table tr{break-inside:avoid}.site-print-title th{background:#eee8f6;color:#522e90;font-size:12px;text-transform:none}.site-print-summary{margin:12px 0 16px;font-size:11px;line-height:1.5;color:#17233c}.print-appendix{break-before:page;page-break-before:always;padding-top:2mm}.print-appendix table{table-layout:auto}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}td,th{overflow-wrap:break-word}td{white-space:pre-wrap}td>.cell{max-width:70mm;min-width:12mm}tr{break-inside:avoid}html,body{height:auto}body>:last-child{margin-bottom:0}.paper-warning{display:none;margin:6px 0 10px;padding:8px 10px;border:2px solid #c62828;border-radius:4px;color:#c62828;font-size:13px;font-weight:700}${bigText}@media print{@page{size:${page.name} landscape;margin:0}body{margin:12mm}thead{display:table-header-group}}@media print and (${page.name === "A3" ? "max-width" : "min-width"}:350mm){.paper-warning{display:block}}</style></head><body><h1>${escapeExportHtml(title)}</h1><div class="paper-warning">Paper size does not match: this report was prepared for ${page.name}. In this print window open More settings and set Paper size to ${page.name}. This notice disappears once it matches.</div><p>${exportRows.length.toLocaleString("en-IN")} record${exportRows.length === 1 ? "" : "s"} · Generated ${escapeExportHtml(formatDisplayDateTime(new Date()))}</p>${groupedReport || `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`}${appendixHtml}</body></html>`);
   printDocument.close();
   window.setTimeout(() => {
     frame.contentWindow?.focus();
@@ -4022,7 +4025,7 @@ function printTableReportInBrowser({ title, columns = [], rows = [], highlightRo
   }, 150);
 }
 // Smart Print exports: exactly the chosen columns, their order and the table's filtered rows, as PDF or Excel.
-async function exportSmartPrintSelection({ format, title, sourceTitle=title, columns = [], rows = [], highlightRow, appendices = [] }) {
+async function exportSmartPrintSelection({ format, title, sourceTitle=title, columns = [], rows = [], highlightRow, appendices = [], font = "" }) {
   const pending=format==='pdf'?pendingPdfRows(sourceTitle,rows):{rows,summary:null};
   rows=pending.rows;
   const exportRows = rows.map((row) => columns.map((column) => exportCellText(column.value?.(row))));
@@ -4045,8 +4048,8 @@ async function exportSmartPrintSelection({ format, title, sourceTitle=title, col
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify(appendixTables.length ? {
       title: reportPdfHeading(title, rows, columns),
-      tables: [{ title: "Report", columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows] }, ...appendixTables],
-    } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows] }),
+      tables: [{ title: "Report", columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows] }, ...appendixTables], font: printFont(font).value,
+    } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows], font: printFont(font).value }),
   });
   if (!response.ok) {
     const details = await response.json().catch(() => ({}));
@@ -4263,17 +4266,26 @@ function ReportColumnSelector({ columns = [], visibleColumnKeys = [], layoutStor
     reportPortalTarget(),
   );
 }
-function ReportSortDialog({ columns = [], sort = {}, onApply, onClose }) {
-  const [columnKey, setColumnKey] = useState(sort.key || columns[0]?.key || "");
-  const [direction, setDirection] = useState(sort.direction || "asc");
-  const selectedColumn = columns.find(column => column.key === columnKey);
-  const duration = isDurationColumn(selectedColumn?.label, columnKey);
+// Owner, 6 Dec 2026: the sort box takes up to three columns, "sort first by ..., then by ..., then by ...", each in its
+// own direction. A table that sorts itself outside (multi false) keeps one column.
+function ReportSortDialog({ columns = [], sort = {}, onApply, onClose, multi = true }) {
+  const [levels, setLevels] = useState(() => {
+    const current = sortLevels(sort).filter((level) => columns.some((column) => column.key === level.key)).slice(0, multi ? SORT_LEVEL_MAX : 1);
+    return current.length ? current : [{ key: columns[0]?.key || "", direction: "asc" }];
+  });
+  const setLevel = (index, patch) => setLevels((list) => list.map((level, at) => at === index ? { ...level, ...patch } : level));
+  const freeColumns = (index) => columns.filter((column) => !levels.some((level, at) => at !== index && level.key === column.key));
+  const nextFree = columns.find((column) => !levels.some((level) => level.key === column.key));
+  const labelOf = (key) => { const label = columns.find((column) => column.key === key)?.label; return typeof label === "string" ? label : key; };
   return createPortal(
     <div className="report-action-dialog-backdrop" onPointerDown={onClose}>
       <section className="report-sort-dialog" role="dialog" aria-modal="true" aria-labelledby="report-sort-title" onPointerDown={(event) => event.stopPropagation()}>
         <header className="mis-popup-close-header"><button type="button" className="modal-back-button" onClick={onClose} aria-label="Back" title="Back"><span aria-hidden="true">←</span></button><h2 id="report-sort-title">Sort Report</h2><button type="button" onClick={onClose} aria-label="Close sort dialog" title="Close" className="mis-popup-close">× Close</button></header>
-        <div><label><span>Column</span><SmartSelect value={columnKey} onChange={(event) => setColumnKey(event.target.value)}>{columns.map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</SmartSelect></label><label><span>Direction</span><SmartSelect value={direction} onChange={(event) => setDirection(event.target.value)}><option value="asc">{duration ? "Lowest to highest time taken" : "Ascending"}</option><option value="desc">{duration ? "Highest to lowest time taken" : "Descending"}</option></SmartSelect></label></div>
-        <footer><button type="button" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={!columnKey} onClick={() => onApply(columnKey, direction)}>Apply</button></footer>
+        {levels.map((level, index) => { const duration = isDurationColumn(columns.find((column) => column.key === level.key)?.label, level.key); return (
+          <div key={index} className="report-sort-level"><label><span>{index === 0 ? (multi ? "Sort first by" : "Column") : "Then by"}</span><SmartSelect value={level.key} onChange={(event) => setLevel(index, { key: event.target.value })}>{freeColumns(index).map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</SmartSelect></label><label><span>Direction</span><SmartSelect value={level.direction} onChange={(event) => setLevel(index, { direction: event.target.value })}><option value="asc">{duration ? "Lowest to highest time taken" : "Ascending (A→Z, smallest, oldest first)"}</option><option value="desc">{duration ? "Highest to lowest time taken" : "Descending (Z→A, largest, newest first)"}</option></SmartSelect></label>{index > 0 && <button type="button" className="report-sort-level-remove" onClick={() => setLevels((list) => list.filter((_, at) => at !== index))} aria-label={`Remove ${labelOf(level.key)} from the sort`} title="Remove this column from the sort">×</button>}</div>
+        ); })}
+        {multi && levels.length < SORT_LEVEL_MAX && nextFree && <p className="report-sort-add"><button type="button" onClick={() => setLevels((list) => [...list, { key: nextFree.key, direction: "asc" }])}>+ Then sort by another column</button><span>Lines that are the same in the column above are put in order by the next one. Up to {SORT_LEVEL_MAX} columns.</span></p>}
+        <footer><button type="button" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={!levels[0]?.key} onClick={() => onApply(levels[0].key, levels[0].direction, levels.slice(1))}>Apply</button></footer>
       </section>
     </div>,
     reportPortalTarget(),
@@ -4470,7 +4482,7 @@ function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], 
   const pagedRows = sortedRows.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const firstVisibleRow = sortedRows.length ? currentPage * pageSize + 1 : 0;
   const lastVisibleRow = Math.min((currentPage + 1) * pageSize, sortedRows.length);
-  useEffect(() => { setPage(0); }, [query, columnFilters, sort.key, sort.direction, pageSize, rows.length]);
+  useEffect(() => { setPage(0); }, [query, columnFilters, sort.key, sort.direction, (sort.then || []).length, pageSize, rows.length]);
   useEffect(() => {
     if (!openFilter) return undefined;
     const closeFilter = (event) => {
@@ -4487,7 +4499,7 @@ function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], 
     onVisibleColumnsChange?.(ensureJobReferenceVisibleKeys(view.visible.length ? view.visible : allColumnKeys, columns));
     setColumnFilters({...view.filters, ...(recordDateFilter !== false && !recordDateFilter && dateColumn && view.dateRange ? {[dateColumn.key]: view.dateRange} : {})});
     if (recordDateFilter) recordDateFilter.onChange(view.dateRange || "");
-    changeSort(view.sort.key, view.sort.direction);
+    changeSort(view.sort.key, view.sort.direction, view.sort.then);
     if (view.pageSize) setPageSize(view.pageSize);
     setPage(0);
   };
@@ -4564,13 +4576,22 @@ function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], 
   return (
     <>
       {stepLook ? null : toolbarTarget ? createPortal(reportTableToolbar, toolbarTarget) : toolbarPortal ? null : reportTableToolbar}
+      {/* Owner, 6 Dec 2026: a step has no Actions menu, so its custom sort (first, then, then) opens from a Sort button
+          beside Smart Print. The headings still sort on one click. */}
+      {stepLook && toolbarTarget && displayedColumns.length > 1 && sortedRows.length > 1 && createPortal(<StepSortButton sort={sort} columns={columns} onOpen={() => setSortDialogOpen(true)} />, toolbarTarget)}
       {isTotalRow ? <div className="report-totals-scroll" tabIndex={0} role="region" aria-label={reportTitle}>{table}</div> : table}
       {(!stepLook || pageCount > 1) && <div className="report-table-pagination"><span>{firstVisibleRow}-{lastVisibleRow} of {sortedRows.length.toLocaleString("en-IN")}</span><div><button type="button" onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={currentPage === 0} aria-label="Previous report page" title="Previous page"><ChevronLeft /></button><b>{currentPage + 1} / {pageCount}</b><button type="button" onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))} disabled={currentPage >= pageCount - 1} aria-label="Next report page" title="Next page"><ChevronRight /></button></div></div>}
       <TableParameterFilter columns={columns} rows={detailRows} filters={columnFilters} onFilterChange={updateColumnFilter} onClearFilters={() => setColumnFilters({})} open={filterDialogOpen} onOpenChange={setFilterDialogOpen} hideTrigger dialogMode />
       {columnDialogOpen && <ReportColumnSelector columns={columns} visibleColumnKeys={displayedColumns.map((column) => column.key)} layoutStore={layoutStore} onApply={(keys) => { onVisibleColumnsChange?.(ensureJobReferenceVisibleKeys(keys, columns)); setColumnDialogOpen(false); }} onClose={() => setColumnDialogOpen(false)} />}
-      {sortDialogOpen && <ReportSortDialog columns={displayedColumns} sort={sort} onApply={(key, direction) => { changeSort(key, direction); setSortDialogOpen(false); }} onClose={() => setSortDialogOpen(false)} />}
+      {sortDialogOpen && <ReportSortDialog columns={displayedColumns} sort={sort} onApply={(key, direction, then) => { changeSort(key, direction, then); setSortDialogOpen(false); }} onClose={() => setSortDialogOpen(false)} />}
     </>
   );
+}
+// The Sort button of a report step: it opens the sort box and says when two or three columns are in force.
+function StepSortButton({ sort, columns = [], onOpen }) {
+  const count = sortLevels(sort).length, custom = count > 1;
+  const labelOf = (key) => { const label = columns.find((column) => column.key === key)?.label; return typeof label === "string" ? label : key; };
+  return <button type="button" className={`step-custom-sort${custom ? " active" : ""}`} onClick={onOpen} title={custom ? `Sorted by ${sortLevelsLabel(sort, labelOf)}` : "Sort by two or three columns: first by one, then by another"}><ArrowUpDown aria-hidden="true" /><span>{custom ? `Sort · ${count} columns` : "Sort"}</span></button>;
 }
 // Owner, 17 Nov 2026: Sr. No. 1-5 red, 6-10 orange, 11 onwards green; only the number is coloured (shared/serial-column.mjs).
 function SerialCell({ serial }) {

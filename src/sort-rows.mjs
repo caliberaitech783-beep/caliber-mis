@@ -98,8 +98,58 @@ export function nextSort(current = {}, key, initial = {}) {
   return opening.key === key ? { key, direction: "asc" } : opening;
 }
 
+// Custom sort (owner, 6 Dec 2026: "sorting option wherein I can [choose] which I want [first], which I want second"):
+// a sort may carry `then`, the columns that order the lines the first column leaves equal. At most three columns.
+export const SORT_LEVEL_MAX = 3;
+export function sortLevels(sort) {
+  if (!sort?.key) return [];
+  const seen = new Set(), levels = [];
+  for (const level of [sort, ...(Array.isArray(sort.then) ? sort.then : [])]) {
+    const key = String(level?.key || "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    levels.push({ key, direction: level.direction === "desc" ? "desc" : "asc" });
+    if (levels.length === SORT_LEVEL_MAX) break;
+  }
+  return levels;
+}
+// The sort a list of columns stands for: the first is the sort itself, the others its `then`.
+export function sortFromLevels(levels = []) {
+  const [first, ...then] = sortLevels({ key: levels[0]?.key, direction: levels[0]?.direction, then: levels.slice(1) });
+  if (!first) return { key: "", direction: "asc" };
+  return then.length ? { ...first, then } : first;
+}
+// "Site A→Z, then Date Z→A": said on the Sort button of a step.
+export function sortLevelsLabel(sort, labelForKey = (key) => key) {
+  return sortLevels(sort).map((level) => `${labelForKey(level.key)} ${level.direction === "desc" ? "Z→A" : "A→Z"}`).join(", then ");
+}
+
+// Two or three columns: each column is read as it is when sorted alone; lines equal in one go on to the next.
+function sortRowsByLevels(rows, levels, valueForKey, durationSorting) {
+  const read = levels.map((level) => ({ ...level, duration: Boolean(typeof durationSorting === "function" ? durationSorting(level.key) : durationSorting && isDurationColumn("", level.key)) }));
+  return rows.map((row, index) => ({ row, index, cells: read.map((level) => {
+    const raw = valueForKey(row, level.key);
+    return { empty: !level.duration && emptySortValue(raw), value: level.duration ? raw : comparableValue(raw) };
+  }) })).sort((left, right) => {
+    for (let at = 0; at < read.length; at++) {
+      const level = read[at], a = left.cells[at], b = right.cells[at];
+      let result;
+      if (level.duration) result = compareDurationValues(a.value, b.value, level.direction);
+      else if (a.empty || b.empty) result = a.empty === b.empty ? 0 : a.empty ? 1 : -1;
+      else {
+        result = typeof a.value === "number" && typeof b.value === "number" ? a.value - b.value : sortCollator.compare(String(a.value), String(b.value));
+        if (level.direction === "desc") result = -result;
+      }
+      if (result) return result;
+    }
+    return left.index - right.index;
+  }).map(({ row }) => row);
+}
+
 export function sortRows(rows, sort, valueForKey = (row, key) => row[key], durationSorting = true) {
   if (!sort?.key) return rows;
+  const levels = sortLevels(sort);
+  if (levels.length > 1) return sortRowsByLevels(rows, levels, valueForKey, durationSorting);
   const durationColumn = typeof durationSorting === "function" ? durationSorting(sort.key) : durationSorting && isDurationColumn("", sort.key);
   return rows.map((row, index) => {
     const raw = valueForKey(row, sort.key);

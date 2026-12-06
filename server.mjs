@@ -211,7 +211,7 @@ import {dailyCountChange,indiaCountDayWindow} from './src/fleet-count-trend.mjs'
 import {REGION_DATA,displaySiteName,displaySiteSelection,managerReportScope,normalizeOperationalSiteFields,normalizeUserSiteFields,reportScopeIncludesSite,userSiteScope,userSiteSelection} from './shared/region-scope.mjs';
 import {attachRequestOems,consolidatedReportDue,consolidatedReportWindow,prepareConsolidatedRows} from './server/rules/consolidated-whatsapp-report.mjs';
 import {buildFleetConsolidatedReportPdf,buildTicketConsolidatedReportPdf} from './server/services/consolidated-report-pdf.mjs';
-import {buildTableExportPdf,buildTableBundlePdf} from './server/services/table-export-pdf.mjs';
+import {buildTableExportPdf,buildTableBundlePdf,tableExportFontScale} from './server/services/table-export-pdf.mjs';
 import {buildDirectorReportArchiveBuffer,buildDirectorReportTables,buildDirectorWhatsAppMessage,buildXlsxWorkbookBuffer,buildXlsxReportBundleBuffer,directorReportFilename,directorReportWindow,DIRECTOR_REPORT_TITLES} from './shared/director-report-bundle.mjs';
 import {buildSiteFleetReportTables,buildSiteReportMessage,reportSites,siteReportFilename,timestampInReportWindow} from './server/rules/site-consolidated-report.mjs';
 import {ADMIN_LOCK_TICKET_CUTOFF,ADMIN_LOCK_POLICY_PAUSED,isLockableAdmin,isTrueSuperAdmin} from './server/rules/admin-lock-policy.mjs';
@@ -2107,6 +2107,8 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     const title=String(req.body?.title||'Caliber Pulse report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber Pulse report';
     let reportCharacters=0;
     const pageSize=String(req.body?.pageSize||'').trim().toUpperCase()==='A4'?'A4':'A3';
+    // Text size chosen in Smart Print (6 Dec 2026): normal, big or extra; anything else is normal.
+    const fontScale=tableExportFontScale(req.body?.font);
     let reportRows=0;
     const cleanTable=(input={},index=0)=>{
       const requestedColumns=Array.isArray(input?.columns)?input.columns:[];
@@ -2133,10 +2135,10 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     let pdf;
     if(requestedTables?.length){
       const tables=requestedTables.map(cleanTable);
-      pdf=await buildTableBundlePdf({title,tables,pageSize});
+      pdf=await buildTableBundlePdf({title,tables,pageSize,fontScale});
     }else{
       const {columns,rows,highlights}=cleanTable({title,columns:req.body?.columns,rows:req.body?.rows,highlights:req.body?.highlights});
-      pdf=await buildTableExportPdf({title,columns,rows,highlights,pageSize});
+      pdf=await buildTableExportPdf({title,columns,rows,highlights,pageSize,fontScale});
     }
     res.set('Cache-Control','no-store');
     res.type('application/pdf');
