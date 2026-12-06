@@ -20,6 +20,17 @@ export function contentDeletionBlocked(method,path){
  // Manish Chadda delete from their own login without it), and only marks the check deleted: it stays under Show
  // deleted with who, when, why and whose OTP, and no attendance changes. Only these two exact POST addresses.
  if(verb==='POST'&&(url==='/api/reports/manpower/site-sheet-checks/delete'||url==='/api/reports/manpower/site-sheet-checks/delete/verify'))return false;
+ // Delete Salary for Given Month (owner's ERP screen, 30 Nov 2026) and Clear answer of the machine roster (owner,
+ // 26 Nov 2026). This guard stopped both from the day they were built, while their tests passed: those call the
+ // rules and never go through the server. Owner, 6 Dec 2026, asked "Should I make those two buttons work as they
+ // were designed?": "Yes, make both work". Neither takes an OTP, as they were designed.
+ // The salary handler takes Office HR or an MIS administrator of the site, a written reason (10 letters) and only a
+ // calculation still with Office HR (saved or returned); the calculation is kept, marked replaced with who and why.
+ if(verb==='POST'&&url==='/api/salary/delete')return false;
+ // The clear handler takes the batch owner, an MIS user or an MIS administrator and an open batch, under the batch
+ // lock. It takes off only answers typed by hand (a card and Pulse-1 answer by themselves) and the batch audit names
+ // the machines. The address of one machine (DELETE .../machines/:assetId/answer) has no screen and stays stopped.
+ if(verb==='POST'&&/^\/api\/vlb-batches\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/machines\/answers\/clear$/.test(url))return false;
  // The log-book handler rechecks the open stage and record revision under lock.
  if(verb==='DELETE'&&/^\/api\/log-books\/(?:vehicle|equipment|lmv)\/\d+$/.test(url))return false;
  // DLB has a separate handler with session/site, open-stage and revision checks.
