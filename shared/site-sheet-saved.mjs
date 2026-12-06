@@ -3,7 +3,7 @@
 // src/site-sheet-saved.jsx. Why: the Dhoptala check of November 2026 gave an Excel of nine sheets with no line saying
 // "no mismatch", and the owner could not tell whether there was one.
 import {dmy,CORRECTION_KINDS} from './attendance-sheet-check.mjs';
-import {DAY_KINDS,SHEET_TABS,sheetDayLines} from './site-sheet-days.mjs';
+import {DAY_KINDS,SHEET_TABS,VTC_SHEET_NAME,sheetDayLines} from './site-sheet-days.mjs';
 import {hrWaitingKeys,fixKey} from './site-sheet-fix.mjs';
 
 export const SAVED_BOOKS=SHEET_TABS.map(tab=>tab.key);
@@ -28,10 +28,11 @@ export const deleteOtpText=({requestedBy,reason,otp,labels=[],minutes=60})=>[
 export const siteWise=list=>[...list].sort((a,b)=>String(a.site||'').localeCompare(String(b.site||''),'en',{sensitivity:'base'})||String(b.at||'').localeCompare(String(a.at||''))||Number(b.id)-Number(a.id));
 export const DELETE_REASON_MIN=5,SORTED_MAX=20000;
 // The counts kept with a saved check, for the list (the lines themselves are worked out again when it is opened).
-export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending',
+// vtc (6 Dec 2026): a check saved before it has none, which reads as 0.
+export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','vtc','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending',
  'cardsPassed','cardsRejected','otherPassed','otherRejected','left','otherWaiting'];
 // The corrections that are one person on one date; every other kind is about the line itself (EMP. ID, name, site, mark).
-const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site'];
+const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site','vtc-no-entry'];
 
 // One mismatch line, named so that the same line is found again after the sheet is compared again: the person, the date,
 // the shift of the Pulse-II duty and the way. The row in the sheet is not part of it.
@@ -95,7 +96,7 @@ export function checkCounts(view,sortedLines={},decisions={},fixes={}){
  const cardsAttention=view.summary?.attention||0,cardsPassed=Math.min(cardsAttention,cards.filter(key=>is(key,'pass')).length),otherPassed=Math.min(other,fixList.filter(key=>is(key,'pass')).length);
  const waiting=hrWaitingKeys(result,fixes),otherWaiting=Math.min(other-otherPassed,otherCorrections(result).filter(fix=>Number(fix.row)>0&&waiting.has(fixKey('hr',fix.row))&&!is(fixDecisionKey(fix),'pass')).length);
  return {people:result.totals.people,judged:result.totals.judged,notJudged:result.totals.notJudged||0,mismatches:lines.length,sorted:ticked,open:lines.length-ticked,
-  card:of('card'),noCard:of('noCard'),away:of('away'),uncounted:of('uncounted'),other,corrections:result.totals.corrections,
+  card:of('card'),noCard:of('noCard'),away:of('away'),uncounted:of('uncounted'),vtc:of('vtc'),other,corrections:result.totals.corrections,
   cardsOk:view.summary?.ok||0,cardsAttention,datesCompared:result.dates.judged.length,datesPending:result.dates.pending.length,
   cardsPassed,cardsRejected:cards.filter(key=>is(key,'reject')).length,otherPassed,otherRejected:fixList.filter(key=>is(key,'reject')).length,otherWaiting,
   left:lines.length-ticked+other-otherPassed-otherWaiting+cardsAttention-cardsPassed};
@@ -115,7 +116,10 @@ export function checkVerdict(counts){
  const otherWaiting=Math.max(0,Math.min(counts.other-otherPassed,Number(counts.otherWaiting)||0));
  const left=counts.open+counts.other-otherPassed-otherWaiting+counts.cardsAttention-cardsPassed;
  const decided=(passed,rejected)=>[passed?passed+' passed':'',Number(rejected)?rejected+' rejected':''].filter(Boolean).map(words=>', '+words).join('');
- const parts=[many(left,'problem')+' left',many(counts.mismatches,'mismatch','mismatches')+' (one person on one date)',counts.sorted+' sorted',counts.open+' open'];
+ // No day differs but something else was found: the three day figures are left out, so the verdict never reads
+ // "MISMATCH: … 0 mismatches · 0 sorted · 0 open" (owner's saved list, 6 Dec 2026). It still begins with MISMATCH: a trip
+ // card of a person who is not in the sheet, or another name on an EMP. ID, is a difference between the two.
+ const parts=[many(left,'problem')+' left',...(counts.mismatches>0?[many(counts.mismatches,'mismatch','mismatches')+' (one person on one date)',counts.sorted+' sorted',counts.open+' open']:[])];
  if(counts.other)parts.push(many(counts.other,'other correction')+' (EMP. ID, name, site or mark)'+decided(otherPassed,counts.otherRejected)+(otherWaiting?', '+otherWaiting+' waiting in HR Pulse':''));
  if(counts.cardsAttention)parts.push(many(counts.cardsAttention,'trip card needs','trip cards need')+' attention'+decided(cardsPassed,counts.cardsRejected));
  return {tone:left?'bad':'done',left,text:(left?'MISMATCH: ':'ALL SORTED: ')+parts.join(' · ')};
@@ -128,7 +132,7 @@ export function resultSheet(view,{sortedLines={},decisions={},fixes={},fileName=
  const period=result.dates.compared.length?dmy(result.dates.compared[0])+' to '+dmy(result.dates.compared.at(-1)):'no date to compare';
  const title=result.site+' · '+(view.sheetBook||'All log books')+' · Site sheet against trip cards · RESULT · '+period;
  const say=n=>n?'To correct':'OK · none';
- const sheetOf={card:'Trip card, sheet not P',noCard:'Sheet P, no trip card',away:'Sheet P, no trip card',uncounted:'Card not counted'};
+ const sheetOf={card:'Trip card, sheet not P',noCard:'Sheet P, no trip card',away:'Sheet P, no trip card',uncounted:'Card not counted',vtc:VTC_SHEET_NAME};
  const rows=[
   ['PROBLEMS LEFT (open mismatches, and other corrections and trip cards not passed)',String(counts.left),counts.left?'To correct':'OK · none',''],
   ...DAY_KINDS.map(kind=>[kind.label,String(counts[kind.key]),say(counts[kind.key]),sheetOf[kind.key]]),

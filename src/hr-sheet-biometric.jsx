@@ -11,9 +11,10 @@
 // Nothing is changed in Pulse-II. Rules: shared/hr-sheet-biometric.mjs; reads: src/hr-sheet-biometric-run.mjs.
 import React,{useEffect,useMemo,useState} from 'react';
 import {Download,Upload} from 'lucide-react';
-import {dmy} from '../shared/attendance-sheet-check.mjs';
+import {dmy,DAY_NUMBERS_CODE,sheetReadNotes} from '../shared/attendance-sheet-check.mjs';
 import {HR_KINDS,hrKindLabel,hrPersonDays} from '../shared/hr-sheet-biometric.mjs';
 import {readAttendanceFile,sheetApi} from './attendance-sheet-run.mjs';
+import SheetMonthAsk from './sheet-month-ask.jsx';
 import {readBiometricFile,SOURCE_CHOICES} from './trip-biometric-run.mjs';
 import {runHrSheetBiometricCheck} from './hr-sheet-biometric-run.mjs';
 import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx';
@@ -45,7 +46,9 @@ export function AttendanceSheetMismatch({session,ReportSection}){
 
 export default function HrSheetBiometric({session,ReportSection}){
  const [sites,setSites]=useState({list:null,error:''}),[site,setSite]=useState('');
- const [file,setFile]=useState({busy:false,name:'',sheet:null,error:''});
+ // file.numbered: the file and the month it was read as, kept only for a sheet whose date headings are day numbers
+ // (owner, 6 Dec 2026), so the month can be asked and changed without choosing the file again.
+ const [file,setFile]=useState({busy:false,name:'',sheet:null,error:'',numbered:null});
  const [bioWay,setBioWay]=useState('held'),[source,setSource]=useState('both');
  const [bioFile,setBioFile]=useState({busy:false,name:'',bio:null,error:''});
  const [run,setRun]=useState({busy:false,error:'',done:null});
@@ -56,12 +59,14 @@ export default function HrSheetBiometric({session,ReportSection}){
   return()=>{live=false;};
  },[session.token]);
  const clear=()=>{setRun({busy:false,error:'',done:null});setPick(noPick);};
- const chooseSheet=async event=>{
-  const picked=event.target.files?.[0];event.target.value='';if(!picked)return;
-  clear();setFile({busy:true,name:picked.name,sheet:null,error:''});
-  try{setFile({busy:false,name:picked.name,sheet:await readAttendanceFile(picked),error:''});}
-  catch(error){setFile({busy:false,name:picked.name,sheet:null,error:error.message});}
+ // The HR Excel is read; with a month, its day-number headings are read as the dates of that month. A file of day
+ // numbers read with no month is not an error: the page asks "Month of this sheet" (SheetMonthAsk) and reads it again.
+ const readSheet=async(picked,month='')=>{
+  clear();setFile({busy:true,name:picked.name,sheet:null,error:'',numbered:month?{picked,month}:null});
+  try{const read=await readAttendanceFile(picked,undefined,{month});setFile({busy:false,name:picked.name,sheet:read,error:'',numbered:read.dayNumbers?{picked,month}:null});}
+  catch(error){const asks=error.code===DAY_NUMBERS_CODE;setFile({busy:false,name:picked.name,sheet:null,error:asks?'':error.message,numbered:asks||month?{picked,month:asks?'':month}:null});}
  };
+ const chooseSheet=event=>{const picked=event.target.files?.[0];event.target.value='';if(picked)readSheet(picked);};
  const chooseBio=async event=>{
   const picked=event.target.files?.[0];event.target.value='';if(!picked)return;
   clear();setBioFile({busy:true,name:picked.name,bio:null,error:''});
@@ -109,11 +114,12 @@ export default function HrSheetBiometric({session,ReportSection}){
  const download=()=>downloadBlob(done.blob,done.name,{title:done.title});
 
  return <div className="asc-page hsb-page">
-  <p className="asc-intro">The attendance Excel HR makes by hand is set beside the biometric. Upload the HR sheet (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P, A, WO, L …), choose where the punches come from and the site, and press Check. Everyone on the sheet is compared, staff and helpers too, on every marked date: <b>HR sheet P, no punch</b>, <b>miss punch</b>, <b>punch at another site</b>, and <b>punch, HR sheet not P</b>. A, WO, L, CO, H or blank with no punch is the same in both. Trip cards are shown beside a driver or operator, never counted. Nothing is changed in Pulse-II.</p>
+  <p className="asc-intro">The attendance Excel HR makes by hand is set beside the biometric. Upload the HR sheet (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P, A, WO, L, V …; where the date headings are only the day numbers 1 to 31, the month of the sheet is asked), choose where the punches come from and the site, and press Check. Everyone on the sheet is compared, staff and helpers too, on every marked date: <b>HR sheet P, no punch</b>, <b>miss punch</b>, <b>punch at another site</b>, and <b>punch, HR sheet not P</b>. A, WO, L, CO, H, V (VTC) or blank with no punch is the same in both. Trip cards are shown beside a driver or operator, never counted. Nothing is changed in Pulse-II.</p>
   <div className="asc-steps hsb-steps">
    <section className="asc-step"><h2>1 · HR attendance Excel</h2>
     <label className={'asc-upload'+(file.busy?' busy':'')}><Upload size={16}/>{file.busy?'Reading the file…':sheet?'Choose another HR file':'Choose the HR Excel file'}<input type="file" accept=".xlsx,.xlsm" disabled={file.busy||run.busy} onChange={chooseSheet}/></label>
-    {sheet&&<p className="asc-note" role="status"><strong>{file.name}</strong> · sheet “{sheet.sheetName}” · {many(sheet.people.length,'employee')} · {sheet.filledDates.length?'marks from '+dmy(sheet.filledDates[0])+' to '+dmy(sheet.filledDates.at(-1)):'no date is marked'}{sheet.noId.length?' · '+many(sheet.noId.length,'line')+' with no EMP. ID':''}</p>}
+    {file.numbered&&<SheetMonthAsk fileName={file.name} month={file.numbered.month} done={Boolean(sheet)} busy={file.busy} disabled={run.busy} onRead={month=>readSheet(file.numbered.picked,month)}/>}
+    {sheet&&<p className="asc-note" role="status"><strong>{file.name}</strong> · sheet “{sheet.sheetName}” · {many(sheet.people.length,'employee')} · {sheet.filledDates.length?'marks from '+dmy(sheet.filledDates[0])+' to '+dmy(sheet.filledDates.at(-1)):'no date is marked'}{sheet.noId.length?' · '+many(sheet.noId.length,'line')+' with no EMP. ID':''}{sheetReadNotes(sheet).map(note=>' · '+note).join('')}</p>}
     {file.error&&<p className="asc-error" role="alert">{file.name}: {file.error}</p>}
    </section>
    <section className="asc-step"><h2>2 · Biometric</h2>
@@ -133,7 +139,7 @@ export default function HrSheetBiometric({session,ReportSection}){
     <button type="button" className="asc-run" disabled={!ready} onClick={check}><Download size={16}/>{run.busy?'Comparing…':'Check and download Excel'}</button>
     {sites.error&&<p className="asc-error" role="alert">{sites.error}</p>}
     {sites.list&&!sites.list.length&&!sites.error&&<p className="asc-error" role="alert">No site is assigned to your login.</p>}
-    {!sheet&&!file.busy&&<p className="asc-hint">Choose the HR Excel file first.</p>}{sheet&&!site&&<p className="asc-hint">Select the site.</p>}
+    {!sheet&&!file.busy&&<p className="asc-hint">{file.numbered?'Choose the month of this sheet in Step 1 first.':'Choose the HR Excel file first.'}</p>}{sheet&&!site&&<p className="asc-hint">Select the site.</p>}
     {sheet&&useFile&&!bioFile.bio&&<p className="asc-hint">Choose the biometric file in Step 2.</p>}
     <p className="asc-hint">The dates are the marked dates of the HR sheet, up to today, at most 31 days.</p>
    </section>

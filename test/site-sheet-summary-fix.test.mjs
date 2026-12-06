@@ -10,7 +10,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
 import {createSiteSheetChecks,registerSiteSheetChecks,storedSheet} from '../server/routes/site-sheet-checks.mjs';
-import {parseAttendanceSheet,dmy} from '../shared/attendance-sheet-check.mjs';
+import {parseAttendanceSheet,isTotalLine,dmy} from '../shared/attendance-sheet-check.mjs';
 import {personDays,shiftName} from '../shared/site-sheet-days.mjs';
 import {siteSheetView,siteSheetWorkbook} from '../src/site-sheet-run.mjs';
 import {checkCounts,checkVerdict,fixDecisionKey,SAVED_COUNTS} from '../shared/site-sheet-saved.mjs';
@@ -123,8 +123,12 @@ const fixture=({deliver}={})=>{
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const clock={now:Date.parse('2026-12-06T10:00:00Z')},sent=[];
  const deliverOtp=deliver===undefined?async request=>{sent.push(request);return {sentTo:[...request.logins],channels:['telegram'],failures:[]};}:deliver;
- return {clock,sent,query,checks:createSiteSheetChecks({pool:{query},now:()=>clock.now,deliverOtp})};
+ return {clock,sent,query,checks:createSiteSheetChecks({pool:{query},now:()=>clock.now,deliverOtp,readIndex:async()=>INDEX})};
 };
+// Employee Master as the server reads it: 902005 works here, 902007 too, 902008 is held at Majri OC, 902009 has LEFT.
+const held=(number,name,designation,{site=SITE,key=KEY,left=false}={})=>[String(number),[{id:'m'+number,master:'Employee master',number:String(number),name,designation,siteLabel:site,siteKeys:[key],listed:!left,left}]];
+const INDEX={byNumber:new Map([held(902005,'MOHAN OPERATOR','DOZER OPERATOR'),held(902006,'SITA DRIVER','TIPPER DRIVER'),held(902007,'GOPAL OPERATOR','SHOVEL OPERATOR'),
+ held(902008,'KISHAN DRIVER','TIPPER DRIVER',{site:'Majri OC',key:'majri ob'}),held(902009,'OLD DRIVER','TIPPER DRIVER',{left:true})])};
 const refused=(promise,status,words)=>assert.rejects(promise,error=>error.status===status&&words.test(error.message));
 const body=(sheet=SHEET)=>({site:KEY,logBook:'ALL',from:iso(1),to:iso(3),fileName:'manual SASTI.xlsx',sheet,counts:{}});
 const hr=user('site.hr','Site HR'),at={scope:sasti,session:hr};
@@ -167,6 +171,7 @@ test('an EMP. ID is given only with the OTP of Mohit Chadda, alone',async()=>{
  await refused(ask({employeeId:'MOHAN'}),400,/Write the EMP. ID/);
  await refused(ask({employeeId:'CMPL902001'}),409,/already on row 2/);
  await refused(ask({row:2}),400,/not found among the lines with no EMP. ID/);
+ await refused(ask({employeeId:'CMPL999999'}),400,/CMPL999999 is not in Pulse-II Employee Master/);
  assert.equal(sent.length,0,'nothing is sent for a refused request');
  const asked=await ask();
  assert.equal(sent.length,1);
@@ -204,13 +209,60 @@ test('the routes are registered under Reports and audited; a given ID is an appr
  const routes=[],app={get:(path,...h)=>routes.push(['GET',path]),post:(path,...h)=>routes.push(['POST',path,h.at(-1)])};
  registerSiteSheetChecks(app,{pool:{query:async()=>({rows:[]})},protect:[]});
  const base='/api/reports/manpower/site-sheet-checks/:id';
- for(const path of ['/fixes','/fixes/back','/give-id/request','/give-id/verify']){
+ for(const path of ['/fixes','/fixes/back','/give-id/lookup','/give-id/request','/give-id/verify']){
   assert.ok(routes.some(([method,at])=>method==='POST'&&at===base+path),path);
   assert.ok(misRequestAllowed('POST','/api/reports/manpower/site-sheet-checks/8'+path),path+' is open to the MIS');
  }
  const source=read('../server/routes/site-sheet-checks.mjs');
  assert.match(source,/approval\(req,'Give a line of the sheet its EMP\. ID with the Director OTP'/);
  assert.match(source,/audit\(req,'Correct lines of the sheet as it is read'/);
+});
+
+// Owner, 6 Dec 2026, with a photo of "Row 749 of the sheet · TOTAL": "fetch option not given", "no detail of driver given
+// from the sheet or from pulse-2".
+test('a total line of the sheet is not a line with no EMP. ID, in a new check and in a saved one',()=>{
+ for(const name of ['TOTAL','Total','GRAND TOTAL','Sub-Total','TOTAL PRESENT','G. TOTAL','TOTALS'])assert.ok(isTotalLine({name}),name);
+ for(const name of ['TOTARAM YADAV','MOHAN OPERATOR','','SUBHASH'])assert.ok(!isTotalLine({name}),name);
+ assert.ok(isTotalLine({name:'',sr:'TOTAL'}),'TOTAL written in the Sr. No. column');
+ const rows=[...ROWS,[5,'','TOTAL','','P','P','P'],['TOTAL','','','','P','P','A']];
+ assert.deepEqual(parseAttendanceSheet(rows).noId.map(line=>line.name),['MOHAN OPERATOR'],'the reader passes the total rows over');
+ // A check saved before this rule holds the total line: it is not listed, counted or stored again.
+ const old={...storedSheet(SHEET),noId:[...storedSheet(SHEET).noId,{row:749,name:'TOTAL',designation:'',marks:['P','P','P']}]};
+ const view=siteSheetView({sheet:old,data:DATA,site:SITE,today:iso(23)});
+ assert.deepEqual(view.result.corrections.filter(c=>c.kind==='no-id').map(c=>c.row),[4]);
+ assert.equal(view.result.counts['no-id'],1);
+ assert.deepEqual(storedSheet({...SHEET,noId:old.noId}).noId.map(line=>line.row),[4]);
+ // The list of lines with no EMP. ID says what the sheet says of each: designation, P days, A days.
+ const line=fix.summaryList('kind:no-id',view).rows[0];
+ assert.deepEqual([line.name,line.designation,line.sheetP,line.sheetA],['MOHAN OPERATOR','DOZER OPERATOR',2,1]);
+ assert.deepEqual(fix.summaryList('kind:no-id',view).columns.map(c=>c.label),['Row in sheet','Name in sheet','Designation in sheet','P days in sheet','A days in sheet','Correction required']);
+});
+
+test('Fetch: the ID is read in Employee Master before any OTP, and an ID that is not there is never given',async()=>{
+ const {checks,sent}=fixture(),id=(await checks.save({...at,body:body()})).id;
+ const look=employeeId=>checks.giveIdLookup({...at,id,row:4,employeeId});
+ const here=await look('cmpl 902005');
+ assert.deepEqual(here.line,{row:4,name:'MOHAN OPERATOR',designation:'DOZER OPERATOR',marks:true,dates:3,present:2,absent:1,other:0,firstP:iso(1),lastP:iso(2)});
+ assert.deepEqual([here.person.id,here.person.number,here.person.found,here.person.name,here.person.designation,here.person.siteLabel,here.person.atSite,here.person.left,here.refusal],
+  ['CMPL902005','902005',true,'MOHAN OPERATOR','DOZER OPERATOR',SITE,true,false,'']);
+ assert.equal(fix.personStatus(here.person),'Working at this site');
+ // Another site and LEFT are shown, not refused: the Director decides with the facts before him.
+ const away=await look('CMPL902008'),left=await look('CMPL902009');
+ assert.deepEqual([fix.personStatus(away.person),away.person.siteLabel,away.refusal],['Held at another site','Majri OC','']);
+ assert.deepEqual([fix.personStatus(left.person),left.refusal],['HR marks LEFT','']);
+ // Not in Employee Master, already in the sheet: said by Fetch, refused by the OTP request.
+ const none=await look('CMPL999999'),twice=await look('CMPL902001');
+ assert.deepEqual([none.person.found,fix.personStatus(none.person)],[false,'Not in Employee Master']);
+ assert.match(none.refusal,/CMPL999999 is not in Pulse-II Employee Master/);
+ assert.match(twice.refusal,/already on row 2/);
+ await refused(look('MOHAN'),400,/Write the EMP. ID/);
+ await refused(checks.giveIdLookup({...at,id,row:2,employeeId:'CMPL902005'}),400,/not found among the lines/);
+ await refused(checks.giveIdLookup({scope:majri,session:hr,id,row:4,employeeId:'CMPL902005'}),404,/not found/);
+ assert.equal(sent.length,0,'Fetch sends nothing');
+ // The name in the OTP message is Employee Master's, whatever the browser sends, with the sheet and the Pulse-II facts.
+ await checks.giveIdRequest({...at,id,row:4,employeeId:'CMPL902005',pulseName:'SOMEBODY ELSE',reason:'Same man, ID missed in the sheet'});
+ for(const words of ['EMP. ID to give: CMPL902005 (MOHAN OPERATOR in Pulse-II)','In the sheet: MOHAN OPERATOR · DOZER OPERATOR · P 2 days, A 1 day of 3 dates','In Pulse-II: MOHAN OPERATOR · DOZER OPERATOR · '+SITE+' · Working at this site'])assert.ok(sent[0].message.includes(words),words);
+ assert.ok(!sent[0].message.includes('SOMEBODY ELSE'));
 });
 
 // ---- The screen ------------------------------------------------------------------------------------------------------
@@ -254,7 +306,14 @@ test('the summary as drawn: Sr. No., figures that open, tick buttons, Give the I
  const give=draw('GiveIdDialog',{session:{},checkId:'8',line:{row:4,name:'MOHAN OPERATOR'},candidates:fix.idCandidates(view,'MOHAN OPERATOR',SITE_PEOPLE),onDone(){},onCancel(){}});
  assert.match(give,/role="dialog" aria-modal="true" aria-label="Give the EMP\. ID with the OTP"/);
  assert.ok(give.includes('Row 4 of the sheet · MOHAN OPERATOR')&&give.includes('MOHAN OPERATOR · 902005')&&give.includes('Write at least 10 letters (0 so far).'));
- assert.match(give,/<button type="button" class="ssc-saved-open" disabled="">Send OTP to Mohit Chadda<\/button>/,'no OTP without the ID and the reason');
+ assert.match(give,/<button type="button" class="ssc-saved-open" disabled="" title="Fetch the ID first">Send OTP to Mohit Chadda<\/button>/,'no OTP without the ID fetched and the reason');
+ assert.match(give,/<button type="button" class="ssc-saved-open" disabled="">Fetch<\/button>/,'Fetch beside the EMP. ID');
+ const facts=draw('GiveIdDialog',{session:{},checkId:'8',line:fix.summaryList('kind:no-id',view).rows[0],onDone(){},onCancel(){}});
+ assert.ok(facts.includes('From the sheet')&&facts.includes('Name: MOHAN OPERATOR · Designation: DOZER OPERATOR')&&facts.includes('Marks: P 2 days · A 1 day'),'the window says what the sheet says of the line');
+ assert.ok(facts.includes('Write the ID and press Fetch'));
+ const source=read('../src/site-sheet-summary.jsx');
+ for(const words of ['From Pulse-II Employee Master','personStatus(person)','Trip cards / duties here on the compared dates','disabled={busy||short||!ready}',"giveLookup:(session,id,body)=>post(session,id,'/give-id/lookup',body)"])assert.ok(source.includes(words),words);
+ assert.match(read('../src/site-sheet-trip-card.jsx'),/dutiesOf=\{number=>dutyLinesOf\(view,number\)\}/);
  const made=draw('FixesMade',{fixes:{'name|ROW2':{name:'RAM KUMAR DRIVER',old:'RAM DRIVER',...who},'id|ROW4':{id:'CMPL902005',...who}},onBack(){}});
  assert.ok(made.includes('Corrections made from the summary · 2')&&made.includes('Pulse-II correct: sheet name')&&made.includes('Give the ID again (OTP)'));
  assert.equal((made.match(/class="ssc-undo"/g)||[]).length,1,'a given ID has no plain Take back');

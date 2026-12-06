@@ -14,6 +14,7 @@
 //  - P with only an IN or only an OUT is a miss punch; P with a punch only at another site is "punch at another site";
 //    P with no punch is "no punch".
 //  - A, WO, L, CO, H, "-" or blank with no punch is the same in both; with a punch at this site it is "punch, sheet not P".
+//  - V is VTC (owner, 6 Dec 2026: "yes v is vtc"): a day away at training, read like A or L, no longer "not understood".
 //  - A mark the sheet does not know (X, ?) is not compared.
 //  - Trip cards are only shown beside a day (driver or operator), never counted.
 // Nothing is saved in Pulse-II: the sheet and the device file are read in the browser, only ID numbers are asked about.
@@ -35,7 +36,7 @@ export const HR_LEGEND=[
  ['noPunch','RED on a date = the HR sheet says P, the biometric has no punch of that date.'],
  ['missPunch','YELLOW on a date = the HR sheet says P, the biometric has only the IN or only the OUT.'],
  ['away','PURPLE on a date = the HR sheet says P, the punch of that date is at another site.'],
- ['punchNotP','BLUE on a date = the HR sheet says A, WO, L, CO, H, - or blank, the biometric has a punch at this site.'],
+ ['punchNotP','BLUE on a date = the HR sheet says A, WO, L, CO, H, V (VTC), - or blank, the biometric has a punch at this site.'],
  ['skip','GREY on a date = not compared: the mark is not understood.'],
  ['id','ORANGE on EMP. ID or NAME = the ID is not in Employee Master, cannot be read, is written twice, HR marks the person LEFT, the person is held at another site, or the name differs.'],
 ];

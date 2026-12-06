@@ -7,7 +7,7 @@
 import React from 'react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
 import {personDays,shiftName} from '../shared/site-sheet-days.mjs';
-import {FIX_BATCH_MAX,GIVE_ID_REASON_MIN,GIVE_ID_OTP_NAME,NAME_KINDS,dutyLinesOf,fixKey,fixRowLabel,fixWords,summaryAction,summaryList} from '../shared/site-sheet-fix.mjs';
+import {FIX_BATCH_MAX,GIVE_ID_REASON_MIN,GIVE_ID_OTP_NAME,NAME_KINDS,dutyLinesOf,fixKey,fixRowLabel,fixWords,personStatus,summaryAction,summaryList} from '../shared/site-sheet-fix.mjs';
 import {fixDecisionKey} from '../shared/site-sheet-saved.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {sheetApi} from './attendance-sheet-run.mjs';
@@ -19,10 +19,11 @@ const post=(session,id,path,body)=>sheetApi(SAVED_API+'/'+encodeURIComponent(id)
 export const sheetFixesApi={
  fix:(session,id,items,counts)=>post(session,id,'/fixes',{items,counts}).then(answer=>answer.fixes||{}),
  back:(session,id,keys,counts)=>post(session,id,'/fixes/back',{keys,counts}).then(answer=>answer.fixes||{}),
+ giveLookup:(session,id,body)=>post(session,id,'/give-id/lookup',body),
  giveRequest:(session,id,body)=>post(session,id,'/give-id/request',body).then(answer=>answer.request),
  giveVerify:(session,id,body)=>post(session,id,'/give-id/verify',body),
 };
-const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',book:'teal',skip:'grey'};
+const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',book:'teal',skip:'grey'};
 const col=(key,label,extra={})=>({key,label,value:r=>r[key]===''||r[key]===undefined||r[key]===null?'—':r[key],...extra});
 
 // The count table: every line has its Sr. No., and its figure is a button that opens the list behind it.
@@ -92,31 +93,56 @@ export function SummaryDrill({ReportSection,line,view,saved,fixes={},decisions={
 
 // Give the ID (owner, 6 Dec 2026: "give with mohit chadda otp"). First the person and why, and "Send OTP"; then the six
 // digits. Nothing changes until the OTP is entered. candidates: people of the site with a name close to the line's.
-export function GiveIdDialog({session,checkId,line,candidates=[],onDone,onCancel}){
- const [id,setId]=React.useState(''),[pulseName,setPulseName]=React.useState(''),[reason,setReason]=React.useState(''),[sent,setSent]=React.useState(null),[otp,setOtp]=React.useState(''),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
- const letters=reason.replace(/[^\p{L}]/gu,'').length,short=letters<GIVE_ID_REASON_MIN,given=id.trim();
+// Owner, 6 Dec 2026: "fetch option not given", "no detail of driver given from the sheet or from pulse-2". The window
+// shows what the sheet says of the line; Fetch reads the ID in Employee Master (name, designation, site, status) and the
+// person's trip cards here (dutiesOf(number)); the OTP is asked only for an ID that was fetched and found.
+export function GiveIdDialog({session,checkId,line,candidates=[],dutiesOf=null,onDone,onCancel}){
+ const [id,setId]=React.useState(''),[found,setFound]=React.useState(null),[reason,setReason]=React.useState(''),[sent,setSent]=React.useState(null),[otp,setOtp]=React.useState(''),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
+ const letters=reason.replace(/[^\p{L}]/gu,'').length,short=letters<GIVE_ID_REASON_MIN,given=id.trim().replace(/\s+/g,'');
  const run=async work=>{setBusy(true);setError('');try{await work();}catch(failed){setError(failed.message);}setBusy(false);};
- const ask=()=>run(async()=>{setOtp('');setSent(await sheetFixesApi.giveRequest(session,checkId,{row:line.row,employeeId:given,pulseName,reason:reason.trim()}));});
+ const fetchId=(value=given)=>run(async()=>{setFound(null);setFound({...await sheetFixesApi.giveLookup(session,checkId,{row:line.row,employeeId:value}),asked:value});});
+ const ask=()=>run(async()=>{setOtp('');setSent(await sheetFixesApi.giveRequest(session,checkId,{row:line.row,employeeId:given,reason:reason.trim()}));});
  const verify=()=>run(async()=>{onDone(await sheetFixesApi.giveVerify(session,checkId,{request:sent.id,otp:otp.trim()}));});
+ const person=found&&found.asked===given?found.person:null,refusal=person?found.refusal||'':'',ready=Boolean(person?.found)&&!refusal;
+ const facts=found?.line||null,sheetP=facts?.marks?facts.present:line.sheetP,sheetA=facts?.marks?facts.absent:line.sheetA,kept=sheetP!==''&&sheetP!==undefined;
+ const duties=person?.found&&dutiesOf?dutiesOf(person.number)||[]:null;
  return <div className="ssc-ask-back" onKeyDown={event=>{if(event.key==='Escape'&&!busy)onCancel();}}>
   <section role="dialog" aria-modal="true" aria-label="Give the EMP. ID with the OTP" className="ssc-ask">
    <h3>Give the EMP. ID to this line?</h3>
    <p><b>Row {line.row} of the sheet{line.name?' · '+line.name:''}</b></p>
+   <div className="ssc-id-facts" aria-label="This line in the sheet">
+    <b>From the sheet</b>
+    <span>Name: {line.name||'not written'} · Designation: {facts?.designation||line.designation||'not written'}</span>
+    <span>{kept?'Marks: P '+many(sheetP,'day')+' · A '+many(sheetA,'day')+(facts?.marks?' · other marks or blank '+facts.other+' · of '+many(facts.dates,'date')+(facts.firstP?' · first P '+dmy(facts.firstP)+', last P '+dmy(facts.lastP):''):''):'Marks: not kept in this saved check (saved before 6 Dec 2026).'}</span>
+   </div>
    {!sent?<>
     {candidates.length>0&&<div className="ssc-id-people" role="radiogroup" aria-label="People of this site with a name like this, not in the sheet">
      <span className="ssc-ask-hint">People of this site with a name like this who are not in the sheet:</span>
-     {candidates.map(person=><label key={person.number}><input type="radio" name="ssc-give-id" checked={given==='CMLL'+person.number} disabled={busy} onChange={()=>{setId('CMLL'+person.number);setPulseName(person.name);}}/> {person.name} · {person.number}{person.designation?' · '+person.designation:''}</label>)}
+     {candidates.map(person=><label key={person.number}><input type="radio" name="ssc-give-id" checked={given==='CMLL'+person.number} disabled={busy} onChange={()=>{setId('CMLL'+person.number);fetchId('CMLL'+person.number);}}/> {person.name} · {person.number}{person.designation?' · '+person.designation:''}</label>)}
     </div>}
-    <label className="ssc-ask-field">EMP. ID<input className="ssc-id-input" autoFocus={!candidates.length} maxLength={40} value={id} disabled={busy} placeholder="CMPL12345" onChange={event=>{setId(event.target.value.toUpperCase());setPulseName('');}}/></label>
+    <div className="ssc-id-fetch">
+     <label className="ssc-ask-field">EMP. ID<input className="ssc-id-input" autoFocus={!candidates.length} maxLength={40} value={id} disabled={busy} placeholder="CMPL12345" onChange={event=>setId(event.target.value.toUpperCase())} onKeyDown={event=>{if(event.key==='Enter'&&given&&!busy){event.preventDefault();fetchId();}}}/></label>
+     <button type="button" className="ssc-saved-open" disabled={busy||!given} onClick={()=>fetchId()}>{busy&&!found?'Fetching…':'Fetch'}</button>
+    </div>
+    {person&&<div className={'ssc-id-facts '+(ready?person.atSite&&!person.left?'ssc-id-ok':'ssc-id-warn':'ssc-id-bad')} role="status" aria-label="This EMP. ID in Pulse-II">
+     <b>From Pulse-II Employee Master · {person.id}</b>
+     {person.found?<>
+      <span>Name: {person.name||'not written'} · Designation: {person.designation||'not written'}</span>
+      <span>Site: {person.siteLabel||'no site'} · {personStatus(person)}</span>
+      {duties&&<span>Trip cards / duties here on the compared dates: {duties.length}{duties.length?' ('+duties.slice(0,6).map(duty=>dmy(duty.date)+' '+shiftName(duty.shift)).join(', ')+(duties.length>6?' and '+(duties.length-6)+' more':'')+')':''}{kept?' · the sheet marks P on '+many(sheetP,'day'):''}</span>}
+     </>:<span>Not in Employee Master.</span>}
+     {refusal&&<span className="ssc-id-refusal">{refusal}</span>}
+    </div>}
+    {!person&&<p className="ssc-ask-hint">Write the ID and press Fetch: the name, designation, site and trip cards of that person in Pulse-II are shown here before any OTP is asked.</p>}
     <label className="ssc-ask-field">Why does this ID belong to this line?<textarea rows={2} maxLength={300} value={reason} disabled={busy} onChange={event=>setReason(event.target.value)}/></label>
     <p className="ssc-ask-hint">{short?'Write at least '+GIVE_ID_REASON_MIN+' letters ('+letters+' so far).':'The ID is given only with the OTP of '+GIVE_ID_OTP_NAME+'. The line is then compared day by day with the trip cards of that person; nothing changes in Pulse-II attendance.'}</p>
    </>:<>
-    <p role="status">EMP. ID <b>{given}</b>{pulseName?' ('+pulseName+')':''}. The OTP was sent to <b>{sent.sentTo}</b>. It is valid {sent.minutes} minutes. Nothing changes until it is entered here.</p>
+    <p role="status">EMP. ID <b>{given}</b>{person?.name?' ('+person.name+')':''}. The OTP was sent to <b>{sent.sentTo}</b>. It is valid {sent.minutes} minutes. Nothing changes until it is entered here.</p>
     <label className="ssc-ask-field">OTP (6 digits)<input autoFocus inputMode="numeric" maxLength={6} value={otp} disabled={busy} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))} onKeyDown={event=>{if(event.key==='Enter'&&otp.length===6&&!busy)verify();}}/></label>
    </>}
    {error&&<p className="asc-error" role="alert">{error}</p>}
    <div className="ssc-ask-buttons">
-    {!sent?<button type="button" className="ssc-saved-open" disabled={busy||short||!given} onClick={ask}>{busy?'Sending…':'Send OTP to '+GIVE_ID_OTP_NAME}</button>
+    {!sent?<button type="button" className="ssc-saved-open" disabled={busy||short||!ready} title={ready?'':'Fetch the ID first'} onClick={ask}>{busy&&found?'Sending…':'Send OTP to '+GIVE_ID_OTP_NAME}</button>
      :<><button type="button" className="ssc-saved-open" disabled={busy||otp.length!==6} onClick={verify}>{busy?'Giving…':'Enter OTP and give the ID'}</button>
       <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={ask}>Send a new OTP</button></>}
     <button type="button" className="ssc-ask-cancel" disabled={busy} onClick={onCancel}>Cancel</button>

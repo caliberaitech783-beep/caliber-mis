@@ -12,6 +12,7 @@
 //  POST /api/reports/manpower/site-sheet-checks/:id/undo/verify    the OTP undoes it: {request,otp,counts}
 //  POST /api/reports/manpower/site-sheet-checks/:id/fixes     correct lines of the sheet as it is read: {items:[{kind,row|number,…}],counts}
 //  POST /api/reports/manpower/site-sheet-checks/:id/fixes/back   take corrections back: {keys,counts}
+//  POST /api/reports/manpower/site-sheet-checks/:id/give-id/lookup    Fetch: what the sheet says of the line and Employee Master of the ID: {row,employeeId}
 //  POST /api/reports/manpower/site-sheet-checks/:id/give-id/request   ask the OTP of Mohit Chadda to give a line its EMP. ID: {row,employeeId,pulseName,reason}
 //  POST /api/reports/manpower/site-sheet-checks/:id/give-id/verify    the OTP gives it: {request,otp}
 //  POST /api/reports/manpower/site-sheet-checks/delete          delete saved checks, with a reason: {ids,reason}. Mohit Chadda
@@ -34,12 +35,14 @@
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
-import {FIX_KEY,FIX_BATCH_MAX,FIXES_MAX,GIVE_ID_REASON_MIN,GIVE_ID_OTP_LOGINS,GIVE_ID_OTP_NAME,fixKey,fixWords,giveIdOtpText} from '../../shared/site-sheet-fix.mjs';
+import {FIX_KEY,FIX_BATCH_MAX,FIXES_MAX,GIVE_ID_REASON_MIN,GIVE_ID_OTP_LOGINS,GIVE_ID_OTP_NAME,fixKey,fixWords,giveIdOtpText,noIdLineFacts,noIdLineWords,personWords} from '../../shared/site-sheet-fix.mjs';
+import {readAFormPeople} from '../services/a-form-people-index.mjs';
+import {sheetPeopleAnswer} from './attendance-sheet-check.mjs';
 import {randomUUID} from 'node:crypto';
 import {CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
 import {generateOtp,hashOtp,checkOtpAttempt,resendTooSoon} from '../../shared/otp-approval.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
-import {SHEET_MAX_PEOPLE,dmy} from '../../shared/attendance-sheet-check.mjs';
+import {SHEET_MAX_PEOPLE,dmy,isTotalLine} from '../../shared/attendance-sheet-check.mjs';
 import {DELETE_MAX,DELETE_OTP_LOGINS,DELETE_OTP_NAME,DELETE_OWN_LOGINS,deleteOtpText,SAVED_BOOKS,SAVED_COUNTS,DELETE_REASON_MIN,SORTED_MAX,SORTED_KEY,DECISIONS,DECISION_KEY,DECISION_REMARK_MIN,DECISIONS_MAX,UNDO_OTP_LOGINS,UNDO_OTP_NAME,decisionSubject,undoOtpText} from '../../shared/site-sheet-saved.mjs';
 import {sheetTabName} from '../../shared/site-sheet-days.mjs';
 
@@ -86,7 +89,7 @@ export function storedSheet(sheet){
   return {row:Number.isInteger(person.row)&&person.row>0?person.row:0,sr:clean(person.sr,12),id,number:employeeNumber(id),name:clean(person.name,120),designation:clean(person.designation,80),marks:marks.map(mark=>clean(mark,MARK_MAX))};
  });
  // A line with no EMP. ID keeps its marks too (6 Dec 2026), so that it can be compared once its ID is given with the OTP.
- const noId=(Array.isArray(sheet.noId)?sheet.noId:[]).slice(0,200).map(line=>({row:Number.isInteger(line?.row)?line.row:0,name:clean(line?.name,120),
+ const noId=(Array.isArray(sheet.noId)?sheet.noId:[]).filter(line=>!isTotalLine(line)).slice(0,200).map(line=>({row:Number.isInteger(line?.row)?line.row:0,name:clean(line?.name,120),
   ...(Array.isArray(line?.marks)&&line.marks.length===dates.length?{designation:clean(line.designation,80),marks:line.marks.map(mark=>clean(mark,MARK_MAX))}:{})}));
  return {sheetName:clean(sheet.sheetName,60),headerRow:Number.isInteger(sheet.headerRow)?sheet.headerRow:0,dates,filledDates:dateList(sheet.filledDates||[],'marked dates').filter(d=>dates.includes(d)),
   missingDates:dateList(sheet.missingDates||[],'missing dates'),people,noId};
@@ -108,11 +111,32 @@ const listOut=(row,session)=>({id:String(row.id),site:row.site,logBook:row.log_b
 export const deletesWithoutOtp=session=>DELETE_OWN_LOGINS.includes(lower(session?.login||session?.name));
 
 // deliverOtp({logins,message,otp,eventKey}) → {sentTo,channels,failures}: Telegram, WhatsApp when Telegram is not connected.
-export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()}){
+// readIndex: the employee lists by number (server/services/a-form-people-index.mjs); a test passes its own.
+export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now(),readIndex=readAFormPeople}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SITE_SHEET_CHECKS_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
  const who=session=>({login:lower(session?.login||session?.name),name:clean(session?.name||session?.login,80)});
+ // Give the ID: the line of the stored sheet with no EMP. ID (never a total line), and whether its marks were kept.
+ const MARKS_NOT_KEPT='This check was saved before the marks of a line with no EMP. ID were kept. Choose the Excel file and press Check again, then give the ID in that check.';
+ const noIdLine=(row,rowNo)=>{
+  const line=(row.sheet?.noId||[]).find(held=>Number(held.row)===Number(rowNo)&&Number(held.row)>0);
+  if(!line||isTotalLine(line))throw fail(400,'This line was not found among the lines with no EMP. ID. Open the saved check again.');
+  return line;
+ };
+ const marksKept=(row,line)=>Array.isArray(line.marks)&&line.marks.length===row.sheet.dates.length;
+ // The ID typed for a line: what Employee Master says of it, and why it cannot be given ('' = it can). An ID that is
+ // not in Employee Master is never given (6 Dec 2026: before, any number went into the OTP message unchecked).
+ const idPerson=async(row,line,employeeId)=>{
+  const given=clean(employeeId,40).toUpperCase().replace(/\s+/g,''),number=employeeNumber(given);
+  if(!number)throw fail(400,'Write the EMP. ID (CMPL or CMLL and the number).');
+  const key=fixKey('id',line.row),already=(row.sheet.people||[]).find(person=>String(person.number)===number);
+  const other=Object.entries(row.fixes||{}).find(([held,fix])=>held!==key&&/^(?:id|add)\|/.test(held)&&employeeNumber(fix?.id)===number);
+  const person=sheetPeopleAnswer(await readIndex(pool),row.site,[number]).people[0];
+  const refusal=already?given+' is already on row '+already.row+' of this sheet.':other?given+' was already given to another line of this check.'
+   :!person.found?given+' is not in Pulse-II Employee Master. Check the number; a new employee is added in HR Pulse.':'';
+  return {given,number,key,person,refusal,status:already||other?409:400};
+ };
  // The row of a saved check this login may open; a deleted one only when asked for.
  const held=async(id,scope,{deleted=false}={})=>{
   if(!/^\d{1,15}$/.test(String(id)))throw fail(404,'This saved check was not found.');
@@ -296,25 +320,27 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
   // Give the ID, step 1 (owner, 6 Dec 2026: "give with mohit chadda otp"): a line of the sheet with no EMP. ID gets one
   // only with the critical OTP (Mohit Chadda / Manish Chadda, 60 minutes, single use, five wrong attempts, one request a
   // minute for a line). Nothing changes until the OTP is entered. The OTP rows share the table of the Undo OTPs.
-  async giveIdRequest({scope,session,id,row:rowNo,employeeId,pulseName,reason}){
+  // Fetch (owner, 6 Dec 2026: "fetch option not given", "no detail of driver given from the sheet or from pulse-2"):
+  // before any OTP the window shows what the sheet says of the line and what Employee Master says of the ID typed.
+  // Reads only. refusal: why this ID cannot be given to this line ('' = it can).
+  async giveIdLookup({scope,id,row:rowNo,employeeId}){
+   const row=await held(id,scope),line=noIdLine(row,rowNo),found=await idPerson(row,line,employeeId);
+   return {site:row.site,line:noIdLineFacts(row.sheet,line),person:{id:found.given,...found.person},refusal:found.refusal||(marksKept(row,line)?'':MARKS_NOT_KEPT)};
+  },
+  async giveIdRequest({scope,session,id,row:rowNo,employeeId,reason}){
    const row=await held(id,scope),by=who(session);
    if(!by.login)throw fail(401,'Sign in again.');
-   const line=(row.sheet?.noId||[]).find(held=>Number(held.row)===Number(rowNo)&&Number(held.row)>0);
-   if(!line)throw fail(400,'This line was not found among the lines with no EMP. ID. Open the saved check again.');
-   if(!Array.isArray(line.marks)||line.marks.length!==row.sheet.dates.length)throw fail(409,'This check was saved before the marks of a line with no EMP. ID were kept. Choose the Excel file and press Check again, then give the ID in that check.');
-   const given=clean(employeeId,40).toUpperCase().replace(/\s+/g,''),number=employeeNumber(given);
-   if(!number)throw fail(400,'Write the EMP. ID (CMPL or CMLL and the number).');
-   const key=fixKey('id',line.row),already=(row.sheet.people||[]).find(person=>String(person.number)===number);
-   if(already)throw fail(409,given+' is already on row '+already.row+' of this sheet.');
-   const other=Object.entries(row.fixes||{}).find(([held,fix])=>held!==key&&/^(?:id|add)\|/.test(held)&&employeeNumber(fix?.id)===number);
-   if(other)throw fail(409,given+' was already given to another line of this check.');
+   const line=noIdLine(row,rowNo);
+   if(!marksKept(row,line))throw fail(409,MARKS_NOT_KEPT);
+   const {given,key,person,refusal,status}=await idPerson(row,line,employeeId);
+   if(refusal)throw fail(status,refusal);
    const why=clean(reason,300);
    if(why.replace(/[^\p{L}]/gu,'').length<GIVE_ID_REASON_MIN)throw fail(400,`Write why this ID belongs to this line (at least ${GIVE_ID_REASON_MIN} letters).`);
    if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
    const waiting=(await pool.query(`SELECT id,requested_at FROM mis_site_sheet_undo_otps WHERE check_id=$1 AND line=$2 AND requested_by=$3 AND status='sent' ORDER BY requested_at DESC LIMIT 1`,[String(row.id),key,by.login])).rows[0];
    if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${GIVE_ID_OTP_NAME} less than a minute ago. Wait before asking again.`);
-   const request=randomUUID(),otp=generateOtp(),requestedName=by.name||by.login,payload={id:given,pulseName:clean(pulseName,120),name:line.name};
-   const message=giveIdOtpText({site:row.site,book:sheetTabName(row.log_book),period:dmy(row.from)+' to '+dmy(row.to),checkId:String(row.id),row:line.row,sheetName:line.name,id:given,pulseName:payload.pulseName,requestedBy:requestedName,reason:why,otp,minutes:CORRECTION_OTP_MINUTES});
+   const request=randomUUID(),otp=generateOtp(),requestedName=by.name||by.login,payload={id:given,pulseName:clean(person.name,120),name:line.name,pulseDesignation:clean(person.designation,80),pulseSite:clean(person.siteLabel,120)};
+   const message=giveIdOtpText({site:row.site,book:sheetTabName(row.log_book),period:dmy(row.from)+' to '+dmy(row.to),checkId:String(row.id),row:line.row,sheetName:line.name,id:given,pulseName:payload.pulseName,sheetLine:noIdLineWords(noIdLineFacts(row.sheet,line)),pulseLine:personWords(person),requestedBy:requestedName,reason:why,otp,minutes:CORRECTION_OTP_MINUTES});
    const delivery=await deliverOtp({logins:[...GIVE_ID_OTP_LOGINS],message,otp,eventKey:'site-sheet-give-id-otp:'+request});
    if(!delivery?.sentTo?.length)throw fail(409,(GIVE_ID_OTP_NAME+' has no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
    await pool.query("UPDATE mis_site_sheet_undo_otps SET status='cancelled' WHERE check_id=$1 AND line=$2 AND status='sent'",[String(row.id),key]);
@@ -390,8 +416,8 @@ export function createSiteSheetChecks({pool,deliverOtp=null,now=()=>Date.now()})
  };
 }
 
-export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null}){
- const checks=createSiteSheetChecks({pool,now,deliverOtp});
+export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null,readIndex}){
+ const checks=createSiteSheetChecks({pool,now,deliverOtp,readIndex});
  const base='/api/reports/manpower/site-sheet-checks';
  const audit=(req,action,saved,details={})=>{req.audit={eventType:'Master data',module:'Site Sheet vs Trip Card',action,targetType:'Saved check',targetReference:`${saved.site} ${saved.logBook||''} ${saved.from||''} to ${saved.to||''} #${saved.id}`.replace(/\s+/g,' '),details};};
  const route=handler=>async(req,res,next)=>{
@@ -448,8 +474,13 @@ export function registerSiteSheetChecks(app,{pool,protect,now,deliverOtp=null}){
   audit(req,'Take corrections of the sheet back',{site:done.site,id:req.params.id},{lines:done.back.length,back:done.back.slice(0,50)});
   return {fixes:done.fixes};
  }));
+ app.post(base+'/:id/give-id/lookup',...protect,route(async req=>{
+  req.audit=false;
+  const {line,person,refusal}=await checks.giveIdLookup({...at(req),row:req.body?.row,employeeId:req.body?.employeeId});
+  return {line,person,refusal};
+ }));
  app.post(base+'/:id/give-id/request',...protect,route(async req=>{
-  const asked=await checks.giveIdRequest({...at(req),row:req.body?.row,employeeId:req.body?.employeeId,pulseName:req.body?.pulseName,reason:req.body?.reason});
+  const asked=await checks.giveIdRequest({...at(req),row:req.body?.row,employeeId:req.body?.employeeId,reason:req.body?.reason});
   approval(req,'Ask the Director OTP to give a line its EMP. ID',asked,{request:asked.id,row:asked.row,employeeId:asked.given,reason:asked.reason,sentTo:asked.sentTo});
   return {request:{id:asked.id,sentTo:asked.sentTo,expiresAt:asked.expiresAt,minutes:asked.minutes}};
  }));

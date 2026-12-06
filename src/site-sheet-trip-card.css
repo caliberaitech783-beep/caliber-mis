@@ -32,6 +32,10 @@
 .ssc-num.ssc-blue{background:#1d5fd1}.ssc-num.ssc-orange{background:#d46a00}.ssc-num.ssc-purple{background:#6a3fa0}.ssc-num.ssc-pink{background:#c2185b}
 .ssc-page .dsg-box.ssc-pink,.ssc-page .ssc-kinds button.ssc-pink[aria-pressed="true"]{background:#c2185b;color:#fff;border-color:#961247}
 .ssc-page tr.ssc-row-pink td{background:#fde7f0;color:#4a0f26}
+/* Brown: the sheet says V (VTC) and Pulse-II has no VTC Training entry (owner, 6 Dec 2026: "yes v is vtc"). */
+.ssc-num.ssc-brown{background:#7a4a21}
+.ssc-page .dsg-box.ssc-brown,.ssc-page .ssc-kinds button.ssc-brown[aria-pressed="true"]{background:#7a4a21;color:#fff;border-color:#5a3516}
+.ssc-page tr.ssc-row-brown td{background:#f1e6da;color:#3a2413}
 .ssc-num:disabled{background:#eee;color:#555;cursor:default}
 .ssc-num[aria-pressed="true"]{outline:3px solid #2a1d40;outline-offset:1px}
 .ssc-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 8px;font-size:13px;color:#3d2a5c}
@@ -145,3 +149,10 @@
 .ssc-id-people{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto;padding:8px;border:1px solid #d6d0de;border-radius:8px}
 .ssc-id-people label{font-weight:400}
 .ssc-ask-field input.ssc-id-input{font-size:16px;letter-spacing:1px}
+.ssc-id-fetch{display:flex;gap:10px;align-items:flex-end}
+.ssc-id-fetch .ssc-ask-field{flex:1}
+.ssc-id-facts{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid #d6d0de;border-left:5px solid #8a8198;border-radius:8px;background:#faf8fc;font-size:14px}
+.ssc-id-facts.ssc-id-ok{border-left-color:#1e8e4a;background:#f1faf4}
+.ssc-id-facts.ssc-id-warn{border-left-color:#d98200;background:#fff8ec}
+.ssc-id-facts.ssc-id-bad{border-left-color:#c62828;background:#fdf1f1}
+.ssc-id-refusal{color:#c62828;font-weight:700}
