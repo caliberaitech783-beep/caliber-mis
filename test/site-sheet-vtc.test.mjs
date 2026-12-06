@@ -7,10 +7,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import {parseAttendanceSheet,attendanceSheetWorkbook,markKind,AWAY_SOURCES,CORRECTION_KINDS,SHEET_FILLS,SHEET_LEGEND,VTC_LEGEND,VTC_FILL,VTC_ADVICE} from '../shared/attendance-sheet-check.mjs';
+import {parseAttendanceSheet,attendanceSheetWorkbook,markKind,dmy,AWAY_SOURCES,CORRECTION_KINDS,SHEET_FILLS,SHEET_LEGEND,VTC_LEGEND,VTC_FILL,VTC_ADVICE} from '../shared/attendance-sheet-check.mjs';
 import {UNKNOWN_SHIFT,DAY_KINDS,RARE_KINDS,DAY_SUM_KEYS,VTC_SHEET_NAME,kindLabel,selectDayLines,dayShiftRows,kindTotals,personDays,sheetDaySheets} from '../shared/site-sheet-days.mjs';
 import {readSiteSheetData,siteSheetView,siteSheetWorkbook,linesOfBook} from '../src/site-sheet-run.mjs';
-import {SAVED_COUNTS,SORTED_KEY,checkCounts,checkVerdict,lineSortKey,resultSheet} from '../shared/site-sheet-saved.mjs';
+import {SAVED_COUNTS,SORTED_KEY,checkCounts,checkVerdict,lineSortKey,otherCorrections,resultSheet} from '../shared/site-sheet-saved.mjs';
+import {summaryAction,summaryLines,summaryList} from '../shared/site-sheet-fix.mjs';
 import {storedCounts} from '../server/routes/site-sheet-checks.mjs';
 import {SHEET_CHANGE_KINDS,SHEET_NO_CHANGE,sheetLineOps,sheetChangePlan,sheetLineSide} from '../shared/site-sheet-otp-change.mjs';
 import {cardAttendances,punchDays} from '../shared/trip-card-attendance.mjs';
@@ -239,7 +240,7 @@ test('a saved check counts the brown lines, they can be ticked sorted, and the v
  assert.ok(SAVED_COUNTS.includes('vtc'));
  assert.equal(storedCounts(counts).vtc,4);
  assert.equal(storedCounts({people:9,mismatches:2}).vtc,0,'a check saved before 6 Dec 2026 has no such count: it reads as none');
- assert.deepEqual(checkVerdict(counts),{tone:'bad',text:'MISMATCH: 5 mismatches (one person on one date) · 0 sorted · 5 open · 1 trip card needs attention'});
+ assert.deepEqual(checkVerdict(counts),{tone:'bad',left:6,text:'MISMATCH: 6 problems left · 5 mismatches (one person on one date) · 0 sorted · 5 open · 1 trip card needs attention'});
  const brown=view.allLines.find(l=>l.kind==='vtc');
  assert.equal(lineSortKey(brown),'CMPL903003|'+iso(1)+'|'+UNKNOWN_SHIFT+'|vtc');assert.match(lineSortKey(brown),SORTED_KEY);
  const ticked=checkCounts(view,Object.fromEntries(view.allLines.map(l=>[lineSortKey(l),{by:'Site HR'}])));
@@ -299,4 +300,50 @@ test('the screen shows the brown kind only where the check found such a line',()
  assert.match(page,/vtc:'brown'/);assert.match(page,/brown:'#7a4a21'/);
  assert.match(page,/sumKeys:DAY_SUM_KEYS/);
  for(const rule of ['.ssc-num.ssc-brown{','.ssc-page tr.ssc-row-brown td{'])assert.ok(css.includes(rule),rule);
+});
+
+// ---- With the summary and Pass / Reject (other changes of 6 Dec 2026: shared/site-sheet-fix.mjs, the decisions of
+// shared/site-sheet-saved.mjs). A VTC day with no entry is one person on one date: a mismatch line of Step 3. ----------
+test('a brown line is left until it is ticked sorted; it is not an "other correction" to pass or reject',async()=>{
+ const view=await viewOf(),{result}=view,counts=checkCounts(view);
+ assert.equal(result.corrections.filter(fix=>fix.kind==='vtc-no-entry').length,4);
+ assert.deepEqual(otherCorrections(result),[],'never listed under Other corrections: it would be counted twice');
+ // Left: the five open lines of Step 3 (four of them brown) and the one trip card that needs attention (the V + card day).
+ assert.deepEqual([counts.left,counts.open,counts.other,counts.cardsAttention,counts.otherPassed],[6,5,0,1,0]);
+ const brown=view.allLines.filter(line=>line.kind==='vtc'),ticks=Object.fromEntries(brown.map(line=>[lineSortKey(line),{by:'Site HR'}]));
+ const sorted=checkCounts(view,ticks);
+ assert.deepEqual([sorted.sorted,sorted.open,sorted.left,sorted.vtc],[4,1,2,4],'ticked sorted, a brown line is no longer left; it is still counted');
+ assert.deepEqual(checkVerdict(sorted),{tone:'bad',left:2,text:'MISMATCH: 2 problems left · 5 mismatches (one person on one date) · 4 sorted · 1 open · 1 trip card needs attention'});
+});
+
+test('the summary gives the brown lines a Sr. No. and a list, and its list of dates counts them',async()=>{
+ const view=await viewOf(),lines=summaryLines(view.result,{name:'All sheets',isAll:true});
+ assert.deepEqual(lines.map(line=>[line.sr,line.key,line.count]),[[1,'people',9],[2,'judged',8],[3,'notJudged',1],[4,'dates',3],[5,'pending',0],[6,'kind:duty',1],[7,'kind:vtc-no-entry',4]]);
+ const line=lines.at(-1);
+ assert.equal(line.label,CORRECTION_KINDS['vtc-no-entry']);
+ assert.equal(summaryAction(line.key),'','a list only: nothing is corrected from the summary, the entry is saved where VTC Training is saved');
+ const list=summaryList(line.key,view);
+ assert.equal(list.opens,'person','a line opens that person day by day');
+ assert.deepEqual(list.rows.map(row=>[row.rowLabel,row.id,row.name,row.dateLabel,row.sheetSays,row.pulseSays]),[
+  ['5','CMPL903003','VTC NOTHING',dmy(iso(1)),'V','No VTC Training entry'],
+  ['7','CMPL903005','VTC AWAY DUTY',dmy(iso(1)),'V','Duty at Majri OC (Shift A)'],
+  ['8','CMPL903006','VTC AWAY ENTRY',dmy(iso(1)),'V','VTC Training entry at Majri OC'],
+  ['10','CMPL903008','VTC UNCOUNTED',dmy(iso(1)),'V','TC903008-1 (Shift B): '+AMBIGUOUS],
+ ]);
+ assert.ok(list.rows.every(row=>row.correction===VTC_ADVICE));
+ // The list of dates: one more column, and Mismatches adds up to the lines of Step 3.
+ const dates=summaryList('dates',view);
+ assert.deepEqual(dates.columns.map(c=>[c.key,c.label]).slice(-3),[['uncounted','Sheet P, card not counted'],['vtc','Sheet VTC, no VTC entry'],['total','Mismatches']]);
+ assert.deepEqual(dates.rows.map(row=>[row.dateLabel,row.sheetP,row.card,row.vtc,row.total]),[[dmy(iso(1)),1,1,4,5],[dmy(iso(2)),8,0,0,0],[dmy(iso(3)),8,0,0,0]]);
+ assert.equal(dates.rows.reduce((sum,row)=>sum+row.total,0),view.allLines.length);
+ // The people lists: a V day is not a P day of the sheet; each brown line is one mismatch of its person.
+ assert.deepEqual(summaryList('judged',view).rows.map(row=>[row.id,row.sheetP,row.mismatches]),[['CMPL903001',2,0],['CMPL903002',2,1],['CMPL903003',2,1],['CMPL903005',2,1],['CMPL903006',2,1],['CMPL903007',2,0],['CMPL903008',2,1],['CMPL903009',3,0]]);
+ // A sheet with no unmatched V lists its dates exactly as before: no such column, no such key on a row.
+ const clean=await viewOf({rows:SHEET.filter(row=>!['CMPL903003','CMPL903005','CMPL903006','CMPL903008'].includes(row[1]))}),plain=summaryList('dates',clean);
+ assert.deepEqual(plain.columns.map(c=>c.key),['dateLabel','sheetP','withCard','card','noCard','away','uncounted','total']);
+ assert.ok(plain.rows.every(row=>!('vtc' in row)));
+ assert.equal(summaryLines(clean.result,{name:'All sheets',isAll:true}).some(row=>row.key==='kind:vtc-no-entry'),false,'no line in the summary either');
+ // The person's day by day list of the summary draws the day brown, as Step 4 does.
+ assert.match(read('../src/site-sheet-summary.jsx'),/const STATE_TONE=\{duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',book:'teal',skip:'grey'\};/);
+ assert.match(read('../shared/site-sheet-saved.mjs'),/const DAY_CORRECTIONS=\['no-duty','card-not-counted','duty','other-site','vtc-no-entry'\];/);
 });

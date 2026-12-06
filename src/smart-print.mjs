@@ -118,6 +118,23 @@ export function loadPrintOptions(storage=globalThis.window?.localStorage){
 export function savePrintOptions(options,storage=globalThis.window?.localStorage){
   try{storage?.setItem(PRINT_OPTIONS_STORAGE_KEY,JSON.stringify({duplex:options.duplex,copies:options.copies}));}catch{/* private mode */}
 }
+// Text size of a printed or PDF report (owner, 6 Dec 2026: "customize your print, A3 page big font, fit to page").
+// The columns always fit the page width; a bigger text wraps into more lines and the report takes more pages.
+export const PRINT_FONT_SIZES=[
+  {value:'normal',label:'Normal',scale:1},
+  {value:'big',label:'Big',scale:1.25},
+  {value:'extra',label:'Extra big',scale:1.5},
+];
+export const PRINT_FONT_STORAGE_KEY='bdms:smart-print:font';
+export const printFont=value=>PRINT_FONT_SIZES.find(font=>font.value===String(value||'').trim().toLowerCase())||PRINT_FONT_SIZES[0];
+export const printFontScale=value=>printFont(value).scale;
+/** The text size last chosen on this PC. */
+export function loadPrintFont(storage=globalThis.window?.localStorage){
+  try{return printFont(storage?.getItem(PRINT_FONT_STORAGE_KEY)).value;}catch{return PRINT_FONT_SIZES[0].value;}
+}
+export function savePrintFont(value,storage=globalThis.window?.localStorage){
+  try{storage?.setItem(PRINT_FONT_STORAGE_KEY,printFont(value).value);}catch{/* private mode */}
+}
 /** Shrinks a report that is wider than the page so every column fits; never enlarges it. */
 export function printFitScale(contentWidth,availableWidth) {
   if(!(contentWidth>0)||!(availableWidth>0)||contentWidth<=availableWidth)return 1;
@@ -131,7 +148,8 @@ export function setSmartPrintExporter(exporter) {smartPrintExporter=exporter;}
 export function openSmartPrint({title,columns=[],rows=[],highlightRow,reportGrouping,onPrint,onExport=smartPrintExporter,onListPrinters=smartPrintPrinterSource,formatCell=value=>String(value??''),snapshot='',exportFormat='',exportOnly=false}) {
   const options=printColumnOptions(columns);
   let selected=normalizePrintColumnIds(options,options.map(option=>option.id)),layouts=[],storage,key;
-  let storageError='';
+  let storageError='',font=PRINT_FONT_SIZES[0].value;
+  try{font=loadPrintFont(window.localStorage);}catch{/* no storage */}
   try{
     storage=window.localStorage;
     const session=JSON.parse(storage.getItem('nerveCenterSession')||window.sessionStorage.getItem('nerveCenterSession')||'null');
@@ -162,7 +180,7 @@ export function openSmartPrint({title,columns=[],rows=[],highlightRow,reportGrou
   const heading=make('div');heading.append(make('h2',exportOnly?'Print/Export':'Smart Print'),make('p',title));header.append(heading);
   const closeButton=button('×',close,header);closeButton.setAttribute('aria-label','Close Smart Print');dialog.append(header);
   const body=make('div',undefined,'smart-print-body');dialog.append(body);
-  body.append(make('p','Print properties: Fit all columns to page width · Landscape · Long reports continue on additional pages. Applied automatically to printing, PDF and Excel.','smart-print-fit-policy'));
+  body.append(make('p','Print properties: A3 · Fit all columns to page width · Landscape · Long reports continue on additional pages. Applied automatically to printing, PDF and Excel. Text size (Normal, Big, Extra big) is chosen below for print and PDF; the rows print in the order sorted on screen.','smart-print-fit-policy'));
   // A snapshot (a dashboard) prints as it is on screen, so there are no columns to choose.
   body.append(make('p',snapshot||'Tick columns in the preview header. All columns are selected by default and the same selection is used for Smart Print, PDF and Excel.'));
   const controls=make('div',undefined,'smart-print-controls');body.append(controls);
@@ -258,7 +276,7 @@ export function openSmartPrint({title,columns=[],rows=[],highlightRow,reportGrou
     const pageSize=REPORT_PAGE_SIZE;
     askPrintOptions(pageSize,printOptions=>{
       const {reportTitle,chosen,appendices}=printableReport();if(!snapshot&&!chosen.length)return;
-      close();onPrint({title:reportTitle,columns:chosen,rows,highlightRow,reportGrouping,appendices,pageSize,printOptions});
+      close();onPrint({title:reportTitle,columns:chosen,rows,highlightRow,reportGrouping,appendices,pageSize,printOptions,font});
     });
   };
   let exporting=false;
@@ -268,7 +286,7 @@ export function openSmartPrint({title,columns=[],rows=[],highlightRow,reportGrou
     const formatName=format==='pdf'?'PDF':'Excel';
     exporting=true;render();notice.textContent=`Preparing ${formatName} export…`;
     notifyExport(`Preparing ${formatName}… Your download will start shortly.`,'pending');
-    new Promise(resolve=>setTimeout(resolve,50)).then(()=>onExport({format,title:reportTitle,sourceTitle:title,columns:chosen,rows,highlightRow,reportGrouping,appendices}))
+    new Promise(resolve=>setTimeout(resolve,50)).then(()=>onExport({format,title:reportTitle,sourceTitle:title,columns:chosen,rows,highlightRow,reportGrouping,appendices,font}))
       .then(outcome=>{
         const contents=`${chosen.length} column${chosen.length===1?'':'s'} and ${rows.length} record${rows.length===1?'':'s'}`;
         // The exporter says when the file went through the Save As window instead of to Downloads.
@@ -377,6 +395,11 @@ export function openSmartPrint({title,columns=[],rows=[],highlightRow,reportGrou
       render();
     }catch(error){notice.textContent=error?.message||'Could not save the layout. Browser storage may be unavailable.';}
   },controls);save.disabled=Boolean(storageError);
+  // Text size for the printed report and the PDF, remembered on this PC. Excel keeps its own cell size.
+  const fontLabel=make('label','Text size (print and PDF)');const fontSelect=make('select');fontSelect.setAttribute('aria-label','Text size for print and PDF');
+  for(const size of PRINT_FONT_SIZES){const option=make('option',size.label);option.value=size.value;fontSelect.append(option);}
+  fontSelect.value=font;fontSelect.onchange=()=>{font=printFont(fontSelect.value).value;savePrintFont(font);};
+  fontLabel.append(fontSelect);controls.append(fontLabel);
   layoutSelect.onchange=()=>{const layout=layouts.find(item=>String(item.number)===layoutSelect.value);if(layout)selected=normalizePrintColumnIds(options,layout.columns.filter(id=>options.some(option=>option.id===id)));render();};
   body.append(notice,preview);dialog.append(pagePrompt);
   if(snapshot)controls.hidden=true;

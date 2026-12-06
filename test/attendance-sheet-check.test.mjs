@@ -67,7 +67,7 @@ test('the sheet is read under its title line: IDs, names, dates as Excel dates, 
  assert.deepEqual(sheet.people[0],{row:3,sr:'1',id:'CMPL901001',number:'901001',name:'RAM KUMAR',designation:'TIPPER DRIVER',marks:['P','P','P','P','']});
  assert.equal(sheet.people[2].number,'901003','a space inside the ID does not matter');
  assert.equal(sheet.people.find(p=>p.id==='TRAINEE').number,'','an ID that is no Caliber ID is kept and named');
- assert.deepEqual(sheet.noId,[{row:17,name:'NO ID MAN'}]);
+ assert.deepEqual(sheet.noId.map(line=>[line.row,line.name,line.marks.length]),[[17,'NO ID MAN',sheet.dates.length]],'a line with no EMP. ID keeps its marks, for Give the ID');
  // An Excel day number (a date cell in a format the reader does not know) and a written date are dates too.
  assert.equal(headingDate(46327),'2026-11-01');assert.equal(headingDate('02-11-2026'),'2026-11-02');assert.equal(headingDate('3-Nov-26'),'2026-11-03');
  assert.equal(headingDate(7),'');assert.equal(headingDate('Present Total'),'');

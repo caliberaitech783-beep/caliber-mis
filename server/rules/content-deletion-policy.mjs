@@ -14,6 +14,12 @@ export function contentDeletionBlocked(method,path){
  // The user authorized direct deletion of one unsaved scan card. The handler
  // retains session/site permissions, current-revision and saved-card checks.
  if(verb==='POST'&&/^\/api\/scan-cards\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/delete$/.test(url))return false;
+ // A saved Site Sheet vs Trip Card check (owner, 6 Dec 2026: "delete option also without mohit chadda and manish
+ // chadda id should not be allowed without otp"). The handler checks the session and the site of every check, takes
+ // a written reason and the OTP of Mohit Chadda (60 minutes, single use, five wrong attempts; only Mohit Chadda and
+ // Manish Chadda delete from their own login without it), and only marks the check deleted: it stays under Show
+ // deleted with who, when, why and whose OTP, and no attendance changes. Only these two exact POST addresses.
+ if(verb==='POST'&&(url==='/api/reports/manpower/site-sheet-checks/delete'||url==='/api/reports/manpower/site-sheet-checks/delete/verify'))return false;
  // The log-book handler rechecks the open stage and record revision under lock.
  if(verb==='DELETE'&&/^\/api\/log-books\/(?:vehicle|equipment|lmv)\/\d+$/.test(url))return false;
  // DLB has a separate handler with session/site, open-stage and revision checks.

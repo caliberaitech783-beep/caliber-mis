@@ -13,6 +13,7 @@ import {readAttendanceFile,sheetMonthChoices} from '../src/attendance-sheet-run.
 import {limitSheet} from '../src/site-sheet-run.mjs';
 import {storedSheet} from '../server/routes/site-sheet-checks.mjs';
 import {sheetFromFile} from '../shared/three-way-attendance.mjs';
+import {applySheetFixes} from '../shared/site-sheet-fix.mjs';
 
 const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
 const iso=(n,month='2026-11')=>month+'-'+String(n).padStart(2,'0');
@@ -249,4 +250,22 @@ test('the three pages that take the site sheet ask the month and read the same f
  assert.match(read('../src/attendance-sheet-check.css'),/\.asc-month\{/);
  // The reader is given no month by anything but the user's choice: no page passes a month of its own.
  for(const page of Object.values(pages))assert.doesNotMatch(page,/readAttendanceFile\([^)]*\{month:/);
+});
+
+// ---- With "Give the ID" (another change of 6 Dec 2026: a line with no EMP. ID keeps its marks, shared/site-sheet-fix.mjs) --
+test('a line with no EMP. ID in a day-number sheet keeps one mark per date of the month, and its designation as written',()=>{
+ const rows=[HEAD,line(1,'CMPL901001','RAM KUMAR','TIPPER DRIVER','P','P'),line(2,'','NO ID MAN','Asst. Tipper Driver','P','A','V'),line(3,'CMPL901003','MD ARIF','PC OPERATOR','P')];
+ const sheet=parseAttendanceSheet(rows,{month:'2026-11'});
+ assert.deepEqual(sheet.noId.map(held=>[held.row,held.name,held.designation,held.marks.length,held.marks.slice(0,4).join('|')]),[[3,'NO ID MAN','Asst. Tipper Driver',30,'P|A|V|']],
+  'the designation keeps its letters: an "s" is not a space');
+ // 31 day columns read as November: the line holds the 30 days of the month, as every person's line does.
+ const wide=parseAttendanceSheet([[...HEAD.slice(0,5),...days(1,31)],line(1,'CMPL901001','RAM KUMAR','TIPPER DRIVER','P'),line(2,'','NO ID MAN','TIPPER DRIVER','P')],{month:'2026-11'});
+ assert.deepEqual([wide.dates.length,...wide.noId.map(held=>held.marks.length)],[30,30]);
+ // Kept with the saved check and given its ID with the OTP, it is a person of the sheet on the dates of that month.
+ const stored=storedSheet(sheet);
+ assert.deepEqual(stored.noId.map(held=>[held.row,held.designation,held.marks.length]),[[3,'Asst. Tipper Driver',30]]);
+ const given=applySheetFixes(stored,{'id|ROW3':{id:'CMPL901002',name:'NO ID MAN'}});
+ assert.deepEqual(given.people.map(p=>[p.row,p.id,p.number,p.designation,p.marks.length]),[[2,'CMPL901001','901001','TIPPER DRIVER',30],[3,'CMPL901002','901002','Asst. Tipper Driver',30],[4,'CMPL901003','901003','PC OPERATOR',30]]);
+ assert.deepEqual(given.noId,[]);
+ assert.equal(given.dates.length,30);
 });

@@ -51,6 +51,16 @@
 .ssc-notice{margin:0;padding:10px 12px;border:1px dashed #c7b5dd;border-radius:10px;background:#faf7fe;color:#3d2a5c}
 /* Saved checks, the verdict line and the "sorted" ticks (owner, 5 Dec 2026; src/site-sheet-saved.jsx). */
 .ssc-saved{display:flex;flex-direction:column;gap:8px}
+/* Owner, 6 Dec 2026: two sub tabs above the page's text, Upload and Saved data site wise. */
+.ssc-panes{display:flex;flex-wrap:wrap;gap:8px}
+.ssc-panes button{padding:10px 22px;border:2px solid #5b2d91;border-radius:10px;background:var(--card,#fff);color:#5b2d91;font:inherit;font-size:17px;font-weight:800;cursor:pointer}
+.ssc-panes button[aria-selected="true"]{background:#5b2d91;color:#fff;box-shadow:0 3px 0 #2a1d40}
+/* The long Result and File wrap, so Open and Delete stay on screen without scrolling sideways. */
+.ssc-saved td:has(.ssc-saved-result){white-space:normal;min-width:320px;max-width:460px}
+.ssc-saved td:has(.ssc-saved-file){white-space:normal;min-width:190px;max-width:260px}
+.ssc-saved-file{overflow-wrap:anywhere}
+.ssc-saved-result{white-space:normal;overflow-wrap:anywhere}
+.ssc-delete-list{margin:0;padding-left:20px;max-height:180px;overflow:auto}
 .ssc-saved-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;font-weight:600;cursor:pointer}
 .ssc-saved-open,.ssc-saved-delete,.ssc-tick{padding:5px 12px;border:1px solid #5b2d91;border-radius:8px;background:#5b2d91;color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
 .ssc-saved-delete{border-color:#b42318;background:#fff;color:#b42318}
@@ -103,3 +113,39 @@
 .ssc-money-loss b{color:#b42318}.ssc-money-profit b{color:#15803d}
 .ssc-money small{flex-basis:100%;color:#5a4d70}
 .ssc-money-ticked{color:#3d2a5c}
+
+/* Owner, 6 Dec 2026: problems are passed or rejected with a description; with nothing left the verdict is green, bold
+   and double the size, and the result under it turns green. */
+.ssc-verdict.ssc-verdict-ok strong,.ssc-verdict.ssc-verdict-done strong{font-size:34px;font-weight:800;line-height:1.2}
+.ssc-decide{padding:5px 12px;border:1px solid #5b2d91;border-radius:8px;background:#fff;color:#5b2d91;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.ssc-decide.ssc-decide-pass{border-color:#15803d;background:#15803d;color:#fff}
+.ssc-decide.ssc-decide-reject{border-color:#b91c1c;background:#b91c1c;color:#fff}
+.ssc-ask-pass{padding:8px 18px;border:1px solid #15803d;border-radius:8px;background:#15803d;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-ask-pass:disabled{opacity:.5;cursor:not-allowed}
+.ssc-decide-set{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.ssc-undo{padding:5px 10px;border:1px solid #6b7280;border-radius:8px;background:#fff;color:#374151;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.ssc-undo:hover{background:#f3f4f6}
+.ssc-undo:disabled{opacity:.55;cursor:default}
+.ssc-decided{margin:0;padding:8px 10px;border-radius:8px;font-weight:600}
+.ssc-decided.ssc-decided-pass{background:#dff5e7;color:#14532d}
+.ssc-decided.ssc-decided-reject{background:#fde8e8;color:#7f1d1d}
+.ssc-page tr.tcv-row-passed td{background:#e9f8ef}
+.ssc-page tr.tcv-row-rejected td{background:#fde8e8}
+.ssc-all-green .tcv,.ssc-all-green .asc-result{border:2px solid #15803d;border-radius:12px;background:#f3fbf6}
+.ssc-all-green .tcv>h2,.ssc-all-green .asc-result>h2{color:#14532d}
+/* The summary with a Sr. No.: every figure opens its list (owner, 6 Dec 2026). */
+.asc-counts.ssc-sum thead th{font-weight:700;background:#f4eefb}
+.asc-counts.ssc-sum .ssc-sum-sr{width:64px;text-align:center;font-weight:700}
+.asc-counts.ssc-sum .ssc-sum-count{width:90px;text-align:right}
+.ssc-sum-num{min-width:58px;padding:4px 12px;border:1px solid #5b2d91;border-radius:8px;background:#fff;color:#5b2d91;font:inherit;font-weight:700;cursor:pointer}
+.ssc-sum-num:hover{background:#f4eefb}
+.ssc-sum-num:disabled{border-color:#d6d0de;background:#f4f3f6;color:#555;cursor:default}
+.ssc-sum-num[aria-pressed="true"]{background:#5b2d91;color:#fff}
+.ssc-sum-open th,.ssc-sum-open td{background:#f4eefb}
+.ssc-sum-sheet{padding:6px 14px;border:1px solid #1d5fd1;border-radius:8px;background:#1d5fd1;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-sum-sheet:disabled{opacity:.45;cursor:default}
+.ssc-sum-wait{color:#1d5fd1}
+.ssc-row-waiting td{background:#eef4ff}
+.ssc-id-people{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto;padding:8px;border:1px solid #d6d0de;border-radius:8px}
+.ssc-id-people label{font-weight:400}
+.ssc-ask-field input.ssc-id-input{font-size:16px;letter-spacing:1px}

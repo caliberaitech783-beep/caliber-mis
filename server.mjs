@@ -2107,6 +2107,8 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     const title=String(req.body?.title||'Caliber Pulse report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber Pulse report';
     let reportCharacters=0;
     const pageSize=String(req.body?.pageSize||'').trim().toUpperCase()==='A4'?'A4':'A3';
+    // Text size chosen in Smart Print (6 Dec 2026): normal, big or extra; anything else is normal.
+    const fontScale=({big:1.25,extra:1.5})[String(req.body?.font??'').trim().toLowerCase()]||1;
     let reportRows=0;
     const cleanTable=(input={},index=0)=>{
       const requestedColumns=Array.isArray(input?.columns)?input.columns:[];
@@ -2133,10 +2135,10 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     let pdf;
     if(requestedTables?.length){
       const tables=requestedTables.map(cleanTable);
-      pdf=await buildTableBundlePdf({title,tables,pageSize});
+      pdf=await buildTableBundlePdf({title,tables,pageSize,fontScale});
     }else{
       const {columns,rows,highlights}=cleanTable({title,columns:req.body?.columns,rows:req.body?.rows,highlights:req.body?.highlights});
-      pdf=await buildTableExportPdf({title,columns,rows,highlights,pageSize});
+      pdf=await buildTableExportPdf({title,columns,rows,highlights,pageSize,fontScale});
     }
     res.set('Cache-Control','no-store');
     res.type('application/pdf');

@@ -24,17 +24,20 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Download,Upload} from 'lucide-react';
 import {TripCardFilters,TripCardVerdict} from './trip-card-verdict.jsx';
-import {dmy,CORRECTION_KINDS,DAY_NUMBERS_CODE,sheetReadNotes} from '../shared/attendance-sheet-check.mjs';
+import {dmy,DAY_NUMBERS_CODE,sheetReadNotes} from '../shared/attendance-sheet-check.mjs';
 import {ALL_SHEETS,DAY_KINDS,DAY_SUM_KEYS,SHEET_TABS,dayShiftRows,kindLabel,kindTotals,otherBookRows,personDays,sheetBookOf,sheetTabName,shiftName,wrongTab} from '../shared/site-sheet-days.mjs';
 import {readAttendanceFile,sheetApi} from './attendance-sheet-run.mjs';
 import SheetMonthAsk from './sheet-month-ask.jsx';
 import {SELECT_BY,readSiteSheetData,selectionOf,siteSheetView,siteSheetWorkbook} from './site-sheet-run.mjs';
 import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx';
 import {downloadBlob} from './download-history.mjs';
-import {ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
-import {checkCounts,checkVerdict,lineSortKey,namesNotRead,DELETE_REASON_MIN} from '../shared/site-sheet-saved.mjs';
+import {DecisionButton,DecisionDialog,DeleteDialog,UndoOtpDialog,ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
+import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,UNDO_OTP_NAME} from '../shared/site-sheet-saved.mjs';
 import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
+import {sheetAnswerAfterChange} from '../shared/site-sheet-otp-change.mjs';
+import {applySheetFixes,fixNeedsRead,idCandidates,summaryLines} from '../shared/site-sheet-fix.mjs';
+import {FixesMade,GiveIdDialog,SummaryDrill,SummaryTable,sheetFixesApi} from './site-sheet-summary.jsx';
 import './attendance-sheet-check.css';
 import './site-sheet-trip-card.css';
 
@@ -42,23 +45,31 @@ const many=(n,one,more=one+'s')=>n+' '+(n===1?one:more);
 const TONE=Object.fromEntries(DAY_KINDS.map(k=>[k.key,k.tone]));
 const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',book:'teal',skip:'grey'};
 const TONE_COLOUR={blue:'#1d5fd1',orange:'#d46a00',purple:'#6a3fa0',pink:'#c2185b',brown:'#7a4a21'};
-const noPick={kind:'',date:'',shift:'',box:'',all:false,person:'',others:false};
+// day: one whole date opened from the summary (every shift of it).
+const noPick={kind:'',date:'',shift:'',box:'',all:false,person:'',others:false,day:''};
 const col=(key,label,extra={})=>({key,label,value:r=>r[key]===''||r[key]===undefined||r[key]===null?'—':r[key],...extra});
+// A Pass or a Reject is undone only with the OTP of Mohit Chadda (owner, 6 Dec 2026: "Mohit Chadda alone").
+const UNDO_NOTE='A decision is undone only with the OTP of '+UNDO_OTP_NAME+': press Undo beside it.';
 const lineKey=l=>[l.row,l.date,l.shift,l.kind].join('|');
 // What one log book tab holds: its file, its check, what is opened in its result and its batch and dates.
 // file.numbered: the file itself and the month it was read as, kept only for a sheet whose date headings are day numbers
 // (owner, 6 Dec 2026), so the month can be asked and changed without choosing the file again.
 const blankTab=()=>({file:{busy:false,name:'',sheet:null,error:'',numbered:null},run:{busy:false,error:'',done:null},pick:noPick,filter:{by:'dates',from:'',to:'',batch:''}});
-const viewOfTab=(tab,book)=>tab.run.done?.data&&tab.file.sheet?siteSheetView({sheet:tab.file.sheet,data:tab.run.done.data,site:tab.run.done.site,...selectionOf(tab.filter),sheetBook:sheetBookOf(book)}):null;
+// The sheet of a tab as the corrections kept with its saved check read it (shared/site-sheet-fix.mjs).
+const sheetOfTab=tab=>applySheetFixes(tab.file.sheet,tab.run.done?.fixes);
+const viewOfTab=(tab,book)=>tab.run.done?.data&&tab.file.sheet?siteSheetView({sheet:sheetOfTab(tab),data:tab.run.done.data,site:tab.run.done.site,...selectionOf(tab.filter),sheetBook:sheetBookOf(book)}):null;
 
 export default function SiteSheetTripCard({session,ReportSection}){
  const [sites,setSites]=useState({list:null,error:''}),[site,setSite]=useState('');
  const [book,setBook]=useState(SHEET_TABS[0].key);
  const [tabs,setTabs]=useState(()=>Object.fromEntries(SHEET_TABS.map(b=>[b.key,blankTab()])));
  // Owner, 5 Dec 2026: every Check is saved (src/site-sheet-saved.jsx). busy: the id of the saved check being opened or deleted.
- const [saved,setSaved]=useState({list:null,error:'',showDeleted:false,busy:''});
+ // otp: false only for Mohit Chadda / Manish Chadda, who delete without an OTP. note: what the last Delete did.
+ const [saved,setSaved]=useState({list:null,error:'',note:'',otp:true,showDeleted:false,busy:''});
+ // Owner, 6 Dec 2026: two sub tabs above the page's text: "Upload" (the sheet, the site, Check) and "Saved data site wise".
+ const [pane,setPane]=useState('upload');
  const wantDeleted=useRef(false);
- const loadSaved=shown=>{if(typeof shown==='boolean')wantDeleted.current=shown;const deleted=wantDeleted.current;return savedChecksApi.list(session,deleted).then(list=>setSaved(s=>({...s,list,error:'',showDeleted:deleted})),e=>setSaved(s=>({...s,list:s.list||[],error:e.message,showDeleted:deleted})));};
+ const loadSaved=shown=>{if(typeof shown==='boolean')wantDeleted.current=shown;const deleted=wantDeleted.current;return savedChecksApi.list(session,deleted).then(({list,otp})=>setSaved(s=>({...s,list,otp,error:'',showDeleted:deleted})),e=>setSaved(s=>({...s,list:s.list||[],error:e.message,showDeleted:deleted})));};
  useEffect(()=>{loadSaved(false);},[session.token]);
  useEffect(()=>{
   let live=true;
@@ -90,7 +101,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
    const first=siteSheetView({sheet:held.file.sheet,data,site:at,...selectionOf({...held.filter,from,to,batch:''}),sheetBook:sheetBookOf(key)});
    const made=siteSheetWorkbook(first,{fileName:held.file.name,resultFirst:true});
    downloadBlob(made.blob,made.name,{title:made.title});
-   patch(key,t=>({filter:{...t.filter,from,to,batch:''},run:{busy:false,error:'',done:{data,site:at,name:made.name,saved:null,sortedLines:{},saveError:''}}}));
+   patch(key,t=>({filter:{...t.filter,from,to,batch:''},run:{busy:false,error:'',done:{data,site:at,name:made.name,saved:null,sortedLines:{},decisions:{},fixes:{},saveError:''}}}));
    // The check is saved by itself: the sheet's IDs, names, designations and marks, and the counts found. No other column.
    savedChecksApi.save(session,{site:at,logBook:key,from,to,fileName:held.file.name,sheet:held.file.sheet,counts:checkCounts(first)})
     .then(check=>{patch(key,t=>t.run.done?.data===data?{run:{...t.run,done:{...t.run.done,saved:check}}}:{});loadSaved();},
@@ -107,37 +118,38 @@ export default function SiteSheetTripCard({session,ReportSection}){
    const check=await savedChecksApi.open(session,row.id),key=check.logBook;
    if(check.site!==site)chooseSite(check.site);
    setBook(key);
-   patch(key,{file:{busy:false,name:check.fileName,sheet:check.sheet,error:''},run:{busy:true,error:'',done:null},pick:noPick,filter:{by:'dates',from:check.from,to:check.to,batch:''}});
+   patch(key,{file:{busy:false,name:check.fileName,sheet:check.sheet,error:'',numbered:null},run:{busy:true,error:'',done:null},pick:noPick,filter:{by:'dates',from:check.from,to:check.to,batch:''}});
    try{
-    const data=await readSiteSheetData({sheet:check.sheet,site:check.site,session});
+    const fixed=applySheetFixes(check.sheet,check.fixes);
+    const data=await readSiteSheetData({sheet:fixed,site:check.site,session});
     const from=check.from>=data.range.from&&check.from<=data.range.to?check.from:data.range.from,to=check.to<=data.range.to&&check.to>=from?check.to:data.range.to;
-    const again=siteSheetView({sheet:check.sheet,data,site:check.site,...selectionOf({by:'dates',from,to,batch:''}),sheetBook:sheetBookOf(key)});
-    patch(key,{filter:{by:'dates',from,to,batch:''},run:{busy:false,error:'',done:{data,site:check.site,name:'',saved:check,sortedLines:check.sortedLines||{},saveError:''}}});
-    savedChecksApi.checked(session,check.id,checkCounts(again,check.sortedLines||{})).then(fresh=>{patch(key,t=>t.run.done?.data===data?{run:{...t.run,done:{...t.run.done,saved:{...t.run.done.saved,...fresh}}}}:{});loadSaved();},()=>{});
+    const again=siteSheetView({sheet:fixed,data,site:check.site,...selectionOf({by:'dates',from,to,batch:''}),sheetBook:sheetBookOf(key)});
+    patch(key,{filter:{by:'dates',from,to,batch:''},run:{busy:false,error:'',done:{data,site:check.site,name:'',saved:check,sortedLines:check.sortedLines||{},decisions:check.decisions||{},fixes:check.fixes||{},saveError:''}}});
+    savedChecksApi.checked(session,check.id,checkCounts(again,check.sortedLines||{},check.decisions||{},check.fixes||{})).then(fresh=>{patch(key,t=>t.run.done?.data===data?{run:{...t.run,done:{...t.run.done,saved:{...t.run.done.saved,...fresh}}}}:{});loadSaved();},()=>{});
    }catch(error){patch(key,{run:{busy:false,error:error.message,done:null}});}
   }catch(error){setSaved(s=>({...s,error:error.message}));}
   setSaved(s=>({...s,busy:''}));
  };
  // Delete keeps the check with who, when and why (Show deleted). The result on screen stays, no longer tied to it.
- // The reason is asked in the page's own window (ReasonDialog); a refusal is shown there and the window stays open.
+ // Owner, 6 Dec 2026: only with the OTP of Mohit Chadda (he and Manish Chadda delete from their own login with the reason alone);
+ // several ticked checks go under one OTP. The window (DeleteDialog) asks the reason, sends the OTP and takes it.
  const [ask,setAsk]=useState(null);
- const deleteSaved=row=>setAsk({kind:'delete',row,busy:false,error:''});
- const confirmDelete=async reason=>{
-  const row=ask.row;
-  setAsk(a=>({...a,busy:true,error:''}));
-  try{
-   await savedChecksApi.remove(session,row.id,reason);
-   setTabs(all=>Object.fromEntries(Object.entries(all).map(([key,t])=>[key,t.run.done?.saved?.id===row.id?{...t,run:{...t.run,done:{...t.run.done,saved:null,sortedLines:{}}}}:t])));
-   setAsk(null);
-   await loadSaved();
-  }catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
+ const [pickedSaved,setPickedSaved]=useState({}),[deleting,setDeleting]=useState(null);
+ const tickSaved=(ids,on)=>setPickedSaved(old=>{const next={...old};for(const id of ids){if(on)next[id]=true;else delete next[id];}return next;});
+ const deleteSaved=rows=>{if(rows.length)setDeleting(rows);};
+ const afterDelete=async done=>{
+  const gone=new Set((done.deleted||[]).map(check=>check.id));
+  setTabs(all=>Object.fromEntries(Object.entries(all).map(([key,t])=>[key,gone.has(t.run.done?.saved?.id)?{...t,run:{...t.run,done:{...t.run.done,saved:null,sortedLines:{},decisions:{},fixes:{}}}}:t])));
+  setDeleting(null);setPickedSaved({});
+  setSaved(s=>({...s,note:many(gone.size,'saved check')+' deleted'+(done.otpFrom?' with the OTP of '+done.otpFrom:'')+'. '+(gone.size===1?'It is':'They are')+' kept under Show deleted.'}));
+  await loadSaved();
  };
  // Each tab's result is worked out from what that tab read; only its own batch and dates work it out again.
- const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB'),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter]);
- const elb=useMemo(()=>viewOfTab(tabs.ELB,'ELB'),[tabs.ELB.run.done?.data,tabs.ELB.file.sheet,tabs.ELB.filter]);
- const lmv=useMemo(()=>viewOfTab(tabs.LMV,'LMV'),[tabs.LMV.run.done?.data,tabs.LMV.file.sheet,tabs.LMV.filter]);
- const dlb=useMemo(()=>viewOfTab(tabs.DLB,'DLB'),[tabs.DLB.run.done?.data,tabs.DLB.file.sheet,tabs.DLB.filter]);
- const all=useMemo(()=>viewOfTab(tabs.ALL,'ALL'),[tabs.ALL.run.done?.data,tabs.ALL.file.sheet,tabs.ALL.filter]);
+ const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB'),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter,tabs.VLB.run.done?.fixes]);
+ const elb=useMemo(()=>viewOfTab(tabs.ELB,'ELB'),[tabs.ELB.run.done?.data,tabs.ELB.file.sheet,tabs.ELB.filter,tabs.ELB.run.done?.fixes]);
+ const lmv=useMemo(()=>viewOfTab(tabs.LMV,'LMV'),[tabs.LMV.run.done?.data,tabs.LMV.file.sheet,tabs.LMV.filter,tabs.LMV.run.done?.fixes]);
+ const dlb=useMemo(()=>viewOfTab(tabs.DLB,'DLB'),[tabs.DLB.run.done?.data,tabs.DLB.file.sheet,tabs.DLB.filter,tabs.DLB.run.done?.fixes]);
+ const all=useMemo(()=>viewOfTab(tabs.ALL,'ALL'),[tabs.ALL.run.done?.data,tabs.ALL.file.sheet,tabs.ALL.filter,tabs.ALL.run.done?.fixes]);
  const views={VLB:vlb,ELB:elb,LMV:lmv,DLB:dlb,ALL:all},view=views[book];
  const anyBusy=Object.values(tabs).some(t=>t.file.busy||t.run.busy),anyResult=Object.values(views).some(Boolean);
  const sheet=file.sheet,ready=Boolean(sheet&&site&&!run.busy);
@@ -157,11 +169,40 @@ export default function SiteSheetTripCard({session,ReportSection}){
   try{await sendTick({key,sorted:true,remark,tabKey,id});setAsk(null);}
   catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
  };
+ // Owner, 6 Dec 2026: a trip card that needs attention and an other correction are passed or rejected with a
+ // description ({key: {decision, by, at, remark}}, kept with the saved check). The counts go with it, for the saved list.
+ const decisions=run.done?.decisions||{},sheetFixes=run.done?.fixes||{};
+ // An undecided problem opens Pass / Reject. A decided one opens Undo, which needs the OTP of Mohit Chadda
+ // (owner, 6 Dec 2026: "make sure undo is done with otp to mohit chadda id"); it is not decided again without it.
+ const decideOpen=item=>savedNow&&setAsk({kind:decisions[item.key]?'undo':'decide',...item,held:decisions[item.key]||null,tabKey:book,id:savedNow.id,busy:false,error:''});
+ const confirmDecide=async(decision,remark)=>{
+  const {key,tabKey,id}=ask,next={...decisions,[key]:{decision}};
+  setAsk(a=>({...a,busy:true,error:''}));
+  try{
+   const kept=await savedChecksApi.decide(session,id,{key,decision,remark,counts:checkCounts(view,sortedLines,next,sheetFixes)});
+   patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,decisions:kept}}}:{});
+   setAsk(null);loadSaved();
+  }catch(error){setAsk(a=>a&&{...a,busy:false,error:error.message});}
+ };
+ // Undo beside Passed and beside Rejected: the OTP window (UndoOtpDialog) sends the OTP and takes it; after it the
+ // decisions it answers with are kept and the saved list is read again. The counts sent are the counts without the decision.
+ const undoCounts=()=>{const next={...decisions};delete next[ask.key];return checkCounts(view,sortedLines,next,sheetFixes);};
+ const afterUndo=kept=>{const {tabKey,id}=ask;patch(tabKey,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,decisions:kept}}}:{});setAsk(null);loadSaved();};
+ const decideColumn=open=>({key:'decision',label:'Pass / Reject',value:r=>r.decision?decisionWords(r.decision):'Left',render:r=><DecisionButton held={r.decision} onOpen={()=>open(r)} onUndo={()=>open(r)}/>});
+ const openCard=card=>decideOpen({key:cardDecisionKey(card),about:[card.employeeId,card.name,card.dateLabel,card.shiftLabel].filter(Boolean).join(' · '),problem:[card.problem,card.correction].filter(Boolean).join(' — ')});
+ const openFix=fix=>decideOpen({key:fix.decisionKey,about:[fix.label,fix.id,fix.name||fix.pulseName,fix.dateLabel].filter(Boolean).join(' · '),problem:fix.correction||''});
+ const cardDecide=savedNow?{of:card=>decisions[cardDecisionKey(card)]||null,onOpen:openCard,column:decideColumn(openCard),note:UNDO_NOTE}:null;
  const done=view?{...view,name:run.done.name}:null,result=view?.result;
+ const fixes=useMemo(()=>otherCorrections(result).map((fix,index)=>({...fix,decisionKey:fixDecisionKey(fix),key:fixDecisionKey(fix)+'#'+index,dateLabel:dmy(fix.date)})),[result]);
+ const fixRows=fixes.map(fix=>({...fix,decision:decisions[fix.decisionKey]||null})),fixLeft=fixRows.filter(fix=>fix.decision?.decision!=='pass'&&!(fix.kind.startsWith('name-')&&sheetFixes['hr|ROW'+fix.row])).length;
+ const fixColumns=[col('label','Correction'),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('correction','Correction required'),...(savedNow?[decideColumn(openFix)]:[])];
  const lines=view?.lines||[];
  // Owner, 6 Dec 2026: ticked lines of any colour are changed in Pulse-II with one OTP of Mohit Chadda / Manish Chadda
  // (src/site-sheet-otp-change.jsx). ticked: {book|lineSortKey: true}; made: the live changes of this site and dates.
- const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],money:false,error:'',ticked:{}}),[changed,setChanged]=useState('');
+ // changed: {text, reading} said after an OTP change (reading: Pulse-II is still being read again). madeTurn: reads the
+ // list of changes again at once after a change taken back. rereads: {tab: the number of its latest read after a change}.
+ const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],money:false,error:'',ticked:{}}),[changed,setChanged]=useState(null);
+ const [madeTurn,setMadeTurn]=useState(0),rereads=useRef({});
  const tickKey=line=>book+'|'+lineSortKey(line);
  const tickedLines=useMemo(()=>lines.filter(l=>ticked[book+'|'+lineSortKey(l)]),[lines,ticked,book]);
  const doneSite=run.done?.site||'',rangeFrom=data?.range.from||'',rangeTo=data?.range.to||'';
@@ -170,7 +211,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
   let live=true;
   sheetChangesApi.list(session,{site:doneSite,from:rangeFrom,to:rangeTo}).then(read=>live&&setMade({list:read.list,money:read.money,error:'',ticked:{}}),e=>live&&setMade({list:[],money:false,error:e.message,ticked:{}}));
   return()=>{live=false;};
- },[data,doneSite,rangeFrom,rangeTo,session.token]);
+ },[data,doneSite,rangeFrom,rangeTo,session.token,madeTurn]);
  // Tentative loss and profit (owner, 6 Dec 2026): the per-day rates of the sheet's people, given only to a login that
  // may see the site's salary (Office HR, RHR, Director, MIS administrator); null for everyone else, and nothing is shown.
  const [rates,setRates]=useState(null);
@@ -182,21 +223,71 @@ export default function SiteSheetTripCard({session,ReportSection}){
   sheetChangesApi.rates(session,{site:doneSite,from:rangeFrom,to:rangeTo,ids:sheetPeople.map(p=>p.id)}).then(answer=>live&&setRates(answer.allowed?answer.rates||{}:null),()=>{});
   return()=>{live=false;};
  },[doneSite,rangeFrom,rangeTo,sheetPeople,session.token]);
- // After the OTP: Pulse-II is read again for the same sheet, so the changed lines drop off the mismatch by themselves.
+ // After the OTP (owner, 6 Dec 2026: "I have given OTP also, but still it is not getting removed"): the change was made,
+ // but reading a month of Pulse-II again takes a minute or more, and until then the line stayed on screen under "Compared
+ // with Pulse-II again". Now the lines sent with the OTP leave the steps at once (sheetAnswerAfterChange), the note says
+ // that Pulse-II is still being read, and says "Compared" only when that read has ended. The read is asked fresh, and
+ // only the latest one of a tab is taken (rereads), for the sheet it was asked for.
  const afterChange=async answer=>{
-  const key=book,held=tabs[key];
+  const key=book,held=tabs[key],to=change?.to,sent=to==='P'||to==='A'?change.lines||tickedLines:[];
   setChange(null);setTicked({});
   // The result (one PDF, English then Hindi) goes to everyone on the MIS Telegram bot; the line says to how many.
   const told=Array.isArray(answer.resultSentTo)?answer.resultSentTo.length:0;
-  setChanged([answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'. Compared with Pulse-II again.'
-   +(told?' The result PDF (English and Hindi) is sent to '+many(told,'person','people')+' on the MIS Telegram bot.':''));
-  try{const fresh=await readSiteSheetData({sheet:held.file.sheet,site:held.run.done.site,session});patch(key,t=>t.run.done?{run:{...t.run,done:{...t.run.done,data:fresh}}}:{});}
-  catch(error){patch(key,t=>({run:{...t.run,error:'The change is made. Pulse-II could not be read again: '+error.message+' Open the check again.'}}));}
+  const said=[answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'.';
+  const pdf=told?' The result PDF (English and Hindi) is sent to '+many(told,'person','people')+' on the MIS Telegram bot.':'';
+  const turn=(rereads.current[key]||0)+1,mine=t=>rereads.current[key]===turn&&t.run.done&&t.file.sheet===held.file.sheet&&t.run.done.site===held.run.done.site;
+  rereads.current[key]=turn;
+  setChanged({text:said+(sent.length?' The changed lines have left the steps below.':'')+pdf,reading:true});
+  if(sent.length)patch(key,t=>mine(t)?{run:{...t.run,done:{...t.run.done,data:{...t.run.done.data,attendance:sheetAnswerAfterChange(t.run.done.data.attendance,{site:t.run.done.site,lines:sent,to})}}}}:{});
+  else setMadeTurn(n=>n+1);
+  try{
+   const fresh=await readSiteSheetData({sheet:sheetOfTab(held),site:held.run.done.site,session,fresh:true});
+   if(rereads.current[key]!==turn)return;
+   patch(key,t=>mine(t)?{run:{...t.run,done:{...t.run.done,data:fresh,recount:turn}}}:{});
+   setChanged({text:said+' Compared with Pulse-II again.'+pdf,reading:false});
+  }catch(error){
+   if(rereads.current[key]!==turn)return;
+   setChanged({text:said+pdf,reading:false});
+   patch(key,t=>mine(t)?{run:{...t.run,error:'The change is made. Pulse-II could not be read again: '+error.message+' Open the check again.'}}:{});
+  }
  };
+ // Once that read is back, the saved check is told the counts it found (recount), so the Saved checks list shows the
+ // problems left after the change without the check being opened again. Once for each read, also across tab changes.
+ const recount=run.done?.recount||0,recounted=useRef({});
+ useEffect(()=>{
+  if(!recount||recounted.current[book]===recount||!savedNow||!view)return;
+  recounted.current[book]=recount;
+  const key=book,id=savedNow.id;
+  savedChecksApi.checked(session,id,checkCounts(view,sortedLines,decisions,sheetFixes)).then(kept=>{patch(key,t=>t.run.done?.saved?.id===id?{run:{...t.run,done:{...t.run.done,saved:{...t.run.done.saved,...kept}}}}:{});loadSaved();},()=>{});
+ },[book,recount]);
  // The verdict is of the whole sheet in the dates compared, every batch; it is said before the steps.
- const verdict=useMemo(()=>view?checkVerdict(checkCounts(view,sortedLines)):null,[view,sortedLines]);
+ const verdict=useMemo(()=>view?checkVerdict(checkCounts(view,sortedLines,decisions,sheetFixes)):null,[view,sortedLines,decisions,sheetFixes]);
+ // Owner, 6 Dec 2026: every figure of the summary opens its list, and the lists correct the sheet as it is read
+ // (src/site-sheet-summary.jsx). sum: {tab: the line open}. A correction is kept with the saved check; a given ID and
+ // a person read into the sheet are people the first read did not ask Pulse-II for, so Pulse-II is read again for them.
+ const [sum,setSum]=useState({}),[give,setGive]=useState(null);
+ const keepFixes=(tabKey,id,kept,read)=>{
+  const held=tabs[tabKey],mine=t=>t.run.done?.saved?.id===id;
+  patch(tabKey,t=>mine(t)?{run:{...t.run,done:{...t.run.done,fixes:kept,...(read?{}:{recount:Date.now()})}}}:{});
+  if(!read)return;
+  const turn=(rereads.current[tabKey]||0)+1;rereads.current[tabKey]=turn;
+  setChanged({text:'The correction is kept with the saved check.',reading:true});
+  readSiteSheetData({sheet:applySheetFixes(held.file.sheet,kept),site:held.run.done.site,session}).then(fresh=>{
+   if(rereads.current[tabKey]!==turn)return;
+   patch(tabKey,t=>mine(t)?{run:{...t.run,done:{...t.run.done,data:fresh,recount:Date.now()}}}:{});
+   setChanged({text:'The correction is kept with the saved check. Compared with Pulse-II again.',reading:false});
+  },error=>{
+   if(rereads.current[tabKey]!==turn)return;
+   setChanged(null);patch(tabKey,t=>mine(t)?{run:{...t.run,error:'The correction is kept. Pulse-II could not be read again: '+error.message+' Open the check again.'}}:{});
+  });
+ };
+ const sendFix=async items=>{const tabKey=book,id=savedNow.id;keepFixes(tabKey,id,await sheetFixesApi.fix(session,id,items),items.some(item=>item.kind==='add'));};
+ const backFix=async keys=>{const tabKey=book,id=savedNow.id;keepFixes(tabKey,id,await sheetFixesApi.back(session,id,keys),keys.some(fixNeedsRead));};
+ const afterGive=answer=>{keepFixes(give.tabKey,give.id,answer.fixes||{},true);setGive(null);};
+ // Nothing left: the whole result turns green (owner, 6 Dec 2026).
+ const allGreen=verdict?.tone==='ok'||verdict?.tone==='done';
  const setChoice=change=>patch(book,t=>({filter:{...t.filter,...change},pick:noPick}));
- const download=()=>{const made=siteSheetWorkbook(view,{fileName:file.name,resultFirst:true,sortedLines});downloadBlob(made.blob,made.name,{title:made.title});patch(book,t=>({run:{...t.run,done:{...t.run.done,name:made.name}}}));};
+ const download=()=>{const made=siteSheetWorkbook(view,{fileName:file.name,resultFirst:true,sortedLines,decisions,fixes:sheetFixes});downloadBlob(made.blob,made.name,{title:made.title});patch(book,t=>({run:{...t.run,done:{...t.run.done,name:made.name}}}));};
  const totals=useMemo(()=>kindTotals(lines),[lines]);
  const shown=useMemo(()=>pick.kind?lines.filter(l=>l.kind===pick.kind):lines,[lines,pick.kind]);
  const grid=useMemo(()=>dateShiftGrid(dayShiftRows(shown),{sumKeys:DAY_SUM_KEYS}),[shown]);
@@ -204,11 +295,10 @@ export default function SiteSheetTripCard({session,ReportSection}){
  // such a day, so a sheet with no V reads as before.
  const kindsShown=useMemo(()=>DAY_KINDS.filter(k=>k.key!=='vtc'||totals.vtc?.lines>0),[totals]);
  const others=useMemo(()=>otherBookRows(result),[result]),misplaced=useMemo(()=>wrongTab(result),[result]);
- const kinds=result?Object.entries(CORRECTION_KINDS).filter(([kind])=>result.counts[kind]>0):[];
  const boxes=pick.kind?[]:DAY_KINDS.filter(k=>totals[k.key]?.lines>0).map(k=>({key:k.key,className:'ssc-'+k.tone,label:k.label}));
  const dayColumns=[{key:'total',label:'Day total',value:s=>s.total}];
- const opened=pick.all||Boolean(pick.date);
- const listed=opened?shown.filter(l=>(pick.all||(l.date===pick.date&&l.shift===pick.shift))&&(!pick.box||l.kind===pick.box))
+ const opened=pick.all||Boolean(pick.date)||Boolean(pick.day);
+ const listed=opened?shown.filter(l=>(pick.all||(pick.day?l.date===pick.day:l.date===pick.date&&l.shift===pick.shift))&&(!pick.box||l.kind===pick.box))
   .map(l=>({...l,key:lineKey(l),dateLabel:dmy(l.date),shiftLabel:shiftName(l.shift),kindLabel:kindLabel(l.kind),tick:sortedLines[lineSortKey(l)]||null})):[];
  const person=pick.person&&result?result.rows.find(r=>String(r.row)===String(pick.person)):null;
  const days=person?personDays(person).map(d=>({...d,dateLabel:dmy(d.date)})):[];
@@ -220,6 +310,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
   const t=tabs[key],v=views[key];
   if(t.file.busy)return {tone:'wait',text:'Reading the file…'};
   if(t.run.busy)return {tone:'wait',text:'Comparing with Pulse-II…'};
+  if(v&&t.run.done?.saved&&checkVerdict(checkCounts(v,t.run.done.sortedLines,t.run.done.decisions,t.run.done.fixes)).tone==='done')return {tone:'ok',text:'Checked: 0 problems left'};
   if(v){const cards=v.summary.attention,missing=v.lines.filter(l=>l.kind==='noCard').length,uncounted=v.lines.filter(l=>l.kind==='uncounted').length,vtc=v.lines.filter(l=>l.kind==='vtc').length;
    return {tone:cards||missing||uncounted||vtc?'bad':'ok',text:cards||missing||uncounted||vtc?cards+(cards===1?' trip card needs':' trip cards need')+' attention · '+missing+' sheet P, no trip card'+(uncounted?' · '+uncounted+' card not counted':'')+(vtc?' · '+vtc+' sheet VTC, no VTC entry':''):'Checked: nothing needs attention'};}
   if(t.file.error||t.run.error)return {tone:'bad',text:'Could not be checked: open this tab'};
@@ -234,7 +325,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const exported=dateShiftExport(grid,{count:r=>r.total,countLabel:'people',boxes,shiftLabel:shiftName,dayColumns});
  // A box is one date and shift: those two columns show only when every date is open.
  const step3Columns=[{key:'pick',label:'Tick',value:()=>'',render:r=><input type="checkbox" aria-label={'Tick '+r.id+' '+r.dateLabel} checked={Boolean(ticked[tickKey(r)])} onClick={event=>event.stopPropagation()} onChange={event=>setTicked(all=>{const next={...all};if(event.target.checked)next[tickKey(r)]=true;else delete next[tickKey(r)];return next;})}/>},
-  ...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
+  ...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:pick.day?[col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
   col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),...(rates?[{key:'money',label:'Tentative amount',value:r=>lineMoneyWords(r,rates)}]:[]),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[]),
   // A line of a saved check is ticked once it is corrected; the tick stays when the sheet is compared again.
   ...(savedNow?[{key:'tick',label:'Sorted out',value:r=>r.tick?'Sorted · '+r.tick.by+(r.tick.remark?' · '+r.tick.remark:''):'',
@@ -244,15 +335,24 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const step4Columns=[col('dateLabel','Date'),col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),col('result','Result'),col('books','Trip cards / log books'),col('equipment','Equipment')];
  const otherColumns=[col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),col('books','Belongs to log book'),col('which','Which days'),
   col('days','P days in the sheet'),col('cardDays','With a trip card there'),col('noCardDays','With no trip card'),col('datesLabel','Dates')];
- const where=pick.all?'All dates':dmy(pick.date)+' · '+shiftName(pick.shift);
+ const where=pick.all?'All dates':pick.day?dmy(pick.day)+' · every shift':dmy(pick.date)+' · '+shiftName(pick.shift);
+ const sumLines=summaryLines(result,{name,isAll,otherBook:others.length}),sumLine=sumLines.find(line=>line.key===sum[book]&&line.key!=='otherBook')||null;
+ const openSum=key=>key==='otherBook'?setPick(p=>({...p,others:!p.others})):setSum(all=>({...all,[book]:all[book]===key?'':key}));
 
- return <div className="asc-page ssc-page">
-  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A; V is read as VTC training; where the date headings are only the day numbers 1 to 31, the month of the sheet is asked), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under Saved checks, with only the EMP. ID, name, designation and marks of the sheet. A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP of {CORRECTION_OTP_NAME}.</p>
-  <SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved}/>
-  {ask?.kind==='delete'&&<ReasonDialog key={'delete-'+ask.row.id} title="Delete this saved check?" about={ask.row.site+' · '+ask.row.book+' · '+ask.row.period+'. It is kept under Show deleted with your name, the time and this reason; nothing is erased.'} label="Why is it deleted?" min={DELETE_REASON_MIN} confirmLabel="Delete the check" danger busy={ask.busy} error={ask.error} onConfirm={confirmDelete} onCancel={()=>setAsk(null)}/>}
+ return <div className={'asc-page ssc-page'+(allGreen?' ssc-all-green':'')}>
+  <div className="ssc-panes" role="tablist" aria-label="Site Sheet vs Trip Card">
+   <button type="button" role="tab" aria-selected={pane==='upload'} onClick={()=>setPane('upload')}>Upload</button>
+   <button type="button" role="tab" aria-selected={pane==='saved'} onClick={()=>setPane('saved')}>Saved data site wise{saved.list?' ('+saved.list.filter(c=>!c.deleted).length+')':''}</button>
+  </div>
+  <p className="asc-intro">The site's attendance Excel is checked one log book at a time, or all four together. Choose <b>VLB</b>, <b>ELB</b>, <b>LMV</b>, <b>DLB</b> or <b>All sheets</b> (VLB + ELB + LMV + DLB together), upload the sheet of that log book (one line per employee with EMP. ID, NAME and DESIGNATION, and one column per date marked P or A; V is read as VTC training; where the date headings are only the day numbers 1 to 31, the month of the sheet is asked), choose the site and press Check. Pulse-II compares it with the trip cards, log books and zero-trip entries of that log book only (under All sheets: of the four log books together), on the locked dates, both ways: <b>trip card present, sheet not P</b>, and <b>sheet P, no trip card</b>. Each log book keeps its own file and its own result: press its tab to see it. Every Check is saved under <b>Saved data site wise</b>, with only the EMP. ID, name, designation and marks of the sheet. A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP of {CORRECTION_OTP_NAME}.</p>
+  {pane==='saved'&&<SavedChecks ReportSection={ReportSection} saved={saved} openId={savedNow?.id||''} busy={saved.busy} onOpen={openSaved} onDelete={deleteSaved} onShowDeleted={loadSaved} ticked={pickedSaved} onTick={tickSaved} needsOtp={saved.otp}/>}
+  {deleting&&<DeleteDialog key={'delete-'+deleting.map(r=>r.id).join('-')} session={session} rows={deleting} needsOtp={saved.otp} onDone={afterDelete} onCancel={()=>setDeleting(null)}/>}
   {ask?.kind==='sorted'&&<ReasonDialog key={'sorted-'+ask.key} title="Mark this mismatch sorted?" about={[ask.line.id,ask.line.name||ask.line.pulseName,dmy(ask.line.date)].filter(Boolean).join(' · ')+'. The tick stays when this check is compared again.'} label="How was it corrected? (optional)" confirmLabel="Mark sorted" busy={ask.busy} error={ask.error} onConfirm={confirmTick} onCancel={()=>setAsk(null)}/>}
-  {change&&<OtpChangeDialog key={'change-'+change.to} rates={rates} session={session} site={doneSite} to={change.to} lines={tickedLines} changes={change.changes||[]} onDone={afterChange} onCancel={()=>setChange(null)}/>}
-  <section className="ssc-books" aria-label="Log book of the sheet">
+  {ask?.kind==='decide'&&<DecisionDialog key={'decide-'+ask.key} about={ask.about} problem={ask.problem} busy={ask.busy} error={ask.error} onDecide={confirmDecide} onCancel={()=>setAsk(null)}/>}
+  {ask?.kind==='undo'&&<UndoOtpDialog key={'undo-'+ask.key} session={session} checkId={ask.id} itemKey={ask.key} about={ask.about} held={ask.held} counts={undoCounts} onDone={afterUndo} onCancel={()=>setAsk(null)}/>}
+  {give&&<GiveIdDialog key={'give-'+give.line.row} session={session} checkId={give.id} line={give.line} candidates={idCandidates(view,give.line.name,data?.master?.sitePeople)} onDone={afterGive} onCancel={()=>setGive(null)}/>}
+  {change&&<OtpChangeDialog key={'change-'+change.to} rates={rates} session={session} site={doneSite} to={change.to} lines={change.lines||tickedLines} changes={change.changes||[]} onDone={afterChange} onCancel={()=>setChange(null)}/>}
+  {pane==='upload'&&<><section className="ssc-books" aria-label="Log book of the sheet">
    <h2>Which sheet are you uploading?</h2>
    <div className="ssc-book-tabs" role="tablist" aria-label="Log book of the sheet">
     {SHEET_TABS.map(b=>{const note=noteOf(b.key);return <button key={b.key} type="button" role="tab" className={b.key===ALL_SHEETS.key?'ssc-book-all':undefined} aria-selected={book===b.key} onClick={()=>setBook(b.key)}>
@@ -292,30 +392,31 @@ export default function SiteSheetTripCard({session,ReportSection}){
     {run.busy&&<p className="asc-note" role="status">Reading Pulse-II attendance of these dates. A full month takes up to a minute.</p>}
     {!sheet&&!file.busy&&<p className="asc-hint">{file.numbered?'Choose the month of this sheet in Step 1 first.':'Choose the '+name+' Excel file first.'}</p>}{sheet&&!site&&<p className="asc-hint">Select the site.</p>}
    </section>
-  </div>
+  </div></>}
   {run.error&&<p className="asc-error" role="alert">{run.error}</p>}
   {misplaced?.mixed&&<p className="ssc-mixed-sheet" role="status">This file holds the people of other log books too, as one sheet for the whole site does. The {book} result below covers the <b>{many(misplaced.judged,'person','people')} compared with {book} trip cards</b>. {misplaced.books.map(b=>b.people+' belong to '+b.book).join(', ')}{misplaced.shared?' ('+misplaced.shared+' of them to more than one)':''}: they are listed apart under "belongs to another log book" and not counted here. To check them, open the {misplaced.books.map(b=>b.book+' sheet').join(' or ')} tab and upload the same file there, or the <b>All sheets</b> tab to compare everyone at once.</p>}
   {misplaced&&!misplaced.mixed&&<p className="ssc-wrong-tab" role="alert">Is this the {misplaced.book} sheet? {misplaced.whole} of the {result.totals.people} people in this file belong wholly to another log book ({misplaced.book}: {misplaced.people}), and only {result.totals.judged} can be compared with {book} trip cards. Open the <b>{misplaced.book} sheet</b> tab and upload this file there.</p>}
   {verdict&&<VerdictLine verdict={verdict} saved={savedNow}/>}
   {run.done?.saveError&&<p className="asc-error" role="alert">This check could not be saved: {run.done.saveError} The result below is complete; press Check again to save it.</p>}
   {result&&namesNotRead(result)&&<p className="ssc-notice" role="status">Names were not compared: no NAME column of this sheet was read. Head the column NAME (or EMPLOYEE NAME) and check again.</p>}
-  {result&&<TripCardVerdict key={'ssc-verdict-'+book+'-'+done.name} view={view} ReportSection={ReportSection} withSheet against={'the '+name+' sheet'} site={result.site} period={period}/>}
+  {result&&<TripCardVerdict key={'ssc-verdict-'+book+'-'+done.name} view={view} ReportSection={ReportSection} withSheet against={'the '+name+' sheet'} site={result.site} period={period} decide={cardDecide}/>}
+  {result&&fixRows.length>0&&<ReportSection key={'ssc-fixes-'+book+'-'+done.name} title={'Other corrections (EMP. ID, name, site or mark) · '+fixRows.length+' · '+fixLeft+' left'} category="site-sheet-trip-card-fixes"
+   description={'The corrections that are not one person on one date: an EMP. ID, a name, a site, a mark or a person not in the sheet.'+(savedNow?' Press a line, write the description, then Pass or Reject. A passed line is no longer left; a rejected one stays left until it is corrected. '+UNDO_NOTE:'')}
+   rows={fixRows} columns={fixColumns} rowKey={r=>r.key} rowClassName={r=>r.decision?.decision==='pass'?'tcv-row-passed':r.decision?.decision==='reject'?'tcv-row-rejected':''} onRowClick={savedNow?openFix:undefined} recordDateFilter={false}/>}
   {result&&<>
    <section className="asc-result" aria-label={'Result of the '+name+' check'}>
     <h2>{result.site} · {name} sheet · {period||'no date to compare'} · {many(result.totals.corrections,'correction')} for {many(result.totals.peopleWithCorrections,'employee')}</h2>
     {done.name?<p className="asc-note" role="status">The Excel <strong>{done.name}</strong> is in your Downloads folder and in Download History (the folder button at the top). <button type="button" className="asc-again" onClick={download}>Download again</button></p>
      :<p className="asc-note" role="status">Opened from Saved checks and compared with Pulse-II again just now. No Excel was downloaded. <button type="button" className="asc-again" onClick={download}>Download Excel</button></p>}
     {view.batch&&<p className="asc-hint">These counts are the whole {name} sheet from {dmy(view.from)} to {dmy(view.to)}, every batch. The trip card lines and the date by shift below are batch {view.batch} only; "Sheet P, no trip card" has no card, so no batch: it shows under All batches.</p>}
-    <table className="asc-counts"><tbody>
-     <tr><th scope="row">Employees in the {name} sheet</th><td>{result.totals.people}</td></tr>
-     <tr><th scope="row">Compared day by day with {name} trip cards (drivers and operators, or anyone with a duty on {name} in Pulse-II)</th><td>{result.totals.judged}</td></tr>
-     <tr><th scope="row">Dates compared (locked in Pulse-II)</th><td>{result.dates.judged.length}</td></tr>
-     <tr><th scope="row">Dates not locked in Pulse-II yet</th><td>{result.dates.pending.length}</td></tr>
-     {kinds.map(([kind,label])=><tr key={kind}><th scope="row">{label}</th><td>{result.counts[kind]}</td></tr>)}
-     {!isAll&&<tr><th scope="row">Marked P in this sheet, belongs to another log book: its trip cards are there, or by designation (people, listed apart, not a correction)</th><td>{others.length}</td></tr>}
-    </tbody></table>
+    {/* Owner, 6 Dec 2026: every line has its Sr. No. and its figure opens the list behind it (src/site-sheet-summary.jsx). */}
+    <SummaryTable lines={sumLines} open={sumLine?.key||(pick.others?'otherBook':'')} onOpen={openSum}/>
+    <p className="asc-hint">Press a figure to see its list under this table.{savedNow?' Names, a line with no EMP. ID and a person who is not in the sheet are corrected from their lists.':''}</p>
     {done.range.cut&&<p className="asc-hint">The sheet covers more than 31 days: only the first 31 are compared.</p>}
    </section>
+   {sumLine&&<SummaryDrill key={'ssc-sum-'+book+'-'+sumLine.key} ReportSection={ReportSection} line={sumLine} view={view} saved={savedNow} fixes={sheetFixes} decisions={decisions} decideColumn={savedNow?decideColumn(openFix):null} openFix={savedNow?openFix:null}
+    onFix={sendFix} onBack={backFix} onGiveId={row=>setGive({line:row,tabKey:book,id:savedNow.id})} onAbsent={picked=>setChange({to:'A',lines:picked})} onOpenDate={date=>setPick(p=>({...noPick,others:p.others,day:date}))}/>}
+   {savedNow&&<FixesMade key={'ssc-fixes-made-'+book} ReportSection={ReportSection} fixes={sheetFixes} onBack={backFix}/>}
    <ReportSection key={'ssc-site-'+book+'-'+done.name} title={'Step 1 · '+result.site+' · '+name+' trip card against the '+name+' sheet · '+period} category="site-sheet-trip-card-site" description={'People-days each way: one person on one date. Press a number to see only that way in the date by shift table.'+(isAll?' VLB, ELB, LMV and DLB entries are counted together.':' The last column counts people: marked P in this sheet, with the trip card in another log book.')} rows={[siteRow]} columns={siteColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}/>
    {pick.others&&!isAll&&<ReportSection key={'ssc-others-'+book+'-'+done.name} title={'In the '+book+' sheet, belongs to another log book · '+many(others.length,'person','people')} category="site-sheet-trip-card-other-book" description={'Marked P in the '+book+' sheet, but they belong to another log book. They are present: nothing is counted against '+book+' and nothing is listed as a missing card. "Some days" = the card of those dates is in another log book. "Every trip card" = no '+book+' trip card on any compared date. "By designation, no trip card" = no card in any log book; others with the same designation have their cards in another log book (or, when none has a card, the designation belongs there: a drill operator to ELB), so the missing cards count under that tab. Press a line for that person day by day.'} rows={others} columns={otherColumns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-teal'+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody."/>}
    <ReportSection key={'ssc-dates-'+book+'-'+done.name+'-'+pick.kind} title={'Step 2 · '+result.site+' · '+name+' · date by shift · '+way} category="site-sheet-trip-card-dates" description="In each box: the people of that date and shift, then a coloured box for each way. The site sheet has dates only, no shift: a person the sheet marks P with no trip card at all is under Shift not in sheet. Press a box for its people, All dates for everyone." rows={exported.rows} columns={exported.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
@@ -329,7 +430,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
      isPicked={r=>!pick.all&&pick.date===r.date&&pick.shift===r.shift} pickedBox={pick.box} allPicked={pick.all} ariaLabel={name+' trip card against the sheet by date and shift'}
      emptyMessage={lines.length?'Nothing this way.':'No date of this sheet differs from Pulse-II '+name+' trip cards.'}/>
    </ReportSection>
-   {changed&&<p className="asc-note" role="status">{changed}</p>}
+   {changed&&<p className="asc-note" role="status" aria-busy={changed.reading}>{changed.text}{changed.reading&&<b> Pulse-II is being read again to confirm; a month can take a minute or two. Nothing more needs to be done.</b>}</p>}
    {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day. Tick lines and press Make Present or Make Absent under this step to change them in Pulse-II with the OTP of '+CORRECTION_OTP_NAME+'.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(r.tick?' ssc-row-sorted':'')+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
     :lines.length?<p className="ssc-notice">Press a box in the date by shift table to see its people, then a person for his days.</p>:null}
    {rates&&<MoneyLine lines={lines} rates={rates}/>}

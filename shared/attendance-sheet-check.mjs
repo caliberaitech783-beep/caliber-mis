@@ -153,7 +153,8 @@ export function parseAttendanceSheet(rows,{month=''}={}){
   if(HEADINGS.id.includes(norm(id))){repeated.push(rowNo);return;}
   const marks=dates.map(d=>text(row[d.index]));
   if(!id&&!name&&!marks.some(Boolean))return;
-  if(!id){if(name||marks.some(m=>markKind(m)==='present'||markKind(m)==='absent'))noId.push({row:rowNo,name});return;}
+  // A line with no EMP. ID keeps its marks (6 Dec 2026): once the ID is given with the OTP it is compared day by day.
+  if(!id){if(name||marks.some(m=>markKind(m)==='present'||markKind(m)==='absent'))noId.push({row:rowNo,name,designation:at.designation===undefined?'':text(row[at.designation]).replace(/\s+/g,' '),marks});return;}
   for(const d of beyond)if(text(row[d.index]))skipped.add(d.day);
   people.push({row:rowNo,sr:at.sr===undefined?'':text(row[at.sr]),id,number:employeeNumber(id),name,designation:at.designation===undefined?'':text(row[at.designation]).replace(/\s+/g,' '),marks});
  });
