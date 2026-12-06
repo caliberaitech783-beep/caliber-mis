@@ -139,6 +139,7 @@ import {certificateSummary,generatePrintHelperSigning,resolvePrintHelperSigning,
 import {createSessionStore} from './server/services/auth-session.mjs';
 import {repairLegacySessionDefaults} from './server/rules/auth-session-schema.mjs';
 import {initializeLoginHistory,registerLoginHistoryRoutes,registerSignInLocationRoute} from './server/routes/user-login-history.mjs';
+import {registerTabUsageRoutes} from './server/routes/tab-usage.mjs';
 import {createSignInLocationGuard} from './server/rules/sign-in-location.mjs';
 import {parseIndiaRequestDateTime} from './shared/request-time.mjs';
 import {REQUEST_TIMELINE_FIELDS,parseRequestTimelineTimestamp,requestExpectedCompletionValue,validateRequestTimelineChange,buildRequestTimelineChanges,requestTimelineEvents,requestTimelineDurations} from './shared/request-timeline.mjs';
@@ -3119,6 +3120,8 @@ app.patch('/api/remote-assistance/:assistanceId/end',requireSession,async(req,re
 
 registerLoginHistoryRoutes(app,{pool,requireSuper:requireSession,requireAdministrator:requireUserSessionView,locationName:userSessionLocationName});
 registerSignInLocationRoute(app,{pool,requireSession});
+// Tab Usage (owner, 6 Dec 2026): how many times each tab is opened a day; the report is for MIS administrators.
+registerTabUsageRoutes(app,{pool,requireSession,requireAdministrator:requireMisAdministrator});
 registerOemEmailAdmin(app,{pool,requireSuper,requireAdministrator,loadData:loadOemEmailData,scheduledJobsEnabled});
 app.get('/api/user-sessions',requireSession,requireUserSessionView,async(req,res,next)=>{
   try{

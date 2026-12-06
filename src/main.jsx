@@ -98,6 +98,7 @@ import TelegramGate from "./telegram-gate.jsx";
 import ApproverTelegramNotice from "./approver-telegram-notice.jsx";
 import DiagnosticsPage from "./diagnostics-page.jsx";
 import SpeedTestPage from "./speed-test-page.jsx";
+import {menuCatalogue,usageTarget,usageKey} from "../shared/tab-usage.mjs";
 import { PurgeDataPage, RetentionRulesPage } from "./data-housekeeping-page.jsx";
 import StorageManagementPage from "./storage-management-page.jsx";
 import TicketResolutionNotices from "./ticket-resolution-notices.jsx";
@@ -237,6 +238,7 @@ const MachineRoster=createLazyFeature(()=>import("./machine-roster.jsx"),undefin
 const TripExceptionTime=createLazyFeature(()=>import("./trip-exception-time.jsx"),undefined,{loadingLabel:"Loading Trip Exception Time…"});
 const FinalRoster=createLazyFeature(()=>import("./final-roster.jsx"),undefined,{loadingLabel:"Loading Final Attendance Roster…"});
 const SalaryProcessing=createLazyFeature(()=>import("./salary-processing.jsx"),undefined,{loadingLabel:"Loading Salary Processing…"});
+const TabUsage=createLazyFeature(()=>import("./tab-usage.jsx"),undefined,{loadingLabel:"Loading Tab Usage…"});
 const PayrollDashboard=createLazyFeature(()=>import("./payroll-dashboard.jsx"),undefined,{loadingLabel:"Loading Payroll Dashboard…"});
 const SalaryTracker=createLazyFeature(()=>import("./salary-tracker.jsx"),undefined,{loadingLabel:"Loading Salary Tracker…"});
 const SalaryAdjustments=createLazyFeature(()=>import("./salary-adjustments.jsx"),undefined,{loadingLabel:"Loading Other Income & Deductions…"});
@@ -11764,7 +11766,7 @@ function App() {
     if(name==='Fleet reconciliation')return canOpenAdminPage('Dashboard');
     if(name==='Capacity master')return isMisAdministrator(session)&&canOpenAdminPage('Equipment master');
     if(name==='Batch reopening approvals')return correctionApprovalAccess;
-    if(['Full Backup','Database','Automation Centre'].includes(name))return isMisAdministrator(session);
+    if(['Full Backup','Database','Automation Centre','Tab Usage'].includes(name))return isMisAdministrator(session);
     if(name==='Scan Backup'||name==='Deletion')return isAdministrator&&(!session?.permissions?.separateMisCredentials||misPageAllowed(session,name,responsiveMobile?'mobile':'desktop'));
     if(session?.permissions?.separateMisCredentials)return misPageAllowed(session,name,responsiveMobile?"mobile":"desktop");
     if(['Trip Card Bulk Scan','Job Card Bulk Scan','LMV Scan','VLB Reports','ELB Reports'].includes(name))return isAdministrator;
@@ -11798,6 +11800,22 @@ function App() {
     const directMenuAccess = {Dashboard: "dashboardAccess", Tickets: "ticketAccess", Reports: "reportAccess"};
     return accessAllows(activeNavigationPermissions.tabAccess, name) && accessAllows(activeNavigationPermissions[directMenuAccess[name]], name);
   };
+  // The groups of the sidebar for whoever `canOpenAdminPage` allows. Tab Usage asks for them with every page allowed.
+  const erpMenuGroups = (canOpenAdminPage) => [
+          // Final Attendance Roster and Salary Processing moved to HR Pulse (owner, 30 Nov 2026: "final attendence roaster and salary
+          // processing should move from MIS to HR"): no sidebar entry here; HR Pulse › Payroll Management opens ?page= of them.
+          {name:'Masters',pages:[...['Users & employees','Employee master','A Form Master','Employee Current Location','Caliber ID Re-check','Caliber Punch Re-check','Machine Category Re-check','Equipment master','Machine Roster','Attendance approval','Capacity master','Region master','Shift Master'].filter(canOpenAdminPage).map(page=>page==='Users & employees'?{label:'Login Details',page}:page==='Attendance approval'?{label:'Attendance Approval (Trip Cards)',page}:page==='Region master'?{label:regionMasterTitle,page}:page==='Machine Roster'?{label:'Machine Roster (Trip Card)',page}:page),...['Work Order master','Financial Year master','Company master'].filter(canOpenAdminPage).map(page=>({label:page==='Work Order master'?'Work Contract master':page,page})),...(canOpenAdminPage('Pulse Master Sync')?[{label:'Sync all masters',page:'Pulse Master Sync'}]:[])]},
+          {name:'WhatsApp Integration',pages:whatsappNav.map(([name])=>name).filter(canOpenAdminPage)},
+          {name:'MIS',pages:[...(canOpenAdminPage('Batch reopening approvals')?[{label:'Batch reopening approvals',page:'Batch reopening approvals'}]:[]),{label:'Create Batch',page:'Create VLB Batch'},{label:'Vehicle Log Book (VLB)',page:'Vehicle Log Book Options',activePages:['Vehicle Log Book','Trip Card Bulk Scan','Saved VLB']},{label:'LMV Log Book (LMV)',page:'LMV Log Book',activePages:['LMV Manual','LMV Scan']},{label:'Drill Log Book (DLB)',page:'Drill Log Book'},{label:'Trip Exception Time',page:'Trip Exception Time'},{label:'Equipment Log Book (ELB)',page:'Equipment Log Book Options',activePages:['Equipment Log Book','Job Card Bulk Scan','Create VLB Batch']}].filter(item=>canOpenAdminPage(item.page))},
+          {name:'Reports',pages:[...['VLB Reports','ELB Reports','Fleet Capacity','Equipment Deployment'].filter(canOpenAdminPage),...(canOpenAdminPage('Reports')?[...new Set(operationReports.map(r=>r.group))].map(group=>({label:group,children:operationReports.filter(r=>r.group===group).map(r=>({label:r.title,page:'Reports',reportCategory:'operations-'+r.id}))})):[])],keepEmpty:canOpenAdminPage('Reports')},
+          {name:'Attendance Management',pages:['Biometric integration','Mismatch attendance'].filter(canOpenAdminPage)},
+          {name:'Attendance Regularization',pages:['Late come / early going','Miss punch'].filter(canOpenAdminPage)},
+          {name:'Deletion',direct:true,pages:canOpenAdminPage('Deletion')?['Deletion']:[]},
+          {name:'Backup',direct:true,pages:canOpenAdminPage('Scan Backup')?[{label:'Backup',page:'Scan Backup'}]:[]},
+          {name:'Tickets',direct:true,pages:canOpenAdminPage('Tickets')?['Tickets']:[]},
+          {name:'Telegram & WhatsApp',pages:[{label:'Telegram Integration',page:'Telegram Integration'},{label:'Telegram/WhatsApp Automation Centre',page:'Automation Centre'}].filter(entry=>canOpenAdminPage(entry.page))},
+          {name:'Admin',pages:MIS_ADMIN_PAGES.filter(canOpenAdminPage)},
+  ];
   const firstAccessibleAdminPage = () => {
     if(session?.assignedRole==='HR User')return "Dashboard";
     if(session?.assignedRole==='HR Manager')return "CD";
@@ -11851,6 +11869,16 @@ function App() {
     lastAuditedPage.current = active;
     recordUserActivity({module:"Navigation",action:"Open page",targetReference:active});
   }, [active,session?.token]);
+  // Tab Usage (owner, 6 Dec 2026): each opening of a tab, and of a report chosen inside Reports, is counted once.
+  const lastCountedTab = useRef("");
+  useEffect(() => {
+    // Only the Pulse-II menu shell is counted; the workspace of an ordinary user has no such tabs.
+    if (!session?.token || !active || (session.role !== "super" && !["HR User","HR Manager"].includes(session.assignedRole))) return;
+    const target = usageTarget(active, activeReportCategory), key = usageKey(target.page, target.sub);
+    if (key === lastCountedTab.current) return;
+    lastCountedTab.current = key;
+    void fetch("/api/tab-usage", {method:"POST",keepalive:true,headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.token}`},body:JSON.stringify(target)}).catch(() => {});
+  }, [active,activeReportCategory,session?.token]);
   const stepBack = useStepBack();
   // Clicking the page name in the header (Operations > <page>) opens that
   // page again from the start: drill-downs and steps close and the page is
@@ -12175,6 +12203,8 @@ function App() {
     <RecoveryGuide onNavigate={selectMenu} />
   ) : renderedActive === "Speed Test" ? (
     <SpeedTestPage token={authToken} />
+  ) : renderedActive === "Tab Usage" ? (
+    <TabUsage token={authToken} ReportSection={ReportSection} catalogue={menuCatalogue(erpMenuGroups(()=>true),navigationLabel)} />
   ) : renderedActive === "Diagnostics" ? (
     <DiagnosticsPage token={authToken} />
   ) : renderedActive === "Storage management" ? (
@@ -12266,21 +12296,7 @@ function App() {
         onAutoHide={()=>changeSidebarAuto(!sidebarAuto)}
         onPointerInside={inside=>{if(sidebarAuto&&(inside||document.activeElement?.getAttribute("aria-label")!=="Search menu"))setSidebarPeek(inside);}}
         onHide={()=>{if(sidebarAuto)setSidebarPeek(false);else changeSidebarHidden(true);requestAnimationFrame(()=>document.getElementById("erp-sidebar-toggle")?.focus());}}
-        groups={[
-          // Final Attendance Roster and Salary Processing moved to HR Pulse (owner, 30 Nov 2026: "final attendence roaster and salary
-          // processing should move from MIS to HR"): no sidebar entry here; HR Pulse › Payroll Management opens ?page= of them.
-          {name:'Masters',pages:[...['Users & employees','Employee master','A Form Master','Employee Current Location','Caliber ID Re-check','Caliber Punch Re-check','Machine Category Re-check','Equipment master','Machine Roster','Attendance approval','Capacity master','Region master','Shift Master'].filter(canOpenAdminPage).map(page=>page==='Users & employees'?{label:'Login Details',page}:page==='Attendance approval'?{label:'Attendance Approval (Trip Cards)',page}:page==='Region master'?{label:regionMasterTitle,page}:page==='Machine Roster'?{label:'Machine Roster (Trip Card)',page}:page),...['Work Order master','Financial Year master','Company master'].filter(canOpenAdminPage).map(page=>({label:page==='Work Order master'?'Work Contract master':page,page})),...(canOpenAdminPage('Pulse Master Sync')?[{label:'Sync all masters',page:'Pulse Master Sync'}]:[])]},
-          {name:'WhatsApp Integration',pages:whatsappNav.map(([name])=>name).filter(canOpenAdminPage)},
-          {name:'MIS',pages:[...(canOpenAdminPage('Batch reopening approvals')?[{label:'Batch reopening approvals',page:'Batch reopening approvals'}]:[]),{label:'Create Batch',page:'Create VLB Batch'},{label:'Vehicle Log Book (VLB)',page:'Vehicle Log Book Options',activePages:['Vehicle Log Book','Trip Card Bulk Scan','Saved VLB']},{label:'LMV Log Book (LMV)',page:'LMV Log Book',activePages:['LMV Manual','LMV Scan']},{label:'Drill Log Book (DLB)',page:'Drill Log Book'},{label:'Trip Exception Time',page:'Trip Exception Time'},{label:'Equipment Log Book (ELB)',page:'Equipment Log Book Options',activePages:['Equipment Log Book','Job Card Bulk Scan','Create VLB Batch']}].filter(item=>canOpenAdminPage(item.page))},
-          {name:'Reports',pages:[...['VLB Reports','ELB Reports','Fleet Capacity','Equipment Deployment'].filter(canOpenAdminPage),...(canOpenAdminPage('Reports')?[...new Set(operationReports.map(r=>r.group))].map(group=>({label:group,children:operationReports.filter(r=>r.group===group).map(r=>({label:r.title,page:'Reports',reportCategory:'operations-'+r.id}))})):[])],keepEmpty:canOpenAdminPage('Reports')},
-          {name:'Attendance Management',pages:['Biometric integration','Mismatch attendance'].filter(canOpenAdminPage)},
-          {name:'Attendance Regularization',pages:['Late come / early going','Miss punch'].filter(canOpenAdminPage)},
-          {name:'Deletion',direct:true,pages:canOpenAdminPage('Deletion')?['Deletion']:[]},
-          {name:'Backup',direct:true,pages:canOpenAdminPage('Scan Backup')?[{label:'Backup',page:'Scan Backup'}]:[]},
-          {name:'Tickets',direct:true,pages:canOpenAdminPage('Tickets')?['Tickets']:[]},
-          {name:'Telegram & WhatsApp',pages:[{label:'Telegram Integration',page:'Telegram Integration'},{label:'Telegram/WhatsApp Automation Centre',page:'Automation Centre'}].filter(entry=>canOpenAdminPage(entry.page))},
-          {name:'Admin',pages:MIS_ADMIN_PAGES.filter(canOpenAdminPage)},
-        ].filter(group=>group.pages.length||group.keepEmpty)}
+        groups={erpMenuGroups(canOpenAdminPage).filter(group=>group.pages.length||group.keepEmpty)}
         active={active}
         setActive={(x) => {
           const page = typeof x === "string" ? x : x?.page;
