@@ -44,7 +44,7 @@ test("Pulse-II's employee lines carry no joining date: the Date Of Joining on th
 
 test('the roster: HR Pulse says joined 9 Nov: the 8 Nov Diwali is not paid, 22 days',()=>{
  const p=staff({joinings:[{number:'21365',date:'2026-11-09'}]});
- assert.deepEqual([p.days['2026-11-08'].mark,p.payableDays,p.joinedOn,p.joinedFrom],['PH',22,'2026-11-09','hr']);
+ assert.deepEqual([p.days['2026-11-08'].mark,p.payableDays,p.joinedOn,p.joinedFrom],['A',22,'2026-11-09','hr']);
  assert.match(p.days['2026-11-08'].note,/before the first working day 2026-11-09 \(joined 2026-11-09, HR Pulse\): not paid/);
 });
 
@@ -69,7 +69,7 @@ test("the register: HR Pulse's date stops the holiday as in the roster; none kno
   lockedDays:dates.map(d=>MAJRI+'|'+d),holidays:diwali,...extra}).register(MAJRI);
  const codes=(rows,who)=>rows.find(p=>p.caliberCode==='CMLL'+who).cells.map(c=>c.code).join(' ');
  const rows=register({joinings:[{number:'21365',date:'2026-11-09'}]});
- assert.equal(codes(rows,'21365'),'A PH P1');
+ assert.equal(codes(rows,'21365'),'A A P1','a holiday not paid shows A (owner, 6 Dec 2026)');
  assert.equal(codes(rows,'7'),'A PH-P P1','no joining date known: 1 Nov assumed, Rule 2 as before');
  assert.equal(codes(register({erpJoinings:[{number:'21365',date:'2026-11-09'}]}),'21365'),'A PH-P P1','an ERP list passed in is not read');
 });
