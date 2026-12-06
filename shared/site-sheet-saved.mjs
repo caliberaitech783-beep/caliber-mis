@@ -49,9 +49,14 @@ export const otherCorrections=result=>(result?.corrections||[]).filter(fix=>!DAY
 export const decisionWords=held=>!held?'':(held.decision==='pass'?'Passed':'Rejected')+(held.by?' by '+held.by:'')+(held.remark?' · '+held.remark:'');
 
 // Owner, 6 Dec 2026: "make sure undo is done with otp to mohit chadda id". A decision is taken off only with the
-// critical OTP (shared/roster-correction.mjs: one OTP to Mohit Chadda and Manish Chadda, either gives it), and a decided
+// OTP of Mohit Chadda (UNDO_OTP_LOGINS below), and a decided
 // problem is not decided again without that Undo: otherwise Passed could be turned to Rejected, or Rejected to Passed,
 // with no OTP at all.
+// Who gets the Undo OTP. Owner, 6 Dec 2026: asked whether it goes to Mohit Chadda alone or to Mohit Chadda and Manish
+// Chadda (as every critical OTP since 5 Dec 2026, CORRECTION_OTP_LOGINS), he answered "Mohit Chadda alone". Only this
+// OTP: the other critical OTPs keep their list. Its other controls are the critical OTP's (shared/roster-correction.mjs).
+export const UNDO_OTP_LOGINS=Object.freeze(['mohitchadda']);
+export const UNDO_OTP_NAME='Mohit Chadda';
 const SHIFT_WORDS={S1:'Shift A',S2:'Shift B',S3:'Shift C',A:'Shift A',B:'Shift B',C:'Shift C',D:'Day',N:'Night'};
 // What a decision key names, in words, from the key and the saved sheet: for the OTP message and the audit line.
 export function decisionSubject(key,sheet=null){

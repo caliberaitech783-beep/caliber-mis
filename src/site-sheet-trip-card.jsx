@@ -31,7 +31,7 @@ import {SELECT_BY,readSiteSheetData,selectionOf,siteSheetView,siteSheetWorkbook}
 import {DateShiftGrid,dateShiftExport,dateShiftGrid} from './date-shift-grid.jsx';
 import {downloadBlob} from './download-history.mjs';
 import {DecisionButton,DecisionDialog,DeleteDialog,UndoOtpDialog,ReasonDialog,SavedChecks,VerdictLine,savedChecksApi} from './site-sheet-saved.jsx';
-import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections} from '../shared/site-sheet-saved.mjs';
+import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,lineSortKey,namesNotRead,otherCorrections,UNDO_OTP_NAME} from '../shared/site-sheet-saved.mjs';
 import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {sheetAnswerAfterChange} from '../shared/site-sheet-otp-change.mjs';
@@ -44,8 +44,8 @@ const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',boo
 const TONE_COLOUR={blue:'#1d5fd1',orange:'#d46a00',purple:'#6a3fa0',pink:'#c2185b'};
 const noPick={kind:'',date:'',shift:'',box:'',all:false,person:'',others:false};
 const col=(key,label,extra={})=>({key,label,value:r=>r[key]===''||r[key]===undefined||r[key]===null?'—':r[key],...extra});
-// A Pass or a Reject is undone only with the critical OTP (owner, 6 Dec 2026).
-const UNDO_NOTE='A decision is undone only with the OTP of '+CORRECTION_OTP_NAME+': press Undo beside it.';
+// A Pass or a Reject is undone only with the OTP of Mohit Chadda (owner, 6 Dec 2026: "Mohit Chadda alone").
+const UNDO_NOTE='A decision is undone only with the OTP of '+UNDO_OTP_NAME+': press Undo beside it.';
 const lineKey=l=>[l.row,l.date,l.shift,l.kind].join('|');
 // What one log book tab holds: its file, its check, what is opened in its result and its batch and dates.
 const blankTab=()=>({file:{busy:false,name:'',sheet:null,error:''},run:{busy:false,error:'',done:null},pick:noPick,filter:{by:'dates',from:'',to:'',batch:''}});
@@ -161,7 +161,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
  // Owner, 6 Dec 2026: a trip card that needs attention and an other correction are passed or rejected with a
  // description ({key: {decision, by, at, remark}}, kept with the saved check). The counts go with it, for the saved list.
  const decisions=run.done?.decisions||{};
- // An undecided problem opens Pass / Reject. A decided one opens Undo, which needs the OTP of Mohit / Manish Chadda
+ // An undecided problem opens Pass / Reject. A decided one opens Undo, which needs the OTP of Mohit Chadda
  // (owner, 6 Dec 2026: "make sure undo is done with otp to mohit chadda id"); it is not decided again without it.
  const decideOpen=item=>savedNow&&setAsk({kind:decisions[item.key]?'undo':'decide',...item,held:decisions[item.key]||null,tabKey:book,id:savedNow.id,busy:false,error:''});
  const confirmDecide=async(decision,remark)=>{
