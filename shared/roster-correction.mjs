@@ -39,6 +39,9 @@ export const CORRECTION_REASONS=Object.freeze({
 // The marks a correction starts from: Present or Half day → A; Absent → P.
 export const CORRECTION_FROM=Object.freeze({A:Object.freeze(['P','HD']),P:Object.freeze(['A'])});
 export const correctionTarget=mark=>CORRECTION_FROM.A.includes(mark)?'A':CORRECTION_FROM.P.includes(mark)?'P':'';
+// The mark a correction starts from: a public holiday not paid is shown A (final-roster.mjs unpaidHolidayAsAbsent) but is
+// still a holiday (phMark 'PH'), so it is never offered or taken as an Absent to make Present.
+export const correctionMark=day=>String(day?.phMark||day?.mark||'');
 export const correctionNeedsOtp=to=>to==='P';
 export const correctionExpiresAt=(now=Date.now())=>new Date(now+CORRECTION_OTP_MINUTES*60000).toISOString();
 

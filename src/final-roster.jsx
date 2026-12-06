@@ -6,7 +6,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {OT_EDIT_REASON_MIN,cardOtOf} from '../shared/roster-ot-edit.mjs';
-import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget} from '../shared/roster-correction.mjs';
+import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget,correctionMark} from '../shared/roster-correction.mjs';
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS,correctionTemplateSheets} from '../shared/roster-correction-sheet.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
@@ -309,7 +309,7 @@ function EditOt({ask,person,site,locked,onChanged}){
 // with the OTP of Mohit Chadda / Manish Chadda (60 minutes). Many days are ticked together: the Present to Absent days are saved at once and
 // all the Absent to Present days go under ONE OTP. A reason of the list and a remark are kept. shared/roster-correction.mjs.
 function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
- const days=Object.entries(person.days).filter(([,day])=>correctionTarget(day.mark)).map(([date])=>date);
+ const days=Object.entries(person.days).filter(([,day])=>correctionTarget(correctionMark(day))).map(([date])=>date);
  const mine=requests.filter(r=>r.number===person.number);
  const waitingOf=list=>list.length?{id:list[0].batch||list[0].id,expiresAt:list[0].expiresAt,channels:list[0].channels,items:list.filter(r=>(r.batch||r.id)===(list[0].batch||list[0].id))}:null;
  const [picked,setPicked]=useState([]),[reasonA,setReasonA]=useState(''),[reasonP,setReasonP]=useState(''),[remark,setRemark]=useState(''),[otp,setOtp]=useState(''),[asked,setAsked]=useState(()=>waitingOf(mine));

@@ -425,13 +425,29 @@ export function creditHolidays(marks,days,before=null,joinedOn='',joinedFrom=JOI
  const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(day?.mark!=='PH')return {date:days[i],day};}return step<0&&before?.day?before:null;};
  days.forEach((date,index)=>{
   const day=marks[date];if(day?.mark!=='PH')return;
-  if(start&&date<start){out[date]={...day,beforeJoining:true,note:`${text(day.note)} · before the first working day ${start} (joined ${text(joinedOn)}, ${text(joinedFrom)}): not paid`};return;}
-  const found=[neighbour(index,-1),neighbour(index,1)].find(n=>n&&AROUND_PRESENT.has(n.day?.mark));
-  if(found)out[date]={...day,mark:'PH-P',note:`${text(day.note)} · paid: present on ${found.date} (${found.day.mark})`};
+  if(start&&date<start){out[date]={...day,beforeJoining:true,unpaidHoliday:true,note:`${text(day.note)} · before the first working day ${start} (joined ${text(joinedOn)}, ${text(joinedFrom)}): not paid`};return;}
+  const sides=[neighbour(index,-1),neighbour(index,1)],found=sides.find(n=>n&&AROUND_PRESENT.has(n.day?.mark));
+  if(found){out[date]={...day,mark:'PH-P',note:`${text(day.note)} · paid: present on ${found.date} (${found.day.mark})`};return;}
+  // Rule 3 is decided only when neither day around it can still turn present: a day not locked yet ('?'), a miss punch
+  // (MP) or a day still to come keeps the PH open. No day around it in the roster (the month before not read, the month
+  // after never read) is decided, as Rule 3 already treats it.
+  const open=n=>Boolean(n)&&(!n.day?.mark||isOpenMark(n.day.mark));
+  if(!sides.some(open))out[date]={...day,unpaidHoliday:true};
  });
  return out;
 }
+// A holiday not paid shows A, not PH (owner, 6 Dec 2026, on CMPL17456 at Dhoptala OC (2nd), A on 8 and 10 Nov and PH on
+// 9 Nov: "don't show PH if not paid, show A"). Only a PH that creditHolidays decided is not paid (Rule 3, or before the
+// first working day) becomes A: the day keeps phMark 'PH' and the holiday's name in its note. A PH whose days around it are
+// still open stays PH until they are decided. Pay is unchanged: PH and A are both paid 0.
+export function unpaidHolidayAsAbsent(marks){
+ const out={...marks};
+ for(const [date,day] of Object.entries(marks))if(day?.mark==='PH'&&day.unpaidHoliday)
+  out[date]={...day,mark:'A',phMark:'PH',note:`${text(day.note)} · public holiday not paid (absent on the days around it${day.beforeJoining?', or before the first working day':''}): A`};
+ return out;
+}
 const NOT_WORKED_HOLIDAY=new Set(['PH','PH-P']);
+const holidayNotWorked=day=>NOT_WORKED_HOLIDAY.has(day?.mark)||day?.phMark==='PH';
 // The month before's roster (a locked snapshot or the live one) → Map number → {date,day}: each person's last day of it
 // that is not a holiday not worked. Only a roster whose last day is the day before `firstDay` is read.
 export function lastDayBefore(roster,firstDay){
@@ -440,7 +456,7 @@ export function lastDayBefore(roster,firstDay){
  const last=days[days.length-1],next=new Date(last+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
  if(next.toISOString().slice(0,10)!==firstDay)return out;
  for(const person of roster.people||[]){
-  for(let i=days.length-1;i>=0;i--){const day=person.days?.[days[i]];if(!NOT_WORKED_HOLIDAY.has(day?.mark)){if(day?.mark)out.set(text(person.number),{date:days[i],day});break;}}
+  for(let i=days.length-1;i>=0;i--){const day=person.days?.[days[i]];if(!holidayNotWorked(day)){if(day?.mark)out.set(text(person.number),{date:days[i],day});break;}}
  }
  return out;
 }
@@ -583,7 +599,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    marks[date]=day;otDays+=day.ot||0;
   }
   const joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
-  Object.assign(marks,creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label));
+  Object.assign(marks,unpaidHolidayAsAbsent(creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label)));
   const counts=countMarks(marks),entered=category===STAFF&&STAFF_OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,

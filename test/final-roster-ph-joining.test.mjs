@@ -55,7 +55,7 @@ test('the roster: other staff joined 9 Nov at Majri OC, Diwali 8 Nov: 22 days pa
   punches:worked.map(date=>({caliberCode:'CMPL21365',date,inTime:'08:00',outTime:'17:00'})),
   holidays:[{date:'2026-11-08',name:'Diwali',scope:'Majri OC'}],joinings:[{number:'21365',date:'2026-11-09'}],env});
  const person=roster.people[0];
- assert.equal(person.days['2026-11-08'].mark,'PH');
+ assert.equal(person.days['2026-11-08'].mark,'A');
  assert.equal(person.payableDays,22);
  assert.equal(person.joinedOn,'2026-11-09');
  const before=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-04',people:[{number:'21365',name:'Old hand',designation:'Clerk'}],
@@ -70,7 +70,7 @@ test('the roster: a driver joined 9 Nov with trip cards from 9 Nov gets no PH fo
  const roster=buildRoster({site:'Majri OC',month:'2026-11',today:'2026-12-04',people:[{number:'5501',name:'Driver',designation:'Dumper Operator'}],
   duties,locked:new Set(nov),holidays:[{date:'2026-11-08',name:'Diwali',scope:'Majri OC'}],joinings:[{number:'CMPL5501',date:'2026-11-09'}],env});
  const driver=roster.people[0];
- assert.equal(driver.days['2026-11-08'].mark,'PH');
+ assert.equal(driver.days['2026-11-08'].mark,'A');
  assert.equal(driver.days['2026-11-09'].mark,'P');
 });
 
@@ -79,5 +79,5 @@ test('several joining dates for one number (a rejoin): the latest is read',()=>{
   punches:nov.slice(8).map(date=>({caliberCode:'CMPL21365',date,inTime:'08:00',outTime:'17:00'})),
   holidays:[{date:'2026-11-08',name:'Diwali',scope:'Majri OC'}],joinings:[{number:'21365',date:'2026-11-09'},{number:'21365',date:'2019-02-01'}],env});
  assert.equal(roster.people[0].joinedOn,'2026-11-09');
- assert.equal(roster.people[0].days['2026-11-08'].mark,'PH');
+ assert.equal(roster.people[0].days['2026-11-08'].mark,'A');
 });

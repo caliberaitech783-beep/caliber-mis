@@ -90,7 +90,7 @@ test('final PH rule on a roster line: worked = 2 days, absent but paid = 1 day i
  assert.deepEqual([absentOnPh.summary.workingDays,absentOnPh.summary.phDays,absentOnPh.summary.totalDays],[25,1,26]);
  assert.equal(salaryLines(absentOnPh)[0].payableDays,26,'salary still reads 26 payable days: the pay is unchanged');
  const away=rosterOf(days.slice(9,20)).people[0];
- assert.deepEqual([away.days['2026-11-08'].mark,away.payableDays,away.workingDays,away.phDays,away.totalDays],['PH',11,11,0,11]);
+ assert.deepEqual([away.days['2026-11-08'].mark,away.payableDays,away.workingDays,away.phDays,away.totalDays],['A',11,11,0,11]);
 });
 
 test('the PH working day attracts no PF: it is ex-gratia, outside gross and the PF wage (owner, 5 Dec 2026)',()=>{

@@ -83,7 +83,7 @@ test('HR Holiday Master applies to drivers/operators and Other Staff; each keeps
   duties:[vlb('2026-11-08','S1',5)],locked:new Set(['2026-11-08','2026-11-09']),driverHolidays:[hrHoliday]});
  const driver=roster.people.find(p=>p.number==='8812'),staff=roster.people.find(p=>p.number==='9001');
  assert.equal(driver.days['2026-11-09'].mark,'PH-P','present on 8 Nov, the day before: the holiday is paid');
- assert.equal(staff.days['2026-11-09'].mark,'PH','HR public holiday also gives Other Staff PH');
+ assert.deepEqual([staff.days['2026-11-09'].mark,staff.days['2026-11-09'].phMark],['A','PH'],'HR public holiday also reaches Other Staff; absent on both sides: not paid, shown A (owner, 6 Dec 2026)');
 });
 
 test('Roster 1: a driver or operator day comes from the trip card of a day the Directors locked',()=>{
@@ -190,7 +190,7 @@ test('the roster of a site and month: one line per employee, one mark per day, p
  assert.deepEqual([ramesh.counts.P,ramesh.counts['PH-W'],ramesh.counts.OD,ramesh.counts.VTC||0,ramesh.payableDays,ramesh.otDays,ramesh.phWorkedDays],[2,1,2,0,5,1,1],'VTC is OD and paid; the 0-hour ELB shift gives no OT');
  assert.deepEqual(['2026-11-02','2026-11-03','2026-11-04','2026-11-05','2026-11-09'].map(d=>anita.days[d].mark),['P','HD','MP','A','PH-W']);
  assert.deepEqual([anita.payableDays,anita.otDays,anita.openIssues],[2.5,2,1],'staff OT days are the ones HR entered');
- assert.deepEqual([santosh.days['2026-11-02'].mark,santosh.days['2026-11-05'].mark,santosh.days['2026-11-06'].mark,santosh.days['2026-11-09'].mark],['P','OD','OD','PH']);
+ assert.deepEqual([santosh.days['2026-11-02'].mark,santosh.days['2026-11-05'].mark,santosh.days['2026-11-06'].mark,santosh.days['2026-11-09'].mark],['P','OD','OD','A']);
  assert.equal(santosh.days['2026-11-01'].mark,'A','a Sunday is a working day: there is no weekly off');
  assert.deepEqual([roster.summary.drivers,roster.summary.staff,roster.summary.missPunch,roster.summary.pendingDays,roster.summary.monthEnded],[2,2,1,0,true]);
  assert.equal(roster.summary.payableDays,ramesh.payableDays+visitor.payableDays+anita.payableDays+santosh.payableDays);
@@ -507,7 +507,7 @@ test('the live roster reads the joining dates HR Pulse sends: a holiday before t
  hrLeave.joinings=[{employeeCode:'CMPL2602',number:'2602',date:'2026-11-02'},{employeeCode:'CMPL4444',number:'4444',date:'2026-11-09'},{number:'2711',date:'bad'}];
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
  const anita=live.people.find(p=>p.number==='2602');
- assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn],['PH','2026-11-02'],'joined 2 Nov: the 1 Nov holiday is not paid');
+ assert.deepEqual([anita.days['2026-11-01'].mark,anita.joinedOn],['A','2026-11-02'],'joined 2 Nov: the 1 Nov holiday is not paid');
  assert.match(anita.days['2026-11-01'].note,/before the first working day 2026-11-02 \(joined 2026-11-02, HR Pulse\): not paid/);
  assert.equal(live.hrLeave.joinings,1,'a person of another site and a date that is not a date are left out');
  assert.equal(live.people.find(p=>p.number==='8812').days['2026-11-01'].mark,'PH-P','the driver, with no joining date sent: his duty of 2 Nov pays the holiday, as before');
@@ -629,7 +629,7 @@ test('a PH on the 1st looks back into the month before (owner, 3 Dec 2026: "Pich
  const roster=buildRoster({site:'Majri OC',month:'2026-12',today:'2026-12-03',people:[{number:'2711',name:'Santosh',designation:'Security'},{number:'2712',name:'Ravi',designation:'Security'}],
   holidays:[{date:'2026-12-01',name:'Test holiday',scope:'*'}],monthBefore:new Map([['2711',{date:'2026-11-30',day:{mark:'P'}}],['2712',{date:'2026-11-30',day:{mark:'A'}}]])});
  const mark=number=>roster.people.find(p=>p.number===number).days['2026-12-01'].mark;
- assert.deepEqual([mark('2711'),mark('2712')],['PH-P','PH'],'present on 30 Nov: paid; absent on 30 Nov and 2 Dec: not paid');
+ assert.deepEqual([mark('2711'),mark('2712')],['PH-P','A'],'present on 30 Nov: paid; absent on 30 Nov and 2 Dec: not paid');
 });
 
 test('the live roster of December reads 30 November for a PH on 1 December, and only then',async t=>{
@@ -643,5 +643,5 @@ test('the live roster of December reads 30 November for a PH on 1 December, and 
  const live=await roster.siteRoster({site:'Majri OC',month:'2026-12'});
  assert.ok(reads.some(r=>r.from==='2026-11-01'),'November is read, live while it is not locked');
  const mark=number=>live.people.find(p=>p.number===number).days['2026-12-01'].mark;
- assert.deepEqual([mark('2602'),mark('2711')],['PH-P','PH'],'Anita punched on 30 Nov: paid; Santosh did not: not paid');
+ assert.deepEqual([mark('2602'),mark('2711')],['PH-P','A'],'Anita punched on 30 Nov: paid; Santosh did not: not paid');
 });
