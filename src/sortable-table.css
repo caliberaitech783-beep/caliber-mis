@@ -137,3 +137,15 @@
 :root[data-theme="dark"] .step-custom-sort.active,:root[data-theme="dark"] .report-sort-add>button{background:#2a2147;border-color:#a855f7;color:#e9d5ff}
 :root[data-theme="dark"] .report-sort-add{color:#a9b8cf}
 @media print{.step-custom-sort{display:none!important}}
+
+/* Custom sort from the headings of a table drawn by hand (owner, 6 Dec 2026): "+" adds the column as second or third. */
+.sort-th-multi{white-space:nowrap}
+.sort-th-multi>.sort-header{width:auto}
+.sort-level{display:inline-grid;place-items:center;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:#2458d3;color:#fff;font-size:10px;font-weight:700;line-height:1;letter-spacing:0}
+.sort-then{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:4px;padding:0;border:1px solid #c9d5ea;border-radius:4px;background:#fff;color:#2458d3;cursor:pointer;vertical-align:middle}
+.sort-level::before{content:attr(data-level)}
+.sort-then svg{width:10px;height:10px}
+.sort-then:hover,.sort-then:focus-visible{background:#edf3ff;border-color:#2458d3;outline:0}
+@media print{.sort-then,.sort-level{display:none!important}}
+[data-printing] .sort-then,[data-printing] .sort-level{display:none!important}
+:root[data-theme="dark"] .sort-then{background:#1d2d45;border-color:#36516f;color:#dce7f7}

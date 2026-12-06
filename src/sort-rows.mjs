@@ -101,10 +101,30 @@ export function nextSort(current = {}, key, initial = {}) {
 // Custom sort (owner, 6 Dec 2026: "sorting option wherein I can [choose] which I want [first], which I want second"):
 // a sort may carry `then`, the columns that order the lines the first column leaves equal. At most three columns.
 export const SORT_LEVEL_MAX = 3;
+// A table drawn by hand keeps its sort as { key, direction } and hands the heading only a key. Its custom sort
+// (first, then, then) therefore travels inside the key itself: "site\u001fasc\u001edate\u001fdesc". Every reader
+// goes through sortLevels, so sortRows sorts it whatever the table's own handler does with the direction.
+const PACK_LEVEL = "\u001e", PACK_DIRECTION = "\u001f";
+export function isPackedSort(key) { return String(key ?? "").includes(PACK_DIRECTION); }
+export function packSort(levels = []) {
+  return levels.filter((level) => level?.key).slice(0, SORT_LEVEL_MAX).map((level) => `${level.key}${PACK_DIRECTION}${level.direction === "desc" ? "desc" : "asc"}`).join(PACK_LEVEL);
+}
+function unpackSort(key) {
+  return String(key).split(PACK_LEVEL).map((part) => { const at = part.lastIndexOf(PACK_DIRECTION); return at < 0 ? { key: part, direction: "asc" } : { key: part.slice(0, at), direction: part.slice(at + 1) }; });
+}
+// What the "+" of a heading asks for: the key to hand the table's own sort handler, or null when nothing changes.
+// A column not in the sort is added after the others (three at most); the second or third column turns round on the
+// next press and leaves the sort on the one after; the first column is changed from its heading, not from here.
+export function addSortColumn(sort, key) {
+  const levels = sortLevels(sort), at = levels.findIndex((level) => level.key === key);
+  if (!key || !levels.length || at === 0) return null;
+  if (at < 0) return levels.length >= SORT_LEVEL_MAX ? null : packSort([...levels, { key, direction: "asc" }]);
+  return packSort(levels[at].direction === "asc" ? levels.map((level, index) => index === at ? { key, direction: "desc" } : level) : levels.filter((_, index) => index !== at));
+}
 export function sortLevels(sort) {
   if (!sort?.key) return [];
   const seen = new Set(), levels = [];
-  for (const level of [sort, ...(Array.isArray(sort.then) ? sort.then : [])]) {
+  for (const level of isPackedSort(sort.key) ? unpackSort(sort.key) : [sort, ...(Array.isArray(sort.then) ? sort.then : [])]) {
     const key = String(level?.key || "");
     if (!key || seen.has(key)) continue;
     seen.add(key);
@@ -150,6 +170,7 @@ export function sortRows(rows, sort, valueForKey = (row, key) => row[key], durat
   if (!sort?.key) return rows;
   const levels = sortLevels(sort);
   if (levels.length > 1) return sortRowsByLevels(rows, levels, valueForKey, durationSorting);
+  if (isPackedSort(sort.key)) return levels.length ? sortRows(rows, levels[0], valueForKey, durationSorting) : rows;
   const durationColumn = typeof durationSorting === "function" ? durationSorting(sort.key) : durationSorting && isDurationColumn("", sort.key);
   return rows.map((row, index) => {
     const raw = valueForKey(row, sort.key);
