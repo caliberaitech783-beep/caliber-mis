@@ -121,6 +121,14 @@ function StepClock({startedAt}){
  useEffect(()=>{const timer=setInterval(()=>redraw(n=>n+1),500);return()=>clearInterval(timer);},[]);
  return <p role="status" className="op-load-clock">Loading the report… {Math.max(0,Math.round((Date.now()-startedAt)/1000))} s</p>;
 }
+// A press that opens a step under the ones on screen (owner, 6 Dec 2026: pressing 281 of Step 1 "is not drilling down";
+// its answer was on its way with nothing on the screen saying so): a note at the foot of the window, where the eye is,
+// until the step opens.
+function StepWait({startedAt}){
+ const [,redraw]=useState(0);
+ useEffect(()=>{const timer=setInterval(()=>redraw(n=>n+1),500);return()=>clearInterval(timer);},[]);
+ return <p role="status" className="op-step-wait">Opening the step… {Math.max(0,Math.round((Date.now()-startedAt)/1000))} s</p>;
+}
 // initialFrom / initialTo: the dates it opens on (the dashboard's dates, owner 3 Dec 2026); otherwise the month so far.
 function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportSection,initialFrom='',initialTo=''}){
  const [filters,setFilters]=useState(()=>({from:initialFrom||monthStartDate(today()),to:initialTo||today(),site:'',shift:'',asset:'',employee:'',workOrder:'',loading:''}));
@@ -175,7 +183,9 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
    <SavedReportSteps key={id} id={id} title={definition.title} period={filters.from+' to '+filters.to} levels={step.result.levels} answered={step.answered} open={open} onOpen={setOpen} busy={step.busy} ReportSection={ReportSection} dataReady={step.current&&!step.busy} recordDateFilter={recordDateFilter}/></>}
   {served&&valid&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p>{timing.totals&&<div className="op-totals"><span><b>{timing.totals.logbooks}</b> logbooks</span><span><b>{timing.totals.assets}</b> assets</span><span><b>{timing.totals.trips}</b> trips</span><span><b>{timing.totals.reportRows}</b> report rows</span></div>}
    {id==='timing'?<TripTimingReport key={id} served={timing} onState={onScreenState} canAskException={canAskTripException(session,misView())} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>
-    :<LoadingMachineReport key={id} served={timing} onState={onScreenState} pulseBreakdownsError={timing.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={table}/>}</>}
+    :<LoadingMachineReport key={id} served={timing} onState={onScreenState} pulseBreakdownsError={timing.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={table}/>}
+   {timing.busy&&timing.current&&stepKind(id,timing.answered)===stepKind(id,screenState.state)&&<StepWait startedAt={timing.startedAt}/>}
+   {!timing.busy&&timing.error&&timing.view&&<p role="alert" className="op-step-wait op-step-wait-error">{timing.error}</p>}</>}
   {!stepped&&!served&&data&&valid&&!error&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{selected.length}</b> logbooks</span><span><b>{new Set(selected.map(r=>r.assetId)).size}</b> assets</span><span><b>{selected.reduce((s,r)=>s+r.tripsTotal,0)}</b> trips</span><span><b>{report.rows.length}</b> report rows</span></div>{requirements[id]&&<p className="op-notice"><b>Additional data required:</b> {requirements[id]}.</p>}{report.note&&id!=='timing'&&<p className="op-notice">{report.note}</p>}{id==='scans'&&data.scanConnected===false&&<p role="status">Scan data source is not available.</p>}{id==='timing'?<TripTimingReport records={selected} assets={data.assets} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>:id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={canExport} rowsView={table}/>:table}</>}
  </section>;
 }

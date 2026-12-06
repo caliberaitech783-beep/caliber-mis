@@ -11,6 +11,12 @@
 // only: while they are the same the held reading answers at once; a card saved after 4 a.m. changes them, and that press
 // reads again ("Show at once").
 //
+// 6 Dec 2026 (owner: pressing 281 in Step 1 "is not drilling down"; on live the press took 52 s with nothing on screen,
+// because a card saved after the report opened made the press read all 11 days again): only the press that opens the
+// report (options: the first one, new dates or filters) and Refresh read the marks. A press that opens a step under the
+// ones on screen is answered from the reading held for the dates and sites, the one Step 1 came from, so the steps add
+// up to each other and open at once. It reads the marks only when no reading is held (let go, or the thread restarted).
+//
 // Since the review of 3 Dec 2026 this thread only reads the database and passes bytes on (timing-steps-engine.mjs does
 // the rest in its worker): the list of site-days with their fingerprints, then only the site-days the step thread does not
 // hold (stored pieces as they are kept, the others as the text of their rows), and the answer goes out as the bytes the
@@ -96,7 +102,7 @@ export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directL
    if(!validDate(from)||!validDate(to)||from<'2026-11-01'||to<from||(Date.parse(to)-Date.parse(from))/86400000>365)return res.status(400).json({error:'Choose a valid date range of at most 366 days.'});
    await ensure();
    const started=now(),fresh=b.fresh===true,options=b.options===true;
-   const {key,slot,scope,sites}=await ready(req,{from,to});
+   const scope={sites:req.logBookScope?.sites??null},sites=sitesOf(scope),slot=JSON.stringify([from,to,sites]);
    const filters={from,to,...Object.fromEntries(FILTER_KEYS.map(k=>[k,String(b.filters?.[k]||'')]))};
    const pulse=id==='loading'?await pulseFor(req,{from,to,sites,scope,refresh:fresh||options}):null;
    const state=b.state&&typeof b.state==='object'&&!Array.isArray(b.state)?b.state:{};
@@ -104,13 +110,18 @@ export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directL
    // read at every press (not part of the held reading), so a new approval shows on the next press.
    const view=b.view==='standard'?'standard':'approved';
    const rules=id==='timing'&&view==='approved'?await approvedRules({from,to,scope:req.logBookScope}):null;
-   const press={key,id,filters,state,rules:rules?.length?rules:null,pulse:pulse?.pulse||null,pulseMark:pulse?.mark||'',options,rows:b.rows===true};
-   let held=!fresh,result=fresh?{missing:true}:await runner.run('respond',press);
-   // Not held (first opening, a card changed, Refresh, or a restarted thread): read and answer in one step.
-   if(result.missing){held=false;result=await loadAnswer(req,{key,slot,from,to,rebuild:fresh},press);}
+   const asked={id,filters,state,rules:rules?.length?rules:null,pulse:pulse?.pulse||null,pulseMark:pulse?.mark||'',options,rows:b.rows===true};
+   // A step under the ones on screen: from the reading held for these dates and sites, without reading the marks.
+   let held=true,result=fresh||options?{missing:true}:await runner.run('respond',{...asked,slot});
+   if(result.missing){
+    const {key}=await ready(req,{from,to}),press={...asked,key};
+    held=!fresh;result=fresh?{missing:true}:await runner.run('respond',press);
+    // Not held (first opening, a card changed, Refresh, or a restarted thread): read and answer in one step.
+    if(result.missing){held=false;result=await loadAnswer(req,{key,slot,from,to,rebuild:fresh},press);}
+   }
    const {stats={},readySince,thread}=result.meta||{};
    res.set('Cache-Control','no-store');
-   await sendJsonWithBody(res,{id,range:from+'|'+to,exceptions:press.rules||[],pulseBreakdownsError:pulse?.pulse?.pulseBreakdownsError||'',
+   await sendJsonWithBody(res,{id,range:from+'|'+to,exceptions:asked.rules||[],pulseBreakdownsError:pulse?.pulse?.pulseBreakdownsError||'',
     stats:{stored:stats.stored??0,built:stats.built??0,cached:stats.cached??0,readMs:stats.listMs??0,buildMs:stats.buildMs??0,ms:now()-started,held,readySince,worker:thread!==0}},result.body);
   }catch(error){if(error.status&&!res.headersSent)return res.status(error.status).json({error:error.message});next(error);}
  });

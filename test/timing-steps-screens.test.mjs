@@ -225,6 +225,12 @@ test('the report screen asks the server for Trip Timing and Loading (Chart) and 
  assert.match(source,/servedLoadText\(timing\.stats,timing\.loadMs\)/,'the header says loaded in N s and ready since or mine-days updated');
  assert.match(source,/<StepClock startedAt=\{timing\.startedAt\}\/>/,'"Loading the report… N s" while the answer is awaited');
  assert.match(source,/timing\.answeredView===screenState\.view;/,'ready only when the answer was built for the view pressed (R8)');
+ // 6 Dec 2026: a step on its way says so at the foot of the window (the press on 281 showed nothing for 52 s on live).
+ assert.ok(source.includes('{timing.busy&&timing.current&&stepKind(id,timing.answered)===stepKind(id,screenState.state)&&<StepWait startedAt={timing.startedAt}/>}'));
+ assert.ok(source.includes('className="op-step-wait">Opening the step… {'));
+ assert.ok(source.includes('{!timing.busy&&timing.error&&timing.view&&<p role="alert" className="op-step-wait op-step-wait-error">{timing.error}</p>}'),'a step that failed says why, where the eye is');
+ const css=fs.readFileSync(new URL('../src/operations-reports.css',import.meta.url),'utf8');
+ assert.ok(css.includes('.operations-reports .op-step-wait{position:sticky;bottom:14px;'));
 });
 
 // The panel under the Step headings (4 Dec 2026): the approved stops that touch the open step, and the two views.

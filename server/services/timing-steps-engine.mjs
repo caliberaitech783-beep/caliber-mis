@@ -174,10 +174,13 @@ export function createTimingEngine({now=()=>Date.now(),limits={}}={}){
  }
  // The answer to one press, as plain data. A reading not held (never loaded, let go, or the thread restarted) answers
  // {missing:true}: the route reads it and asks again.
+ // A press that names no key but a slot (6 Dec 2026) opens a step under the ones on screen: it is answered from the reading
+ // held for those dates and sites, the one Step 1 on screen came from, whatever was saved since.
  function answer(press){
-  const reading=readings.get(press.key);
+  let key=press.key,reading=key?readings.get(key):null;
+  if(!key&&press.slot)for(const [held,other] of readings)if(other.slot===press.slot){key=held;reading=other;}
   if(!reading)return {missing:true};
-  touch(readings,press.key,reading);
+  touch(readings,key,reading);
   return answerFrom(reading,press);
  }
  // The same, as the bytes of its JSON written here; the route sends them on as they are.
