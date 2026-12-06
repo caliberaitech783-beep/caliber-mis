@@ -18,6 +18,14 @@ Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime 
   - The package is zipped right after the staging slot starts, inside the 90 seconds the upload has to wait after the start anyway (moved there 28 Nov 2026: zipped before the start, it still added about 90 seconds).
   - The pull request checks (`ci.yml`) build first, then test, and record the Git tree they passed (`tested-tree-<tree>` artifact). A release of exactly that tree skips the repeat full tests (lane `tested`, `scripts/release-tested-tree.mjs`); a fork, a failed or unfinished check, or any other tree runs them. `test/release-tested-tree.test.mjs` checks this.
 
+# No-PH list on the Final Attendance Roster: A and P, never PH (6 December 2026)
+
+Owner, 6 December 2026, on 20 people of Sasti OB (PH on 9 Nov): "I need this users PH not to be calculate. if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present single day wage". Salary already paid the site's No-PH list so (`salaryLine` `noPh`, `shared/pay-lists.mjs`, sanctioned with Mohit / Manish Chadda's OTP); then "make the roster show A instead of PH for them".
+
+- `buildRoster` takes `noPh` (the numbers on the site's No-PH list; `createFinalRoster` reads them through `noPhFor` → `payLists.forSite`). After `creditHolidays`, `noPhDays` turns a holiday not worked (PH, PH-P) into **A** and a holiday worked (PH-W) into **P**; the day keeps `phMark` and its note says "on the site's No-PH list". So their Working days have no PH, PH day is 0 and Total days = Working days. The person's line carries `noPh: true`.
+- Pay does not change: Salary Processing paid them the same before (PH-P out of the payable days, no ex-gratia). A holiday inside paid leave stays PL. A roster locked before the list was sanctioned keeps its snapshot until it is unlocked or re-run.
+- If the list cannot be read, the roster shows PH as before and salary still reads the list itself. `test/final-roster-no-ph.test.mjs` checks it.
+
 # Site Staff (SITE): a third salary scheme with no public holiday
 
 Owner, 4 December 2026, in HR Pulse: a new salary scheme SITE_STAFF, "as similar to NON-HPC salary ... the PH (public holiday) should not be calculated"; asked, he chose PH not paid at all, in HR Pulse and Pulse-II. Then: "I need ph should to be calculated in HPC and Non-HPC and for site_staff it should not work. I need the tab for salary scheme for Site_staff to generate the salary differently", and the PH days shown in the working days ("26 days including ph and 1 days worked on ph = 27 days (ph working will be in egrashia)").
