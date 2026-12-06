@@ -942,7 +942,6 @@ Measured on live that day, read only (`/api/health` `performance.attendanceReads
 - `/api/health` `performance.prebuild.weekPeople` counts the weeks checked, the same, moved, outside and failed (a check that fails never fails the read: the week is built); a read's line has `byPeople` and a `people` time.
 - `test/attendance-week-people.test.mjs` checks it: the questions, the build with the narrowed people line for line the same as the plain build, 13 named edits and 120 mixed ones (same mark means same week, a changed week means another mark), and the read after each kind of edit against a read with nothing kept. `test/manpower-report-postgres.test.mjs` checks it on PostgreSQL, a fresh server included.
 
-
 # Tab Usage
 
 Asked for by the owner on 6 December 2026: "Which are the tabs and subtabs not used in last 10 days, 20 days and 30 days plus ... And if some tabs are used ... and it has been clicked less than 20 times, also show that report also separately." Nothing kept this before: a page opening goes to `/api/user-activity` as an "Activity" event, which the Audit Trail drops, and a site MIS login is refused on that route. So the report starts from the day this went live; it cannot say anything of the days before.
