@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {menuCatalogue,tabUsageReport,usageTarget,usageKey,USAGE_WINDOWS,FEW_CLICKS,tabLabel,innerTabName,stripSkipped,innerItems,innerKey,INNER_LIMIT} from '../shared/tab-usage.mjs';
+import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
+import {tabUsageSheets,menuCatalogue,tabUsageReport,usageTarget,usageKey,USAGE_WINDOWS,FEW_CLICKS,tabLabel,innerTabName,stripSkipped,innerItems,innerKey,INNER_LIMIT} from '../shared/tab-usage.mjs';
 import {trackInnerTabs,isStrip,isSelected} from '../src/tab-usage-inner.mjs';
 import {registerTabUsageRoutes} from '../server/routes/tab-usage.mjs';
 import {misRequestAllowed,misPageAllowed} from '../shared/mis-application-access.mjs';
@@ -280,4 +281,20 @@ test('the app watches the page on screen for its subtabs',()=>{
  assert.match(main,/usageTarget\(renderedActive, activeReportCategory\) : null;/,'the page drawn, not the one just pressed');
  assert.match(main,/trackInnerTabs\(\{target:\(\)=>tabOnScreen\.current,send:/);
  assert.match(readFileSync(new URL('../src/download-history.jsx',import.meta.url),'utf8'),/role="tablist" data-tab-usage="off"/,'the sheets of a downloaded file are not subtabs');
+});
+
+test('Download Excel gives the whole report: the lines, then a sheet for each',()=>{
+ const report=tabUsageReport({catalogue:menuCatalogue(groups,label),today:'2026-12-08',since:'2026-12-06',
+  days:[{day:'2026-12-07',page:'VLB Reports',sub:'',opens:3}],last:[{page:'VLB Reports',sub:'',day:'2026-12-07'}]});
+ const sheets=tabUsageSheets(report);
+ assert.deepEqual(sheets.map(sheet=>sheet.name),['Summary','Not used 10 days','Not used 20 days','Not used 30 days','Few clicks 10 days','Few clicks 20 days','Few clicks 30 days','All tabs and subtabs']);
+ assert.ok(sheets.every(sheet=>sheet.name.length<=31),'Excel allows 31 letters in a sheet name');
+ assert.deepEqual(sheets[0].rows[0],['Not used in the last 10 days',report.tabs.length-1,'Counted for 3 of 10 days so far']);
+ assert.equal(sheets[0].rows.at(-1)[2],'','the line of all tabs is never partial');
+ assert.deepEqual(sheets[4].rows,[['Reports','VLB Reports','','','07-12-2026',1,3,3,3]]);
+ assert.equal(sheets.at(-1).rows.length,report.tabs.length);
+ assert.ok(sheets.at(-1).rows.some(row=>row[4]==='Not opened since counting began'));
+ assert.ok(buildXlsxSheetsWorkbook('Tab Usage',sheets).size>1000,'the workbook is built');
+ assert.deepEqual(tabUsageSheets(null),[]);
+ assert.match(readFileSync(new URL('../src/tab-usage.jsx',import.meta.url),'utf8'),/tabUsageSheets\(report\)\),`Tab-Usage-\$\{report\.today\}\.xlsx`.*>Download Excel<\/button>/);
 });
