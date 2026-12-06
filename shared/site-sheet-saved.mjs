@@ -3,14 +3,15 @@
 // src/site-sheet-saved.jsx. Why: the Dhoptala check of November 2026 gave an Excel of nine sheets with no line saying
 // "no mismatch", and the owner could not tell whether there was one.
 import {dmy} from './attendance-sheet-check.mjs';
-import {DAY_KINDS,SHEET_TABS,sheetDayLines} from './site-sheet-days.mjs';
+import {DAY_KINDS,SHEET_TABS,VTC_SHEET_NAME,sheetDayLines} from './site-sheet-days.mjs';
 
 export const SAVED_BOOKS=SHEET_TABS.map(tab=>tab.key);
 export const DELETE_REASON_MIN=5,SORTED_MAX=20000;
 // The counts kept with a saved check, for the list (the lines themselves are worked out again when it is opened).
-export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending'];
+// vtc (6 Dec 2026): a check saved before it has none, which reads as 0.
+export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','vtc','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending'];
 // The corrections that are one person on one date; every other kind is about the line itself (EMP. ID, name, site, mark).
-const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site'];
+const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site','vtc-no-entry'];
 
 // One mismatch line, named so that the same line is found again after the sheet is compared again: the person, the date,
 // the shift of the Pulse-II duty and the way. The row in the sheet is not part of it.
@@ -25,7 +26,7 @@ export function checkCounts(view,sortedLines={}){
  const of=kind=>lines.filter(line=>line.kind===kind).length;
  const other=Object.entries(result.counts||{}).reduce((sum,[kind,n])=>sum+(DAY_CORRECTIONS.includes(kind)?0:Number(n)||0),0);
  return {people:result.totals.people,judged:result.totals.judged,notJudged:result.totals.notJudged||0,mismatches:lines.length,sorted:ticked,open:lines.length-ticked,
-  card:of('card'),noCard:of('noCard'),away:of('away'),uncounted:of('uncounted'),other,corrections:result.totals.corrections,
+  card:of('card'),noCard:of('noCard'),away:of('away'),uncounted:of('uncounted'),vtc:of('vtc'),other,corrections:result.totals.corrections,
   cardsOk:view.summary?.ok||0,cardsAttention:view.summary?.attention||0,datesCompared:result.dates.judged.length,datesPending:result.dates.pending.length};
 }
 // A sheet whose NAME column was not read: no name can be compared, and the result must say so, not "Same".
@@ -38,9 +39,12 @@ export function checkVerdict(counts){
  const found=counts.mismatches+counts.other;
  if(!counts.datesCompared)return {tone:'none',text:'NOT COMPARED: no date of this sheet is locked in Pulse-II yet.'};
  if(!found&&!counts.cardsAttention)return {tone:'ok',text:'NO MISMATCH: every compared day of the '+many(counts.judged,'driver or operator','drivers and operators')+' agrees with the trip cards and log books.'};
- const parts=[many(counts.mismatches,'mismatch','mismatches')+' (one person on one date)',counts.sorted+' sorted',counts.open+' open'];
- if(counts.other)parts.push(many(counts.other,'other correction')+' (EMP. ID, name, site or mark)');
- if(counts.cardsAttention)parts.push(many(counts.cardsAttention,'trip card needs','trip cards need')+' attention');
+ const rest=[];
+ if(counts.other)rest.push(many(counts.other,'other correction')+' (EMP. ID, name, site or mark)');
+ if(counts.cardsAttention)rest.push(many(counts.cardsAttention,'trip card needs','trip cards need')+' attention');
+ // No day differs, but something else is still to correct (owner's list, 6 Dec 2026, read "MISMATCH: 0 mismatches").
+ if(!counts.mismatches)return {tone:'bad',text:'NO ATTENDANCE MISMATCH, but still to correct: '+rest.join(' · ')};
+ const parts=[many(counts.mismatches,'mismatch','mismatches')+' (one person on one date)',counts.sorted+' sorted',counts.open+' open',...rest];
  return {tone:counts.open||counts.other||counts.cardsAttention?'bad':'done',text:(counts.open||counts.other||counts.cardsAttention?'MISMATCH: ':'ALL SORTED: ')+parts.join(' · ')};
 }
 
@@ -51,7 +55,7 @@ export function resultSheet(view,{sortedLines={},fileName='',checkedAt=''}={}){
  const period=result.dates.compared.length?dmy(result.dates.compared[0])+' to '+dmy(result.dates.compared.at(-1)):'no date to compare';
  const title=result.site+' · '+(view.sheetBook||'All log books')+' · Site sheet against trip cards · RESULT · '+period;
  const say=n=>n?'To correct':'OK · none';
- const sheetOf={card:'Trip card, sheet not P',noCard:'Sheet P, no trip card',away:'Sheet P, no trip card',uncounted:'Card not counted'};
+ const sheetOf={card:'Trip card, sheet not P',noCard:'Sheet P, no trip card',away:'Sheet P, no trip card',uncounted:'Card not counted',vtc:VTC_SHEET_NAME};
  const rows=[
   ...DAY_KINDS.map(kind=>[kind.label,String(counts[kind.key]),say(counts[kind.key]),sheetOf[kind.key]]),
   ['Mismatches in all (one person on one date)',String(counts.mismatches),say(counts.mismatches),'Date x shift'],

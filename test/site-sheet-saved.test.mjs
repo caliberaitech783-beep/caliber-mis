@@ -159,6 +159,12 @@ test('the verdict is said first: no mismatch, mismatch with what is open, or all
  assert.deepEqual([half.sorted,half.open,checkVerdict(half).tone],[1,1,'bad']);
  assert.deepEqual(checkVerdict(checkCounts(view(LINES),ticks)),{tone:'done',text:'ALL SORTED: 2 mismatches (one person on one date) · 2 sorted · 0 open'});
  assert.equal(checkVerdict(checkCounts(view([],{attention:1}))).tone,'bad','a trip card that needs attention is not "no mismatch"');
+ // No day differs, but something else is to correct: never "MISMATCH: 0 mismatches" (owner's saved list, 6 Dec 2026).
+ assert.deepEqual(checkVerdict(checkCounts(view([],{attention:1}))),{tone:'bad',text:'NO ATTENDANCE MISMATCH, but still to correct: 1 trip card needs attention'});
+ assert.deepEqual(checkVerdict(checkCounts(view([],{other:2}))),{tone:'bad',text:'NO ATTENDANCE MISMATCH, but still to correct: 2 other corrections (EMP. ID, name, site or mark)'});
+ assert.deepEqual(checkVerdict(checkCounts(view([],{other:1,attention:3}))),{tone:'bad',text:'NO ATTENDANCE MISMATCH, but still to correct: 1 other correction (EMP. ID, name, site or mark) · 3 trip cards need attention'});
+ for(const counts of [checkCounts(view([])),checkCounts(view([],{attention:1})),checkCounts(view([],{other:2})),checkCounts(view(LINES)),checkCounts(view(LINES,{other:2})),checkCounts(view(LINES),ticks)])
+  assert.doesNotMatch(checkVerdict(counts).text,/\b0 mismatch/,'a verdict never says "0 mismatches"');
  assert.equal(checkVerdict({...clean,datesCompared:0}).tone,'none','no locked date: not compared, never "no mismatch"');
  for(const line of LINES)assert.match(lineSortKey(line),SORTED_KEY);
  assert.deepEqual(SAVED_BOOKS,['VLB','ELB','LMV','DLB','ALL']);
@@ -174,6 +180,8 @@ test('the RESULT sheet opens the Excel with the verdict and every check with its
  assert.deepEqual(row('Trip card present, sheet not P'),['Trip card present, sheet not P','1','To correct','Trip card, sheet not P']);
  assert.deepEqual(row('Sheet P, no trip card'),['Sheet P, no trip card','1','To correct','Sheet P, no trip card']);
  assert.deepEqual(row('Sheet P, trip card at another site').slice(1,3),['0','OK · none']);
+ // The fifth way (V in the sheet, no VTC Training entry; 6 Dec 2026) is a check like the others, said also when none was found.
+ assert.deepEqual(row('Sheet VTC, no VTC Training entry'),['Sheet VTC, no VTC Training entry','0','OK · none','Sheet VTC, no VTC entry']);
  assert.deepEqual(row('NOT compared day by day').slice(1,3),['4','Not checked: Pulse-II has no trip card attendance for them']);
  assert.deepEqual(row('Dates NOT compared').slice(1,3),['1','Not checked: lock the dates and check again']);
  assert.deepEqual(row('In Pulse-II Employee Master at this site, not in the sheet').slice(1,2),['2']);

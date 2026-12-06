@@ -17,6 +17,7 @@ import {employeeNumber} from './hr-employee-master.mjs';
 import {readDate} from './attendance-mismatch.mjs';
 import {drivesOrOperates} from './caliber-id-check.mjs';
 import {OPERATIONAL_START} from './operational-start.mjs';
+import {TRAINING_SOURCE,OD_SOURCE,VTC_TRAINING_REASON,OD_REASON} from './vtc-training.mjs';
 
 export const SHEET_MAX_PEOPLE=5000;
 // The colours of the Excel given back (ARGB). One colour per kind of mismatch; the key is written at the top of the sheet.
@@ -27,9 +28,14 @@ export const SHEET_LEGEND=[
  ['site','PURPLE = another site: Pulse-II holds this person at another site (on EMP. ID), or his duty of that date is at another site (on the date).'],
  ['noDuty','ORANGE on a date = the sheet says P, Pulse-II has no trip card, log book or zero-trip entry for that date.'],
  ['uncounted','PINK on a date = the sheet says P and a trip card of that date IS saved, but Pulse-II does not count it as attendance: its driver matches no single person in Employee Master (two lines hold the ID, or the Employee ID and Caliber ID name different people), or its shift or date conflicts. Not a missing card: correct it on Masters > Caliber ID Re-check.'],
- ['duty','BLUE on a date = the sheet says A, PL, - or blank, Pulse-II has a duty saved for that date.'],
+ ['duty','BLUE on a date = the sheet says A, PL, V (VTC), - or blank, Pulse-II has a duty saved for that date.'],
  ['skip','GREY on a date = not compared: the date is not locked in Pulse-II yet, or the mark is blank or not understood.'],
 ];
+// V in a site sheet is VTC (owner, 6 Dec 2026: "yes v is vtc"). A V day is the same in both when Pulse-II holds a VTC
+// Training entry for it (VLB Manual / ELB Manual > VTC Training). A V with no such entry has its own colour; its line of
+// the key is written only when the check found such a day, so a sheet with no V reads as before.
+export const VTC_FILL='FFC9A27E';
+export const VTC_LEGEND=['vtc','BROWN on a date = the sheet says V (VTC) and Pulse-II has no VTC Training entry for that date at this site. Save the entry on VLB Manual or ELB Manual > VTC Training, or correct the sheet.'];
 // A sheet uploaded as one log book (owner, 24 Nov 2026: the VLB, ELB and LMV sheets are uploaded and checked apart). A P
 // whose trip card is in another log book is neither a match nor a missing card: it has its own colour and its own list.
 export const BOOK_FILL='FF9FE0D6';
@@ -39,7 +45,7 @@ export const CORRECTION_KINDS={
  // A name mismatch is one colour in the sheet and three kinds in the lists, the one that matters first (nameDifference).
  'name-other':'Name differs: another name','name-fuller':'Name differs: fuller name on one side','name-spelling':'Name differs: spelling or initials',
  'site':'Held at another site','no-duty':'P in the sheet, no duty in Pulse-II','card-not-counted':'P in the sheet, trip card saved but not counted','duty':'Not P in the sheet, duty in Pulse-II',
- 'other-site':'Duty at another site','mark':'Mark not understood','blank':'Blank mark','no-column':'Date missing in the sheet','not-in-sheet':'In Pulse-II, not in the sheet',
+ 'other-site':'Duty at another site','vtc-no-entry':'VTC in the sheet, no VTC Training entry in Pulse-II','mark':'Mark not understood','blank':'Blank mark','no-column':'Date missing in the sheet','not-in-sheet':'In Pulse-II, not in the sheet',
 };
 
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -75,37 +81,80 @@ function headingOf(row){
  });
  return at.id!==undefined&&dates.length?{at,dates}:null;
 }
-// What a mark says: present, absent, leave (a paid leave, weekly off or holiday), none ("-": not on the roll that day),
-// blank, or unknown.
+// Day numbers for dates (owner, 6 Dec 2026, Gauri Pauni's sheet: SL.NO | EMP ID | NAME | DESIGNATION | 1 | 2 … 30, no
+// month anywhere). Such a sheet was refused and the site had to retype thirty headings. Now the page asks the month of
+// the sheet once (the coded error below) and the days are read as that month. Never guess the month: a sheet read
+// under the wrong month is compared with the wrong trip cards.
+export const DAY_NUMBERS_CODE='day-numbers';
+export const DAY_HEADINGS_MIN=5;
+const DAY_NUMBERS_WORDS='The date headings of this sheet are only day numbers (1, 2, 3 …). Choose the month of this sheet, or write each heading as a full date (01-11-2026) and upload again.';
+// A heading that is only the day of a month: 1 to 31, typed as a number or as text ("1", "01").
+const headingDay=cell=>{
+ const day=typeof cell==='number'?cell:/^\d{1,2}$/.test(text(cell))?Number(text(cell)):0;
+ return Number.isInteger(day)&&day>=1&&day<=31?day:0;
+};
+// The heading row of such a sheet: {at, days:[{index,day}], wraps}. Only the first run of day numbers is read: where a
+// day number comes again a second block begins (the OT hours of the same days), and nothing from there on is a date.
+// wraps: where the numbers stop rising ([31, 1] in 26 … 31, 1 … 25): the sheet covers two months and one month cannot be
+// right; null when they rise all the way.
+function dayHeadingOf(row){
+ const at={},days=[];let closed=false;
+ (row||[]).forEach((cell,index)=>{
+  const day=headingDay(cell);
+  if(day){if(days.some(d=>d.day===day))closed=true;if(!closed)days.push({index,day});return;}
+  const label=norm(cell);if(!label)return;
+  for(const [field,names] of Object.entries(HEADINGS))if(at[field]===undefined&&names.includes(label))at[field]=index;
+ });
+ const fall=days.findIndex((d,i)=>i>0&&d.day<days[i-1].day);
+ return at.id!==undefined&&days.length>=DAY_HEADINGS_MIN?{at,days,wraps:fall>0?[days[fall-1].day,days[fall].day]:null}:null;
+}
+// The days a month has (month: YYYY-MM); 0 when it is not a month.
+export const monthLength=month=>/^\d{4}-(?:0[1-9]|1[0-2])$/.test(text(month))?new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate():0;
+const MONTH_NAMES=['January','February','March','April','May','June','July','August','September','October','November','December'];
+export const monthWords=month=>monthLength(month)?MONTH_NAMES[Number(month.slice(5,7))-1]+' '+month.slice(0,4):'';
+// What a mark says: present, absent, vtc (V: on VTC training that date; owner, 6 Dec 2026: "yes v is vtc"), leave (a paid
+// leave, weekly off or holiday), none ("-": not on the roll that day), blank, or unknown.
 const LEAVE=new Set(['PL','CL','SL','EL','ML','L','LWP','WO','W/O','WOF','OFF','H','PH','HO','CO','C/O']);
 export function markKind(mark){
  const m=text(mark).toUpperCase().replace(/\s+/g,'');
  if(!m)return 'blank';
  if(/^P\d?$/.test(m)||m==='PP'||m==='HD'||m==='HP'||m==='P/2')return 'present';
  if(m==='A'||m==='AB'||m==='ABS')return 'absent';
+ if(m==='V'||m==='VTC')return 'vtc';
  if(LEAVE.has(m))return 'leave';
  if(/^[-–—]+$/.test(m)||m==='NA'||m==='N/A')return 'none';
  return 'unknown';
 }
 
 // rows: the cells of one worksheet, row by row (read-excel-file gives a date cell as a Date).
-// Returns the people, the dates of the sheet and what is wrong with the sheet itself. Throws when it is not such a sheet.
-export function parseAttendanceSheet(rows){
+// month: YYYY-MM, used only when the date headings are day numbers; '' = not chosen yet.
+// Returns the people, the dates of the sheet and what is wrong with the sheet itself. Throws when it is not such a sheet;
+// a sheet of day numbers with no month throws an error with code DAY_NUMBERS_CODE, so the page can ask the month.
+export function parseAttendanceSheet(rows,{month=''}={}){
  const list=Array.isArray(rows)?rows:[];
- let headerAt=-1,heading=null;
+ let headerAt=-1,heading=null,beyond=[],byDay=false;
  for(let i=0;i<Math.min(list.length,25)&&!heading;i++){heading=headingOf(list[i]);if(heading)headerAt=i;}
  if(!heading){
-  const numbered=list.slice(0,25).some(row=>(row||[]).some(cell=>HEADINGS.id.includes(norm(cell)))&&(row||[]).filter(cell=>typeof cell==='number'&&cell>=1&&cell<=31).length>=10);
-  throw Error(numbered?'The date headings of this sheet are only day numbers (1, 2, 3 …). Write each heading as a full date (01-11-2026) and upload again.'
-   :'This sheet has no EMP. ID column with a date column beside it.');
+  let numbered=null;byDay=true;
+  for(let i=0;i<Math.min(list.length,25)&&!numbered;i++){numbered=dayHeadingOf(list[i]);if(numbered)headerAt=i;}
+  if(!numbered)throw Error('This sheet has no EMP. ID column with a date column beside it.');
+  if(numbered.wraps)throw Error('The day numbers in the headings of this sheet do not rise from left to right ('+numbered.wraps[0]+' is followed by '+numbered.wraps[1]+'): the sheet covers two months, or a heading is mistyped. Write each heading as a full date (01-11-2026) and upload again.');
+  const length=monthLength(month);
+  if(!length){const error=Error(DAY_NUMBERS_WORDS);error.code=DAY_NUMBERS_CODE;error.days=numbered.days.map(d=>d.day);throw error;}
+  // A day the month does not have (31 in November) is not a date: its column is not read, and is named when it holds marks.
+  heading={at:numbered.at,dates:numbered.days.filter(d=>d.day<=length).map(d=>({index:d.index,date:month+'-'+pad(d.day)}))};
+  beyond=numbered.days.filter(d=>d.day>length);
  }
- const {at,dates}=heading,people=[],noId=[];
+ const {at,dates}=heading,people=[],noId=[],repeated=[],skipped=new Set();
  list.slice(headerAt+1).forEach((row,i)=>{
   if(!row)return;
   const rowNo=headerAt+i+2,id=text(row[at.id]),name=at.name===undefined?'':text(row[at.name]).replace(/\s+/g,' ');
+  // The heading row written again further down (a second page of the register) is not an employee.
+  if(HEADINGS.id.includes(norm(id))){repeated.push(rowNo);return;}
   const marks=dates.map(d=>text(row[d.index]));
   if(!id&&!name&&!marks.some(Boolean))return;
   if(!id){if(name||marks.some(m=>markKind(m)==='present'||markKind(m)==='absent'))noId.push({row:rowNo,name});return;}
+  for(const d of beyond)if(text(row[d.index]))skipped.add(d.day);
   people.push({row:rowNo,sr:at.sr===undefined?'':text(row[at.sr]),id,number:employeeNumber(id),name,designation:at.designation===undefined?'':text(row[at.designation]).replace(/\s+/g,' '),marks});
  });
  if(!people.length)throw Error('No employee line was found under the headings of this sheet.');
@@ -114,7 +163,20 @@ export function parseAttendanceSheet(rows){
  const filled=all.filter((date,index)=>people.some(p=>p.marks[index]));
  const missing=[];
  for(let day=ordered[0];day<ordered.at(-1)&&missing.length<62;day=nextDay(day))if(!all.includes(day))missing.push(day);
- return {people,dates:all,filledDates:filled,missingDates:missing,noId,headerRow:headerAt+1};
+ // dayNumbers: the sheet was read from day numbers as this month; skipped: day columns the month does not have that hold marks.
+ // repeatedHeadings: the rows that write the headings again (passed over).
+ return {people,dates:all,filledDates:filled,missingDates:missing,noId,headerRow:headerAt+1,
+  ...(byDay?{dayNumbers:{month,skipped:[...skipped].sort((a,b)=>a-b)}}:{}),...(repeated.length?{repeatedHeadings:repeated}:{})};
+}
+// What the page says after the sheet's own line when it was read in one of these ways (a list of short sentences).
+export function sheetReadNotes(sheet){
+ const notes=[];
+ if(sheet?.dayNumbers){
+  notes.push('day numbers read as '+monthWords(sheet.dayNumbers.month));
+  if(sheet.dayNumbers.skipped.length)notes.push('column'+(sheet.dayNumbers.skipped.length===1?' ':'s ')+sheet.dayNumbers.skipped.join(', ')+' not read: '+monthWords(sheet.dayNumbers.month)+' has '+monthLength(sheet.dayNumbers.month)+' days');
+ }
+ if(sheet?.repeatedHeadings?.length)notes.push('row'+(sheet.repeatedHeadings.length===1?' ':'s ')+sheet.repeatedHeadings.join(', ')+' repeat'+(sheet.repeatedHeadings.length===1?'s':'')+' the headings: passed over');
+ return notes;
 }
 
 // ---- Names ---------------------------------------------------------------------------------------------------------
@@ -206,8 +268,15 @@ const siteOfKey=key=>canonicalSiteName(String(key).slice(0,String(key).lastIndex
 // logBooks and batches: the log book tab (VLB / ELB / LMV) and batch of Site Sheet vs Trip Card filter on them.
 // Log books are joined "VLB + ELB", batches "A; B" (a batch name may itself hold a "+").
 const listOf=(value,by=/\s*[;+]\s*/)=>(Array.isArray(value)?value:text(value).split(by)).map(text).filter(Boolean);
+// A VTC Training or On Duty (OD) entry among Pulse-II's lines (shared/vtc-training.mjs): a presence away from the machine,
+// with no trip card. Its name, or '' for a duty on a card or a zero-trip entry. AWAY_SOURCES: the two sources of such a
+// line, for the card by card and the three-way checks (shared/trip-card-attendance.mjs, shared/three-way-attendance.mjs).
+export const AWAY_SOURCES=[TRAINING_SOURCE,OD_SOURCE];
+const awayEntry=l=>l?.source===TRAINING_SOURCE?VTC_TRAINING_REASON:l?.source===OD_SOURCE?OD_REASON:'';
 const dutyNote=l=>({shift:shiftLetter(l.shift),books:text(l.books)||text(l.logBook),doors:text(l.doors),site:text(l.site),
- logBooks:listOf(l.logBooks?.length?l.logBooks:l.logBook),batches:listOf(l.batches,/\s*;\s*/)});
+ logBooks:listOf(l.logBooks?.length?l.logBooks:l.logBook),batches:listOf(l.batches,/\s*;\s*/),...(awayEntry(l)?{entry:awayEntry(l)}:{})});
+// V in the sheet with no VTC Training entry in Pulse-II (owner, 6 Dec 2026: "yes v is vtc"): what is to be done.
+export const VTC_ADVICE='The sheet says VTC; Pulse-II has no VTC Training entry for this person at this site on this date. Save the entry on VLB Manual or ELB Manual > VTC Training, or correct the sheet. Where "Pulse-II says" names a duty or a saved trip card, the person was not on VTC that date: correct the sheet, or that card.';
 // Saved trip cards the attendance register leaves out (owner, 24 Nov 2026: Majri OC, CMPL9040 had an ELB card on every
 // date and the ELB sheet check coloured every P orange, "no trip card"). The register counts a card only when its driver
 // resolves to one Employee Master person and its shift and date agree (buildManpowerReport, server/rules/manpower-report.mjs);
@@ -308,23 +377,45 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
   const cells=sheet.filledDates.map(date=>{
    const mark=p.marks[dateIndex.get(date)],kind=markKind(mark),cell={date,mark,kind,state:'',pulse:''};
    if(!compared.includes(date))return cell;
-   if(kind==='unknown'){cell.state='skip';add('mark',{date,sheetSays:mark,correction:'The mark "'+mark+'" is not understood. Write P, A, PL or - .'});return cell;}
+   if(kind==='unknown'){cell.state='skip';add('mark',{date,sheetSays:mark,correction:'The mark "'+mark+'" is not understood. Write P, A, PL, V or - .'});return cell;}
    if(!known)return cell;
    if(!locked.has(date)){if(judge)cell.state='skip';cell.pulse='?';return cell;}
    const all=byDay.get(p.number+'|'+date)||[],here=all.filter(l=>l.here),away=all.filter(l=>!l.here);
+   // On a V (VTC) day a VTC Training or OD entry is what the sheet says; only a trip card, log book or zero-trip entry
+   // is a duty the sheet does not show.
+   const worked=kind==='vtc'?here.filter(l=>!awayEntry(l)):here;
    // The duties of the date, kept on the cell for the date by shift view (shared/site-sheet-days.mjs).
    cell.duties=here.map(dutyNote);cell.away=away.map(dutyNote);
    const other=otherByDay.get(p.number+'|'+date)||[];if(other.length)cell.other=other;
    cell.pulse=here.length?'P ('+[...new Set(here.map(l=>shiftLetter(l.shift)))].join('+')+')':away.length?'At '+joined(away,'site'):'A';
-   if(judge){if(kind==='present')sheetP++;if(here.length)pulseP++;}
+   if(judge){if(kind==='present')sheetP++;if(worked.length)pulseP++;}
+   // The trip cards of this date that are saved but not counted as attendance (uncountedCards above).
+   const savedNotCounted=()=>{const notes=uncountedByDay.has(p.number+'|'+date)?uncountedNotes(uncountedByDay.get(p.number+'|'+date)):[];for(const n of notes)n.here=n.siteKey===siteKey;return notes;};
+   if(kind==='vtc'&&!worked.length){
+    // The VTC Training (or OD) entry of the date is there: the same in both.
+    if(here.length)return cell;
+    // A sheet of one log book: the card of this date, or every card of this person, is in another log book. Not compared here.
+    if(other.length||elsewhere)return cell;
+    // No entry here. A duty at another site or a saved card is said for everyone; with nothing in Pulse-II the day is
+    // judged only for a driver or operator, as "P, no trip card" is.
+    const notCounted=savedNotCounted();
+    if(!away.length&&!notCounted.length&&!onCards)return cell;
+    if(notCounted.length)cell.uncounted=notCounted;
+    cell.state='vtc';
+    const entries=away.filter(awayEntry),duties=away.filter(l=>!awayEntry(l));
+    add('vtc-no-entry',{date,sheetSays:mark,books:joined(away,'books')||joined(notCounted,'books'),pulseSite:joined(away,'site')||joined(notCounted,'site'),correction:VTC_ADVICE,
+     pulseSays:duties.length?'Duty at '+joined(duties,'site')+' (Shift '+[...new Set(duties.map(l=>shiftLetter(l.shift)))].join(', ')+')'
+      :entries.length?[...new Set(entries.map(awayEntry))].join(' + ')+' entry at '+joined(entries,'site')
+      :notCounted.length?notCounted.map(n=>(n.books||'Trip card')+(n.shift?' (Shift '+n.shift+')':'')+': '+n.reason).join(' | '):'No VTC Training entry'});
+    return cell;
+   }
    if(kind==='present'){
     if(here.length)return cell;
     if(away.length){cell.state='site';add('other-site',{date,sheetSays:mark,pulseSays:'Duty at '+joined(away,'site')+' (Shift '+[...new Set(away.map(l=>shiftLetter(l.shift)))].join(', ')+')',books:joined(away,'books'),pulseSite:joined(away,'site'),
      correction:'The sheet says P here; Pulse-II has the duty of this date at '+joined(away,'site')+'. Correct the sheet, or correct the site or the Caliber ID on that card.'});return cell;}
     // P with a trip card saved that attendance does not count: the card is there, its driver or shift is wrong.
-    const notCounted=uncountedByDay.has(p.number+'|'+date)?uncountedNotes(uncountedByDay.get(p.number+'|'+date)):[];
+    const notCounted=savedNotCounted();
     if(notCounted.length){
-     for(const n of notCounted)n.here=n.siteKey===siteKey;
      cell.state='uncounted';cell.uncounted=notCounted;cell.pulse='Card not counted';
      add('card-not-counted',{date,sheetSays:mark,pulseSays:notCounted.map(n=>(n.books||'Trip card')+(n.shift?' (Shift '+n.shift+')':'')+': '+n.reason).join(' | '),books:joined(notCounted,'books'),pulseSite:joined(notCounted,'site'),
       correction:'A trip card of this date is saved, but attendance does not count it. Open Masters > Caliber ID Re-check: put the right person on the card, or correct the duplicate line in HR Pulse Employee Master, or save the shift. Not a missing card.'});
@@ -336,8 +427,10 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
     if(onCards){cell.state='noDuty';noDuty.push(cell);}
     return cell;
    }
-   if(here.length){cell.state='duty';add('duty',{date,sheetSays:mark||'(blank)',pulseSays:'Duty in Shift '+[...new Set(here.map(l=>shiftLetter(l.shift)))].join(', ')+(joined(here,'doors')?' on '+joined(here,'doors'):''),books:joined(here,'books')||joined(here,'logBook'),
-    correction:'The sheet does not say P; Pulse-II has a duty saved for this date. Correct the sheet to P, or correct the Caliber ID on that card if another person worked.'});return cell;}
+   // A V day reaches here only with a duty on a card or a zero-trip entry: its VTC Training or OD entry is not listed.
+   if(here.length){cell.state='duty';if(kind==='vtc')cell.duties=worked.map(dutyNote);
+    add('duty',{date,sheetSays:mark||'(blank)',pulseSays:'Duty in Shift '+[...new Set(worked.map(l=>shiftLetter(l.shift)))].join(', ')+(joined(worked,'doors')?' on '+joined(worked,'doors'):''),books:joined(worked,'books')||joined(worked,'logBook'),
+    correction:'The sheet '+(kind==='vtc'?'says VTC':'does not say P')+'; Pulse-II has a duty saved for this date. Correct the sheet to P, or correct the Caliber ID on that card if another person worked.'});return cell;}
    if(kind==='blank'){cell.state='skip';blanks.push(date);}
    return cell;
   });
@@ -346,7 +439,7 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
   if(noDuty.length&&pulseP===0&&noDuty.length>1)add('no-duty',{date:dmy(noDuty[0].date)+' to '+dmy(noDuty.at(-1).date),sheetSays:'P on '+many(noDuty.length,'date'),pulseSays:'No duty on any date',
    correction:'The sheet marks P on '+many(noDuty.length,'date')+'; Pulse-II has no trip card, log book or zero-trip entry for this person on any of them. Check the Caliber ID written on his cards, or save the missing cards.'});
   else for(const cell of noDuty)add('no-duty',{date:cell.date,sheetSays:cell.mark,pulseSays:'No duty saved',correction:'The sheet says P; Pulse-II has no trip card, log book or zero-trip entry for this date. Save the missing card or zero-trip entry, or correct the sheet to A.'});
-  if(blanks.length)add('blank',{date:blanks.length===1?blanks[0]:'',sheetSays:'(blank)',pulseSays:blanks.length===1?'A':'',correction:(blanks.length===1?'This date is':many(blanks.length,'date')+' ('+blanks.map(dayMonth).join(', ')+') are')+' blank in the sheet. Write P, A, PL or - .'});
+  if(blanks.length)add('blank',{date:blanks.length===1?blanks[0]:'',sheetSays:'(blank)',pulseSays:blanks.length===1?'A':'',correction:(blanks.length===1?'This date is':many(blanks.length,'date')+' ('+blanks.map(dayMonth).join(', ')+') are')+' blank in the sheet. Write P, A, PL, V or - .'});
   const own=corrections.filter(c=>c.row===p.row);
   // One line per person for the days in another log book: they are not corrections of this log book.
   let books='';
@@ -411,8 +504,11 @@ export function attendanceSheetWorkbook(result,{fileName='',checkedAt=''}={}){
  const {site,rows,corrections,counts,dates,totals}=result,logBook=result.logBook||'';
  const period=dates.compared.length?dmy(dates.compared[0])+' to '+dmy(dates.compared.at(-1)):'no date to compare';
  const title=site+(logBook?' · '+logBook+' sheet':'')+' · Attendance sheet mismatch · '+period;
- // The sheet of one log book has one more colour: a P with the trip card in another log book.
- const legendKey=logBook?[...SHEET_LEGEND,bookLegend(logBook)]:SHEET_LEGEND,fillColours=logBook?{...SHEET_FILLS,book:BOOK_FILL}:SHEET_FILLS;
+ // The sheet of one log book has one more colour: a P with the trip card in another log book. A check that found a V
+ // (VTC) day with no VTC Training entry has one more too (after it, so the lines above keep their place).
+ const hasVtc=rows.some(r=>r.cells.some(cell=>cell.state==='vtc'));
+ const legendKey=logBook||hasVtc?[...SHEET_LEGEND,...(logBook?[bookLegend(logBook)]:[]),...(hasVtc?[VTC_LEGEND]:[])]:SHEET_LEGEND;
+ const fillColours=logBook||hasVtc?{...SHEET_FILLS,...(logBook?{book:BOOK_FILL}:{}),...(hasVtc?{vtc:VTC_FILL}:{})}:SHEET_FILLS;
  const gridColumns=['Row in sheet','SR NO','EMP. ID','NAME','Name in Pulse-II','Name mismatch','DESIGNATION',...dates.filled.map(dayMonth),'P days in sheet (locked dates)','P days in Pulse-II (locked dates)','Difference','Corrections','Remark'].map(label=>({label}));
  const cellFills=[];
  const grid=rows.map((r,index)=>{

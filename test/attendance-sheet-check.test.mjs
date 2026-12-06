@@ -82,8 +82,9 @@ test('a sheet that is not an attendance sheet is refused with the reason',()=>{
  assert.throws(()=>parseAttendanceSheet([HEAD]),/No employee line/);
 });
 
-test('marks: P in any case is present, A absent, PL and the like leave, "-" not on the roll',()=>{
- for(const [mark,kind] of [['P','present'],['p','present'],['P1','present'],[' P ','present'],['A','absent'],['a','absent'],['PL','leave'],['WO','leave'],['-','none'],['','blank'],[null,'blank'],['XX','unknown'],['P4X','unknown']])assert.equal(markKind(mark),kind,String(mark));
+// V is VTC (owner, 6 Dec 2026: "yes v is vtc"): a mark of its own, no longer "not understood".
+test('marks: P in any case is present, A absent, V is VTC, PL and the like leave, "-" not on the roll',()=>{
+ for(const [mark,kind] of [['P','present'],['p','present'],['P1','present'],[' P ','present'],['A','absent'],['a','absent'],['V','vtc'],['v','vtc'],[' V ','vtc'],['VTC','vtc'],['vtc','vtc'],['PL','leave'],['WO','leave'],['-','none'],['','blank'],[null,'blank'],['XX','unknown'],['P4X','unknown'],['VV','unknown'],['V1','unknown']])assert.equal(markKind(mark),kind,String(mark));
 });
 
 test('the same name written two ways is not a name mismatch; another name is',()=>{
@@ -160,7 +161,7 @@ test('each kind of mismatch is found, with the correction required',()=>{
  assert.deepEqual(result.notInSheet.map(p=>[p.id,p.name,p.dates]),[['CMLL908888','EXTRA DRIVER',[iso(2)]]],'4 Nov has no column, so its duty is not held against the sheet');
  assert.deepEqual(result.listedOnly.map(p=>[p.id,p.name]),[['907777','LISTED ONLY']]);
  assert.deepEqual(result.noColumn,[{date:iso(4),duties:1,locked:true}]);
- assert.deepEqual(result.counts,{'no-id':1,'id-unreadable':1,'id-not-found':1,'id-twice':2,'id-left':1,'name-other':1,'name-fuller':1,'name-spelling':1,site:1,'no-duty':3,'card-not-counted':0,duty:2,'other-site':1,mark:1,blank:1,'no-column':1,'not-in-sheet':1});
+ assert.deepEqual(result.counts,{'no-id':1,'id-unreadable':1,'id-not-found':1,'id-twice':2,'id-left':1,'name-other':1,'name-fuller':1,'name-spelling':1,site:1,'no-duty':3,'card-not-counted':0,duty:2,'other-site':1,'vtc-no-entry':0,mark:1,blank:1,'no-column':1,'not-in-sheet':1});
  // The person HR marks LEFT has P marks and no card: that is said as well, in one line.
  assert.deepEqual(result.corrections.filter(c=>c.id==='CMPL901006').map(c=>c.kind),['id-left','no-duty']);
  assert.equal(result.totals.corrections,result.corrections.length);
