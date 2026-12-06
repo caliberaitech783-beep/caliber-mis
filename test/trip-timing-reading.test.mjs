@@ -54,6 +54,14 @@ test('Trip Timing and Loading Equipment-wise read the log books without the scan
  assert.equal(logbooks.body.scanConnected,null,'not read, which is not the same as not connected');
  assert.deepEqual([logbooks.body.batches,logbooks.body.fleet],[full.body.batches,full.body.fleet],'Loading Equipment-wise keeps its batches and machines');
  assert.equal(scanReads(app.statements),0,'no statement touches the scanned cards');
+ // 6 Dec 2026: Trip Timing works its steps out in the browser again, so the approved exception times go with the cards,
+ // read at every download (a new approval shows on Refresh) and only for this reading.
+ const approvedReads=()=>app.statements.filter(sql=>/FROM mis_trip_exception_requests\s+WHERE kind='day' AND status='approved'/.test(sql)).length;
+ assert.deepEqual(logbooks.body.tripExceptions,[],'none approved in these dates');
+ assert.equal(full.body.tripExceptions,undefined,'the other reports do not carry them');
+ assert.equal(approvedReads(),1);
+ await app.get('&parts=logbooks');
+ assert.equal(approvedReads(),2,'read again at the next download, though the cards are shared');
  app.statements.length=0;
  const unknown=await app.get('&parts=everything');
  assert.equal(unknown.body.cards.length,1,'any other value reads everything, as before');

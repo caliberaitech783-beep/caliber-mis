@@ -217,9 +217,10 @@ test('while the next answer is on its way the steps already answered stay and no
  assert.deepEqual(titles(draw(LoadingMachineReport,{mode:'bd',site:EVERY},{view:loadingAnswer.view,answered:idle})),[]);
 });
 
-test('the report screen asks the server for Trip Timing and Loading (Chart) and no longer reads their cards',()=>{
+// 6 Dec 2026 (owner: "Do this way"): Trip Timing & Gap went back to the browser; Loading (Chart) still asks the server.
+test('the report screen asks the server for Loading (Chart) and no longer reads its cards; Trip Timing is worked out in the browser',()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
- assert.match(source,/const SERVED_STEPS=new Set\(\['timing','loading'\]\);/);
+ assert.ok(source.includes("const SERVED_STEPS=new Set(['loading']);"));
  assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,view:screenState\.view,token:session\.token,reload,enabled:served&&valid\}\)/);
  assert.match(source,/if\(!valid\|\|stepped\|\|served\)\{setBusy\(false\);return;\}/,'no reading of every card for them');
  assert.match(source,/servedLoadText\(timing\.stats,timing\.loadMs\)/,'the header says loaded in N s and ready since or mine-days updated');
