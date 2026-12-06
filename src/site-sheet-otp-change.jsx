@@ -1,11 +1,13 @@
 // Site Sheet vs Trip Card: ticked mismatch lines are changed in Pulse-II with ONE OTP of Mohit Chadda / Manish Chadda
 // (owner, 6 Dec 2026). Rules: shared/site-sheet-otp-change.mjs; server: server/routes/hr-attendance-change.mjs (sheet*).
 // The bar under Step 3 (how many are ticked, Make Present, Make Absent), the window that asks the reason, sends the OTP
-// and takes it, and the list of the changes made here with Take back.
+// and takes it, and the list of the changes made here with Take back. In that list every change carries two colours
+// (orange / black, red / black, purple / black for made Present; blue / green for made Absent), and a login that may see
+// salary is told what the changes made come to.
 import React from 'react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
 import {kindLabel} from '../shared/site-sheet-days.mjs';
-import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,sheetChangeItem,sheetChangeMoney,sheetChangePlan,sheetChangeWord,sheetLineRate,sheetLineSide,sheetMoneyWords,rupees} from '../shared/site-sheet-otp-change.mjs';
+import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_TONE_LEGEND,sheetChangeItem,sheetChangeKind,sheetChangeMoney,sheetChangePlan,sheetChangeTone,sheetDoneLineMoney,sheetDoneMoney,sheetDoneMoneyWords,sheetDoneWord,sheetLineRate,sheetLineSide,sheetMoneyWords,rupees} from '../shared/site-sheet-otp-change.mjs';
 import {employeeNumber} from '../shared/hr-employee-master.mjs';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
@@ -14,7 +16,8 @@ import {sheetApi} from './attendance-sheet-run.mjs';
 export const CHANGES_API='/api/reports/manpower/site-sheet-changes';
 const post=(session,path,body)=>sheetApi(CHANGES_API+path,session,{method:'POST',body:JSON.stringify(body)});
 export const sheetChangesApi={
- list:(session,{site,from,to})=>sheetApi(CHANGES_API+'?'+new URLSearchParams({site,from,to}),session).then(answer=>answer.changes||[]),
+ // {list, money}: money is true for a login that may see the site's salary; each change then carries its per-day rate.
+ list:(session,{site,from,to})=>sheetApi(CHANGES_API+'?'+new URLSearchParams({site,from,to}),session).then(answer=>({list:answer.changes||[],money:Boolean(answer.money)})),
  request:(session,body)=>post(session,'/request',body).then(answer=>answer.request),
  rates:(session,body)=>post(session,'/rates',body),
  verify:(session,id,otp)=>post(session,'/verify',{id,otp}).then(answer=>answer.done),
@@ -41,12 +44,24 @@ export function MoneyLine({lines,rates}){
  </p>;
 }
 const many=(n,one,more=one+'s')=>n+' '+(n===1?one:more);
+// The two colours of a change: the colour of the line it was made from, then black (made Present) or green (made Absent).
+export function DualChip({change,label=''}){
+ const tone=sheetChangeTone(change),letter=tone.to==='green'?'A':'P';
+ return <span className="ssc-dual" title={tone.label}><i className={'ssc-dual-'+tone.from} aria-hidden="true"/><i className={'ssc-dual-'+tone.to} aria-hidden="true">{letter}</i><span>{label||tone.label}</span></span>;
+}
+// What the changes made come to, for a login that may see the site's salary (the server sends no rate to anyone else).
+export function DoneMoneyLine({changes}){
+ const words=sheetDoneMoneyWords(sheetDoneMoney(changes));
+ if(!words)return null;
+ return <p className="ssc-money ssc-money-done" role="status"><span><b>Changed with the Director OTP:</b> {words}</span>
+  <small>One day at the person's own per-day rate, as the tentative figures before a change. PF, OT, mess and deductions are not counted.</small></p>;
+}
 const SHIFT_WORD={S1:'Shift A',S2:'Shift B',S3:'Shift C',D:'Day',N:'Night'};
 const TITLE={P:'Make Present (A → P)',A:'Make Absent (P → A)',back:'Take back'};
 const DOES={
  P:'A Present entry is made in Pulse-II for each line: no trip card, no trips, no OT. A line whose trip card is at another site is made present here and that duty is not counted there, so the person is present once.',
  A:'The trip card stays with its trips and hours; only its attendance is not counted.',
- back:'Each change is taken back: attendance is again what the trip cards say.'};
+ back:'Each change is taken back: attendance is again what the trip cards say. A line made Present whose trip card is at another site is taken back whole: both of its changes go together.'};
 
 // The bar under Step 3: what is ticked and what can be done with it.
 export function ChangeBar({ticked,shown,rates=null,onTickShown,onClear,onAsk}){
@@ -100,16 +115,21 @@ export function OtpChangeDialog({session,site,to,lines=[],changes=[],rates=null,
 }
 
 // The changes made from this screen for the site and dates, with Take back (the same OTP).
-export function ChangesMade({ReportSection,site,period,changes,ticked,onTick,onTakeBack}){
- const rows=changes.map(c=>({...c,dateLabel:dmy(c.date),shiftLabel:SHIFT_WORD[c.shift]||c.shift,change:sheetChangeWord(c.mark),when:c.at?formatDisplayDateTime(new Date(c.at)):'—'}));
+export function ChangesMade({ReportSection,site,period,changes,money=false,ticked,onTick,onTakeBack}){
+ const rows=changes.map(c=>({...c,dateLabel:dmy(c.date),shiftLabel:SHIFT_WORD[c.shift]||c.shift,colour:sheetChangeTone(c).label,change:sheetDoneWord(c),amount:money?sheetDoneLineMoney(c):'',when:c.at?formatDisplayDateTime(new Date(c.at)):'—'}));
  const text=key=>r=>r[key]||'—',picked=changes.filter(c=>ticked[c.id]);
- const columns=[{key:'pick',label:'Tick',value:()=>'',render:r=><input type="checkbox" aria-label={'Tick '+r.employeeId+' '+r.dateLabel} checked={Boolean(ticked[r.id])} onChange={event=>onTick(r.id,event.target.checked)}/>},
+ // A purple line is two changes that are taken back together: a tick on one ticks the other.
+ const pairOf=c=>sheetChangeKind(c)==='away'?changes.find(o=>o.id!==c.id&&sheetChangeKind(o)==='away'&&o.employeeId===c.employeeId&&o.date===c.date&&o.shift===c.shift):null;
+ const tick=(row,on)=>{onTick(row.id,on);const pair=pairOf(row);if(pair)onTick(pair.id,on);};
+ const columns=[{key:'pick',label:'Tick',value:()=>'',render:r=><input type="checkbox" aria-label={'Tick '+r.employeeId+' '+r.dateLabel} checked={Boolean(ticked[r.id])} onChange={event=>tick(r,event.target.checked)}/>},
+  {key:'colour',label:'Colour',value:text('colour'),render:r=><DualChip change={r}/>},
   {key:'dateLabel',label:'Date',value:r=>r.date,render:r=>r.dateLabel},{key:'site',label:'Site',value:text('site')},{key:'shiftLabel',label:'Shift',value:text('shiftLabel')},{key:'employeeId',label:'EMP. ID',value:text('employeeId')},
-  {key:'employeeName',label:'Name',value:text('employeeName')},{key:'change',label:'Change',value:text('change')},{key:'reason',label:'Reason',value:text('reason')},
+  {key:'employeeName',label:'Name',value:text('employeeName')},{key:'change',label:'Change',value:text('change')},...(money?[{key:'amount',label:'Tentative amount',value:text('amount')}]:[]),{key:'reason',label:'Reason',value:text('reason')},
   {key:'by',label:'Asked by',value:text('by')},{key:'otpFrom',label:'OTP of',value:text('otpFrom')},{key:'when',label:'Changed on',value:r=>r.at||'',render:r=>r.when}];
  return <section className="ssc-changes" aria-label="Changed with the Director OTP">
-  <ReportSection title={'Changed with the Director OTP · '+site+' · '+period+' · '+many(changes.length,'change')} category="site-sheet-trip-card-changes" description={'Attendance changed from this screen with the OTP of '+CORRECTION_OTP_NAME+'. A → P is a Present entry (no trip card); P → A keeps the trip card and does not count its attendance. A line made Present whose trip card is at another site shows both of its changes. Tick changes and press Take back to put attendance back to what the trip cards say (the same OTP).'}
-   rows={rows} columns={columns} rowKey={r=>r.id} recordDateFilter={false} emptyMessage="No change yet."/>
+  <ReportSection title={'Changed with the Director OTP · '+site+' · '+period+' · '+many(changes.length,'change')} category="site-sheet-trip-card-changes" description={'Attendance changed from this screen with the OTP of '+CORRECTION_OTP_NAME+'. A → P is a Present entry (no trip card); P → A keeps the trip card and does not count its attendance. Every change shows two colours: the colour of its line, then black for made Present or green for made Absent. A line made Present whose trip card is at another site shows both of its changes, and both are taken back together. Tick changes and press Take back to put attendance back to what the trip cards say (the same OTP).'}
+   rows={rows} columns={columns} rowKey={r=>r.id} recordDateFilter={false} emptyMessage="No change yet."
+   controls={<p className="ssc-dual-legend">{SHEET_TONE_LEGEND.map(item=><DualChip key={item.kind} change={item} label={item.text}/>)}</p>}/>
   <div className="ssc-change-bar"><strong>{picked.length?many(picked.length,'change')+' ticked':'Tick changes to take them back'}</strong>
    <button type="button" className="ssc-change-a" disabled={!picked.length} onClick={()=>onTakeBack(picked)}>Take back{picked.length?' · '+picked.length:''} (OTP)</button></div>
  </section>;

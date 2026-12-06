@@ -17,13 +17,14 @@ import {ATTENDANCE_LOCKED_SQLSTATE,approversFor,siteKey,siteLabel,siteRegion} fr
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
-import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_CHANGE_SOURCE,sheetLineOps,sheetPresentRemarks,sheetChangeOtpText,sheetChangeMoney} from '../../shared/site-sheet-otp-change.mjs';
+import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_CHANGE_SOURCE,SHEET_CHANGE_KINDS,sheetLineOps,sheetOpLines,sheetPresentRemarks,sheetChangeOtpText,sheetChangeMoney} from '../../shared/site-sheet-otp-change.mjs';
+import {sheetResultRecord,sheetResultFileName,sheetResultCaption} from '../../shared/site-sheet-change-result.mjs';
 import {hpcRate,monthDaysOf} from '../../shared/salary-calc.mjs';
 import {salaryRole} from '../../shared/salary-approval.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {sanctionResultLogins,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
-import {buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
+import {buildCorrectionResultPdf,buildSheetChangeResultPdf} from '../services/pay-list-pdf.mjs';
 
 export const HR_ATTENDANCE_CHANGE_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_hr_attendance_changes(id UUID PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,book_date DATE NOT NULL,shift TEXT NOT NULL,
@@ -39,6 +40,7 @@ export const HR_ATTENDANCE_CHANGE_SCHEMA=`
   END IF;
  END$$;
  ALTER TABLE mis_hr_attendance_changes ADD COLUMN IF NOT EXISTS batch_id UUID;
+ ALTER TABLE mis_hr_attendance_changes ADD COLUMN IF NOT EXISTS sheet_kind TEXT;
  CREATE TABLE IF NOT EXISTS mis_site_sheet_otp_changes(id UUID PRIMARY KEY,site_key TEXT NOT NULL,site TEXT NOT NULL,ops JSONB NOT NULL,reason TEXT NOT NULL,
   requested_by TEXT NOT NULL,requested_name TEXT,sent_to TEXT[] NOT NULL,channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
@@ -79,7 +81,9 @@ export async function readHrTimes(db,{from,to}){
 // approvers: () => the Attendance approval list ([{level,scope,login}]); the RHR of the site's region gets the OTP.
 // deliverOtp: ({logins,message,otp,eventKey}) => {sentTo,channels,failures}. sendText: Telegram text to a chat.
 // sendPdf({logins,buffer,filename,caption,eventKey}) → the logins the result PDF was queued for (an Absent → Present).
-export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=null,sendText=null,sendPdf=null,buildPdf=buildCorrectionResultPdf,ensure=async()=>{},now=()=>Date.now(),today=undefined,log=console.error}){
+// telegramPeople: () => the logins that have connected the MIS Telegram bot (read from mis_telegram_links when not given):
+// the result of a Site Sheet vs Trip Card change goes to all of them, built by buildSheetPdf.
+export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=null,sendText=null,sendPdf=null,buildPdf=buildCorrectionResultPdf,buildSheetPdf=buildSheetChangeResultPdf,telegramPeople=null,ensure=async()=>{},now=()=>Date.now(),today=undefined,log=console.error}){
  const iso=()=>new Date(now()).toISOString();
  const publicChange=row=>row&&{id:row.id,site:row.site,siteKey:row.site_key,date:row.date||String(row.book_date).slice(0,10),shift:row.shift,employeeId:row.employee_id,employeeName:row.employee_name||'',
   mark:row.mark,reason:row.reason,status:row.status,live:row.status==='used'&&!row.replaced_at&&!['card','card-times'].includes(row.mark),requestedBy:row.requested_name||row.requested_by,requestedAt:row.requested_at,
@@ -245,16 +249,33 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
  // changed too (his ruling): the transaction says so to the lock trigger (mis.director_otp_change).
  const dmy=d=>`${d.slice(8,10)}-${d.slice(5,7)}-${d.slice(0,4)}`;
  const realDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+ // The colour of the line a change was made from: kept on the change (sheet_kind); for a change made before it was
+ // kept, read from what its request did.
+ const kindOfRow=(row,ops)=>SHEET_CHANGE_KINDS.includes(row.sheet_kind)?row.sheet_kind:(Array.isArray(ops)?ops:[]).find(o=>o.siteKey===row.site_key&&o.date===row.date&&o.shift===row.shift&&String(o.person)===String(row.person)&&o.mark===row.mark)?.kind||'';
+ // Every login that has connected the MIS Telegram bot (owner, 6 Dec 2026: "send to all the 19 telegram people").
+ async function linkedPeople(){
+  const list=telegramPeople?await telegramPeople():await hasTable(pool,'mis_telegram_links')?(await pool.query('SELECT login_name FROM mis_telegram_links')).rows.map(r=>r.login_name):[];
+  return [...new Set((Array.isArray(list)?list:[]).map(lower).filter(Boolean))];
+ }
  async function sheetOps(db,{site,items}){
   const here=siteKey(site),last=today?today():indiaToday(now()),ops=[],seen=new Set(),people=new Map();
   const personFor=async change=>people.get(change.person)||people.set(change.person,await personOf(db,change)).get(change.person);
   for(const item of items){
    if(item?.changeId!==undefined){
     if(!/^[0-9a-f-]{36}$/i.test(String(item.changeId)))throw fail(400,'This change could not be found. Open the list again.');
-    const row=(await db.query(`SELECT c.*,c.book_date::text AS date FROM mis_hr_attendance_changes c JOIN mis_site_sheet_otp_changes b ON b.id=c.batch_id
+    const row=(await db.query(`SELECT c.*,c.book_date::text AS date,b.ops AS batch_ops FROM mis_hr_attendance_changes c JOIN mis_site_sheet_otp_changes b ON b.id=c.batch_id
      WHERE c.id=$1 AND b.site_key=$2 AND c.status='used' AND c.replaced_at IS NULL AND c.mark IN ('present','absent')`,[item.changeId,here])).rows[0];
     if(!row)throw fail(409,'A change chosen is no longer live. Open the list again.');
-    ops.push({mark:'card',undo:row.mark,siteKey:row.site_key,site:row.site,date:row.date,shift:row.shift,person:row.person,employeeId:row.employee_id,name:row.employee_name||'',record:row.employee_record,ids:[String(row.employee_record)]});
+    // A purple line is two changes (present here, the duty at the other site not counted). One is never taken back
+    // without the other: the person would be present at both sites, or at neither.
+    const pair=(await db.query(`SELECT c.*,c.book_date::text AS date FROM mis_hr_attendance_changes c WHERE c.batch_id=$1 AND c.id<>$2 AND c.person=$3 AND c.book_date=$4::date AND c.shift=$5 AND c.site_key<>$6
+      AND c.status='used' AND c.replaced_at IS NULL AND c.mark IN ('present','absent')`,[row.batch_id,row.id,row.person,row.date,row.shift,row.site_key])).rows;
+    for(const one of [row,...pair]){
+     const id=[one.site_key,one.date,one.shift,one.person].join('|');
+     if(seen.has(id))continue;
+     seen.add(id);
+     ops.push({mark:'card',undo:one.mark,where:one.site_key===here?'here':'away',kind:kindOfRow(one,row.batch_ops),siteKey:one.site_key,site:one.site,date:one.date,shift:one.shift,person:one.person,employeeId:one.employee_id,name:one.employee_name||'',record:one.employee_record,ids:[String(one.employee_record)]});
+    }
     continue;
    }
    const date=text(item?.date),employee=clean(item?.employeeId,60),at=`${employee||'?'} · ${realDate(date)?dmy(date):'?'}`;
@@ -302,9 +323,9 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   await ensure();
   return {allowed:true,rates:await dayRates(pool,ids.map(id=>personToken(id)),monthsOf(from,to))};
  }
- // The lines of the OTP message and of the answer: a purple line is one line (present here, the other site not counted).
- const sheetLines=ops=>ops.filter(op=>op.where!=='away').map(op=>({date:op.date,employee:`${op.employeeId} ${op.name||''}`.trim(),mark:op.mark,kind:op.kind||'',
-  site:op.kind==='away'?ops.find(o=>o.where==='away'&&o.person===op.person&&o.date===op.date)?.site||'':''}));
+ // The lines of the OTP message and of the answer: a purple line is one line (present here, the other site not counted;
+ // taken back: the other site counted again).
+ const sheetLines=ops=>sheetOpLines(ops).map(({op,other,alone})=>({date:op.date,employee:`${op.employeeId} ${op.name||''}`.trim(),mark:op.mark,kind:op.kind||'',site:alone?op.site:other?.site||''}));
  async function sheetRequest({site,items,reason,scope=null,actor,actorName}){
   const place=clean(site,120),why=clean(reason,500),by=lower(actor);
   if(!siteKey(place))throw fail(400,'Select the site.');
@@ -361,9 +382,10 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
       [op.date,op.siteKey,op.shift,op.record,HR_PRESENT_KIND,HR_PRESENT_REASON,sheetPresentRemarks({by:byName,reason:row.reason,approvedBy:row.sent_to||[]}),'site-sheet:'+who]);
      if(!made.rowCount){await client.query('ROLLBACK');throw fail(409,label+': already has a Present entry in Pulse-II for this shift. Nothing was changed; ask for a new OTP without this line.');}
     }
-    await client.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,employee_name,employee_record,mark,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,status,used_at,used_by,batch_id)
-     VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'used',$19,$20,$21)`,
-     [randomUUID(),op.siteKey,op.site,op.date,op.shift,op.person,op.employeeId,op.name||'',op.record,op.mark,SHEET_CHANGE_SOURCE+': '+row.reason,row.requested_by,byName,row.sent_to,row.channels||[],'batch:'+row.id,row.expires_at,row.requested_at,at,who,row.id]);
+    await client.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,employee_name,employee_record,mark,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,status,used_at,used_by,batch_id,sheet_kind)
+     VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'used',$19,$20,$21,$22)`,
+     [randomUUID(),op.siteKey,op.site,op.date,op.shift,op.person,op.employeeId,op.name||'',op.record,op.mark,SHEET_CHANGE_SOURCE+': '+row.reason,row.requested_by,byName,row.sent_to,row.channels||[],'batch:'+row.id,row.expires_at,row.requested_at,at,who,row.id,
+      SHEET_CHANGE_KINDS.includes(op.kind)?op.kind:null]);
    }
    row=(await client.query("UPDATE mis_site_sheet_otp_changes SET status='used',used_at=$2,used_by=$3,attempts=$4 WHERE id=$1 RETURNING *",[row.id,at,who,check.attempts])).rows[0];
    await client.query('COMMIT');
@@ -372,28 +394,44 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
    if(error?.code===ATTENDANCE_LOCKED_SQLSTATE)throw fail(423,error.message);
    throw error;
   }finally{client.release();}
-  const count=mark=>row.ops.filter(op=>op.where!=='away'&&op.mark===mark).length;
-  // The days made Present go as the sanction result PDF, as every Absent → Present does. It never undoes the change.
-  const present=row.ops.filter(op=>op.mark==='present');
+  const count=mark=>sheetOpLines(row.ops).filter(line=>line.op.mark===mark).length;
+  // The result of every change (made Present, made Absent, taken back) goes as ONE PDF, the English pages first and the
+  // Hindi pages after them, to every login that has connected the MIS Telegram bot, whatever its site (owner, 6 Dec
+  // 2026: "give me pdf in english and hindi and also send to all the 19 telegram people"). No rupee figure is in it.
+  // With no login connected it goes to the people every critical OTP result goes to. It never undoes the change.
   let resultSentTo=[];
-  if(sendPdf&&present.length)try{
-   const record=correctionResultRecord({requestId:row.id,source:SHEET_CHANGE_SOURCE,site:row.site,items:present.map(op=>({date:op.date,shift:op.shift,employeeId:op.employeeId,name:op.name,reason:row.reason})),
-    askedBy:row.requested_name||row.requested_by,askedLogin:row.requested_by,askedAt:row.requested_at,sentTo:row.sent_to||[],enteredBy:row.used_by,sanctionedAt:row.used_at});
-   const sent=await sendPdf({logins:sanctionResultLogins(await approvers(),[row.site],{askedBy:row.requested_by}),buffer:await buildPdf(record),filename:correctionResultFileName(record),caption:correctionResultCaption(record),eventKey:'site-sheet-change-result:'+row.id});
+  if(sendPdf)try{
+   const record=sheetResultRecord(row),everyone=await linkedPeople();
+   const logins=everyone.length?everyone:sanctionResultLogins(await approvers(),[row.site],{askedBy:row.requested_by});
+   const sent=await sendPdf({logins,buffer:await buildSheetPdf(record),filename:sheetResultFileName(record),caption:sheetResultCaption(record),eventKey:'site-sheet-change-result:'+row.id});
    resultSentTo=Array.isArray(sent)?sent:[];
   }catch(error){log('Site sheet change result not sent:',error?.message||error);}
   return {id:row.id,site:row.site,reason:row.reason,present:count('present'),absent:count('absent'),back:count('card'),otpFrom:otpPeopleNames(row.sent_to)||CORRECTION_OTP_NAME,resultSentTo};
  }
- // The live changes made from this screen for a site and dates (a purple line shows both of its changes).
- async function sheetList({site,from,to,scope=null}){
+ // The live changes made from this screen for a site and dates (a purple line shows both of its changes), each with the
+ // colour of the line it was made from (kind) and whether it is the duty at the other site (where 'away').
+ // {money,changes}: a login that may see the site's salary also gets each change's per-day rate (rate), for the rupees
+ // of the changes made; nobody else gets a rupee figure. The people are those of this site's sheet.
+ async function sheetList({site,from,to,scope=null,session=null}){
   const place=clean(site,120);
   if(!siteKey(place)||!realDate(from)||!realDate(to)||to<from)throw fail(400,'Choose the site and the dates.');
   if(!siteAllowed(scope,place))throw fail(403,'This site is outside your assigned access.');
   await ensure();
-  const {rows}=await pool.query(`SELECT c.id::text AS id,c.site,c.book_date::text AS date,c.shift,c.employee_id,c.employee_name,c.mark,b.reason,COALESCE(NULLIF(c.requested_name,''),c.requested_by) AS by,c.sent_to,c.used_at
+  const here=siteKey(place);
+  const {rows}=await pool.query(`SELECT c.id::text AS id,c.site,c.site_key,c.person,c.sheet_kind,CASE WHEN c.sheet_kind IS NULL THEN b.ops END AS ops,c.book_date::text AS date,c.shift,c.employee_id,c.employee_name,c.mark,b.reason,COALESCE(NULLIF(c.requested_name,''),c.requested_by) AS by,c.sent_to,c.used_at
    FROM mis_hr_attendance_changes c JOIN mis_site_sheet_otp_changes b ON b.id=c.batch_id
-   WHERE b.site_key=$1 AND c.book_date BETWEEN $2::date AND $3::date AND c.status='used' AND c.replaced_at IS NULL AND c.mark IN ('present','absent') ORDER BY c.book_date,c.employee_id,c.used_at LIMIT 2001`,[siteKey(place),from,to]);
-  return rows.map(r=>({id:r.id,site:r.site,date:r.date,shift:r.shift,employeeId:r.employee_id,employeeName:r.employee_name||'',mark:r.mark,reason:r.reason,by:r.by,otpFrom:otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME,at:r.used_at}));
+   WHERE b.site_key=$1 AND c.book_date BETWEEN $2::date AND $3::date AND c.status='used' AND c.replaced_at IS NULL AND c.mark IN ('present','absent') ORDER BY c.book_date,c.employee_id,c.used_at LIMIT 2001`,[here,from,to]);
+  const changes=rows.map(r=>({id:r.id,site:r.site,date:r.date,shift:r.shift,employeeId:r.employee_id,employeeName:r.employee_name||'',mark:r.mark,kind:kindOfRow(r,r.ops),where:r.site_key===here?'here':'away',
+   reason:r.reason,by:r.by,otpFrom:otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME,at:r.used_at}));
+  // A purple line is two changes (present here, the duty at the other site not counted). paired false: only one of
+  // them still stands (taken back alone before both went together, or changed from HR Pulse since).
+  const duty=i=>[rows[i].person,rows[i].date,rows[i].shift].join('|'),sides=new Map();
+  changes.forEach((change,i)=>{if(change.kind==='away')sides.set(duty(i),(sides.get(duty(i))||new Set()).add(change.where));});
+  const listed=changes.map((change,i)=>change.kind==='away'?{...change,paired:sides.get(duty(i)).size===2}:change);
+  const role=salaryRole(await approvers(),lower(session?.login||session?.name),siteLabel(place),isMisAdministrator(session));
+  if(!role.view)return {money:false,changes:listed};
+  const rates=await dayRates(pool,rows.map(r=>r.person),[...new Set(rows.map(r=>r.date.slice(0,7)))]);
+  return {money:true,changes:listed.map((change,i)=>({...change,rate:rates[rows[i].person]?.[change.date.slice(0,7)]||0}))};
  }
  return {sheetRequest,sheetVerify,sheetList,sheetRates,request,verify,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
 }
@@ -429,7 +467,7 @@ export function registerSiteSheetOtpChange(app,{changes,protect}){
   catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  };
  const actorOf=req=>({actor:clean(req.session?.login||req.session?.name,120),actorName:clean(req.session?.name||req.session?.login,80)});
- app.get(base,...protect,route(async req=>({otpFrom:CORRECTION_OTP_NAME,max:SHEET_CHANGE_MAX,changes:await changes.sheetList({site:req.query?.site,from:req.query?.from,to:req.query?.to,scope:req.logBookScope})})));
+ app.get(base,...protect,route(async req=>({otpFrom:CORRECTION_OTP_NAME,max:SHEET_CHANGE_MAX,...await changes.sheetList({site:req.query?.site,from:req.query?.from,to:req.query?.to,scope:req.logBookScope,session:req.session})})));
  app.post(base+'/rates',...protect,route(async req=>changes.sheetRates({site:req.body?.site,ids:req.body?.ids,from:req.body?.from,to:req.body?.to,scope:req.logBookScope,session:req.session})));
  app.post(base+'/request',...protect,route(async req=>{
   const items=Array.isArray(req.body?.items)?req.body.items:[];

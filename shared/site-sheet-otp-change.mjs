@@ -52,6 +52,14 @@ export function sheetChangePlan(lines,to){
 }
 // What the server is sent for a line.
 export const sheetChangeItem=(line,to)=>({employeeId:text(line.id),name:text(line.pulseName||line.name),date:line.date,shift:line.shift===UNKNOWN_SHIFT?'':text(line.shift),kind:line.kind,to,...(line.kind==='away'?{awaySite:text(line.site)}:{})});
+// The lines of a request as people read them, from what it does (ops: [{where:'here'|'away',mark,person,date,shift,…}]).
+// A purple line is one line: its change here, with its other change (the duty at the other site) beside it. A change at
+// the other site whose change here is not in the request is a line of its own (alone).
+export function sheetOpLines(ops){
+ const list=Array.isArray(ops)?ops:[],same=(a,b)=>String(a.person)===String(b.person)&&a.date===b.date&&a.shift===b.shift;
+ const here=list.filter(op=>op.where!=='away'),alone=list.filter(op=>op.where==='away'&&!here.some(h=>same(h,op)));
+ return [...here.map(op=>({op,other:list.find(o=>o.where==='away'&&same(o,op))||null,alone:false})),...alone.map(op=>({op,other:null,alone:true}))];
+}
 
 // Tentative loss and profit (owner, 6 Dec 2026: "also show tentative loss with orange in amount if made a to p and vice
 // versa for blue if made p to a then what is the profit"). One day at the person's own per-day rate of that month (HPC:
@@ -80,14 +88,87 @@ export const sheetMoneyWords=money=>[money.lossLines?`Tentative loss ${rupees(mo
 const dmy=date=>`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(0,4)}`;
 const WAY={present:'A → P',absent:'P → A',card:'taken back'};
 export const sheetChangeWord=mark=>WAY[mark]||text(mark);
+
+// ---- After a change: two colours, and what the changes come to (owner, 6 Dec 2026, his second word) ----
+//   "once done make the colour dual after changes done like orange/black or purple/black and viceversa ... also make it
+//    blue/green colour for making us know what changes have been done"
+// Asked where, he chose: only in the list of changes under the steps. Steps 1 to 3 stay as they are: a changed line
+// drops out of them because Pulse-II and the sheet then agree.
+//   made Present: the line's own colour + black (orange / black, red / black, purple / black)
+//   made Absent:  blue + green
+//   taken back:   the line's own colour alone again (it is a mismatch again and leaves the list)
+// "Red" is the screen's pink line (trip card saved but not counted); the owner calls it red.
+export const SHEET_TONE={noCard:'orange',uncounted:'pink',away:'purple',card:'blue'};
+export const SHEET_TONE_HEX={orange:'#d46a00',pink:'#c2185b',purple:'#6a3fa0',blue:'#1d5fd1',black:'#111111',green:'#15803d'};
+export const SHEET_TONE_WORD={orange:'Orange',pink:'Red',purple:'Purple',blue:'Blue',black:'black',green:'green'};
+// The colour of the line a change was made from. A change kept before the colour was stored: Present was orange, Absent blue.
+export const sheetChangeKind=change=>SHEET_CHANGE_KINDS.includes(change?.kind)?change.kind:change?.mark==='absent'||change?.undo==='absent'?'card':'noCard';
+// {kind,from,to,label,back}: the two colours of a change. A purple line's other change (the duty at the other site, not
+// counted) carries purple / black too.
+export function sheetChangeTone(change){
+ const kind=sheetChangeKind(change),from=SHEET_TONE[kind];
+ if(change?.mark==='card')return {kind,from,to:from,label:SHEET_TONE_WORD[from],back:true};
+ const to=kind==='card'?'green':'black';
+ return {kind,from,to,label:`${SHEET_TONE_WORD[from]} / ${SHEET_TONE_WORD[to]}`,back:false};
+}
+export const SHEET_TONE_LEGEND=[
+ {kind:'noCard',mark:'present',text:'Orange / black: sheet P, no trip card, made Present'},
+ {kind:'uncounted',mark:'present',text:'Red / black: trip card saved but not counted, made Present'},
+ {kind:'away',mark:'present',text:'Purple / black: trip card at another site, made Present here'},
+ {kind:'card',mark:'absent',text:'Blue / green: trip card present, sheet not P, made Absent'},
+];
+// What a line of the list says it was. where 'away': the purple line's duty at the other site. paired false: the purple
+// line's other change no longer stands (taken back alone before both went together, or changed from HR Pulse).
+export function sheetDoneWord(change){
+ const lone=change?.paired===false;
+ if(change?.where==='away')return lone?'Not counted at this site (its Present entry at the sheet\'s site no longer stands)':'Not counted at this site: made Present at the sheet\'s site';
+ if(change?.mark==='present')return sheetChangeKind(change)!=='away'?'A → P':lone?'A → P (the duty at the other site is counted again)':'A → P (trip card at another site, not counted there)';
+ return sheetChangeWord(change?.mark);
+}
+// Which way a change made moves the pay. A purple line made Present is nil while both of its changes stand (the day is
+// paid once); when only one of them still stands, the Present entry here is a loss and the duty not counted at the other
+// site a profit. 'with': the duty at the other site of a purple line, said with the line made Present.
+const doneSide=change=>{
+ const kind=sheetChangeKind(change),lone=change?.paired===false;
+ if(change?.where==='away')return lone?'profit':'with';
+ if(kind==='away')return lone?'loss':'nil';
+ return sheetLineSide(kind);
+};
+// The rupees of the changes made (owner, 6 Dec 2026: "Yes, show the totals"). Each change carries its own per-day rate,
+// which the server gives only to a login that may see the site's salary. Orange and red made Present: a loss. Blue made
+// Absent: a profit. Purple made Present: nil, and its other change is not counted again.
+export function sheetDoneMoney(changes){
+ const sum={loss:0,lossLines:0,profit:0,profitLines:0,nilLines:0,unknown:0};
+ for(const change of changes||[]){
+  if(change?.mark!=='present'&&change?.mark!=='absent')continue;
+  const side=doneSide(change);
+  if(side==='with')continue;
+  if(side==='nil'){sum.nilLines++;continue;}
+  const rate=Number(change.rate)>0?Number(change.rate):0;
+  sum[side+'Lines']++;if(rate)sum[side]+=rate;else sum.unknown++;
+ }
+ return {...sum,loss:Math.round(sum.loss),profit:Math.round(sum.profit)};
+}
+export const sheetDoneMoneyWords=money=>[money.lossLines?`${money.lossLines} made Present, tentative loss ${rupees(money.loss)}`:'',
+ money.nilLines?`${money.nilLines} made Present with the trip card at another site, nil`:'',money.profitLines?`${money.profitLines} made Absent, tentative profit ${rupees(money.profit)}`:'',
+ money.unknown?`${money.unknown} with no salary line, not counted`:''].filter(Boolean).join(' · ');
+// What one change of the list says in the "Tentative amount" column.
+export function sheetDoneLineMoney(change){
+ const side=doneSide(change);
+ if(side==='with')return 'With the line made Present';
+ if(side==='nil')return 'Nil: paid once, here or there';
+ const rate=Number(change?.rate)>0?Number(change.rate):0;
+ return !rate?'No salary line':side==='loss'?'Loss '+rupees(rate):'Profit '+rupees(rate);
+}
 // The remarks of a Present entry made here.
 export const sheetPresentRemarks=({by,reason,approvedBy=[]})=>(SHEET_CHANGE_SOURCE+(by?' · '+by:'')+(approvedBy.length?' · OTP from '+approvedBy.join(', '):'')+' · '+text(reason)).slice(0,2000);
-// One OTP for every line. lines: [{date,employee,mark,kind?,site?}] (what is shown; an "away" line is said once).
+// One OTP for every line. lines: [{date,employee,mark,kind?,site?}] (what is shown; an "away" line is said once, with the
+// other site: its duty is not counted, or counted again when the line is taken back).
 export function sheetChangeOtpText({site,requestedBy,reason,otp,lines=[],money=null,minutes=CORRECTION_OTP_MINUTES}){
  const shown=lines.slice(0,SHEET_CHANGE_OTP_LINES),more=lines.length-shown.length,n=lines.length;
  const count=mark=>lines.filter(l=>l.mark===mark).length,parts=[['present','Absent → Present'],['absent','Present → Absent'],['card','taken back']].filter(([mark])=>count(mark)).map(([mark,word])=>`${count(mark)} ${word}`);
  return ['Pulse-II '+SHEET_CHANGE_SOURCE,`Attendance change · ${n} line${n===1?'':'s'} · ${site}`,parts.join(' · '),`Asked by: ${requestedBy}`,'',
-  ...shown.map((l,i)=>`${i+1}. ${dmy(l.date)} · ${l.employee} · ${sheetChangeWord(l.mark)}${l.kind?' ('+kindLabel(l.kind)+')':''}${l.site?' · duty at '+l.site+' not counted':''}`),...(more>0?[`… and ${more} more`]:[]),'',
+  ...shown.map((l,i)=>`${i+1}. ${dmy(l.date)} · ${l.employee} · ${sheetChangeWord(l.mark)}${l.kind?' ('+kindLabel(l.kind)+')':''}${l.site?' · duty at '+l.site+(l.mark==='card'?' counted again':' not counted'):''}`),...(more>0?[`… and ${more} more`]:[]),'',
   `Reason: ${reason}`,...(money&&sheetMoneyWords(money)?[sheetMoneyWords(money)+' (one day at the per-day rate; PF and deductions not counted)']:[]),'',`OTP: ${otp}`,
   `Valid ${minutes} minutes, single use. This ONE OTP makes all ${n} change${n===1?'':'s'}, also on days locked by attendance approval. No trip card is made or deleted. Give it only if every line above is right.`].join('\n');
 }
