@@ -36,6 +36,7 @@ import {leaveAccount,plBalanceAccount} from './leave-master.mjs';
 import {separateDuties} from './duty-overlap.mjs';
 import {OT_PAID,STAFF_OT_PAID} from './ot-switch.mjs';
 import {correctedDay} from './roster-correction.mjs';
+import {editedOtDay} from './roster-ot-edit.mjs';
 import {joiningOf,latestJoinings,earlierJoined,JOINED_FROM} from './joining-date.mjs';
 export {OT_PAID,STAFF_OT_PAID};
 
@@ -482,7 +483,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           that date); the latest of a number is read (a rejoin). A holiday before the
 //           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
 //           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
-export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),plBalancesRead=true,
+export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],otEdits=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),plBalancesRead=true,
  vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const balanceFrom=plBalanceFrom(env),onBalance=Boolean(balanceFrom)&&month>=balanceFrom;
@@ -499,6 +500,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const lockedPunchOf=new Map(lockedPunches.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const finalOf=new Map(finalAttendance.map(p=>[lineNumber(p)+'|'+p.date,p]));
  const correctionOf=new Map(corrections.map(c=>[text(c.number)+'|'+c.date,c]));
+ const otEditOf=new Map(otEdits.map(e=>[text(e.number)+'|'+e.date,e]));
  const sanctionOf=new Map(sanctions.map(s=>[text(s.number)+'|'+s.date,s]));
  const otOf=new Map(staffOt.map(o=>[text(o.number),o]));
  const odOf=(number,date)=>odStaff.some(o=>text(o.number)===number&&o.from<=date&&date<=o.to);
@@ -540,6 +542,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    if(category===STAFF)day=shortPunchPresent(day,punchOf.get(number+'|'+date)||(day.final?lockedPunchOf.get(number+'|'+date):null)||null,shortLimit);
    // A live Present ↔ Absent correction (owner, 4 Dec 2026; shared/roster-correction.mjs), before leave and the counts.
    day=correctedDay(day,correctionOf.get(number+'|'+date));
+   // HR's OT edit of a driver's day (owner, 6 Dec 2026; shared/roster-ot-edit.mjs): only lowers the trip cards' OT.
+   if(category===DRIVER)day=editedOtDay(day,otEditOf.get(number+'|'+date));
    if(account){
     const lockedA=Boolean(day.final)&&day.hrMark==='A'&&day.mark==='A',found=day.mark==='A'&&(!day.final||lockedA)?leaveOf(number,date):null,leave=lockedA&&!leaveBeatsLockedA(found)?null:found;
     if(leave){const decided=leaveDecision(leave,account);day=decided?{...day,mark:decided.mark,leaveId:String(leave.id),...(decided.beyond?{plBeyond:true}:{}),...(lockedA?{leaveOverLockedA:true}:{}),note:lockedA?`${text(day.note)} · leave approved in HR Pulse (${text(leave.reason)}) wins over the locked A · ${decided.why}`:`Leave: ${text(leave.reason)} · ${decided.why}`}

@@ -391,6 +391,17 @@ It replaces two earlier words of his: 2 Dec 2026, "process the final muster and 
 - **OT days entered by hand for other staff** stay off (`STAFF_OT_PAID`; Final Attendance Roster section).
 - `OT_PAID` in `shared/ot-switch.mjs` is a constant `true`. Do not make it a setting or set it false; `test/ot-pay-hard-rule.test.mjs` checks the constant, the red and orange counts and the owner's ₹1,000 example.
 
+# HR lowers a driver's OT of a date on the Final Attendance Roster
+
+Owner, 6 Dec 2026: "OT kam karna hai ... mujhe edit karne ka option dijeye". Asked, he chose the Final Roster, date-wise, and "HR seedha bina otp lakin ise mahine ke liye".
+
+- On a driver's or operator's Step 3 (the person's days), **Edit OT days of a date**: pick a date that has OT from the trip cards and the OT for it (0 up to the cards' figure), with a reason (at least 10 letters). Saved at once, **no OTP**, by whoever may open the roster for the site (`POST /api/final-roster/ot-edit`). The audit log has who, when, the cards' OT, the new OT and the reason.
+- **Only lowers.** It can never give more OT than the trip cards (`otDaysOf`); choosing the cards' figure again takes the edit back. If the cards later give less than the edit, the cards' figure stands. The card, its trips and hours, and the day's mark are not changed. Other staff are not edited here (`STAFF_OT_PAID` stays off).
+- **One month only**: November 2026 (`OT_EDIT_MONTH_DEFAULT`), the month whose salary is being made; "ise mahine" was read as that month. The Azure setting `FINAL_ROSTER_OT_EDIT_MONTH=<YYYY-MM>` moves it, `=off` closes it. Any other month is refused.
+- The roster's OT days, Step 1's OT total and the salary's OT days and ex-gratia read the edited figure. One live edit per person and date (`mis_roster_ot_edits`); every earlier one is kept.
+- A month locked for salary takes the edit and it **waits for the re-run**, like the four fixes of "Re-run salary for the month" (listed under Waiting for re-run as "OT days", counted in the yellow warning, noticed by `fixState`). A month whose bank file went to the bank refuses it (423).
+- `shared/roster-ot-edit.mjs` holds the rule (`editedOtDay` is applied in `buildRoster` after the Present ↔ Absent correction); `test/final-roster-ot-edit.test.mjs` checks it.
+
 # Final Attendance Roster, for salary
 
 Owner, 4 December 2026: Roster 1 does not treat a standalone **Present — 0 trips** entry as proof of work. A driver/operator is P only from a saved VLB, ELB or LMV card matched by normalized employee number, or an HR Pulse Present correction approved through its OTP flow. OD, VTC and holidays keep their existing rules. A no-card zero-trip line is A and Step 3 says it was ignored, with the matched employee ID and recorder when available. Card-backed day notes name the log book, shift, book number, batch and employee ID so HR can trace the source.
