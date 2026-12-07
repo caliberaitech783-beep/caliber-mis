@@ -174,7 +174,7 @@ import {applyLatestTransfer,equipmentMatchKeys,isAllowedOracleEquipment,latestTr
 import {createTicketMailer,sendTicketRaisedEmail,ticketEmailConfiguration} from './server/services/ticket-email.mjs';
 import {sendScheduledOemEmails} from './server/services/oem-breakdown-email.mjs';
 import {registerOemEmailAdmin} from './server/routes/oem-email-admin.mjs';
-import {requireUserSessionView,isSessionViewOnlyUser,canForceCloseUserSessions} from './shared/user-session-access.mjs';
+import {requireUserSessionView,isSessionViewOnlyUser,canForceCloseUserSessions,canMessageUsers} from './shared/user-session-access.mjs';
 import {bdAgeingReportHandler} from './shared/bd-ageing-report.mjs';
 import {backupDiagnostic,deliveryDiagnostic,diagnosticState,formatBytes,runDiagnostics} from './server/services/system-diagnostics.mjs';
 import {createPerformanceMonitor,performanceDiagnostic,trackPoolClients,normalizeRoutePath} from './server/services/performance-monitor.mjs';
@@ -2895,6 +2895,7 @@ app.get('/api/announcements',requireSuper,requireAdministrator,async(req,res,nex
 
 app.post('/api/announcements',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    if(!canMessageUsers(req.session))return res.status(403).json({error:'Only an MIS administrator can send a message or an announcement.'});
     const message=normalizeAnnouncement(req.body?.message);
     const image=typeof req.body?.image==='string'?req.body.image.trim():'';
     const validationError=announcementImageError(image)||announcementValidationError(message,{hasImage:Boolean(image)});
@@ -2908,6 +2909,7 @@ app.post('/api/announcements',requireSuper,requireAdministrator,async(req,res,ne
 
 app.patch('/api/announcements/:announcementId/withdraw',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    if(!canMessageUsers(req.session))return res.status(403).json({error:'Only an MIS administrator can send a message or an announcement.'});
     const announcementId=Number(req.params.announcementId);
     if(!Number.isSafeInteger(announcementId)||announcementId<1)return res.status(400).json({error:'Invalid announcement.'});
     const result=await pool.query(`UPDATE announcements SET withdrawn_at=NOW(),withdrawn_by=$2
@@ -3187,6 +3189,7 @@ app.get('/api/user-sessions',requireSession,requireUserSessionView,async(req,res
 
 app.post('/api/user-sessions/:sessionId/messages',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    if(!canMessageUsers(req.session))return res.status(403).json({error:'Only an MIS administrator can send a message or an announcement.'});
     const sessionId=String(req.params.sessionId||'').trim();
     const message=normalizeSessionMessage(req.body?.message);
     const audioData=String(req.body?.audioData||'');
