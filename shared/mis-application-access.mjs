@@ -94,9 +94,16 @@ export function misRequestAllowed(session,req){
  if(['/api/print-helper/setup','/api/print-helper/setup/override.crt'].includes(route))return isMisAdministrator(session)&&(read||req.method==='POST'&&route==='/api/print-helper/setup');
  if(route==='/api/user-sessions'||route==='/api/user-login-history'||route==='/api/audit-events'||route==='/api/log-retention'||route==='/api/storage-overview'||route==='/api/diagnostics'||route==='/api/diagnostics/performance'||route==='/api/diagnostics/speed-test')return read&&isMisAdministrator(session);
  // User Sessions › Force close (owner, 6 Dec 2026: "Yes, add it"): an MIS administrator may force close one session, named
- // by its id. Nothing else of that page is opened to an MIS login: a message to a session, remote assistance, an
- // announcement and clearing the login history stay refused.
+ // by its id. Remote assistance and clearing the login history stay refused for every MIS login.
  if(/^\/api\/user-sessions\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(route))return req.method==='DELETE'&&isMisAdministrator(session);
+ // User Sessions › Message and Announce to all users (owner, 7 Dec 2026: "MIS administrators"): an MIS administrator may
+ // send a direct message to one session, send an announcement and withdraw one. The handlers ask the rule again
+ // (canMessageUsers). Reading and closing them is for every MIS login (further down).
+ if(/^\/api\/user-sessions\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/messages$/.test(route))return req.method==='POST'&&isMisAdministrator(session);
+ // The administrators' own list (the last 20 with who sent them, the withdrawn ones too) is read by the Announce window
+ // only; it stood open to every MIS login while nothing could be sent.
+ if(route==='/api/announcements')return isMisAdministrator(session)&&(read||req.method==='POST');
+ if(/^\/api\/announcements\/\d{1,18}\/withdraw$/.test(route))return req.method==='PATCH'&&isMisAdministrator(session);
  if(route==='/api/backups'||/^\/api\/backups\/[a-f0-9-]{36}\/download$/.test(route))return read&&isMisAdministrator(session);
  // ELB BD hours repair after the Pulse machine match fix (PR 414): dry run (GET) and apply (POST), MIS administrators only.
  // 17 Nov 2026: the owner's MIS login got "This MIS menu is not assigned to your login" because PR 414 left it off this list.
@@ -139,6 +146,14 @@ export function misRequestAllowed(session,req){
  if(route==='/api/salary/tracker'||route==='/api/salary/tracker/site')return read;
  // Only session maintenance and menu discovery are unconditional. New routes fail closed.
  if(['/api/logout','/api/session-heartbeat','/api/session-messages','/api/preferred-language','/api/navigation-settings','/api/request-shifts','/api/announcements','/api/notifications'].includes(route))return read||['/api/logout','/api/session-heartbeat','/api/preferred-language'].includes(route);
+ // Announcements and an administrator's direct message reach MIS logins (owner, 7 Dec 2026: "Yes, fix it"). The screen
+ // reads the announcements still to be closed at /api/announcements/pending, beside /api/session-messages, and closes each
+ // with a PATCH. Only /api/announcements itself stood on this list, so every MIS login was refused that read every 15
+ // seconds and the screen then showed neither an announcement nor a direct message. The routes give a login only its own:
+ // announcements it has not closed, and the messages of its own session.
+ if(route==='/api/announcements/pending')return read;
+ if(/^\/api\/announcements\/\d{1,18}\/image$/.test(route))return read;
+ if(/^\/api\/announcements\/\d{1,18}\/acknowledge$/.test(route)||/^\/api\/session-messages\/\d{1,18}\/dismiss$/.test(route))return req.method==='PATCH';
  if(route==='/api/session-location')return read||req.method==='POST';
  if(route==='/api/masters')return read;
  // Report controls use the same menu grant as their source tables. The server

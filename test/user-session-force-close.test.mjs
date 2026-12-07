@@ -104,7 +104,7 @@ test('who may force close: an Admin or Super Admin, and an MIS login only as an 
  assert.equal(canViewUserSessions(site),false);assert.equal(misPageAllowed(site,'User Sessions'),false);assert.equal(misPageAllowed(administrator,'User Sessions'),true);
 });
 
-test('the MIS login list lets an MIS administrator send the Force close address, and nothing else of that page',()=>{
+test('the MIS login list lets an MIS administrator send the Force close address; Message and Announce have their own rule',()=>{
  const administrator=misLogin('misadmin',['Dashboard','Users & employees']),site=misLogin('sitemis',['Dashboard','Vehicle Log Book','Reports']);
  const allowed=(session,method,path)=>misRequestAllowed(session,{method,path});
  const id=publicId('driverClerk');
@@ -114,12 +114,17 @@ test('the MIS login list lets an MIS administrator send the Force close address,
  assert.equal(allowed(administrator,'GET','/api/user-sessions'),true);assert.equal(allowed(site,'GET','/api/user-sessions'),false);
  for(const [method,path] of [
   ['GET','/api/user-sessions/'+id],['POST','/api/user-sessions/'+id],['PUT','/api/user-sessions/'+id],['PATCH','/api/user-sessions/'+id],
-  ['POST','/api/user-sessions/'+id+'/messages'],['POST','/api/user-sessions/'+id+'/assistance'],['DELETE','/api/user-sessions/'+id+'/messages'],
+  ['POST','/api/user-sessions/'+id+'/assistance'],['DELETE','/api/user-sessions/'+id+'/messages'],
   ['DELETE','/api/user-sessions'],['DELETE','/api/user-sessions/'],['DELETE','/api/user-sessions/'+id+'/'],['DELETE','/api/user-sessions/'+id.toUpperCase()],
   ['DELETE','/api/user-sessions/all'],['DELETE','/api/user-sessions/'+id.slice(0,-1)],['DELETE','/api/user-sessions/'+id+'0'],['DELETE','/api/user-sessions/x/'+id],
-  ['DELETE','/api/user-login-history'],['POST','/api/announcements'],['DELETE','/api/audit-events'],['POST','/api/remote-assistance/'+id+'/respond'],
+  ['DELETE','/api/user-login-history'],['DELETE','/api/audit-events'],['POST','/api/remote-assistance/'+id+'/respond'],
  ]){
   assert.equal(allowed(administrator,method,path),false,'MIS administrator '+method+' '+path);
+  assert.equal(allowed(site,method,path),false,'site MIS login '+method+' '+path);
+ }
+ // Message and Announce to all users (owner, 7 Dec 2026: "MIS administrators"): test/user-session-messages.test.mjs.
+ for(const [method,path] of [['POST','/api/user-sessions/'+id+'/messages'],['POST','/api/announcements']]){
+  assert.equal(allowed(administrator,method,path),true,'MIS administrator '+method+' '+path);
   assert.equal(allowed(site,method,path),false,'site MIS login '+method+' '+path);
  }
 });
@@ -151,9 +156,10 @@ test('behind the guard and both gates: an MIS administrator force closes a sessi
   // The view-only login stays view only although its MIS login is an administrator.
   assert.deepEqual(await ask('viewOnly','DELETE','/api/user-sessions/'+publicId('site'),'x'),{status:403,body:{error:'Your User Sessions access is view only.'}});
   assert.equal(sessions.has(TOKENS.site),true);
-  // Nothing else of the page is opened to an MIS administrator.
-  for(const [method,address] of [['POST','/api/user-sessions/'+publicId('site')+'/messages'],['POST','/api/user-sessions/'+publicId('site')+'/assistance'],['POST','/api/announcements']])
-   assert.deepEqual(await ask('administrator',method,address),{status:403,body:{error:'This MIS menu is not assigned to your login.'}},method+' '+address);
+  // Remote assistance is not opened to an MIS administrator; a site MIS login sends no message and no announcement.
+  assert.deepEqual(await ask('administrator','POST','/api/user-sessions/'+publicId('site')+'/assistance'),{status:403,body:{error:'This MIS menu is not assigned to your login.'}});
+  for(const [method,address] of [['POST','/api/user-sessions/'+publicId('administrator')+'/messages'],['POST','/api/user-sessions/'+publicId('administrator')+'/assistance'],['POST','/api/announcements']])
+   assert.deepEqual(await ask('site',method,address),{status:403,body:{error:'This MIS menu is not assigned to your login.'}},'site '+method+' '+address);
   // Clearing the login history and an address that is not one session's id never get past the deletion guard.
   for(const address of ['/api/user-login-history','/api/user-sessions','/api/user-sessions/all','/api/user-sessions/'+publicId('site')+'/messages'])
    assert.equal((await ask('administrator','DELETE',address,'x')).body.code,'DELETION_APPROVAL_REQUIRED',address);
@@ -180,18 +186,18 @@ test('the handler asks the rule again: a slip in the MIS login list does not han
  });
 });
 
-test('the screen draws Force close by that rule and keeps the rest of the page view only for an MIS login',()=>{
+test('the screen draws Force close by that rule; Request access and Delete old activity stay view only for an MIS login',()=>{
  const page=screen.slice(screen.indexOf('function UserSessionsPage({session}) {'),screen.indexOf('\n}\n',screen.indexOf('function UserSessionsPage({session}) {')));
- assert.ok(screen.includes('import {canForceCloseUserSessions,canViewUserSessions,isSessionViewOnlyUser} from "../shared/user-session-access.mjs";'));
+ assert.ok(screen.includes('import {canForceCloseUserSessions,canMessageUsers,canViewUserSessions,isSessionViewOnlyUser} from "../shared/user-session-access.mjs";'));
  assert.ok(page.includes('const viewOnly=isSessionViewOnlyUser(session)||Boolean(session?.permissions?.separateMisCredentials);'));
  assert.ok(page.includes('const canForceClose=canForceCloseUserSessions(session);'));
  // The Action column: the button for whoever the rule allows, the own session protected, "View only" for everyone else.
  assert.ok(page.includes(`<td>{!canForceClose?<span>View only</span>:row.current?<span className="current-session-label"><ShieldCheck /> Protected</span>:<button type="button" className="force-close-session" onClick={()=>forceClose(row)}`));
  assert.equal(page.match(/\bcanForceClose\b/g).length,2,'the rule decides the Action column and nothing else');
- // Message, Request access, Announce and Delete old activity are as they were.
- assert.ok(page.includes('<td>{viewOnly?"View only":<button type="button" className="session-message-button"'));
+ // Request access and Delete old activity are as they were; Message and Announce follow canMessageUsers (7 Dec 2026).
+ assert.ok(page.includes('<td>{!canMessage?"View only":<button type="button" className="session-message-button"'));
  assert.ok(page.includes(`{row.application==='Tender'?<span>BDMS workspace only</span>:viewOnly?"View only":<RemoteAssistanceAction`));
- assert.ok(page.includes('{!viewOnly&&<button type="button" className="primary" onClick={()=>setAnnouncing(true)}'));
+ assert.ok(page.includes('{canMessage&&<button type="button" className="primary" onClick={()=>setAnnouncing(true)}'));
  assert.ok(page.includes('{!viewOnly&&<button type="button" className="secondary danger"'));
  // The button still asks why and sends the reason for the Audit Trail.
  assert.ok(page.includes(`'X-Audit-Reason':reason.trim()`));assert.ok(page.includes("A reason is required for the Audit Trail."));
