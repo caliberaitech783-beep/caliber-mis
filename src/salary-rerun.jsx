@@ -180,7 +180,9 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
       {otpExpired&&<p className="cr-refused" role="alert">This OTP has expired. Send a new OTP.</p>}
       <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
       <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/rerun/otp/verify',{id:data.id,otp},a=>{setOtp('');watched.current=a.id;setData(d=>({...d,status:a.status,progress:{}}));},()=>setOtp(''))}>{busy==='verify'?'Checking…':'Re-run now'}</button>
-       {data.previewFresh&&<button type="button" disabled={Boolean(busy)} onClick={()=>void send("otp",'/api/salary/rerun/otp',{id:data.id,reason:data.reason},a=>{setOtp('');setNotice(`A new OTP was sent to ${otpPeopleNames(a.sentTo)||a.sentTo.join(', ')}.`);ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});})}>Send a new OTP</button>}</div></>}
+       {data.previewFresh&&<button type="button" disabled={Boolean(busy)} onClick={()=>void send("otp",'/api/salary/rerun/otp',{id:data.id,reason:data.reason},a=>{setOtp('');setNotice(`A new OTP was sent to ${otpPeopleNames(a.sentTo)||a.sentTo.join(', ')}.`);ask(`/api/salary/rerun?id=${data.id}`).then(setData).catch(()=>{});})}>Send a new OTP</button>}</div>
+      {/* A wrong OTP is said here, beside the box, as well as at the top of the panel. */}
+      {error&&<p className="cr-error" role="alert">{error}</p>}</>}
     </>}
   </div>}
   {result.length>0&&<>
