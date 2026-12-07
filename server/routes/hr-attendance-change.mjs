@@ -16,7 +16,8 @@ import {HR_PRESENT_KIND,HR_PRESENT_REASON,HR_TIME_MARKS,HR_CHANGE_FROM,marksOfTr
 import {ATTENDANCE_LOCKED_SQLSTATE,approversFor,siteKey,siteLabel,siteRegion} from '../../shared/attendance-approval.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames,correctionScheme} from '../../shared/roster-correction.mjs';
+import {moneyRupees} from '../../shared/decision-money.mjs';
 import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_CHANGE_SOURCE,SHEET_CHANGE_KINDS,sheetLineOps,sheetOpLines,sheetPresentRemarks,sheetChangeOtpText,sheetChangeMoney} from '../../shared/site-sheet-otp-change.mjs';
 import {sheetResultRecord,sheetResultFileName,sheetResultCaption} from '../../shared/site-sheet-change-result.mjs';
 import {hpcRate,monthDaysOf} from '../../shared/salary-calc.mjs';
@@ -157,13 +158,28 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${otpFrom} less than a minute ago. Wait before asking again.`);
   const id=randomUUID(),otp=generateOtp(),by=lower(actor)||'hr-pulse',requestedName=clean(actorName,80)||by;
   const message=hrChangeOtpMessage({site:label,region:siteRegion(label),date:change.date,shift:change.shift,employeeId:person.employeeId,employeeName:person.name,mark:change.mark,start:change.start,end:change.end,requestedBy:requestedName,reason:change.reason,otp,minutes});
-  const delivery=await deliverOtp({logins:rhr,message,otp,eventKey:'hr-attendance-change-otp:'+id});
+  // What the change costs, for the one who gives the OTP and for HR Pulse's screen (owner, 7 Dec 2026: the person who decides
+  // must see the tentative profit or loss): one day at the person's own per-day rate. Duty times change no pay.
+  const side=toPresent?'loss':change.mark==='absent'||(change.mark==='card'&&state.live?.mark==='present')?'profit':'';
+  const pay=side?await dayPay(change.person,change.date.slice(0,7)):null;
+  const money=pay?`${correctionScheme(pay.scheme)}${pay.rate?` · Tentative ${side} to the company if passed: ${moneyRupees(pay.rate)} for 1 day (PF, OT and ex-gratia not counted)`:' · no salary line, so no amount'}`:'';
+  const delivery=await deliverOtp({logins:rhr,message:money?message+String.fromCharCode(10,10)+money:message,otp,eventKey:'hr-attendance-change-otp:'+id});
   if(!delivery?.sentTo?.length)throw fail(409,((toPresent?CORRECTION_OTP_NAME+' have':'RHR of '+label+' has')+' no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
   if(waiting)await pool.query("UPDATE mis_hr_attendance_changes SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
   const saved=(await pool.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,employee_name,employee_record,mark,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,start_time,end_time)
    VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *,book_date::text AS date`,
    [id,change.siteKey,label,change.date,change.shift,change.person,person.employeeId,person.name,person.record,change.mark,change.reason,by,requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),toPresent?correctionExpiresAt(now()):otpExpiresAt(now()),iso(),change.start||null,change.end||null])).rows[0];
-  return publicChange(saved);
+  return {...publicChange(saved),...(pay?{money:{side,scheme:correctionScheme(pay.scheme),rate:pay.rate}}:{})};
+ }
+ // The person's scheme and per-day rate of the month, from the salary master; null when it cannot be read.
+ async function dayPay(number,month){
+  try{
+   if(!await hasTable(pool,'mis_salary_master'))return null;
+   const row=(await pool.query('SELECT scheme,skill,fixed_salary AS fixed FROM mis_salary_master WHERE employee_number=$1',[String(number)])).rows[0];
+   if(!row)return {scheme:'',rate:0};
+   const days=monthDaysOf(month),rate=row.scheme==='HPC'?Number(hpcRate(row.skill,month))||0:days?Number(row.fixed)/days:0;
+   return {scheme:row.scheme,rate:rate>0?Math.round(rate*100)/100:0};
+  }catch(error){return null;}
  }
 
  // The OTP entered in HR Pulse. Right: the change is made in Pulse-II; wrong: counted, five at most.
