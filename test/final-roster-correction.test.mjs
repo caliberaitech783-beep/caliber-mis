@@ -311,8 +311,8 @@ test('the other OTP boxes leave at once too: PH Master, salary hold release, tri
  const {readFileSync}=await import('node:fs');
  const read=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
  const roster=read('final-roster.jsx'),salary=read('salary-approval.jsx'),trip=read('trip-exception-time.jsx');
- assert.ok(roster.includes('setSettled(now=>[...now,w.id]);setOtps(now=>({...now,[w.id]:\'\'}));setSaid(message);onChanged(message);'),'PH Master: the request leaves before the page is read again');
- assert.ok(roster.includes('const open=waiting.filter(w=>!settled.includes(w.id));'));
+ assert.ok(roster.includes('setSettled(now=>[...now,w.id]);setOtps(now=>({...now,[w.id]:\'\'}));setSaid(message);setSaidReread(true);onChanged(message);'),'PH Master: the request leaves before the page is read again');
+ assert.ok(roster.includes('const open=waiting.filter(w=>!settled.includes(w.id)).map(w=>fresh[w.id]||w);'));
  assert.ok(roster.includes('{open.map(w=><form key={w.id} className="fr-ph-otp"'));
  assert.ok(salary.includes('setReleased({number:chosen.number,text});again(text);'),'salary hold: the result stands where the box was');
  assert.ok(salary.includes('{held&&!wasReleased&&!(held.mine&&can.hold)&&can.release&&'));

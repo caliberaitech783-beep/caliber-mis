@@ -191,6 +191,8 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
   const batchId=deletionTargets[0].batch_id;
   const result=await api('/api/scan-batches/'+batchId+'/card-deletions/confirm',{method:'POST',body:JSON.stringify({...payload,cards:scanDeletionSelection(deletionTargets),permanent:permanentPdfDeletion,entry:entryDeletion})});
   setDeletionTargets(null);setEntryDeletion(false);setPermanentPdfDeletion(false);
+  // Said at once: the lists are read again behind it.
+  setNotice(entryDeletion?'Scan entry deleted · '+result.count+' cards.':result.count+' selected cards deleted.');
   try{
    selectedRevision.current=null;
    if(entryDeletion){

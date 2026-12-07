@@ -302,3 +302,23 @@ test('a holiday result that cannot be sent never undoes the holiday',async t=>{
  const done=await roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr});
  assert.deepEqual([done.resultSentTo,(await calendar()).length],[[],2]);
 });
+
+// Owner, 7 Dec 2026: "the resend option should be there", on every OTP box.
+test('send the OTP of a holiday again: once a minute, the earlier OTP stops working, the new one sanctions',async t=>{
+ const {db,roster,clock,otps,hr,all,calendar}=await fixture();
+ t.after(()=>db.close());
+ const {waiting}=await roster.requestHolidays({body:DIWALI,...hr,scope:all,administrator:false});
+ await refused(roster.resendHoliday({id:waiting.id,login:'hr.one'}),429,/less than a minute ago/);
+ clock.now+=61_000;
+ await refused(roster.resendHoliday({id:waiting.id,login:'someone.else'}),403,/Only the person who asked/);
+ const again=await roster.resendHoliday({id:waiting.id,login:'hr.one'});
+ assert.equal(otps.length,2);
+ assert.match(otps[1].message,/OTP SENT AGAIN: the earlier OTP of this request no longer works\./);
+ assert.notEqual(otps[1].eventKey,otps[0].eventKey,'a message of its own, so it is delivered too');
+ assert.equal(new Date(again.waiting.expiresAt).toISOString(),'2026-12-04T07:01:01.000Z','valid 60 minutes from the new OTP');
+ if(otps[0].otp!==otps[1].otp)await refused(roster.verifyHoliday({id:waiting.id,otp:otps[0].otp,...hr}),400,/Wrong OTP/);
+ await roster.verifyHoliday({id:waiting.id,otp:otps[1].otp,...hr});
+ assert.equal((await calendar()).length,2);
+ await refused(roster.resendHoliday({id:waiting.id,login:'hr.one'}),409,/no longer waiting/);
+ assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misAccess:['Employee master'],misMobileAccess:[]}},{path:'/api/final-roster/holidays/resend',method:'POST'}),true);
+});
