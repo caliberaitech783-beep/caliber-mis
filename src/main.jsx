@@ -448,6 +448,9 @@ const storedSession = (() => {
   }
 })();
 let authToken = storedSession?.token || "";
+// An MIS login (every login Pulse-II's own sign-in page starts) is refused two addresses of the older Pulse screen, so the
+// screen does not ask them for it: the activity note below and /api/me/profile (7 Dec 2026).
+let currentMisLogin = storedSession?.permissions?.separateMisCredentials === true;
 let currentEmployeeName = storedSession?.name || "";
 // Browser failures reach the server log; see client-error-report.mjs.
 configureClientErrorReporting({ getToken: () => authToken });
@@ -484,12 +487,16 @@ const clientDeviceId = (() => {
 })();
 const clearStoredSession = () => {
   authToken = "";
+  currentMisLogin = false;
   currentEmployeeName = "";
   localStorage.removeItem("nerveCenterSession");
   sessionStorage.removeItem("nerveCenterSession");
 };
+// The server keeps no line of this note for any login: an "Activity" event is dropped before it is written
+// (auditEventHidden in server.mjs). For an MIS login the request was only refused, once at every page opened, printed
+// or downloaded; a tab's opening is counted by /api/tab-usage instead.
 const recordUserActivity = ({module = "Application", action = "Use application", targetReference = "", reason = ""} = {}) => {
-  if (!authToken) return;
+  if (!authToken || currentMisLogin) return;
   void fetch("/api/user-activity", {
     method: "POST",
     keepalive: true,
@@ -766,6 +773,7 @@ function Login({ onLogin, theme, toggleTheme }) {
   }, []);
   const saveSession = (data) => {
     authToken = data.token;
+    currentMisLogin = data.permissions?.separateMisCredentials === true;
     currentEmployeeName = data.name;
     const session = JSON.stringify({
       token: data.token,
@@ -11436,6 +11444,7 @@ function Normal({ logout, requests, requestsLoaded = true, requestsError = "", r
     return()=>{stop();loader.cancel();dashboardLoader.current=null;};
   },[session?.token,needsDedicatedDashboardFeed,section]);
   useEffect(() => {
+    if (session?.permissions?.separateMisCredentials) return undefined;
     let active = true;
     fetch("/api/me/profile", {headers: {Authorization: `Bearer ${session?.token || authToken}`}})
       .then((response) => (response.ok ? response.json() : Promise.reject()))
@@ -11681,7 +11690,7 @@ function App() {
   },[canOpenHr]);
   useEffect(()=>{
     const receive=event=>{const value=event.detail;if(!value?.token)return;
-      authToken=value.token;currentEmployeeName=value.name;
+      authToken=value.token;currentMisLogin=value.permissions?.separateMisCredentials===true;currentEmployeeName=value.name;
       localStorage.setItem('nerveCenterSession',JSON.stringify(value));sessionStorage.removeItem('nerveCenterSession');
       const loginUrl=new URL(window.location.href);loginUrl.searchParams.delete('login');window.history.replaceState(null,'',loginUrl.pathname+loginUrl.search+loginUrl.hash);
       setSharedSignedOut(false);setActive(LOGIN_LANDING_PAGE);setSession(value);
@@ -11721,7 +11730,8 @@ function App() {
   const [profileLocation, setProfileLocation] = useState("");
   const [profileDesignationKey, setProfileDesignationKey] = useState("");
   useEffect(() => {
-    if (!session?.token) return undefined;
+    // The address is refused to an MIS login, and nothing its screen draws uses the answer (7 Dec 2026).
+    if (!session?.token || session?.permissions?.separateMisCredentials) return undefined;
     let activeRequest = true;
     fetch("/api/me/profile", {headers: {Authorization: `Bearer ${session.token}`}})
       .then((response) => response.ok ? response.json() : Promise.reject())
