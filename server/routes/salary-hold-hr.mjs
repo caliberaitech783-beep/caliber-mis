@@ -15,6 +15,7 @@
 //  POST /api/integrations/hr/salary-hold/otp/verify {id,otp}
 //  POST /api/integrations/hr/salary-hold/release  {holdId}                              a Director's ✅ Release tap on Telegram
 //  GET  /api/integrations/hr/salary-hold/events?trailAfter=&runAfter=                   what to tell on Telegram (key only)
+//  GET  /api/integrations/hr/salary-hold/lpc?site=&month=&scheme=                       the saved sheet's lines for HR Pulse's LPC Salary (key only, read only)
 import {timingSafeEqual} from 'node:crypto';
 import {SALARY_HOLD_LOGINS,NAMED_DIRECTORS} from '../../shared/salary-approval.mjs';
 
@@ -92,5 +93,6 @@ export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_K
   audit(req,'Release a held salary from Telegram',`${result.calcNo} ${result.site} ${result.month} ${result.employeeId}`,{employee:result.name,remark:result.remark,toPay:result.toPay});
   res.json(result);
  }));
+ app.get(base+'/lpc',guard(false),wrap(async(req,res)=>{res.json(await approval.lpcSheet({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme}));}));
  app.get(base+'/events',guard(false),wrap(async(req,res)=>{res.json(await approval.events({trailAfter:req.query.trailAfter,runAfter:req.query.runAfter}));}));
 }
