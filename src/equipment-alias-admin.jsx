@@ -28,14 +28,16 @@ export function EquipmentAliasCell({aliases,record,onRevoke,canRevoke}){
 }
 
 export function EquipmentAliasRevokeDialog({session,alias,otpEnabled,approver,approverTelegramLinked,onDone,onDismiss}){
- const dialog=useRef(null),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[current,setCurrent]=useState(alias);
+ const dialog=useRef(null),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[current,setCurrent]=useState(alias),[revoked,setRevoked]=useState(false);
  useEffect(()=>{const node=dialog.current;if(node&&!node.open)node.showModal();return()=>{if(node?.open)node.close()}},[]);
  const direct=async()=>{setBusy(true);setError('');try{await aliasApi(session)('/api/equipment-aliases/'+alias.id,{reason},'DELETE');await onDone?.();onDismiss?.();}catch(e){setError(e.message)}finally{setBusy(false)}};
  return <dialog ref={dialog} className="scan-equipment-dialog scan-alias-dialog" aria-labelledby="alias-revoke-title" onCancel={event=>{event.preventDefault();onDismiss?.()}}><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={onDismiss}  aria-label="Close window">× Close</button></div>
   <h2 id="alias-revoke-title">Revoke equipment alias</h2>
   <p>Written <strong>{alias.writtenText}</strong> currently maps to <strong>{alias.equipmentDoor||'equipment '+alias.equipmentId}</strong>{alias.equipmentSite?' at '+alias.equipmentSite:''}. Revoking stops the written label resolving on new cards. Saved logbooks are not changed.</p>
   <p className="scan-alias-note">{aliasHover(alias)}</p>
-  {otpEnabled?<EquipmentAliasOtpPanel session={session} alias={current} purpose="revoke_alias" site={alias.equipmentSite||alias.site} approver={approver} approverTelegramLinked={approverTelegramLinked} onAlias={setCurrent} onApproved={async()=>{await onDone?.();onDismiss?.();}}/>
+  {/* The OTP was taken: the box leaves at once and the result stands in its place while the list is read again. */}
+  {revoked?<p className="logbook-message" role="status"><strong>Alias {alias.writtenText} revoked.</strong> The list is being read again. Nothing more needs to be done; close this window.</p>
+  :otpEnabled?<EquipmentAliasOtpPanel session={session} alias={current} purpose="revoke_alias" site={alias.equipmentSite||alias.site} approver={approver} approverTelegramLinked={approverTelegramLinked} onAlias={setCurrent} onApproved={()=>{setRevoked(true);void Promise.resolve(onDone?.()).catch(()=>{});}}/>
   :<><label>Reason (optional)<input type="text" maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="vlb-batch-actions"><button type="button" className="vlb-approval-primary" disabled={busy} onClick={direct}>{busy?'Revoking…':'Revoke alias'}</button></div></>}
   {error&&<p className="logbook-message error" role="alert">{error}</p>}
   <footer><button type="button" onClick={onDismiss}>Close</button></footer>

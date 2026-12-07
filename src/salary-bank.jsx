@@ -81,7 +81,7 @@ export function BankFile({ask,site,month,scheme,kind,ReportSection,onChanged}){
 }
 
 // Step 12: the hold salary ledger of the approved sheet, on the RHR screen.
-export function HoldLedger({ask,site,month,scheme,ReportSection,onChanged}){
+export function HoldLedger({ask,site,month,scheme,ReportSection,onChanged,said=''}){
  const label=RUN_SCHEME_LABEL[scheme]||'';
  const [data,setData]=useState(null),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(''),[turn,setTurn]=useState(0),[picked,setPicked]=useState(''),[otp,setOtp]=useState('');
  // "Search employee ID or name" (owner's deck, step 12): narrows the lines shown only.
@@ -90,7 +90,9 @@ export function HoldLedger({ask,site,month,scheme,ReportSection,onChanged}){
   ask(`/api/salary/ledger?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[turn]);
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
- if(!data)return <p className="cr-progress" role="status">Reading the hold salary ledger of {site.site}…</p>;
+ // A salary was released with the OTP: the page reads everything again, and the result stands here, where the box was.
+ const result=said?<p className="am-notice sa-otp-result" role="status"><strong>{said}</strong> Nothing more needs to be done.</p>:null;
+ if(!data)return <>{result}<p className="cr-progress" role="status">Reading the hold salary ledger of {site.site}…</p></>;
  if(!data.run||data.run.status!=='approved')return <p className="am-note">{data.run?`${data.run.calcNo} is ${String(data.run.stage||'').toLowerCase()}. `:`Office HR has not saved the ${label} salary calculation of ${site.site} for ${monthLabel(month)} yet. `}After the Director's approval every held salary moves to this ledger. Until then a hold is placed and released on Review and approval.</p>;
  const {run,rows,summary:s,released,can}=data,shown=rows.filter(row=>personMatches(row,query)),filtered=shown.length!==rows.length,total=subTotal(shown);
  const chosen=rows.find(r=>r.number===picked),request=chosen?data.requests.find(r=>r.number===chosen.number):null;
@@ -133,6 +135,7 @@ export function HoldLedger({ask,site,month,scheme,ReportSection,onChanged}){
       <button type="button" disabled={Boolean(busy)} onClick={()=>void askOtp('A new OTP was sent to the Directors.')}>Send a new OTP</button></div></>}
    </div>}
   </div>}
+  {result}
   {!can.release&&rows.length>0&&<p className="am-note">A held salary is released by the RHR or a Director of the location, with a Director's OTP{data.directors.length?` (${data.directors.join(', ')})`:''}.</p>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {released.length>0&&<ReportSection key="sb-released" reportKey="Released from the hold salary ledger" title={`Released from the ledger · ${site.site} · ${monthLabel(month)}`} category="salary-hold-released" recordDateFilter={false}

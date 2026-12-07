@@ -30,7 +30,7 @@ const trailNote=step=>{
  return step.remark||'';
 };
 
-export default function SalaryApproval({ask,site,month,scheme,ReportSection,onChanged}){
+export default function SalaryApproval({ask,site,month,scheme,ReportSection,onChanged,said=''}){
  const label=RUN_SCHEME_LABEL[scheme]||'';
  const [data,setData]=useState(null),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(''),[turn,setTurn]=useState(0);
  const [picked,setPicked]=useState(''),[remark,setRemark]=useState(''),[back,setBack]=useState({to:'',remark:''}),[reason,setReason]=useState(''),[otp,setOtp]=useState('');
@@ -40,7 +40,9 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
   ask(`/api/salary/review?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[turn]);
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
- if(!data)return <p className="cr-progress" role="status">Reading the sheet of {site.site}…</p>;
+ // The OTP of the approved sheet was taken: the page reads everything again, and the result stands here, where the box was.
+ const result=said?<p className="am-notice sa-otp-result" role="status"><strong>{said}</strong> Nothing more needs to be done.</p>:null;
+ if(!data)return <>{result}<p className="cr-progress" role="status">Reading the sheet of {site.site}…</p></>;
  const trailColumns=[{key:'at',label:'When',value:r=>stamp(r.at)},{key:'calcNo',label:'Calc no.',value:r=>r.calcNo},{key:'action',label:'Step',value:r=>TRAIL[r.action]||r.action},
   {key:'by',label:'By',value:r=>r.by,render:r=><span>{r.by}{r.role&&<span className="cr-sub">{r.role}</span>}</span>},{key:'employee',label:'Employee',value:r=>r.employeeId?`${r.employeeId} ${r.name}`:''},{key:'note',label:'Remark',value:trailNote}];
  const trail=<ReportSection key="sa-trail" reportKey="Salary approval trail" title={`Approval trail · ${label} · ${site.site} · ${monthLabel(month)}`} category="salary-trail" recordDateFilter={false}
@@ -104,6 +106,7 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
    </div>}
    {held&&!held.mine&&can.hold&&!can.release&&<p className="am-note">This hold was saved. Only a Director can release it, with an OTP, once the sheet is with the Director.</p>}
   </div>}
+  {result}
   {error&&<p className="cr-error" role="alert">{error}</p>}
   <div className="am-form">
    <h2>{run.status==='saved'?'RHR: save and pass':run.status==='rhr_passed'?'Director: approve':run.status==='approved'?'Approved for payment':'Sent back to Office HR'}</h2>

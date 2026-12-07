@@ -159,7 +159,9 @@ export function registerVlbBatchDeletions(app,{pool,protect,handle,ensure,sendOt
   const row=await transaction(async c=>{
    const r=await owned(c,req);if(r.operation!=='restore')fail('Batch deletion does not require OTP. Confirm the reviewed selection directly.',400);await fresh(c,req,r);
    // One OTP per approval: a delivered OTP stays valid for 10 minutes from sending, and every later request reuses it instead of issuing another.
-   if(r.delivered_at&&r.otp_hash&&r.attempts<5)return {...r,alreadySent:true};
+   // "Send the OTP again" (owner, 7 Dec 2026: "the resend option should be there") is the one request that issues another: asked with again, once a minute; the earlier OTP stops working.
+   const again=req.body.again===true&&Boolean(r.delivered_at);
+   if(!again&&r.delivered_at&&r.otp_hash&&r.attempts<5)return {...r,alreadySent:true};
    const age=(await c.query('SELECT EXTRACT(EPOCH FROM clock_timestamp()-$1::timestamptz)::int AS seconds',[r.otp_requested_at||null])).rows[0].seconds;
    if(r.otp_requested_at&&age<60)fail(`An OTP was sent ${age} seconds ago and is still being delivered. Wait ${60-age} more seconds, then request again.`,429);
    const hour=(await c.query("SELECT count(*)::int AS n,EXTRACT(EPOCH FROM clock_timestamp()-min(otp_requested_at))::int AS oldest FROM mis_vlb_batch_deletions WHERE actor=$1 AND otp_requested_at>clock_timestamp()-INTERVAL '1 hour'",[req.batchActor.login])).rows[0];
@@ -172,7 +174,7 @@ export function registerVlbBatchDeletions(app,{pool,protect,handle,ensure,sendOt
   try{const delivery=await sendOtp({to:deletionPhone(deletionSites(row.manifest)),sites:deletionSites(row.manifest),otp,requestId:row.id,count:Math.max(1,row.manifest.target?.records.length||row.manifest.original?.counts?.cards||row.manifest.counts?.cards||0)});if(!delivery?.sent||!delivery.messageId)throw Error('delivery');await pool.query('UPDATE mis_vlb_batch_deletions SET delivered_at=clock_timestamp() WHERE id=$1 AND otp_hash=$2',[row.id,digest(row.id,otp)]);}
   // A failed delivery releases the cooldown so the next attempt is not blocked, and does not count toward the hourly limit.
   catch{await pool.query('UPDATE mis_vlb_batch_deletions SET otp_hash=NULL,otp_requested_at=NULL,delivered_at=NULL WHERE id=$1 AND otp_hash=$2 AND completed_at IS NULL',[row.id,digest(row.id,otp)]).catch(()=>{});fail('WhatsApp OTP delivery failed. Nothing was changed. You can request the OTP again now.',503)}
-  res.json(otpStatus(row));
+  res.json({...otpStatus(row),...(req.body.again===true?{again:true}:{})});
  }));
  app.post('/api/vlb-batch-deletions/:id/confirm',...protect,handle(async(req,res)=>{
   const result=await transaction(async c=>{
