@@ -1276,6 +1276,7 @@ The rule:
   - the Audit Trail and User Activity workbooks (`Caliber Pulse-Audit-Trail-…`, `Caliber Pulse-User-Activity-…`, and any file whose code stands on an Audit Trail export run, whatever it is called): **only an MIS administrator** (`isMisAdministrator`: Login Details among the login's pages);
   - a ticket report, a fleet report of a site, a report of the Director bundle and its ZIP (`Caliber-Pulse-CRM-…`, `Caliber-Pulse-Fleet-…`, `director-…`, `caliber-pulse-director-reports-….zip`): **a login with the Reports menu** (`hasReportsMenu`), and an MIS administrator;
   - a file with a name no publisher gives: only an MIS administrator. A name nobody decided is the strictest kind, never the widest.
+- **Not cut to the sites of the login (owner, 7 Dec 2026).** After the release he was told that a report file is not cut to the sites of the login that opens it, and asked "Should a report link open only for logins of that report's site?"; he answered: **"Leave as is"**. So a login with the Reports menu that holds the link of another site's report, or of the Director bundle (all sites), gets the file. Do not cut a report file to the sites of a login unless the owner asks.
 - **What the person is told** (`REPORT_LINK_WORDS`): "This report opens only for an MIS administrator.", "This report opens only for a login that has the Reports menu.", "This report link has expired. Ask for the report to be sent again." (a link past its days; its file stays stored), "This report link is not known. Ask for the report to be sent again." A login that may not open a file is not told whether its link has expired.
 - **The file** is read from the store only after the rule has passed, and is sent as an attachment that no browser or proxy keeps (`Cache-Control: private, no-store`).
 - **Audit Trail.** Every request for a file is a line: module "Report links", action "Open a report link", who, the file's name, and Success, or Failed with the words the person was told. A try with no sign-in is a Failed line with the link's code and no name. Nothing of the file's content is kept. The address of a message writes no line: it hands out nothing.
@@ -1289,7 +1290,6 @@ The build's choices, not his rulings:
 
 - An MIS administrator opens every stored report file, also without the Reports page.
 - The Director bundle's reports and its ZIP are taken as "fleet and ticket reports": they open for a login with the Reports menu.
-- **A report file is not cut to the sites of the login that opens it.** A login with the Reports menu that holds the link of another site's report, or of the Director bundle (all sites), gets the file. His words do not say otherwise; cutting it is his to ask.
 - A login of the older Pulse screen (not an MIS login; the sign-in page of Pulse-II starts none): Admin and Super Admin as an MIS administrator, a login with the Reports tab or menu as a login with the Reports menu.
 - A hand-made try to start the Director bundle by a login that is not an MIS administrator is refused by the MIS login list, so its Audit Trail line has no name, like every request that list refuses.
 
