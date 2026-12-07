@@ -2,6 +2,7 @@
 //  GET  /api/final-roster/pay-lists?site=          the two lists of the site and the requests waiting for an OTP
 //  POST /api/final-roster/pay-lists                {kind,site,people:[{number}]}: the site's whole new list → an OTP
 //                                                  (both lists: Mohit Chadda and Manish Chadda, either; 5 Dec 2026), 60 minutes
+//  POST /api/final-roster/pay-lists/remove        {kind,site,number}: one person off the site's list → the same OTP (7 Dec 2026)
 //  POST /api/final-roster/pay-lists/verify         {id,otp}: the list is as uploaded; its PDF goes on Telegram to the people of
 //                                                  the sanction result (shared/sanction-results.mjs)
 //  GET  /api/final-roster/pay-lists/pdf?id=         the PDF of a sanctioned change (owner, 5 Dec 2026: "a PDF ... for every such OTP passed")
@@ -145,6 +146,24 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
    next.push({number,name:clean(here.name,120)});
   }
   if(problems.length)throw fail(400,`${problems.length} ${problems.length===1?'line is':'lines are'} not on the Employee Master list of ${at.site}: ${problems.slice(0,15).map(p=>`${p.employeeId||'?'} (${p.why})`).join(', ')}${problems.length>15?' …':''} Nothing was sent.`,{problems});
+  return askOtp({which,at,next,who,requestedName});
+ }
+ // One person off the list: the Delete button beside a row (owner's office, 7 Dec 2026). It is the same change as
+ // uploading the site's whole list without that person — one OTP of Mohit / Manish Chadda, the same PDF and the same
+ // result — only the file is built here. Who stays is NOT checked against Employee Master again: they were checked when
+ // they were added, and a person who has left the company must still be removable.
+ async function removeOne({kind,site,number,login,name}){
+  const at=place(site),which=kindOf(kind),who=lower(login),requestedName=clean(name,80)||who,target=payListNumber(number);
+  if(!target)throw fail(400,'Employee ID not understood.');
+  await ensure();
+  const on=await live(pool,which,at.siteKey),gone=on.find(p=>p.number===target);
+  if(!gone)throw fail(404,`CMPL${target} is not on the ${PAY_LISTS[which].label} of ${at.site}.`);
+  const kept=on.filter(p=>p.number!==target).map(p=>({number:p.number,name:p.name}));
+  return {...await askOtp({which,at,next:kept,who,requestedName}),removing:{number:gone.number,employeeId:gone.employeeId,name:gone.name}};
+ }
+ // The OTP for the site's new whole list, whether it came from an Excel or from one Delete button: what it adds and what
+ // it removes, to Mohit and Manish Chadda, 60 minutes. Nothing changes until it is entered (verify).
+ async function askOtp({which,at,next,who,requestedName}){
   const change=payListChange(await live(pool,which,at.siteKey),next);
   if(!change.added.length&&!change.removed.length)throw fail(409,`The ${PAY_LISTS[which].label} of ${at.site} is already the same as this file.`);
   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
@@ -219,7 +238,7 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
   const {rows}=await pool.query('SELECT kind,employee_number AS number FROM mis_pay_list_people WHERE site_key=$1 AND removed_at IS NULL',[at.siteKey]);
   return {noPh:new Set(rows.filter(r=>r.kind==='no-ph').map(r=>r.number)),messExempt:new Set(rows.filter(r=>r.kind==='mess-exempt').map(r=>r.number))};
  }
- return {ensure,read,request,verify,resend,forSite,pdf,sendResult};
+ return {ensure,read,request,removeOne,verify,resend,forSite,pdf,sendResult};
 }
 
 export function registerPayLists(app,{lists,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session)}){
@@ -232,6 +251,12 @@ export function registerPayLists(app,{lists,requireSession,requireAdministrator,
  app.post('/api/final-roster/pay-lists',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await lists.request({kind:body.kind,site,people:body.people,...who(req)}),w=result.waiting;
   audit(req,`Ask for the OTP to change the ${w.label}`,`${site} ${w.label}`,{total:w.total,added:w.added.map(p=>'CMPL'+p.number),removed:w.removed.map(p=>'CMPL'+p.number),sentTo:w.sentTo});
+  res.status(202).json(result);
+ }));
+ // The Delete button of one row: the same OTP as an upload, for a change that only takes this person off the list.
+ app.post('/api/final-roster/pay-lists/remove',...protect,wrap(async(req,res)=>{
+  const body=req.body||{},site=mine(req,body.site),result=await lists.removeOne({kind:body.kind,site,number:body.number,...who(req)}),w=result.waiting;
+  audit(req,`Ask for the OTP to take ${result.removing.employeeId} off the ${w.label}`,`${site} ${w.label}`,{total:w.total,removed:[result.removing.employeeId],name:result.removing.name,sentTo:w.sentTo});
   res.status(202).json(result);
  }));
  app.post('/api/final-roster/pay-lists/verify',...protect,wrap(async(req,res)=>{

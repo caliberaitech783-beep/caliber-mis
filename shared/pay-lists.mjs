@@ -5,7 +5,8 @@
 //                holiday worked is paid as the day worked, with no ex-gratia. The same as Site Staff (salaryLine, phPaid false).
 //   mess-exempt  "Mess exemption": the people of a site who pay no mess in salary. Sanctioned by the OTP of Mohit Chadda / Manish Chadda.
 // A list is uploaded as an Excel of Employee ID and Name and is the site's WHOLE list: who is new is added, who is not in
-// the file is removed. Nothing changes until the OTP is entered; every OTP is valid 60 minutes.
+// the file is removed. One person is taken off with the Delete button beside their row (7 Dec 2026), which asks for the
+// same OTP for the same list without them. Nothing changes until the OTP is entered; every OTP is valid 60 minutes.
 // Server: server/routes/pay-lists.mjs. Applied in the salary sheet: server/routes/salary.mjs → salaryLine.
 import {PH_OTP_NAME,PH_OTP_MINUTES} from './ph-master.mjs';
 import {otpPeopleNames} from './roster-correction.mjs';

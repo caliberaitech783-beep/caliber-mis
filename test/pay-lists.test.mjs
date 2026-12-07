@@ -22,7 +22,7 @@ test('the rule: two lists, both sanctioned by the OTP of Mohit or Manish Chadda,
  assert.deepEqual([change.added.map(p=>p.number),change.removed.map(p=>p.number),change.kept.map(p=>p.number)],[['103'],['101'],['102']]);
  const message=payListOtpText({kind:'no-ph',site:'Majri OC',requestedBy:'HR One',added:change.added,removed:change.removed,total:2,otp:'123456'});
  assert.match(message,/Pulse-II No-PH list\nMajri OC · 2 people after this change\nFor these people no public holiday is paid\.[\s\S]*Added: 1\n\+ CMPL103 Anil\nRemoved: 1\n− CMPL101 Ram[\s\S]*OTP: 123456\nValid 60 minutes/);
- for(const [method,path] of [['GET','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists/verify'],['POST','/api/final-roster/pay-lists/result']]){
+ for(const [method,path] of [['GET','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists'],['POST','/api/final-roster/pay-lists/remove'],['POST','/api/final-roster/pay-lists/verify'],['POST','/api/final-roster/pay-lists/result']]){
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misAccess:['Employee master'],misMobileAccess:[]}},{path,method}),true,path);
   assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misAccess:['Reports'],misMobileAccess:[]}},{path,method}),false,path);
  }
@@ -45,12 +45,12 @@ test('salary: a person on the No-PH list gets no PH at all, as Site Staff; a per
  assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/hrLoans:salaryHrLoans,payLists\}\);/);
 });
 
-const fixture=async({deliver=true,rhr=true}={})=>{
+const fixture=async({deliver=true,rhr=true,left=new Set()}={})=>{
  const db=new PGlite();
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
  const clock={now:Date.parse('2026-12-04T06:00:00Z')},otps=[];
- const person=(number,name,siteKey,listed=true)=>[number,[{number,name,designation:'Helper',master:'Employee master',listed,siteKeys:[siteKey]}]];
+ const person=(number,name,siteKey,listed=true)=>[number,[{number,name,designation:'Helper',master:'Employee master',listed:listed&&!left.has(number),siteKeys:[siteKey]}]];
  const lists=createPayLists({pool,now:()=>clock.now,
   readIndex:async()=>({byNumber:new Map([person('101','Ram Kumar','majri ob'),person('102','Sita Devi','majri ob'),person('103','Anil Yadav','majri ob'),person('201','Other Site','sasti ob'),person('104','Left Person','majri ob',false)])}),
   approvers:async()=>rhr?[{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'director.one'},{level:3,scope:'NCL',login:'rhr.ncl'}]:[],
@@ -98,6 +98,37 @@ test('the No-PH list: checked against Employee Master, the OTP to Mohit and Mani
  assert.deepEqual(kept.map(r=>[r.employee_number,r.removed_request]),[['101',next.id]],'who was removed, and by which request, is kept');
 });
 
+// One person off a list: the Delete button beside their row (owner's office, 7 Dec 2026). The same OTP and the same
+// record as an Excel of the whole list without them; a person who has left the company can still be taken off.
+test('Delete beside a row: one person off the list, with the same OTP',async t=>{
+ const left=new Set(),{db,lists,clock,otps,hr}=await fixture({left});
+ t.after(()=>db.close());
+ const all=(await lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'},{number:'102'},{number:'103'}],...hr})).waiting;
+ await lists.verify({id:all.id,otp:otps[0].otp,login:'mohitchadda',name:'Mohit Chadda'});
+ assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],['101','102','103']);
+ clock.now+=61_000;
+ await refused(lists.removeOne({kind:'no-ph',site:'Majri OC',number:'ABC',...hr}),400,/Employee ID not understood/);
+ await refused(lists.removeOne({kind:'no-ph',site:'Majri OC',number:'201',...hr}),404,/CMPL201 is not on the No-PH list of Majri OC/);
+ await refused(lists.removeOne({kind:'no-ph',site:'Sasti OC',number:'101',...hr}),404,/not on the No-PH list of Sasti OC/);
+ await refused(lists.removeOne({kind:'no-ph',site:'Nowhere',number:'101',...hr}),400,/Choose a site/);
+ await refused(lists.removeOne({kind:'other',site:'Majri OC',number:'101',...hr}),400,/No-PH list or the Mess exemption list/);
+ // CMPL103 has left the company, so an Excel of the whole list is refused for him; the Delete button still works.
+ left.add('103');
+ await refused(lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'},{number:'102'},{number:'103'}],...hr}),400,/CMPL103 \(Not in Employee Master\.\)/);
+ const one=await lists.removeOne({kind:'no-ph',site:'Majri OC',number:'CMPL103',...hr});
+ assert.deepEqual([one.removing.employeeId,one.removing.name,one.waiting.label,one.waiting.total,numbers(one.waiting.added),numbers(one.waiting.removed),one.waiting.sentTo],
+  ['CMPL103','Anil Yadav','No-PH list',2,[],['103'],['mohitchadda','manishchadda']]);
+ assert.match(otps.at(-1).message,/Majri OC · 2 people after this change[\s\S]*Added: 0\nRemoved: 1\n− CMPL103 Anil Yadav/);
+ assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],['101','102','103'],'asked is not sanctioned: he is still on the list');
+ const done=await lists.verify({id:one.waiting.id,otp:otps.at(-1).otp,login:'manishchadda',name:'Manish Chadda'});
+ assert.deepEqual([done.label,done.site,done.total,done.added,done.removed],['No-PH list','Majri OC',2,0,1]);
+ assert.deepEqual([...(await lists.forSite('Majri OC')).noPh],['101','102']);
+ const state=await lists.read({site:'Majri OC'});
+ assert.deepEqual([numbers(state.lists['no-ph']),state.waiting,state.done.map(d=>[d.removed,d.sanctionedBy])],[['101','102'],[],[[1,'Mohit Chadda / Manish Chadda'],[0,'Mohit Chadda / Manish Chadda']]]);
+ const off=(await db.query('SELECT employee_number,removed_request FROM mis_pay_list_people WHERE removed_at IS NOT NULL')).rows;
+ assert.deepEqual(off.map(r=>[r.employee_number,r.removed_request]),[['103',one.waiting.id]],'who was taken off, and by which request, is kept');
+});
+
 test('the Mess exemption list goes only to Mohit and Manish Chadda; a newer file replaces the one waiting; the OTP lasts 60 minutes',async t=>{
  const {db,lists,clock,otps,hr}=await fixture();
  t.after(()=>db.close());
@@ -138,6 +169,8 @@ test('the screens: the lists panel on the roster page, and the salary sheet says
  const page=readFileSync(new URL('../src/final-roster.jsx',import.meta.url),'utf8'),panel=readFileSync(new URL('../src/pay-lists.jsx',import.meta.url),'utf8'),sheet=readFileSync(new URL('../src/salary-processing.jsx',import.meta.url),'utf8');
  assert.match(page,/No-PH list · Mess exemption list/);assert.match(page,/<PayLists ask=\{ask\}/);
  assert.match(panel,/\/api\/final-roster\/pay-lists\/verify/);assert.match(panel,/Send OTP to \$\{list\.otpName\}/);
+ assert.match(panel,/\/api\/final-roster\/pay-lists\/remove/);assert.match(panel,/fr-paylists-delete[\s\S]*'Sending…':'Delete'/,'a Delete button beside every row');
+ assert.match(readFileSync(new URL('../server/routes/pay-lists.mjs',import.meta.url),'utf8'),/app\.post\('\/api\/final-roster\/pay-lists\/remove'/);
  assert.match(sheet,/Mess exemption list/);assert.match(sheet,/No-PH list/);
 });
 

@@ -226,7 +226,7 @@ export function misRequestAllowed(session,req){
   if(route==='/api/final-roster/holidays')return read||req.method==='POST';
   if(/^\/api\/final-roster\/holidays\/\d{1,18}$/.test(route))return req.method==='DELETE';
   if(route==='/api/final-roster/pay-lists')return read||req.method==='POST';
-  if(route==='/api/final-roster/pay-lists/verify'||route==='/api/final-roster/pay-lists/resend')return req.method==='POST';
+  if(route==='/api/final-roster/pay-lists/remove'||route==='/api/final-roster/pay-lists/verify'||route==='/api/final-roster/pay-lists/resend')return req.method==='POST';
   if(route==='/api/final-roster/pay-lists/pdf')return read;
   if(route==='/api/final-roster/pay-lists/result')return req.method==='POST';
   if(route==='/api/final-roster/staff-ot')return req.method==='PUT';
