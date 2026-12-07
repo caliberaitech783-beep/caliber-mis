@@ -30,9 +30,10 @@ test('the rule: two lists, both sanctioned by the OTP of Mohit or Manish Chadda,
 
 test('salary: a person on the No-PH list gets no PH at all, as Site Staff; a person on the Mess exemption list pays no mess',()=>{
  const master={scheme:'FIX',skill:'',fixedSalary:30000,ptState:'None',messUnit:'day',messAmount:100,pfApplicable:false};
- // November: 22 days worked from 9 Nov, the PH of 8 Nov paid by the roster (PH-P): 23 payable days.
+ // November: 22 days worked from 9 Nov, the PH of 8 Nov paid by the roster (PH-P): 23 payable days, the PH-P paid as
+ // ex-gratia, not in the salary (owner, 7 Dec 2026).
  const roster={payableDays:23,phPaid:1,phWorkedDays:0},usual=salaryLine({master,roster,month:'2026-11'}),noPh=salaryLine({master,roster,month:'2026-11',noPh:true});
- assert.deepEqual([usual.payableDays,usual.phDays,usual.earning,usual.noPh],[23,1,23000,undefined]);
+ assert.deepEqual([usual.payableDays,usual.phDays,usual.phPaidDays,usual.earning,usual.exGratia,usual.noPh],[22,1,1,22000,1000,undefined]);
  assert.deepEqual([noPh.payableDays,noPh.phDays,noPh.phNotPaid,noPh.earning,noPh.noPh],[22,0,1,22000,true],'on duty from 9 Nov with Diwali on 8 Nov: paid only for the days worked');
  // A holiday worked: one day for the work, and no ex-gratia for a person on the list.
  const worked={payableDays:23,phPaid:0,phWorkedDays:1},paid=salaryLine({master,roster:worked,month:'2026-11'}),listed=salaryLine({master,roster:worked,month:'2026-11',noPh:true});
