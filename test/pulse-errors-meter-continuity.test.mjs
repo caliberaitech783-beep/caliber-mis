@@ -2,7 +2,7 @@
 // 230.61 to 230.68, Shift C 23068 to 23075. A card's meters must join the vehicle's neighbouring cards.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {meterNeighbours,meterContinuityIssues,assertMeterContinuity,METER_NEIGHBOUR_SQL} from '../server/rules/vlb-meter-continuity.mjs';
+import {meterNeighbours,meterContinuityIssues,meterContinuityCheck,assertMeterContinuity,METER_NEIGHBOUR_SQL} from '../server/rules/vlb-meter-continuity.mjs';
 
 const card=(id,cardShift,openingHmr,closingHmr,openingKmr=1000,closingKmr=1040,bookDate='2026-12-01')=>({id,book_no:'VLB/'+id,data:{bookDate,cardShift,assetId:118,openingHmr,closingHmr,openingKmr,closingKmr}});
 const a=card(2132,'I',23056,23061,1000,1040),c=card(7224,'III',23068,23075,1080,1120);
@@ -70,9 +70,43 @@ test('the save check runs for December book dates and leaves November cards alon
  assert.equal(calls.length,0);
 });
 
-test('the first December card must continue from the 30 November closing',async()=>{
+// 2 Dec 2026 (option B): a gap against a November card is a warning kept on the card, not a block.
+test('the first December card saves with a warning when it does not join the 30 November closing',async()=>{
  const november=card(1,'III',23050,23058,900,950,'2026-11-30');
  const client={query:async()=>({rows:[november]})};
- await assert.rejects(assertMeterContinuity(client,card(0,'I',23061,23068,950,990).data),/Opening HMR 23061 does not continue from closing HMR 23058 on VLB\/1 \(30-11-26, Shift C\)/);
- await assert.doesNotReject(assertMeterContinuity(client,card(0,'I',23058,23065,952,990).data));
+ const data=card(0,'I',23061,23068,950,990).data;
+ const warnings=await assertMeterContinuity(client,data);
+ assert.equal(warnings.length,1);
+ assert.deepEqual({...warnings[0],message:undefined},{meter:'Hmr',side:'previous',bookNo:'VLB/1',bookDate:'2026-11-30',reading:23061,neighbourReading:23058,difference:3,message:undefined});
+ assert.match(warnings[0].message,/^Saved with a warning \(November card\): Opening HMR 23061 does not continue from closing HMR 23058 on VLB\/1 \(30-11-26, Shift C\)/);
+ assert.doesNotMatch(warnings[0].message,/meter fault approval/);
+ assert.deepEqual(data.meterContinuityWarnings,warnings,'the warning is saved on the card');
+ const joined={...card(0,'I',23058,23065,952,990).data,meterContinuityWarnings:warnings};
+ assert.deepEqual(await assertMeterContinuity(client,joined),[]);
+ assert.equal('meterContinuityWarnings' in joined,false,'a re-save that joins clears the old warning');
+});
+
+test('Sasti OC MH34BZ6241: the 30 November KMR 396359 no longer blocks the 1 December card',async()=>{
+ const november=card(26,'II',0,0,396000,396359,'2026-11-30');
+ const client={query:async()=>({rows:[november]})};
+ const data=card(0,'Night',0,0,39704,39723.1).data;
+ const warnings=await assertMeterContinuity(client,data);
+ assert.equal(warnings.length,1);assert.equal(warnings[0].meter,'Kmr');assert.equal(warnings[0].difference,356655);
+});
+
+test('a gap between two December cards still blocks, even when a November card is also a neighbour',async()=>{
+ const november=card(1,'III',23050,23058,900,950,'2026-11-30'),december=card(3,'II',23070,23080,990,1040,'2026-12-01');
+ const client={query:async()=>({rows:[november,december]})};
+ await assert.rejects(assertMeterContinuity(client,card(0,'I',23061,23068,950,990).data),/Closing HMR 23068 does not meet opening HMR 23070 on VLB\/3/);
+ const near={previous:november,next:december};
+ const {issues,warnings}=meterContinuityCheck(card(0,'I',23061,23068,950,990).data,near);
+ assert.equal(issues.length,1);assert.equal(warnings.length,1);
+ assert.deepEqual(meterContinuityIssues(card(0,'I',23061,23068,950,990).data,near),issues);
+});
+
+test('a November card is still not checked and gets no warning field',async()=>{
+ const client={query:async()=>{throw new Error('not read');}};
+ const data={...card(0,'II',1,2,1,2,'2026-11-30').data,meterContinuityWarnings:[{message:'old'}]};
+ assert.deepEqual(await assertMeterContinuity(client,data),[]);
+ assert.equal('meterContinuityWarnings' in data,false);
 });
