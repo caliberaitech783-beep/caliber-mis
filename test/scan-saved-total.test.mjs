@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {awaitsSaveConfirmation} from '../shared/scan-auto-save.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {applySavedScanCard,scanBatchReport} from '../shared/scan-batch-report.mjs';
@@ -29,7 +30,7 @@ test('all valid cards drain in one pass even with a card missing breakdown hours
   const id=calls.length,scanCardId=path.split('/')[3];
   return {record:{id,book_no:'BOOK-'+id,data:{scanCardId,scanBatchId:'batch',totalTrips:1}}};
  };
- const scope={reviewPage:true,showDetails:true,activeRef:{current:'batch'},contextBlocked:false,options:{},dirty:false,busy:false,fleetBusy:false,connectionError:'',savingRef:{current:false},uploadingRef:{current:false},bdFetchUnavailable:{current:true},cards:rows,card:rows[0],bdFallbackMissing:true,kind:'vehicle',lmv:false,canAutoSaveScanCard:()=>true,autoSaveAttempts:{current:new Set()},autoSavingRef:{current:null},autoSavePaused:{current:false},setAutoSaveWait:()=>{},autoSaveWithBusyRetry,isBusyAutoSaveError,busyAutoSaveStoppedMessage,setAutoSaving:()=>{},api,setCards:fn=>{rows=fn(rows);},applySavedScanCard,setResults:()=>{},setArchiveResult:()=>{},setNotice:()=>{},load:async id=>{calls.push('load '+id);},list:async()=>{calls.push('list');},selectedCardRef:{current:'blocked'},setPulseHours:()=>{},setPulseHoursError:()=>{},setAutoSaveError:()=>{}};
+ const scope={reviewPage:true,showDetails:true,activeRef:{current:'batch'},contextBlocked:false,options:{},dirty:false,busy:false,fleetBusy:false,connectionError:'',savingRef:{current:false},uploadingRef:{current:false},bdFetchUnavailable:{current:true},cards:rows,card:rows[0],bdFallbackMissing:true,kind:'vehicle',lmv:false,canAutoSaveScanCard:()=>true,awaitsSaveConfirmation,autoSaveAttempts:{current:new Set()},autoSavingRef:{current:null},autoSavePaused:{current:false},setAutoSaveWait:()=>{},autoSaveWithBusyRetry,isBusyAutoSaveError,busyAutoSaveStoppedMessage,setAutoSaving:()=>{},api,setCards:fn=>{rows=fn(rows);},applySavedScanCard,setResults:()=>{},setArchiveResult:()=>{},setNotice:()=>{},load:async id=>{calls.push('load '+id);},list:async()=>{calls.push('list');},selectedCardRef:{current:'blocked'},setPulseHours:()=>{},setPulseHoursError:()=>{},setAutoSaveError:()=>{}};
  new Function(...Object.keys(scope),body)(...Object.values(scope));
  await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(calls,['/api/scan-cards/okay/auto-save','/api/scan-cards/also-okay/auto-save']);

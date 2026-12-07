@@ -61,6 +61,8 @@ test('complete cards post independently without approval; retries, validation an
  const duplicate=await add(3,valid);assert.equal((await call(duplicate)).status,409);
  const warning=await add(4,{...vehicle(8),aFormNo:'77',closingHmr:9});
  const corrected=await fetch('http://127.0.0.1:'+server.address().port+'/api/scan-cards/'+warning,{method:'PUT',headers:{Authorization:'admin','Content-Type':'application/json'},body:JSON.stringify({revision:1,action:'save',draft:{...vehicle(8),aFormNo:'77',meterCorrectionHistory:[]}})});assert.equal(corrected.status,200,await corrected.text());
+ // The correction is marked on the card: the screen leaves such a card for the person to save.
+ const marked=(await db.query('SELECT raw_fields FROM mis_scan_cards WHERE id=$1',[warning])).rows[0].raw_fields;assert.equal(marked.correctionPending.by,'test-admin');assert.ok(marked.extractionDraft,'the original reading is kept');
  const fixed=await call(warning,2);assert.equal(fixed.status,200,JSON.stringify(fixed));
  const audit=fixed.data.record.data.meterCorrectionHistory;assert.equal(audit.length,1);assert.equal(audit[0].before.closingHmr,9);assert.equal(audit[0].after.closingHmr,6);assert.match(audit[0].issues.closingHmr,/maximum.*8/);assert.equal(audit[0].by,'test-admin');
  const persisted=(await db.query('SELECT data FROM mis_log_books WHERE id=$1',[fixed.data.record.id])).rows[0].data;assert.deepEqual(persisted.meterCorrectionHistory,audit);

@@ -7,6 +7,10 @@ import {manualScanIssues} from '../src/scan-manual-fields.mjs';
 const OPTIONAL_WARNINGS=[/^No Work Order selected\./,/^Batch values applied\./,/^Sheet \d+\/\d+ of this trip card: /,/^Shift continuation: /];
 export const blockingScanWarnings=warnings=>(warnings||[]).filter(message=>!OPTIONAL_WARNINGS.some(pattern=>pattern.test(String(message))));
 
+// A card a person corrected (raw_fields.correctionPending, written with the saved corrections) is not
+// saved by the automatic save, even once its values pass: it stays open until Save is pressed.
+export const awaitsSaveConfirmation=card=>Boolean(card?.raw_fields?.correctionPending)&&!['posted','rejected','approved'].includes(card.status);
+
 export function canAutoSaveScanCard(card,kind,options=null,lmv=false){
  if(!card||!['review','approved'].includes(card.status)||!card.checks||card.context_mismatch?.length||card.raw_fields?.fleetBlock||card.raw_fields?.fleetRejection)return false;
  if(card.raw_fields?.fleetReview&&scanFleetBlockingMessage(card))return false;
