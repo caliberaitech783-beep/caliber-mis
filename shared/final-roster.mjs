@@ -71,6 +71,8 @@ const MARK=new Map(MARKS.map(m=>[m.mark,m]));
 export const markInfo=mark=>MARK.get(mark)||null;
 /** The code shown for a mark: PL for paid leave (L), L for leave without pay (LWP), else the mark. */
 export const showMark=mark=>MARK.get(mark)?.show||mark||'';
+/** The code shown for a day: its own `show` when it has one (a Biometric Exception Master holiday: PH), else showMark. */
+export const dayShown=day=>text(day?.show)||showMark(day?.mark);
 export const paidShare=mark=>MARK.get(mark)?.paid||0;
 export const isOpenMark=mark=>Boolean(MARK.get(mark)?.open);
 
@@ -447,11 +449,23 @@ export function creditHolidays(marks,days,before=null,joinedOn='',joinedFrom=JOI
 // the roster now shows it: a holiday not worked (PH, PH-P) is A, a holiday worked (PH-W) is P, one day, no PH day.
 // A holiday inside paid leave stays PL (holidayInLeave, hard rule of 5 Dec 2026). Applied after creditHolidays.
 const NO_PH_MARK=Object.freeze({'PH':'A','PH-P':'A','PH-W':'P'});
+// Biometric Exception Master (caliber-hr; owner, 7 Dec 2026: "make PH not applicable for exception users ... no extra for
+// worked or not worked ... it should show PH in roster", and for Site Staff "Pay nothing"). Other staff on HR Pulse's
+// exception list are present every day with no punch asked, so their public holiday is neither worked nor earned by the
+// days around it: it is shown PH and paid as a PH-P, one day (never PH-W, the working day + the PH). Site Staff's salary
+// pays no PH-P (salaryLine phPaid), so nothing. exceptions: [{number,from,to}] from HR Pulse's leave-od feed ('' to = open).
+export const exceptionOn=(exceptions,number,date)=>(exceptions||[]).some(x=>text(x.number)===number&&text(x.from)<=date&&(!text(x.to)||date<=text(x.to)));
+const EXCEPTION_HOLIDAY=new Set(['PH','PH-W']);
+export function exceptionHoliday(day,holiday){
+ if(!EXCEPTION_HOLIDAY.has(day?.mark))return day;
+ const {onDuty,vtc,...rest}=day;
+ return {...rest,mark:'PH-P',show:'PH',exceptionPh:true,ot:0,note:`${text(holiday?.name)||'Public holiday'}: on HR Pulse's Biometric Exception Master, PH not applicable: one day, no extra whether worked or not`};
+}
 export function noPhDays(marks){
  const out={};
  for(const [date,day] of Object.entries(marks||{})){
   const mark=NO_PH_MARK[day?.mark];
-  out[date]=mark?{...day,mark,noPh:true,phMark:day.mark,note:`${text(day.note)} · on the site's No-PH list: ${mark==='A'?'holiday not worked is A':'holiday worked is P, one day'}`}:day;
+  out[date]=mark?{...day,mark,show:'',noPh:true,phMark:day.mark,note:`${text(day.note)} · on the site's No-PH list: ${mark==='A'?'holiday not worked is A':'holiday worked is P, one day'}`}:day;
  }
  return out;
 }
@@ -519,7 +533,7 @@ const openIssues=counts=>MARKS.filter(m=>m.open).reduce((sum,m)=>sum+(counts[m.m
 //           first working day is not paid (creditHolidays). With no HR Pulse date, 1 Nov 2026 is assumed (owner,
 //           4 Dec 2026: joining date only from HR Pulse; shared/joining-date.mjs). Every line says its date and source.
 export function buildRoster({site,month,today,people=[],duties=[],presence=[],locked=new Set(),punches=[],finalAttendance=[],holidays=[],driverHolidays=[],odStaff=[],sanctions=[],corrections=[],otEdits=[],staffOt=[],leaves=[],leaveRule=null,leaveOpening=new Map(),plBalances=new Map(),plBalancesRead=true,
- vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],noPh=new Set(),rules=STAFF_RULES,env=process.env}){
+ vtcDays=[],gatePasses=[],gatePassRule=null,monthBefore=new Map(),workType='OB',lockedPunches=[],joinings=[],noPh=new Set(),exceptions=[],rules=STAFF_RULES,env=process.env}){
  const presentUpTo=presentUntil(env),plMax=plMonthMax(env),hdPresent=halfDayPresentOn(env);
  const balanceFrom=plBalanceFrom(env),onBalance=Boolean(balanceFrom)&&month>=balanceFrom;
  const shortLimit=text(workType||'OB').toUpperCase()==='OB'?shortPunchHours(env):0;
@@ -608,6 +622,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
     if(day.plCapped&&account&&day.leaveId)account.unpay(day.leaveId);
     if(day.mark==='L')plTaken++;
    }
+   // A public holiday of a person on HR Pulse's Biometric Exception Master: PH, one day, no extra (exceptionHoliday).
+   if(category===STAFF&&holiday&&exceptionOn(exceptions,number,date))day=exceptionHoliday(day,holiday);
    if(account)account.present(day.mark);
    const passes=gateOf.get(number+'|'+date)||[];
    if(passes.length){
