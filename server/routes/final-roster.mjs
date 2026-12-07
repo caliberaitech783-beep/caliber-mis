@@ -41,7 +41,7 @@ import {personChanges} from '../../shared/salary-rerun.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
 import {otEditMonth,otEditRefusal,cardOtOf} from '../../shared/roster-ot-edit.mjs';
-import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,ROSTER_FIRST_MONTH,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore} from '../../shared/final-roster.mjs';
+import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,ROSTER_FIRST_MONTH,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore,presenceMakesDriver} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_public_holidays(id BIGSERIAL PRIMARY KEY,holiday_date DATE NOT NULL,name TEXT NOT NULL,scope TEXT NOT NULL,
@@ -279,7 +279,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    lockedDates(siteKey,site,range),holidays(pool,range),liveSanctions(pool,siteKey,range),liveStaffOt(pool,siteKey,month),staffOd(siteKey,range)]);
   const here=line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
-  const onCard=new Set([...duties,...presence].map(lineNumber).filter(Boolean));
+  // Punches are read for everyone but drivers and operators; a standalone "Present — 0 trips" makes nobody a driver.
+  const onCard=new Set([...duties,...presence.filter(presenceMakesDriver)].map(lineNumber).filter(Boolean));
   const punchNumbers=people.map(p=>p.number).filter(number=>!onCard.has(number));
   const [read,finalRead]=started?await Promise.all([
    punchDays({site,from:range.from,to,numbers:punchNumbers}),
