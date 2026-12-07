@@ -330,8 +330,10 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  const body={bookDate:batch.report_date,bookDateSource:'batch',location:displaySiteName(batch.site),assetId:String(assetId),employeeId:nonWorking&&!text(input.employeeId)?null:text(input.employeeId),shiftId:shift.id,shiftHours:hours,manualShift:input.manualShift,
   workOrderId:batch.work_order_id,jobDetails:input.jobDetails,openingHmr:opening??(nonWorking?0:''),closingHmr:closing??(nonWorking?(opening??0):''),jobCardNo:text(input.jobCardNo),remark:text(input.remark),timeMode:'without',
   manualBreakdownHours:(status==='breakdown'&&!pulse?input.manualBreakdownHours:breakdownHours)??'',shiftStatus:status,statusReason:text(input.statusReason),breakdownDetails:Array.isArray(input.breakdownDetails)?input.breakdownDetails:undefined,
-  idleHoursEntered:num(input.idleHours),batchId:batch.id,fleetTrips:elbTripCount(row),bookShiftCode:batch.shift};
- const data=await ops.resolve(client,'equipment',body,{...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift,savedShift});
+  idleHoursEntered:num(input.idleHours),meterGapReasons:input.meterGapReasons,batchId:batch.id,fleetTrips:elbTripCount(row),bookShiftCode:batch.shift};
+ // The saved card this entry saves again (also a relief card sent twice): its reading is not compared with itself.
+ const gapRecordId=additional?(input.requestKey?(await client.query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL',[input.requestKey])).rows[0]?.id??null:null):row.logbook_id||null;
+ const data=await ops.resolve(client,'equipment',body,{...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift,savedShift,gapRecordId});
  Object.assign(data,{shiftStatus:status,statusReason:body.statusReason,fleetTrips:elbTripCount(row),batchId:batch.id,bookShiftCode:batch.shift,entrySource:'batch-fleet'});
  if(workingHours!==null)data.totalWorkingHmr=workingHours;
  if(pulse){

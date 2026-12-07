@@ -1,3 +1,4 @@
+import {gapSummary} from './meter-gap.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteName} from './region-scope.mjs';
 import {vlbRecordShift} from './vlb-batch-format.mjs';
@@ -35,7 +36,7 @@ export function meterCards(records){
  return (records||[]).filter(r=>r?.data?.bookDate).map(r=>{const d=r.data;return {
   id:String(r.id),bookNo:r.book_no,date:d.bookDate,shift:vlbRecordShift(d),site:displaySiteName(d.location),canonicalSite:canonicalSiteName(d.location),
   door:text(d.door),assetId:text(r.asset_id??d.assetId),driver:text(d.employeeName),driverId:text(d.caliberId||d.employeeId),
-  openingKmr:num(d.openingKmr),closingKmr:num(d.closingKmr),openingHmr:num(d.openingHmr),closingHmr:num(d.closingHmr),source:d.scanCardId?'Scan':'Manual'};});
+  openingKmr:num(d.openingKmr),closingKmr:num(d.closingKmr),openingHmr:num(d.openingHmr),closingHmr:num(d.closingHmr),source:d.scanCardId?'Scan':'Manual',gapReason:gapSummary(d.meterGaps)};});
 }
 
 export function buildMeterContinuityReport({records=[],from='',to='',kmTolerance=DEFAULT_TOLERANCE.kmTolerance,hourTolerance=DEFAULT_TOLERANCE.hourTolerance,assets=[]}={}){
@@ -57,7 +58,7 @@ export function buildMeterContinuityReport({records=[],from='',to='',kmTolerance
    const kmClass=prev?classify(kmGap,kmTolerance):'no-previous',hourClass=prev?classify(hourGap,hourTolerance):'no-previous';
    const status=prev?worst(kmClass,hourClass):'no-previous';
    rows.push({id:card.id,date:card.date,shift:card.shift,site:card.site,door:card.door,driver:card.driver,driverId:card.driverId,source:card.source,bookNo:card.bookNo,
-    previousBookNo:prev?.bookNo||'',previousDate:prev?.date||'',previousShift:prev?.shift||'',previousClosingKmr:prev?.closingKmr??null,openingKmr:card.openingKmr,kmGap,kmClass,
+    gapReason:card.gapReason||'',previousBookNo:prev?.bookNo||'',previousDate:prev?.date||'',previousShift:prev?.shift||'',previousClosingKmr:prev?.closingKmr??null,openingKmr:card.openingKmr,kmGap,kmClass,
     previousClosingHmr:prev?.closingHmr??null,openingHmr:card.openingHmr,hourGap,hourClass,status,statusLabel:CLASS_LABELS[status]});
   });
  }

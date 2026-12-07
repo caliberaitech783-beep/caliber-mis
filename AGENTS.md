@@ -1375,3 +1375,24 @@ Owner, 7 December 2026, with a photo of the notice showing only Later: "give the
 - The notice (`src/site-update-notice.jsx`) has **Reload now** and **Later**. Reload now asks "Unsaved entries on this page will be lost. Reload now?" and reloads the same address only on yes, so the sign-in, page, batch and card stay.
 - The page never reloads by itself (rule of 11 Nov 2026, kept). Later hides the notice for that release only.
 - `test/site-update-notice.test.mjs` and `test/desktop-interaction-followups.test.mjs` check it.
+
+# A reading that does not continue from the previous card: the difference and its reason (7 December 2026)
+
+Owner, 7 December 2026, "MIS Discussion Points & Solutions", Sl. No. 12 (Dudhichua West): a tipper breaks down at closing HMR 100, its engine is kept running in the garage or it is driven 2 km to the workshop, and the next shift's card opens at 102. "Whenever there is a mismatch ... take the difference ... That difference should be put in a separate column, and beside it there should be 5 to 10 types of reasons, which my team will give to you ... the user will select one and be allowed to move ahead." Asked four things, he chose:
+
+- which gaps: **"Forward and backward"** (an opening above or below the previous card's closing);
+- a limit: **"Limit, OTP above it"**: a reason passes up to 10 hours on an hour meter and 50 km on KMR (`GAP_LIMIT`); a bigger gap still needs the meter fault OTP;
+- the reasons: **"Start list, editable"**: a starting list until his team sends theirs, edited by an MIS administrator on a screen;
+- the books: **"All four books"** (VLB, LMV, ELB, DLB).
+
+The rule:
+
+- **The difference** is the card's opening less the previous card's closing, per meter (+2 after the garage; negative when the card opens below it). The previous card and the meters compared are those of the Previous readings panel (`shared/previous-readings.mjs`). A KMR within 2 km is still no difference (R2, 1 Dec 2026); an hour meter must be the same reading.
+- **Entry.** On the four manual screens (VLB / LMV form, ELB Manual machine entry, Drill Log Book) the Previous readings panel shows, for each meter that does not continue, the difference and a **Reason for the difference** list; **Other** asks a written remark (at least 5 letters). On a scanned card the same box is on the review page (`src/meter-gap-scan.jsx`). The save refuses a difference with no reason, naming the meter, the two readings and the difference.
+- **Kept on the card** as `meterGaps` (meter, opening, previous closing and its book, difference, unit, reason, remark, `overLimit`). Meter Continuity Report shows it in the column **Reason for the difference**.
+- **VLB** (duty dates from 1 Dec 2026, as before): a difference from the previous card within the limit passes with a reason; above the limit a reason cannot pass it, and the meter fault OTP is the way, as before. The check against the NEXT card (a card entered late, between two saved cards) is unchanged: no reason passes it.
+- **LMV, ELB, DLB** had no check against the previous card. Theirs starts with duty dates from 8 Dec 2026 (`GAP_BOOKS_FROM`), on new cards only; a saved card saved again is not checked, and an ELB saved with a not-working status is not checked. These are the build's choices.
+- **Above the limit on LMV, ELB, DLB:** the meter fault OTP exists only for VLB, so there the card is saved with its reason and marked `overLimit` (shown "above the limit" in the report). This is the build's choice, told to the owner; he has not ruled whether the OTP should be extended to these books.
+- **The reason list**: `mis_meter_gap_reasons` (one row), `GET / PUT /api/log-book-meter-gap-reasons`; only an MIS administrator saves it (at most 15 reasons; Other is always offered and is not in the list). It is edited at the bottom of Meter Continuity Report (`src/meter-gap-reasons-editor.jsx`). The starting list (`DEFAULT_GAP_REASONS`) is the build's, until the owner's team sends theirs: engine run during repair in workshop, driven to workshop / garage, trial run after repair, shifted inside the site (not on a trip), fuelling / washing / servicing run, meter replaced or reset, previous card reading wrong (to be corrected). A card keeps the reason it was saved with when the list changes.
+- Found while building: `/api/log-book-previous-readings` was not on the MIS allow-list, so the Previous readings panel was refused for every MIS login. It and the reasons address are now allowed for the log book, scan and Reports pages (`shared/mis-application-access.mjs`).
+- `shared/meter-gap.mjs` holds the rule, `server/rules/meter-gap.mjs` the save check (`keepOpeningGaps`, called from the log book save and the DLB save in `server/routes/log-book.mjs`), `server/rules/vlb-meter-continuity.mjs` the VLB check, `server/routes/meter-gap-reasons.mjs` the list, `src/previous-readings.jsx` the box; `test/meter-gap.test.mjs` checks it.

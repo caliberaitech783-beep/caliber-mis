@@ -19,6 +19,7 @@ import {newRulesApply} from '../../shared/duty-date-rules.mjs';
 import {lockVehicleForSave} from '../../shared/vehicle-save-lock.mjs';
 import {shiftWindowOf,shiftPosition} from '../../shared/shift-clock.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
+import {gapLimit,gapUnit,gapReasonIssue,gapRecord,savedGapReasons} from '../../shared/meter-gap.mjs';
 
 export const METER_RULE=Object.freeze({hmrHours:0,kmrKm:2});
 const fail=message=>{throw Object.assign(new Error(message),{status:400});};
@@ -63,7 +64,10 @@ export function meterNeighbours(data,cards){
 
 // The messages for a card whose meters do not join its neighbours. `waived` holds the meters ('Hmr', 'Kmr') of an
 // approved meter fault on this card.
-export function meterContinuityIssues(data,{previous,next},{waived=new Set()}={}){
+// Owner, 7 Dec 2026 (Sl. No. 12, shared/meter-gap.mjs): an opening that does not continue from the previous card passes
+// with a reason from the list when the difference is within the limit (10 hours, 50 km), forward or backward; its
+// line is pushed to `gaps`, to be kept on the card. Above the limit, and on the next card's side, nothing changed.
+export function meterContinuityIssues(data,{previous,next},{waived=new Set(),reasons={},list=[],gaps=[]}={}){
  const issues=[];
  const meters=[['Hmr','HMR',METER_RULE.hmrHours,'hours'],['Kmr','KMR',METER_RULE.kmrKm,'km']];
  const name=card=>`${card.book_no} (${ddmmyy(card.data.bookDate)}, ${shiftName[vlbRecordShift(card.data)]||'shift not recorded'})`;
@@ -73,19 +77,29 @@ export function meterContinuityIssues(data,{previous,next},{waived=new Set()}={}
   const opening=number(data['opening'+meter]),closing=number(data['closing'+meter]);
   const before=previous?number(previous.data['closing'+meter]):null,after=next?number(next.data['opening'+meter]):null;
   const over=(a,b)=>Math.abs(units(a)-units(b))>units(allowed);
-  if(opening!==null&&before!==null&&over(opening,before))
-   issues.push(`Opening ${label} ${fmt(opening)} does not continue from closing ${label} ${fmt(before)} on ${name(previous)}, the vehicle's previous card: a difference of ${fmt(Math.abs(opening-before))} ${unit}. ${limit(allowed,unit)}. Check both cards; if the earlier card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
+  if(opening!==null&&before!==null&&over(opening,before)){
+   const difference=(units(opening)-units(before))/1000,overLimit=Math.abs(units(difference))>units(gapLimit(meter));
+   const gap={meter,label,field:'opening'+meter,opening,previousClosing:before,previousBook:previous.book_no,difference,unit:gapUnit(meter),overLimit};
+   const missing=overLimit?`The difference is more than ${gapLimit(meter)} ${unit}, so a reason cannot pass it.`:gapReasonIssue(gap,reasons?.[meter],list);
+   if(missing)issues.push(`Opening ${label} ${fmt(opening)} does not continue from closing ${label} ${fmt(before)} on ${name(previous)}, the vehicle's previous card: a difference of ${fmt(Math.abs(opening-before))} ${unit}. ${limit(allowed,unit)}. ${missing} Check both cards; if the earlier card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
+   else gaps.push(gapRecord(gap,reasons[meter]));
+  }
   if(closing!==null&&after!==null&&over(closing,after))
    issues.push(`Closing ${label} ${fmt(closing)} does not meet opening ${label} ${fmt(after)} on ${name(next)}, the vehicle's next card: a difference of ${fmt(Math.abs(after-closing))} ${unit}. ${limit(allowed,unit)}. Check both cards; if the later card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
  }
  return issues;
 }
 
-export async function assertMeterContinuity(client,data,{recordId=null}={}){
- if(!data||!data.assetId||!/^\d{4}-\d{2}-\d{2}$/.test(String(data.bookDate||'')))return;
- if(!vlbRecordShift(data)||!newRulesApply(data))return;
+// Answers the difference lines that passed with a reason. With no reasons given, the reasons the card already holds
+// (data.meterGaps) are used, so a correction of a saved card keeps them.
+export async function assertMeterContinuity(client,data,{recordId=null,reasons,list}={}){
+ if(!data||!data.assetId||!/^\d{4}-\d{2}-\d{2}$/.test(String(data.bookDate||'')))return [];
+ if(!vlbRecordShift(data)||!newRulesApply(data))return [];
+ if(!reasons){reasons=savedGapReasons(data.meterGaps);list=Object.values(reasons).map(entry=>entry.reason);}
+ const gaps=[];
  await lockVehicleForSave(client,data.assetId);
  const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows;
- const issues=meterContinuityIssues(data,meterNeighbours(data,cards),{waived:waivedMeters(data)});
+ const issues=meterContinuityIssues(data,meterNeighbours(data,cards),{waived:waivedMeters(data),reasons,list,gaps});
  if(issues.length)fail(issues.join(' '));
+ return gaps;
 }

@@ -201,7 +201,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.match(nextDlb.data.stageWait,/Lock ELB/);
  assert.equal((await call(nextPath+'/fleet/'+ids['VPC-019']+'/draft','PUT',{draft:{skipped:true}},'bob')).status,409);
  assert.equal((await call(nextPath+'/close','POST',{},'bob')).status,409);
- assert.equal((await call('/api/log-books/lmv','POST',lmv())).status,409);
+ assert.equal((await call('/api/log-books/lmv','POST',{...lmv(),meterGapReasons:{Kmr:{reason:'Trial run after repair'},Hmr:{reason:'Trial run after repair'}}})).status,409);
  assert.equal((await call('/api/log-books/lmv/'+savedLmv.data.id,'DELETE',{revision:savedLmv.data.revision})).status,409);
  assert.ok(lockedDlb.data.vlb_locked_at);assert.ok(lockedDlb.data.dlb_locked_at);assert.equal(lockedDlb.data.canClose,true);assert.equal(lockedDlb.data.canContinue,false);
  assert.deepEqual(lockedDlb.data.machines.map(m=>[m.label,m.trips,m.sourceCards]),[['VPC-019',8,1],['VPC-077',4,1]]);
@@ -308,7 +308,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
 
  assert.equal(closed.data.audit.find(entry=>entry.action==='saved_and_locked').actor,'admin');
  assert.equal((await call(nextPath)).data.stageWait,'');
- const nextFleet=await call(nextPath+'/fleet/'+ids['VPC-019'],'POST',{shiftStatus:'working',employeeId:ids.alice,openingHmr:200,closingHmr:205},'bob');
+ const nextFleet=await call(nextPath+'/fleet/'+ids['VPC-019'],'POST',{shiftStatus:'working',employeeId:ids.alice,openingHmr:200,closingHmr:205,meterGapReasons:{Hmr:{reason:'Meter replaced or reset'}}},'bob');
  assert.equal(nextFleet.status,200,JSON.stringify(nextFleet.data));
  const closedNext=await call(nextPath+'/close','POST',{},'bob');
  assert.equal(closedNext.status,200,JSON.stringify(closedNext.data));
