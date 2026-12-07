@@ -3,7 +3,7 @@
 // status: breakdown / maintenance from Pulse-1, or an idle reason. The batch page counts and lists
 // the machines with no answer yet, book by book. It warns and never stops a lock or a close.
 import {canonicalSiteName,equipmentSiteName} from './site-location.mjs';
-import {masterCategory,assetBookKind} from './equipment-kind.mjs';
+import {masterCategory,assetBookKind,misCategory} from './equipment-kind.mjs';
 import {equipmentDoorNumber} from './equipment-door.mjs';
 import {sitePulseRequests,pulseShiftStatus} from './pulse-shift-status.mjs';
 
@@ -66,7 +66,7 @@ const byDoor=(a,b)=>String(a.door).localeCompare(String(b.door),undefined,{numer
 
 // The book a machine belongs to: its Equipment category in the master, else its group (as the save does).
 export function assetCoverageKind(asset={}){
- if(asset?.lmv===true)return 'lmv';
+ if(asset?.lmv===true&&!misCategory(asset))return 'lmv';
  return masterCategory(asset)||assetBookKind(asset);
 }
 // LMV Diesel Generators do not belong in the operational LMV card roster.

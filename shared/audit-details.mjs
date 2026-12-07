@@ -101,6 +101,7 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
   {labels: {madeAbsent: 'Made Absent', waitingForOtp: 'Waiting for the OTP', name: 'Holiday', payableDays: 'Payable days', otDays: 'OT days',
    cardOt: 'OT days on the trip cards', total: 'People on the list', pdfSentTo: 'Result PDF sent to', reference: 'Request no.'}}),
  // The reason of a leave can name an illness: never kept. The reason a leave was removed, and of a rule change, is kept.
+ 'Machine Roster': rule(['to', 'from', 'reason', 'machines'], {labels: {to: 'Moved to', from: 'Moved from', machines: 'Machines'}}),
  'Leave Master': rule(['employee', 'days', 'reason', 'sentTo', 'channels', 'directors'], {actions: {'Add a leave': {never: ['reason']}}}),
  'Production release': rule(['actor', 'recipient', 'requestedBy', 'computer', 'runUrl', 'prNumber', 'prTitle', 'changes', 'brief', 'by', 'status', 'told'],
   {never: ['ip'], labels: {actor: 'Started by', recipient: 'Sent to', computer: 'Computer', runUrl: 'Run', prNumber: 'Pull request no.', prTitle: 'Pull request',

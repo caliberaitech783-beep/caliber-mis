@@ -29,7 +29,7 @@ test('one line per site counts its active machines by book, as the batch coverag
  assert.deepEqual([coverage.vehicle.length,coverage.equipment.length,coverage.lmv.length],[sasti.vlb,sasti.elb,sasti.lmv],'the same machines a batch answers for');
  assert.deepEqual([roster.total.all,roster.total.vlb,roster.total.inactive],[6,3,1]);
  assert.deepEqual(roster.sites.map(row=>row.site),[MAJRI,SASTI]);
- assert.deepEqual(ROSTER_VIEWS.map(view=>view.key),['vlb','elb','lmv','all','unset','inactive']);
+ assert.deepEqual(ROSTER_VIEWS.map(view=>view.key),['vlb','elb','lmv','dlb','all','unset','inactive']);
 });
 
 test('every figure opens the machines behind it, with the master details',()=>{
@@ -57,7 +57,7 @@ test('the route lists only the sites of the login, from the Equipment master',as
  }finally{server.close();}
 });
 
-test('Masters › Machine Roster sits after Equipment master, for the people of Caliber ID Re-check, read only',()=>{
+test('Masters › Machine Roster sits after Equipment master, for the people of Caliber ID Re-check',()=>{
  const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
  assert.equal(misPageAllowed(login(['Vehicle Log Book']),'Machine Roster','desktop'),true);
  assert.equal(misPageAllowed(login(['Reports']),'Machine Roster','desktop'),false);

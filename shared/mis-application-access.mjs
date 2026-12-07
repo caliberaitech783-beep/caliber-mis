@@ -187,6 +187,9 @@ export function misRequestAllowed(session,req){
   if(route==='/api/caliber-recheck'||route==='/api/caliber-recheck/record'||route==='/api/caliber-recheck/confirmed'||route==='/api/caliber-recheck/punches'||route==='/api/caliber-recheck/cards'||route==='/api/caliber-recheck/machines')return read;
   // Machine Roster (owner, 25 Nov 2026) reads the Equipment master only.
   if(route==='/api/caliber-recheck/roster')return read;
+  // Category transfer (owner, 7 Dec 2026): the register, the OTP request and the OTP check. Kept in the MIS only.
+  if(route==='/api/caliber-recheck/category-transfers')return read;
+  if(route==='/api/caliber-recheck/category-transfers/otp'||route==='/api/caliber-recheck/category-transfers/verify')return req.method==='POST';
   // Choosing the right driver (Submit corrects the card at once, owner 23 Nov 2026), "This card is right" (confirm)
   // and the Undo of a correction: the same people, the same sites.
   if(route==='/api/caliber-recheck/pick'||route==='/api/caliber-recheck/confirm'||route==='/api/caliber-recheck/shift')return req.method==='POST';
