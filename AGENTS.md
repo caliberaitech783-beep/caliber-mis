@@ -36,6 +36,16 @@ User, 7 December 2026: "Closing Batch Reading is 100 but Opening is taking 105 -
 - **Scanned VLB cards:** an opening carried from the previous card now follows that card: when its closing is corrected, the carried opening changes with it (`server/rules/vlb-scan-opening-meters.mjs`). An opening the user typed is left alone.
 - `test/previous-readings.test.mjs` checks this.
 
+# Salary: a public holiday not worked but paid (PH-P) is ex-gratia, not salary (7 December 2026)
+
+Owner, 7 December 2026, HPC and Non-HPC: "agar PH-P (not worked) hai to salary me nahi sirf egrashia me jana chhiye dono ke liye ... make the changes urgently and fix it".
+
+- `salaryLine` (`shared/salary-calc.mjs`): the PH-P days of the roster (`roster.phPaid`) leave the payable days. So they are not in the earning, gross, Basic / A-Basic (HPC basic days, Non-HPC LPC days), EPF or PT. They are paid as ex-gratia at the day's salary (HPC: wage rate; Non-HPC: fixed ÷ month days): ex-gratia = (OT days + PH-W + PH-P) × day's salary. The line carries `phPaidDays`; `payableDays` = the days of the salary; `totalDays` = payable days + PH-W + PH-P (+ OT). Mess days = payable days (a PH-P never took mess).
+- Unchanged: a PH worked (PH-W) is one day in the salary and one in ex-gratia; Site Staff and the No-PH list get no PH-P (`phNotPaid`) and no ex-gratia for a PH; the roster's marks and columns; TDS counts ex-gratia in the year's income as before.
+- Salary Processing shows a column "PH not worked (ex-gratia days)"; its Working days read a new line's payable days as they are (a line saved before, with no `phPaidDays`, still subtracts its PH-P). The slip heads add "PH NOT WORKED (EX-GRATIA DAYS)". HR Pulse's LPC sheet gets `phPaidDays`.
+- A sheet saved before keeps its figures until Re-run salary (OTP). `arrearMonth` gives a saved line's PH-P back as PH-P, so an arrear revises the same days.
+- `test/salary.test.mjs` and `test/pay-lists.test.mjs` check it.
+
 # No-PH list on the Final Attendance Roster: A and P, never PH (6 December 2026)
 
 Owner, 6 December 2026, on 20 people of Sasti OB (PH on 9 Nov): "I need this users PH not to be calculate. if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present single day wage". Salary already paid the site's No-PH list so (`salaryLine` `noPh`, `shared/pay-lists.mjs`, sanctioned with Mohit / Manish Chadda's OTP); then "make the roster show A instead of PH for them".

@@ -161,6 +161,8 @@ export function readMasterSheet(rows){
 // if user works in ph it should show in other column as 1 days ... 26 days including ph and 1 days worked on ph = 27 days
 // (ph working will be in ex-gratia)"): phDays = the public holidays inside the payable days (PH-P and PH-W), phWorkedDays =
 // the PH worked paid again as ex-gratia, totalDays = payable days + PH worked (+ OT days while OT is paid).
+// From 7 Dec 2026 a PH not worked but paid (PH-P) is out of the payable days and paid as ex-gratia (phPaidDays), so
+// payableDays = the days of the salary (gross), totalDays = payable days + PH-W + PH-P ex-gratia days (+ OT days).
 // noPh: the person is on the site's No-PH list (owner, 4 Dec 2026; shared/pay-lists.mjs): no PH at all, as Site Staff.
 // messExempt: the person is on the site's Mess exemption list: no mess is deducted.
 // TDS fixed by the owner (6 Dec 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855", November 2026
@@ -184,8 +186,12 @@ export const fixedTds=(month,number)=>{
 // only for the LPC wage rate; the salary master keeps no skill for them.
 export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,noPh=false,messExempt=false,phPaid=master?.scheme!=='SITE'&&!noPh,number='',wageSkill=''}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',skill=hpc?master.skill:(master.skill||(SKILLS.includes(text(wageSkill).toUpperCase())?text(wageSkill).toUpperCase():'')),rate=hpcRate(skill,month);
- const phNotPaid=phPaid?0:Math.max(0,Number(roster.phPaid)||0);
- const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phNotPaid,monthDays));
+ // A public holiday not worked but paid (PH-P) is never in the salary (owner, 7 Dec 2026, HPC and Non-HPC: "agar PH-P (not
+ // worked) hai to salary me nahi sirf egrashia me jana chhiye dono ke liye"): it leaves the payable days, so it is not in
+ // gross, Basic / A-Basic, PF or PT, and is paid as ex-gratia at the day's salary (phPaidDays). Site Staff and the No-PH
+ // list (phPaid false) are not paid it at all (phNotPaid), as before.
+ const phPDays=Math.max(0,Number(roster.phPaid)||0),phNotPaid=phPaid?0:phPDays,phPaidDays=phPaid?phPDays:0;
+ const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phPDays,monthDays));
  // Owner, 30 Nov 2026: "roundup should not be ... keep the actual. I need the round up only for final month, not for per day".
  // The per-day salary of a fixed salary is kept exact; only the month's amounts are rounded to the rupee
  // (33,000 × 25 ÷ 31 = 26,612.90 → 26,613, as the ERP). Before this the per-day salary was rounded first (1,065 × 25 = 26,625).
@@ -213,11 +219,11 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  // Mess to the paisa (owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103"); caliber-hr payroll does the same.
  // Mess on a public holiday (owner, 4 Dec 2026: "if any user works on PH day, his mess should be deducted"; caliber-hr payroll
  // messForMonth): only when worked, and once. A PH worked (PH-W) is one payable day (its second day is ex-gratia), so it
- // takes mess once; a PH not worked but paid (PH-P) takes none. Site Staff's PH-P is already out of the payable days.
- const messDays=Math.max(0,paid-(phPaid?Math.max(0,Number(roster.phPaid)||0):0));
+ // takes mess once; a PH not worked but paid (PH-P) takes none: it is already out of the payable days (ex-gratia).
+ const messDays=paid;
  const mess=messExempt||!messDays?0:master.messUnit==='day'?round2(master.messAmount*messDays):master.messUnit==='month'?round2(master.messAmount):0;
- const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=phPaid?Number(roster.phWorkedDays)||0:0,exGratia=money((otDays+phWorkedDays)*exactDay);
- const phDays=phPaid?Math.max(0,Number(roster.phPaid)||0)+(Number(roster.phWorkedDays)||0):0,totalDays=round2(paid+phWorkedDays+otDays);
+ const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=phPaid?Number(roster.phWorkedDays)||0:0,exGratia=money((otDays+phWorkedDays+phPaidDays)*exactDay);
+ const phDays=phPaid?phPDays+(Number(roster.phWorkedDays)||0):0,totalDays=round2(paid+phWorkedDays+phPaidDays+otDays);
  // TDS, new regime, year to date: actual months saved so far + the other months at the expected salary.
  const fy=financialYear(month),expected=(hpc?rate*PAY.basicDays:master.fixedSalary)+monthlyOtherIncome;
  const known=Math.min(Number(prior.months)||0,fy.before),missing=fy.before-known;
@@ -229,8 +235,8 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  const deductions=round2(epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction),net=round2(gross-deductions);
  return {scheme:master.scheme,skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
-  pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phDays,phWorkedDays,totalDays,exGratia,toPay:round2(net+exGratia),
-  ...(phPaid?{}:{phNotPaid}),...(mess>0&&messDays!==paid?{messDays}:{}),...(noPh?{noPh:true}:{}),...(messExempt?{messExempt:true}:{}),...(fixed===null?{}:{tdsFixed:true}),
+  pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phDays,phWorkedDays,phPaidDays,totalDays,exGratia,toPay:round2(net+exGratia),
+  ...(phPaid?{}:{phNotPaid}),...(noPh?{noPh:true}:{}),...(messExempt?{messExempt:true}:{}),...(fixed===null?{}:{tdsFixed:true}),
   tax:{annualIncome:annual,yearTax,deductedBefore:deducted,deductedToDate:deducted+tds,balance:Math.max(0,yearTax-deducted-tds),monthsLeft:fy.after}};
 }
 // ---- Arrears (the ERP salary screen's Prepare Arrear, owner 30 Nov 2026) ----
@@ -239,7 +245,9 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
 // other income, ex-gratia) and the EPF on the revised basic; entered other income and deductions of those months stay
 // as they were. paid: a line of a saved salary calculation; master: the salary master now. → {month, paid…, revised…, diff}
 export function arrearMonth({master,paid,month}){
- const now=salaryLine({master,roster:{payableDays:paid.payableDays,otDays:paid.otDays,phWorkedDays:paid.phWorkedDays},month,otPaid:true});
+ // A line saved since PH-P went to ex-gratia (phPaidDays) has those days out of its payableDays: give them back as PH-P.
+ const phP=Number(paid.phPaidDays)||0;
+ const now=salaryLine({master,roster:{payableDays:(Number(paid.payableDays)||0)+phP,phPaid:phP,otDays:paid.otDays,phWorkedDays:paid.phWorkedDays},month,otPaid:true});
  const earnedThen=money(paid.earning)+money(paid.earnedOtherIncome)+money(paid.exGratia),earnedNow=now.earning+now.earnedOtherIncome+now.exGratia;
  const epfThen=money(paid.epf)-money(paid.arrearEpf),epfDiff=master.pfApplicable===false?0:now.epf-epfThen;
  return {month,payableDays:Number(paid.payableDays)||0,paidScheme:paid.scheme,paidSalary:paid.scheme==='HPC'?money(paid.rate):money(paid.fixedSalary),
@@ -302,6 +310,7 @@ export function salaryHeads(line={}){
  if(n(line.otherDeduction))add('OTHER DEDUCTION',line.otherDeduction);
  add('TOTAL DEDUCTION',line.deductions);
  add('NET PAY',line.net);
+ if(n(line.phPaidDays))add('PH NOT WORKED (EX-GRATIA DAYS)',line.phPaidDays,'days','Public holiday paid, not in the salary');
  if(n(line.exGratia))add(OT_PAID||n(line.otDays)?'EX-GRATIA (OT + PH)':'EX-GRATIA (PH)',line.exGratia);
  add('TO PAY',line.toPay);
  return heads.map((h,i)=>({sn:i+1,...h}));
