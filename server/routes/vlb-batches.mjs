@@ -1,4 +1,5 @@
 import {ACTIVE_VLB_ENTRY_FROM,ACTIVE_VLB_ENTRY_FILTER,readVlbCardCounts,readVlbBatchListCounts} from '../rules/vlb-card-counts.mjs';
+import {BATCH_HR_GATE_SCHEMA,hrGateState,requestHrGateOtp,verifyHrGateOtp} from '../rules/batch-hr-gate.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {registerVlbBatchDeletions} from './vlb-batch-deletions.mjs';
 import {withVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
@@ -154,6 +155,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    // If that table cannot be made, batches still work: the line is then simply not written.
    await batchEvents()?.ensure().catch(()=>{});
    await pool.query(BATCH_MACHINE_ANSWER_SCHEMA);
+   await pool.query(BATCH_HR_GATE_SCHEMA);
   })().catch(e=>{ready=null;throw e}));
  };
  const handle=(fn,allowSiteEditor=false)=>async(req,res,next)=>{try{
@@ -245,7 +247,9 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   const previousShift=await previousShiftBlock(pool,selection);
   const records=await eligible(pool,selection);
   const sequence=Number((await pool.query('SELECT COALESCE(MAX(sequence),0)+1 AS n FROM mis_vlb_batches WHERE site=$1 AND book_date=$2 AND shift=$3',[selection.site,selection.date,selection.shift])).rows[0].n);
-  res.json({selection,records,name:existingBatch?.name||vlbBatchName(selection,sequence),existingBatch,...blocker,previousShift});
+  // MIS at most 10 days ahead of HR (shared/batch-hr-gate.mjs): the days a new batch still waits for.
+  const hrGate=existingBatch?null:await hrGateState(pool,selection);
+  res.json({selection,records,name:existingBatch?.name||vlbBatchName(selection,sequence),existingBatch,...blocker,previousShift,hrGate:hrGate?.waiting.length?hrGate:null});
  }));
  app.get('/api/vlb-batches/:id/card-counts',...protect,editRoute(async(req,res)=>{
   const batch=await visible(pool,req.params.id,req);
@@ -279,6 +283,8 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    if(creationBlocker)fail(creationBlocker);
    const previousShift=await previousShiftBlock(client,selection);
    if(previousShift)fail(previousShift.message);
+   const hrGate=await hrGateState(client,selection);
+   if(hrGate.waiting.length)fail(hrGate.message,423);
    if(!twoStageEnabled()&&!req.batchActor.admin&&(await client.query('SELECT id FROM mis_vlb_batches WHERE (lower(COALESCE(creator_login,created_by))=$1 OR lower(amendment_by)=$1) AND book_date>=$$2026-11-01$$ AND closed_at IS NULL AND archived_at IS NULL',[user])).rows.length)fail('Close the previous batch before creating a new batch.');
    const workOrderId=String(req.body.workOrderId||'');
    if(workOrderId){
@@ -302,6 +308,15 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    await auditVlbBatch(client,batch,user,'created',{logbookIds:records.map(r=>r.id)});
    return details(client,batch,req);
   },{site:selection.site,bookDate:selection.date,shift:selection.shift});res.status(repeated?200:201).json(result);
+ }));
+ // The OTP of Mohit Chadda / Manish Chadda that lets the days HR has not verified pass for new batches of the site.
+ app.post('/api/vlb-batches/hr-gate/otp',...protect,handle(async(req,res)=>{
+  if(!req.batchActor.canCreate)fail('Only an authorized MIS user can create a batch.',403);
+  const selection=vlbBatchSelection(req.body);requireLogBookSite(req.logBookScope,selection.site);
+  res.json(await requestHrGateOtp(pool,{site:selection.site,date:selection.date,reason:req.body.reason,login:req.batchActor.login,name:req.session?.name,deliver:approvalOtp.deliver||null}));
+ }));
+ app.post('/api/vlb-batches/hr-gate/otp/verify',...protect,handle(async(req,res)=>{
+  res.json(await verifyHrGateOtp(pool,{id:req.body.id,otp:req.body.otp,login:req.batchActor.login,siteAllowed:site=>siteAllowed(req.logBookScope,site)}));
  }));
  app.post('/api/vlb-batches/:id/close',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
   if(!mayClose(batch,req.batchActor))fail(twoStageEnabled()?'Only the active batch owner or an MIS administrator can close this batch.':'Only the active batch owner can close this batch.',403);
