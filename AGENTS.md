@@ -1425,3 +1425,12 @@ Before this, two cards of one shift were put in order only by their first trip t
 - **Close batch waits** for a vehicle whose order is not marked when the system cannot be sure of it: the first trip times do not put the cards in order, or they do but the readings do not meet in that order (`needsOrder` in `shared/shift-card-order.mjs`; HMR the same, KMR within 2 km). A pair whose trip times and readings agree is shown with "Order taken from the trip times" and is not asked. The refusal names the door and both books.
 - The build's choices, told to the owner: the stop applies to batches with a report date from 9 Dec 2026 (`SHIFT_CARD_ORDER_FROM`; the Azure setting of that name moves the day, `=off` keeps it a notice), so batches already made are not stopped at their close; only VLB cards (ELB has the relief card rule, LMV was not asked); a pair that is sure by itself is not asked; marking the order does not judge the saved cards' readings again.
 - `shared/shift-card-order.mjs` holds the rule, `markShiftCardOrder` in `server/rules/vlb-batch-stages.mjs` the save; `test/shift-card-order.test.mjs` checks it.
+
+# GAP both ways on a trip row: L to UL, and UL to L (8 December 2026)
+
+Owner, 7 December 2026, "MIS Discussion Points & Solutions", Sl. No. 4 (Gauri Pauni: 4:3 - 4:15 read as 4:34 - 4:15; Dhoptala Trip Card 8017: trip 4 shown as 20:12 - 20:10, GAP 967 mins on trip 2; Dudhichua West V446, 03-12-2026: loading 8:2 read as 08:28, after the unloading of 08:17). Discussed solution, in his words: "GAP: L to UL, and UL to L."
+
+- Every trip row with times shows two gaps in minutes: **GAP L→UL** (this trip, loading to unloading; `tripRunGap` in `shared/trip-card-rules.mjs`) and **GAP UL→L** (the previous row's unloading to this row's loading; `interTripGap`, the one GAP shown before). On the VLB manual form (`src/log-book-form.jsx`), the older manual form (`src/vlb-manual-form.jsx`) and the scan review row (`src/bulk-card-scanning.jsx`, shown as "GAP L→UL / UL→L (min)").
+- Both count forward across midnight, so a loading read after its unloading shows as a trip of almost a day (04:34 to 04:15 = 1421) and is seen at once. Nothing is refused by this: the save's own time checks (unloading before loading, order of rows) are unchanged.
+- The build's choice: no limit colours a gap; the owner asked only for both gaps.
+- `test/gap-both-ways.test.mjs` checks it.

@@ -65,7 +65,7 @@ import {advanceLogBookField} from './log-book-enter-navigation.mjs';
 import {blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow} from '../shared/trip-entry.mjs';
 import {saveDraftRecovery,loadDraftRecovery,mergeScanCorrections,saveScanCorrections} from '../shared/scan-draft-cache.mjs';
 import {previewBookNumber,scanBookPreviewSequence} from '../shared/book-number-preview.mjs';
-import {ignoreScanLoadingWithoutEquipment,shiftMeterIssues,kmrMeterReplaced,hmrMeterReplaced,manualTripShiftPatch,CARD_SHIFTS,cardShiftLabel,machineLabel,machineSummary,combineMachineSummary,machineTripTotal,machineDiscrepancies,activeWorkOrders,matchingWorkOrders,selectedMasterShift,systemBookDate,latestWorkOrder,interTripGap,tripClockForShift,tripEquipmentRequired} from '../shared/trip-card-rules.mjs';
+import {ignoreScanLoadingWithoutEquipment,shiftMeterIssues,kmrMeterReplaced,hmrMeterReplaced,manualTripShiftPatch,CARD_SHIFTS,cardShiftLabel,machineLabel,machineSummary,combineMachineSummary,machineTripTotal,machineDiscrepancies,activeWorkOrders,matchingWorkOrders,selectedMasterShift,systemBookDate,latestWorkOrder,interTripGap,tripRunGap,tripClockForShift,tripEquipmentRequired} from '../shared/trip-card-rules.mjs';
 import EmployeeIdLookup from './employee-id-lookup.jsx';
 import {scanFieldIssues,scanFieldState,caliberHoldMessage} from './scan-field-review.mjs';
 import ScanCaliberCheckDialog from './scan-caliber-check-dialog.jsx';
@@ -886,7 +886,7 @@ const allocate=()=>allocation=allocation.then(async()=>{if(entryCount>=MAX_SCAN_
        {!fieldIssues['trips.'+i+'.'+k]&&draft.timeMode!=='without'&&handoverTimeNote(r,k)&&<small className="scan-handover-note">{handoverTimeNote(r,k)}</small>}
       </label>
      )}
-     {draft.timeMode!=='without'&&<label className="scan-trip-gap"><span title="Gap from the previous unloading time, in minutes">GAP (min)</span><output>{interTripGap(draft.trips,i)??'—'}</output></label>}
+     {draft.timeMode!=='without'&&<label className="scan-trip-gap"><span title="Loading to unloading of this trip, then previous unloading to this loading, in minutes">GAP L→UL / UL→L (min)</span><output>{tripRunGap(r)??'—'} / {interTripGap(draft.trips,i)??'—'}</output></label>}
      <button className="scan-trip-remove" type="button" aria-label={'Remove trip '+(i+1)} onClick={()=>update('trips',draft.trips.filter((_,n)=>n!==i))}><Trash2 size={14}/></button>
     </div>
    )}
