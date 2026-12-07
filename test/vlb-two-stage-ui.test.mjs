@@ -25,7 +25,7 @@ const fleetReport=tree=>nodes(tree,n=>n.type===SmartSearchReport&&String(n.props
 const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??''));
 
 async function compile(file,scope,names){
- scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,ShiftCardOrder:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
+ scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},useGapReasons:()=>({reasons:[],other:'Other',limit:{hours:10,km:50}}),...scope};
  scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,RELIEF_CARD_HINT,secondOperatorOf,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
