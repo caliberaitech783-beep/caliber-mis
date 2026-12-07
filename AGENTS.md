@@ -1351,3 +1351,11 @@ Owner, 7 December 2026, told that showing the amount to every login shows per-da
   - HR Pulse got Cancel this request on its three waiting-OTP boxes and the valid-till time on its leave, new-employee and joining OTPs (caliber-hr AGENTS.md).
 - **Not done yet**: a server-side cancel for a change asked from HR Pulse and for a hold release OTP (the OTP lapses by itself).
 - `test/decision-money.test.mjs`, `test/ph-master.test.mjs`, `test/pay-lists.test.mjs` and `test/site-sheet-otp-change.test.mjs` check it. The screens of this change were built and tested, not pressed in a browser before release.
+
+# Update notice: Reload now beside Later
+
+Owner, 7 December 2026, with a photo of the notice showing only Later: "give the option to reload the update along with later button ... in all pulse, pulse-2 mis, hr and diesel". He took the recommendation: Pulse-II gets the button with a question first, HR Pulse the same wording, Pulse both buttons with Later stopping its automatic reload, Diesel nothing (every click there loads a fresh page).
+
+- The notice (`src/site-update-notice.jsx`) has **Reload now** and **Later**. Reload now asks "Unsaved entries on this page will be lost. Reload now?" and reloads the same address only on yes, so the sign-in, page, batch and card stay.
+- The page never reloads by itself (rule of 11 Nov 2026, kept). Later hides the notice for that release only.
+- `test/site-update-notice.test.mjs` and `test/desktop-interaction-followups.test.mjs` check it.
