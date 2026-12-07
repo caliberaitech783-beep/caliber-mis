@@ -50,6 +50,8 @@ import {zeroTripAttendance,attendanceRange,validCardDate} from '../../shared/zer
 import {registerProductionReports} from './production-report-api.mjs';
 import {registerMeterContinuityReport} from '../../shared/meter-continuity-report.mjs';
 import {registerPreviousReadings} from '../../shared/previous-readings.mjs';
+import {METER_GAP_SCHEMA,keepOpeningGaps} from '../rules/meter-gap.mjs';
+import {registerMeterGapReasons} from './meter-gap-reasons.mjs';
 import {registerBatchStatusReport} from './batch-status-report-api.mjs';
 import {assetCapacityPair} from '../../shared/production-report.mjs';
 import {VLB_BATCH_SCHEMA,assertVlbBatchWrite,lockVlbBatchWrites,lockVlbBatchScope,vlbBatchScope,vlbRecordScope,syncVlbBatchRecord,isOpenBatchForDeletion,auditVlbBatch} from '../rules/vlb-batch-policy.mjs';
@@ -88,7 +90,8 @@ import {DRILL_JOB_TYPES,DRILL_SHIFT_PERIODS,drillJobMetrics,isDrillMachine} from
 import {drillBatchShiftIssue,drillShiftEntryAllowed} from '../../shared/drill-batch-shift.mjs';
 import {batchStagesFree} from '../../shared/batch-modules-together.mjs';
 
-export const LOG_BOOK_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_log_books(
+export const LOG_BOOK_SCHEMA=`${METER_GAP_SCHEMA}
+ CREATE TABLE IF NOT EXISTS mis_log_books(
  id BIGSERIAL PRIMARY KEY,book_no TEXT UNIQUE,book_type TEXT NOT NULL CONSTRAINT mis_log_books_book_type_check CHECK(book_type IN ('vehicle','equipment','lmv','dlb')),
  book_date DATE NOT NULL,site TEXT NOT NULL,asset_id BIGINT NOT NULL,data JSONB NOT NULL,
  request_key UUID UNIQUE NOT NULL,created_by TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -302,7 +305,10 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  }
  // Owner, 1 Dec 2026 (R2, R3): meters and the previous card's open trip are judged for every Vehicle Log Book card,
  // with or without trip times, under one lock on the vehicle.
- if(kind==='vehicle'){await assertMeterContinuity(client,data,{recordId});await assertTripsFinished(client,data,{recordId});}
+ // Owner, 7 Dec 2026 (Sl. No. 12): an opening that does not continue from the previous card is kept on the card as a
+ // difference with its reason (server/rules/meter-gap.mjs); for a VLB this is the meter continuity check itself.
+ await keepOpeningGaps(client,kind,data,input,{recordId});
+ if(kind==='vehicle')await assertTripsFinished(client,data,{recordId});
  await assertNoCrossCardOverlap(client,kind,data,{recordId});
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
  if(kind!=='lmv'||data.masterShiftStart){
@@ -455,6 +461,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerProductionReports(app,{pool,protect,ensureBooks:ensure});
  registerMeterContinuityReport(app,{pool,protect,ensureBooks:ensure});
  registerPreviousReadings(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure,assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site)});
+ registerMeterGapReasons(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure});
  registerBatchStatusReport(app,{pool,protect,ensureBooks:ensure,lane});
  registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});
  registerLogBookDeletion(app,{pool,protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,permittedSites:req=>filterLogBookSites(pool,req.logBookScope),assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site),allowsSite:(req,site)=>siteAllowed(req.logBookScope,site)});
@@ -647,6 +654,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    if(prior){if(prior.created_by!==(req.session.login||req.session.name)||prior.book_type!=='dlb')fail('Save reference already used.',409);await client.query('COMMIT');client.release();client=null;return res.json(prior);}
    const duplicate=(await client.query("SELECT book_no FROM mis_log_books WHERE book_type='dlb' AND deleted_at IS NULL AND book_date=$1 AND site=$2 AND asset_id=$3 AND (data->>'shiftPeriod'=$4 OR data->>'shiftId'=$5) LIMIT 1",[data.bookDate,data.location,data.assetId,data.shiftPeriod,String(data.shiftId)])).rows[0];
    if(duplicate)fail(`A Drill Log Book already exists for this rig, date and drill shift: ${duplicate.book_no}.`,409);
+   await keepOpeningGaps(client,'dlb',data,req.body,{});
    const counter=(await client.query("INSERT INTO mis_log_book_counters(book_type,book_date,last_number) VALUES('dlb',$1,1) ON CONFLICT(book_type,book_date) DO UPDATE SET last_number=mis_log_book_counters.last_number+1 RETURNING last_number",[data.bookDate])).rows[0].last_number;
    const [year,month,day]=data.bookDate.split('-'),bookNo=`CAL/DLB/${day}-${month}-${year.slice(-2)}/${String(counter).padStart(3,'0')}`;
    const result=(await client.query("INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES($1,'dlb',$2,$3,$4,$5::jsonb,$6,$7) RETURNING id,book_no,book_type,data,revision,created_at,updated_at",[bookNo,data.bookDate,data.location,data.assetId,JSON.stringify(data),data.requestKey,req.session.login||req.session.name])).rows[0];

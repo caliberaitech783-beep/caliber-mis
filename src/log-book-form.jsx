@@ -4,7 +4,7 @@ import {lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY} from '../shared/duty-s
 import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 import {isJayantSite} from '../shared/site-shift-hours.mjs';
 import './log-book-readability.css';
-import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious} from './previous-readings.jsx';
+import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious,useGapReasons} from './previous-readings.jsx';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {resolveTripEquipment,validateTripEquipment} from '../shared/trip-equipment-validation.mjs';
 import {vlbEntryFields,sameVlbEntryContext,withLmvEntrySite} from './vlb-entry-context.mjs';
@@ -187,6 +187,8 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
   enabled:editing&&!saved&&!initialRecord&&!inlineEdit&&!form.scanCardId});
  const useReading=(key,value)=>{setForm(current=>({...current,[key]:value}));setSuccess('');};
  useOpeningFromPrevious(previousReadings,form,useReading);
+ // The difference from the previous card and its reason (shared/meter-gap.mjs), sent with the card as meterGapReasons.
+ const gapReasons=useGapReasons(session.token);
  // Water Tanker, Diesel Tanker, Service Van, Shift Van, Bus and LMV carry no trips: no trip rows, HMR and KMR both
  // required (owner, 24 Nov 2026; shared/equipment-kind.mjs isNoTripVehicle).
  const noTrips=vehicle&&Boolean(asset?.noTrips||lmv);
@@ -317,7 +319,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 {replacedHmr&&<Field label="Actual working hours" hint="HMR meter replaced during the shift"><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}
 <Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR"><output>{fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR"><output>{fixed(hmr)}</output></Field>
      </div></section>
-     <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={useReading} door={asset?.door} disabled={working}/>
+     <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={useReading} door={asset?.door} disabled={working} gap={{kind,reasons:gapReasons.reasons,value:form.meterGapReasons,onChange:value=>useReading('meterGapReasons',value)}}/>
 
      {assetMessage&&<div className="logbook-message logbook-master-help" role="status"><p>{assetMessage}</p><a href="?page=master-sync" target="_blank" rel="noopener noreferrer">Open master sync</a></div>}
      </fieldset>

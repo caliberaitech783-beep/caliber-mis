@@ -252,6 +252,13 @@ export function misRequestAllowed(session,req){
  if(route.startsWith('/api/scan-backups'))return allowed('Scan Backup');
  // employee-refresh is the Refresh button of the same Fetch box as the lookup (an ID not found: HR Pulse is asked), so the same menus.
  if(route.startsWith('/api/log-books/options')||route==='/api/log-books/hours'||route==='/api/log-books/employee-lookup'||route==='/api/log-books/employee-refresh')return ['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
+ // Previous readings of the card's machine, and the reasons for a difference from them (shared/previous-readings.mjs,
+ // shared/meter-gap.mjs): read from the entry screens and the Meter Continuity Report. 7 Dec 2026: the previous
+ // readings address was left off this list when it was released, so every site login got 403 on that panel.
+ if(route==='/api/log-book-previous-readings'||route==='/api/log-book-meter-gap-reasons'){
+  if(route==='/api/log-book-meter-gap-reasons'&&req.method==='PUT')return isMisAdministrator(session);
+  return read&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan','Reports'].some(allowed);
+ }
  // Fetch from Pulse-II with OTP on a card (server/routes/employee-site-move.mjs): asked and confirmed from the same
  // Fetch box as the lookup above, so the same menus. 23 Nov 2026: PR 486 left these two off this list, so a site
  // MIS login pressing the button got "This MIS menu is not assigned to your login".

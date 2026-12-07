@@ -3,6 +3,7 @@
 // beside the previous closing with one button to use that closing. Used on the VLB, LMV, DLB and ELB manual screens.
 import React,{useEffect,useRef,useState} from 'react';
 import './previous-readings.css';
+import {openingGaps,shownGap,gapLimit,gapTolerance,OTHER_REASON,DEFAULT_GAP_REASONS,GAP_REMARK_MIN} from '../shared/meter-gap.mjs';
 
 const SHIFT_LABEL={S1:'Shift I',S2:'Shift II',S3:'Shift III',D:'Day',N:'Night'};
 const blank=value=>value===null||value===undefined||String(value).trim()==='';
@@ -43,9 +44,44 @@ export function useOpeningFromPrevious(result,values,fill){
  },[result.key]);
 }
 
+// The list of reasons for a difference from the previous card (shared/meter-gap.mjs), read once per page.
+let reasonListRead=null;
+export function useGapReasons(token){
+ const [list,setList]=useState({reasons:[...DEFAULT_GAP_REASONS],canEdit:false});
+ useEffect(()=>{
+  let live=true;
+  reasonListRead=reasonListRead||fetch('/api/log-book-meter-gap-reasons',{cache:'no-store',headers:{Authorization:'Bearer '+token}}).then(response=>response.ok?response.json():null).catch(()=>null);
+  reasonListRead.then(body=>{if(!body)reasonListRead=null;else if(live&&Array.isArray(body.reasons))setList(body);});
+  return()=>{live=false};
+ },[token]);
+ return list;
+}
+export const forgetGapReasons=()=>{reasonListRead=null};
+
+// The difference of one opening from the previous closing, with its reason (owner, 7 Dec 2026, Sl. No. 12).
+// gap: {kind, reasons:[...], value:{Hmr:{reason,remark}}, onChange(next)}.
+function GapReason({line,gap,disabled}){
+ const entry=gap.value?.[line.meter]||{reason:'',remark:''};
+ const set=patch=>gap.onChange({...(gap.value||{}),[line.meter]:{...entry,...patch}});
+ const choices=[...gap.reasons,OTHER_REASON];
+ if(line.overLimit&&gap.kind==='vehicle')return <span role="alert" className="previous-readings-gap">Difference {shownGap(line.difference)} {line.unit}: more than {gapLimit(line.meter)} {line.unit}, so a reason cannot pass it. Correct the reading, or ask for meter fault approval.</span>;
+ return <span className="previous-readings-gap">
+  <strong>Difference {shownGap(line.difference)} {line.unit}</strong>
+  <label>Reason for the difference *<select value={choices.includes(entry.reason)?entry.reason:''} disabled={disabled} onChange={event=>set({reason:event.target.value})}><option value="">Choose the reason</option>{choices.map(reason=><option key={reason} value={reason}>{reason}</option>)}</select></label>
+  {(entry.reason===OTHER_REASON||entry.remark)&&<label>Remark{entry.reason===OTHER_REASON?' * (at least '+GAP_REMARK_MIN+' letters)':''}<input type="text" maxLength={300} value={entry.remark||''} disabled={disabled} onChange={event=>set({remark:event.target.value})}/></label>}
+  {entry.reason&&entry.reason!==OTHER_REASON&&!entry.remark&&<button type="button" disabled={disabled} onClick={()=>set({remark:' '})}>Add a remark</button>}
+  {line.overLimit&&<small>More than {gapLimit(line.meter)} {line.unit}: check the reading again before saving.</small>}
+ </span>;
+}
+
 // meters: [{label:'KMR',opening:'openingKmr',closing:'closingKmr'}]; values: the card's own readings by field.
-export default function PreviousReadings({result,meters,values,onUse,door,disabled=false}){
+// gap (optional): the difference and reason entry, see GapReason.
+export default function PreviousReadings({result,meters,values,onUse,door,disabled=false,gap=null}){
+ // The reasons belong to one machine, date and shift: another one starts with none.
+ const reasonsFor=useRef(result.key);
+ useEffect(()=>{if(reasonsFor.current&&reasonsFor.current!==result.key&&gap?.value&&Object.keys(gap.value).length)gap.onChange({});reasonsFor.current=result.key;},[result.key]);
  if(!result.key&&!result.loading&&!result.error)return null;
+ const gaps=gap?openingGaps(gap.kind,values,result.previous):[];
  return <section className="logbook-section previous-readings" aria-label="Previous readings">
   <div className="logbook-section-title"><h2>Previous readings</h2><span>{door?'Last saved cards of '+door:'Last saved cards of this machine'}</span></div>
   {result.loading&&<p role="status">Reading the previous cards…</p>}
@@ -62,6 +98,7 @@ export default function PreviousReadings({result,meters,values,onUse,door,disabl
    return <li key={meter.opening} className={blank(own)?undefined:match?'previous-readings-match':'previous-readings-mismatch'}>
     <strong>Opening {meter.label}</strong><span>On this card: {shown(own)}</span><span>Previous closing: {shown(previous.value)} ({previous.bookNo})</span>
     {blank(own)?<span>Not entered</span>:match?<span>Matches</span>:<span role="alert">Does not match</span>}
+    {gap&&!blank(own)&&!match&&(gaps.find(line=>line.field===meter.opening)?<GapReason line={gaps.find(line=>line.field===meter.opening)} gap={gap} disabled={disabled}/>:<span>Within {gapTolerance('Kmr')} km: no reason needed</span>)}
     {!match&&!disabled&&<button type="button" onClick={()=>onUse(meter.opening,String(previous.value))}>Use {shown(previous.value)} as opening</button>}
    </li>;
   })}</ul></>}

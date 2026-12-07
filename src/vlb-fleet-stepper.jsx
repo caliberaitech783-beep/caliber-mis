@@ -3,7 +3,7 @@ import {manualEntryShiftIssue} from '../shared/duty-shift.mjs';
 import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 import React,{useState,useEffect} from 'react';
 import PreviousElbEntries from './previous-elb-entries.jsx';
-import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious} from './previous-readings.jsx';
+import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious,useGapReasons} from './previous-readings.jsx';
 import WorkOrderJobSelect from './work-order-job-select.jsx';
 import {activeWorkOrders} from '../shared/trip-card-rules.mjs';
 import SmartSelect from './smart-select.jsx';
@@ -129,6 +129,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
  // A machine's new ELB card opens at the closing HMR of its previous card (shared/previous-readings.mjs).
  const previousReadings=usePreviousReadings({token:session.token,kind:'equipment',assetId:row?.assetId,bookDate:batch?.report_date,location:batch?.site,shift:batch?.shift,enabled:Boolean(row)&&(!row.saved_at||Boolean(reliefRequestKey))});
  useOpeningFromPrevious(previousReadings,form,(key,value)=>setForm(current=>({...current,[key]:value})));
+ const gapReasons=useGapReasons(session.token);
  const openingDiffers=Boolean(previousReadings.previous.openingHmr)&&String(form.openingHmr??'').trim()!==''&&Math.round(Number(form.openingHmr)*1000)!==Math.round(Number(previousReadings.previous.openingHmr.value)*1000);
  const next=async()=>{
   if(!row||busy||pulseLoading||!pulse||row.saved_at&&!canEditSaved&&!additional)return;
@@ -248,7 +249,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
    {pulse&&<p><small>Only time within this shift is counted. Overlapping events are counted once in the total. Source: pulse.cmll.in · Updated {new Date(pulse.fetchedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</small> <button type="button" disabled={busy||pulseLoading} onClick={()=>setPulseTick(n=>n+1)}>Refresh Pulse</button></p>}
   </section>
   <div id="elb-readings-panel" role="tabpanel" aria-labelledby="elb-readings-tab" hidden={activeTab!=='readings'}>
-   {activeTab==='readings'&&(previousReadings.key||previousReadings.loading||previousReadings.error?<PreviousReadings result={previousReadings} meters={[{label:'HMR',opening:'openingHmr',closing:'closingHmr'}]} values={form} onUse={update} door={row.door} disabled={busy}/>:<section className="logbook-section"><p>Previous readings are shown for a machine whose ELB is not saved yet.</p></section>)}
+   {activeTab==='readings'&&(previousReadings.key||previousReadings.loading||previousReadings.error?<PreviousReadings result={previousReadings} meters={[{label:'HMR',opening:'openingHmr',closing:'closingHmr'}]} values={form} onUse={update} door={row.door} disabled={busy} gap={{kind:'equipment',reasons:gapReasons.reasons,value:form.meterGapReasons,onChange:value=>update('meterGapReasons',value)}}/>:<section className="logbook-section"><p>Previous readings are shown for a machine whose ELB is not saved yet.</p></section>)}
   </div>
   <section id="elb-previous-panel" role="tabpanel" aria-labelledby="elb-previous-tab" hidden={activeTab!=='previous'} className="logbook-section">
    {activeTab==='previous'&&<PreviousElbEntries key={lookupKey} session={session} batch={batch} assetId={row.assetId} canDelete={canDeleteElb} onDeleted={async record=>{
