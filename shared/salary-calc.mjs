@@ -163,11 +163,22 @@ export function readMasterSheet(rows){
 // the PH worked paid again as ex-gratia, totalDays = payable days + PH worked (+ OT days while OT is paid).
 // noPh: the person is on the site's No-PH list (owner, 4 Dec 2026; shared/pay-lists.mjs): no PH at all, as Site Staff.
 // messExempt: the person is on the site's Mess exemption list: no mess is deducted.
-// TDS fixed by the owner for one person and month (6 Dec 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR
-// CMPL7855"; asked, he chose the November 2026 salary). Month → employee number (CMPL = CMLL = leading zeros) → rupees.
-// Only that month is fixed: later months take the year-to-date rule, reading what was deducted here from the saved calculation.
-export const FIXED_TDS=Object.freeze({'2026-11':Object.freeze({'7855':1820})});
-export const fixedTds=(month,number)=>{const amount=FIXED_TDS[month]?.[employeeNumber(number)];return amount===undefined?null:amount;};
+// TDS fixed by the owner (6 Dec 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855", November 2026
+// salary; 7 Dec 2026, with his sheet of five people for Nov-26: "I need the TDS for this users to be hard coded to be
+// deducted monthly"). Employee number (CMPL = CMLL = leading zeros) → rupees, deducted every month from FIXED_TDS_FROM on,
+// whatever the year-to-date rule gives. Everyone else keeps the rule.
+export const FIXED_TDS_FROM='2026-11';
+export const FIXED_TDS=Object.freeze({
+ '18114':3120,  // VIRAT SINGH, HR HEAD, Chandrapur Office Staff
+ '7855':1820,   // GRIJESH KUMAR JHA, MINE MANAGER, Majri OB
+ '19310':3900,  // JAINENDRA SINGH, MANAGER, Gouri Pouni
+ '14119':23907, // ASHISH KUMAR THAKUR, GENERAL MANAGER (Maintenance), CMPL Nagpur
+ '8445':39650   // NIKHIL KAMALKISHOR KARWA, CHIEF FINANCIAL OFFICER, CMPL Nagpur
+});
+export const fixedTds=(month,number)=>{
+ if(!(String(month||'')>=FIXED_TDS_FROM)) return null;
+ const amount=FIXED_TDS[employeeNumber(number)];return amount===undefined?null:amount;
+};
 // number: the employee number, only to find a fixed TDS (FIXED_TDS).
 export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,noPh=false,messExempt=false,phPaid=master?.scheme!=='SITE'&&!noPh,number=''}){
  const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
