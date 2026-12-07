@@ -107,10 +107,11 @@ test('HR Pulse SITE_STAFF (FIX with phPaid false) builds a Site Staff line; plai
  assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:{...manual,scheme:'HPC',skill:'C'}}).scheme,'HPC','an HPC line HR entered is left alone');
 });
 
-test('a salary above the HPC daily rate: Basic stays on the HPC rate, the difference is Other allowance',()=>{
+test('a salary above the HPC daily rate: the LPC rule too, whole days of earned ÷ rate, at most 26',()=>{
+ // Owner's note, 7 Dec 2026: earned ÷ wage rate, whatever the salary a day (before it, the payable days were the Basic days).
  const above=salaryLine({month:'2026-11',master:fixed('C',50000),roster:{payableDays:20}});
- assert.deepEqual([above.perDay,above.earning,above.unitDays,above.basicDays,above.basic,above.otherAllowance],[1666.67,33333,null,20,28180,5153],'the same formula as HPC: Basic for the 20 payable days; 50,000 × 20 ÷ 30 rounded once');
- assert.equal(above.otherAllowance,33333-1409*20);
+ assert.deepEqual([above.perDay,above.earning,above.unitDays,above.basicDays,above.basic,above.otherAllowance],[1666.67,33333,23.66,23,32407,926],'33,333 ÷ 1,409 = 23.66 → 23 days');
+ assert.equal(above.otherAllowance,33333-1409*23);
  const full=salaryLine({month:'2026-11',master:fixed('C',50000),roster:{payableDays:30}});
  assert.deepEqual([full.basicDays,full.basic,full.otherAllowance],[26,36634,50000-36634],'a full month earns exactly the fixed salary');
  // Below the HPC daily rate the prototype's unit days stay: whole days of earning ÷ HPC rate, up to 26.
@@ -544,9 +545,10 @@ test('the ERP salary screen: other income a month paid pro rata, the heads in it
  assert.deepEqual([line.pfWage,line.epf],[26613,3000],'other income is not PF wages; earned basic above ₹25,000 takes the fixed ₹3,000');
  const heads=salaryHeads(line),value=name=>heads.find(h=>h.head===name)?.value;
  assert.deepEqual(heads.slice(0,4).map(h=>h.head),['TOTAL DAYS','PRESENT DAYS','OVER TIME','ACTUAL PAID DAYS']);
- assert.deepEqual([value('TOTAL DAYS'),value('PRESENT DAYS'),value('ACTUAL PAID DAYS'),value('BASIC'),value('PAID DAYS'),value('EARNEDBASICACT'),value('CTC'),value('GOVBASIC'),value('CALCULATEPAIDDAYS'),value('LPC DAYS'),value('EARNED BASIC'),value('PERFORMANCE INCENTIVE'),value('EARNED OTHER INCOME'),value('GROSS EARNING')],
+ assert.deepEqual([value('TOTAL DAYS'),value('PRESENT DAYS'),value('ACTUAL PAID DAYS'),value('BASIC'),value('PAID DAYS'),value('EARNEDBASICACT'),value('CTC'),value('GOVBASIC'),value('CALCULATEPAIDDAYS'),value('LPC DAYS'),value('A-BASIC'),value('B-OTHER ALLOWANCE'),value('EARNED OTHER INCOME'),value('GROSS EARNING')],
   [31,25,25,33000,25,26613,26613,0,25,25,26613,0,1065,27678],'the Non-HPC slip does not invent an HPC Skill rate');
- assert.equal(value('PERFORMANCE INCENTIVE'),0);
+ assert.equal(value('B-OTHER ALLOWANCE'),0);
+ assert.equal(value('PERFORMANCE INCENTIVE'),undefined,'owner, 7 Dec 2026: "change Performance incentive name to B-Other Allowance"');
  assert.equal(heads.at(-1).head,'TO PAY');
  // Delete salary for given month: only Office HR, with a reason, only while the sheet is with Office HR.
  const {db,salary,state,office,rhr}=await fixture();
@@ -753,4 +755,31 @@ test('writeRun writes inside the given transaction and moveRunLock moves a run\'
  assert.deepEqual([second.replaced,first.calcNo===second.calcNo,(await runs()).filter(r=>!r.replaced_at).length],[first.calcNo,false,1]);
  await salary.moveRunLock(db,{runId:old.id,rosterLockedAt:'2026-12-04T00:00:00.000Z'});
  assert.equal(new Date((await runs())[0].roster_locked_at).toISOString(),'2026-12-04T00:00:00.000Z');
+});
+
+test('Non-HPC by the LPC rule with the skill category from HR Pulse (owner, 7 Dec 2026): A-Basic, B-Other allowance, EPF on A-Basic',()=>{
+ const master=fixed('',30000);
+ // The owner's note: 30,000 ÷ 1,409 = 21.29 → 21 days; A-Basic 29,589, B 411; EPF on A-Basic, fixed ₹3,000 above ₹25,000.
+ const note=salaryLine({month:'2026-11',master,roster:{payableDays:30},wageSkill:'c'});
+ assert.deepEqual([note.skill,note.rate,note.unitDays,note.basicDays,note.basic,note.otherAllowance,note.pfWage,note.epf],['C',1409,21.29,21,29589,411,29589,3000]);
+ // CMPL3482 (owner's sheet P-1): earned ₹3,083, category B ₹1,375 → 2 days, A-Basic ₹2,750, B ₹333, PF ₹330 (it was ₹370 on ₹3,083).
+ const abhay=salaryLine({month:'2026-11',master:fixed('',30830),roster:{payableDays:3},wageSkill:'B'});
+ assert.deepEqual([abhay.earning,abhay.basicDays,abhay.basic,abhay.otherAllowance,abhay.pfWage,abhay.epf,abhay.gross],[3083,2,2750,333,2750,330,3083]);
+ const before=salaryLine({month:'2026-11',master:fixed('',30830),roster:{payableDays:3}});
+ assert.deepEqual([before.basic,before.otherAllowance,before.epf,before.gross],[3083,0,370,3083],'no category from HR Pulse: the earned salary is the Basic, as before');
+ assert.equal(abhay.net-before.net,40,'only the PF changes: net up by ₹40');
+ const site=salaryLine({month:'2026-11',master:fixed('',30000,{scheme:'SITE'}),roster:{payableDays:30},wageSkill:'C'});
+ assert.deepEqual([site.basic,site.otherAllowance],[29589,411],'Site Staff too');
+ assert.equal(salaryLine({month:'2026-11',master:fixed('',30000),roster:{payableDays:30},wageSkill:'X'}).basic,30000,'an unknown category gives no rate');
+ const hpcLine=salaryLine({month:'2026-11',master:hpc('C'),roster:{payableDays:30},wageSkill:'A'});
+ assert.deepEqual([hpcLine.rate,hpcLine.basicDays,hpcLine.basic,hpcLine.otherAllowance],[1409,26,36634,5636],'HPC is unchanged: its own category, 26 + x');
+});
+
+test('the sheet takes the Non-HPC wage rate from the skill category HR Pulse sends (LPC rule in Salary Processing)',async t=>{
+ const {db,salary,office}=await fixture({hrDetails:async()=>({people:[{number:'2602',scheme:'FIX',skill:'B'}]})});
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:MASTER,source:'import',user:office});
+ const line=(await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'FIX',user:office})).lines.find(p=>p.number==='2602');
+ // ₹28,000 for 30 of 30 days, category B ₹1,375: 20.36 → 20 days, A-Basic ₹27,500, B-Other allowance ₹500, EPF on ₹25,000 → ₹3,000.
+ assert.deepEqual([line.skill,line.rate,line.unitDays,line.basicDays,line.basic,line.otherAllowance,line.pfWage,line.epf],['B',1375,20.36,20,27500,500,27500,3000]);
 });
