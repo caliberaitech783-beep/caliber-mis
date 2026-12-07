@@ -319,7 +319,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 {replacedHmr&&<Field label="Actual working hours" hint="HMR meter replaced during the shift"><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}
 <Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR"><output>{fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR"><output>{fixed(hmr)}</output></Field>
      </div></section>
-     <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={useReading} door={asset?.door} disabled={working} gap={{kind,reasons:gapReasons.reasons,value:form.meterGapReasons,onChange:value=>useReading('meterGapReasons',value)}}/>
+     <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={useReading} door={asset?.door} disabled={working} gap={{kind,reasons:gapReasons.reasons,value:form.meterGapReasons,onChange:value=>useReading('meterGapReasons',value)}} unloading={kind==='vehicle'?{value:form.manualUnloadingTime,onChange:value=>useReading('manualUnloadingTime',value),trips:form.trips,timeMode:form.timeMode}:null}/>
 
      {assetMessage&&<div className="logbook-message logbook-master-help" role="status"><p>{assetMessage}</p><a href="?page=master-sync" target="_blank" rel="noopener noreferrer">Open master sync</a></div>}
      </fieldset>

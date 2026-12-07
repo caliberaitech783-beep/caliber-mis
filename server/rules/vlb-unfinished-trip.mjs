@@ -47,6 +47,38 @@ export function closingIssue(previous,open,card){
  return '';
 }
 
+// The open last trip of the vehicle's previous card, for the card `data` ({previous, open}) or null.
+export async function openTripBefore(client,data,{recordId=null}={}){
+ if(!data?.assetId||!newRulesApply(data))return null;
+ const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows.filter(card=>newRulesApply(card.data));
+ const {previous}=meterNeighbours(data,cards);
+ const open=previous&&openLastTrip(previous.data);
+ return open?{previous,open}:null;
+}
+export const openTripAnswer=found=>found?{logBookId:String(found.previous.id),bookNo:found.previous.book_no,bookDate:found.previous.data.bookDate,shift:shiftLabel(found.previous.data),row:found.open.index+1,loadingTime:clock(found.open.row.loadingTime),tripCount:Number(found.open.row.tripCount)||1,equipmentName:String(found.open.row.equipmentName||'')}:null;
+
+// Owner, 7 Dec 2026 ("MIS Discussion Points & Solutions", Sl. No. 8): a tipper loaded at 12:30 is not unloaded before
+// the shift ends at 1 o'clock, and the next driver does not write the unloading time on his card. "If the driver has
+// put the unloading time on the card, you fetch it. If the unloading time is not there, you should provide a manual
+// unloading-time row. Based on that, the MIS user will put the time manually, the entry will get closed".
+// The time typed (input.manualUnloadingTime) becomes this card's first row: the unloading only, for the trips that
+// were loaded, marked manualUnloading so every reader knows it is not from the card. It is added only when the
+// previous card ends with an open trip and this card does not already begin with that unloading; the checks that
+// follow (times in order, after the loading) judge it like a written row.
+export const MANUAL_UNLOADING_REMARK='Unloading time entered by MIS: not written on the card';
+export async function addManualUnloading(client,data,input,{recordId=null}={}){
+ const typed=String(input?.manualUnloadingTime??'').trim();
+ if(!typed||!data||data.timeMode==='without'||!newRulesApply(data)||!data.assetId)return false;
+ if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(typed))fail('Manual unloading time '+typed+' is not a time. Enter it as HH:MM.');
+ await lockVehicleForSave(client,data.assetId);
+ const found=await openTripBefore(client,data,{recordId});
+ if(!found)return false;
+ const first=(data.trips||[]).find(row=>row&&(filled(row.loadingTime)||filled(row.unloadingTime)));
+ if(first&&isUnloadingOnly(first))return false;
+ data.trips=[{equipmentName:'',originalEquipmentName:'',loadingTime:'',unloadingTime:clock(typed),tripCount:Number(found.open.row.tripCount)||1,remark:MANUAL_UNLOADING_REMARK,manualUnloading:true},...(data.trips||[])];
+ return true;
+}
+
 export async function assertTripsFinished(client,data,{recordId=null}={}){
  if(!data||!newRulesApply(data))return;
  if(data.timeMode!=='without'){const own=Object.values(unfinishedTripIssues(data));if(own.length)fail(own.join(' '));}

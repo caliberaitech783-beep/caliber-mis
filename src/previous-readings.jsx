@@ -3,6 +3,7 @@
 // beside the previous closing with one button to use that closing. Used on the VLB, LMV, DLB and ELB manual screens.
 import React,{useEffect,useRef,useState} from 'react';
 import './previous-readings.css';
+import {isUnloadingOnlyTrip} from '../shared/trip-card-rules.mjs';
 import {openingGaps,shownGap,gapLimit,gapTolerance,OTHER_REASON,DEFAULT_GAP_REASONS,GAP_REMARK_MIN} from '../shared/meter-gap.mjs';
 
 const SHIFT_LABEL={S1:'Shift I',S2:'Shift II',S3:'Shift III',D:'Day',N:'Night'};
@@ -11,7 +12,7 @@ const same=(a,b)=>!blank(a)&&!blank(b)&&Number.isFinite(Number(a))&&Math.round(N
 const shown=value=>blank(value)?'—':String(Number(Number(value).toFixed(3)));
 const day=date=>/^\d{4}-\d{2}-\d{2}$/.test(String(date))?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(0,4):String(date||'');
 const cardName=card=>[day(card.date),SHIFT_LABEL[card.shift]].filter(Boolean).join(' · ');
-const EMPTY={loading:false,error:'',cards:[],previous:{},key:''};
+const EMPTY={loading:false,error:'',cards:[],previous:{},openTrip:null,key:''};
 
 // Reads the previous cards of one machine before a date and shift. `enabled` false (a saved card, no machine yet)
 // reads nothing.
@@ -26,7 +27,7 @@ export function usePreviousReadings({token,kind,assetId,bookDate,shift,location,
   setResult({...EMPTY,loading:true});
   fetch('/api/log-book-previous-readings?'+query,{signal:controller.signal,cache:'no-store',headers:{Authorization:'Bearer '+token}})
    .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||'Could not read the previous readings.');return body;})
-   .then(body=>{if(!controller.signal.aborted)setResult({loading:false,error:'',cards:body.cards||[],previous:body.previous||{},key});})
+   .then(body=>{if(!controller.signal.aborted)setResult({loading:false,error:'',cards:body.cards||[],previous:body.previous||{},openTrip:body.openTrip||null,key});})
    .catch(error=>{if(!controller.signal.aborted)setResult({...EMPTY,error:error.message});});
   return()=>controller.abort();
  },[key,token]);
@@ -74,9 +75,24 @@ function GapReason({line,gap,disabled}){
  </span>;
 }
 
+// The previous card's trip that was loaded and never unloaded (owner, 7 Dec 2026, Sl. No. 8): when this card does not
+// begin with that unloading, MIS types the time here and the save makes it the card's first row.
+// unloading: {value, onChange(time), trips, timeMode}.
+const filledTime=value=>!blank(value);
+export const cardStartsWithUnloading=trips=>{const first=(trips||[]).find(row=>row&&(filledTime(row.loadingTime)||filledTime(row.unloadingTime)));return Boolean(first&&isUnloadingOnlyTrip(first));};
+export const needsManualUnloading=(result,unloading)=>Boolean(unloading&&result?.openTrip&&unloading.timeMode!=='without'&&!cardStartsWithUnloading(unloading.trips));
+function ManualUnloading({open,unloading,disabled}){
+ return <div className="previous-readings-unloading" role="group" aria-label="Manual unloading time">
+  <p><strong>{open.bookNo} ({day(open.bookDate)}, {open.shift})</strong> ends with trip {open.row} loaded at {open.loadingTime}{open.equipmentName?' by '+open.equipmentName:''} and never unloaded ({open.tripCount} trip{open.tripCount===1?'':'s'}).</p>
+  <p>If the unloading time is written on this card, enter it as the first trip row (unloading time only). If it is not on the card, type it here:</p>
+  <label>Manual unloading time (not on the card)<input type="time" value={String(unloading.value||'').slice(0,5)} disabled={disabled} onChange={event=>unloading.onChange(event.target.value)}/></label>
+  {unloading.value&&<small>On saving, this becomes the card's first row: unloading at {String(unloading.value).slice(0,5)}, marked as entered by MIS.</small>}
+ </div>;
+}
+
 // meters: [{label:'KMR',opening:'openingKmr',closing:'closingKmr'}]; values: the card's own readings by field.
 // gap (optional): the difference and reason entry, see GapReason.
-export default function PreviousReadings({result,meters,values,onUse,door,disabled=false,gap=null}){
+export default function PreviousReadings({result,meters,values,onUse,door,disabled=false,gap=null,unloading=null}){
  // The reasons belong to one machine, date and shift: another one starts with none.
  const reasonsFor=useRef(result.key);
  useEffect(()=>{if(reasonsFor.current&&reasonsFor.current!==result.key&&gap?.value&&Object.keys(gap.value).length)gap.onChange({});reasonsFor.current=result.key;},[result.key]);
@@ -86,6 +102,7 @@ export default function PreviousReadings({result,meters,values,onUse,door,disabl
   <div className="logbook-section-title"><h2>Previous readings</h2><span>{door?'Last saved cards of '+door:'Last saved cards of this machine'}</span></div>
   {result.loading&&<p role="status">Reading the previous cards…</p>}
   {result.error&&<p role="alert">{result.error}</p>}
+  {needsManualUnloading(result,unloading)&&<ManualUnloading open={result.openTrip} unloading={unloading} disabled={disabled}/>}
   {result.key&&!result.cards.length&&<p>No earlier card is saved for this machine. Type the opening reading from the card.</p>}
   {result.cards.length>0&&<><div className="logbook-table-wrap"><table className="logbook-table previous-readings-table">
    <thead><tr><th>Date · shift</th><th>Book number</th><th>Site</th>{meters.map(meter=><React.Fragment key={meter.opening}><th>Opening {meter.label}</th><th>Closing {meter.label}</th></React.Fragment>)}</tr></thead>

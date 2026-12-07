@@ -59,7 +59,7 @@ export function previousReadings({kind,bookDate,shift},cards=[],limit=3){
 // Readings agree when they are the same to 3 decimals (100 and 100.0 agree).
 export const sameReading=(a,b)=>number(a)!==null&&number(b)!==null&&Math.round(number(a)*1000)===Math.round(number(b)*1000);
 
-export function registerPreviousReadings(app,{pool,access,ensureBooks,assertSite}){
+export function registerPreviousReadings(app,{pool,access,ensureBooks,assertSite,extra=null}){
  app.get('/api/log-book-previous-readings',...access,async(req,res,next)=>{
   try{
    const kind=String(req.query.kind||''),assetId=String(req.query.assetId||''),bookDate=String(req.query.bookDate||''),exclude=String(req.query.excludeId||'');
@@ -71,7 +71,8 @@ export function registerPreviousReadings(app,{pool,access,ensureBooks,assertSite
    assertSite(req,String(req.query.location||''));
    await ensureBooks();
    const {rows}=await pool.query(PREVIOUS_READINGS_SQL,[kind,assetId,bookDate,exclude||null]);
-   res.set('Cache-Control','private, no-store').json(previousReadings({kind,bookDate,shift:req.query.shift},rows));
+   const more=extra?await extra({kind,assetId,bookDate,shift:String(req.query.shift||''),exclude}):{};
+   res.set('Cache-Control','private, no-store').json({...previousReadings({kind,bookDate,shift:req.query.shift},rows),...more});
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}
  });
 }
