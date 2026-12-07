@@ -338,3 +338,17 @@ test('the result of an HR Pulse Absent to Present OTP goes as a PDF to the OTP p
  await changes.verify({id:absent.id,otp:otps.at(-1).otp,scope:all,actor:'meena.hr'});
  assert.equal(pdfs.length,1);
 });
+
+// Owner, 7 Dec 2026: "the person who is taking the decision should know": the scheme and the tentative profit or loss of the
+// day go in the OTP message and back to HR Pulse's screen.
+test('a change asked from HR Pulse says the scheme and the tentative profit or loss of the day',async()=>{
+ const first=await fixture();
+ assert.equal('money' in await first.ask({mark:'absent'}),false,'no salary master on this server: no figure, never ₹0');
+ await first.db.close();
+ const {db,otps,ask}=await fixture();
+ await db.exec("CREATE TABLE mis_salary_master(employee_number TEXT PRIMARY KEY,scheme TEXT,skill TEXT,fixed_salary NUMERIC);INSERT INTO mis_salary_master VALUES('101','HPC','A',0);");
+ const asked=await ask({mark:'absent'});
+ assert.deepEqual(asked.money,{side:'profit',scheme:'HPC',rate:1341});
+ assert.match(otps.at(-1).message,/HPC · Tentative profit to the company if passed: ₹1,341 for 1 day/);
+ await db.close();
+});
