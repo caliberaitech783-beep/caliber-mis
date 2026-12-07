@@ -180,8 +180,10 @@ export const fixedTds=(month,number)=>{
  const amount=FIXED_TDS[employeeNumber(number)];return amount===undefined?null:amount;
 };
 // number: the employee number, only to find a fixed TDS (FIXED_TDS).
-export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,noPh=false,messExempt=false,phPaid=master?.scheme!=='SITE'&&!noPh,number=''}){
- const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',rate=hpcRate(master.skill,month);
+// wageSkill: for Non-HPC and Site Staff, the skill category HR Pulse holds for the person (its salary-details feed), used
+// only for the LPC wage rate; the salary master keeps no skill for them.
+export function salaryLine({master,roster={},month,adjust={},prior={},gender='',otPaid=OT_PAID,noPh=false,messExempt=false,phPaid=master?.scheme!=='SITE'&&!noPh,number='',wageSkill=''}){
+ const monthDays=monthDaysOf(month),hpc=master.scheme==='HPC',skill=hpc?master.skill:(master.skill||(SKILLS.includes(text(wageSkill).toUpperCase())?text(wageSkill).toUpperCase():'')),rate=hpcRate(skill,month);
  const phNotPaid=phPaid?0:Math.max(0,Number(roster.phPaid)||0);
  const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phNotPaid,monthDays));
  // Owner, 30 Nov 2026: "roundup should not be ... keep the actual. I need the round up only for final month, not for per day".
@@ -189,11 +191,16 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  // (33,000 × 25 ÷ 31 = 26,612.90 → 26,613, as the ERP). Before this the per-day salary was rounded first (1,065 × 25 = 26,625).
  const exactDay=hpc?rate:master.fixedSalary/monthDays,perDay=hpc?rate:round2(exactDay);
  const earning=money(exactDay*paid);
- // Basic days: payable days up to 26; a fixed salary below the HPC daily rate uses whole unit days instead.
- const unitDays=!hpc&&rate>0&&exactDay<rate?round2(earning/rate):null;
- const basicDays=unitDays===null?Math.min(paid,PAY.basicDays):Math.min(PAY.basicDays,Math.trunc(unitDays));
- // Non-HPC has no Skill category. Its earned fixed salary is therefore its Basic instead of inventing an HPC rate.
- const basic=!hpc&&!rate?earning:money(rate*basicDays),otherAllowance=earning-basic;
+ // HPC: basic days = payable days up to 26 (owner's note, 7 Dec 2026: "Basic days – max 26 ... 26 + x").
+ // Non-HPC and Site Staff, the LPC rule (owner's note, 7 Dec 2026: "Divide salary earning by wage rate, Ex. 30000 / 1409 =
+ // 21.29 ... LPC days will be before decimal ... after decimal it will go into B-Other allowance. If the days surpass 26
+ // then it will consider 26 as A-Basic ... all the EPF calculation will be on A-Basic"; then "change only PF Amount in
+ // Salary Processing as per LPC sheet", Yes to "change Pulse-II"): LPC days = the whole days of earned ÷ wage rate, at most
+ // 26, whatever the salary a day; Basic (A-Basic) = rate × LPC days; Other allowance (B) = the rest; EPF on A-Basic.
+ // With no skill category there is no rate: the earned salary is the Basic, as before.
+ const unitDays=!hpc&&rate>0?round2(earning/rate):null;
+ const basicDays=hpc||!rate?Math.min(paid,PAY.basicDays):Math.min(PAY.basicDays,Math.trunc(earning/rate));
+ const basic=!hpc&&!rate?earning:hpc?money(rate*basicDays):Math.min(earning,money(rate*basicDays)),otherAllowance=earning-basic;
  // Other income of the master (owner, 30 Nov 2026): a fixed monthly amount per employee, paid pro rata on the paid days; not PF wages.
  const monthlyOtherIncome=money(master.monthlyOtherIncome),earnedOtherIncome=money(monthlyOtherIncome*paid/monthDays);
  // Arrear of a salary revision paid with this month (arrearsFor): it is earned and taxed in this month; its EPF is the
@@ -220,7 +227,7 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  const fixed=fixedTds(month,number),tds=fixed??Math.max(0,Math.round((yearTax-deducted)/(fy.after+1)));
  const salaryAdvance=money(adjust.salaryAdvance),loanAdvance=money(adjust.loanAdvance),otherDeduction=money(adjust.otherDeduction);
  const deductions=round2(epf+esic+pt+mess+tds+salaryAdvance+loanAdvance+otherDeduction),net=round2(gross-deductions);
- return {scheme:master.scheme,skill:master.skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
+ return {scheme:master.scheme,skill,rate,monthDays,payableDays:paid,perDay,fixedSalary:hpc?0:master.fixedSalary,earning,unitDays,basicDays,basic,otherAllowance,monthlyOtherIncome,earnedOtherIncome,otherIncome,arrear,arrearEpf,gross,
   ptWomen:master.ptState==='Maharashtra'&&isWoman(gender),
   pfWage,pfFixed,epf,esic,pt,mess,tds,salaryAdvance,loanAdvance,otherDeduction,deductions,net,otDays,phDays,phWorkedDays,totalDays,exGratia,toPay:round2(net+exGratia),
   ...(phPaid?{}:{phNotPaid}),...(mess>0&&messDays!==paid?{messDays}:{}),...(noPh?{noPh:true}:{}),...(messExempt?{messExempt:true}:{}),...(fixed===null?{}:{tdsFixed:true}),
@@ -278,8 +285,9 @@ export function salaryHeads(line={}){
  const units=line.unitDays!==null&&line.unitDays!==undefined;
  add('CALCULATEPAIDDAYS',units?Math.trunc(n(line.unitDays)):line.payableDays,'days',units?`Earned ÷ GOVBASIC = ${line.unitDays}, whole days`:'');
  add('LPC DAYS',line.basicDays,'days',`Paid days up to ${PAY.basicDays}`);
- add('EARNED BASIC',line.basic,'money','GOVBASIC × LPC days');
- add('PERFORMANCE INCENTIVE',line.otherAllowance,'money','Earned − earned basic');
+ add(hpc?'EARNED BASIC':'A-BASIC',line.basic,'money','GOVBASIC × LPC days');
+ // Owner, 7 Dec 2026: "change Performance incentive name to B-Other Allowance".
+ add(hpc?'OTHER ALLOWANCE':'B-OTHER ALLOWANCE',line.otherAllowance,'money','Earned − basic');
  add('EARNED OTHER INCOME',line.earnedOtherIncome,'money',n(line.monthlyOtherIncome)?`${n(line.monthlyOtherIncome)} a month × paid days ÷ month days`:'');
  if(n(line.otherIncome))add('OTHER INCOME (THIS MONTH)',line.otherIncome);
  if(n(line.arrear))add('ARREAR AMOUNT',line.arrear,'money',line.arrearMonths?`Salary revision: ${line.arrearMonths}`:'Salary revision of earlier months');

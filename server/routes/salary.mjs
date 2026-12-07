@@ -525,6 +525,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const partial=write?(await autoBuild(people,at.site)).partial:plan.partial;
   const [masters,entries,prior,index,arrearRun,runs,loans]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month),liveRuns(pool,at.siteKey,month),hrLoanDues(month)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[],noScheme=[],elsewhere=[];let idle=0;
+  // The skill category HR Pulse holds for a Non-HPC / Site Staff person: their LPC wage rate (salaryLine wageSkill). The copy
+  // planBuild has just read; a person HR Pulse has none for keeps the earned salary as Basic.
+  const hrNow=hrKeptNow().people||new Map(),wageSkillOf=number=>String(hrNow.get(String(number))?.skill||'');
   // The site's No-PH list and Mess exemption list (owner, 4 Dec 2026). Not read: no sheet is worked out on a wrong list.
   const listed=payLists?await payLists.forSite(at.site).catch(error=>{throw fail(503,`The No-PH list and the Mess exemption list of ${at.site} could not be read just now (${error?.message||'no answer'}), so the salary sheet is not worked out.`);}):{noPh:new Set(),messExempt:new Set()};
   const others=scheme==='ALL'||ignoreOtherSchemes?[]:runs.filter(r=>r.scheme!==scheme&&r.scheme!=='ALL');
@@ -548,7 +551,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    if(!works){idle++;continue;}
    const gender=genderOf(person.number);
    // HR Pulse's loans of the month take the place of the typed Salary advance and Loan advance (owner, 1 Dec 2026).
-   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender,number:person.number,noPh:listed.noPh.has(String(person.number)),messExempt:listed.messExempt.has(String(person.number))});
+   const adjust=withHrLoans(adjustOf.get(person.number)||{},loans.dues?.get(String(person.number))),figures=salaryLine({master,roster:person,month,adjust,prior:prior.get(person.number),gender,number:person.number,wageSkill:wageSkillOf(person.number),noPh:listed.noPh.has(String(person.number)),messExempt:listed.messExempt.has(String(person.number))});
    lines.push({employeeId:person.employeeId,number:person.number,name:person.name,designation:person.designation,category:person.category,site:at.site,schemeLabel:SCHEME_LABEL[master.scheme],gender,ptState:master.ptState,
     // The roster's day counts, for the employee's salary head by head (salaryHeads).
     present:Number(person.present)||0,holidays:Number(person.holidays)||0,od:Number(person.od)||0,paidLeave:Number(person.paidLeave)||0,absent:Number(person.absent)||0,
