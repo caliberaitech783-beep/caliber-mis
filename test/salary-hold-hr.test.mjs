@@ -140,7 +140,7 @@ test('HR Pulse LPC Salary reads the saved sheet line by line, without bank detai
  assert.deepEqual([sheet.site,sheet.scheme,sheet.run.calcNo,sheet.run.status,sheet.lines.length],['Majri OC','FIX',calcNo,'saved',3]);
  const line=sheet.lines.find(l=>l.number==='8812');
  assert.equal(line.name,'Ramesh Yadav');
- for(const key of ['rate','payableDays','earning','basic','otherAllowance','gross','epf','net','toPay'])assert.equal(typeof line[key],'number',key);
+ for(const key of ['rate','payableDays','earning','basic','otherAllowance','gross','epf','net','otDays','phWorkedDays','totalDays','exGratia','toPay'])assert.equal(typeof line[key],'number',key);
  assert.equal(line.basic+line.otherAllowance,line.earning);
  for(const key of ['bankName','accountNo','ifsc','tax'])assert.equal(line[key],undefined,key+' is not sent');
  const after=(await db.query('SELECT calc_no,status,lines,totals FROM mis_salary_runs WHERE calc_no=$1',[calcNo])).rows[0];
