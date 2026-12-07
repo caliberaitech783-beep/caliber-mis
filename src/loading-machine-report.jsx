@@ -5,6 +5,7 @@ import {BANDS,BAND_LABELS,IDLE_LIMIT,RED_AFTER,WAIT_LIMIT,STATES,TONE_LABELS,mac
 import {EVERY,canDraw,stripOrder,loadingMatcher,loadingView,cardRowsOf} from '../shared/loading-machine-steps.mjs';
 import {stepKind,agreedLevel,sameStep} from './timing-steps-client.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
+import {notePrint} from './print-download-log.mjs';
 import {RequestTimelineContent} from './request-timeline.jsx';
 import BdHoursReport from './bd-hours-report.jsx';
 import './trip-timing-report.css';
@@ -200,7 +201,7 @@ export function printMachineCharts(node,title){
  const loaded=sheets.filter(el=>el.tagName==='LINK').map(el=>new Promise(done=>{el.addEventListener('load',done,{once:true});el.addEventListener('error',done,{once:true});}));
  const remove=()=>frame.remove();
  win.addEventListener('afterprint',remove,{once:true});
- Promise.race([Promise.all(loaded),new Promise(done=>setTimeout(done,2500))]).then(()=>setTimeout(()=>{win.focus();win.print();setTimeout(remove,120000);},200));
+ Promise.race([Promise.all(loaded),new Promise(done=>setTimeout(done,2500))]).then(()=>setTimeout(()=>{win.focus();notePrint({title,what:'browser print window'});win.print();setTimeout(remove,120000);},200));
 }
 // Owner, 17 Nov 2026 (photo 1): the shift time-line of every machine of Step 4, one under the other in the order of the
 // list, each under a line with its Sr. No. (coloured), door, machine, operator, hours worked and total idle. Only one shift

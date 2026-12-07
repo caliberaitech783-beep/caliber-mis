@@ -18,8 +18,10 @@ function activityNote({token,mis}){
   assert.ok(source,'recordUserActivity is in src/main.jsx');
   const sent=[];
   const fetch=(url,init)=>{sent.push({url,method:init?.method,body:JSON.parse(init?.body||'{}')});return Promise.resolve({ok:true});};
-  const record=new Function('authToken','currentMisLogin','fetch',`${source};return recordUserActivity;`)(token,mis,fetch);
-  return {record,sent};
+  // A print or a download of a report leaves this function for the Audit Trail (test/print-download-log.test.mjs).
+  const outputs=[];
+  const record=new Function('authToken','currentMisLogin','fetch','recordReportOutput','pageOnScreen',`${source};return recordUserActivity;`)(token,mis,fetch,note=>outputs.push(note),'');
+  return {record,sent,outputs};
 }
 
 test('an MIS login sends no activity note; a login of the older screen still does',()=>{
@@ -27,6 +29,7 @@ test('an MIS login sends no activity note; a login of the older screen still doe
   mis.record({module:'Navigation',action:'Open page',targetReference:'Reports'});
   mis.record({module:'Reports',action:'Print report',targetReference:'Batch Status',reason:'12 records'});
   assert.deepEqual(mis.sent,[]);
+  assert.deepEqual(mis.outputs,[{action:'Print report',targetReference:'Batch Status',reason:'12 records'}]);
   const other=activityNote({token:'t',mis:false});
   other.record({module:'Navigation',action:'Open page',targetReference:'Reports'});
   assert.deepEqual(other.sent,[{url:'/api/user-activity',method:'POST',body:{module:'Navigation',action:'Open page',targetReference:'Reports',reason:''}}]);

@@ -1,4 +1,5 @@
 import {downloadBlob} from "./download-history.mjs";
+import {notePrint} from "./print-download-log.mjs";
 // Capture the rendered dashboard, not a separate table of KPI values.
 // A print keeps the screen's Day or Night palette and the clock row the dashboard sits under;
 // a PDF download stays on the Day palette.
@@ -381,6 +382,7 @@ async function printDashboardCanvas(canvas, title, background = "#ffffff") {
     await Promise.all(images.map(image => image.decode()));
     frame.contentWindow.addEventListener("afterprint", () => frame.remove(), {once:true});
     frame.contentWindow.focus();
+    notePrint({title, what: "Dashboard as shown on screen · browser print window"});
     frame.contentWindow.print();
     window.setTimeout(() => frame.remove(), 300000);
   } catch (error) {

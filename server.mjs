@@ -8,7 +8,7 @@ import {registerClientErrorReports} from './server/routes/client-error-report.mj
 import {scanDuplicateFlags} from './server/services/scan-duplicates.mjs';
 import {environmentLabelFromEnv} from './shared/environment-label.mjs';
 import {isMisAdministrator,requireMisAdministrator} from './shared/mis-admin-access.mjs';
-import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkFileName,reportLinkId,reportLinkKind,reportLinkPage,reportLinkRefusal} from './shared/report-link.mjs';
+import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkDownload,reportLinkFileName,reportLinkId,reportLinkKind,reportLinkPage,reportLinkRefusal} from './shared/report-link.mjs';
 import {registerMisTelegram} from './server/routes/mis-telegram.mjs';
 import {registerReleaseNotice,RELEASE_NOTICE_PURPOSE} from './server/routes/release-notice.mjs';
 import {registerVehicleTransferExpress} from './server/routes/vehicle-transfer-express.mjs';
@@ -142,6 +142,7 @@ import {createSessionStore} from './server/services/auth-session.mjs';
 import {repairLegacySessionDefaults} from './server/rules/auth-session-schema.mjs';
 import {initializeLoginHistory,registerLoginHistoryRoutes,registerSignInLocationRoute} from './server/routes/user-login-history.mjs';
 import {registerTabUsageRoutes} from './server/routes/tab-usage.mjs';
+import {registerPrintDownloadLog} from './server/routes/print-download-log.mjs';
 import {createSignInLocationGuard} from './server/rules/sign-in-location.mjs';
 import {parseIndiaRequestDateTime} from './shared/request-time.mjs';
 import {REQUEST_TIMELINE_FIELDS,parseRequestTimelineTimestamp,requestExpectedCompletionValue,validateRequestTimelineChange,buildRequestTimelineChanges,requestTimelineEvents,requestTimelineDurations} from './shared/request-timeline.mjs';
@@ -2115,6 +2116,8 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     // Keep a small section ceiling so a print request cannot become unbounded.
     const maxReportSections=6;
     const title=String(req.body?.title||'Caliber Pulse report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber Pulse report';
+    // The "Generate report" line of the Audit Trail names the report (7 Dec 2026); it had no name.
+    req.audit={targetType:'Report',targetReference:title.slice(0,160)};
     let reportCharacters=0;
     const pageSize=String(req.body?.pageSize||'').trim().toUpperCase()==='A4'?'A4':'A3';
     // Text size chosen in Smart Print (6 Dec 2026): normal, big or extra; anything else is normal.
@@ -2184,7 +2187,10 @@ app.get(['/reports/published/:id','/r/:id'],(req,res)=>{
 app.get('/api/reports/links/:id/download',requireSession,async(req,res,next)=>{
   try{
     const id=reportLinkId(req.params.id);
-    if(!id)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    // Only this address exactly as it is written. The server matches an address whatever its letter case, and with a
+    // slash at its end, but the Audit Trail and the cookie session know only /api/ as written: a file opened by another
+    // spelling (/API/reports/…) would leave no line. Another spelling is not this address: nothing is opened by it.
+    if(!id||req.path!==reportLinkDownload(id))return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
     const {rows}=await pool.query(`SELECT p.id::text AS id,p.filename,p.content_type AS "contentType",p.expires_at>NOW() AS live,
         COALESCE(p.short_code,'')<>'' AND EXISTS(SELECT 1 FROM audit_log_export_runs r WHERE r.audit_report_short_code=p.short_code OR r.user_activity_report_short_code=p.short_code) AS "auditExport"
       FROM published_reports p WHERE p.id::text=$1 OR p.short_code=$1 ORDER BY p.created_at DESC LIMIT 1`,[id]);
@@ -3164,6 +3170,8 @@ registerLoginHistoryRoutes(app,{pool,requireSuper:requireSession,requireAdminist
 registerSignInLocationRoute(app,{pool,requireSession});
 // Tab Usage (owner, 6 Dec 2026): how many times each tab is opened a day; the report is for MIS administrators.
 registerTabUsageRoutes(app,{pool,requireSession,requireAdministrator:requireMisAdministrator});
+// Prints and downloads in the Audit Trail (owner, 7 Dec 2026: "Yes, record them").
+registerPrintDownloadLog(app,{requireSession});
 registerOemEmailAdmin(app,{pool,requireSuper,requireAdministrator,loadData:loadOemEmailData,scheduledJobsEnabled});
 app.get('/api/user-sessions',requireSession,requireUserSessionView,async(req,res,next)=>{
   try{

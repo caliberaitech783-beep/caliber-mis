@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,arrearMonth,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
 import express from 'express';
 import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
@@ -85,7 +85,7 @@ test('Site Staff (SITE, HR Pulse SITE_STAFF): its own scheme, fixed salary with 
  const roster={payableDays:26,phPaid:2,phWorkedDays:1,otDays:0};
  const non=salaryLine({month:'2026-12',master,roster,otPaid:false});
  const site=salaryLine({month:'2026-12',master:{...master,scheme:'SITE'},roster,otPaid:false});
- assert.deepEqual([non.payableDays,non.earning,non.exGratia,non.phDays,non.phWorkedDays,non.totalDays],[26,26000,1000,3,1,27],'Non-HPC: PH in the working days, PH worked again as ex-gratia: 26 + 1 = 27');
+ assert.deepEqual([non.payableDays,non.earning,non.exGratia,non.phDays,non.phWorkedDays,non.phPaidDays,non.totalDays],[24,24000,3000,3,1,2,27],'Non-HPC: the 2 PH-P out of the salary, ex-gratia = 1 PH worked + 2 PH-P: 24 + 3 = 27');
  assert.deepEqual([site.scheme,site.payableDays,site.earning,site.exGratia,site.phDays,site.phWorkedDays,site.phNotPaid,site.totalDays],['SITE',24,24000,0,0,0,2,24],'Site Staff: PH-P out of payable days, no ex-gratia');
  assert.equal(non.phNotPaid,undefined);
  const read=checkMasterLine({employeeId:'CMPL1',scheme:'SITE_STAFF',fixedSalary:'31000',ptState:'None',messUnit:'none'});
@@ -782,4 +782,24 @@ test('the sheet takes the Non-HPC wage rate from the skill category HR Pulse sen
  const line=(await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'FIX',user:office})).lines.find(p=>p.number==='2602');
  // ₹28,000 for 30 of 30 days, category B ₹1,375: 20.36 → 20 days, A-Basic ₹27,500, B-Other allowance ₹500, EPF on ₹25,000 → ₹3,000.
  assert.deepEqual([line.skill,line.rate,line.unitDays,line.basicDays,line.basic,line.otherAllowance,line.pfWage,line.epf],['B',1375,20.36,20,27500,500,27500,3000]);
+});
+
+test('PH not worked but paid (PH-P) is ex-gratia, never in gross, PF or PT, HPC and Non-HPC (owner, 7 Dec 2026)',()=>{
+ // November (30 days), Maharashtra: 29 days present and the PH of 8 Nov not worked, present on 7 Nov: 1 PH-P.
+ const roster={payableDays:30,phPaid:1,phWorkedDays:0,otDays:0};
+ const hpc=salaryLine({month:'2026-11',master:{scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:100,pfApplicable:true},roster,otPaid:false});
+ assert.deepEqual([hpc.payableDays,hpc.earning,hpc.basicDays,hpc.basic,hpc.otherAllowance,hpc.gross,hpc.exGratia,hpc.phDays,hpc.phPaidDays,hpc.totalDays,hpc.mess],
+  [29,1409*29,26,1409*26,1409*3,1409*29,1409,1,1,30,2900],'HPC: 29 days in the salary, the PH-P at the wage rate as ex-gratia');
+ assert.equal(hpc.toPay,hpc.net+1409);
+ const non=salaryLine({month:'2026-11',master:{scheme:'FIX',skill:'',fixedSalary:30000,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true},roster,wageSkill:'C',otPaid:false});
+ // LPC on the salary only: 29,000 ÷ 1,409 = 20.58 → 20 days, A-Basic 28,180, EPF fixed 3,000; PT on gross 29,000.
+ assert.deepEqual([non.payableDays,non.earning,non.basicDays,non.basic,non.gross,non.epf,non.pt,non.exGratia,non.totalDays],[29,29000,20,28180,29000,3000,200,1000,30]);
+ // A PH worked is unchanged: one day in the salary, one in ex-gratia.
+ const worked=salaryLine({month:'2026-11',master:{scheme:'FIX',skill:'',fixedSalary:30000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},roster:{payableDays:30,phPaid:0,phWorkedDays:1,otDays:0},otPaid:false});
+ assert.deepEqual([worked.payableDays,worked.earning,worked.exGratia,worked.phPaidDays,worked.totalDays],[30,30000,1000,0,31]);
+ // An arrear of a line saved with PH-P in ex-gratia revises it on the same days.
+ const line=salaryLine({month:'2026-11',master:{scheme:'FIX',skill:'',fixedSalary:30000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},roster,otPaid:false});
+ const arrear=arrearMonth({master:{scheme:'FIX',skill:'',fixedSalary:33000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},paid:line,month:'2026-11'});
+ assert.equal(arrear.amount,3000,'30 paid days (29 salary + 1 PH-P ex-gratia) × ₹100 more a day');
+ assert.ok(salaryHeads(hpc).some(h=>h.head==='PH NOT WORKED (EX-GRATIA DAYS)'&&h.value===1));
 });
