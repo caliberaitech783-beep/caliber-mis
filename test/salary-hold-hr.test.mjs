@@ -105,7 +105,7 @@ test('the HR Pulse routes: the shared key and one of the six logins, never the b
  const calls=[];
  const approval=new Proxy({},{get:(_,name)=>async args=>{calls.push([name,args]);return name==='requestOtp'?(await args.deliver({logins:['mohitchadda'],message:'m',otp:'123456',request:{holdId:5}}),{id:'r',name:'A',sentTo:['mohitchadda'],channels:['CALIBER HR bot']}):{calcNo:'SC-1',site:'Majri OC',month:'2026-11',employeeId:'CMPL1'};}});
  registerSalaryHoldHr(app,{approval,key:()=>'secret-key'});
- assert.deepEqual([...routes.keys()].sort(),['GET /api/integrations/hr/salary-hold/events','GET /api/integrations/hr/salary-hold/review','GET /api/integrations/hr/salary-hold/sheets',
+ assert.deepEqual([...routes.keys()].sort(),['GET /api/integrations/hr/salary-hold/events','GET /api/integrations/hr/salary-hold/lpc','GET /api/integrations/hr/salary-hold/review','GET /api/integrations/hr/salary-hold/sheets',
   'POST /api/integrations/hr/salary-hold/approve','POST /api/integrations/hr/salary-hold/hold','POST /api/integrations/hr/salary-hold/otp','POST /api/integrations/hr/salary-hold/otp/verify',
   'POST /api/integrations/hr/salary-hold/pass','POST /api/integrations/hr/salary-hold/release','POST /api/integrations/hr/salary-hold/unhold']);
  const call=async(route,headers,body={},query={})=>{
@@ -124,4 +124,26 @@ test('the HR Pulse routes: the shared key and one of the six logins, never the b
  assert.deepEqual([otp.res.statusCode,otp.res.body.otp,otp.res.body.delivery.holdId,otp.res.body.directors,calls.at(-1)[1].purpose],[201,'123456',5,[...NAMED_DIRECTORS],'release']);
  const events=await call('GET /api/integrations/hr/salary-hold/events',{'x-hr-pulse-key':'secret-key'},{}, {trailAfter:'4',runAfter:'2'});
  assert.deepEqual([events.res.statusCode,calls.at(-1)[0]],[200,'events'],'the feed needs the key only');
+ const lpc=await call('GET /api/integrations/hr/salary-hold/lpc',{'x-hr-pulse-key':'secret-key'},{},{site:'Majri OC',month:'2026-11',scheme:'HPC'});
+ assert.deepEqual([lpc.res.statusCode,calls.at(-1)[0],calls.at(-1)[1]],[200,'lpcSheet',{site:'Majri OC',month:'2026-11',scheme:'HPC'}],'the LPC sheet needs the key only');
+ assert.equal((await call('GET /api/integrations/hr/salary-hold/lpc',{'x-hr-pulse-key':'wrong-key!'},{},{site:'Majri OC',month:'2026-11',scheme:'HPC'})).res.statusCode,401);
+});
+
+test('HR Pulse LPC Salary reads the saved sheet line by line, without bank details, and changes nothing',async t=>{
+ const {db,approval,at,save}=await fixture();
+ t.after(()=>db.close());
+ const none=await approval.lpcSheet(at);
+ assert.deepEqual([none.run,none.lines],[null,[]]);
+ const calcNo=await save();
+ const before=(await db.query('SELECT calc_no,status,lines,totals FROM mis_salary_runs WHERE calc_no=$1',[calcNo])).rows[0];
+ const sheet=await approval.lpcSheet(at);
+ assert.deepEqual([sheet.site,sheet.scheme,sheet.run.calcNo,sheet.run.status,sheet.lines.length],['Majri OC','FIX',calcNo,'saved',3]);
+ const line=sheet.lines.find(l=>l.number==='8812');
+ assert.equal(line.name,'Ramesh Yadav');
+ for(const key of ['rate','payableDays','earning','basic','otherAllowance','gross','epf','net','toPay'])assert.equal(typeof line[key],'number',key);
+ assert.equal(line.basic+line.otherAllowance,line.earning);
+ for(const key of ['bankName','accountNo','ifsc','tax'])assert.equal(line[key],undefined,key+' is not sent');
+ const after=(await db.query('SELECT calc_no,status,lines,totals FROM mis_salary_runs WHERE calc_no=$1',[calcNo])).rows[0];
+ assert.deepEqual(after,before,'nothing changed');
+ await refused(approval.lpcSheet({...at,month:'2026-13'}),400,/Choose a month/);
 });

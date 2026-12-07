@@ -419,6 +419,19 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   return {month,monthLabel:monthLabel(month),sheets:rows.map(row=>({site:row.site,scheme:row.scheme,schemeLabel:RUN_SCHEME_LABEL[row.scheme]||'',calcNo:row.calc_no,status:row.status,stage:STAGE[row.status]||row.status,
    employees:Number(row.totals?.employees)||0,toPay:Number(row.totals?.toPay)||0,onHold:Number(row.on_hold)||0,savedAt:row.saved_at}))};
  }
+ // HR Pulse › Payroll Management › LPC Salary (owner, 7 Dec 2026: "HPC & non_HPC ko LPC me convert karne ke liye tab do"):
+ // the saved sheet of a site, month and scheme, line by line, read only. No bank details, no holds, nothing changed.
+ const LPC_FIELDS=['employeeId','number','name','designation','schemeLabel','scheme','skill','rate','monthDays','payableDays','perDay','fixedSalary','earning','unitDays','basicDays','basic','otherAllowance',
+  'monthlyOtherIncome','earnedOtherIncome','otherIncome','arrear','gross','pfWage','pfFixed','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay'];
+ async function lpcSheet({site,month,scheme}){
+  const at=place(site,month,scheme);
+  await ensure();
+  const run=await liveRun(pool,at);
+  const head={site:at.site,month:at.month,monthLabel:monthLabel(at.month),scheme:at.scheme,schemeLabel:schemeName(at)};
+  if(!run)return {...head,run:null,lines:[]};
+  const lines=(run.lines||[]).map(line=>Object.fromEntries(LPC_FIELDS.filter(key=>line[key]!==undefined).map(key=>[key,key==='number'?String(line[key]):line[key]])));
+  return {...head,run:{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status,savedBy:run.saved_name||run.saved_by,savedAt:run.saved_at,totals:run.totals||{}},lines};
+ }
  // What happened since HR Pulse last asked, for its CALIBER HR bot: the steps of the trail after trailAfter and the
  // sheets saved after runAfter (ids). With no cursor it answers only the newest ids, so nothing old is told.
  const FEED_ACTIONS=['held','released','ledger-released','rhr-passed','approved','sent-back','reopened'];
@@ -460,7 +473,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  const noteRerun=(client,run,{by,at,remark='',details={},kept=false})=>note(client,run,{action:kept?'re-run-kept':'re-run',role:'Re-run OTP',by,at,remark,details});
  // Every live hold of a site and month, whatever the scheme: the re-run stops a site where a held person would move scheme.
  const liveHoldsFor=async(db,{siteKey,month})=>(await db.query('SELECT scheme,employee_number,employee_name FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND ended_at IS NULL ORDER BY id',[siteKey,month])).rows;
- return {ensure,takeBackForRerun,noteRerun,liveHoldsFor,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
+ return {ensure,takeBackForRerun,noteRerun,liveHoldsFor,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events,lpcSheet};
 }
 
 export function registerSalaryApproval(app,{approval,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
