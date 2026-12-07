@@ -4,19 +4,20 @@
 // LMV figures here are the machines its batches have to answer for. Read only: a machine is changed in Pulse.
 import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteName} from './region-scope.mjs';
-import {masterCategory} from './equipment-kind.mjs';
+import {masterCategory,misCategory} from './equipment-kind.mjs';
 import {activeAsset,assetCoverageKind,assetSite,assetDoor,assetName} from './batch-fleet-coverage.mjs';
 
 export const ROSTER_VIEWS=Object.freeze([
  {key:'vlb',label:'VLB · Vehicle',short:'VLB'},
  {key:'elb',label:'ELB · Equipment',short:'ELB'},
  {key:'lmv',label:'LMV',short:'LMV'},
+ {key:'dlb',label:'DLB · Drill',short:'DLB'},
  {key:'all',label:'All active machines',short:'All active'},
  {key:'unset',label:'Category not set in the master (judged by group)',short:'Category not set'},
  {key:'inactive',label:'Not active in the master',short:'Not active'},
 ]);
-const BOOK_OF_KIND={vehicle:'vlb',equipment:'elb',lmv:'lmv'};
-const BOOK_LABEL={vlb:'VLB',elb:'ELB',lmv:'LMV'};
+const BOOK_OF_KIND={vehicle:'vlb',equipment:'elb',lmv:'lmv',dlb:'dlb'};
+const BOOK_LABEL={vlb:'VLB',elb:'ELB',lmv:'LMV',dlb:'DLB'};
 export const NO_SITE='—';
 const text=value=>String(value??'').trim();
 const byDoor=(a,b)=>String(a.door).localeCompare(String(b.door),undefined,{numeric:true});
@@ -27,7 +28,7 @@ export function rosterMachine(id,asset={}){
  return {assetId:String(id),siteKey,site:raw?displaySiteName(raw)||raw:'No site in the master',door:assetDoor(asset),name:assetName(asset),
   registration:text(asset.reg||asset.registration),category:text(asset.category||asset.equipmentCategory),group:text(asset.group||asset.equipmentGroup),
   make:text(asset.make),model:text(asset.model||asset.modelNo),status:text(asset.status||asset.equipmentStatus)||(asset.sourceMissing?'Not in Pulse any more':''),
-  book,bookLabel:BOOK_LABEL[book],categorySet:Boolean(masterCategory(asset)),active:activeAsset(asset)};
+  book,bookLabel:BOOK_LABEL[book],transferred:Boolean(misCategory(asset)),categorySet:Boolean(masterCategory(asset)),active:activeAsset(asset)};
 }
 // Does the machine belong to the view a figure opens?
 export function inView(machine,view){
@@ -44,7 +45,7 @@ export function machineRoster(assets=[],{allowed=()=>true}={}){
   const machine=rosterMachine(id,asset||{});
   if(!allowed(assetSite(asset||{})))continue;
   machines.push(machine);
-  if(!sites.has(machine.siteKey))sites.set(machine.siteKey,{key:machine.siteKey,site:machine.site,vlb:0,elb:0,lmv:0,all:0,unset:0,inactive:0});
+  if(!sites.has(machine.siteKey))sites.set(machine.siteKey,{key:machine.siteKey,site:machine.site,vlb:0,elb:0,lmv:0,dlb:0,all:0,unset:0,inactive:0});
   const site=sites.get(machine.siteKey);
   for(const view of ROSTER_VIEWS)if(inView(machine,view.key))site[view.key]++;
  }

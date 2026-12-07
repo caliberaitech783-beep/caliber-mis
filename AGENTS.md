@@ -285,7 +285,7 @@ Set by the owner on 25 November 2026: when VLB, ELB and LMV close, the MIS user 
 
 Set by the owner on 25 November 2026: a vehicle and equipment roster, site-wise machine list.
 
-- Masters › Machine Roster, after Equipment master, for the same people as Caliber ID Re-check, each for the sites of their login. Read only: a machine is moved or changed in Pulse.
+- Masters › Machine Roster, after Equipment master, for the same people as Caliber ID Re-check, each for the sites of their login. A machine is changed in Pulse; the one thing changed here is its log book category (section "Category transfer").
 - **Step 1** one line per site: active VLB (Vehicle), ELB (Equipment) and LMV machines in the Equipment Master, all active, category not set (judged by group) and not active. Every figure opens **Step 2** under it with those machines (door, registration, book, name, category, group, make · model, status). The roster has no dates, so it has no date by shift step.
 - The figures use the same rules as the batch page's machine coverage (`siteRoster` in `shared/batch-fleet-coverage.mjs`), so they are the machines a batch of the site has to answer for.
 - `GET /api/caliber-recheck/roster`; rule `shared/machine-roster.mjs`, screen `src/machine-roster.jsx`; `test/machine-roster.test.mjs` checks it.
@@ -1184,3 +1184,13 @@ Owner, 6 December 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR
 - `FIXED_TDS` in `shared/salary-calc.mjs` (month → employee number → rupees; CMPL = CMLL = leading zeros): `salaryLine` takes that TDS instead of the year-to-date rule and marks the line `tdsFixed`. Salary Processing passes `number`. Every other person and month is unchanged.
 - The month must be calculated (or re-run) for the saved sheet to carry it. Later months read the ₹1,820 from the saved calculation as TDS already deducted.
 - `test/salary-fixed-tds.test.mjs` checks it. Add a line only on the owner's word.
+
+# Category transfer on Machine Roster (7 December 2026)
+
+Asked on 7 December 2026: four categories, VLB, ELB, LMV and DLB (VLB and ELB 8 hours, LMV and DLB 12), and a way to move a vehicle sitting in the wrong one, in the MIS only ("It will not sync with anything"), with an OTP before the move. The OTP approver is Nitish Tiwari ("HOD for all sites"); then "don't mention Nitish Tiwari name ... just mentioned Sent OTP".
+
+- Masters › Machine Roster: tick machines (or Transfer on a line), choose the category and reason, **Send OTP**, enter it. One OTP for the ticked machines (at most 100), all moved or none. Six digits, 10 minutes, single use, five wrong attempts, one request a minute. The OTP goes by Telegram only to the login `nitish` (Azure setting `CATEGORY_TRANSFER_APPROVER` names another); with no Telegram link nothing is sent. No screen or message names the approver. For the people of Machine Roster, each for the sites of their login. **Category transfers** is the register; **Transfer back** is a new transfer with a new OTP.
+- The move is `misCategory` on the Equipment master record. Pulse's own category is never changed and nothing is sent to Pulse, HR Pulse or ERP. It wins over Pulse's category wherever the book is decided (cards, door lists, machine roster of a batch, DLB rigs), also after a later correction in Pulse. A database trigger keeps it through every rewrite of the record. A machine removed in Pulse and added again loses it.
+- It takes effect at once, for every date: saved cards are not changed, and Machine Category Re-check lists those that no longer fit. The 8 / 12 hours are shown, not enforced by this feature; the shift rules above are unchanged.
+- A drill not transferred is still counted by its Pulse category (usually ELB). Automation Centre line A33 (`category-transfer-otp`).
+- `shared/category-transfer.mjs`, `server/routes/category-transfer.mjs`, `src/category-transfer.jsx`; `test/category-transfer.test.mjs` checks it.

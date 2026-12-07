@@ -9,7 +9,7 @@
 import {bookCategoryIssue,masterCategory,assetBookKind,BOOK_LABELS} from './equipment-kind.mjs';
 
 const text=value=>String(value??'').trim();
-const CATEGORY_LABELS={vehicle:'Vehicle',equipment:'Equipment',lmv:'LMV'};
+const CATEGORY_LABELS={vehicle:'Vehicle',equipment:'Equipment',lmv:'LMV',dlb:'DLB'};
 export const categoryOf=asset=>masterCategory(asset)||assetBookKind(asset);
 export const categoryLabel=asset=>{const category=masterCategory(asset);return category?CATEGORY_LABELS[category]:CATEGORY_LABELS[assetBookKind(asset)]+' (no category in the master)';};
 const doorOf=asset=>text(asset?.door||asset?.doorNo||asset?.equipmentDoorNo||asset?.registration||asset?.equipmentName||asset?.name);

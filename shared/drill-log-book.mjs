@@ -1,6 +1,8 @@
 const text=value=>String(value??'').trim();
 
 export function isDrillMachine(asset={}){
+ // A category transfer in the MIS decides: DLB is a drill, any other book is not.
+ if(asset.misCategory)return asset.misCategory==='dlb';
  const description=[asset.category,asset.equipmentCategory,asset.group,asset.equipmentGroup,asset.name,asset.equipmentName,asset.equipment,asset.type,asset.machineType,asset.make,asset.model].map(text).join(' ');
  return /\b(?:drill|drilling|drill\s*rig|blast\s*hole)\b/i.test(description);
 }

@@ -63,6 +63,7 @@ import {registerAFormMaster} from './server/routes/a-form-master.mjs';
 import {registerErpEmployees} from './server/routes/erp-employee-source.mjs';
 import {registerEmployeeSiteMoves} from './server/routes/employee-site-move.mjs';
 import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
+import {registerCategoryTransfer} from './server/routes/category-transfer.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
 import {createPayLists,registerPayLists} from './server/routes/pay-lists.mjs';
@@ -8200,6 +8201,9 @@ const expressOtpDeps={pool,requireSession,accessContext:vehicleTransferAccessCon
 // Project Manager of the site the worker is leaving, by the same delivery as a vehicle transfer.
 // The re-check of saved cards against Employee Master and the one correction run (owner, 22 Nov 2026).
 registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope});
+// Category transfer (owner, 7 Dec 2026): a machine in the wrong book is moved in the MIS after an OTP. Nothing goes to Pulse.
+registerCategoryTransfer(app,{pool,requireSession,getSiteScope:logBookScope,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),
+ audit:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Machine Roster',action,targetType:'Equipment',targetReference:reference,details};}});
 // VTC Master and OD Master (owner, 28 Nov 2026): their days are present in attendance (shared/attendance-masters.mjs).
 // The day writer runs even while scheduled jobs are off (production runs with them off, 28 Nov 2026): it only adds the
 // arrived days of saved records and skips a day already written, so a running VTC reaches the muster every day.
