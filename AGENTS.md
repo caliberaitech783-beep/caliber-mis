@@ -18,6 +18,17 @@ Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime 
   - The package is zipped right after the staging slot starts, inside the 90 seconds the upload has to wait after the start anyway (moved there 28 Nov 2026: zipped before the start, it still added about 90 seconds).
   - The pull request checks (`ci.yml`) build first, then test, and record the Git tree they passed (`tested-tree-<tree>` artifact). A release of exactly that tree skips the repeat full tests (lane `tested`, `scripts/release-tested-tree.mjs`); a fork, a failed or unfinished check, or any other tree runs them. `test/release-tested-tree.test.mjs` checks this.
 
+# One person off the No-PH or Mess exemption list: a Delete button beside their row (7 December 2026)
+
+Asked on 7 December 2026, on the No-PH list of Jayant OC (77 people): "give the single delete option in PH exception list, add individual workable delete button". Until now the only way to take one person off was to upload an Excel of everybody else.
+
+- Every row of the live list on **Final Attendance Roster → No-PH list · Mess exemption list** now has **Delete**. It is exactly the change an Excel of the site's whole list without that person would make: `POST /api/final-roster/pay-lists/remove` `{kind,site,number}` builds that list and asks for **the same OTP of Mohit Chadda / Manish Chadda**, valid 60 minutes. Nothing changes until the OTP is entered in the box that appears above the list; the person stays on the list until then.
+- Once sanctioned it is an ordinary list change: the row is closed in `mis_pay_list_people` with its `removed_request`, the change joins **Sanctioned changes** with its PDF, and that PDF goes on Telegram to Mohit and Manish Chadda, Rohit Karade and the site's Site HR, Office HR and RHR. The Audit Trail records who asked ("Ask for the OTP to take CMPL… off the No-PH list").
+- The people who stay are **not** checked against Employee Master again, although every line of an upload is. They were checked when they were added, so somebody who has left the company can still be taken off the list — an upload of the whole list is refused for him ("Not in Employee Master").
+- One OTP at a time per login, as before: a second Delete within a minute is refused ("An OTP was sent less than a minute ago"), and a new request replaces the one still waiting for the same list and site. To take several people off at once, upload the whole list.
+- Salary and the roster are unchanged: they read the list as they always did (`salaryLine` `noPh` / `messExempt`, `buildRoster` `noPh`), and a salary sheet or a locked roster already saved keeps its figures until it is worked out again.
+- `server/routes/pay-lists.mjs` (`removeOne`, and `askOtp` shared with the upload), `src/pay-lists.jsx`, `src/final-roster.css`, `shared/mis-application-access.mjs`. `test/pay-lists.test.mjs` checks it.
+
 # Scan: a corrected card is never saved automatically (7 December 2026)
 
 Asked on 7 December 2026, after KMR / HMR read wrongly from trip cards were saved once the correction passed: "cards which is throwing for Correction only that card will not close with auto save."
