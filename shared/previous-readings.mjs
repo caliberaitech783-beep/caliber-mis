@@ -1,0 +1,77 @@
+// Previous readings of one machine (7 Dec 2026). A new card must open at the reading its machine's previous card closed
+// at: the previous card closed at 100, so the new one starts at 100, not 105. The four manual screens (VLB, LMV, DLB,
+// ELB) ask this for the machine, date and shift of the card being written, fill a blank opening with the previous
+// closing and say so when a typed opening differs.
+// The previous card is found by the order of the work (date, then shift), never by save time, and the machine is
+// followed across sites: a meter does not restart when the machine moves. A card of the same date and shift (a relief
+// card saved earlier) counts as previous; among cards of one date and shift the highest closing is the latest, because
+// a meter only runs forward. A reading that says nothing about the meter is skipped: a blank, the 0 of an ELB card of
+// a machine that did not work, and a meter under an approved meter fault.
+import {SHIFT_ORDER} from './meter-continuity-report.mjs';
+import {bookShiftCode} from './trip-card-rules.mjs';
+import {waivedMeters} from './meter-fault.mjs';
+
+// [meter, label, opening field, closing field]; the first meter of a kind orders cards of one date and shift.
+export const READING_METERS=Object.freeze({
+ vehicle:[['Hmr','HMR','openingHmr','closingHmr'],['Kmr','KMR','openingKmr','closingKmr']],
+ lmv:[['Hmr','HMR','openingHmr','closingHmr'],['Kmr','KMR','openingKmr','closingKmr']],
+ equipment:[['Hmr','HMR','openingHmr','closingHmr']],
+ dlb:[['Machine','Machine HMR','machineOpening','machineClosing'],['Compressor','Compressor HMR','compressorOpening','compressorClosing']]
+});
+export const PREVIOUS_READING_DAYS=45;
+export const PREVIOUS_READINGS_SQL=`SELECT id,book_no,book_date::text AS book_date,site,data-'manualAttachments' AS data FROM mis_log_books
+ WHERE book_type=$1 AND deleted_at IS NULL AND asset_id=$2 AND book_date BETWEEN ($3::date-${PREVIOUS_READING_DAYS}) AND $3::date
+  AND ($4::bigint IS NULL OR id<>$4) ORDER BY book_date DESC,id DESC LIMIT 400`;
+
+const number=value=>value===null||value===undefined||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
+export const readingShift=(data={})=>bookShiftCode(data.bookShiftCode)||bookShiftCode(data.cardShift)||bookShiftCode(data.manualShift)||bookShiftCode(data.shiftName)||bookShiftCode(data.shiftPeriod);
+const rank=shift=>SHIFT_ORDER[shift]||0;
+
+function usable(kind,data,meter,field){
+ const value=number(data[field]);
+ if(value===null||value<0)return null;
+ if(kind==='equipment'&&value===0&&data.shiftStatus&&data.shiftStatus!=='working')return null;
+ if((kind==='vehicle'||kind==='lmv')&&waivedMeters(data).has(meter))return null;
+ return value;
+}
+
+// cards: rows of PREVIOUS_READINGS_SQL. Answers the latest `limit` cards before the card being written and, for each
+// opening field, the closing it should continue from with the card that closing is on.
+export function previousReadings({kind,bookDate,shift},cards=[],limit=3){
+ const meters=READING_METERS[kind];
+ if(!meters||!/^\d{4}-\d{2}-\d{2}$/.test(String(bookDate||'')))return {cards:[],previous:{}};
+ const own=rank(bookShiftCode(shift));
+ const listed=cards.map(card=>{
+  const data=card.data||{},code=readingShift(data);
+  const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,usable(kind,data,meter,closing)]]));
+  return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings};
+ }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&card.rank<=own)));
+ const lead=meters[0][3];
+ listed.sort((a,b)=>b.date.localeCompare(a.date)||b.rank-a.rank||(b.readings[lead]??-1)-(a.readings[lead]??-1)||Number(b.id)-Number(a.id));
+ const previous={};
+ for(const [, ,opening,closing] of meters){
+  const card=listed.find(item=>item.readings[closing]!==null);
+  if(card)previous[opening]={value:card.readings[closing],bookNo:card.bookNo,date:card.date,shift:card.shift,site:card.site};
+ }
+ return {cards:listed.slice(0,limit).map(({rank:_,...card})=>card),previous};
+}
+
+// Readings agree when they are the same to 3 decimals (100 and 100.0 agree).
+export const sameReading=(a,b)=>number(a)!==null&&number(b)!==null&&Math.round(number(a)*1000)===Math.round(number(b)*1000);
+
+export function registerPreviousReadings(app,{pool,access,ensureBooks,assertSite}){
+ app.get('/api/log-book-previous-readings',...access,async(req,res,next)=>{
+  try{
+   const kind=String(req.query.kind||''),assetId=String(req.query.assetId||''),bookDate=String(req.query.bookDate||''),exclude=String(req.query.excludeId||'');
+   const invalid=message=>res.status(400).json({error:message});
+   if(!READING_METERS[kind])return invalid('Invalid log book type.');
+   if(!/^[1-9]\d{0,17}$/.test(assetId))return invalid('Invalid equipment ID.');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(bookDate)||Number.isNaN(Date.parse(bookDate+'T00:00:00Z')))return invalid('Invalid book date.');
+   if(exclude&&!/^[1-9]\d{0,17}$/.test(exclude))return invalid('Invalid log book ID.');
+   assertSite(req,String(req.query.location||''));
+   await ensureBooks();
+   const {rows}=await pool.query(PREVIOUS_READINGS_SQL,[kind,assetId,bookDate,exclude||null]);
+   res.set('Cache-Control','private, no-store').json(previousReadings({kind,bookDate,shift:req.query.shift},rows));
+  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}
+ });
+}

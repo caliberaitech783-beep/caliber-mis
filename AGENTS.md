@@ -26,6 +26,16 @@ Asked on 7 December 2026, after KMR / HMR read wrongly from trip cards were save
 - The automatic save on the scan screen (`src/bulk-card-scanning.jsx`) passes over it; the card stays under Needs attention (`cardReviewGroup`) and is saved only by Save & next card / Save corrections. Cards nobody corrected still save automatically, as before.
 - The server route `/auto-save` is unchanged: the Save button uses it too. `test/scan-background-save-lock.test.mjs`, `test/scan-card-groups.test.mjs` and `test/scan-auto-save.test.mjs` check it.
 
+# A new card opens at the previous closing reading (7 December 2026)
+
+User, 7 December 2026: "Closing Batch Reading is 100 but Opening is taking 105 - but it should start with 100." The opening reading was typed by hand on every manual screen and nothing showed the machine's previous card.
+
+- **Rule and reader:** `shared/previous-readings.mjs` (`previousReadings`, `GET /api/log-book-previous-readings`). The previous card is the latest by date and shift, never by save time, and the machine is followed across sites. A card of the same date and shift saved earlier counts; among those the highest closing is the latest. Skipped: a blank reading, the 0 of an ELB card of a machine that did not work, a meter under an approved meter fault. It looks back 45 days.
+- **Screens:** `src/previous-readings.jsx` on VLB Manual and LMV Manual (`src/log-book-form.jsx`), DLB (`src/drill-log-book.jsx`) and ELB Manual (`src/vlb-fleet-stepper.jsx`, a fourth tab "Previous readings"). A blank opening of a NEW manual card is filled with the previous closing; a typed opening that differs is shown beside it with "Use ... as opening". A saved card and a scanned card keep their own opening.
+- **It only fills and shows; it blocks nothing new.** The save rule of VLB is unchanged (`server/rules/vlb-meter-continuity.mjs`: HMR the same, KMR within 2 km, a failed meter only through the meter fault OTP). LMV, DLB and ELB still save a differing opening.
+- **Scanned VLB cards:** an opening carried from the previous card now follows that card: when its closing is corrected, the carried opening changes with it (`server/rules/vlb-scan-opening-meters.mjs`). An opening the user typed is left alone.
+- `test/previous-readings.test.mjs` checks this.
+
 # No-PH list on the Final Attendance Roster: A and P, never PH (6 December 2026)
 
 Owner, 6 December 2026, on 20 people of Sasti OB (PH on 9 Nov): "I need this users PH not to be calculate. if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present single day wage". Salary already paid the site's No-PH list so (`salaryLine` `noPh`, `shared/pay-lists.mjs`, sanctioned with Mohit / Manish Chadda's OTP); then "make the roster show A instead of PH for them".

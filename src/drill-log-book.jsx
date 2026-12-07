@@ -5,6 +5,7 @@ import {canonicalSiteName} from '../shared/site-location.mjs';
 import {logBookEmployees} from '../shared/log-book-employees.mjs';
 import {matchingWorkOrders} from '../shared/trip-card-rules.mjs';
 import {bookShiftCode} from '../shared/trip-card-rules.mjs';
+import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious} from './previous-readings.jsx';
 import {DRILL_SHIFT_PERIODS,blankDrillBreakdown,drillJobMetrics,fixedDrillJobs,isDrillMachine} from '../shared/drill-log-book.mjs';
 import {BATCH_SHIFT_LABELS,batchDrillPeriods,drillPeriodLabel} from '../shared/drill-batch-shift.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
@@ -37,6 +38,10 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  const drillPeriods=useMemo(()=>drillShiftsOf(batch,options?.shifts),[batch,options]);
  const workOrders=useMemo(()=>matchingWorkOrders(options?.workOrders||[],form.location,form.bookDate),[options,form.location,form.bookDate]);
  const compressorRunning=delta(form.compressorOpening,form.compressorClosing),machineRunning=delta(form.machineOpening,form.machineClosing);
+ // A new Drill Log Book opens at its rig's previous closing readings (shared/previous-readings.mjs).
+ const readingMeters=[{label:'Compressor HMR',opening:'compressorOpening',closing:'compressorClosing'},{label:'Machine HMR',opening:'machineOpening',closing:'machineClosing'}];
+ const previousReadings=usePreviousReadings({token:session.token,kind:'dlb',assetId:form.assetId,bookDate:form.bookDate,location:form.location,shift:bookShiftCode(form.shiftPeriod)||batch?.shift,enabled:!initialRecord&&!loading});
+ useOpeningFromPrevious(previousReadings,form,(key,value)=>setForm(current=>({...current,[key]:value})));
  const jobMetrics=form.jobRows.map(row=>drillJobMetrics(row,compressorRunning));
  useEffect(()=>{setForm(current=>{const valid=rigs.some(row=>String(row.id)===String(current.assetId)),assetId=valid?current.assetId:rigs.length===1?rigs[0].id:'';return assetId===current.assetId?current:{...current,assetId};});},[form.location,rigs]);
  const [savedSort,setSavedSort]=useState({key:'',direction:'asc'});
@@ -66,6 +71,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
     <strong>Compressor HMR</strong><input required type="number" step="0.001" value={form.compressorOpening} onChange={e=>update('compressorOpening',e.target.value)}/><input required type="number" step="0.001" value={form.compressorClosing} onChange={e=>update('compressorClosing',e.target.value)}/><output>{show(compressorRunning)}</output>
     <strong>Machine HMR</strong><input required type="number" step="0.001" value={form.machineOpening} onChange={e=>update('machineOpening',e.target.value)}/><input required type="number" step="0.001" value={form.machineClosing} onChange={e=>update('machineClosing',e.target.value)}/><output>{show(machineRunning)}</output>
    </div>
+   <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={update} door={rigs.find(row=>String(row.id)===String(form.assetId))?.door} disabled={saving}/>
    <div className="dlb-section-title"><h2>Detail - drill job details</h2><small>Fixed job types for every DLB entry</small></div>
    <div className="dlb-table-wrap"><table className="dlb-job-table"><thead><tr><th>Job type</th><th>No. of holes</th><th>Length of hole</th><th>Total metrage</th><th>Holes/hr</th><th>Meter/hr</th></tr></thead><tbody>{form.jobRows.map((row,index)=><tr key={row.jobType}><td><strong>{index+1}. {row.jobType}</strong></td><td><input aria-label={`No. of holes ${row.jobType}`} type="number" min="0" step="1" value={row.holes} onChange={e=>changeRow('jobRows',index,'holes',e.target.value)}/></td><td><input aria-label={`Length of hole ${row.jobType}`} type="number" min="0" step="0.001" value={row.holeLength} onChange={e=>changeRow('jobRows',index,'holeLength',e.target.value)}/></td><td><output>{show(jobMetrics[index].totalMetrage)}</output></td><td><output>{show(jobMetrics[index].holesPerHour)}</output></td><td><output>{show(jobMetrics[index].metersPerHour)}</output></td></tr>)}</tbody></table></div>
    <p className="dlb-note">Holes/hr and Meter/hr are calculated using compressor running HMR. Machine running HMR must be greater than or equal to compressor running HMR.</p>
