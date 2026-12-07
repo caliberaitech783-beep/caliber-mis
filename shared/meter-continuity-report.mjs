@@ -36,7 +36,7 @@ export function meterCards(records){
  return (records||[]).filter(r=>r?.data?.bookDate).map(r=>{const d=r.data;return {
   id:String(r.id),bookNo:r.book_no,date:d.bookDate,shift:vlbRecordShift(d),site:displaySiteName(d.location),canonicalSite:canonicalSiteName(d.location),
   door:text(d.door),assetId:text(r.asset_id??d.assetId),driver:text(d.employeeName),driverId:text(d.caliberId||d.employeeId),
-  openingKmr:num(d.openingKmr),closingKmr:num(d.closingKmr),openingHmr:num(d.openingHmr),closingHmr:num(d.closingHmr),source:d.scanCardId?'Scan':'Manual',gapReason:gapSummary(d.meterGaps)};});
+  openingKmr:num(d.openingKmr),closingKmr:num(d.closingKmr),openingHmr:num(d.openingHmr),closingHmr:num(d.closingHmr),source:d.scanCardId?'Scan':'Manual',gapReason:gapSummary(d.meterGaps),position:Number(d.shiftCardOrder?.position)||0};});
 }
 
 export function buildMeterContinuityReport({records=[],from='',to='',kmTolerance=DEFAULT_TOLERANCE.kmTolerance,hourTolerance=DEFAULT_TOLERANCE.hourTolerance,assets=[]}={}){
@@ -49,7 +49,7 @@ export function buildMeterContinuityReport({records=[],from='',to='',kmTolerance
  }
  const rows=[];
  for(const cards of groups.values()){
-  cards.sort((a,b)=>a.date.localeCompare(b.date)||shiftRank(a.shift)-shiftRank(b.shift)||a.id.localeCompare(b.id,undefined,{numeric:true}));
+  cards.sort((a,b)=>a.date.localeCompare(b.date)||shiftRank(a.shift)-shiftRank(b.shift)||(a.position&&b.position?a.position-b.position:0)||a.id.localeCompare(b.id,undefined,{numeric:true}));
   cards.forEach((card,i)=>{
    if(from&&card.date<from||to&&card.date>to)return;
    const prev=i>0?cards[i-1]:null;

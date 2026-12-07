@@ -22,6 +22,7 @@ import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
 import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {batchFleetCoverage} from '../../shared/batch-fleet-coverage.mjs';
 import {coverageStop,coverageBlockers} from '../../shared/batch-coverage-stop.mjs';
+import {shiftCardGroups,shiftCardOrderStops,shiftCardOrderFrom,orderBlockers,orderIssue} from '../../shared/shift-card-order.mjs';
 import {machineRosterShown} from '../../shared/batch-roster-show.mjs';
 import {readBatchMachineAnswers} from './batch-machine-answers.mjs';
 import {shiftWindow} from '../../shared/pulse-shift-status.mjs';
@@ -145,13 +146,16 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  // Every machine of the site needs an answer; from the stop date (shared/batch-coverage-stop.mjs) it stops Lock VLB,
  // Lock LMV and Close batch, before that it only warns.
  // The panel is shown from 27 Nov 2026 (shared/batch-roster-show.mjs); before that it is read only when the stop applies.
+ const cardOrder=shiftCardGroups(vlb.filter(record=>record?.book_type!=='lmv'&&record?.data?.docType!=='LMV')),cardOrderStops=shiftCardOrderStops(batch.report_date);
  const rosterShown=machineRosterShown();
  const coverage=rosterShown||coverageStop(batch).active?await machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,fleet,elbRecords:elb,pulseRows}):null;
  const fleetCoverage=rosterShown?coverage:null,stop=coverage?.stop;
  return {twoStage:true,stage,stageWait:await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:await batchDrillShifts(client,batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
   lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:snapshot.unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],
   lmvLockBlockers:stage==='lmv_open'?[...(lmvWaiting?[lmvWaiting]:[]),...coverageBlockers(coverage,['lmv'],stop)]:[],
-  closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop)]:[],machineReport:report,statuses:FLEET_STATUSES};
+  closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop),...(cardOrderStops?orderBlockers(cardOrder):[])]:[],
+  // Owner, 7 Dec 2026 (Sl. No. 7): the vehicles with two cards in this shift, for the user to mark first and second.
+  shiftCardOrder:{groups:cardOrder,stops:cardOrderStops,from:shiftCardOrderFrom()},machineReport:report,statuses:FLEET_STATUSES};
 }
 function duplicateElb(records){
  const byAsset=new Map(),duplicates=new Set();
@@ -226,6 +230,27 @@ export async function unlockVlb(client,batch,actor,{reason='',approvedBy=null,vi
  const opened=(await client.query("UPDATE mis_vlb_batches SET stage='vlb_open',lmv_locked_at=NULL,dlb_locked_at=NULL,vlb_locked_at=NULL,vlb_locked_by=NULL WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
  await auditVlbBatch(client,batch,actor,'vlb_unlocked',{reason,via,...(approvedBy?{approvedBy}:{})});
  return opened;
+}
+
+// Owner, 7 Dec 2026 (Sl. No. 7): the user marks which card of a vehicle was first and which second in this shift.
+// input: {assetId, cards:[{id, revision}]} in the order first, second, ... Every card of the vehicle in the batch takes
+// one number; the cards' own values are not changed, only shiftCardOrder is written on each, with who and when.
+export async function markShiftCardOrder(client,batch,input,actor){
+ const assetId=text(input?.assetId),cards=Array.isArray(input?.cards)?input.cards:[],ids=cards.map(card=>String(card?.id??''));
+ const group=shiftCardGroups(await batchVlbRecords(client,batch)).find(item=>item.assetId===assetId);
+ const issue=orderIssue(group,ids);if(issue)fail(issue,400);
+ const at=new Date().toISOString(),done=[];
+ for(const [index,card] of cards.entries()){
+  const row=(await client.query("SELECT id,book_no,data,revision FROM mis_log_books WHERE id=$1 AND book_type='vehicle' AND deleted_at IS NULL FOR UPDATE",[ids[index]])).rows[0];
+  if(!row)fail('A card of this vehicle is no longer saved. Reload the batch and mark the order again.',409);
+  if(Number(card.revision)!==Number(row.revision))fail(row.book_no+' changed since the batch was opened. Reload the batch and mark the order again.',409);
+  const next={...row.data,shiftCardOrder:{position:index+1,of:ids.length,by:actor,at}};
+  const saved=(await client.query('UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[JSON.stringify(next),row.id])).rows[0];
+  await client.query('UPDATE mis_vlb_batch_entries SET snapshot=$2::jsonb WHERE logbook_id=$1',[row.id,JSON.stringify(saved)]);
+  done.push({logbookId:String(row.id),bookNo:row.book_no,position:index+1});
+ }
+ await auditVlbBatch(client,batch,actor,'card_order_marked',{assetId,door:group.door,cards:done});
+ return done;
 }
 
 export async function assertCloseAllowed(client,batch,{assets,pulseRows}={}){
