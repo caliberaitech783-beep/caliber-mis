@@ -41,7 +41,7 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
   return()=>{live=false};},[turn]);
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
  // The OTP of the approved sheet was taken: the page reads everything again, and the result stands here, where the box was.
- const result=said?<p className="am-notice sa-otp-result" role="status"><strong>{said}</strong> Nothing more needs to be done.</p>:null;
+ const result=said&&!done&&!released?<p className="am-notice sa-otp-result" role="status"><strong>{said}</strong> Nothing more needs to be done.</p>:null;
  if(!data)return <>{result}<p className="cr-progress" role="status">Reading the sheet of {site.site}…</p></>;
  const trailColumns=[{key:'at',label:'When',value:r=>stamp(r.at)},{key:'calcNo',label:'Calc no.',value:r=>r.calcNo},{key:'action',label:'Step',value:r=>TRAIL[r.action]||r.action},
   {key:'by',label:'By',value:r=>r.by,render:r=><span>{r.by}{r.role&&<span className="cr-sub">{r.role}</span>}</span>},{key:'employee',label:'Employee',value:r=>r.employeeId?`${r.employeeId} ${r.name}`:''},{key:'note',label:'Remark',value:trailNote}];
@@ -95,13 +95,13 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
    {held&&held.mine&&can.hold&&<div className="am-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>void send('unhold','/api/salary/review/unhold',{number:chosen.number},a=>again(`Hold on ${a.name} taken off.`))}>{busy==='unhold'?'Saving…':'Take the hold off'}</button>
     <button type="button" onClick={()=>setPicked('')}>Close</button></div>}
    {/* The OTP was taken: the box leaves at once and the result stands in its place while the sheet is read again. */}
-   {wasReleased&&<p className="am-notice" role="status"><strong>{released.text}</strong> The sheet is being read again now. Nothing more needs to be done.</p>}
+   {wasReleased&&<p className="am-notice" role="status"><strong>{released.text}</strong> Nothing more needs to be done.</p>}
    {held&&!wasReleased&&!(held.mine&&can.hold)&&can.release&&<div className="fr-unlock">
     {!releaseRequest&&<div className="am-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>void send('ask','/api/salary/review/otp',{purpose:'release',number:chosen.number},()=>again('The OTP to release this salary was sent to the Directors.'))}>{busy==='ask'?'Sending…':'Release (OTP): send the OTP to the Director'}</button>
      <button type="button" onClick={()=>setPicked('')}>Close</button></div>}
     {releaseRequest&&<><p className="am-note">OTP sent to {releaseRequest.sentTo.join(', ')} on {releaseRequest.channels.join(' / ')||'Telegram'}, with the hold remark. It is valid until {stamp(releaseRequest.expiresAt)}.</p>
      <label>Director's OTP<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
-     <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:releaseRequest.id,otp},a=>{const text=`Hold on ${a.name} released. The salary passes with the rest.`;setReleased({number:chosen.number,text});again(text);})}>{busy==='verify'?'Checking…':'Release with OTP'}</button>
+     <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:releaseRequest.id,otp},a=>{const text=`Hold on ${a.name} released. The salary passes with the rest.`;setReleased({number:chosen.number,text});again('');})}>{busy==='verify'?'Checking…':'Release with OTP'}</button>
       <button type="button" disabled={Boolean(busy)} onClick={()=>void send('ask','/api/salary/review/otp',{purpose:'release',number:chosen.number},()=>again('A new OTP was sent to the Directors.'))}>Send a new OTP</button>
       <button type="button" disabled={Boolean(busy)} onClick={()=>void send('cancel','/api/salary/review/otp/cancel',{id:releaseRequest.id},()=>again('The OTP request was cancelled. The OTP no longer works; the salary stays on hold.'))}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button></div></>}
    </div>}
@@ -130,7 +130,8 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
      <div className="am-actions"><button type="button" disabled={Boolean(busy)||reason.trim().length<REASON_MIN} onClick={()=>void send('reopen','/api/salary/review/otp',{purpose:'reopen',reason},()=>{setReason('');again('The OTP to open the approved sheet was sent to the Directors.');})}>{busy==='reopen'?'Sending…':'Send OTP request to the Director'}</button></div></>}
     {can.reopen&&reopenRequest&&<><p className="am-note">OTP sent to {reopenRequest.sentTo.join(', ')} on {reopenRequest.channels.join(' / ')||'Telegram'} for: {reopenRequest.reason}. It is valid until {stamp(reopenRequest.expiresAt)}.</p>
      <label>Director's OTP<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
-     <div className="am-actions"><button type="button" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:reopenRequest.id,otp},a=>onChanged(`${a.calcNo} is open again and back with the Director: ${a.reason}`))}>{busy==='verify'?'Checking…':'Open again with OTP'}</button>
+     <div className="am-actions"><button type="button" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:reopenRequest.id,otp},a=>onChanged(`${a.calcNo} is open again and back with the Director: ${String(a.reason||'').trim().replace(/[.\s]+$/,'')}.`))}>{busy==='verify'?'Checking…':'Open again with OTP'}</button>
+      <button type="button" disabled={Boolean(busy)} onClick={()=>void send('reopen','/api/salary/review/otp',{purpose:'reopen',reason:reopenRequest.reason},()=>again('A new OTP was sent to the Directors.'))}>Send a new OTP</button>
       <button type="button" disabled={Boolean(busy)} onClick={()=>void send('cancel','/api/salary/review/otp/cancel',{id:reopenRequest.id},()=>again('The OTP request was cancelled. The OTP no longer works; the sheet stays approved.'))}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button></div></>}
    </div>}
   </div>
