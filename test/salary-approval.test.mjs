@@ -210,10 +210,16 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  await refused(approval.requestOtp({...at,calcNo,purpose:'reopen',reason:'oops',user:who.office}),400,/at least 10 letters/);
  await refused(approval.requestOtp({...at,calcNo,purpose:'reopen',reason:'One advance was entered twice',user:who.maker}),403);
  tick();
+ // A waiting request is cancelled by the one who asked (or a Director it went to): its OTP stops working, and a new one can be asked at once.
+ const dropped=await approval.requestOtp({...at,calcNo,purpose:'reopen',reason:'One advance was entered twice',user:who.office});
+ await refused(approval.cancelOtp({id:dropped.id,user:who.maker}),403,/person who asked, or a Director/);
+ assert.equal((await approval.cancelOtp({id:dropped.id,user:who.office})).cancelled,true);
+ await refused(approval.verifyOtp({id:dropped.id,otp:otps[1].otp,user:who.office}),400,/cancelled/);
+ await refused(approval.cancelOtp({id:dropped.id,user:who.office}),409,/no longer waiting/);
  const reopen=await approval.requestOtp({...at,calcNo,purpose:'reopen',reason:'One advance was entered twice',user:who.office});
- assert.match(otps[1].message,/Office HR asks to open the approved salary sheet SC-0001 of Majri OC · November 2026 again\.\nReason: One advance was entered twice/);
+ assert.match(otps[2].message,/Office HR asks to open the approved salary sheet SC-0001 of Majri OC · November 2026 again\.\nReason: One advance was entered twice/);
  tick();
- const opened=await approval.verifyOtp({id:reopen.id,otp:otps[1].otp,user:who.office});
+ const opened=await approval.verifyOtp({id:reopen.id,otp:otps[2].otp,user:who.office});
  assert.deepEqual([opened.purpose,opened.status,opened.reason],['reopen','rhr_passed','One advance was entered twice']);
  assert.equal(await approval.approvedFor(at),'');
  tick();
@@ -228,7 +234,7 @@ test('step 10: the Director holds more, releases a hold only with an OTP, and ap
  tick();
  assert.equal((await approval.approve({...at,calcNo:again,user:who.d2})).status,'approved');
  const actions=(await approval.review({...at,user:who.d1})).trail.map(step=>step.action);
- assert.deepEqual(actions,['saved','held','rhr-passed','held','release-asked','released','approved','reopen-asked','reopened','sent-back','saved','rhr-passed','approved']);
+ assert.deepEqual(actions,['saved','held','rhr-passed','held','release-asked','released','approved','reopen-asked','reopen-asked','reopened','sent-back','saved','rhr-passed','approved']);
  const release=(await approval.review({...at,user:who.d1})).trail.find(step=>step.action==='released');
  assert.deepEqual([release.by,release.employeeId,release.details.approvedBy,release.details.enteredBy,release.details.heldBy],['Director One','CMPL2602',['director.one','director.two',...NAMED_DIRECTORS],'Director Two','RHR West']);
 });
@@ -313,7 +319,7 @@ test('a sheet made from a roster that was unlocked since cannot pass or be appro
 test('salary approval: the routes, their access, the roster unlock and the screen are wired',async()=>{
  const login={permissions:{separateMisCredentials:true,misDesktopAccess:['Reports'],misAccess:['Reports']}};
  const allowed=(method,path)=>misRequestAllowed(login,{method,path});
- const posts=['/api/salary/review/hold','/api/salary/review/unhold','/api/salary/review/pass','/api/salary/review/approve','/api/salary/review/return','/api/salary/review/otp','/api/salary/review/otp/verify'];
+ const posts=['/api/salary/review/hold','/api/salary/review/unhold','/api/salary/review/pass','/api/salary/review/approve','/api/salary/review/return','/api/salary/review/otp','/api/salary/review/otp/verify','/api/salary/review/otp/cancel'];
  assert.equal(allowed('GET','/api/salary/review'),true);
  for(const path of posts){assert.equal(allowed('POST',path),true,path);assert.equal(allowed('GET',path),false,path);}
  assert.equal(allowed('POST','/api/salary/review'),false);

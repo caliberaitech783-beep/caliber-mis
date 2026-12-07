@@ -183,6 +183,17 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
  }
 
  // The OTP entered in HR Pulse. Right: the change is made in Pulse-II; wrong: counted, five at most.
+ // Cancel a waiting request (owner, 7 Dec 2026): the OTP stops working at once. Nothing was changed before the OTP, so nothing is undone.
+ async function cancel({id,scope=null}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const row=(await pool.query('SELECT *,book_date::text AS date FROM mis_hr_attendance_changes WHERE id=$1',[id])).rows[0];
+  if(!row)throw fail(404,'This OTP request was not found.');
+  if(!siteAllowed(scope,row.site))throw fail(403,'This site is outside your assigned access.');
+  const gone=(await pool.query("UPDATE mis_hr_attendance_changes SET status='cancelled' WHERE id=$1 AND status='sent' RETURNING id",[id])).rows[0];
+  if(!gone)throw fail(409,'This request is no longer waiting: it was used, replaced or cancelled already.');
+  return {...publicChange(row),status:'cancelled',cancelled:true};
+ }
  async function verify({id,otp,scope=null,actor}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
@@ -455,7 +466,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const rates=await dayRates(pool,rows.map(r=>r.person),[...new Set(rows.map(r=>r.date.slice(0,7)))]);
   return {money:true,changes:listed.map((change,i)=>({...change,rate:rates[rows[i].person]?.[change.date.slice(0,7)]||0}))};
  }
- return {sheetRequest,sheetVerify,sheetList,sheetRates,request,verify,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
+ return {sheetRequest,sheetVerify,sheetList,sheetRates,request,verify,cancel,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
 }
 
 // requireHr: the Pulse HR grant check (requireHrAttendance()); it sets req.logBookScope and req.securitySession.
@@ -473,6 +484,13 @@ export function registerHrAttendanceChange(app,{changes,requireHr}){
   req.audit={eventType:'Approval',module:'Attendance from HR Pulse',action:'Attendance changed from HR Pulse with OTP',targetType:'Duty',targetReference:clean(req.body?.id,60),details:{hrUser:who.actor}};
   const done=await changes.verify({id:req.body?.id,otp:req.body?.otp,scope:req.logBookScope,actor:who.actor});
   req.audit.targetReference=clean([done.site,done.date,done.shift,done.employeeId].join(' '),160);req.audit.details={...req.audit.details,mark:done.mark,reason:done.reason,otpFrom:done.sentTo};
+  res.json(done);
+ }));
+ app.post('/api/integrations/hr/attendance/change/cancel',requireHr,wrap(async(req,res)=>{
+  const who=actorOf(req);
+  req.audit={eventType:'Approval',module:'Attendance from HR Pulse',action:'Cancel a waiting attendance change OTP request',targetType:'Duty',targetReference:clean(req.body?.id,60),details:{hrUser:who.actor}};
+  const done=await changes.cancel({id:req.body?.id,scope:req.logBookScope});
+  req.audit.targetReference=clean([done.site,done.date,done.shift,done.employeeId].join(' '),160);req.audit.details={...req.audit.details,mark:done.mark,reason:done.reason};
   res.json(done);
  }));
  app.get('/api/integrations/hr/attendance/changes',requireHr,wrap(async(req,res)=>{

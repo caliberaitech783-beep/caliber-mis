@@ -106,7 +106,7 @@ test('the HR Pulse routes: the shared key and one of the six logins, never the b
  const approval=new Proxy({},{get:(_,name)=>async args=>{calls.push([name,args]);return name==='requestOtp'?(await args.deliver({logins:['mohitchadda'],message:'m',otp:'123456',request:{holdId:5}}),{id:'r',name:'A',sentTo:['mohitchadda'],channels:['CALIBER HR bot']}):{calcNo:'SC-1',site:'Majri OC',month:'2026-11',employeeId:'CMPL1'};}});
  registerSalaryHoldHr(app,{approval,key:()=>'secret-key'});
  assert.deepEqual([...routes.keys()].sort(),['GET /api/integrations/hr/salary-hold/events','GET /api/integrations/hr/salary-hold/lpc','GET /api/integrations/hr/salary-hold/review','GET /api/integrations/hr/salary-hold/sheets',
-  'POST /api/integrations/hr/salary-hold/approve','POST /api/integrations/hr/salary-hold/hold','POST /api/integrations/hr/salary-hold/otp','POST /api/integrations/hr/salary-hold/otp/verify',
+  'POST /api/integrations/hr/salary-hold/approve','POST /api/integrations/hr/salary-hold/hold','POST /api/integrations/hr/salary-hold/otp','POST /api/integrations/hr/salary-hold/otp/cancel','POST /api/integrations/hr/salary-hold/otp/verify',
   'POST /api/integrations/hr/salary-hold/pass','POST /api/integrations/hr/salary-hold/release','POST /api/integrations/hr/salary-hold/unhold']);
  const call=async(route,headers,body={},query={})=>{
   const [guard,handler]=routes.get(route),res={statusCode:200,body:null,set(){return res;},status(c){res.statusCode=c;return res;},json(b){res.body=b;return res;}};
