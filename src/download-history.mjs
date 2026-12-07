@@ -4,6 +4,8 @@
 // header's Download History can list it with its date and time and open it again without building or downloading it again.
 // The newest KEEP_FILES files are kept, up to KEEP_BYTES in all; older ones are let go first.
 
+import {expectDownload} from './print-download-log.mjs';
+
 const DB_NAME='caliber-download-history',STORE='files',VERSION=1;
 export const KEEP_FILES=60,KEEP_BYTES=250*1024*1024;
 export const DOWNLOAD_HANDOFF_MS=5*60*1000;
@@ -73,6 +75,8 @@ export async function clearDownloads(){for(const row of await listDownloads())aw
 export function downloadBlob(blob,name,{title='',doc=globalThis.document,record=recordDownload}={}){
   const url=URL.createObjectURL(blob),link=doc.createElement('a');
   link.href=url;link.download=name;link.rel='noopener';link.style.display='none';
+  // The Audit Trail line of this hand-over carries the file's title (src/print-download-log.mjs sees the click).
+  if(title)expectDownload({file:name,title});
   doc.body.appendChild(link);link.click();
   // Keep both the clicked link and its blob address alive while Chrome, Edge,
   // antivirus software, or a download manager accepts the file on slower PCs.
