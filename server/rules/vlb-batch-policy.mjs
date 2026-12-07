@@ -4,7 +4,7 @@ import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {VLB_TWO_STAGE_SCHEMA,twoStageEnabled} from './vlb-two-stage.mjs';
 import {readBatchStageWait} from './vlb-batch-queue.mjs';
-import {batchLocksPaused} from '../../shared/batch-lock-pause.mjs';
+import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {multiDayBatchesUntil,multiDayBatchesEndAt} from '../../shared/multi-day-batches.mjs';
 import {VLB_APPROVAL_OTP_SCHEMA} from '../services/vlb-approval-otp.mjs';
 

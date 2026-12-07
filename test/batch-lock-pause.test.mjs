@@ -7,6 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {LOG_BOOK_SCHEMA,registerLogBooks} from '../server/routes/log-book.mjs';
 import {PAUSE_UNTIL,batchLockPause,batchLockPauseUntil,batchLockPauseEndsAt,batchLocksPaused,batchLockPauseNote} from '../shared/batch-lock-pause.mjs';
 process.env.BATCH_COVERAGE_STOP_FROM='off'; // Every machine needs an answer before lock / close: covered in batch-fleet-coverage.test.mjs.
+process.env.BATCH_MODULES_TOGETHER='off'; // this file checks the November pause alone; the permanent rule is in batch-modules-together.test.mjs
 process.env.VLB_BATCH_ORDER_FROM='off'; // The shift-order gate is covered in vlb-batch-order.test.mjs.
 process.env.VLB_MULTI_DAY_BATCHES_UNTIL='off'; // the multi-day, multi-shift window is covered in multi-day-batches.test.mjs
 

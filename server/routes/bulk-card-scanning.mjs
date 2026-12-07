@@ -17,7 +17,7 @@ import {createKeyedSerializer,uploadDuplicateLockKey} from '../services/scan-upl
 import {isDeletableScanCard} from '../../src/scan-card-deletion-selection.mjs';
 import {lockSavedVlbBatches,lockVlbBatchWrites,matchingVlbBatch,isOpenBatchForDeletion} from '../rules/vlb-batch-policy.mjs';
 import {twoStageEnabled,batchStage} from '../rules/vlb-two-stage.mjs';
-import {batchLocksPaused} from '../../shared/batch-lock-pause.mjs';
+import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {requireScanEntrySpace} from '../../public/scan-entry-limit.mjs';
 import {SCAN_BATCH_NAMING_SCHEMA,createScanBatch} from '../rules/scan-batch-naming.mjs';
 import {SCAN_QUEUE_SCHEMA,SCAN_LEASE_SCHEMA,claimNextScanCard,requestScanBatch,queuedScanBatches,renewReadLeases,requeueExpiredReads,scanReadTiming,releaseReadLeases,beatScanEngine,removeScanEngine,pruneScanEngines,liveScanEngines,processLeaseOwner,scanDatabaseUnavailable,requeueAfterDatabaseFailure} from '../services/scan-extraction-queue.mjs';

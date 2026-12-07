@@ -285,6 +285,19 @@ Extended by the owner on 25 November 2026 to the end of 1 Dec 2026, the same day
 - The Azure setting `VLB_BATCH_LOCK_PAUSE_UNTIL=YYYY-MM-DD` moves the last day, `VLB_BATCH_LOCK_PAUSE_UNTIL=off` ends the pause at once (a setting change restarts the app, no release).
 - `shared/batch-lock-pause.mjs` holds the rule; `test/batch-lock-pause.test.mjs` checks it.
 
+# One batch, its four modules worked together
+
+Set by the owner on 7 December 2026, from "MIS Discussion Points & Solutions", Sl. No. 6 (sites: Gauri Pauni, Majri, Dudhichua East; "only one module / one user can work in a batch at a time, others stay idle"): "They accept that only one batch can be created at a time. Their request is that one user can work in VLB while other users at the same site work in ELB, DLB and LMV. So please make a rule that only one batch will be created, but the four internal modules ... should be allowed to work in tandem", and "if there are 80 vehicles in VLB, 10 in ELB, 2 in DLB and 8 in LMV, a total of 100 entries has to be completed. This is a very hard rule." Asked which point to build first: "Yes, start Sl. 6".
+
+- While a batch is open, VLB, LMV, DLB and ELB cards are added and changed in every open stage (VLB open, LMV open, DLB open, ELB open), by hand or by scan, by different users at the same time and in any order. A VLB card changed after Lock VLB updates the batch's machine trips at once. It is what the November locking pause did (section above), made permanent, and with DLB, which the pause never opened.
+- Close batch is offered in every open stage and does Lock VLB, Lock LMV and Lock DLB itself, with their checks. The three lock buttons stay; nobody has to press them. No batch waits for an older batch of the site to lock a stage.
+- **Not changed, one batch at a time:** what may be created or reopened is decided as before (an open batch of an earlier date stops a later date, a new shift of the same date opens only after Lock VLB in the open one), and a closed batch is reopened before its cards change.
+- **Not changed, the hard rule at Close:** every VLB, ELB and LMV machine of the site needs an answer (section "Every VLB, ELB and LMV machine of the site needs an answer"), with an ELB for every loading machine, no waiting scans, no duplicate ELB. A Drill Log Book is still optional (27 Nov 2026): the owner's "2 in DLB" was put to him as a new requirement and he has not ruled on it.
+- Before Lock VLB the batch has no fleet list (it is made from the trip cards at Lock VLB), so until then an ELB is entered from ELB Manual or ELB Scan; **Process Equipment ELB** on the batch page needs Lock VLB as before. An ELB saved earlier stays on its machine.
+- The batch page says so in the note the pause used (`lockPause.note`, `lockPause.together`), and the server's flag is still named `lockPaused`.
+- The Azure setting `BATCH_MODULES_TOGETHER=off` brings the stage order back (a setting change restarts the app, no release).
+- `shared/batch-modules-together.mjs` holds the rule (`batchStagesFree` = together, or the old pause); every server check that read the pause reads it, and the three DLB routes in `server/routes/log-book.mjs`. `test/batch-modules-together.test.mjs` checks it. Older tests of the stage order set `BATCH_MODULES_TOGETHER='off'` themselves.
+
 # VTC Training is present, in its own colour
 
 Set by the owner on 25 November 2026: "TRAINING VTC ka option alag colour me do aur use present dikhao", and "ise 0 trip ke sath mat jodo".

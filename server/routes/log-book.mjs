@@ -86,6 +86,7 @@ import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {displaySiteName,displaySiteSelection} from '../../shared/region-scope.mjs';
 import {DRILL_JOB_TYPES,DRILL_SHIFT_PERIODS,drillJobMetrics,isDrillMachine} from '../../shared/drill-log-book.mjs';
 import {drillBatchShiftIssue,drillShiftEntryAllowed} from '../../shared/drill-batch-shift.mjs';
+import {batchStagesFree} from '../../shared/batch-modules-together.mjs';
 
 export const LOG_BOOK_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_log_books(
  id BIGSERIAL PRIMARY KEY,book_no TEXT UNIQUE,book_type TEXT NOT NULL CONSTRAINT mis_log_books_book_type_check CHECK(book_type IN ('vehicle','equipment','lmv','dlb')),
@@ -635,7 +636,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    client=await pool.connect();await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[data.requestKey]);
    const batch=(await client.query('SELECT *,book_date::text AS report_date FROM mis_vlb_batches WHERE id=$1 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE',[data.batchId])).rows[0];
    if(!batch||batch.closed_at)fail('This batch is unavailable. Open an active batch at the DLB stage.',409);
-   if(batch.stage!=='dlb_open')fail('DLB entry is available only after LMV is locked and before DLB is locked.',409);
+   // The four modules of a batch are worked together (shared/batch-modules-together.mjs): DLB in every open stage.
+   if(batch.stage!=='dlb_open'&&!batchStagesFree())fail('DLB entry is available only after LMV is locked and before DLB is locked.',409);
    if(canonicalSiteName(batch.site)!==canonicalSiteName(data.location)||batch.report_date!==data.bookDate)fail('The DLB must retain its batch site and date.',409);
    // A 12-hour drill shift goes in the 8-hour batch in which it starts (shared/drill-batch-shift.mjs).
    if(!drillShiftEntryAllowed(shift,batch.shift,data.shiftPeriod))fail('Select the shift belonging to this batch.',409);
@@ -662,7 +664,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    if(!record)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,record.site);
    if(Number(req.body?.revision)!==Number(record.revision))fail('This Drill Log Book changed. Reload it before saving.',409);
    const batch=(await client.query("SELECT b.* FROM mis_dlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=$1 AND b.archived_at IS NULL AND b.deleted_at IS NULL FOR UPDATE OF b",[record.id])).rows[0];
-   if(!batch||batch.closed_at||batch.stage!=='dlb_open')fail('DLB entries can be edited only while DLB is open.',409);
+   if(!batch||batch.closed_at||batch.stage!=='dlb_open'&&!batchStagesFree())fail(batchStagesFree()?'This batch is closed. Reopen it before changing DLB entries.':'DLB entries can be edited only while DLB is open.',409);
    const prior=record.data||{};
    if(String(data.batchId)!==String(batch.id)||data.bookDate!==prior.bookDate||canonicalSiteName(data.location)!==canonicalSiteName(record.site))fail('The DLB must retain its batch, site and date.',409);
    if([data.assetId,data.employeeId,data.shiftId,String(data.workOrderId||''),data.shiftPeriod].join('|')!==[Number(record.asset_id),Number(prior.employeeId),Number(prior.shiftId),String(prior.workOrderId||''),prior.shiftPeriod].join('|'))fail('Rig, operator, shift and shift hours cannot be changed after saving. Delete the entry and create a new one.',409);
@@ -681,7 +683,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    const record=(await client.query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
    if(!record)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,record.site);
    const batch=(await client.query("SELECT b.* FROM mis_dlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=$1 FOR UPDATE OF b",[record.id])).rows[0];
-   if(!batch||batch.closed_at||batch.stage!=='dlb_open')fail('DLB entries can be deleted only while DLB is open.',409);
+   if(!batch||batch.closed_at||batch.stage!=='dlb_open'&&!batchStagesFree())fail(batchStagesFree()?'This batch is closed. Reopen it before deleting DLB entries.':'DLB entries can be deleted only while DLB is open.',409);
    if(Number(req.body?.revision)!==Number(record.revision))fail('This Drill Log Book changed. Reload it before deleting.',409);
    await client.query('UPDATE mis_log_books SET deleted_at=NOW(),revision=revision+1 WHERE id=$1',[record.id]);await client.query('DELETE FROM mis_dlb_batch_entries WHERE logbook_id=$1',[record.id]);
    await client.query('COMMIT');client.release();client=null;res.json({deleted:true});
