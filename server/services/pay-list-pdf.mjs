@@ -57,7 +57,7 @@ export function sanctionFacts(record){
 // A cell may be {chip:[left,right],text}: two small squares in those colours before the text (Site Sheet vs Trip Card's two
 // colours of a change). more: further parts [{title,subtitle,facts,notes,tables}], each starting on a new page with its own
 // heading (the same result in Hindi after the English pages). A heading or label in Hindi is drawn in the Hindi font.
-export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=[],more=[],footer,sanctionedAt}){
+export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=[],more=[],footer,sanctionedAt,stampWord='sanctioned'}){
  const doc=new PDFDocument({size:'A4',margin:MARGIN,bufferPages:true,compress:true,info:{Title:clean(title),Author:'Caliber Pulse-II'}});
  registerReportPdfFonts(doc);
  const done=collect(doc),logo=await logoForPdf(),image=logo?doc.openImage(logo):null;
@@ -131,7 +131,7 @@ export async function buildSanctionPdf({title,subtitle,facts=[],notes=[],tables=
   const foot=doc.page.height-MARGIN-12;
   doc.strokeColor(C.line).lineWidth(.5).moveTo(left,foot-8).lineTo(left+width,foot-8).stroke();
   doc.fillColor(C.muted).font('Helvetica').fontSize(7.5)
-   .text(fit(doc,`Caliber Pulse-II · ${footer} · sanctioned ${formatDisplayDateTime(sanctionedAt)} · Page ${n+1} of ${pages.count}`,width),left,foot,{width,align:'center',lineBreak:false});
+   .text(fit(doc,`Caliber Pulse-II · ${footer} · ${stampWord} ${formatDisplayDateTime(sanctionedAt)} · Page ${n+1} of ${pages.count}`,width),left,foot,{width,align:'center',lineBreak:false});
   doc.page.margins.bottom=keep;
  }
  doc.end();
@@ -182,6 +182,30 @@ export function buildCorrectionResultPdf(record){
    ...(times?[{label:'Duty times',width:84}]:[]),{label:'Change',width:56}],
    rows:record.items.map((item,i)=>[i+1,item.date,...(shift?[item.shift||'']:[]),item.employeeId,item.name,...(times?[item.times||'']:[]),'A → P'])}],
   footer:`Absent → Present · ${record.site}`,sanctionedAt:record.sanctionedAt,
+ });
+}
+
+// The PDF that goes with the OTP of an Absent → Present request (owner, 7 Dec 2026: "also attach a pdf with this to read"):
+// every day of the request (the OTP message names the first 25), each person's salary scheme and the tentative loss if it
+// is passed. It holds no OTP. Record: server/routes/final-roster.mjs → requestRecord.
+export function buildCorrectionRequestPdf(record){
+ const money=record.money||{days:0,loss:0,unknown:0,schemes:[]},rs=value=>value?rupees(value):'—';
+ const people=new Map();
+ for(const item of record.items){const p=people.get(item.employeeId)||{...item,days:0,loss:0};p.days++;p.loss+=item.rate||0;people.set(item.employeeId,p);}
+ return buildSanctionPdf({
+  title:'Pulse-II · Absent → Present · waiting for the OTP',subtitle:`${clean(record.site)} · ${record.items.length} day${record.items.length===1?'':'s'} · ${people.size} ${people.size===1?'person':'people'} · tentative loss ${rupees(money.loss)}`,
+  facts:[['Asked by',`${record.askedBy}${record.askedAt?` on ${when(record.askedAt)}`:''}`],['OTP sent to',(record.sentTo||[]).join(', ')||'—'],['OTP valid till',record.expiresAt?when(record.expiresAt):'—'],
+   ['If passed',`${record.items.length} Absent day${record.items.length===1?'':'s'} become Present (P) and ${record.items.length===1?'is':'are'} paid`],
+   ['Tentative loss',`${rupees(money.loss)} for ${money.days} day${money.days===1?'':'s'}${money.unknown?` · ${money.unknown} with no salary line, not counted`:''}`],
+   ...money.schemes.map(s=>[s.label,`${s.days} day${s.days===1?'':'s'} · ${rupees(s.loss)}`]),['Reference',String(record.requestId||'—')]],
+  notes:[...record.reasons.map(r=>`Reason: ${r}`),...record.remarks.map(r=>`Remark: ${r}`),"Tentative: one day at the person's own per-day rate. PF, OT, ex-gratia, mess and deductions are not counted.",
+   'Nothing has changed yet. The days become Present only when the OTP in the Telegram message is entered. This PDF holds no OTP.'],
+  tables:[
+   {title:'Person-wise',columns:[{label:'Sr',width:30},{label:'Employee ID',width:82},{label:'Name'},{label:'Salary scheme',width:84},{label:'Days',width:40},{label:'Rate a day',width:70},{label:'Loss',width:76}],
+    rows:[...[...people.values()].map((p,i)=>[i+1,p.employeeId,p.name,p.scheme,p.days,rs(p.rate),rs(p.loss)]),['','','Total','',money.days,'',rupees(money.loss)]]},
+   {title:'Every day of the request',columns:[{label:'Sr',width:30},{label:'Date',width:72},{label:'Employee ID',width:82},{label:'Name'},{label:'Salary scheme',width:84},{label:'Loss',width:76}],
+    rows:record.items.map((item,i)=>[i+1,item.date,item.employeeId,item.name,item.scheme,rs(item.rate)])}],
+  footer:`Absent → Present, waiting for the OTP · ${record.site}`,sanctionedAt:record.askedAt,stampWord:'asked',
  });
 }
 
