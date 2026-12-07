@@ -144,6 +144,11 @@ const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return wo
 const cardBackedPresence=line=>Array.isArray(line?.logBooks)&&line.logBooks.length>0||Boolean(text(line?.books));
 const hrPresentEntry=line=>text(line?.reason)==='Marked present in HR Pulse';
 const validWorkPresence=line=>cardBackedPresence(line)||hrPresentEntry(line);
+// Whether a presence line makes its person a driver or operator (Roster 1). A standalone "Present — 0 trips" does not
+// (owner, 7 Dec 2026: CMPL6219, a Parking Helper of Jayant OC, stayed Driver / Operator with A on all of November because
+// of one such entry on 21 Nov, which the day itself already ignores). VTC Training, OD, a card-backed presence and HR's
+// OTP present still do. A person who is not in the Employee Master is still judged by his lines, as before.
+export const presenceMakesDriver=line=>line?.flag===TRAINING_FLAG||line?.flag===OD_FLAG||validWorkPresence(line);
 const employeeRef=line=>text(line?.caliberCode||line?.employeeId||line?.employeeKey);
 const sourceOf=line=>{
  const book=text(line?.logBook)||(Array.isArray(line?.logBooks)?line.logBooks.map(text).filter(Boolean).join(' + '):'')||text(line?.source)||'Card';
@@ -525,6 +530,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const presenceOf=group(presence.filter(inMonth),p=>{const n=lineNumber(p);return n&&n+'|'+p.date;});
  const onCard=new Map();
  for(const line of [...duties,...presence].filter(inMonth)){const n=lineNumber(line);if(n&&!onCard.has(n))onCard.set(n,line);}
+ const drives=new Set([...duties,...presence.filter(presenceMakesDriver)].filter(inMonth).map(lineNumber).filter(Boolean));
  const punchOf=new Map(punches.map(p=>[lineNumber(p)+'|'+p.date,p]));
  // In and Out of a day HR Pulse locked as A (machineDays' lockedWorked): read only by the OB staff rule below.
  const lockedPunchOf=new Map(lockedPunches.map(p=>[lineNumber(p)+'|'+p.date,p]));
@@ -545,7 +551,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const everyone=[...new Set([...master.keys(),...onCard.keys()])].filter(number=>!retiredEmployeeId({employeeId:'CMPL'+number}));
  const rows=everyone.map(number=>{
   const person=master.get(number),line=onCard.get(number);
-  const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
+  const category=drives.has(number)||isDriverOrOperator(person?.designation)||!person&&line?DRIVER:STAFF;
   const marks={};let otDays=0,gateMinutes=0,gateCut=0,plTaken=0;
   // Other staff, in a month the PL balance rule is on: plBalanceAccount with their PL balance in HR Pulse, or with 0 when
   // they have none (every paid leave day A). When HR Pulse's feed could not be read (plBalancesRead false) nobody's balance
