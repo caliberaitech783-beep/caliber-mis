@@ -102,7 +102,8 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
     {releaseRequest&&<><p className="am-note">OTP sent to {releaseRequest.sentTo.join(', ')} on {releaseRequest.channels.join(' / ')||'Telegram'}, with the hold remark. It is valid until {stamp(releaseRequest.expiresAt)}.</p>
      <label>Director's OTP<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
      <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:releaseRequest.id,otp},a=>{const text=`Hold on ${a.name} released. The salary passes with the rest.`;setReleased({number:chosen.number,text});again(text);})}>{busy==='verify'?'Checking…':'Release with OTP'}</button>
-      <button type="button" disabled={Boolean(busy)} onClick={()=>void send('ask','/api/salary/review/otp',{purpose:'release',number:chosen.number},()=>again('A new OTP was sent to the Directors.'))}>Send a new OTP</button></div></>}
+      <button type="button" disabled={Boolean(busy)} onClick={()=>void send('ask','/api/salary/review/otp',{purpose:'release',number:chosen.number},()=>again('A new OTP was sent to the Directors.'))}>Send a new OTP</button>
+      <button type="button" disabled={Boolean(busy)} onClick={()=>void send('cancel','/api/salary/review/otp/cancel',{id:releaseRequest.id},()=>again('The OTP request was cancelled. The OTP no longer works; the salary stays on hold.'))}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button></div></>}
    </div>}
    {held&&!held.mine&&can.hold&&!can.release&&<p className="am-note">This hold was saved. Only a Director can release it, with an OTP, once the sheet is with the Director.</p>}
   </div>}
@@ -129,7 +130,8 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
      <div className="am-actions"><button type="button" disabled={Boolean(busy)||reason.trim().length<REASON_MIN} onClick={()=>void send('reopen','/api/salary/review/otp',{purpose:'reopen',reason},()=>{setReason('');again('The OTP to open the approved sheet was sent to the Directors.');})}>{busy==='reopen'?'Sending…':'Send OTP request to the Director'}</button></div></>}
     {can.reopen&&reopenRequest&&<><p className="am-note">OTP sent to {reopenRequest.sentTo.join(', ')} on {reopenRequest.channels.join(' / ')||'Telegram'} for: {reopenRequest.reason}. It is valid until {stamp(reopenRequest.expiresAt)}.</p>
      <label>Director's OTP<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
-     <div className="am-actions"><button type="button" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:reopenRequest.id,otp},a=>onChanged(`${a.calcNo} is open again and back with the Director: ${a.reason}`))}>{busy==='verify'?'Checking…':'Open again with OTP'}</button></div></>}
+     <div className="am-actions"><button type="button" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:reopenRequest.id,otp},a=>onChanged(`${a.calcNo} is open again and back with the Director: ${a.reason}`))}>{busy==='verify'?'Checking…':'Open again with OTP'}</button>
+      <button type="button" disabled={Boolean(busy)} onClick={()=>void send('cancel','/api/salary/review/otp/cancel',{id:reopenRequest.id},()=>again('The OTP request was cancelled. The OTP no longer works; the sheet stays approved.'))}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button></div></>}
    </div>}
   </div>
   {trail}

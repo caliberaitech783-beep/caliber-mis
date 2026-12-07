@@ -24,7 +24,7 @@ const ACTIONS_SHOWN=300,EVENTS_READ=2000,DAY_MS=86400000,ROSTERS_KEPT=400;
 // A successful request whose work the day, roster or salary trail already tells: it is not told a second time.
 const TOLD_BY_TRAIL=new Set(['POST /api/attendance-approval/act','POST /api/attendance-approval/no-work','POST /api/attendance-approval/unlock/verify','POST /api/final-roster/final','POST /api/final-roster/lock',
  'POST /api/final-roster/unlock/verify','POST /api/salary/save','POST /api/salary/review/hold','POST /api/salary/review/unhold','POST /api/salary/review/pass','POST /api/salary/review/approve','POST /api/salary/review/return',
- 'POST /api/salary/review/otp','POST /api/salary/review/otp/verify','POST /api/salary/bank/export','POST /api/salary/bank/download']);
+ 'POST /api/salary/review/otp','POST /api/salary/review/otp/verify','POST /api/salary/review/otp/cancel','POST /api/salary/bank/export','POST /api/salary/bank/download']);
 
 const lower=value=>String(value||'').trim().toLowerCase();
 const fail=(status,message)=>Object.assign(new Error(message),{status});

@@ -132,7 +132,8 @@ export function HoldLedger({ask,site,month,scheme,ReportSection,onChanged,said='
     {request&&<><p className="am-note">OTP sent to {request.sentTo.join(', ')} on {request.channels.join(' / ')||'Telegram'}, with the hold remark and the account ({request.paidTo}). It is valid until {stamp(request.expiresAt)}.</p>
      <label>Director's OTP<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
      <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:request.id,otp},a=>onChanged(`Salary of ${a.name} released from the hold salary ledger (${inr(a.toPay)}). It goes to Finance in the next bank file (Released hold salaries).`))}>{busy==='verify'?'Checking…':'Release with OTP'}</button>
-      <button type="button" disabled={Boolean(busy)} onClick={()=>void askOtp('A new OTP was sent to the Directors.')}>Send a new OTP</button></div></>}
+      <button type="button" disabled={Boolean(busy)} onClick={()=>void askOtp('A new OTP was sent to the Directors.')}>Send a new OTP</button>
+      <button type="button" disabled={Boolean(busy)} onClick={()=>void send('cancel','/api/salary/review/otp/cancel',{id:request.id},()=>{setDone('The OTP request was cancelled. The OTP no longer works; the salary stays on hold.');setOtp('');setTurn(n=>n+1);})}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button></div></>}
    </div>}
   </div>}
   {result}
