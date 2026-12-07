@@ -96,6 +96,8 @@ import { closedTimeAfterStartedColumns, ensureJobReferenceVisibleKeys } from "./
 import UserProfile from "./user-profile.jsx";
 import TelegramGate from "./telegram-gate.jsx";
 import ApproverTelegramNotice from "./approver-telegram-notice.jsx";
+import ReportLinkOpener from "./report-link.jsx";
+import { keepReportLink } from "./report-link.mjs";
 import DiagnosticsPage from "./diagnostics-page.jsx";
 import SpeedTestPage from "./speed-test-page.jsx";
 import {menuCatalogue,usageTarget,usageKey} from "../shared/tab-usage.mjs";
@@ -436,6 +438,9 @@ import { useSignInLocationGate, SignInLocationScreen } from "./sign-in-location-
 
 const vehicles = [];
 const breakdowns = [];
+// A report link (/?report=<code>; owner, 7 Dec 2026: "SIGN-IN") opens only for a signed-in login. Its code leaves the
+// address here, before anything else reads or changes the address, and is kept in this tab through the sign-in.
+keepReportLink();
 const storedSession = (() => {
   try {
     return JSON.parse(
@@ -11636,6 +11641,8 @@ const AppBackgroundServices = React.memo(function AppBackgroundServices({ sessio
     <TicketResolutionNotices key={token} token={token} />
     <EquipmentMismatchNotice key={'equipment-mismatch-'+token} session={session} onOpen={()=>window.location.assign('/?page=equipment-deployment')} />
     <ApproverTelegramNotice key={'approver-telegram-'+token} session={session} />
+    {/* A report Pulse-II sent as a link is asked for only here, with the signed-in session (owner, 7 Dec 2026: "SIGN-IN"). */}
+    <ReportLinkOpener key={'report-link-'+token} session={session} />
     {!session?.permissions?.separateMisCredentials&&<RemoteAssistanceAgent session={session} />}
   </>;
 }, (previous, next) => previous.session === next.session);

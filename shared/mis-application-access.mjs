@@ -63,6 +63,17 @@ export function misRequestAllowed(session,req){
  const allowed=page=>misPageAllowed(session,page);
  if(route==='/api/capacity-master/fleet')return allowed('Capacity master')&&(read||req.method==='PUT');
  if(route==='/api/reports/fleet-population')return read&&allowed('Reports');
+ // Report links (owner, 7 Dec 2026: "SIGN-IN"): the file of a report Pulse-II sent as a link is asked for at this one
+ // address, by a read, and every signed-in MIS login may ask. Who gets which file is decided by the handler
+ // (mayOpenReportLink in shared/report-link.mjs: an MIS administrator every file, a login with the Reports page the fleet
+ // and ticket reports, nobody else any). It is not decided here, because a request this list refuses is written in the
+ // Audit Trail without the login's name, and "every refused try is written" means who tried and which file.
+ // Nothing else under this address is open, to anybody.
+ if(/^\/api\/reports\/links\/[a-z0-9-]{6,36}\/download$/i.test(route))return read;
+ if(route.startsWith('/api/reports/links'))return false;
+ // The Director report bundle stores report files of every site and answers with their links: only an MIS administrator
+ // starts it. Until 7 Dec 2026 the rule for every address beginning /api/report let any login with the Reports page send it.
+ if(route.startsWith('/api/reports/director/send'))return req.method==='POST'&&isMisAdministrator(session);
  if(route==='/api/capacity-master')return allowed('Capacity master')&&(read||req.method==='POST');
  if(route==='/api/mis-ticket-sites')return read;
  if(route==='/api/mis-admin/backup')return isMisAdministrator(session)&&req.method==='POST';
