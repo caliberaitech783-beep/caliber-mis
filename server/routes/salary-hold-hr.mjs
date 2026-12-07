@@ -83,6 +83,11 @@ export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_K
   audit(req,'Ask a Director for the OTP to release a held salary',`${String(req.body?.calcNo||'').slice(0,20)} ${String(req.body?.site||'').slice(0,80)} ${String(req.body?.month||'').slice(0,7)}`,{employee:request.name,sentTo:request.sentTo,channels:request.channels});
   res.status(201).json({request,otp:sent?.otp||'',message:sent?.message||'',delivery:sent?.request||null,directors:sent?.logins||[]});
  }));
+ app.post(base+'/otp/cancel',guard(),wrap(async(req,res)=>{
+  const result=await approval.cancelOtp({id:req.body?.id,user:req.hrSalaryUser});
+  audit(req,'Cancel the OTP request to release a held salary',`${result.calcNo} ${result.site} ${result.month}`,{employee:result.name,reason:result.reason});
+  res.json(result);
+ }));
  app.post(base+'/otp/verify',guard(),wrap(async(req,res)=>{
   const result=await approval.verifyOtp({id:req.body?.id,otp:req.body?.otp,user:req.hrSalaryUser});
   audit(req,'Release a held salary with a Director\'s OTP',`${result.calcNo} ${result.site} ${result.month}`,{employee:result.name,remark:result.remark,directors:result.directors});
