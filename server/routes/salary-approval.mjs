@@ -422,7 +422,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  // HR Pulse › Payroll Management › LPC Salary (owner, 7 Dec 2026: "HPC & non_HPC ko LPC me convert karne ke liye tab do"):
  // the saved sheet of a site, month and scheme, line by line, read only. No bank details, no holds, nothing changed.
  const LPC_FIELDS=['employeeId','number','name','designation','schemeLabel','scheme','skill','rate','monthDays','payableDays','perDay','fixedSalary','earning','unitDays','basicDays','basic','otherAllowance',
-  'monthlyOtherIncome','earnedOtherIncome','otherIncome','arrear','gross','pfWage','pfFixed','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay'];
+  'monthlyOtherIncome','earnedOtherIncome','otherIncome','arrear','gross','pfWage','pfFixed','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','otDays','phWorkedDays','totalDays','exGratia','toPay'];
  async function lpcSheet({site,month,scheme}){
   const at=place(site,month,scheme);
   await ensure();
