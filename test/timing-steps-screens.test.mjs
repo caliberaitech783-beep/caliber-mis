@@ -60,7 +60,7 @@ async function loadScreens(){
   '../shared/loading-machine-steps.mjs':await shared('../shared/loading-machine-steps.mjs'),'../shared/bd-hours-report.mjs':await shared('../shared/bd-hours-report.mjs'),'./timing-steps-client.mjs':client},['default:BdHoursReport']);
  const {default:LoadingMachineReport}=await load('loading-machine-report.jsx',{react:stubReact,'./step-back.jsx':back,'./date-shift-grid.jsx':grid,
   '../shared/loading-machine-report.mjs':await shared('../shared/loading-machine-report.mjs'),'../shared/loading-machine-steps.mjs':await shared('../shared/loading-machine-steps.mjs'),
-  '../shared/date-time-format.mjs':await shared('../shared/date-time-format.mjs'),'./request-timeline.jsx':{RequestTimelineContent:()=>null},'./bd-hours-report.jsx':{default:BdHoursReport},
+  '../shared/date-time-format.mjs':await shared('../shared/date-time-format.mjs'),'./request-timeline.jsx':{RequestTimelineContent:()=>null},'./bd-hours-report.jsx':{default:BdHoursReport},'./print-download-log.mjs':{notePrint:()=>{}},
   './timing-steps-client.mjs':client},['default:LoadingMachineReport']);
  screens={TripTimingReport,LoadingMachineReport};
  return screens;

@@ -1,3 +1,4 @@
+import {notePrint} from './print-download-log.mjs';
 // Print a separate copy so the dashboard and its scroll state remain untouched.
 export function printRequestTimeline(content, title, css) {
   const frame = document.createElement('iframe');
@@ -27,6 +28,7 @@ export function printRequestTimeline(content, title, css) {
   frame.contentWindow.addEventListener('afterprint', () => frame.remove(), { once: true });
   frame.contentWindow.requestAnimationFrame(() => {
     frame.contentWindow.focus();
+    notePrint({title, what: 'browser print window'});
     frame.contentWindow.print();
   });
 }

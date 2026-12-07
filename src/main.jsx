@@ -42,6 +42,8 @@ import { requestStatusLabel, requestStatusSortRank } from "./request-status.mjs"
 import { openSmartPrint, printFitScale, printFont, printFontScale, printPageSize, setSmartPrintExporter, setSmartPrintPrinterSource, smartPrintReportParts } from "./smart-print.mjs";
 import { saveOutcomeMessage } from "./save-as.mjs";
 import { downloadBlob } from "./download-history.mjs";
+import { expectDownload, notePrint, setOutputLog, watchOutputs } from "./print-download-log.mjs";
+import { OUTPUT_LOG_PATH } from "../shared/print-download-log.mjs";
 import DownloadHistoryButton from "./download-history.jsx";
 import { registerSmartPrintMenu } from "./table-smart-print.jsx";
 import { registerActionsTable } from "./actions-table.jsx";
@@ -497,10 +499,22 @@ const clearStoredSession = () => {
   localStorage.removeItem("nerveCenterSession");
   sessionStorage.removeItem("nerveCenterSession");
 };
-// The server keeps no line of this note for any login: an "Activity" event is dropped before it is written
-// (auditEventHidden in server.mjs). For an MIS login the request was only refused, once at every page opened, printed
-// or downloaded; a tab's opening is counted by /api/tab-usage instead.
+// The page on screen: it names the Audit Trail line of a print of the page itself (Ctrl+P, a form's own Print).
+let pageOnScreen = "";
+// A print or a download of a report goes to the Audit Trail (owner, 7 Dec 2026: "Yes, record them";
+// src/print-download-log.mjs): a print at once, a download when its file is handed to the browser, with the report's
+// title and what the screen says of it. Any other download is seen at its hand-over, by its file's name.
+const recordReportOutput = ({action = "", targetReference = "", reason = ""} = {}) => {
+  if (action === "Print report") notePrint({title: targetReference, what: reason});
+  else if (action === "Download Excel report") expectDownload({file: exportFileName(targetReference, "xlsx"), title: targetReference, what: reason});
+  else if (action === "Download PDF report") expectDownload({file: exportFileName(targetReference, "pdf"), title: targetReference, what: reason});
+};
+// The server keeps no line of the page note for any login: an "Activity" event is dropped before it is written
+// (auditEventHidden in server.mjs). For an MIS login the request was only refused, once at every page opened;
+// a tab's opening is counted by /api/tab-usage instead.
 const recordUserActivity = ({module = "Application", action = "Use application", targetReference = "", reason = ""} = {}) => {
+  if (module === "Navigation") pageOnScreen = targetReference;
+  if (module === "Reports") { recordReportOutput({action, targetReference, reason}); return; }
   if (!authToken || currentMisLogin) return;
   void fetch("/api/user-activity", {
     method: "POST",
@@ -509,6 +523,15 @@ const recordUserActivity = ({module = "Application", action = "Use application",
     body: JSON.stringify({module, action, targetReference, reason}),
   }).catch(() => {});
 };
+// Every login, MIS or not, tells the server what it printed or saved; signed out, nothing is sent.
+setOutputLog({
+  sender: (body) => {
+    if (!authToken) return;
+    void fetch(OUTPUT_LOG_PATH, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json", Authorization: `Bearer ${authToken}`}, body: JSON.stringify(body)}).catch(() => {});
+  },
+  pageName: () => pageOnScreen,
+});
+if (typeof window !== "undefined") watchOutputs(window);
 // An authenticated 401 means this specific token is no longer valid (for
 // example after a password change), so return to sign-in instead of surfacing
 // it as an unrelated save error. Ordinary UI deployments preserve sessions.

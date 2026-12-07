@@ -137,6 +137,8 @@ export function auditRouteDetails(method = "", path = "") {
   if (route.includes("admin-locks")) return { module: "Authentication", eventType: "Security", action: verb === "GET" ? "View administrator locks" : "Unlock administrator accounts" };
   if (route.startsWith("/api/user-sessions")) return { module: "User sessions", eventType: "Security", action: verb === "DELETE" ? "Force close session" : "View user sessions" };
   if (route.startsWith("/api/user-activity")) return { module: "User activity", eventType: "Activity", action: "Record user activity" };
+  // Prints and downloads (owner, 7 Dec 2026: "Yes, record them"; shared/print-download-log.mjs). The route names its own line.
+  if (route === "/api/print-download-log") return { module: "Prints and downloads", eventType: "Report", action: "Print or download" };
   if (route.startsWith("/api/backups")) {
     const action = verb === "DELETE" && !route.includes("/pc-keys") ? "Delete backup"
       : route.endsWith("/settings") ? (verb === "GET" ? "View backup schedule" : "Update backup schedule")

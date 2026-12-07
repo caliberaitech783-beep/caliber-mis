@@ -142,6 +142,7 @@ import {createSessionStore} from './server/services/auth-session.mjs';
 import {repairLegacySessionDefaults} from './server/rules/auth-session-schema.mjs';
 import {initializeLoginHistory,registerLoginHistoryRoutes,registerSignInLocationRoute} from './server/routes/user-login-history.mjs';
 import {registerTabUsageRoutes} from './server/routes/tab-usage.mjs';
+import {registerPrintDownloadLog} from './server/routes/print-download-log.mjs';
 import {createSignInLocationGuard} from './server/rules/sign-in-location.mjs';
 import {parseIndiaRequestDateTime} from './shared/request-time.mjs';
 import {REQUEST_TIMELINE_FIELDS,parseRequestTimelineTimestamp,requestExpectedCompletionValue,validateRequestTimelineChange,buildRequestTimelineChanges,requestTimelineEvents,requestTimelineDurations} from './shared/request-timeline.mjs';
@@ -2115,6 +2116,8 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     // Keep a small section ceiling so a print request cannot become unbounded.
     const maxReportSections=6;
     const title=String(req.body?.title||'Caliber Pulse report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber Pulse report';
+    // The "Generate report" line of the Audit Trail names the report (7 Dec 2026); it had no name.
+    req.audit={targetType:'Report',targetReference:title.slice(0,160)};
     let reportCharacters=0;
     const pageSize=String(req.body?.pageSize||'').trim().toUpperCase()==='A4'?'A4':'A3';
     // Text size chosen in Smart Print (6 Dec 2026): normal, big or extra; anything else is normal.
@@ -3167,6 +3170,8 @@ registerLoginHistoryRoutes(app,{pool,requireSuper:requireSession,requireAdminist
 registerSignInLocationRoute(app,{pool,requireSession});
 // Tab Usage (owner, 6 Dec 2026): how many times each tab is opened a day; the report is for MIS administrators.
 registerTabUsageRoutes(app,{pool,requireSession,requireAdministrator:requireMisAdministrator});
+// Prints and downloads in the Audit Trail (owner, 7 Dec 2026: "Yes, record them").
+registerPrintDownloadLog(app,{requireSession});
 registerOemEmailAdmin(app,{pool,requireSuper,requireAdministrator,loadData:loadOemEmailData,scheduledJobsEnabled});
 app.get('/api/user-sessions',requireSession,requireUserSessionView,async(req,res,next)=>{
   try{
