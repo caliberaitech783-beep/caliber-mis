@@ -8,6 +8,7 @@ import {registerClientErrorReports} from './server/routes/client-error-report.mj
 import {scanDuplicateFlags} from './server/services/scan-duplicates.mjs';
 import {environmentLabelFromEnv} from './shared/environment-label.mjs';
 import {isMisAdministrator,requireMisAdministrator} from './shared/mis-admin-access.mjs';
+import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkFileName,reportLinkId,reportLinkKind,reportLinkPage,reportLinkRefusal} from './shared/report-link.mjs';
 import {registerMisTelegram} from './server/routes/mis-telegram.mjs';
 import {registerReleaseNotice,RELEASE_NOTICE_PURPOSE} from './server/routes/release-notice.mjs';
 import {registerVehicleTransferExpress} from './server/routes/vehicle-transfer-express.mjs';
@@ -2161,17 +2162,43 @@ app.get('/api/reports/director/timing',requireSuper,(_req,res)=>{
   res.json({level:'Director',schedule:'Daily 07:00:00 PM IST',nextSlotKey:window.slotKey,nextWindowEnd:window.end.toISOString(),reportCount:13});
 });
 
-app.get(['/reports/published/:id','/r/:id'],async(req,res,next)=>{
+// Report links ask for the sign-in (owner, 7 Dec 2026: "SIGN-IN"; shared/report-link.mjs). Until that day this address
+// handed the stored file to whoever held the link, with no session and no line in the Audit Trail. Now the address a
+// message carries hands out nothing and reads no stored report: it only opens the app at /?report=<code>. The app asks
+// for the Pulse-II sign-in as for every page and then asks for the file at /api/reports/links/<code>/download below.
+// Links sent before that day take the same way, so they ask for the sign-in too.
+app.get(['/reports/published/:id','/r/:id'],(req,res)=>{
+  const id=reportLinkId(req.params.id);
+  if(!id)return res.status(404).send('Report not found');
+  res.set('Cache-Control','no-store');
+  res.redirect(302,reportLinkPage(id));
+});
+
+// The one address that hands out a stored report file. requireSession: no session, no file. Then who may open which file
+// (mayOpenReportLink): the Audit Trail and User Activity workbooks only an MIS administrator, the fleet and ticket reports
+// a login with the Reports menu. The bytes are read only after that, and never cached. Every opening and every refused
+// try is a line in the Audit Trail (who, which file, the outcome); nothing of the file's content is kept there.
+// Nothing stored is changed here: a link past its days is refused, its file stays as it is.
+app.get('/api/reports/links/:id/download',requireSession,async(req,res,next)=>{
   try{
-    const id=String(req.params.id||'').trim();
-    if(!/^[a-z0-9-]{6,36}$/i.test(id))return res.status(404).send('Report not found');
-    const {rows}=await pool.query(`SELECT filename,content_type,file_data FROM published_reports
-      WHERE (id::text=$1 OR short_code=$1) AND expires_at>NOW()`,[id]);
-    if(!rows.length)return res.status(404).send('Report expired or not found');
-    res.set('Cache-Control','private, max-age=3600');
-    res.set('Content-Type',rows[0].content_type);
-    res.set('Content-Disposition',`inline; filename="${String(rows[0].filename).replace(/"/g,'')}"`);
-    res.send(rows[0].file_data);
+    const id=reportLinkId(req.params.id);
+    if(!id)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    const {rows}=await pool.query(`SELECT p.id::text AS id,p.filename,p.content_type AS "contentType",p.expires_at>NOW() AS live,
+        COALESCE(p.short_code,'')<>'' AND EXISTS(SELECT 1 FROM audit_log_export_runs r WHERE r.audit_report_short_code=p.short_code OR r.user_activity_report_short_code=p.short_code) AS "auditExport"
+      FROM published_reports p WHERE p.id::text=$1 OR p.short_code=$1 ORDER BY p.created_at DESC LIMIT 1`,[id]);
+    const file=rows[0];
+    if(!file)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    const filename=reportLinkFileName(file.filename),kind=reportLinkKind(file.filename,{auditExport:file.auditExport===true});
+    req.audit={eventType:'Report',module:'Report links',action:'Open a report link',targetType:'Report file',targetReference:filename,changedFields:[]};
+    if(!mayOpenReportLink(req.session,kind))return res.status(403).json({error:reportLinkRefusal(kind)});
+    if(file.live!==true)return res.status(410).json({error:REPORT_LINK_WORDS.expired});
+    const stored=await pool.query(`SELECT file_data FROM published_reports WHERE id::text=$1`,[file.id]);
+    if(!stored.rows.length)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    res.set('Cache-Control','private, no-store');
+    res.set('X-Content-Type-Options','nosniff');
+    res.set('Content-Type',file.contentType||'application/octet-stream');
+    res.set('Content-Disposition',`attachment; filename="${filename}"`);
+    res.send(stored.rows[0].file_data);
   }catch(error){next(error)}
 });
 
@@ -5938,7 +5965,9 @@ async function sendRequestEventReports(){
   return {skipped:true,reason:'Individual events use alerts; reports are consolidated at scheduled times.'};
 }
 
-app.post('/api/reports/director/send-test',requireSuper,async(req,res,next)=>{
+// The Director report bundle stores report files of every site and answers with their links, so only an MIS administrator
+// starts it (owner, 7 Dec 2026, with "SIGN-IN"). Until that day any login with the Reports menu could, by a hand-made request.
+app.post('/api/reports/director/send-test',requireSuper,requireMisAdministrator,async(req,res,next)=>{
   try{
     const recipientPhone=String(req.body?.recipientPhone||'').trim();
     const recipientName=String(req.body?.recipientName||'Director test recipient').trim()||'Director test recipient';
@@ -5950,7 +5979,7 @@ app.post('/api/reports/director/send-test',requireSuper,async(req,res,next)=>{
   }catch(error){next(error)}
 });
 
-app.post('/api/reports/director/send-email-test',requireSuper,async(req,res,next)=>{
+app.post('/api/reports/director/send-email-test',requireSuper,requireMisAdministrator,async(req,res,next)=>{
   try{
     const recipientEmail=String(req.body?.recipientEmail||'').trim();
     const now=req.body?.now?new Date(req.body.now):new Date();
