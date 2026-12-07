@@ -152,8 +152,8 @@ export default function SalaryProcessing({session,ReportSection}){
    <div className="am-actions" role="tablist" aria-label="Salary sections">{tabs.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={shown===key} className={shown===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
    {shown==='sheet'&&<Sheet key={'sheet'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='employee'&&<EmployeeSalary key={'employee'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} onChanged={changed}/>}
-   {shown==='review'&&<SalaryApproval key={'review'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed}/>}
-   {shown==='ledger'&&<HoldLedger key={'ledger'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='review'&&<SalaryApproval key={'review'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed} said={notice}/>}
+   {shown==='ledger'&&<HoldLedger key={'ledger'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed} said={notice}/>}
    {shown==='bank'&&<BankFile key={'bank'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} kind="main" ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='released'&&<BankFile key={'released'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} kind="release" ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='master'&&<Master key={'master'+site+chosen+stampKey} ask={ask} site={opened} scheme={chosen} data={people} ReportSection={ReportSection} onChanged={changed}/>}

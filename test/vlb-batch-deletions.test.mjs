@@ -76,6 +76,12 @@ test('whole batch deletion retains images for 240 hours, releases scope, and res
  h.failSend();assert.equal((await h.send(restore.data)).status,503);h.failSend(false);
  assert.equal((await h.send(restore.data)).status,200);
  assert.equal((await h.send(restore.data)).data.alreadySent,true);
+ // Send the OTP again: once a minute, a new OTP, and the earlier one stops working.
+ const again=p=>h.call('vlb-batch-deletions/'+p.id+'/otp','POST',{approval:p.approval,deleteReplacement:true,again:true}),firstOtp=h.otp();
+ assert.equal((await again(restore.data)).status,429,'not within a minute');assert.equal(h.otp(),firstOtp);
+ await h.db.query("UPDATE mis_vlb_batch_deletions SET otp_requested_at=otp_requested_at-INTERVAL '2 minutes' WHERE id=$1",[restore.data.id]);
+ const resent=await again(restore.data);assert.equal(resent.status,200,JSON.stringify(resent.data));assert.equal(resent.data.again,true);assert.notEqual(resent.data.alreadySent,true);
+ assert.equal((await h.confirm(restore.data,{otp:firstOtp})).status,h.otp()===firstOtp?200:400,'the earlier OTP no longer works');
  assert.equal((await h.confirm(restore.data,{otp:'000000'})).status,400);
 
  // Force a restoration failure after replacement deletion: the whole transaction must roll back.
