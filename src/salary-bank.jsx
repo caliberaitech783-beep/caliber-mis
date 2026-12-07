@@ -91,7 +91,7 @@ export function HoldLedger({ask,site,month,scheme,ReportSection,onChanged,said='
   return()=>{live=false};},[turn]);
  if(error&&!data)return <p className="cr-error" role="alert">{error}</p>;
  // A salary was released with the OTP: the page reads everything again, and the result stands here, where the box was.
- const result=said?<p className="am-notice sa-otp-result" role="status"><strong>{said}</strong> Nothing more needs to be done.</p>:null;
+ const result=said&&!done?<p className="am-notice sa-otp-result" role="status"><strong>{said}</strong> Nothing more needs to be done.</p>:null;
  if(!data)return <>{result}<p className="cr-progress" role="status">Reading the hold salary ledger of {site.site}…</p></>;
  if(!data.run||data.run.status!=='approved')return <p className="am-note">{data.run?`${data.run.calcNo} is ${String(data.run.stage||'').toLowerCase()}. `:`Office HR has not saved the ${label} salary calculation of ${site.site} for ${monthLabel(month)} yet. `}After the Director's approval every held salary moves to this ledger. Until then a hold is placed and released on Review and approval.</p>;
  const {run,rows,summary:s,released,can}=data,shown=rows.filter(row=>personMatches(row,query)),filtered=shown.length!==rows.length,total=subTotal(shown);

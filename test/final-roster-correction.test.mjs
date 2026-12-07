@@ -314,7 +314,7 @@ test('the other OTP boxes leave at once too: PH Master, salary hold release, tri
  assert.ok(roster.includes('setSettled(now=>[...now,w.id]);setOtps(now=>({...now,[w.id]:\'\'}));setSaid(message);setSaidReread(true);onChanged(message);'),'PH Master: the request leaves before the page is read again');
  assert.ok(roster.includes('const open=waiting.filter(w=>!settled.includes(w.id)).map(w=>fresh[w.id]||w);'));
  assert.ok(roster.includes('{open.map(w=><form key={w.id} className="fr-ph-otp"'));
- assert.ok(salary.includes('setReleased({number:chosen.number,text});again(text);'),'salary hold: the result stands where the box was');
+ assert.ok(salary.includes('setReleased({number:chosen.number,text});again(\'\');'),'salary hold: the result stands where the box was');
  assert.ok(salary.includes('{held&&!wasReleased&&!(held.mine&&can.hold)&&can.release&&'));
  assert.ok(trip.includes('setPassed({id:waiting.id,by:done.approved?.approverName||\'\'});void Promise.resolve(onApproved(done.approved))'),'trip exception: the box does not wait for the page');
  assert.equal(trip.includes('await onApproved(done.approved)'),false);
