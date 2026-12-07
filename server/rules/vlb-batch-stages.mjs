@@ -19,7 +19,7 @@ import {pendingTransferFor} from '../routes/vehicle-transfer-express.mjs';
 
 import {readBatchStageWait} from './vlb-batch-queue.mjs';
 import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
-import {batchLocksPaused} from '../../shared/batch-lock-pause.mjs';
+import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {batchFleetCoverage} from '../../shared/batch-fleet-coverage.mjs';
 import {coverageStop,coverageBlockers} from '../../shared/batch-coverage-stop.mjs';
 import {machineRosterShown} from '../../shared/batch-roster-show.mjs';

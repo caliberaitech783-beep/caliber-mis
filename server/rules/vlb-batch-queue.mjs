@@ -1,6 +1,6 @@
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {batchStage} from './vlb-two-stage.mjs';
-import {batchLocksPaused} from '../../shared/batch-lock-pause.mjs';
+import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
 
 const stageOrder=['vlb_open','lmv_open','dlb_open','elb_open'];
