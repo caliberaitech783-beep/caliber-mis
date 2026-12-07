@@ -175,8 +175,10 @@ const ACTIONS={created:['Batch','Batch created'],restored_to_batch_list:['Batch'
 export const actionStage=(action,batch)=>batch&&!dlbStageApplies(batch)&&['dlb_saved','dlb_locked'].includes(action)?'Other':ACTIONS[action]?.[0]||'Other';
 
 // Steps 3 and 4 for one batch: its milestones, the time taken in each stage and every recorded action.
-export function buildBatchDetail({batch,shifts=[],events=[],lmvBooks=[],dlbBooks=[],now=Date.now()}){
- const code=bookShiftCode(batch.shift)||batch.shift,shiftEnd=shiftEndTime(shifts,batch.site,code,batch.date),m=milestones(batch,events),stage=batchStageKey(batch);
+// shiftEnd: the moment the shift ended, when the caller already holds it (the reading a browser works a batch out from,
+// below); otherwise it is read from the Shift Master here.
+export function buildBatchDetail({batch,shifts=[],events=[],lmvBooks=[],dlbBooks=[],now=Date.now(),shiftEnd:heldEnd}){
+ const code=bookShiftCode(batch.shift)||batch.shift,shiftEnd=heldEnd===undefined?shiftEndTime(shifts,batch.site,code,batch.date):heldEnd,m=milestones(batch,events),stage=batchStageKey(batch);
  const actor=action=>events.filter(e=>e.action===action).sort((a,b)=>ms(b.at)-ms(a.at))[0]?.actor||'';
  const c=stageClocks(m),dlbPoint=m.dlb&&m.lmvLocked!==null?[['DLB locked',m.dlbLocked,actor('dlb_locked'),m.dlbUnverified]]:[];
  const points=[['Shift ended',shiftEnd,''],['Batch created',m.created,batch.created_by||actor('created')],['VLB locked',m.vlbLocked,actor('vlb_locked')],['LMV locked',m.lmvLocked,actor('lmv_locked')],...dlbPoint,['Batch locked',m.closed,actor('saved_and_locked')]];
@@ -198,5 +200,50 @@ export function buildBatchDetail({batch,shifts=[],events=[],lmvBooks=[],dlbBooks
   :`${STAGE_LABELS[stage]}. ${shiftEnd===null?'':`Pending for ${Math.round(Math.max(0,now-shiftEnd)/3600000)} hours since the shift ended. `}${whole.workMinutes} minutes of actual work so far.`;
  return {batch:{id:batch.id,name:batch.name,site:displaySiteName(batch.site),date:batch.date,shift:code,shiftLabel:SHIFT_LABELS[code]||code,stage,stageLabel:STAGE_LABELS[stage],enteredBy:batch.created_by||''},
   idleLimitMinutes:IDLE_LIMIT_MINUTES,insight,timeline,stages,rework,actions};
+}
+
+// Steps 3 and 4 in the browser (owner, 7 Dec 2026, asked whether the last step of dashboard Sr 1, a batch's timeline,
+// should open the old way too: "Yes, do it"). The report's one download carries, for every batch of the dates, what the
+// batch route reads for one batch: the batch itself (its times in milliseconds), the moment its shift ended, and its
+// history, LMV log books and DLB log books in that route's order and within its limits, cut to what buildBatchDetail
+// reads. The screen then works the batch pressed out itself (batchDetailHere), so a press never waits for the server.
+// Not in it: the Item of a history line (the card or machine it was about). That sits inside each saved card's own
+// record, and reading it for every card of the dates would make the report slow to open; it is read apart for the one
+// batch opened and set on the lines (detailWithItems).
+export const DETAIL_EVENT_LIMIT=5000,DETAIL_DLB_LIMIT=2000;
+const wordList=()=>{const list=[],seen=new Map();return {list,of:value=>{const word=value??'';let at=seen.get(word);if(at===undefined){at=list.length;list.push(word);seen.set(word,at);}return at;}};};
+const grouped=(rows,keyOf)=>{const map=new Map();for(const row of rows){const key=keyOf(row);if(!map.has(key))map.set(key,[]);map.get(key).push(row);}return map;};
+// batches, events and dlbBooks as the report route reads them; lmvBooks: every LMV log book of the dates, before the
+// caller's sites are applied, because the batch route takes a batch's books by its own site, date and shift.
+export function batchDetailsReading({batches=[],events=[],lmvBooks=[],dlbBooks=[],shifts=[]}){
+ const actions=wordList(),people=wordList(),history=grouped(events,e=>e.batch_id),drill=grouped(dlbBooks,b=>b.batch_id),lmvOn=grouped(lmvBooks,b=>b.date),held={};
+ const books=list=>{const flat=[];for(const b of list)flat.push(b.book_no||'',b.by||'',ms(b.at));return flat;};
+ for(const batch of batches){
+  const site=canonicalSiteName(batch.site),code=bookShiftCode(batch.shift)||batch.shift,flat=[];
+  for(const e of (history.get(batch.id)||[]).slice(0,DETAIL_EVENT_LIMIT))flat.push(actions.of(e.action),people.of(e.actor),ms(e.at));
+  held[batch.id]={name:batch.name,site:batch.site,date:batch.date,shift:batch.shift,stage:batch.stage,by:batch.created_by||'',
+   times:[batch.created_at,batch.vlb_locked_at,batch.lmv_locked_at,batch.dlb_locked_at,batch.closed_at].map(ms),end:shiftEndTime(shifts,batch.site,code,batch.date),
+   events:flat,lmv:books((lmvOn.get(batch.date)||[]).filter(b=>canonicalSiteName(b.site)===site&&b.shift===batch.shift)),dlb:books((drill.get(batch.id)||[]).slice(0,DETAIL_DLB_LIMIT))};
+ }
+ return {actions:actions.list,people:people.list,batches:held};
+}
+const threes=(flat,make)=>{const out=[];for(let at=0;at+2<(flat?.length||0);at+=3)out.push(make(flat[at],flat[at+1],flat[at+2]));return out;};
+// One batch worked out from that reading: the answer the batch route gives for it, without the items. now: the time the
+// reading was taken (the report's "as on"), so Step 3 says what Steps 1 and 2 beside it say; a save made after the report
+// opened shows when the report is read again. Null for a batch the reading does not hold, or with no reading.
+export function batchDetailHere(details,batchId,now){
+ const held=details?.batches?.[batchId];if(!held?.times)return null;
+ const [created_at,vlb_locked_at,lmv_locked_at,dlb_locked_at,closed_at]=held.times,book=(book_no,by,at)=>({book_no,by,at});
+ return buildBatchDetail({batch:{id:batchId,name:held.name,site:held.site,date:held.date,shift:held.shift,stage:held.stage,created_at,vlb_locked_at,lmv_locked_at,dlb_locked_at,closed_at,created_by:held.by},
+  shiftEnd:held.end,now,events:threes(held.events,(action,person,at)=>({action:details.actions[action],actor:details.people[person],at})),lmvBooks:threes(held.lmv,book),dlbBooks:threes(held.dlb,book)});
+}
+// The Item column of the action list, from the batch route's answer for the batch opened: the k-th line here of a time,
+// stage, action and person takes the k-th item the route gives for the same four. History lines are only ever added, so
+// a save made after the report opened moves none of them. A line that has its item (an LMV or DLB log book: its number
+// came with the reading) keeps it, and so does a line the route does not give.
+export function detailWithItems(detail,served){
+ if(!detail||!Array.isArray(served?.actions))return detail;
+ const keyOf=a=>[a.at,a.stage,a.action,a.by].join('|'),given=grouped(served.actions,keyOf),taken=new Map();
+ return {...detail,actions:detail.actions.map(a=>{const key=keyOf(a),list=given.get(key),at=taken.get(key)||0;taken.set(key,at+1);return a.item||!list||at>=list.length||!list[at].item?a:{...a,item:list[at].item};})};
 }
 export {OPERATIONAL_START};

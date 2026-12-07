@@ -2,7 +2,7 @@ import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {OPERATIONAL_START} from '../../shared/operational-start.mjs';
-import {batchStatusFilters,buildBatchStatusReport,buildBatchDetail} from '../../shared/batch-status-report.mjs';
+import {batchStatusFilters,buildBatchStatusReport,buildBatchDetail,batchDetailsReading,DETAIL_EVENT_LIMIT,DETAIL_DLB_LIMIT} from '../../shared/batch-status-report.mjs';
 import {directLane,reportKey} from '../services/report-lane.mjs';
 import {buildWorkingNow,buildRecentLocks,LAST_ACTION_HOURS} from '../../shared/batch-status-live.mjs';
 import {RECENT_WINDOWS} from '../../shared/recent-activity.mjs';
@@ -20,7 +20,9 @@ async function lmvBooks(client,from,to){
 }
 
 export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>Date.now(),lane=directLane}){
- // Steps 1 and 2: every permitted site, every due shift in the range.
+ // Steps 1 and 2: every permitted site, every due shift in the range. With them goes what Steps 3 and 4 of every batch
+ // are worked out from in the browser (details: batchDetailsReading in shared/batch-status-report.mjs; owner, 7 Dec 2026),
+ // so pressing a batch never waits for the server. It is read in the same transaction as the report it goes with.
  app.get('/api/reports/batch-status',...protect,async(req,res,next)=>{
   try{
    const filters=batchStatusFilters(req.query);
@@ -41,12 +43,15 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
     FROM mis_vlb_batches b WHERE b.deleted_at IS NULL AND b.archived_at IS NULL AND b.book_date BETWEEN $1 AND $2 ORDER BY b.book_date,b.id`,[filters.from,filters.to])).rows.filter(allowed);
    const events=batches.length?(await client.query(`SELECT batch_id,action,actor,occurred_at AS at FROM mis_vlb_batch_audit WHERE batch_id=ANY($1::uuid[]) ORDER BY occurred_at,id LIMIT 300001`,[batches.map(b=>b.id)])).rows:[];
    if(events.length>300000)throw Object.assign(new Error('This range contains too much batch history. Select a shorter date range.'),{status:400});
-   const books=(await lmvBooks(client,filters.from,filters.to)).filter(allowed);
+   const everyLmv=await lmvBooks(client,filters.from,filters.to),books=everyLmv.filter(allowed);
    const shifts=await shiftMaster(client);
+   // The DLB log books of these batches, as the batch route reads them for one batch.
+   const dlbBooks=batches.length&&(await client.query("SELECT to_regclass('mis_dlb_batch_entries') IS NOT NULL AS ready")).rows[0]?.ready
+    ?(await client.query('SELECT e.batch_id,l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=ANY($1::uuid[]) ORDER BY l.id',[batches.map(b=>b.id)])).rows:[];
    await client.query('COMMIT');
    // The connection goes back to the pool before the report is put together.
    client.release();client=null;
-   return buildBatchStatusReport({...filters,now:now(),siteStarts,shifts,batches,events,lmvBooks:books});
+   return {...buildBatchStatusReport({...filters,now:now(),siteStarts,shifts,batches,events,lmvBooks:books}),details:batchDetailsReading({batches,events,lmvBooks:everyLmv,dlbBooks,shifts})};
    }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});throw error;}
    finally{client?.release();}
    });
@@ -105,7 +110,9 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
    res.set('Cache-Control','private, no-store').json(live);
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
- // Steps 3 and 4: one batch, its milestones and every recorded action.
+ // Steps 3 and 4: one batch, its milestones and every recorded action. The screen works these out itself from the
+ // report's details and asks here, behind the steps, only for the Item of each action (it sits inside the saved card's
+ // own history record). The limits are the ones the details are cut to, so both give the same lines.
  app.get('/api/reports/batch-status/batch',...protect,async(req,res,next)=>{
   let client;
   try{
@@ -118,10 +125,10 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
    requireLogBookSite(req.logBookScope,batch.site);
    const events=(await client.query(`SELECT action,actor,occurred_at AS at,
     COALESCE(NULLIF(concat_ws(' · ',NULLIF(detail->'after'->>'book_no',''),NULLIF(detail->'after'->'data'->>'door','')),''),NULLIF(detail->>'bookNo',''),NULLIF(detail->>'door',''),'') AS item
-    FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY occurred_at,id LIMIT 5000`,[id])).rows;
+    FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY occurred_at,id LIMIT ${DETAIL_EVENT_LIMIT}`,[id])).rows;
    const books=(await lmvBooks(client,batch.date,batch.date)).filter(b=>canonicalSiteName(b.site)===canonicalSiteName(batch.site)&&b.shift===batch.shift);
    // DLB log books of this batch (owner's brief, 1 Dec 2026, error 5): their saves are DLB work.
-   const dlb=(await client.query("SELECT to_regclass('mis_dlb_batch_entries') IS NOT NULL AS ready")).rows[0]?.ready?(await client.query('SELECT l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=$1 ORDER BY l.id LIMIT 2000',[id])).rows:[];
+   const dlb=(await client.query("SELECT to_regclass('mis_dlb_batch_entries') IS NOT NULL AS ready")).rows[0]?.ready?(await client.query(`SELECT l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=$1 ORDER BY l.id LIMIT ${DETAIL_DLB_LIMIT}`,[id])).rows:[];
    const detail=buildBatchDetail({batch,shifts:await shiftMaster(client),events,lmvBooks:books,dlbBooks:dlb,now:now()});
    await client.query('COMMIT');
    res.set('Cache-Control','private, no-store').json({...detail,asOf:new Date(now()).toISOString()});
