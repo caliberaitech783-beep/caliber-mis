@@ -17,3 +17,5 @@
 .previous-readings-unloading p{margin:0 0 6px}
 .previous-readings-unloading label{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
 .previous-readings-unloading small{display:block;margin-top:6px}
+
+.previous-readings-suggestion{font-weight:600;color:#7c2d12}
