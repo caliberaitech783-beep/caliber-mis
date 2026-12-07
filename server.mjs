@@ -2178,6 +2178,8 @@ app.get(['/reports/published/:id','/r/:id'],(req,res)=>{
 // (mayOpenReportLink): the Audit Trail and User Activity workbooks only an MIS administrator, the fleet and ticket reports
 // a login with the Reports menu. The bytes are read only after that, and never cached. Every opening and every refused
 // try is a line in the Audit Trail (who, which file, the outcome); nothing of the file's content is kept there.
+// The MIS login list lets every signed-in MIS login ask here and this handler is the one place that decides, so that a
+// refused try is written with the login's name and the file's name. Do not move the rule into the list.
 // Nothing stored is changed here: a link past its days is refused, its file stays as it is.
 app.get('/api/reports/links/:id/download',requireSession,async(req,res,next)=>{
   try{

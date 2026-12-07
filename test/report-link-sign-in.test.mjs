@@ -212,11 +212,11 @@ test('the MIS login list: the file only by a read of its own address, and the Di
  const {administrator,site,clerk}=PEOPLE;
  const allowed=(session,method,path)=>misRequestAllowed(session,{method,path});
  const address=download('fleet');
- for(const method of ['GET','HEAD']){
-  assert.equal(allowed(site,method,address),true);assert.equal(allowed(administrator,method,address),true,'an MIS administrator needs no Reports page for it');
-  assert.equal(allowed(clerk,method,address),false);
- }
- assert.equal(allowed(site,'GET',reportLinkDownload(FILES.fleet.id)),true,'by the file id too');
+ // Every signed-in MIS login may ask at the file address, and the handler decides who gets which file. The list refuses a
+ // request before the session is attached to it, so a login refused here would be written in the Audit Trail without its
+ // name: "every refused try is written" means who tried and which file.
+ for(const method of ['GET','HEAD'])for(const session of [site,administrator,clerk])assert.equal(allowed(session,method,address),true,method);
+ assert.equal(allowed(clerk,'GET',reportLinkDownload(FILES.fleet.id)),true,'by the file id too');
  for(const method of ['POST','PUT','PATCH','DELETE'])for(const session of [administrator,site,clerk])assert.equal(allowed(session,method,address),false,method);
  // Nothing else under this address is open, to an MIS administrator either.
  for(const path of ['/api/reports/links','/api/reports/links/','/api/reports/links/a1b2c3d4e5','/api/reports/links/a1b2c3d4e5/','/api/reports/links/a1b2c3d4e5/download/',
@@ -293,8 +293,9 @@ test('signed in: the file for the login that may open it, a refusal in plain wor
  // A site login with the Reports page: the fleet and ticket reports, never the Audit Trail or User Activity.
  for(const key of ['tickets','fleet','director','bundle'])await given('site',key);
  for(const key of ['audit','activity','renamed','stray'])await refused('site',key,403,REPORT_LINK_WORDS.administrators);
- // A login without the Reports page: stopped by the MIS login list.
- for(const key of ['tickets','fleet','director','bundle','audit','activity','stray'])await refused('clerk',key,403,NOT_ASSIGNED);
+ // A login without the Reports page: no file of any kind, told so in the report's own words.
+ for(const key of ['tickets','fleet','director','bundle'])await refused('clerk',key,403,REPORT_LINK_WORDS.reports);
+ for(const key of ['audit','activity','renamed','stray'])await refused('clerk',key,403,REPORT_LINK_WORDS.administrators);
  // An MIS administrator: every file, also without the Reports page.
  for(const key of ['audit','activity','renamed','stray','tickets','fleet','director','bundle'])await given('administrator',key);
  // By the file id as by the short code.
@@ -308,6 +309,7 @@ test('signed in: the file for the login that may open it, a refusal in plain wor
  // A link past its days is refused and its file stays stored; a login that may not open the file is not told even that.
  await refused('site','old',410,REPORT_LINK_WORDS.expired);await refused('administrator','old',410,REPORT_LINK_WORDS.expired);
  await refused('administrator','oldAudit',410,REPORT_LINK_WORDS.expired);await refused('site','oldAudit',403,REPORT_LINK_WORDS.administrators);
+ await refused('clerk','old',403,REPORT_LINK_WORDS.reports);await refused('clerk','oldAudit',403,REPORT_LINK_WORDS.administrators);
  // A code nobody stored.
  for(const who of ['site','administrator'])await refused(who,'zzzzzzzzzz',404,REPORT_LINK_WORDS.unknown);
  await refused('site','unknown',404,REPORT_LINK_WORDS.unknown,await ask('site',reportLinkDownload(randomUUID())));
@@ -320,7 +322,7 @@ test('signed in: the file for the login that may open it, a refusal in plain wor
  await refused('fitter','fleet',403,REPORT_LINK_WORDS.reports);
 });
 
-test('the handler asks the rule again: a slip in the MIS login list hands nobody a file',async t=>{
+test('the handler alone decides: with the MIS login list letting every address through, nobody gets a file they may not open',async t=>{
  const {ask,byteReads}=await world(t,{listSlips:true});
  for(const key of ['tickets','fleet','director','bundle']){
   const result=await ask('clerk',download(key));
@@ -339,7 +341,9 @@ test('every opening and every refused try is a line in the Audit Trail: who, whi
  const steps=[
   ['','/r/'+FILES.fleet.code,null],
   ['',download('fleet'),{outcome:'Failed',statusCode:401,actorLogin:'',targetReference:FILES.fleet.code,reason:SIGN_IN}],
-  ['clerk',download('fleet'),{outcome:'Failed',statusCode:403,actorLogin:'',targetReference:FILES.fleet.code,reason:NOT_ASSIGNED}],
+  // A signed-in login that may not open the file: written with its name and the file's name.
+  ['clerk',download('fleet'),{outcome:'Failed',statusCode:403,actorLogin:'clerk',targetReference:FILES.fleet.name,reason:REPORT_LINK_WORDS.reports}],
+  ['clerk',download('audit'),{outcome:'Failed',statusCode:403,actorLogin:'clerk',targetReference:FILES.audit.name,reason:REPORT_LINK_WORDS.administrators}],
   ['site',download('audit'),{outcome:'Failed',statusCode:403,actorLogin:'sitemis',targetReference:FILES.audit.name,reason:REPORT_LINK_WORDS.administrators}],
   ['site',download('old'),{outcome:'Failed',statusCode:410,actorLogin:'sitemis',targetReference:FILES.old.name,reason:REPORT_LINK_WORDS.expired}],
   ['site',download('zzzzzzzzzz'),{outcome:'Failed',statusCode:404,actorLogin:'sitemis',targetReference:'zzzzzzzzzz',reason:REPORT_LINK_WORDS.unknown}],
@@ -359,8 +363,10 @@ test('every opening and every refused try is a line in the Audit Trail: who, whi
   for(const [name,value] of Object.entries(line))assert.equal(last[name],value,address+' '+name);
   assert.deepEqual(last.changedFields,[]);assert.ok(last.details==null||Object.keys(last.details).length===0,'no detail of the file is kept');
  }
- const all=JSON.stringify(await lines(expected));
+ const everyLine=await lines(expected),all=JSON.stringify(everyLine);
  for(const file of Object.values(FILES))assert.equal(all.includes(file.bytes.toString()),false,'no byte of '+file.key+' is in the Audit Trail');
+ // Only a try with no sign-in is a line without a name: every signed-in try, refused or not, says who.
+ for(const line of everyLine)assert.equal(line.actorLogin==='',line.statusCode===401,line.requestPath+' '+line.statusCode);
  // The Audit Trail records a successful read of this address by its own rule, also if the handler named no event type.
  assert.equal(auditShouldRecord('GET',download('fleet'),{statusCode:200}),true);
  assert.deepEqual(auditRouteDetails('GET',download('fleet')),{module:'Report links',eventType:'Report',action:'Open a report link'});
