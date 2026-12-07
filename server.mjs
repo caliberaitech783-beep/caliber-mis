@@ -8,7 +8,7 @@ import {registerClientErrorReports} from './server/routes/client-error-report.mj
 import {scanDuplicateFlags} from './server/services/scan-duplicates.mjs';
 import {environmentLabelFromEnv} from './shared/environment-label.mjs';
 import {isMisAdministrator,requireMisAdministrator} from './shared/mis-admin-access.mjs';
-import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkFileName,reportLinkId,reportLinkKind,reportLinkPage,reportLinkRefusal} from './shared/report-link.mjs';
+import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkDownload,reportLinkFileName,reportLinkId,reportLinkKind,reportLinkPage,reportLinkRefusal} from './shared/report-link.mjs';
 import {registerMisTelegram} from './server/routes/mis-telegram.mjs';
 import {registerReleaseNotice,RELEASE_NOTICE_PURPOSE} from './server/routes/release-notice.mjs';
 import {registerVehicleTransferExpress} from './server/routes/vehicle-transfer-express.mjs';
@@ -2184,7 +2184,10 @@ app.get(['/reports/published/:id','/r/:id'],(req,res)=>{
 app.get('/api/reports/links/:id/download',requireSession,async(req,res,next)=>{
   try{
     const id=reportLinkId(req.params.id);
-    if(!id)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    // Only this address exactly as it is written. The server matches an address whatever its letter case, and with a
+    // slash at its end, but the Audit Trail and the cookie session know only /api/ as written: a file opened by another
+    // spelling (/API/reports/…) would leave no line. Another spelling is not this address: nothing is opened by it.
+    if(!id||req.path!==reportLinkDownload(id))return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
     const {rows}=await pool.query(`SELECT p.id::text AS id,p.filename,p.content_type AS "contentType",p.expires_at>NOW() AS live,
         COALESCE(p.short_code,'')<>'' AND EXISTS(SELECT 1 FROM audit_log_export_runs r WHERE r.audit_report_short_code=p.short_code OR r.user_activity_report_short_code=p.short_code) AS "auditExport"
       FROM published_reports p WHERE p.id::text=$1 OR p.short_code=$1 ORDER BY p.created_at DESC LIMIT 1`,[id]);

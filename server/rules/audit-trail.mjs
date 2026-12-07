@@ -152,7 +152,9 @@ export function auditRouteDetails(method = "", path = "") {
   }
   if (route.startsWith("/api/oracle")) return { module: "Oracle synchronization", eventType: "Integration", action: verb === "GET" ? "View Oracle data" : "Synchronize master data" };
   // A report Pulse-II sent as a link, opened or refused (owner, 7 Dec 2026: "SIGN-IN"; shared/report-link.mjs).
-  if (route.startsWith("/api/reports/links/")) return { module: "Report links", eventType: "Report", action: "Open a report link" };
+  // Whatever the letter case after /api/: a try by another spelling of the address opens nothing, and is written as a
+  // refused try and not dropped as an Activity event.
+  if (/^\/api\/reports\/links\//i.test(route)) return { module: "Report links", eventType: "Report", action: "Open a report link" };
   if (route.startsWith("/api/exports")) return { module: "Reports", eventType: "Report", action: "Generate report" };
   if (route.startsWith("/api/reports")) return { module: "Reports", eventType: "Report", action: verb === "GET" ? "View report data" : "Generate or send report" };
   const segment = decodeURIComponent(route.split("/")[2] || "Application").replace(/[-_]+/g, " ");

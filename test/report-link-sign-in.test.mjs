@@ -119,7 +119,7 @@ async function world(t,{listSlips=false}={}){
   // "The list slips": a later change to the MIS login list that lets these addresses through for every MIS login.
   authorizeMisRequest:listSlips?async()=>true:authorizeMisRequest,
   generalUserCanAccessMenu,accessAllows,isCdirMaster:()=>false,masterAccessAllows:()=>true,requireMisAdministrator,
-  reportLinkId,reportLinkPage,reportLinkKind,reportLinkFileName,mayOpenReportLink,reportLinkRefusal,REPORT_LINK_WORDS,
+  reportLinkId,reportLinkPage,reportLinkDownload,reportLinkKind,reportLinkFileName,mayOpenReportLink,reportLinkRefusal,REPORT_LINK_WORDS,
   // The Director bundle's own work is a stand-in that only notes it was reached: it would store report files of every site.
   sendDirectorReportBundle:async()=>{sent.push('whatsapp');return {status:'Sent',links:[]};},
   publicBaseUrl:()=>'https://pulse.test',directorReportWindow:()=>({slotKey:'2026-12-07'}),
@@ -139,10 +139,10 @@ async function world(t,{listSlips=false}={}){
   let json=null;try{json=JSON.parse(bytes.toString('utf8'));}catch{/* a file or a page, not JSON */}
   return {status:response.status,headers:response.headers,bytes,json,location:response.headers.get('location')||''};
  };
- // The lines of the Audit Trail, once `count` of them are written.
- const lines=async count=>{
+ // The lines of the Audit Trail (those `pick` keeps), once `count` of them are written.
+ const lines=async(count,pick=()=>true)=>{
   for(let tries=0;tries<300;tries++){
-   const {rows}=await db.query(`SELECT ${AUDIT_EVENT_PROJECTION} FROM audit_events ORDER BY id`);
+   const rows=(await db.query(`SELECT ${AUDIT_EVENT_PROJECTION} FROM audit_events ORDER BY id`)).rows.filter(pick);
    if(rows.length>=count)return rows;
    await new Promise(resolve=>setTimeout(resolve,10));
   }
@@ -217,6 +217,11 @@ test('the MIS login list: the file only by a read of its own address, and the Di
  // name: "every refused try is written" means who tried and which file.
  for(const method of ['GET','HEAD'])for(const session of [site,administrator,clerk])assert.equal(allowed(session,method,address),true,method);
  assert.equal(allowed(clerk,'GET',reportLinkDownload(FILES.fleet.id)),true,'by the file id too');
+ // Only as it is written, in small letters: the server matches an address whatever its letter case, the Audit Trail does not.
+ for(const path of ['/API/reports/links/a1b2c3d4e5/download','/Api/reports/links/a1b2c3d4e5/download','/api/Reports/links/a1b2c3d4e5/download','/api/reports/Links/a1b2c3d4e5/download',
+  '/api/reports/links/a1b2c3d4e5/Download','/API/REPORTS/LINKS/A1B2C3D4E5/DOWNLOAD'])
+  for(const session of [administrator,site,clerk])assert.equal(allowed(session,'GET',path),false,path);
+ assert.equal(allowed(site,'GET','/api/reports/links/A1B2C3D4E5F60718/download'),true,'the code alone may hold capitals');
  for(const method of ['POST','PUT','PATCH','DELETE'])for(const session of [administrator,site,clerk])assert.equal(allowed(session,method,address),false,method);
  // Nothing else under this address is open, to an MIS administrator either.
  for(const path of ['/api/reports/links','/api/reports/links/','/api/reports/links/a1b2c3d4e5','/api/reports/links/a1b2c3d4e5/','/api/reports/links/a1b2c3d4e5/download/',
@@ -371,6 +376,46 @@ test('every opening and every refused try is a line in the Audit Trail: who, whi
  assert.equal(auditShouldRecord('GET',download('fleet'),{statusCode:200}),true);
  assert.deepEqual(auditRouteDetails('GET',download('fleet')),{module:'Report links',eventType:'Report',action:'Open a report link'});
  assert.equal(AUDIT_HIDDEN_EVENT_TYPES.has('Report'),false);
+});
+
+test('only the address as it is written: another spelling opens nothing, so no file leaves without a line in the Audit Trail',async t=>{
+ // The server matches an address whatever its letter case, and with a slash at its end. The Audit Trail (and the cookie
+ // session) know only /api/ as written. Found on the private copy on 7 Dec 2026: an administrator asking
+ // /API/reports/links/<code>/download with a session token got the whole file and the Audit Trail got no line.
+ const {ask,byteReads,lines}=await world(t);
+ const code=FILES.fleet.code;
+ const spellings=['/API/reports/links/'+code+'/download','/Api/reports/links/'+code+'/download','/API/REPORTS/LINKS/'+code+'/DOWNLOAD','/aPi/reports/links/'+code+'/download',
+  '/api/Reports/links/'+code+'/download','/api/reports/LINKS/'+code+'/download','/api/reports/links/'+code+'/Download','/api/reports/links/'+code+'/download/','/api/reports/links/'+code.toUpperCase()+'/download'];
+ // Each of these may open this file at the address as written: an MIS administrator, a site login with the Reports page,
+ // and an Admin and a Manager of the older screen, for whom the MIS login list decides nothing.
+ const people=['administrator','site','coreAdmin','coreManager'];
+ for(const who of people)for(const address of spellings){
+  const result=await ask(who,address);
+  assert.notEqual(result.status,200,who+' '+address);assert.equal(holdsAnyFile(result.bytes),false,who+' '+address);
+ }
+ assert.deepEqual(byteReads(),[],'no byte of a file is read for another spelling');
+ // A refused try is written too: every spelling that begins /api/ in small letters left a Failed line of Report links
+ // for each of the four, and none of them a Success line. (A spelling that does not begin /api/ as written is not seen
+ // by the Audit Trail at all; it opened nothing.)
+ const seen=spellings.filter(address=>address.startsWith('/api/'));
+ const tries=await lines(seen.length*people.length,line=>line.outcome==='Failed');
+ assert.equal(tries.length,seen.length*people.length);
+ for(const address of seen){
+  const written=tries.filter(line=>line.requestPath===address);
+  assert.equal(written.length,people.length,address);
+  for(const line of written)assert.deepEqual([line.module,line.action,line.eventType,line.statusCode>=400],['Report links','Open a report link','Report',true],address);
+ }
+ assert.deepEqual(auditRouteDetails('GET','/api/Reports/Links/'+code+'/Download'),{module:'Report links',eventType:'Report',action:'Open a report link'});
+ // At the address as written each of them gets the file, and every file that left has its line: as many Success lines
+ // as files handed over, each at the address as written, with the login's name.
+ for(const who of people){const result=await ask(who,download('fleet'));assert.equal(result.status,200,who);assert.ok(result.bytes.equals(FILES.fleet.bytes));}
+ const opened=await lines(people.length,line=>line.outcome==='Success');
+ assert.equal(byteReads().length,people.length);assert.equal(opened.length,people.length,'as many Success lines as files handed over');
+ for(const line of opened)assert.deepEqual([line.requestPath,line.targetReference,line.actorLogin!==''],[download('fleet'),FILES.fleet.name,true]);
+ assert.equal((await lines(0)).some(line=>line.outcome==='Success'&&line.requestPath!==download('fleet')),false);
+ // In the source: the handler compares the address before it reads anything.
+ const compareAt=DOWNLOAD.indexOf('if(!id||req.path!==reportLinkDownload(id))return res.status(404)'),firstRead=DOWNLOAD.indexOf('pool.query(');
+ assert.ok(compareAt>0&&firstRead>compareAt,'the address is compared before the store is read');
 });
 
 test('the Director report bundle is started only by an MIS administrator, and nothing is stored for anyone else',async t=>{
