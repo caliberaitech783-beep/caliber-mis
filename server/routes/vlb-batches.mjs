@@ -14,7 +14,7 @@ import {createBreakdownRowsPrefetchCache,lockedReadHours} from '../../shared/bre
 import {jsonEntityTag,requestEtagMatches} from '../services/response-etag.mjs';
 import {withoutRowSecurityRequest} from '../services/row-security.mjs';
 import {vlbBatchActor,batchPmAtSite} from '../rules/vlb-batch-access.mjs';
-import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
+import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,markShiftCardOrder,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
 import {twoStageEnabled,batchStage,FLEET_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../rules/batch-machine-answers.mjs';
 import {consumeApprovalOtp,liveApprovalOtps,publicApprovalOtp} from '../services/vlb-approval-otp.mjs';
@@ -317,6 +317,12 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled()});
   await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});
  });tellHr();res.json(await actionAnswer(req));}));
+ // Owner, 7 Dec 2026 (Sl. No. 7): which card of a vehicle was first and which second in this shift (shared/shift-card-order.mjs).
+ app.post('/api/vlb-batches/:id/card-order',...protect,handle(async(req,res)=>{await batchTransaction(req,async(client,batch)=>{
+  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before marking the order of its cards.',409);
+  if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin&&!req.batchActor.mis)fail('Only the batch owner, an MIS user or an MIS administrator marks the order of the cards.',403);
+  await markShiftCardOrder(client,batch,req.body||{},req.batchActor.login);
+ });res.json(await actionAnswer(req));}));
  app.post('/api/vlb-batches/:id/lock-vlb',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
   if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin)fail('Only the active batch owner can lock VLB for this batch.',403);
   await lockVlb(client,batch,req.batchActor.login,{pulseRows});

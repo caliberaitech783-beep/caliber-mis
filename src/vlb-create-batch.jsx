@@ -1,4 +1,5 @@
 import VlbBatchDeletion,{DeletedVlbBatches} from './vlb-batch-deletion.jsx';
+import ShiftCardOrder from './shift-card-order.jsx';
 import VlbBatchCardDetails from './vlb-batch-card-details.jsx';
 import LogBookForm from './log-book-form.jsx';
 import DrillLogBook from './drill-log-book.jsx';
@@ -214,6 +215,11 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
   const batch=await read('/api/vlb-batches/'+viewed.id+'/lock-'+kind,{method:'POST'});
   ++detailRequest.current;setDetailLoading(false);setViewed(batch);setOpenBatch(current=>current?.id===batch.id?{...current,...batch}:current);setRefresh(n=>n+1);
  }catch(e){setError(e.message);setRefresh(n=>n+1)}finally{setBusy(false)}};
+ // Sl. No. 7: the first and second card of a vehicle in this shift, as the user marks them (src/shift-card-order.jsx).
+ const markCardOrder=async(assetId,cards)=>{if(!viewed)return;setBusy(true);setError('');try{
+  const batch=await read('/api/vlb-batches/'+viewed.id+'/card-order',{method:'POST',body:{assetId,cards}});
+  ++detailRequest.current;setDetailLoading(false);setViewed(batch);setOpenBatch(current=>current?.id===batch.id?{...current,...batch}:current);
+ }catch(e){setError(e.message);setRefresh(n=>n+1)}finally{setBusy(false)}};
  const unlockVlb=async()=>{if(!viewed)return;const reason=window.prompt('Reason for unlocking VLB. The machine snapshot is cleared and recorded in the batch audit.','');if(reason==null||!reason.trim())return;setBusy(true);setError('');try{
   const batch=await read('/api/vlb-batches/'+viewed.id+'/unlock-vlb',{method:'POST',body:{reason:reason.trim()}});
   ++detailRequest.current;setDetailLoading(false);setViewed(batch);setOpenBatch(batch.closed_at?null:batch);setRefresh(n=>n+1);
@@ -304,6 +310,7 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
      {stage!=='dlb_open'&&onDlbEntry&&Array.isArray(viewed.dlbShifts)&&viewed.dlbShifts.length>0&&<button type="button" onClick={()=>onDlbEntry(viewed)}>Add Drill Log Book entry</button>}
      {stage!=='elb_open'&&<button type="button" className="vlb-approval-primary" disabled={busy||detailLoading||!viewed.canClose} onClick={()=>close(viewed)}>Close batch (locks VLB, LMV and DLB)</button>}
     </div>}
+    <ShiftCardOrder order={viewed.shiftCardOrder} disabled={busy||detailLoading||Boolean(viewed.closed_at)} onSave={markCardOrder}/>
     {stage==='vlb_open'&&<><div className="vlb-batch-actions"><button type="button" className="vlb-approval-primary" disabled={busy||detailLoading||!viewed.canLockVlb} onClick={()=>lockStage('vlb')}>Lock VLB</button><button type="button" disabled={busy} onClick={()=>setNewEquipment(v=>!v)}>{newEquipment?'Hide new equipment form':'Create new equipment'}</button></div>{(()=>{const shown=(viewed.lockBlockers||[]).filter(text=>text!==viewed.waitingScanMessage);return shown.length>0&&<p className="logbook-message" role="status">Lock VLB is blocked: {shown.join(' ')}</p>})()}</>}
     {lmvOpen&&<div className="vlb-batch-actions">
      {onLmvManual&&<button type="button" onClick={()=>onLmvManual(viewed)}>Add LMV manually</button>}

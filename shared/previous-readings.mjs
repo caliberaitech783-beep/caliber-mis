@@ -44,16 +44,17 @@ export function previousReadings({kind,bookDate,shift},cards=[],limit=3){
  const listed=cards.map(card=>{
   const data=card.data||{},code=readingShift(data);
   const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,usable(kind,data,meter,closing)]]));
-  return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings};
+  return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0};
  }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&card.rank<=own)));
  const lead=meters[0][3];
- listed.sort((a,b)=>b.date.localeCompare(a.date)||b.rank-a.rank||(b.readings[lead]??-1)-(a.readings[lead]??-1)||Number(b.id)-Number(a.id));
+ // Cards of one date and shift marked first and second by the user (shared/shift-card-order.mjs) follow that order.
+ listed.sort((a,b)=>b.date.localeCompare(a.date)||b.rank-a.rank||(a.position&&b.position?b.position-a.position:0)||(b.readings[lead]??-1)-(a.readings[lead]??-1)||Number(b.id)-Number(a.id));
  const previous={};
  for(const [, ,opening,closing] of meters){
   const card=listed.find(item=>item.readings[closing]!==null);
   if(card)previous[opening]={value:card.readings[closing],bookNo:card.bookNo,date:card.date,shift:card.shift,site:card.site};
  }
- return {cards:listed.slice(0,limit).map(({rank:_,...card})=>card),previous};
+ return {cards:listed.slice(0,limit).map(({rank:_,position:__,...card})=>card),previous};
 }
 
 // Readings agree when they are the same to 3 decimals (100 and 100.0 agree).
