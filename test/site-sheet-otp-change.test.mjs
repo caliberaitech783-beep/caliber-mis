@@ -113,9 +113,9 @@ test('one OTP of Mohit Chadda / Manish Chadda changes every ticked line: orange 
  // The list of this site's changes, and Payroll Dashboard Sr 3 words them as made here.
  // Each change of the list carries the colour of its line (kind) and whether it is the duty at the other site.
  const read=await changes.sheetList({site,from:date,to:date,scope:all});
- assert.equal(read.money,false,'no login that may see salary: no rupee figure');
+ assert.equal(read.money,true,'every login of the site sees the tentative amount (owner, 7 Dec 2026)');
  assert.deepEqual(read.changes.map(c=>[c.employeeId,c.mark,c.site,c.kind,c.where]).sort(),[['CMPL101','present','Sasti OC','noCard','here'],['CMPL102','absent','Sasti OC','card','here'],['CMPL103','absent','Majri OC','away','away'],['CMPL103','present','Sasti OC','away','here']]);
- assert.ok(read.changes.every(c=>!('rate' in c)));
+ assert.ok(read.changes.every(c=>'rate' in c));
  assert.deepEqual(read.changes.map(c=>[c.employeeId,c.where,sheetChangeTone(c).label,c.paired]).sort(),[['CMPL101','here','Orange / black',undefined],['CMPL102','here','Blue / green',undefined],['CMPL103','away','Purple / black',true],['CMPL103','here','Purple / black',true]]);
  assert.deepEqual((await db.query(`SELECT employee_id,site,sheet_kind FROM mis_hr_attendance_changes WHERE status='used' ORDER BY employee_id,site`)).rows.map(r=>[r.employee_id,r.site,r.sheet_kind]),[['CMPL101','Sasti OC','noCard'],['CMPL102','Sasti OC','card'],['CMPL103','Majri OC','away'],['CMPL103','Sasti OC','away']]);
  const rows=(await db.query(`SELECT site_key AS "siteKey",book_date::text AS date,shift,employee_id AS "employeeId",employee_name AS "employeeName",mark,reason,requested_name AS by,used_at AS at FROM mis_hr_attendance_changes WHERE status='used'`)).rows;
@@ -169,7 +169,7 @@ test('a change is taken back with the same OTP; all lines change or none',async(
  assert.equal(done.back,2);
  assert.deepEqual(await entries(),[]);
  assert.deepEqual(await readHrAbsences(pool,{from:date,to:date}),[]);
- assert.deepEqual(await changes.sheetList({site,from:date,to:date,scope:all}),{money:false,changes:[]});
+ assert.deepEqual(await changes.sheetList({site,from:date,to:date,scope:all}),{money:true,changes:[]});
  // All or none: a Present entry saved between the request and the OTP stops the whole request.
  clock.now+=2*60000;
  const again=await ask([orange,blue]);
@@ -202,9 +202,9 @@ test('tentative loss and profit: one day at the per-day rate; orange and red a l
  const {db,changes,otps,all,ask,orange,blue,purple}=await fixture();
  await db.exec(SALARY_SCHEMA);
  await db.query(`INSERT INTO mis_salary_master(employee_number,scheme,skill,fixed_salary,updated_by) VALUES('101','HPC','A',0,'x'),('102','FIX','',33000,'x')`);
- // Rates are salary: a login that may not see the site's salary gets none; an MIS administrator does.
+ // Owner, 7 Dec 2026: everybody sees the loss or profit, so the rates go to every login of the site.
  const input={site,ids:['CMPL101','CMPL102','CMPL103'],from:date,to:date,scope:all};
- assert.deepEqual(await changes.sheetRates({...input,session:{login:'card.maker'}}),{allowed:false,rates:{}});
+ assert.deepEqual(await changes.sheetRates({...input,session:{login:'card.maker'}}),{allowed:true,rates:{101:{'2026-11':1341},102:{'2026-11':1100}}});
  const seen=await changes.sheetRates({...input,session:{login:'admin',role:'super',permissions:{adminLevel:'admin'}}});
  assert.equal(seen.allowed,true);
  assert.deepEqual(seen.rates,{101:{'2026-11':1341},102:{'2026-11':1100}});
@@ -275,8 +275,7 @@ test('the list gives the per-day rate of each change only to a login that may se
  await changes.sheetVerify({id:asked.id,otp:otps[0].otp,scope:all,actor:'asha.mis'});
  const input={site,from:date,to:date,scope:all};
  const plain=await changes.sheetList({...input,session:{login:'card.maker'}});
- assert.equal(plain.money,false);assert.ok(plain.changes.length===4&&plain.changes.every(c=>!('rate' in c)));
- assert.ok(!NO_RUPEES.test(JSON.stringify(plain)));
+ assert.equal(plain.money,true);assert.ok(plain.changes.length===4&&plain.changes.every(c=>'rate' in c),'a card maker sees the amounts too');
  const seen=await changes.sheetList({...input,session:{login:'admin',role:'super',permissions:{adminLevel:'admin'}}});
  assert.equal(seen.money,true);
  assert.deepEqual(seen.changes.map(c=>[c.employeeId,c.where,c.rate]).sort(),[['CMPL101','here',1341],['CMPL102','here',1100],['CMPL103','away',0],['CMPL103','here',0]]);

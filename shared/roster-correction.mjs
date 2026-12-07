@@ -66,11 +66,44 @@ export function correctedDay(day,fix){
 export const CORRECTION_BATCH_MAX=100;
 export const CORRECTION_OTP_LINES=25;
 const dmy=date=>`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(0,4)}`;
-export function correctionBatchOtpText({site,requestedBy,otp,present=[],absent=0}){
+// money: correctionLoss(...) of the days (the tentative loss is told to the Directors with the OTP); each day may carry its
+// scheme, written in brackets after the name; pdf: the full list goes with the message as a PDF; again: an OTP sent again.
+export function correctionBatchOtpText({site,requestedBy,otp,present=[],absent=0,money=null,pdf=false,again=false}){
  const shown=present.slice(0,CORRECTION_OTP_LINES),more=present.length-shown.length,reasons=[...new Set(present.map(p=>text(p.reason)))],remarks=[...new Set(present.map(p=>text(p.remark)))];
- return ['Pulse-II Final Attendance Roster',`Absent → Present · ${present.length} day${present.length===1?'':'s'} · ${site}`,`Asked by: ${requestedBy}`,'',...shown.map((p,i)=>`${i+1}. ${dmy(p.date)} · ${p.employee}`),...(more>0?[`… and ${more} more`]:[]),'',
-  ...reasons.map(r=>`Reason: ${r}`),...remarks.map(r=>`Remark: ${r}`),...(absent?[`(${absent} Present → Absent day${absent===1?' was':'s were'} saved with this request, without an OTP.)`]:[]),'',
+ return ['Pulse-II Final Attendance Roster',`Absent → Present · ${present.length} day${present.length===1?'':'s'} · ${site}`,`Asked by: ${requestedBy}`,...(again?['OTP SENT AGAIN: the earlier OTP of this request no longer works.']:[]),'',
+  ...shown.map((p,i)=>`${i+1}. ${dmy(p.date)} · ${p.employee}${p.scheme?` (${p.scheme})`:''}`),...(more>0?[`… and ${more} more`]:[]),'',
+  ...reasons.map(r=>`Reason: ${r}`),...remarks.map(r=>`Remark: ${r}`),...(absent?[`(${absent} Present → Absent day${absent===1?' was':'s were'} saved with this request, without an OTP.)`]:[]),
+  ...(money?.days?['',correctionLossWords(money),CORRECTION_LOSS_NOTE]:[]),...(pdf?['The full list, person by person with the scheme and the loss, is in the PDF sent with this message.']:[]),'',
   `OTP: ${otp}`,`Valid ${CORRECTION_OTP_MINUTES} minutes, single use. This ONE OTP makes all ${present.length} day${present.length===1?'':'s'} Present. Give it only if every day above should be Present.`].join('\n');
 }
-export const correctionOtpText=({site,date,employee,requestedBy,reason,remark,otp})=>
- `Pulse-II Final Attendance Roster\nAbsent → Present\n${site} · ${date}\n${employee}\nAsked by: ${requestedBy}\nReason: ${reason}\nRemark: ${remark}\n\nOTP: ${otp}\nValid ${CORRECTION_OTP_MINUTES} minutes, single use. Give it only if this day should be Present.`;
+export const correctionOtpText=({site,date,employee,requestedBy,reason,remark,otp,scheme='',money=null,again=false})=>
+ `Pulse-II Final Attendance Roster\nAbsent → Present\n${site} · ${date}\n${employee}${scheme?` (${scheme})`:''}\nAsked by: ${requestedBy}${again?'\nOTP SENT AGAIN: the earlier OTP of this request no longer works.':''}\nReason: ${reason}\nRemark: ${remark}${money?.days?`\n${correctionLossWords(money)}\n${CORRECTION_LOSS_NOTE}`:''}\n\nOTP: ${otp}\nValid ${CORRECTION_OTP_MINUTES} minutes, single use. Give it only if this day should be Present.`;
+
+// ---- Scheme, tentative loss, resend and cancel (owner, 7 Dec 2026) ----
+//   "in the bracket of the name ... it should show the category it is, whether it is a HPC payment, non-HPC payment, and
+//    what is the loss to the organization if we are passing this ... you have not given the option to resend the OTP ...
+//    also attach a pdf with this to read."
+// The scheme is the salary master's (HPC, Non-HPC, Site Staff). The loss of an Absent day made Present is one day at the
+// person's own per-day rate of that month (HPC: the wage rate of the skill; Non-HPC and Site Staff: fixed salary ÷ the
+// month's days), as Site Sheet vs Trip Card counts it. Tentative: PF, OT, ex-gratia, mess and deductions are not counted.
+// pay: {employee number: {scheme:'HPC'|'FIX'|'SITE', rate: rupees a day}}; a person with no usable salary line has no rate.
+// The amount goes to Mohit / Manish Chadda with the OTP; on the screen only to a login that may see the site's salary.
+export const CORRECTION_SCHEME_LABEL=Object.freeze({HPC:'HPC',FIX:'Non-HPC',SITE:'Site Staff'});
+export const NO_SCHEME='Scheme not set';
+export const correctionScheme=code=>CORRECTION_SCHEME_LABEL[code]||NO_SCHEME;
+export const correctionRupees=amount=>'₹'+Math.round(Number(amount)||0).toLocaleString('en-IN');
+// {days,loss,unknown,schemes:[{label,days,loss}]} of the Absent to Present days in items ([{number}]).
+export function correctionLoss(items,pay={}){
+ const by=new Map();let loss=0,unknown=0;
+ for(const item of items||[]){
+  const line=pay?.[item.number]||{},label=correctionScheme(line.scheme),rate=Number(line.rate)>0?Number(line.rate):0;
+  const sum=by.get(label)||{label,days:0,loss:0};
+  sum.days++;sum.loss+=rate;by.set(label,sum);loss+=rate;if(!rate)unknown++;
+ }
+ const order=[...Object.values(CORRECTION_SCHEME_LABEL),NO_SCHEME];
+ return {days:(items||[]).length,loss:Math.round(loss),unknown,schemes:[...by.values()].map(s=>({...s,loss:Math.round(s.loss)})).sort((a,b)=>order.indexOf(a.label)-order.indexOf(b.label))};
+}
+export const correctionLossWords=money=>!money?.days?'':[`Tentative loss to the company if passed: ${correctionRupees(money.loss)} for ${money.days} day${money.days===1?'':'s'}`,
+ money.schemes.length?`(${money.schemes.map(s=>`${s.label} ${s.days} day${s.days===1?'':'s'} ${correctionRupees(s.loss)}`).join(', ')})`:'',
+ money.unknown?`· ${money.unknown} day${money.unknown===1?'':'s'} with no salary line, not counted`:''].filter(Boolean).join(' ');
+export const CORRECTION_LOSS_NOTE='One day at the person\'s own per-day rate. PF, OT, ex-gratia, mess and deductions are not counted.';

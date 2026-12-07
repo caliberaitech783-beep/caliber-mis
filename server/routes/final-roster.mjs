@@ -31,10 +31,12 @@ import {indiaToday} from '../../shared/vtc-training.mjs';
 import {monthRange} from '../../shared/attendance-masters.mjs';
 import {approversFor,scopeCovers,siteKey as approvalSiteKey,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,otpPeopleNames,CORRECTION_BATCH_MAX,correctionRefusal,correctionMark,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,otpPeopleNames,CORRECTION_BATCH_MAX,correctionRefusal,correctionMark,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText,correctionScheme,correctionLoss,correctionLossWords} from '../../shared/roster-correction.mjs';
+import {hpcRate,monthDaysOf} from '../../shared/salary-calc.mjs';
+import {holidayMoneyWords} from '../../shared/decision-money.mjs';
 import {PH_OTP_LOGINS,PH_OTP_NAME,phExpiresAt,checkHolidayRequest,holidayOtpText,holidayClash,holidayTold,holidayMonthsNear} from '../../shared/ph-master.mjs';
 import {sanctionResultLogins,holidayResultRecord,holidayResultFileName,holidayResultCaption,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
-import {buildHolidayResultPdf,buildCorrectionResultPdf} from '../services/pay-list-pdf.mjs';
+import {buildHolidayResultPdf,buildCorrectionResultPdf,buildCorrectionRequestPdf} from '../services/pay-list-pdf.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {personChanges} from '../../shared/salary-rerun.mjs';
@@ -77,6 +79,9 @@ export const FINAL_ROSTER_SCHEMA=`
   sent_to TEXT[] NOT NULL DEFAULT '{}',channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT,expires_at TIMESTAMPTZ,attempts INTEGER NOT NULL DEFAULT 0,used_at TIMESTAMPTZ,used_by TEXT,
   replaced_at TIMESTAMPTZ,replaced_by TEXT,batch_id UUID);
  ALTER TABLE mis_roster_day_corrections ADD COLUMN IF NOT EXISTS batch_id UUID;
+ ALTER TABLE mis_roster_day_corrections ADD COLUMN IF NOT EXISTS otp_sent_at TIMESTAMPTZ;
+ ALTER TABLE mis_ph_master_requests ADD COLUMN IF NOT EXISTS otp_sent_at TIMESTAMPTZ;
+ ALTER TABLE mis_ph_master_requests ADD COLUMN IF NOT EXISTS money JSONB;
  CREATE INDEX IF NOT EXISTS mis_roster_day_corrections_batch ON mis_roster_day_corrections(batch_id) WHERE batch_id IS NOT NULL;
  CREATE UNIQUE INDEX IF NOT EXISTS mis_roster_day_corrections_live ON mis_roster_day_corrections(site_key,book_date,employee_number) WHERE status='live' AND replaced_at IS NULL;
  CREATE INDEX IF NOT EXISTS mis_roster_day_corrections_day ON mis_roster_day_corrections(book_date,site_key);
@@ -116,7 +121,7 @@ const monthBefore=month=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month
 //   too (owner, 5 Dec 2026); the locked snapshot is not changed, they wait for the re-run of the month (waitingForRerun).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
  deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',monthPaid=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now()),
- sendPdf=null,buildHolidayPdf=buildHolidayResultPdf,buildCorrectionPdf=buildCorrectionResultPdf,noPhFor=null}){
+ sendPdf=null,buildHolidayPdf=buildHolidayResultPdf,buildCorrectionPdf=buildCorrectionResultPdf,buildRequestPdf=buildCorrectionRequestPdf,noPhFor=null}){
  let schema=null;
  const ensure=()=>schema??=pool.query(FINAL_ROSTER_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -441,17 +446,51 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   return {holidays:own,hrHolidays:hr.holidays.filter(h=>siteAllowed(scope,h.scope)).map(h=>({...h,scope:SITES.find(site=>scopeCovers(h.scope,site))||h.scope})).sort((a,b)=>a.date.localeCompare(b.date)||a.scope.localeCompare(b.scope)),hrMonths:months,hrMissing:hr.missing};
  }
  const publicHolidayRequest=row=>row&&({id:row.id,action:row.action,name:row.name,items:row.items||[],reason:row.reason||'',by:row.requested_name||row.requested_by,login:row.requested_by,at:row.requested_at,
-  sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,status:row.status});
+  sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,status:row.status,money:row.money||null});
+ // The tentative figure of a holiday (shared/decision-money.mjs): one day's pay of the people Employee Master lists at each site,
+ // Site Staff left out (no PH). An upper figure. A region or all sites, or a read that fails: no figure, never a wrong one.
+ async function holidayMoney(items){
+  let people=0,amount=0,unknown=0,siteStaff=0;
+  try{
+   for(const item of items){
+    if(item.scope==='*'||REGION_DATA.some(r=>r.code===item.scope))return null;
+    const month=String(item.date).slice(0,7),numbers=(await sitePeople(place(item.scope,month).siteKey)).map(p=>p.number),pay=await payOf(numbers,month);
+    for(const number of numbers){const line=pay[number];if(!line?.rate)unknown++;else if(line.scheme==='SITE')siteStaff++;else{people++;amount+=line.rate;}}
+   }
+  }catch(error){if(error?.status)return null;console.error('Holiday amount not worked out:',error?.message||error);return null;}
+  return {people,amount:Math.round(amount),unknown,siteStaff};
+ }
  async function sendHolidayRequest({action,holidayName,items,reason='',login,name}){
   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
   const who=lower(login),requestedName=clean(name,80)||who;
   const last=(await pool.query("SELECT requested_at FROM mis_ph_master_requests WHERE requested_by=$1 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[who])).rows[0];
   if(last&&resendTooSoon(last.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${PH_OTP_NAME} less than a minute ago. Wait before asking again.`);
-  const id=randomUUID(),otp=generateOtp();
-  const delivery=await deliverOtp({logins:[...PH_OTP_LOGINS],message:holidayOtpText({action,name:holidayName,items,requestedBy:requestedName,reason,otp}),otp,eventKey:'ph-master-otp:'+id});
+  const id=randomUUID(),otp=generateOtp(),money=await holidayMoney(items);
+  const delivery=await deliverOtp({logins:[...PH_OTP_LOGINS],message:holidayOtpText({action,name:holidayName,items,requestedBy:requestedName,reason,otp,money:holidayMoneyWords(action,money)}),otp,eventKey:'ph-master-otp:'+id});
   if(!delivery?.sentTo?.length)throw fail(409,(`${PH_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
-  const saved=(await pool.query(`INSERT INTO mis_ph_master_requests(id,action,name,items,reason,requested_by,requested_name,requested_at,sent_to,channels,otp_hash,expires_at)
-   VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,[id,action,holidayName,JSON.stringify(items),reason,who,requestedName,iso(),delivery.sentTo,delivery.channels||[],hashOtp(id,otp),phExpiresAt(now())])).rows[0];
+  const saved=(await pool.query(`INSERT INTO mis_ph_master_requests(id,action,name,items,reason,requested_by,requested_name,requested_at,sent_to,channels,otp_hash,expires_at,money)
+   VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb) RETURNING *`,[id,action,holidayName,JSON.stringify(items),reason,who,requestedName,iso(),delivery.sentTo,delivery.channels||[],hashOtp(id,otp),phExpiresAt(now()),money?JSON.stringify(money):null])).rows[0];
+  return {waiting:publicHolidayRequest(saved)};
+ }
+ // Send the OTP of a waiting request again (owner, 7 Dec 2026: "sometimes OTP doesn't come"): once a minute, by the person who
+ // asked or Mohit / Manish Chadda. The new OTP is written first, so the OTP kept is always the OTP sent; the earlier one stops.
+ async function resendHoliday({id,login}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+  await ensure();
+  const who=lower(login),row=(await pool.query("SELECT * FROM mis_ph_master_requests WHERE id=$1 AND status='sent'",[id])).rows[0];
+  if(!row)throw fail(409,'This request is no longer waiting for an OTP. Read the screen again.');
+  if(who!==row.requested_by&&!(row.sent_to||[]).includes(who))throw fail(403,`Only the person who asked, or ${PH_OTP_NAME}, can send this OTP again.`);
+  if(resendTooSoon(row.otp_sent_at||row.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${PH_OTP_NAME} less than a minute ago. Wait a minute, then send it again.`);
+  const otp=generateOtp(),sentAt=iso(),expires=phExpiresAt(now());
+  const wrote=await pool.query("UPDATE mis_ph_master_requests SET otp_hash=$2,expires_at=$3,attempts=0,otp_sent_at=$4 WHERE id=$1 AND status='sent' AND otp_hash=$5",[id,hashOtp(id,otp),expires,sentAt,row.otp_hash]);
+  if(!wrote.rowCount)throw fail(409,'Another OTP was asked for this request just now. Read the screen again.');
+  const delivery=await deliverOtp({logins:[...PH_OTP_LOGINS],message:holidayOtpText({action:row.action,name:row.name,items:row.items||[],requestedBy:row.requested_name||row.requested_by,reason:row.reason||'',otp,money:holidayMoneyWords(row.action,row.money),again:true}),otp,eventKey:'ph-master-otp:'+id+':'+sentAt});
+  if(!delivery?.sentTo?.length){
+   await pool.query("UPDATE mis_ph_master_requests SET otp_hash=$2,expires_at=$3,attempts=$4,otp_sent_at=$5 WHERE id=$1 AND status='sent' AND otp_hash=$6",[id,row.otp_hash,row.expires_at,row.attempts,row.otp_sent_at,hashOtp(id,otp)]);
+   throw fail(409,(`${PH_OTP_NAME} could not be sent the OTP again; the earlier OTP still works. `+(delivery?.failures||[]).join(' ')).trim());
+  }
+  const saved=(await pool.query('UPDATE mis_ph_master_requests SET sent_to=$2,channels=$3 WHERE id=$1 RETURNING *',[id,delivery.sentTo,delivery.channels||[]])).rows[0];
   return {waiting:publicHolidayRequest(saved)};
  }
  // A new holiday: {name,items:[{scope,date}]}. Nothing is in the calendar until the OTP is entered.
@@ -679,8 +718,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
   const waiting=(await pool.query("SELECT * FROM mis_roster_day_corrections WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[at.siteKey,date,no])).rows[0];
   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
-  const otp=generateOtp();
-  const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:correctionOtpText({site:at.site,date,employee:`CMPL${no} ${line.name}`,requestedBy:requestedName,reason:why,remark:note,otp}),otp,eventKey:'final-roster-correction-otp:'+id});
+  const otp=generateOtp(),pay=await payOf([no],at.month);
+  const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:correctionOtpText({site:at.site,date,employee:`CMPL${no} ${line.name}`,requestedBy:requestedName,reason:why,remark:note,otp,scheme:correctionScheme(pay[no]?.scheme),money:correctionLoss([{number:no}],pay)}),otp,eventKey:'final-roster-correction-otp:'+id});
   if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   if(waiting)await pool.query("UPDATE mis_roster_day_corrections SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
   const saved=(await pool.query(`INSERT INTO mis_roster_day_corrections(id,site_key,site,book_date,employee_number,employee_name,from_mark,to_mark,reason,remark,requested_by,requested_name,requested_at,status,sent_to,channels,otp_hash,expires_at)
@@ -743,17 +782,17 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    rows.push({id:randomUUID(),no,date,name:line.name,from:day.mark,to:item.to,why,note});
   }
   const toPresent=rows.filter(r=>correctionNeedsOtp(r.to)),toAbsent=rows.filter(r=>!correctionNeedsOtp(r.to));
-  let batch=null,otp='',delivery=null,stale=[];
+  let batch=null,otp='',delivery=null,stale=[],pay={};
   if(toPresent.length){
    if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
    const asked=new Set(toPresent.map(r=>r.no+'|'+r.date));
    const waiting=(await pool.query("SELECT id,requested_at,employee_number,book_date::text AS date FROM mis_roster_day_corrections WHERE site_key=$1 AND status='sent' AND book_date BETWEEN $2::date AND $3::date",[at.siteKey,at.range.from,at.range.to])).rows.filter(w=>asked.has(w.employee_number+'|'+w.date));
    if(waiting.some(w=>resendTooSoon(w.requested_at,{now:now()})))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
-   batch=randomUUID();otp=generateOtp();stale=waiting.map(w=>w.id);
-   delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:correctionBatchOtpText({site:at.site,requestedBy:requestedName,otp,present:toPresent.map(r=>({date:r.date,employee:`CMPL${r.no} ${r.name}`,reason:r.why,remark:r.note})),absent:toAbsent.length}),otp,eventKey:'final-roster-correction-otp:'+batch});
+   batch=randomUUID();otp=generateOtp();stale=waiting.map(w=>w.id);pay=await payOf(toPresent.map(r=>r.no),at.month);
+   delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:batchText({site:at.site,requestedBy:requestedName,otp,rows:toPresent,pay,absent:toAbsent.length}),otp,eventKey:'final-roster-correction-otp:'+batch});
    if(!delivery?.sentTo?.length)throw fail(409,(`${CORRECTION_OTP_NAME} have no Telegram or mobile registered, so the OTP cannot be sent. `+(delivery?.failures||[]).join(' ')).trim());
   }
-  return transaction(async client=>{
+  const answer=await transaction(async client=>{
    await refusePaid(at.site,at.month,client);
    if(stale.length)await client.query("UPDATE mis_roster_day_corrections SET status='cancelled' WHERE id=ANY($1::uuid[]) AND status='sent'",[stale]);
    const values=r=>[r.id,at.siteKey,at.site,r.date,r.no,r.name,r.from,r.to,r.why,r.note,who,requestedName,at_];
@@ -765,8 +804,100 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    }
    for(const r of toPresent)waits.push((await client.query(`INSERT INTO mis_roster_day_corrections(id,site_key,site,book_date,employee_number,employee_name,from_mark,to_mark,reason,remark,requested_by,requested_name,requested_at,status,sent_to,channels,otp_hash,expires_at,batch_id)
      VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,'sent',$14,$15,$16,$17,$18) RETURNING ${CORRECTION_COLUMNS}`,[...values(r),delivery.sentTo,delivery.channels||[],hashOtp(batch,otp),correctionExpiresAt(now()),batch])).rows[0]);
-   return {done:!waits.length,saved:saved.map(publicCorrection),waiting:waits.length?{id:batch,count:waits.length,sentTo:delivery.sentTo,channels:delivery.channels||[],expiresAt:waits[0].expires_at,items:waits.map(publicCorrection)}:null};
+   return {done:!waits.length,saved:saved.map(publicCorrection),waiting:waits.length?{id:batch,count:waits.length,by:requestedName,sentTo:delivery.sentTo,channels:delivery.channels||[],expiresAt:waits[0].expires_at,items:waits.map(publicCorrection)}:null};
   });
+  // The full list with each person's scheme and the tentative loss, as a PDF beside the OTP (7 Dec 2026). It never stops the request.
+  if(answer.waiting)answer.waiting.pdfSentTo=await sendRequestPdf({key:batch,site:at.site,rows:toPresent,pay,delivery,askedBy:requestedName,askedAt:at_,expiresAt:answer.waiting.expiresAt,stamp:'1'});
+  return answer;
+ }
+ // ---- Scheme, tentative loss, the PDF beside the OTP, resend and cancel (owner, 7 Dec 2026; shared/roster-correction.mjs) ----
+ // {number: {scheme, rate}} from the salary master as it is saved (read only): the per-day rate of the month, as Site Sheet vs
+ // Trip Card reads it (HPC: the wage rate of the skill; Non-HPC and Site Staff: fixed salary ÷ the month's days).
+ async function payOf(numbers,month){
+  const out={},list=[...new Set((numbers||[]).map(String).filter(Boolean))];
+  if(!list.length)return out;
+  let rows;
+  try{rows=(await pool.query('SELECT employee_number AS number,scheme,skill,fixed_salary AS fixed FROM mis_salary_master WHERE employee_number=ANY($1::text[])',[list])).rows;}
+  catch(error){if(missing(error))return out;throw error;}
+  const days=monthDaysOf(month);
+  for(const row of rows){const rate=row.scheme==='HPC'?Number(hpcRate(row.skill,month))||0:days?Number(row.fixed)/days:0;out[row.number]={scheme:row.scheme,rate:rate>0?Math.round(rate*100)/100:0};}
+  return out;
+ }
+ // rows: [{no,date,name,why,note}] of the Absent to Present days of one request.
+ const batchText=({site,requestedBy,otp,rows,pay,absent=0,again=false})=>correctionBatchOtpText({site,requestedBy,otp,absent,again,pdf:Boolean(sendPdf),money:correctionLoss(rows.map(r=>({number:r.no})),pay),
+  present:rows.map(r=>({date:r.date,employee:`CMPL${r.no} ${r.name}`,scheme:correctionScheme(pay[r.no]?.scheme),reason:r.why,remark:r.note}))});
+ const dmyOf=date=>`${date.slice(8,10)}-${date.slice(5,7)}-${date.slice(0,4)}`;
+ async function sendRequestPdf({key,site,rows,pay,delivery,askedBy,askedAt,expiresAt,stamp}){
+  if(!sendPdf||!rows.length)return [];
+  try{
+   const sorted=[...rows].sort((a,b)=>Number(a.no)-Number(b.no)||a.date.localeCompare(b.date)),money=correctionLoss(sorted.map(r=>({number:r.no})),pay);
+   const record={requestId:key,site,askedBy,askedAt,expiresAt,sentTo:[otpPeopleNames(delivery.sentTo)||CORRECTION_OTP_NAME],money,
+    items:sorted.map(r=>({date:dmyOf(r.date),employeeId:'CMPL'+r.no,name:r.name,scheme:correctionScheme(pay[r.no]?.scheme),rate:pay[r.no]?.rate||0})),
+    reasons:[...new Set(sorted.map(r=>r.why).filter(Boolean))],remarks:[...new Set(sorted.map(r=>r.note).filter(Boolean))]};
+   const caption=[`Pulse-II Absent → Present · ${site} · waiting for the OTP`,`${sorted.length} day${sorted.length===1?'':'s'}, asked by ${askedBy}`,correctionLossWords(money),'Every day with the scheme and the loss is in this PDF. It holds no OTP: the OTP is in the message before it.'].join('\n').slice(0,1024);
+   const sent=await sendPdf({logins:[...delivery.sentTo],buffer:await buildRequestPdf(record),filename:`Absent-to-Present-request-${site.replace(/[^A-Za-z0-9]+/g,'-')}-${sorted.length}-days.pdf`,caption,eventKey:`final-roster-correction-request:${key}:${stamp}`});
+   return Array.isArray(sent)?sent:[];
+  }catch(error){console.error('Correction request PDF not sent:',error?.message||error);return [];}
+ }
+ // The waiting days of a request (one day, or many under one OTP), by the request's id or a day's id.
+ const openRequest=async id=>{
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  return (await pool.query(`SELECT ${CORRECTION_COLUMNS} FROM mis_roster_day_corrections WHERE (batch_id=$1 OR id=$1 OR batch_id=(SELECT batch_id FROM mis_roster_day_corrections WHERE id=$1)) AND status='sent' AND to_mark='P' ORDER BY employee_number,book_date`,[id])).rows;
+ };
+ const mayActOn=(first,who,allowed)=>{
+  const approver=(first.sent_to||[]).includes(who);
+  if(who!==first.requested_by&&!approver)throw fail(403,`Only the person who asked, or ${CORRECTION_OTP_NAME}, can do this.`);
+  if(!approver&&allowed&&!allowed(first.site))throw fail(403,'This location is not assigned to your login.');
+ };
+ const GONE='This request is no longer waiting for an OTP (it was passed, cancelled or asked again). Read the screen again.';
+ // Send the OTP again (owner, 7 Dec 2026: "sometimes OTP doesn't come, so the resend option should be there"): a NEW OTP for
+ // the same days, reason and remark, valid 60 minutes from now; the earlier OTP stops working. One a minute. The new OTP is
+ // written first and only then sent; when nobody could be sent it, the earlier OTP stands again.
+ async function resendCorrection({id,login,allowed=null}){
+  const rows=await openRequest(id),first=rows[0],who=lower(login);
+  if(!first)throw fail(409,GONE);
+  mayActOn(first,who,allowed);
+  if(!deliverOtp)throw fail(503,'OTP delivery is not set up on this server.');
+  await refusePaid(first.site,first.date.slice(0,7));
+  if(resendTooSoon(first.otp_sent_at||first.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait a minute before sending it again.`);
+  const key=first.batch_id||first.id,ids=rows.map(r=>r.id),otp=generateOtp(),sentAt=iso(),expires=correctionExpiresAt(now());
+  const wrote=await pool.query("UPDATE mis_roster_day_corrections SET otp_hash=$2,expires_at=$3,attempts=0,otp_sent_at=$4 WHERE id=ANY($1::uuid[]) AND status='sent' AND otp_hash=$5",[ids,hashOtp(key,otp),expires,sentAt,first.otp_hash]);
+  if(wrote.rowCount!==rows.length)throw fail(409,'Another OTP was asked for this request just now, or the request changed. Read the screen again.');
+  const list=rows.map(r=>({no:r.employee_number,date:r.date,name:r.employee_name,why:r.reason,note:r.remark})),pay=await payOf(list.map(r=>r.no),first.date.slice(0,7));
+  const askedBy=first.requested_name||first.requested_by;
+  let delivery=null;
+  try{
+   delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],otp,eventKey:`final-roster-correction-otp:${key}:${sentAt}`,message:first.batch_id
+    ?batchText({site:first.site,requestedBy:askedBy,otp,rows:list,pay,again:true})
+    :correctionOtpText({site:first.site,date:first.date,employee:`CMPL${first.employee_number} ${first.employee_name}`,requestedBy:askedBy,reason:first.reason,remark:first.remark,otp,again:true,scheme:correctionScheme(pay[first.employee_number]?.scheme),money:correctionLoss([{number:first.employee_number}],pay)})});
+  }catch(error){delivery={sentTo:[],failures:[String(error?.message||error)]};}
+  if(!delivery?.sentTo?.length){
+   await pool.query("UPDATE mis_roster_day_corrections SET otp_hash=$2,expires_at=$3,attempts=$4,otp_sent_at=$5 WHERE id=ANY($1::uuid[]) AND status='sent' AND otp_hash=$6",[ids,first.otp_hash,first.expires_at,first.attempts,first.otp_sent_at,hashOtp(key,otp)]);
+   throw fail(409,(`The OTP could not be sent again to ${CORRECTION_OTP_NAME}; the earlier OTP still works. `+(delivery?.failures||[]).join(' ')).trim());
+  }
+  await pool.query("UPDATE mis_roster_day_corrections SET sent_to=$2,channels=$3 WHERE id=ANY($1::uuid[]) AND status='sent'",[ids,delivery.sentTo,delivery.channels||[]]);
+  const pdfSentTo=first.batch_id?await sendRequestPdf({key,site:first.site,rows:list,pay,delivery,askedBy,askedAt:first.requested_at,expiresAt:expires,stamp:sentAt}):[];
+  return {site:first.site,waiting:{id:key,count:rows.length,by:askedBy,sentTo:delivery.sentTo,channels:delivery.channels||[],expiresAt:expires,pdfSentTo,
+   items:rows.map(r=>publicCorrection({...r,expires_at:expires,sent_to:delivery.sentTo,channels:delivery.channels||[]}))}};
+ }
+ // Cancel a request that waits for the OTP: nothing was changed by it, and its OTP stops working. The lines stay for audit.
+ async function cancelCorrection({id,login,allowed=null}){
+  const rows=await openRequest(id),first=rows[0],who=lower(login);
+  if(!first)throw fail(409,GONE);
+  mayActOn(first,who,allowed);
+  const done=await pool.query("UPDATE mis_roster_day_corrections SET status='cancelled' WHERE id=ANY($1::uuid[]) AND status='sent'",[rows.map(r=>r.id)]);
+  return {site:first.site,id:first.batch_id||first.id,cancelled:done.rowCount,days:rows.map(r=>`${r.date} CMPL${r.employee_number}`)};
+ }
+ // The scheme of each person for the OTP box (every login of the site), and the per-day rate only for a login that may see
+ // the site's salary (Office HR, RHR, Director, MIS administrator), as Site Sheet vs Trip Card gives it.
+ async function correctionPay({site,month,numbers,session=null}){
+  const at=place(site,month),list=(Array.isArray(numbers)?numbers:[]).map(n=>employeeNumber(n)).filter(Boolean).slice(0,500);
+  await ensure();
+  // Owner, 7 Dec 2026: "everybody will see the loss or profit on their screen": the person who decides must see what it costs.
+  // So the per-day rates go to every login that may open the site's roster, not only to the logins that see its salary.
+  const pay=await payOf(list,at.month);
+  return {allowed:true,schemes:Object.fromEntries(list.map(n=>[n,pay[n]?.scheme||''])),rates:Object.fromEntries(list.filter(n=>pay[n]?.rate).map(n=>[n,pay[n].rate]))};
  }
  // The OTP, entered by the person who asked or by Mohit / Manish Chadda. Right: the day is Present (every day of the request, when
  // one OTP was asked for many days). Wrong: counted, five at most. id: the request of one day, or of many.
@@ -965,7 +1096,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,editOt,correct,correctMany,verifyCorrection,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
+ return {ensure,overview,siteRoster,sanction,sanctions,editOt,correct,correctMany,verifyCorrection,resendCorrection,cancelCorrection,correctionPay,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,resendHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
@@ -995,6 +1126,20 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
   const brief=c=>`${c.date} CMPL${c.number} ${c.from}>${c.to}`;
   audit(req,result.waiting?'Ask Mohit / Manish Chadda for one OTP to make many Absent days Present':'Make Present days Absent',`${site} ${[...result.saved,...(result.waiting?.items||[])].length} days`,{madeAbsent:result.saved.map(brief),waitingForOtp:(result.waiting?.items||[]).map(brief),sentTo:result.waiting?.sentTo||[]});
   res.json(result);
+ }));
+ app.post('/api/final-roster/correction/resend',...protect,wrap(async(req,res)=>{
+  const result=await roster.resendCorrection({id:req.body?.id,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)});
+  audit(req,'Send the OTP of an Absent to Present request again',`${result.site} ${result.waiting.count} days`,{reference:result.waiting.id,sentTo:result.waiting.sentTo,days:result.waiting.items.map(d=>`${d.date} CMPL${d.number}`)});
+  res.json(result);
+ }));
+ app.post('/api/final-roster/correction/cancel',...protect,wrap(async(req,res)=>{
+  const result=await roster.cancelCorrection({id:req.body?.id,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)});
+  audit(req,'Cancel an Absent to Present request waiting for the OTP',`${result.site} ${result.cancelled} days`,{reference:result.id,days:result.days});
+  res.json(result);
+ }));
+ app.post('/api/final-roster/correction/pay',...protect,wrap(async(req,res)=>{
+  const body=req.body||{};req.audit=false;
+  res.json(await roster.correctionPay({site:mine(req,body.site),month:body.month,numbers:body.numbers,session:req.session}));
  }));
  app.post('/api/final-roster/correction/verify',...protect,wrap(async(req,res)=>{
   const result=await roster.verifyCorrection({id:req.body?.id,otp:req.body?.otp,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)});
@@ -1029,6 +1174,11 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
   const result=await roster.verifyHoliday({id:req.body?.id,otp:req.body?.otp,...who(req)});
   audit(req,result.action==='remove'?'Remove a public holiday with the OTP of Mohit / Manish Chadda':'Add a public holiday with the OTP of Mohit / Manish Chadda',`${result.name} · ${result.holidays.length} site${result.holidays.length===1?'':'s'}`,{name:result.name,sites:result.holidays.map(h=>`${h.scope} ${h.date}`),askedBy:result.askedBy,reason:result.reason});
   res.json(result);
+ }));
+ app.post('/api/final-roster/holidays/resend',...protect,wrap(async(req,res)=>{
+  const result=await roster.resendHoliday({id:req.body?.id,login:who(req).login}),w=result.waiting;
+  audit(req,'Send the OTP of a public holiday request again',`${w.name} · ${w.items.length} site${w.items.length===1?'':'s'}`,{name:w.name,sentTo:w.sentTo});
+  res.status(202).json(result);
  }));
  app.delete('/api/final-roster/holidays/:id',...protect,wrap(async(req,res)=>{
   const result=await roster.requestHolidayRemoval({id:req.params.id,reason:req.body?.reason,...who(req),scope:req.logBookScope,administrator:isAdministrator(req.session)}),w=result.waiting;

@@ -80,14 +80,17 @@ export const verifyCode=({fetchFn=fetch,token,id,otp})=>ask(fetchFn,token,BASE+'
 // ---- the code box -----------------------------------------------------------
 function CodeBox({waiting,note,sentAt,token,onApproved,onSendAgain,busy}){
  const [otp,setOtp]=useState(''),[checking,setChecking]=useState(false),[problem,setProblem]=useState(''),[now,setNow]=useState(Date.now());
+ // The OTP was taken: the box leaves at once and says so, while the page reads the site again behind it.
+ const [passed,setPassed]=useState(null);
  const since=sentAt||waitingSentAt(waiting),left=sendAgainLeft(since,now);
  useEffect(()=>{if(!left)return undefined;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[left>0,since]);
  const approve=async()=>{
   setChecking(true);setProblem('');
-  try{const done=await verifyCode({token,id:waiting.id,otp});setOtp('');await onApproved(done.approved);}
+  try{const done=await verifyCode({token,id:waiting.id,otp});setOtp('');setPassed({id:waiting.id,by:done.approved?.approverName||''});void Promise.resolve(onApproved(done.approved)).catch(()=>{});}
   catch(e){setProblem(e.message);}
   finally{setChecking(false);}
  };
+ if(passed&&passed.id===waiting.id)return <div className="te-code"><p className="te-status" role="status"><strong>Approved{passed.by?' by '+passed.by:''}.</strong> It counts in Trip Timing from now. The page is being read again; nothing more needs to be done.</p></div>;
  return <div className="te-code">
   <p className="te-status" role="status">{waitingText(waiting,note)}</p>
   <div className="te-code-row">

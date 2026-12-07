@@ -8,6 +8,7 @@
 // for Mohit / Manish Chadda (owner, 5 Dec 2026).
 import React,{useEffect,useState} from 'react';
 import {downloadBlob} from './download-history.mjs';
+import {payListMoneyWords,PAY_LIST_MONEY_NOTE} from '../shared/decision-money.mjs';
 import {PAY_LISTS,PAY_LIST_KINDS,PAY_LIST_HEADINGS,PAY_LIST_OTP_MINUTES,readPayListSheet,payListChange} from '../shared/pay-lists.mjs';
 
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -39,6 +40,12 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
  const verify=w=>run('verify',async()=>{
   const answer=await ask('/api/final-roster/pay-lists/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})});
   setNotice(`${answer.label} of ${answer.site}: ${people(answer.total)} now (${answer.added} added, ${answer.removed} removed). ${answer.pdfSentTo?.length?`Its result PDF went on Telegram to ${people(answer.pdfSentTo.length)}.`:'Its PDF is under Sanctioned changes below.'}`);await load(site);
+ });
+ // Send the OTP again: the request stays with its new valid-till time; the earlier OTP stops working.
+ const resend=w=>run('resend',async()=>{
+  const answer=await ask('/api/final-roster/pay-lists/resend',{method:'POST',body:JSON.stringify({id:w.id})});
+  setOtps(o=>({...o,[w.id]:''}));setData(now=>now?{...now,waiting:(now.waiting||[]).map(x=>x.id===w.id?answer.waiting:x)}:now);
+  setNotice(`A new OTP was sent to ${(answer.waiting.sentTo||[]).join(', ')||list.otpName}. The earlier OTP no longer works. Enter the new one.`);
  });
  // The Delete button of one row: the same change as an Excel of the whole list without that person, so the same OTP.
  // Who stays is not checked against Employee Master again, so a person who has left the company can still be taken off.
@@ -81,8 +88,10 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
     <p><strong>Waiting for the OTP: {w.label} of {w.site}</strong> · {people(w.total)} after the change · {w.added.length} added, {w.removed.length} removed · asked by {w.by} on {stamp(w.at)} · sent to {(w.sentTo||[]).join(', ')} · valid till {stamp(w.expiresAt)}</p>
     {w.added.length>0&&<p>Added: {w.added.map(p=>`CMPL${p.number} ${p.name}`).join(', ')}</p>}
     {w.removed.length>0&&<p>Removed: {w.removed.map(p=>`CMPL${p.number} ${p.name}`).join(', ')}</p>}
+    {payListMoneyWords(w.kind,w.money)&&<p className="fr-otp-loss" role="status"><strong>{payListMoneyWords(w.kind,w.money)}.</strong> {PAY_LIST_MONEY_NOTE[w.kind]}</p>}
     <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={otps[w.id]||''} onChange={e=>setOtps(o=>({...o,[w.id]:e.target.value.replace(/\D/g,'')}))}/></label>
     <button type="submit" disabled={Boolean(busy)||(otps[w.id]||'').length!==6}>{busy==='verify'?'Checking…':'Enter OTP and change the list'}</button>
+    <button type="button" disabled={Boolean(busy)} onClick={()=>void resend(w)}>{busy==='resend'?'Sending…':'Send the OTP again'}</button>
    </form>)}
    <h3>{list.label} of {site} · {people(now.length)}</h3>
    {now.length?<table className="fr-many-table"><thead><tr><th>Sr</th><th>Employee ID</th><th>Name</th><th>Added on</th><th>Asked by</th><th>Sanctioned by</th><th>Take off the list</th></tr></thead>

@@ -20,7 +20,6 @@ import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correct
 import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_CHANGE_SOURCE,SHEET_CHANGE_KINDS,sheetLineOps,sheetOpLines,sheetPresentRemarks,sheetChangeOtpText,sheetChangeMoney} from '../../shared/site-sheet-otp-change.mjs';
 import {sheetResultRecord,sheetResultFileName,sheetResultCaption} from '../../shared/site-sheet-change-result.mjs';
 import {hpcRate,monthDaysOf} from '../../shared/salary-calc.mjs';
-import {salaryRole} from '../../shared/salary-approval.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {sanctionResultLogins,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
@@ -322,14 +321,13 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   return out;
  }
  const monthsOf=(from,to)=>{const out=[];for(let m=from.slice(0,7);m<=to.slice(0,7)&&out.length<24;){out.push(m);const [y,mo]=m.split('-').map(Number);m=mo===12?`${y+1}-01`:`${y}-${String(mo+1).padStart(2,'0')}`;}return out;};
- // The rates for the screen: only for a login that may see the site's salary (Office HR, RHR, Director, MIS administrator).
+ // The rates for the screen: for every login that may open the site (owner, 7 Dec 2026: "everybody will see the loss or profit
+ // on their screen ... the person who is taking the decision should know"). Until then only a login that saw the site's salary.
  async function sheetRates({site,ids,from,to,scope=null,session=null}){
   const place=clean(site,120);
   if(!siteKey(place)||!realDate(from)||!realDate(to)||to<from)throw fail(400,'Choose the site and the dates.');
   if(!siteAllowed(scope,place))throw fail(403,'This site is outside your assigned access.');
   if(!Array.isArray(ids)||ids.length>SHEET_MAX_PEOPLE)throw fail(400,`Ask for up to ${SHEET_MAX_PEOPLE} employees at a time.`);
-  const role=salaryRole(await approvers(),lower(session?.login||session?.name),siteLabel(place),isMisAdministrator(session));
-  if(!role.view)return {allowed:false,rates:{}};
   await ensure();
   return {allowed:true,rates:await dayRates(pool,ids.map(id=>personToken(id)),monthsOf(from,to))};
  }
@@ -438,8 +436,6 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const duty=i=>[rows[i].person,rows[i].date,rows[i].shift].join('|'),sides=new Map();
   changes.forEach((change,i)=>{if(change.kind==='away')sides.set(duty(i),(sides.get(duty(i))||new Set()).add(change.where));});
   const listed=changes.map((change,i)=>change.kind==='away'?{...change,paired:sides.get(duty(i)).size===2}:change);
-  const role=salaryRole(await approvers(),lower(session?.login||session?.name),siteLabel(place),isMisAdministrator(session));
-  if(!role.view)return {money:false,changes:listed};
   const rates=await dayRates(pool,rows.map(r=>r.person),[...new Set(rows.map(r=>r.date.slice(0,7)))]);
   return {money:true,changes:listed.map((change,i)=>({...change,rate:rates[rows[i].person]?.[change.date.slice(0,7)]||0}))};
  }

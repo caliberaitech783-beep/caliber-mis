@@ -35,7 +35,7 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
  const [data,setData]=useState(null),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(''),[turn,setTurn]=useState(0);
  const [picked,setPicked]=useState(''),[remark,setRemark]=useState(''),[back,setBack]=useState({to:'',remark:''}),[reason,setReason]=useState(''),[otp,setOtp]=useState('');
  // Search narrows the lines shown only (owner's deck: "Search employee ID or name"); actions mean the whole sheet.
- const [query,setQuery]=useState('');
+ const [query,setQuery]=useState(''),[released,setReleased]=useState(null);
  useEffect(()=>{let live=true;
   ask(`/api/salary/review?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live){setData(a);setError('');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false};},[turn]);
@@ -51,12 +51,12 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
  </>;
  const {run,summary,can,rows}=data,s=summary,director=run.status==='rhr_passed'||run.status==='approved';
  const send=async(what,url,body,after)=>{
-  setBusy(what);setError('');setDone('');
+  setBusy(what);setError('');setDone('');if(what!=='verify')setReleased(null);
   try{const answer=await ask(url,{method:'POST',body:JSON.stringify({site:site.site,month,scheme,calcNo:run.calcNo,...body})});await after(answer);}
   catch(e){setError(e.message);}finally{setBusy('');}
  };
  const again=message=>{setDone(message);setRemark('');setOtp('');setTurn(n=>n+1);};
- const chosen=rows.find(r=>r.number===picked),held=chosen?.hold||null;
+ const chosen=rows.find(r=>r.number===picked),held=chosen?.hold||null,wasReleased=Boolean(chosen&&released&&released.number===chosen.number);
  const releaseRequest=chosen?data.requests.find(r=>r.purpose==='release'&&r.number===chosen.number):null,reopenRequest=data.requests.find(r=>r.purpose==='reopen');
  const shown=rows.filter(row=>personMatches(row,query)),filtered=shown.length!==rows.length,total=subTotal(shown);
  const columns=[{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name,render:r=>r.total?r.name:<span>{r.name}<span className="cr-sub">{r.designation}{r.bankProblem?' · no bank details':''}</span></span>},
@@ -82,7 +82,7 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
    description={director?'The sheet as RHR passed it, with RHR\'s holds and remarks. The Director may hold more salaries or release a hold with an OTP, then approves: every salary not on hold passes for payment.'
     :'The sheet as Office HR saved it. RHR holds only the exceptions, each with a remark, then saves once: every salary not on hold passes to the Director.'}
    rows={shown.length?[...shown,{total:true,number:'total',name:filtered?`Sub total · ${shown.length} shown of ${rows.length} employees`:`Sub total · ${rows.length} employees`,...total}]:[]} columns={columns} rowKey={r=>r.number} isTotalRow={r=>Boolean(r.total)}
-   rowClassName={r=>r.total?'tt-total':(r.hold?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={act?r=>{if(!r.total){setPicked(r.number);setRemark('');setOtp('');setError('');}}:null} emptyMessage={rows.length?'Nobody on the sheet matches the search.':'Nobody on the sheet.'}/>
+   rowClassName={r=>r.total?'tt-total':(r.hold?'fr-has-open ':'')+(r.number===picked?'report-row-picked':'')} onRowClick={act?r=>{if(!r.total){setPicked(r.number);setRemark('');setOtp('');setError('');setReleased(null);}}:null} emptyMessage={rows.length?'Nobody on the sheet matches the search.':'Nobody on the sheet.'}/>
   {chosen&&act&&<div className="am-form">
    <h2>{chosen.employeeId} {chosen.name} · to pay {inr(chosen.toPay)}</h2>
    {!held&&can.hold&&<><label>Hold remark (at least {HOLD_REMARK_MIN} letters)<input value={remark} maxLength={300} placeholder="e.g. Attendance query, Docs pending" onChange={e=>setRemark(e.target.value)}/></label>
@@ -92,12 +92,14 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
    {held&&<p className="am-note">On hold by {held.by} ({held.role}) since {stamp(held.at)}: {held.remark}</p>}
    {held&&held.mine&&can.hold&&<div className="am-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>void send('unhold','/api/salary/review/unhold',{number:chosen.number},a=>again(`Hold on ${a.name} taken off.`))}>{busy==='unhold'?'Saving…':'Take the hold off'}</button>
     <button type="button" onClick={()=>setPicked('')}>Close</button></div>}
-   {held&&!(held.mine&&can.hold)&&can.release&&<div className="fr-unlock">
+   {/* The OTP was taken: the box leaves at once and the result stands in its place while the sheet is read again. */}
+   {wasReleased&&<p className="am-notice" role="status"><strong>{released.text}</strong> The sheet is being read again now. Nothing more needs to be done.</p>}
+   {held&&!wasReleased&&!(held.mine&&can.hold)&&can.release&&<div className="fr-unlock">
     {!releaseRequest&&<div className="am-actions"><button type="button" disabled={Boolean(busy)} onClick={()=>void send('ask','/api/salary/review/otp',{purpose:'release',number:chosen.number},()=>again('The OTP to release this salary was sent to the Directors.'))}>{busy==='ask'?'Sending…':'Release (OTP): send the OTP to the Director'}</button>
      <button type="button" onClick={()=>setPicked('')}>Close</button></div>}
     {releaseRequest&&<><p className="am-note">OTP sent to {releaseRequest.sentTo.join(', ')} on {releaseRequest.channels.join(' / ')||'Telegram'}, with the hold remark. It is valid until {stamp(releaseRequest.expiresAt)}.</p>
      <label>Director's OTP<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label>
-     <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:releaseRequest.id,otp},a=>again(`Hold on ${a.name} released. The salary passes with the rest.`))}>{busy==='verify'?'Checking…':'Release with OTP'}</button>
+     <div className="am-actions"><button type="button" className="cr-run" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void send('verify','/api/salary/review/otp/verify',{id:releaseRequest.id,otp},a=>{const text=`Hold on ${a.name} released. The salary passes with the rest.`;setReleased({number:chosen.number,text});again(text);})}>{busy==='verify'?'Checking…':'Release with OTP'}</button>
       <button type="button" disabled={Boolean(busy)} onClick={()=>void send('ask','/api/salary/review/otp',{purpose:'release',number:chosen.number},()=>again('A new OTP was sent to the Directors.'))}>Send a new OTP</button></div></>}
    </div>}
    {held&&!held.mine&&can.hold&&!can.release&&<p className="am-note">This hold was saved. Only a Director can release it, with an OTP, once the sheet is with the Director.</p>}

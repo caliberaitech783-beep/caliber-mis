@@ -226,12 +226,12 @@ export function misRequestAllowed(session,req){
   if(route==='/api/final-roster/holidays')return read||req.method==='POST';
   if(/^\/api\/final-roster\/holidays\/\d{1,18}$/.test(route))return req.method==='DELETE';
   if(route==='/api/final-roster/pay-lists')return read||req.method==='POST';
-  if(route==='/api/final-roster/pay-lists/remove'||route==='/api/final-roster/pay-lists/verify')return req.method==='POST';
+  if(route==='/api/final-roster/pay-lists/remove'||route==='/api/final-roster/pay-lists/verify'||route==='/api/final-roster/pay-lists/resend')return req.method==='POST';
   if(route==='/api/final-roster/pay-lists/pdf')return read;
   if(route==='/api/final-roster/pay-lists/result')return req.method==='POST';
   if(route==='/api/final-roster/staff-ot')return req.method==='PUT';
   if(route==='/api/final-roster/ot-edit')return req.method==='POST';
-  if(['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/correction','/api/final-roster/correction/many','/api/final-roster/correction/verify','/api/final-roster/holidays/verify'].includes(route))return req.method==='POST';
+  if(['/api/final-roster/sanction','/api/final-roster/final','/api/final-roster/lock','/api/final-roster/unlock','/api/final-roster/unlock/verify','/api/final-roster/correction','/api/final-roster/correction/many','/api/final-roster/correction/verify','/api/final-roster/correction/resend','/api/final-roster/correction/cancel','/api/final-roster/correction/pay','/api/final-roster/holidays/verify','/api/final-roster/holidays/resend'].includes(route))return req.method==='POST';
   return false;
  }
  // Leave Master: the leaves of other staff, for the same people; the rule and a site's work type change only with a Director's OTP.

@@ -173,3 +173,30 @@ test('the screens: the lists panel on the roster page, and the salary sheet says
  assert.match(readFileSync(new URL('../server/routes/pay-lists.mjs',import.meta.url),'utf8'),/app\.post\('\/api\/final-roster\/pay-lists\/remove'/);
  assert.match(sheet,/Mess exemption list/);assert.match(sheet,/No-PH list/);
 });
+
+// Owner, 7 Dec 2026: every OTP box can send its OTP again, and says the tentative profit or loss of the decision.
+test('a pay list request: the tentative amount from the salary master, and the OTP sent again',async t=>{
+ const {db,lists,clock,otps,hr}=await fixture();
+ t.after(()=>db.close());
+ await db.exec(`CREATE TABLE mis_salary_master(employee_number TEXT PRIMARY KEY,scheme TEXT,skill TEXT,fixed_salary NUMERIC,mess_unit TEXT,mess_amount NUMERIC);
+  INSERT INTO mis_salary_master VALUES('101','HPC','A',0,'month',2500),('102','FIX','',31000,'day',100);`);
+ const {waiting}=await lists.request({kind:'no-ph',site:'Majri OC',people:[{number:'101'},{number:'102'},{number:'103'}],...hr});
+ assert.deepEqual(waiting.money,{added:{people:2,amount:1341+1000,unknown:1},removed:{people:0,amount:0,unknown:0}});
+ assert.match(otps[0].message,/For each public holiday: tentative profit ₹2,341 \(added: 2\) · 1 person with no salary line, not counted/);
+ await refused(lists.resend({id:waiting.id,login:'hr.one'}),429);
+ clock.now+=61_000;
+ await refused(lists.resend({id:waiting.id,login:'someone.else'}),403);
+ const again=await lists.resend({id:waiting.id,login:'hr.one'});
+ assert.match(otps[1].message,/OTP SENT AGAIN/);assert.match(otps[1].message,/tentative profit ₹2,341/);
+ assert.notEqual(otps[1].eventKey,otps[0].eventKey);
+ assert.equal(again.waiting.id,waiting.id);
+ if(otps[0].otp!==otps[1].otp)await refused(lists.verify({id:waiting.id,otp:otps[0].otp,...hr}),400,/Wrong OTP/);
+ const done=await lists.verify({id:waiting.id,otp:otps[1].otp,...hr});
+ assert.equal(done.total,3);
+ // Mess exemption: the mess of a full month; added is a loss.
+ clock.now+=61_000;
+ const mess=await lists.request({kind:'mess-exempt',site:'Majri OC',people:[{number:'101'},{number:'102'}],...hr});
+ assert.deepEqual(mess.waiting.money.added,{people:2,amount:2500+100*31,unknown:0});
+ assert.match(otps[2].message,/For each month: tentative loss ₹5,600 \(added: 2\)/);
+ assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misAccess:['Employee master'],misMobileAccess:[]}},{path:'/api/final-roster/pay-lists/resend',method:'POST'}),true);
+});

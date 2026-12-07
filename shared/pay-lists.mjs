@@ -56,11 +56,11 @@ export function payListChange(now=[],next=[]){
 const OTP_LINES=20;
 const named=(people,sign)=>{const shown=people.slice(0,OTP_LINES),more=people.length-shown.length;return [...shown.map(p=>`${sign} CMPL${p.number} ${text(p.name)}`.trim()),...(more>0?[`… and ${more} more`]:[])];};
 // The OTP message: the list, the site, how many people it adds and removes, and who they are.
-export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=0,otp}){
+export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=0,otp,money='',again=false}){
  const list=PAY_LISTS[kind];
  return [`Pulse-II ${list.label}`,`${site} · ${total} ${total===1?'person':'people'} after this change`,`For these people ${list.effect}.`,`Asked by: ${requestedBy}`,'',
-  `Added: ${added.length}`,...named(added,'+'),`Removed: ${removed.length}`,...named(removed,'−'),'',
-  `OTP: ${otp}`,`Valid ${PAY_LIST_OTP_MINUTES} minutes, single use. Give it only if the list above is right.`].join('\n');
+  `Added: ${added.length}`,...named(added,'+'),`Removed: ${removed.length}`,...named(removed,'−'),...(money?['',money]:[]),'',
+  ...(again?['OTP SENT AGAIN: the earlier OTP of this request no longer works.']:[]),`OTP: ${otp}`,`Valid ${PAY_LIST_OTP_MINUTES} minutes, single use. Give it only if the list above is right.`].join('\n');
 }
 
 // A PDF for every list OTP that passes (owner, 5 Dec 2026, after the Mess exemption list of Majri OC was sanctioned: "also
