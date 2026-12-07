@@ -18,6 +18,14 @@ Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime 
   - The package is zipped right after the staging slot starts, inside the 90 seconds the upload has to wait after the start anyway (moved there 28 Nov 2026: zipped before the start, it still added about 90 seconds).
   - The pull request checks (`ci.yml`) build first, then test, and record the Git tree they passed (`tested-tree-<tree>` artifact). A release of exactly that tree skips the repeat full tests (lane `tested`, `scripts/release-tested-tree.mjs`); a fork, a failed or unfinished check, or any other tree runs them. `test/release-tested-tree.test.mjs` checks this.
 
+# Scan: a corrected card is never saved automatically (7 December 2026)
+
+Asked on 7 December 2026, after KMR / HMR read wrongly from trip cards were saved once the correction passed: "cards which is throwing for Correction only that card will not close with auto save."
+
+- Saving corrections (`PUT /api/scan-cards/:id`, action `save`) writes `raw_fields.correctionPending` (`{by, at}`). `awaitsSaveConfirmation` (`shared/scan-auto-save.mjs`) is true for such a card until it is saved, rejected or approved.
+- The automatic save on the scan screen (`src/bulk-card-scanning.jsx`) passes over it; the card stays under Needs attention (`cardReviewGroup`) and is saved only by Save & next card / Save corrections. Cards nobody corrected still save automatically, as before.
+- The server route `/auto-save` is unchanged: the Save button uses it too. `test/scan-background-save-lock.test.mjs`, `test/scan-card-groups.test.mjs` and `test/scan-auto-save.test.mjs` check it.
+
 # No-PH list on the Final Attendance Roster: A and P, never PH (6 December 2026)
 
 Owner, 6 December 2026, on 20 people of Sasti OB (PH on 9 Nov): "I need this users PH not to be calculate. if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present single day wage". Salary already paid the site's No-PH list so (`salaryLine` `noPh`, `shared/pay-lists.mjs`, sanctioned with Mohit / Manish Chadda's OTP); then "make the roster show A instead of PH for them".

@@ -1,5 +1,5 @@
 import {machineDiscrepancies} from './trip-card-rules.mjs';
-import {blockingScanWarnings} from './scan-auto-save.mjs';
+import {blockingScanWarnings,awaitsSaveConfirmation} from './scan-auto-save.mjs';
 import {manualScanIssues} from '../src/scan-manual-fields.mjs';
 
 export const ISSUE_CARD_GROUPS=[
@@ -33,6 +33,8 @@ export function cardReviewGroup(card,kind,options=null,context=null){
  if(card.status==='error')return 'error';
  if(card.status==='rejected'||!hasCardData(card,kind))return 'red';
  if(Object.keys(manualScanIssues(card.draft,kind,card.raw_fields,options,context?.logBookKind==='lmv')).length||(card.checks?.errors||[]).length||blockingScanWarnings(card.checks?.warnings).length)return 'brown';
+ // Corrected by a person and not saved yet: it stays under Needs attention until Save is pressed.
+ if(awaitsSaveConfirmation(card))return 'brown';
  return 'orange';
 }
 export function reviewGroupSummary(cards,kind,options=null,context=null){
