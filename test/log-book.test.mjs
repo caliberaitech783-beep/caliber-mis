@@ -141,7 +141,7 @@ test('database-backed log books enforce access, persist both forms, generate num
   'Equipment master',JSON.stringify({category:'Vehicle',door:'V-MANUAL',currentLocation:'Sasti OC',equipmentName:'Tipper'}),
  ])).rows[0].id;
  for(const kind of ['vehicle','equipment']){
-  pulseAvailable=false;const fallbackBody={...body,bookDate:'2026-12-22',assetId:kind==='vehicle'?manualAsset:4,manualBreakdownHours:'1.25',requestKey:randomUUID(),duplicateReason:'Test fixture: repeated card for the same tipper'};
+  pulseAvailable=false;const fallbackBody={...body,bookDate:'2026-12-22',assetId:kind==='vehicle'?manualAsset:4,manualBreakdownHours:'1.25',requestKey:randomUUID(),duplicateReason:'Test fixture: repeated card for the same tipper',meterGapReasons:{Hmr:{reason:'Trial run after repair'}}};
   const fallback=await call('/api/log-books/'+kind,'POST',fallbackBody);assert.equal(fallback.status,201,JSON.stringify(fallback.data));assert.equal(fallback.data.data.breakdownHours,1.25);assert.equal(fallback.data.data.breakdownHoursSource,'manual');
   pulseAvailable=true;const recovered=await call('/api/log-books/'+kind+'/'+fallback.data.id,'PUT',{...fallbackBody,revision:1});assert.equal(recovered.status,200);assert.equal(recovered.data.data.breakdownHours,0);assert.equal(recovered.data.data.breakdownHoursSource,'pulse');assert.equal(recovered.data.data.manualBreakdownHours,null);
  }
@@ -153,7 +153,7 @@ test('database-backed log books enforce access, persist both forms, generate num
  for(const kind of ['vehicle','equipment']){
   const payload={...body,...extra,bookDate:'2026-12-23',assetId:kind==='vehicle'?manualAsset:4,requestKey:randomUUID(),...(kind==='vehicle'?
    {openingKmr:1050,closingKmr:1100,openingHmr:206.5,closingHmr:213,trips:[{...body.trips[0],jobType:'Coal haulage',remark:'Trip checked'}],scanMachineSummary:body.scanMachineSummary.slice(0,1)}:
-   {jobDetails:[{jobType:'Loading',tripCount:18,uom:'Trips',startDate:'2026-12-18',startTime:'08:00',endDate:'2026-12-18',endTime:'09:00',remark:'Job checked'}]})};
+   {openingHmr:206.5,closingHmr:213,jobDetails:[{jobType:'Loading',tripCount:18,uom:'Trips',startDate:'2026-12-18',startTime:'08:00',endDate:'2026-12-18',endTime:'09:00',remark:'Job checked'}]})};
   const made=await call('/api/log-books/'+kind,'POST',payload);assert.equal(made.status,201,JSON.stringify(made.data));assert.equal(made.data.data.breakdownDetails.length,1);assert.equal(made.data.data.breakdownDetails[0].remark,'Checked');assert.equal(made.data.data.manualAttachments[0].data,pdf);
   if(kind==='equipment')assert.equal(made.data.data.jobDetails[0].durationHours,1);else assert.equal(made.data.data.trips[0].remark,'Trip checked');
   const list=(await call('/api/log-books/'+kind)).data.records;const listed=list.find(row=>row.id===made.data.id);assert.equal(listed.data.manualAttachments[0].data,undefined,'register excludes attachment bodies');

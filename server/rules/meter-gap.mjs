@@ -13,6 +13,8 @@ export const METER_GAP_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_meter_gap_reasons(
 const fail=message=>{throw Object.assign(new Error(message),{status:400});};
 
 export async function readGapReasonList(client){
+ // A server whose table is not made yet reads the starting list (a failed query would end the save's transaction).
+ if(!(await client.query("SELECT to_regclass('mis_meter_gap_reasons') AS t")).rows[0]?.t)return cleanReasonList(null).reasons;
  const row=(await client.query('SELECT reasons FROM mis_meter_gap_reasons WHERE id=1')).rows[0];
  return cleanReasonList(row?.reasons).reasons;
 }

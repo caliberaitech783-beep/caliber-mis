@@ -207,7 +207,7 @@ const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r
 // savedManualShift: the Day / Night choice of the saved card this save belongs to, when the caller has read it (the ELB
 // Manual machine entry: the machine's saved card, also for its relief card). Otherwise it is read from the edited card.
 // savedShift: the shift labels and Shift Hrs of that saved card, for the strict shift rule (shared/duty-shift.mjs).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null}={}){
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null}={}){
  requireOperationalDate(input.bookDate||systemBookDate());
  // A retried save (the same save reference) is judged as the card it already saved, never against itself (owner, 1 Dec
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
@@ -307,7 +307,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  // with or without trip times, under one lock on the vehicle.
  // Owner, 7 Dec 2026 (Sl. No. 12): an opening that does not continue from the previous card is kept on the card as a
  // difference with its reason (server/rules/meter-gap.mjs); for a VLB this is the meter continuity check itself.
- await keepOpeningGaps(client,kind,data,input,{recordId});
+ await keepOpeningGaps(client,kind,data,input,{recordId:recordId||gapRecordId});
  if(kind==='vehicle')await assertTripsFinished(client,data,{recordId});
  await assertNoCrossCardOverlap(client,kind,data,{recordId});
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
