@@ -6,7 +6,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {OT_EDIT_REASON_MIN,cardOtOf} from '../shared/roster-ot-edit.mjs';
-import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget,correctionMark} from '../shared/roster-correction.mjs';
+import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget,correctionMark,correctionScheme,correctionLoss,correctionLossWords,correctionRupees,CORRECTION_LOSS_NOTE} from '../shared/roster-correction.mjs';
 import {readCorrectionSheet,peopleToChange,CORRECTION_SHEET_HEADINGS,correctionTemplateSheets} from '../shared/roster-correction-sheet.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {downloadBlob} from './download-history.mjs';
@@ -305,6 +305,52 @@ function EditOt({ask,person,site,locked,onChanged}){
  </form>;
 }
 
+// The box where the OTP of an Absent to Present request is typed (owner, 7 Dec 2026). Each day shows the person's salary
+// scheme in brackets (HPC, Non-HPC, Site Staff) and, for a login that may see the site's salary, the tentative loss if it
+// is passed. "Send the OTP again" sends a NEW OTP for the same days (the earlier one stops working); "Cancel this request"
+// ends it. Once the OTP is taken the box goes at once: the parent shows the result and does not wait for the roster to be
+// read again (that read takes half a minute at a big site, and the box used to stay, empty, until it ended).
+const otpTime=value=>new Date(value).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
+function CorrectionOtpBox({ask,waiting,site,oneLine=false,onDone,onWaiting,onCancelled}){
+ const [otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[note,setNote]=useState(''),[pay,setPay]=useState(null);
+ const items=waiting.items||[],n=items.length,numbers=[...new Set(items.map(item=>String(item.number)))].join(',');
+ useEffect(()=>{
+  let live=true;setPay(null);
+  if(n)ask('/api/final-roster/correction/pay',{method:'POST',body:JSON.stringify({site,month:items[0].date.slice(0,7),numbers:numbers.split(',')})}).then(answer=>{if(live)setPay(answer);},()=>{});
+  return()=>{live=false;};
+ },[waiting.id,numbers]);
+ const run=async(what,fn)=>{setBusy(what);setError('');setNote('');try{await fn();}catch(e){setError(e.message);}finally{setBusy('');}};
+ const post=(what,body)=>ask('/api/final-roster/correction/'+what,{method:'POST',body:JSON.stringify(body)});
+ const verify=()=>run('verify',async()=>{const answer=await post('verify',{id:waiting.id,otp});setOtp('');onDone(answer,waiting);});
+ const resend=()=>run('resend',async()=>{
+  const answer=await post('resend',{id:waiting.id});setOtp('');onWaiting(answer.waiting);
+  setNote(`A new OTP was sent to ${CORRECTION_OTP_NAME} (${(answer.waiting.channels||[]).join(', ')||'Telegram'}) at ${otpTime(Date.now())} IST. The earlier OTP no longer works. Enter the new one.${answer.waiting.pdfSentTo?.length?' The list went again as a PDF.':''}`);
+ });
+ const cancel=()=>run('cancel',async()=>{await post('cancel',{id:waiting.id});onCancelled(waiting);});
+ const byNumber=Object.fromEntries(numbers.split(',').filter(Boolean).map(no=>[no,{scheme:pay?.schemes?.[no]||'',rate:pay?.rates?.[no]||0}]));
+ const money=pay?correctionLoss(items,byNumber):null;
+ const schemeOf=item=>pay?` (${correctionScheme(byNumber[String(item.number)]?.scheme)})`:'';
+ return <form className="am-form fr-otp-box" onSubmit={e=>{e.preventDefault();void verify();}}>
+  <h2>Enter the OTP of {CORRECTION_OTP_NAME} · {n} day{n===1?'':'s'} Absent to Present</h2>
+  <p className="am-note">One OTP was sent to {CORRECTION_OTP_NAME} only, either may give it ({(waiting.channels||[]).join(', ')||'Telegram'}){waiting.by?`, asked by ${waiting.by}`:''}. It is valid {CORRECTION_OTP_MINUTES} minutes{waiting.expiresAt?`, until ${otpTime(waiting.expiresAt)} IST`:''}. Nothing changes until it is entered.</p>
+  {oneLine?<p className="am-note">{items[0]?`CMPL${items[0].number} ${items[0].name}${schemeOf(items[0])}: `:''}{items.map(item=>shortDate(item.date)).join(', ')}</p>
+   :<ul className="fr-many-list">{items.slice(0,40).map(item=><li key={item.id||item.number+item.date}>{shortDate(item.date)} · CMPL{item.number} {item.name}{schemeOf(item)}{pay?.allowed&&byNumber[String(item.number)]?.rate?` · ${correctionRupees(byNumber[String(item.number)].rate)}`:''}</li>)}{n>40&&<li>… and {n-40} more</li>}</ul>}
+  {money&&(pay.allowed
+   ?<p className="fr-otp-loss" role="status"><strong>{correctionLossWords(money)}.</strong> {CORRECTION_LOSS_NOTE}</p>
+   :<p className="fr-otp-loss" role="status"><strong>{money.schemes.map(s=>`${s.label}: ${s.days} day${s.days===1?'':'s'}`).join(' · ')}.</strong> The tentative loss in rupees is in the OTP message and the PDF sent to {CORRECTION_OTP_NAME}; salary amounts are shown here only to a login that may see the site's salary.</p>)}
+  <div className="am-grid"><label>OTP (6 digits)<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label></div>
+  <div className="am-actions">
+   <button type="submit" disabled={Boolean(busy)||otp.length!==6}>{busy==='verify'?'Checking…':`Make ${n} day${n===1?'':'s'} Present`}</button>
+   <button type="button" disabled={Boolean(busy)} onClick={()=>void resend()}>{busy==='resend'?'Sending…':'Send the OTP again'}</button>
+   <button type="button" disabled={Boolean(busy)} onClick={()=>void cancel()}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button>
+  </div>
+  <p className="am-note">OTP not received? Press Send the OTP again (once a minute): a new OTP goes for the same days, reason and remark, and the earlier one stops working.</p>
+  {note&&<p className="am-notice" role="status">{note}</p>}
+  {error&&<p className="cr-error" role="alert">{error}</p>}
+ </form>;
+}
+const REREAD_NOTE=' The roster is being read again now (up to half a minute at a big site); the days show P once it is back. Nothing more needs to be done.';
+
 // Present ↔ Absent (owner, 4 Dec 2026): a Present or Half day is made Absent at once; an Absent day is made Present only
 // with the OTP of Mohit Chadda / Manish Chadda (60 minutes). Many days are ticked together: the Present to Absent days are saved at once and
 // all the Absent to Present days go under ONE OTP. A reason of the list and a remark are kept. shared/roster-correction.mjs.
@@ -313,22 +359,23 @@ function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
  const mine=requests.filter(r=>r.number===person.number);
  const waitingOf=list=>list.length?{id:list[0].batch||list[0].id,expiresAt:list[0].expiresAt,channels:list[0].channels,items:list.filter(r=>(r.batch||r.id)===(list[0].batch||list[0].id))}:null;
  const [picked,setPicked]=useState([]),[reasonA,setReasonA]=useState(''),[reasonP,setReasonP]=useState(''),[remark,setRemark]=useState(''),[otp,setOtp]=useState(''),[asked,setAsked]=useState(()=>waitingOf(mine));
- const [busy,setBusy]=useState(''),[error,setError]=useState('');
- if(!days.length&&!asked)return null;
+ const [busy,setBusy]=useState(''),[error,setError]=useState(''),[done,setDone]=useState(null);
+ if(!days.length&&!asked&&!done)return null;
  const chosen=picked.filter(d=>days.includes(d)),toA=chosen.filter(d=>correctionTarget(person.days[d].mark)==='A'),toP=chosen.filter(d=>correctionTarget(person.days[d].mark)==='P');
  const tick=(list,on)=>setPicked(on?[...new Set([...picked,...list])]:picked.filter(d=>!list.includes(d)));
  const run=async(what,fn)=>{setBusy(what);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy('');}};
  const submit=()=>run('save',async()=>{
   const items=[...toA.map(date=>({date,number:person.number,to:'A',reason:reasonA,remark})),...toP.map(date=>({date,number:person.number,to:'P',reason:reasonP,remark}))];
   const answer=await ask('/api/final-roster/correction/many',{method:'POST',body:JSON.stringify({site,items})});
-  setPicked([]);setRemark('');setOtp('');
+  setPicked([]);setRemark('');setOtp('');setDone(null);
   if(answer.waiting)setAsked(answer.waiting);
   if(answer.saved.length||!answer.waiting)onChanged(`${answer.saved.length} day${answer.saved.length===1?'':'s'} of ${person.name} made Absent${locked?', waiting for the re-run of the month\'s salary':''}.${answer.waiting?` ${answer.waiting.count} day${answer.waiting.count===1?'':'s'} wait for the OTP of ${CORRECTION_OTP_NAME}.`:''}`);
  });
- const verify=()=>run('verify',async()=>{
-  const answer=await ask('/api/final-roster/correction/verify',{method:'POST',body:JSON.stringify({id:asked.id,otp})});
-  setAsked(null);setOtp('');onChanged(`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} of ${person.name} made Present with the OTP of ${CORRECTION_OTP_NAME}${locked?', waiting for the re-run of the month\'s salary':''}.${resultNote(answer)}`);
- });
+ // The OTP was taken: the box goes at once and the result is said here, beside it, while the roster is read again.
+ const verified=answer=>{
+  const message=`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} of ${person.name} made Present with the OTP of ${CORRECTION_OTP_NAME}${locked?', waiting for the re-run of the month\'s salary':''}.${resultNote(answer)}`;
+  setAsked(null);setOtp('');setDone({text:message,reread:true});onChanged(message);
+ };
  const group=(title,list)=>list.length>0&&<fieldset className="fr-correct-days"><legend>{title} <button type="button" onClick={()=>tick(list,!list.every(d=>picked.includes(d)))}>{list.every(d=>picked.includes(d))?'Clear all':'Tick all'}</button></legend>
   {list.map(d=><label key={d}><input type="checkbox" checked={picked.includes(d)} onChange={e=>tick([d],e.target.checked)}/> {shortDate(d)} · {showMark(person.days[d].mark)}</label>)}</fieldset>;
  const ready=chosen.length>0&&(!toA.length||reasonA)&&(!toP.length||reasonP);
@@ -347,12 +394,8 @@ function CorrectDay({ask,person,site,locked,requests=[],onChanged}){
    <p className="am-note">The trip card and the punches are not changed; your name, the time, the reason and the remark are kept with every day.</p>
    <button type="submit" disabled={Boolean(busy)||!ready}>{busy==='save'?'Saving…':!chosen.length?'Tick the days':toP.length?`${toA.length?`Make ${toA.length} Absent and s`:'S'}end one OTP for ${toP.length} day${toP.length===1?'':'s'}`:`Make ${toA.length} day${toA.length===1?'':'s'} Absent`}</button>
   </form>}
-  {asked&&<form className="am-form" onSubmit={e=>{e.preventDefault();void verify();}}>
-   <h2>Enter the OTP of {CORRECTION_OTP_NAME} · {asked.items.length} day{asked.items.length===1?'':'s'} Absent to Present</h2>
-   <p className="am-note">One OTP was sent to {CORRECTION_OTP_NAME} only, either may give it ({(asked.channels||[]).join(', ')||'Telegram'}) for: {asked.items.map(item=>shortDate(item.date)).join(', ')}. It is valid {CORRECTION_OTP_MINUTES} minutes{asked.expiresAt?`, until ${new Date(asked.expiresAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} IST`:''}. Nothing changes until it is entered.</p>
-   <div className="am-grid"><label>OTP (6 digits)<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label></div>
-   <button type="submit" disabled={Boolean(busy)||otp.length!==6}>{busy==='verify'?'Checking…':`Make ${asked.items.length} day${asked.items.length===1?'':'s'} Present`}</button>
-  </form>}
+  {done&&<p className="am-notice fr-otp-done" role="status"><strong>{done.text}</strong>{done.reread?REREAD_NOTE:''}</p>}
+  {asked&&<CorrectionOtpBox key={asked.id} ask={ask} waiting={asked} site={site} oneLine onDone={verified} onWaiting={setAsked} onCancelled={()=>{setAsked(null);setDone({text:'The request was cancelled. Nothing was changed.'});}}/>}
   {error&&<p className="cr-error" role="alert">{error}</p>}
  </>;
 }
@@ -365,9 +408,13 @@ function CorrectMany({ask,roster,site,onChanged}){
  const people=roster.people||[],days=roster.days||[],requests=roster.correctionRequests||[];
  const batches=useMemo(()=>{const by=new Map();for(const r of requests){const id=r.batch||r.id;if(!by.has(id))by.set(id,{id,expiresAt:r.expiresAt,channels:r.channels,by:r.by,items:[]});by.get(id).items.push(r);}return [...by.values()];},[requests]);
  const [mode,setMode]=useState('date'),[date,setDate]=useState(''),[to,setTo]=useState('A'),[picked,setPicked]=useState([]),[find,setFind]=useState('');
- const [reason,setReason]=useState(''),[remark,setRemark]=useState(''),[sheet,setSheet]=useState(null),[asked,setAsked]=useState(null),[otp,setOtp]=useState('');
+ const [reason,setReason]=useState(''),[remark,setRemark]=useState(''),[sheet,setSheet]=useState(null);
  const [busy,setBusy]=useState(''),[error,setError]=useState('');
- const waiting=asked||batches[0]||null;
+ // Every request still waiting for its OTP has its own box: the ones the roster read lists and the ones this screen just
+ // asked or sent again (local). A request passed or cancelled here (gone) leaves at once, before the roster is read again.
+ const [local,setLocal]=useState({}),[gone,setGone]=useState([]),[done,setDone]=useState(null);
+ const open=[...Object.values(local),...batches.filter(b=>!local[b.id])].filter(b=>!gone.includes(b.id));
+ const keep=waiting=>setLocal(now=>({...now,[waiting.id]:waiting}));
  const able=useMemo(()=>date?peopleToChange(people,date,to):[],[people,date,to]);
  const shown=able.filter(p=>!find.trim()||(p.employeeId+' '+p.name).toLowerCase().includes(find.trim().toLowerCase()));
  const chosen=picked.filter(number=>able.some(p=>p.number===number));
@@ -375,14 +422,14 @@ function CorrectMany({ask,roster,site,onChanged}){
  const run=async(what,fn)=>{setBusy(what);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy('');}};
  const send=items=>run('save',async()=>{
   const answer=await ask('/api/final-roster/correction/many',{method:'POST',body:JSON.stringify({site,items:items.map(({date,number,to,reason,remark})=>({date,number,to,reason,remark}))})});
-  setPicked([]);setRemark('');setSheet(null);setOtp('');
-  if(answer.waiting)setAsked(answer.waiting);
+  setPicked([]);setRemark('');setSheet(null);setDone(null);
+  if(answer.waiting)keep(answer.waiting);
   onChanged(`${answer.saved.length} day${answer.saved.length===1?'':'s'} made Absent.${answer.waiting?` ${answer.waiting.count} day${answer.waiting.count===1?'':'s'} wait for the OTP of ${CORRECTION_OTP_NAME}.`:''}`);
  });
- const verify=()=>run('verify',async()=>{
-  const answer=await ask('/api/final-roster/correction/verify',{method:'POST',body:JSON.stringify({id:waiting.id,otp})});
-  setAsked(null);setOtp('');onChanged(`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} made Present with the OTP of ${CORRECTION_OTP_NAME}.${resultNote(answer)}`);
- });
+ const verified=(answer,waiting)=>{
+  const message=`${answer.corrections.length} day${answer.corrections.length===1?'':'s'} made Present with the OTP of ${CORRECTION_OTP_NAME}.${resultNote(answer)}`;
+  setGone(now=>[...now,waiting.id]);setDone({text:message,reread:true});onChanged(message);
+ };
  const readFile=event=>{
   const file=event.target.files?.[0];event.target.value='';if(!file)return;
   void run('read',async()=>{
@@ -395,13 +442,9 @@ function CorrectMany({ask,roster,site,onChanged}){
  const downloadTemplate=()=>downloadBlob(buildXlsxSheetsWorkbook('Final Attendance Correction Template',correctionTemplateSheets()),'Final-Attendance-Correction-Template.xlsx',{title:'Final Attendance Correction Template'});
  const sheetA=sheet?sheet.items.filter(i=>i.to==='A').length:0,sheetP=sheet?sheet.items.length-sheetA:0;
  return <div className="fr-many">
-  {waiting&&<form className="am-form" onSubmit={e=>{e.preventDefault();void verify();}}>
-   <h2>Enter the OTP of {CORRECTION_OTP_NAME} · {waiting.items.length} day{waiting.items.length===1?'':'s'} Absent to Present</h2>
-   <p className="am-note">One OTP was sent to {CORRECTION_OTP_NAME} only, either may give it ({(waiting.channels||[]).join(', ')||'Telegram'}){waiting.by?`, asked by ${waiting.by}`:''}. It is valid {CORRECTION_OTP_MINUTES} minutes{waiting.expiresAt?`, until ${new Date(waiting.expiresAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} IST`:''}. Nothing changes until it is entered.</p>
-   <ul className="fr-many-list">{waiting.items.slice(0,40).map(item=><li key={item.id||item.number+item.date}>{shortDate(item.date)} · CMPL{item.number} {item.name}</li>)}{waiting.items.length>40&&<li>… and {waiting.items.length-40} more</li>}</ul>
-   <div className="am-grid"><label>OTP (6 digits)<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></label></div>
-   <button type="submit" disabled={Boolean(busy)||otp.length!==6}>{busy==='verify'?'Checking…':`Make ${waiting.items.length} day${waiting.items.length===1?'':'s'} Present`}</button>
-  </form>}
+  {done&&<p className="am-notice fr-otp-done" role="status"><strong>{done.text}</strong>{done.reread?REREAD_NOTE:''}</p>}
+  {open.map(waiting=><CorrectionOtpBox key={waiting.id} ask={ask} waiting={waiting} site={site} onDone={verified} onWaiting={keep}
+   onCancelled={w=>{setGone(now=>[...now,w.id]);setDone(null);onChanged(`The request of ${w.items.length} day${w.items.length===1?'':'s'} was cancelled. Nothing was changed.`);}}/>)}
   <div className="am-form">
    <h2>Change many people · {site}</h2>
    {roster.locked&&<p className="cr-refused">{WAITS_FOR_RERUN}</p>}
@@ -452,7 +495,7 @@ function CorrectMany({ask,roster,site,onChanged}){
 
 // Every Present / Absent change of the month, newest first: who asked, the reason and remark, and whose OTP made an
 // Absent day Present. A change replaced later, an OTP not entered and a cancelled request all stay here for audit.
-const CHANGE_STATE={live:'In force',sent:'Waiting for the OTP',cancelled:'Cancelled (asked again)',replaced:'Replaced later'};
+const CHANGE_STATE={live:'In force',sent:'Waiting for the OTP',cancelled:'Cancelled (asked again, or cancelled)',replaced:'Replaced later'};
 function CorrectionAudit({ask,month,site,ReportSection}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[here,setHere]=useState(Boolean(site));
  useEffect(()=>{
@@ -495,6 +538,8 @@ function Holidays({ask,list,onChanged}){
  const [marked,setMarked]=useState(null),[markedError,setMarkedError]=useState('');
  const [name,setName]=useState(''),[picked,setPicked]=useState({}),[second,setSecond]=useState({}),[removing,setRemoving]=useState(''),[reason,setReason]=useState('');
  const [otps,setOtps]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ // A request whose OTP was taken leaves at once, with the result where its box was: the page's list is read again behind it.
+ const [settled,setSettled]=useState([]),[said,setSaid]=useState(''),[otpError,setOtpError]=useState('');
  // Read again whenever the page's list is read again (a holiday asked, sanctioned or removed).
  useEffect(()=>{
   let live=true;
@@ -517,6 +562,15 @@ function Holidays({ask,list,onChanged}){
   try{const answer=await ask(url,options);setName('');setPicked({});setSecond({});setRemoving('');setReason('');onChanged(typeof message==='function'?message(answer):message);}
   catch(e){setError(e.message);}finally{setBusy(false);}
  };
+ const verify=async w=>{
+  setBusy(true);setError('');setOtpError('');setSaid('');
+  try{
+   const answer=await ask('/api/final-roster/holidays/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})});
+   const message=(answer.action==='remove'?`Holiday removed: ${answer.name}.`:`Holiday sanctioned: ${answer.name} for ${answer.holidays.length} site${answer.holidays.length===1?'':'s'}.`)+resultNote(answer);
+   setSettled(now=>[...now,w.id]);setOtps(now=>({...now,[w.id]:''}));setSaid(message);onChanged(message);
+  }catch(e){setOtpError(e.message);}finally{setBusy(false);}
+ };
+ const open=waiting.filter(w=>!settled.includes(w.id));
  const sentTo=`The OTP is sent only to ${PH_OTP_NAME} (either may give it) and is valid ${PH_OTP_MINUTES} minutes. Once sanctioned, the result goes as a PDF on Telegram to Mohit and Manish Chadda, Rohit Karade and the Site HR, Office HR and RHR of every site it covers.`;
  return <div className="am-form fr-ph">
   <h2>PH Master · public holidays</h2>
@@ -533,8 +587,10 @@ function Holidays({ask,list,onChanged}){
       {removing===h.id&&<span className="fr-remove"><input value={reason} maxLength={500} placeholder={`Why (at least ${REASON_MIN} letters)`} onChange={e=>setReason(e.target.value)}/>
        <button type="button" disabled={busy||reason.trim().length<REASON_MIN} onClick={()=>void send('/api/final-roster/holidays/'+h.id,{method:'DELETE',body:JSON.stringify({reason})},`OTP sent to ${PH_OTP_NAME}. The holiday of ${shortDate(h.date)} stays until the OTP is entered.`)}>Send OTP to remove</button></span>}</>}</td></tr>)}</tbody></table>
    :<p className="am-note">No public holiday is marked yet.</p>)}
-  {waiting.length>0&&<div className="fr-ph-waiting"><h3>Waiting for the OTP of {PH_OTP_NAME}</h3>
-   {waiting.map(w=><form key={w.id} className="fr-ph-otp" onSubmit={e=>{e.preventDefault();void send('/api/final-roster/holidays/verify',{method:'POST',body:JSON.stringify({id:w.id,otp:otps[w.id]||''})},answer=>(answer.action==='remove'?`Holiday removed: ${answer.name}.`:`Holiday sanctioned: ${answer.name} for ${answer.holidays.length} site${answer.holidays.length===1?'':'s'}.`)+resultNote(answer));}}>
+  {said&&<p className="am-notice fr-otp-done" role="status"><strong>{said}</strong> The list of holidays and the roster are being read again now. Nothing more needs to be done.</p>}
+  {otpError&&<p className="cr-error" role="alert">{otpError}</p>}
+  {open.length>0&&<div className="fr-ph-waiting"><h3>Waiting for the OTP of {PH_OTP_NAME}</h3>
+   {open.map(w=><form key={w.id} className="fr-ph-otp" onSubmit={e=>{e.preventDefault();void verify(w);}}>
     <p><strong>{w.action==='remove'?'Remove':'New holiday'}: {w.name}</strong> · asked by {w.by} on {stamp(w.at)} · OTP valid till {stamp(w.expiresAt)}{w.reason?` · Reason: ${w.reason}`:''}</p>
     <ul className="fr-many-list">{w.items.map(item=><li key={item.scope+item.date}>{holidayScopeLabel(item.scope)} · {fullDate(item.date)} · {weekday(item.date)}{item.second?` · second holiday there${item.also?', besides '+item.also:''}`:''}</li>)}</ul>
     <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={otps[w.id]||''} onChange={e=>setOtps(now=>({...now,[w.id]:e.target.value.replace(/\D/g,'')}))}/></label>
