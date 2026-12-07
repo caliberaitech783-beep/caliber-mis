@@ -1178,13 +1178,14 @@ Owner, 7 December 2026. Found while checking the Batch Status release on live: e
 - **Checked on live after the release** (7 Dec 2026, commit `1eb71201`, live 34 minutes after the push; read only, nothing sent): as an MIS administrator the two reads of the message box answered 200 (no announcement and no message waiting, so no old announcement came up), User Sessions drew Announce to all users and Message on the sessions that were online, and the screen asked for neither remote assistance nor returned corrections. Two other reads are still refused once at each page opening, `/api/me/profile` and `/api/user-activity`; they were not looked into.
 - `test/mis-announcements-access.test.mjs` (every address the message box asks for is one an MIS login may ask; the two reads an MIS screen no longer asks for) and `test/user-session-messages.test.mjs` (the requests behind `requireSession` / `requireSuper` with the MIS login list, `requireAdministrator` and the handlers, each from the server's own source: who sends, who reads and closes, a slip in the list) check it; `test/user-session-force-close.test.mjs` and `test/user-session-access.test.mjs` were brought in line.
 
-# TDS fixed for one person and month (6 December 2026)
+# TDS fixed every month for five people (6–7 December 2026)
 
 Owner, 6 December 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855"; asked which month, he chose the November 2026 salary.
 
-- `FIXED_TDS` in `shared/salary-calc.mjs` (month → employee number → rupees; CMPL = CMLL = leading zeros): `salaryLine` takes that TDS instead of the year-to-date rule and marks the line `tdsFixed`. Salary Processing passes `number`. Every other person and month is unchanged.
-- The month must be calculated (or re-run) for the saved sheet to carry it. Later months read the ₹1,820 from the saved calculation as TDS already deducted.
-- `test/salary-fixed-tds.test.mjs` checks it. Add a line only on the owner's word.
+- **Every month, five people** (owner, 7 December 2026, with his sheet for Nov-26: "I need the TDS for this users to be hard coded to be deducted monthly"): CMPL18114 Virat Singh ₹3,120, CMPL7855 Grijesh Kumar Jha ₹1,820, CMPL19310 Jainendra Singh ₹3,900, CMPL14119 Ashish Kumar Thakur ₹23,907, CMPL8445 Nikhil Kamalkishor Karwa ₹39,650. This replaces "November 2026 only" for CMPL7855.
+- `FIXED_TDS` in `shared/salary-calc.mjs` (employee number → rupees; CMPL = CMLL = leading zeros), from `FIXED_TDS_FROM` (`2026-11`) with no end month: `salaryLine` takes that TDS instead of the year-to-date rule and marks the line `tdsFixed`. Salary Processing passes `number`. Every other person, and every month before November 2026, is unchanged. The tax panel still shows the year's tax and the balance the fixed TDS leaves.
+- A month must be calculated (or re-run) for the saved sheet to carry it; a sheet saved before keeps the TDS it was saved with.
+- `test/salary-fixed-tds.test.mjs` checks it. Add, change or end a line only on the owner's word.
 
 # Category transfer on Machine Roster (7 December 2026)
 
