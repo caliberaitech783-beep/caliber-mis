@@ -12,3 +12,8 @@
 .previous-readings-gap select,.previous-readings-gap input{min-width:16rem;max-width:100%}
 .previous-readings-gap button{margin-left:0}
 .previous-readings-gap small{flex-basis:100%;color:#8a5a00}
+
+.previous-readings-unloading{margin:8px 0;padding:10px 12px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb}
+.previous-readings-unloading p{margin:0 0 6px}
+.previous-readings-unloading label{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
+.previous-readings-unloading small{display:block;margin-top:6px}

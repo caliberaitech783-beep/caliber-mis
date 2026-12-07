@@ -27,7 +27,7 @@ import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs'
 import {normalizeManualDetails} from '../../shared/manual-log-book-details.mjs';
 import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {withoutEstimatedTimes} from '../../shared/trip-time-estimate.mjs';
-import {assertTripsFinished} from '../rules/vlb-unfinished-trip.mjs';
+import {assertTripsFinished,addManualUnloading,openTripBefore,openTripAnswer} from '../rules/vlb-unfinished-trip.mjs';
 import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
 import {assertNoCrossCardOverlap} from '../rules/cross-card-overlap.mjs';
 import {registerMeterFault,attachMeterFaultApproval} from './vlb-meter-fault.mjs';
@@ -187,7 +187,7 @@ const timeMode=input.timeMode==='without'?'without':'with';
    const loadingTime=timeMode==='with'?text(row.loadingTime,8):'',unloadingTime=timeMode==='with'?text(row.unloadingTime,8):'';
    if(timeMode==='with')for(const [label,value] of [['loading',loadingTime],['unloading',unloadingTime]])if(value&&!validTripTime(value))fail(`Trip row ${index+1} ${label} time ${value} is invalid. ${CLOCK_TIME_RULE}`);
    if(timeMode==='with'&&!validTripTimes({loadingTime,unloadingTime}))fail('Enter at least one valid loading or unloading time for each trip.');
-   return {...tripSourceFields(row),equipmentName,originalEquipmentName:text(row.originalEquipmentName||row.equipmentNotation?.original||row.equipmentName),...(row.equipmentId?{equipmentId:text(row.equipmentId)}:{}),...(row.equipmentSite?{equipmentSite:text(row.equipmentSite)}:{}),loadingTime,unloadingTime,tripCount,...(row.masterJob===true?{masterJob:true}:{}),...(row.workOrderId?{workOrderId:String(number(row.workOrderId,'Trip Work Order',{integer:true}))}:{}),...(row.jobType?{jobType:text(row.jobType,500)}:{}),...(row.remark?{remark:text(row.remark,2000)}:{}),...(row.timeEstimates?{timeEstimates:row.timeEstimates}:{}),...(timeMode==='with'&&row.writtenLoadingTime?{writtenLoadingTime:text(row.writtenLoadingTime,8)}:{}),...(timeMode==='with'&&row.writtenUnloadingTime?{writtenUnloadingTime:text(row.writtenUnloadingTime,8)}:{}),...(row.equipmentProvenance&&row.equipmentName===row.equipmentProvenance.value?{equipmentSource:'previous-shift',equipmentProvenance:row.equipmentProvenance}:{}),durationMinutes:timeMode==='with'&&loadingTime&&unloadingTime?timeGapMinutes(loadingTime,unloadingTime):null};
+   return {...tripSourceFields(row),equipmentName,originalEquipmentName:text(row.originalEquipmentName||row.equipmentNotation?.original||row.equipmentName),...(row.equipmentId?{equipmentId:text(row.equipmentId)}:{}),...(row.equipmentSite?{equipmentSite:text(row.equipmentSite)}:{}),loadingTime,unloadingTime,tripCount,...(row.manualUnloading===true&&!loadingTime&&unloadingTime?{manualUnloading:true}:{}),...(row.masterJob===true?{masterJob:true}:{}),...(row.workOrderId?{workOrderId:String(number(row.workOrderId,'Trip Work Order',{integer:true}))}:{}),...(row.jobType?{jobType:text(row.jobType,500)}:{}),...(row.remark?{remark:text(row.remark,2000)}:{}),...(row.timeEstimates?{timeEstimates:row.timeEstimates}:{}),...(timeMode==='with'&&row.writtenLoadingTime?{writtenLoadingTime:text(row.writtenLoadingTime,8)}:{}),...(timeMode==='with'&&row.writtenUnloadingTime?{writtenUnloadingTime:text(row.writtenUnloadingTime,8)}:{}),...(row.equipmentProvenance&&row.equipmentName===row.equipmentProvenance.value?{equipmentSource:'previous-shift',equipmentProvenance:row.equipmentProvenance}:{}),durationMinutes:timeMode==='with'&&loadingTime&&unloadingTime?timeGapMinutes(loadingTime,unloadingTime):null};
  }):[];
  if(noTrips&&trips.length)fail(NO_TRIP_VEHICLE_MESSAGE);
  trips.forEach((row,index)=>{row.gapMinutes=timeMode==='with'?interTripGap(trips,index):null});
@@ -298,6 +298,12 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  }
  // Trip times are saved on the shift's clock (owner, 17 Nov 2026): "12:50" written on a Shift C card is saved as 00:50,
  // and the written time stays on the row. The minutes of each row and the gap between rows follow the saved times.
+ // Owner, 7 Dec 2026 (Sl. No. 8): the unloading time of the previous card's open trip, typed by MIS when it is not on
+ // this card, becomes the first row (server/rules/vlb-unfinished-trip.mjs) before the times are judged.
+ if(kind==='vehicle'&&await addManualUnloading(client,data,input,{recordId})){
+  data.trips.forEach((row,index)=>{row.gapMinutes=interTripGap(data.trips,index);});
+  data.totalRecords=data.trips.length;data.endingTrips=data.trips.reduce((sum,row)=>sum+(row.unloadingTime?row.tripCount:0),0);
+ }
  if(kind==='vehicle'&&data.timeMode==='with'){
   const read=cardOnShiftClock(data);
   if(read!==data){data.trips=read.trips;data.trips.forEach((row,index)=>{row.durationMinutes=row.loadingTime&&row.unloadingTime?timeGapMinutes(row.loadingTime,row.unloadingTime):null;row.gapMinutes=interTripGap(data.trips,index);});}
@@ -460,7 +466,9 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerShiftAttendance(app,{pool,protect:[requireSession,attendanceAccess,batchScope],ensureBooks:ensure});
  registerProductionReports(app,{pool,protect,ensureBooks:ensure});
  registerMeterContinuityReport(app,{pool,protect,ensureBooks:ensure});
- registerPreviousReadings(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure,assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site)});
+ registerPreviousReadings(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure,assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site),
+  // Sl. No. 8: the open trip the vehicle's previous card ends with, so the screen can ask for its unloading time.
+  extra:async({kind,assetId,bookDate,shift,exclude})=>kind==='vehicle'?{openTrip:openTripAnswer(await openTripBefore(pool,{assetId,bookDate,bookShiftCode:shift,timeMode:'without'},{recordId:exclude||null}))}:{}});
  registerMeterGapReasons(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure});
  registerBatchStatusReport(app,{pool,protect,ensureBooks:ensure,lane});
  registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});
