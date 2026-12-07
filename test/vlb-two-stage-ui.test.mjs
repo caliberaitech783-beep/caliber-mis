@@ -26,7 +26,7 @@ const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??'
 
 async function compile(file,scope,names){
  scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
- scope={activeWorkOrders,WorkOrderJobSelect:()=>null,...scope};
+ scope={activeWorkOrders,WorkOrderJobSelect:()=>null,PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},...scope};
  scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,RELIEF_CARD_HINT,secondOperatorOf,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
@@ -60,7 +60,7 @@ test('ELB has Working and Breakdown details tabs and fetches Pulse for each mach
  let tree=render();assert.equal(button(tree,'Next').props.disabled,true,'waits for Pulse instead of treating pending data as zero');
  await new Promise(setImmediate);tree=render();let html=renderToStaticMarkup(tree);
  assert.match(calls[0].url,/\/breakdowns\?manualShift=$/,'Jayant uses the batch Shift Master duration for the Pulse lookup');
- assert.deepEqual(nodes(tree,n=>n.props.role==='tab').map(n=>n.props.children),['Working',['Breakdown details',' (1)'],'Previous ELB entries']);
+ assert.deepEqual(nodes(tree,n=>n.props.role==='tab').map(n=>n.props.children),['Working',['Breakdown details',' (1)'],'Previous ELB entries',['Previous readings','']]);
  assert.equal(nodes(tree,n=>n.props['aria-label']==='Shift status').length,0,'the six status selectors are removed');
  assert.match(html,/Caliber ID/);assert.match(html,/Select Caliber ID/);assert.match(html,/C5 · Ramesh/);assert.doesNotMatch(html,/C6|Other site employee/);
  assert.match(html,/1.500/);assert.match(html,/Hydraulic leak/);assert.match(html,/BD-1/);

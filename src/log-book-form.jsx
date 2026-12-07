@@ -4,6 +4,7 @@ import {lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY} from '../shared/duty-s
 import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 import {isJayantSite} from '../shared/site-shift-hours.mjs';
 import './log-book-readability.css';
+import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious} from './previous-readings.jsx';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {resolveTripEquipment,validateTripEquipment} from '../shared/trip-equipment-validation.mjs';
 import {vlbEntryFields,sameVlbEntryContext,withLmvEntrySite} from './vlb-entry-context.mjs';
@@ -178,6 +179,14 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
  const siteEmployees=logBookEmployees(options?.employees,form.location,form.bookDate);
 
  const asset=options?.assets.find(row=>row.id===String(form.assetId));
+ // A new manual card opens at its machine's previous closing (shared/previous-readings.mjs). A saved card and a scanned
+ // card keep their own opening.
+ const readingMeters=vehicle?[{label:'KMR',opening:'openingKmr',closing:'closingKmr'},{label:'HMR',opening:'openingHmr',closing:'closingHmr'}]:[{label:'HMR',opening:'openingHmr',closing:'closingHmr'}];
+ const previousReadings=usePreviousReadings({token:session.token,kind,assetId:form.assetId,bookDate:form.bookDate,location:form.location,
+  shift:bookShiftCode(form.bookShiftCode)||bookShiftCode(form.cardShift)||bookShiftCode(vlbBatch?.shift)||bookShiftCode(form.manualShift)||bookShiftCode(baseShift?.shiftCode)||bookShiftCode(baseShift?.name),
+  enabled:editing&&!saved&&!initialRecord&&!inlineEdit&&!form.scanCardId});
+ const useReading=(key,value)=>{setForm(current=>({...current,[key]:value}));setSuccess('');};
+ useOpeningFromPrevious(previousReadings,form,useReading);
  // Water Tanker, Diesel Tanker, Service Van, Shift Van, Bus and LMV carry no trips: no trip rows, HMR and KMR both
  // required (owner, 24 Nov 2026; shared/equipment-kind.mjs isNoTripVehicle).
  const noTrips=vehicle&&Boolean(asset?.noTrips||lmv);
@@ -308,6 +317,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 {replacedHmr&&<Field label="Actual working hours" hint="HMR meter replaced during the shift"><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}
 <Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR"><output>{fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR"><output>{fixed(hmr)}</output></Field>
      </div></section>
+     <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={useReading} door={asset?.door} disabled={working}/>
 
      {assetMessage&&<div className="logbook-message logbook-master-help" role="status"><p>{assetMessage}</p><a href="?page=master-sync" target="_blank" rel="noopener noreferrer">Open master sync</a></div>}
      </fieldset>

@@ -70,6 +70,9 @@ export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={}
  const source=draft.openingMeterCarryover;
  const next={...draft};
  const values={};
+ // Openings carried from the previous card on an earlier read. They follow that card: when its closing is corrected
+ // (105 to 100) or an earlier-missing card is saved, the carried opening changes with it (7 Dec 2026).
+ const carried=[];
  const hours=[8,9,12].includes(Number(context.shiftHours))?Number(context.shiftHours):
   CARD_SHIFTS[normalizeCardShift(context.cardShift)]?.hours??Infinity;
  const fits=(field,value)=>fitsClosing(field,value,draft,hours);
@@ -77,12 +80,12 @@ export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={}
   if(source?.values?.[field]===undefined||String(source.values[field])!==String(draft[field]))continue;
   // Recover existing review drafts where a previous card displaced the scanned value.
   if(!source.version&&fits(field,extraction[field]))next[field]=extraction[field];
-  else if(source.identity===identity&&fits(field,draft[field]))values[field]=draft[field];
+  else if(source.identity===identity&&fits(field,draft[field])){values[field]=draft[field];carried.push(field);}
   else next[field]=reading(extraction[field])?extraction[field]:'';
  }
  const candidates=openingFields.filter(field=>values[field]===undefined&&
   (!reading(next[field])||(String(extraction[field])===String(next[field])&&!fits(field,next[field]))));
- if(candidates.length&&/^[1-9]\d{0,17}$/.test(assetId)&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&shift){
+ if((candidates.length||carried.length)&&/^[1-9]\d{0,17}$/.test(assetId)&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&shift){
   const rows=await readRows(client,assetId,date,sites);
   const previous=rows.map(row=>{
    const rank=shiftOrder[vlbRecordShift(row)]||0;
@@ -98,6 +101,7 @@ export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={}
    .sort((a,b)=>b.row.date.localeCompare(a.row.date)||b.rank-a.rank||b.lastTrip-a.lastTrip)[0]?.row;
   const filled=candidates.filter(field=>fits(field,previous?.[field]));
   for(const field of filled)next[field]=values[field]=previous[field];
+  for(const field of carried)if(reading(previous?.[field])&&String(previous[field])!==String(next[field])&&fits(field,previous[field]))next[field]=values[field]=previous[field];
   for(const key of ['meterReviewFields','extractionReviewFields']){
    if(filled.length&&Array.isArray(next[key]))next[key]=next[key].filter(field=>!filled.includes(field));
   }

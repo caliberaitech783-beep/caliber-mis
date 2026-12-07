@@ -15,6 +15,7 @@ import {displaySiteName} from '../shared/region-scope.mjs';
 const read=file=>readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
 async function compile(file,scope,names){
  const source=read(file).replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
+ scope={PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},...scope};
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
  return new Function(...Object.keys(scope),code+';return {'+names.join(',')+'}')(...Object.values(scope));
 }
