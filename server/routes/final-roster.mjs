@@ -1129,12 +1129,12 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
  }));
  app.post('/api/final-roster/correction/resend',...protect,wrap(async(req,res)=>{
   const result=await roster.resendCorrection({id:req.body?.id,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)});
-  audit(req,'Send the OTP of an Absent to Present request again',`${result.site} ${result.waiting.count} days`,{request:result.waiting.id,sentTo:result.waiting.sentTo,days:result.waiting.items.map(d=>`${d.date} CMPL${d.number}`)});
+  audit(req,'Send the OTP of an Absent to Present request again',`${result.site} ${result.waiting.count} days`,{reference:result.waiting.id,sentTo:result.waiting.sentTo,days:result.waiting.items.map(d=>`${d.date} CMPL${d.number}`)});
   res.json(result);
  }));
  app.post('/api/final-roster/correction/cancel',...protect,wrap(async(req,res)=>{
   const result=await roster.cancelCorrection({id:req.body?.id,...who(req),allowed:site=>siteAllowed(req.logBookScope,site)});
-  audit(req,'Cancel an Absent to Present request waiting for the OTP',`${result.site} ${result.cancelled} days`,{request:result.id,days:result.days});
+  audit(req,'Cancel an Absent to Present request waiting for the OTP',`${result.site} ${result.cancelled} days`,{reference:result.id,days:result.days});
   res.json(result);
  }));
  app.post('/api/final-roster/correction/pay',...protect,wrap(async(req,res)=>{
