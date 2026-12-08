@@ -12,6 +12,7 @@ import {CORRECTION_REASONS} from '../shared/roster-correction.mjs';
 import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {gatePassCut,paidShare,personalPass,creditHolidays,lastDayBefore} from '../shared/final-roster.mjs';
 import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
+import {cleanDeputations} from '../shared/hr-deputations.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {setStaffOtPaid} from '../shared/ot-switch.mjs';
@@ -223,8 +224,8 @@ const fixture=async()=>{
  // node-postgres runs a parameterless text of several statements at once (the schema); PGlite's query does not.
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
- const erpDates=new Map(),clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},paid={reason:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]};
- const roster=createFinalRoster({pool,now:()=>clock.now,salaryApproved:async()=>salarySheet.approved,monthPaid:async()=>paid.reason,
+ const erpDates=new Map(),clock={now:Date.parse('2026-12-02T06:00:00Z')},extraPunches=[],otps=[],reads=[],machine={asked:true,connected:true,error:''},salarySheet={approved:''},paid={reason:''},hrLeave={leaves:[],ods:[],vtc:undefined,gatePasses:undefined,gatePassRule:undefined,fail:'',asked:[]},dep={list:[]};
+ const roster=createFinalRoster({pool,now:()=>clock.now,deputations:async()=>dep.list,salaryApproved:async()=>salarySheet.approved,monthPaid:async()=>paid.reason,
   attendanceRead:async read=>{reads.push(read);return {otDuties:[...DUTIES,{...vlb('2026-11-12','S1',9),site:'Sasti OC',siteKey:'sasti ob'}],attendanceEquipment:PRESENCE};},
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob'],...(erpDates.has(p.number)?{joinedOn:erpDates.get(p.number)}:{})}]]),['9999',[{number:'9999',name:'Left Person',designation:'Helper',master:'Employee master',listed:false,siteKeys:['majri ob']}]]])}),
   readPunches:async()=>({days:[...PUNCHES,...extraPunches].map(p=>({...p,site:'Majri OC',source:'machine'})),machine,imported:{asked:true,lines:0}}),
@@ -232,7 +233,7 @@ const fixture=async()=>{
   hrLeaveOd:async range=>{hrLeave.asked.push(range);if(hrLeave.fail)throw new Error(hrLeave.fail);return {leaves:hrLeave.leaves,ods:hrLeave.ods,vtc:hrLeave.vtc,gatePasses:hrLeave.gatePasses,gatePassRule:hrLeave.gatePassRule,holidays:hrLeave.holidays,joinings:hrLeave.joinings};},
   approvers:async()=>[{level:4,scope:'*',login:'director.one'},{level:3,scope:'WCL',login:'rhr.wcl'}],
   deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
- return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,paid,hrLeave,erpDates,hr:{login:'hr.one',name:'HR One'}};
+ return {db,pool,roster,clock,extraPunches,otps,reads,machine,salarySheet,paid,hrLeave,erpDates,dep,hr:{login:'hr.one',name:'HR One'}};
 };
 // PH Master (owner, 4 Dec 2026): a holiday enters the calendar only with the OTP sent to Mohit Chadda.
 const oneHoliday=body=>({name:body.name,items:[{scope:body.scope,date:body.date}]});
@@ -644,4 +645,25 @@ test('the live roster of December reads 30 November for a PH on 1 December, and 
  assert.ok(reads.some(r=>r.from==='2026-11-01'),'November is read, live while it is not locked');
  const mark=number=>live.people.find(p=>p.number===number).days['2026-12-01'].mark;
  assert.deepEqual([mark('2602'),mark('2711')],['PH-P','A'],'Anita punched on 30 Nov: paid; Santosh did not: not paid');
+});
+
+test('working at another site (HR Pulse, 8 Dec 2026): the duty at the work site counts at home on the dates of the entry, and is left out of the work site',async t=>{
+ const {db,roster,reads,dep}=await fixture();
+ t.after(()=>db.close());
+ const before=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ assert.equal(before.people.find(p=>p.number==='8812').days['2026-11-12'].mark,'A','with no entry a duty at Sasti does not count at Majri');
+ const sastiBefore=await roster.siteRoster({site:'Sasti OC',month:'2026-11'});
+ assert.ok(sastiBefore.people.some(p=>p.number==='8812'),'with no entry Sasti lists him for the day driven there');
+ dep.list=cleanDeputations([{number:'8812',employeeCode:'CMLL8812',name:'Ramesh Yadav',homeSite:'Majri OB',workSite:'Sasti OB',from:'2026-11-12',to:'2026-11-12'}]);
+ reads.length=0;
+ const home=await roster.siteRoster({site:'Majri OC',month:'2026-11'});
+ assert.deepEqual(reads[0].scope,{sites:['majri ob','sasti ob']},'the cards of the work site are read too');
+ const ramesh=home.people.find(p=>p.number==='8812');
+ assert.equal(ramesh.days['2026-11-12'].mark,'P','his Sasti duty of 12 Nov counts at Majri');
+ assert.equal(ramesh.days['2026-11-02'].mark,'P','his own duties are as before');
+ const work=await roster.siteRoster({site:'Sasti OC',month:'2026-11'});
+ assert.ok(!work.people.some(p=>p.number==='8812'),'Sasti leaves his duty of 12 Nov out');
+ // An entry of other dates changes nothing on 12 Nov.
+ dep.list=cleanDeputations([{number:'8812',homeSite:'Majri OB',workSite:'Sasti OB',from:'2026-11-13',to:'2026-11-20'}]);
+ assert.equal((await roster.siteRoster({site:'Majri OC',month:'2026-11'})).people.find(p=>p.number==='8812').days['2026-11-12'].mark,'A');
 });

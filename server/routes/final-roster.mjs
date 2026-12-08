@@ -39,6 +39,7 @@ import {sanctionResultLogins,holidayResultRecord,holidayResultFileName,holidayRe
 import {buildHolidayResultPdf,buildCorrectionResultPdf,buildCorrectionRequestPdf} from '../services/pay-list-pdf.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
+import {hrDeputations,dutySiteRule} from '../../shared/hr-deputations.mjs';
 import {personChanges} from '../../shared/salary-rerun.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
@@ -121,7 +122,8 @@ const monthBefore=month=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month
 //   too (owner, 5 Dec 2026); the locked snapshot is not changed, they wait for the re-run of the month (waitingForRerun).
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
  deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',monthPaid=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now()),
- sendPdf=null,buildHolidayPdf=buildHolidayResultPdf,buildCorrectionPdf=buildCorrectionResultPdf,buildRequestPdf=buildCorrectionRequestPdf,noPhFor=null}){
+ sendPdf=null,buildHolidayPdf=buildHolidayResultPdf,buildCorrectionPdf=buildCorrectionResultPdf,buildRequestPdf=buildCorrectionRequestPdf,noPhFor=null,
+ deputations=async()=>hrDeputations()}){
  let schema=null;
  const ensure=()=>schema??=pool.query(FINAL_ROSTER_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -270,7 +272,13 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  // keep: people ({number,name,designation}) of a month already locked: listed even when Employee Master no longer lists them
  // here, and never left out as settled elsewhere (a re-run reads the month with the people it was locked with).
  async function liveRoster({site,siteKey,month,range},{keep=[]}={}){
-  const day=today(),to=range.to<day?range.to:day,scope={sites:[siteKey]};
+  const day=today(),to=range.to<day?range.to:day;
+  // Working at another site (HR Pulse, owner 8 Dec 2026; shared/hr-deputations.mjs): this site's people working at another
+  // site have their duties there credited here on the dates of their entry (that site's cards are read too), and a person
+  // of another site working here has his duties here left out on those dates. With no entry the rule is the old one.
+  const entries=(await deputations().catch(()=>[])).filter(d=>d.from<=range.to&&d.to>=range.from);
+  const rule=dutySiteRule(siteKey,entries,{number:lineNumber,site:line=>line.siteKey||line.site,date:line=>line.date});
+  const scope={sites:[siteKey,...rule.workSites.filter(key=>key!==siteKey)]};
   const started=range.from<=day;
   const listed=await sitePeople(siteKey),settled=await settledElsewhere(siteKey,month,listed.map(p=>p.number));
   const kept=new Map(keep.map(p=>[String(p.number),{number:String(p.number),name:p.name,designation:p.designation}]));
@@ -282,7 +290,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const [answer,locked,holidayList,sanctions,staffOt,odStaff]=await Promise.all([
    started?attendanceRead({from:range.from,to,scope}):{otDuties:[],attendanceEquipment:[]},
    lockedDates(siteKey,site,range),holidays(pool,range),liveSanctions(pool,siteKey,range),liveStaffOt(pool,siteKey,month),staffOd(siteKey,range)]);
-  const here=line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
+  const here=entries.length?rule.here:line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   // Punches are read for everyone but drivers and operators; a standalone "Present — 0 trips" makes nobody a driver.
   const onCard=new Set([...duties,...presence.filter(presenceMakesDriver)].map(lineNumber).filter(Boolean));
