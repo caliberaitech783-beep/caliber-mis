@@ -76,7 +76,7 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
    <label>List<span className="fr-many-mode">{PAY_LIST_KINDS.map(k=><button key={k} type="button" className={k===kind?'active':''} aria-pressed={k===kind} onClick={()=>setKind(k)}>{PAY_LISTS[k].label}</button>)}</span></label>
   </div>
   <p className="am-note">{kind==='no-ph'
-   ?`A person on the No-PH list of a site has the public holiday inside the salary, never as ex-gratia: a holiday not worked is paid as a normal salary day when the person is present the day before or after (A when absent on both sides), and a holiday worked is paid as the day worked, one day. The list is sanctioned by one OTP sent to ${list.otpName} (either may give it), valid ${PAY_LIST_OTP_MINUTES} minutes.`
+   ?`A person on the No-PH list of a site has the public holiday inside the salary, never as ex-gratia: a holiday not worked is paid as a normal salary day when the person is physically present (P, half day, PH worked or OD) the day before or after; paid leave on one side only makes it A, paid leave on both sides makes it a PL day from the balance (A with none); a holiday worked is paid as the day worked, one day. The list is sanctioned by one OTP sent to ${list.otpName} (either may give it), valid ${PAY_LIST_OTP_MINUTES} minutes.`
    :`A person on the Mess exemption list of a site pays no mess in salary. The list is sanctioned by one OTP sent to ${list.otpName} (either may give it), valid ${PAY_LIST_OTP_MINUTES} minutes.`}
    {' '}Once sanctioned, the result goes as a PDF on Telegram to Mohit and Manish Chadda, Rohit Karade and the site's Site HR, Office HR and RHR.
    {' '}To take one person off, press Delete beside their row: it asks for the same OTP, for that one person only.

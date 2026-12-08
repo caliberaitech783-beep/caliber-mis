@@ -63,3 +63,27 @@ test('the server gives the roster the site\'s No-PH list',()=>{
  assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/createFinalRoster\(\{pool,noPhFor:site=>payLists\.forSite\(site\)/);
  assert.match(readFileSync(new URL('../server/routes/final-roster.mjs',import.meta.url),'utf8'),/joinings:hr\.joinings,noPh\}\)/);
 });
+
+// Owner, 8 Dec 2026, No-PH list only: the PH is paid only when physically present (P, HD, PH worked or OD) on the day
+// before or after; paid leave on one side is A ("he not present physically"); paid leave on both sides is a PL day from the
+// balance, A with no balance. Everyone not on the list keeps paid leave as presence (3 Dec 2026).
+test('No-PH list: paid leave around the PH is not presence; PL on both sides is PL from the balance',()=>{
+ const off=['2026-11-08','2026-11-09','2026-11-10'];
+ const L=(id,from,to)=>({id,number:'12587',from,to,reason:'PL',source:'hr',paid:'Yes',asWorking:true});
+ const run=({leaves=[],balance=15,work=[],listed=true,odStaff=[]})=>{
+  const p=buildRoster({site:'Dudhichua East OC',month:'2026-11',today:'2026-12-08',env,noPh:new Set(listed?['12587']:[]),odStaff,
+   people:[{number:'12587',name:'Test',designation:'Production Manager'}],
+   punches:days.slice(0,26).filter(d=>!off.includes(d)||work.includes(d)).map(punch('12587')),
+   holidays:[{date:'2026-11-09',name:'Holiday',scope:'*'}],leaves,
+   plBalances:new Map(balance==null?[]:[['12587',{allocated:balance,type:'PL'}]])}).people[0];
+  return [...off.map(d=>p.days[d].mark),p.payableDays];
+ };
+ assert.deepEqual(run({work:['2026-11-08']}),['P','PH-P','A',25],'P before: paid');
+ assert.deepEqual(run({leaves:[L(1,'2026-11-08','2026-11-08')]}),['L','A','A',24],'PL before, absent after: A');
+ assert.deepEqual(run({leaves:[L(1,'2026-11-08','2026-11-08')],work:['2026-11-10']}),['L','PH-P','P',26],'PL before, P after: paid');
+ assert.deepEqual(run({leaves:[L(1,'2026-11-08','2026-11-08'),L(2,'2026-11-10','2026-11-10')]}),['L','L','L',26],'PL both sides: PL from the balance');
+ assert.deepEqual(run({leaves:[L(1,'2026-11-08','2026-11-08'),L(2,'2026-11-10','2026-11-10')],balance:null}),['A','A','A',23],'no balance: A');
+ assert.deepEqual(run({leaves:[L(1,'2026-11-08','2026-11-10')]}),['L','L','L',26],'one PL over the PH: PL (5 Dec 2026)');
+ assert.deepEqual(run({odStaff:[{number:'12587',from:'2026-11-08',to:'2026-11-08'}]}),['OD','PH-P','A',25],'OD is presence');
+ assert.deepEqual(run({leaves:[L(1,'2026-11-08','2026-11-08')],listed:false}),['L','PH-P','A',25],'not on the list: paid leave still counts');
+});

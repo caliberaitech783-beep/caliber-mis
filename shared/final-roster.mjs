@@ -453,6 +453,32 @@ export function creditHolidays(marks,days,before=null,joinedOn='',joinedFrom=JOI
 // holiday absent on both sides is A as for everyone (unpaidHolidayAsAbsent). A PH still open (a day around it not decided)
 // stays PH until it is decided. A holiday inside paid leave stays PL (holidayInLeave, hard rule of 5 Dec 2026).
 // Applied after creditHolidays.
+// Physically present around the PH (owner, 8 Dec 2026, No-PH list only: "it should be A bec' he not present physically",
+// asked, he kept OD as present): for a person on the No-PH list a PH not worked is paid (PH-P, a salary day) only when the
+// day before or after is P, HD, PH worked or OD. Paid leave on one side and anything else on the other (A, LWP, …) is A.
+// Paid leave on both sides ("it should count PL if his PL balance is there or else A") is a PL day taken from the balance,
+// as a PH inside one leave is (holidayInLeave); with no balance it is A. A side not decided yet keeps the PH open (PH).
+// Everyone not on the list keeps creditHolidays as it is (paid leave counts as present, 3 Dec 2026).
+// leaveFor(date,aroundDate) → {mark:'L'|'A',why,beyond?} or null (A): decides the PH from the leave of the day before.
+const PHYSICAL=new Set(['P','HD','PH-W','OD']);
+export function noPhPresence(marks,days,before=null,leaveFor=()=>null){
+ const out={...marks};
+ const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(!holidayNotWorked(day))return {date:days[i],day};}return step<0&&before?.day?before:null;};
+ days.forEach((date,index)=>{
+  const day=marks[date];if(day?.mark!=='PH-P')return;
+  const sides=[neighbour(index,-1),neighbour(index,1)],markOf=n=>n?.day?.mark;
+  if(sides.some(n=>PHYSICAL.has(markOf(n))))return;
+  const open=n=>Boolean(n)&&(!markOf(n)||isOpenMark(markOf(n)));
+  if(sides.some(open)){out[date]={...day,mark:'PH',note:`${text(day.note)} · No-PH list: paid only when present on a day around it; a day around it is not decided yet`};return;}
+  if(sides.every(n=>markOf(n)==='L')){
+   const decided=leaveFor(date,sides[0].date);
+   if(decided?.mark==='L'){out[date]={...day,mark:'L',holidayInLeave:true,phMark:'PH',note:`${text(day.note)} · No-PH list: paid leave on both sides, the holiday is a PL day · ${decided.why}`};return;}
+   out[date]={...day,mark:'A',phMark:'PH',...(decided?.beyond?{plBeyond:true}:{}),note:`${text(day.note)} · No-PH list: paid leave on both sides but ${decided?decided.why:'the leave is not paid PL'}: A`};return;
+  }
+  out[date]={...day,mark:'A',phMark:'PH',note:`${text(day.note)} · No-PH list: not physically present on the day before or after (paid leave is not presence for the holiday): A`};
+ });
+ return out;
+}
 const NO_PH_MARK=Object.freeze({'PH-W':'P'});
 export function noPhDays(marks){
  const out={};
@@ -630,7 +656,16 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   Object.assign(marks,unpaidHolidayAsAbsent(creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label)));
   // noPh: the employee numbers on the site's No-PH list (noPhDays).
   const onNoPh=noPh instanceof Set&&noPh.has(number);
-  if(onNoPh)Object.assign(marks,noPhDays(marks));
+  if(onNoPh){
+   Object.assign(marks,noPhPresence(marks,days,monthBefore.get(number)||null,(date,around)=>{
+    const leave=leaveOf(number,around);
+    if(leave)return holidayInLeave(leave,account);
+    if(!account)return null;
+    const decided=account.decide('hr:final');
+    return decided.mark==='L'?{mark:'L',why:decided.why}:{mark:'A',beyond:true,why:`no PL balance left for the holiday: A, not paid · ${decided.why}`};
+   }));
+   Object.assign(marks,noPhDays(marks));
+  }
   const counts=countMarks(marks),entered=category===STAFF&&STAFF_OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
