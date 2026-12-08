@@ -47,7 +47,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  // not continue from the rig's previous card. It opens that saved card for correction; the readings are read again after.
  const [correcting,setCorrecting]=useState(false),[corrected,setCorrected]=useState('');
  const previousReadings=usePreviousReadings({token:session.token,kind:'dlb',assetId:form.assetId,bookDate:form.bookDate,location:form.location,shift:bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftCode)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftName)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.name)||bookShiftCode(batch?.shift)||bookShiftCode(form.shiftPeriod),enabled:!initialRecord&&!loading&&!correcting});
- useOpeningFromPrevious(previousReadings,form,(key,value)=>setForm(current=>({...current,[key]:value})));
+ useOpeningFromPrevious(previousReadings,form,(key,value)=>setForm(current=>({...current,[key]:value})),readingMeters.map(meter=>meter.opening));
  const gapReasons=useGapReasons(session.token);
  const jobMetrics=form.jobRows.map(row=>drillJobMetrics(row,compressorRunning));
  useEffect(()=>{setForm(current=>{const valid=rigs.some(row=>String(row.id)===String(current.assetId)),assetId=valid?current.assetId:rigs.length===1?rigs[0].id:'';return assetId===current.assetId?current:{...current,assetId};});},[form.location,rigs]);

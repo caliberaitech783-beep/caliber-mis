@@ -38,16 +38,20 @@ export function usePreviousReadings({token,kind,assetId,bookDate,shift,location,
 
 // Fills each blank opening once per answer, so a reading the user then clears or types is left alone. An opening
 // filled for one machine follows the next machine chosen (shared/opening-fill.mjs): it is not left on the card.
-export function useOpeningFromPrevious(result,values,fill){
- const done=useRef(''),filled=useRef({});
+export function useOpeningFromPrevious(result,values,fill,fields=[]){
+ const done=useRef(''),filled=useRef({}),machine=useRef('');
  useEffect(()=>{
-  if(!result.key){done.current='';return;}
+  // No machine chosen (not a wait for the answer, not a failed read): the next machine is the card's first.
+  if(!result.key){done.current='';if(!result.loading&&!result.error)machine.current='';return;}
   if(done.current===result.key)return;
   done.current=result.key;
-  const next=openingFills(result.previous,values,filled.current);
+  // key: kind|assetId|date|shift|location|excludeId. Another machine replaces every opening of the screen.
+  const asset=result.key.split('|')[1]||'',machineChanged=fields.length>0&&Boolean(machine.current)&&machine.current!==asset;
+  machine.current=asset;
+  const next=openingFills(result.previous,values,filled.current,{machineChanged,fields});
   filled.current=next.filled;
   for(const [field,value] of Object.entries(next.write))fill(field,value);
- },[result.key]);
+ },[result.key,result.loading,result.error]);
 }
 
 // The list of reasons for a difference from the previous card (shared/meter-gap.mjs), read once per page.

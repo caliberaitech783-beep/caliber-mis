@@ -35,7 +35,18 @@ test('the same previous closing writes nothing again',()=>{
  assert.deepEqual(second.filled,{openingHmr:'100'});
 });
 
+test('another machine replaces a typed opening too, and empties it when that machine has no earlier card',()=>{
+ const change={machineChanged:true,fields:['compressorOpening','machineOpening']};
+ const second=openingFills({compressorOpening:{value:7236.5},machineOpening:{value:9222.1}},{compressorOpening:'248.2',machineOpening:'107176'},{},change);
+ assert.deepEqual(second.write,{compressorOpening:'7236.5',machineOpening:'9222.1'});
+ assert.deepEqual(second.filled,{compressorOpening:'7236.5',machineOpening:'9222.1'});
+ assert.deepEqual(openingFills({},{compressorOpening:'248.2',machineOpening:'107176'},{},change).write,{compressorOpening:'',machineOpening:''});
+ // The same machine on another date or shift keeps a typed opening.
+ assert.deepEqual(openingFills({machineOpening:{value:9222.1}},{machineOpening:'107176'},{},{machineChanged:false,fields:['machineOpening']}).write,{});
+});
+
 test('the manual screens fill openings through openingFills',()=>{
  const source=readFileSync(new URL('../src/previous-readings.jsx',import.meta.url),'utf8');
- assert.match(source,/openingFills\(result\.previous,values,filled\.current\)/);
+ assert.match(source,/openingFills\(result\.previous,values,filled\.current,\{machineChanged,fields\}\)/);
+ for(const file of ['log-book-form.jsx','drill-log-book.jsx'])assert.match(readFileSync(new URL('../src/'+file,import.meta.url),'utf8'),/readingMeters\.map\(meter=>meter\.opening\)\)/,file);
 });
