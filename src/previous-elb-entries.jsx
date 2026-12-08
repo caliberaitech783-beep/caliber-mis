@@ -1,13 +1,14 @@
 import React,{useEffect,useState} from 'react';
 import {vlbRecordShift} from '../shared/vlb-batch-format.mjs';
 import {bookShiftCode} from '../shared/trip-card-rules.mjs';
+import {cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import LogBookDeletion from './log-book-deletion.jsx';
 import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 
 // The saved ELB list sorts from its headings (HMR as numbers); Action does not sort.
 const previousColumns=[['bookNo','Book number'],['source','Source'],['operator','Operator'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR'],['workingHmr','Working HMR']];
-export const previousElbValue=(record={},key)=>{const data=record.data||{};return key==='bookNo'?record.book_no:key==='source'?(data.scanCardId?'Scanned':'Manual'):key==='operator'?data.employeeName:key==='openingHmr'?data.openingHmr:key==='closingHmr'?data.closingHmr:key==='workingHmr'?data.totalWorkingHmr:''};
+export const previousElbValue=(record={},key)=>{const data=record.data||{};return key==='bookNo'?record.book_no:key==='source'?(data.scanCardId?'Scanned':'Manual'):key==='operator'?cardOperatorsLabel(data):key==='openingHmr'?data.openingHmr:key==='closingHmr'?data.closingHmr:key==='workingHmr'?data.totalWorkingHmr:''};
 
 export default function PreviousElbEntries({session,batch,assetId,canDelete,onDeleted}){
  const [result,setResult]=useState({records:[],loading:true,error:''});
@@ -42,7 +43,7 @@ export default function PreviousElbEntries({session,batch,assetId,canDelete,onDe
   {!result.loading&&!result.error&&!result.records.length&&<p>No previous ELB entries found for this shift.</p>}
   {result.records.length>0&&<><div className="logbook-table-wrap"><ActionsTable className="logbook-table" exportTitle={['Previous ELB entries',batch.site,batch.report_date,batch.shift].filter(Boolean).join(' · ')} printTitle={['Previous ELB entries',batch.site,batch.report_date,batch.shift].filter(Boolean).join(' · ')} preserveColumnOrder recordDateFilter={false}>
    <thead><tr>{previousColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={previousSort} onSort={changePreviousSort} filterIcon={false}/>)}{canDelete&&<th>Action</th>}</tr></thead>
-   <tbody>{sortRows(result.records,previousSort,previousElbValue,false).map(record=><tr key={record.id}><td>{record.book_no}</td><td>{record.data.scanCardId?'Scanned':'Manual'}</td><td>{record.data.employeeName||'—'}</td><td>{record.data.openingHmr??'—'}</td><td>{record.data.closingHmr??'—'}</td><td>{record.data.totalWorkingHmr??'—'}</td>{canDelete&&<td><button type="button" disabled={!!selected} onClick={()=>setSelected(record)}>Delete ELB</button></td>}</tr>)}</tbody>
+   <tbody>{sortRows(result.records,previousSort,previousElbValue,false).map(record=><tr key={record.id}><td>{record.book_no}</td><td>{record.data.scanCardId?'Scanned':'Manual'}</td><td>{cardOperatorsLabel(record.data)||'—'}</td><td>{record.data.openingHmr??'—'}</td><td>{record.data.closingHmr??'—'}</td><td>{record.data.totalWorkingHmr??'—'}</td>{canDelete&&<td><button type="button" disabled={!!selected} onClick={()=>setSelected(record)}>Delete ELB</button></td>}</tr>)}</tbody>
   </ActionsTable></div></>}
   {selected&&canDelete&&<section aria-label={'Delete ELB '+selected.book_no}>
    <button type="button" onClick={()=>setSelected(null)}>Close deletion</button>
