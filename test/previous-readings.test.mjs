@@ -56,8 +56,10 @@ test('a Drill Log Book answers both of its meters',()=>{
 test('the route reads one machine across sites, leaves out deleted cards and the card itself, and checks the site',async t=>{
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE mis_log_books(id bigserial PRIMARY KEY,book_no text,book_type text,book_date date,site text,asset_id bigint,data jsonb,deleted_at timestamptz)');
+ await db.exec("CREATE TABLE mis_vlb_batches(id text PRIMARY KEY,deleted_at timestamptz); INSERT INTO mis_vlb_batches VALUES ('active-batch',NULL),('deleted-batch',now())");
  const save=(type,date,site,asset,data,deleted=false)=>db.query('INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data,deleted_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',['N-'+(++serial),type,date,site,asset,JSON.stringify({bookDate:date,...data}),deleted?new Date():null]);
- await save('equipment','2026-12-02','Site B',7,{bookShiftCode:'S3',openingHmr:90,closingHmr:100});
+ await save('equipment','2026-12-02','Site B',7,{batchId:'active-batch',bookShiftCode:'S3',openingHmr:90,closingHmr:100});
+ await save('equipment','2026-12-03','Site A',7,{batchId:'deleted-batch',bookShiftCode:'S2',openingHmr:100,closingHmr:999});
  await save('equipment','2026-12-03','Site A',7,{bookShiftCode:'S1',openingHmr:100,closingHmr:105},true);
  await save('equipment','2026-12-03','Site A',8,{bookShiftCode:'S1',openingHmr:1,closingHmr:999});
  await save('vehicle','2026-12-03','Site A',7,{bookShiftCode:'S1',openingHmr:1,closingHmr:888});
