@@ -4330,7 +4330,7 @@ async function cdirDirectory(){
   const masters=await cdirMasterRecords();
   if(!masters[CDIR_MASTERS.site].length&&!masters[CDIR_MASTERS.employee].length)
     return JSON.parse(await fs.readFile(path.join(root,'public','cd','directory-data.json'),'utf8'));
-  return cdirDirectoryFromMasters(masters,{generated:`${formatDisplayDate(new Date())} (live from Masters)`});
+  return cdirDirectoryFromMasters(masters,{generated:`${formatDisplayDateTime(new Date())} (live from Masters)`});
 }
 
 registerCdirEmployeeEdit(app,{pool,requireSession,loadMasters:cdirMasterRecords,auditChangedFields,loadViewer:currentUserRecord});
