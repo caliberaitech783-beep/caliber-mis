@@ -5,6 +5,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import './previous-readings.css';
 import {isUnloadingOnlyTrip} from '../shared/trip-card-rules.mjs';
 import {readingSuggestion} from '../shared/reading-suggestion.mjs';
+import {openingFills} from '../shared/opening-fill.mjs';
 import {openingGaps,shownGap,gapLimit,gapTolerance,OTHER_REASON,DEFAULT_GAP_REASONS,GAP_REMARK_MIN} from '../shared/meter-gap.mjs';
 
 const SHIFT_LABEL={S1:'Shift I',S2:'Shift II',S3:'Shift III',D:'Day',N:'Night'};
@@ -35,14 +36,17 @@ export function usePreviousReadings({token,kind,assetId,bookDate,shift,location,
  return result;
 }
 
-// Fills each blank opening once per answer, so a reading the user then clears or types is left alone.
+// Fills each blank opening once per answer, so a reading the user then clears or types is left alone. An opening
+// filled for one machine follows the next machine chosen (shared/opening-fill.mjs): it is not left on the card.
 export function useOpeningFromPrevious(result,values,fill){
- const done=useRef('');
+ const done=useRef(''),filled=useRef({});
  useEffect(()=>{
   if(!result.key){done.current='';return;}
   if(done.current===result.key)return;
   done.current=result.key;
-  for(const [field,previous] of Object.entries(result.previous))if(blank(values[field]))fill(field,String(previous.value));
+  const next=openingFills(result.previous,values,filled.current);
+  filled.current=next.filled;
+  for(const [field,value] of Object.entries(next.write))fill(field,value);
  },[result.key]);
 }
 
