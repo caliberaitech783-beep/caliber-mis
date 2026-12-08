@@ -27,7 +27,10 @@ test('the button is offered from the eight issue boxes only, never from All card
  assert.deepEqual(CARD_GROUPS.map(group=>group.id).filter(id=>id!=='orange').sort(),[...REQUEST_CORRECTION_GROUPS].sort());
  for(const group of REQUEST_CORRECTION_GROUPS)assert.equal(requestCorrectionOffered(group,card),true,group);
  // The same card opened from All cards or All okay does not show it, whatever its issues.
- for(const group of ['all','orange','actionable','duplicate',''])assert.equal(requestCorrectionOffered(group,card),false,group);
+ for(const group of ['all','orange','duplicate',''])assert.equal(requestCorrectionOffered(group,card),false,group);
+ // The review that opens by itself after the cards are read holds only cards that need action: the button is there too.
+ assert.equal(requestCorrectionOffered('actionable',card),true);
+ assert.match(source('bulk-card-scanning.jsx'),/navigateReview(true,'actionable');/);
  assert.equal(requestCorrectionOffered('wrong-hmr',null),false);
  assert.equal(requestCorrectionOffered('wrong-hmr',{status:'posted'}),false,'a saved card is not under review');
 });
