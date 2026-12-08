@@ -5,7 +5,7 @@
 // The previous card is found by the order of the work (date, then shift), never by save time, and the machine is
 // followed across sites: a meter does not restart when the machine moves. A card of the same date and shift (a relief
 // card saved earlier) counts as previous; among cards of one date and shift the highest closing is the latest, because
-// a meter only runs forward. A reading that says nothing about the meter is skipped: a blank, the 0 of an ELB card of
+// a meter only runs forward. DLB openings instead require a strictly earlier operational shift. A reading that says nothing about the meter is skipped: a blank, the 0 of an ELB card of
 // a machine that did not work, and a meter under an approved meter fault.
 import {SHIFT_ORDER} from './meter-continuity-report.mjs';
 import {bookShiftCode} from './trip-card-rules.mjs';
@@ -45,7 +45,7 @@ export function previousReadings({kind,bookDate,shift},cards=[],limit=3){
   const data=card.data||{},code=readingShift(data);
   const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,usable(kind,data,meter,closing)]]));
   return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0};
- }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&card.rank<=own)));
+ }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&(kind==='dlb'?card.rank<own:card.rank<=own))));
  const lead=meters[0][3];
  // Cards of one date and shift marked first and second by the user (shared/shift-card-order.mjs) follow that order.
  listed.sort((a,b)=>b.date.localeCompare(a.date)||b.rank-a.rank||(a.position&&b.position?b.position-a.position:0)||(b.readings[lead]??-1)-(a.readings[lead]??-1)||Number(b.id)-Number(a.id));
