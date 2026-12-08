@@ -257,25 +257,19 @@ function assertExportsMatchWithoutNumbers(tree) {
   for (const menu of nodes(tree, node => node.type === ExportMenu)) assert.deepEqual(exportValues(menu), bodyValues(tree));
 }
 
-test("date suppression removes Started controls and stale filters while retaining Started sorting", () => {
-  const FilterableHeader = ({ label }) => h("th", null, label);
-  const props = { ...sharedProps(), FilterableHeader }, render = interactive("shared-actions-table", props);
-  let tree = render();
-  one(tree, node => node.type === RecordDateRange).props.onChange("__date_range__:2026-09-10|2026-09-10");
-  assert.equal(bodyValues(render()).length, 1);
-  props.recordDateFilter = false;
-  assert.equal(bodyValues(render()).length, 1, "hiding only the toolbar preserves existing column filters for other screens");
-  props.disableDateColumnFilter = true;
-  tree = render();
-  assert.equal(bodyValues(tree).length, 3);
-  assert.equal(nodes(tree, node => node.type === RecordDateRange).length, 0);
-  assert.equal(nodes(tree, node => node.type === FilterableHeader && node.props.label === "Started").length, 0);
-  assert.ok(!one(tree, node => node.type === FilterDialog).props.columns.some(column => column.label === "Started"));
-  assert.equal(one(tree, node => node.type === Menu).props.activeFilterCount, 0);
-  one(tree, node => node.props.title === "Sort by Started").props.onClick();
-  tree = render();
-  assert.deepEqual(bodyValues(tree).map(row => row.slice(0, 2)), [["1", "T10"], ["2", "E1"], ["3", "T2"]]);
-  assertExportsMatch(tree);
+test("date headings keep their filter and sort menu when the toolbar date control is hidden", () => {
+ const FilterableHeader=({label})=>h('th',null,label);
+ const props={...sharedProps(),FilterableHeader},render=interactive('shared-actions-table',props);
+ let tree=render();one(tree,node=>node.type===RecordDateRange).props.onChange('__date_range__:2026-09-10|2026-09-10');
+ props.recordDateFilter=false;props.disableDateColumnFilter=true;tree=render();
+ assert.equal(bodyValues(tree).length,1);
+ assert.equal(nodes(tree,node=>node.type===RecordDateRange).length,0);
+ const heading=one(tree,node=>node.type===FilterableHeader&&node.props.label==='Started');
+ assert.ok(one(tree,node=>node.type===FilterDialog).props.columns.some(c=>c.label==='Started'));
+ assert.equal(one(tree,node=>node.type===Menu).props.activeFilterCount,1);
+ heading.props.onFilterChange('');tree=render();assert.equal(bodyValues(tree).length,3);
+ one(tree,node=>node.type===FilterableHeader&&node.props.label==='Started').props.onSort(heading.props.sortKey,'asc');
+ tree=render();assert.deepEqual(bodyValues(tree).map(row=>row.slice(0,2)),[['1','T10'],['2','E1'],['3','T2']]);assertExportsMatch(tree);
 });
 
 test("numbers span multiple bodies, grouped headings, empty rows and print-only tables", () => {

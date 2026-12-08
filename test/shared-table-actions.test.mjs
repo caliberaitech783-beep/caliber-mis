@@ -161,7 +161,7 @@ test("rows without a value sort last in both directions", () => {
   assert.deepEqual(selectTableRows(rows, columns, {}, {key: columns[1].key, direction: "desc"}).map(r => r.key), ["late", "early", "dash", "blank"]);
 });
 
-test("Total Fleet lists sort Started oldest-to-latest from the heading instead of picking dates", () => {
+test("Total Fleet Started headings offer the same filter and sort menu", () => {
   const shared = fs.readFileSync(new URL("../src/shared-actions-table.jsx", import.meta.url), "utf8");
   const main = fs.readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
   const browser = fs.readFileSync(new URL("../src/dashboard-record-browser.jsx", import.meta.url), "utf8");
@@ -169,7 +169,7 @@ test("Total Fleet lists sort Started oldest-to-latest from the heading instead o
   assert.match(browser, /<th data-filter-mode=\{requestRecords \? undefined : "date-sort"\}>Started<\/th>/);
   assert.match(main, /dateSortOnly = false,/);
   // Since 30 Nov 2026 the heading itself sorts (oldest first, then latest first, then as it opened); no menu, no filter icon.
-  assert.match(main, /hasFilter = !quickSort && !durationSortOnly && !dateSortOnly/);
+  assert.match(main, /hasFilter = Boolean\(onFilterChange\)/);
   const heading = main.slice(main.indexOf("function FilterableHeader("), main.indexOf("const EMPTY_TABLE_FILTER_VALUE ="));
   assert.doesNotMatch(heading, /Oldest to latest|Lowest to highest time taken/);
 });

@@ -106,11 +106,10 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
   const rows = useMemo(() => sections.filter((section) => section.type === "tbody").flatMap((section) => tableElements(section.props.children)), [sections]);
   const dataRows = useMemo(() => rows.filter(isDataRow), [rows]);
   const dateColumn = useMemo(() => primaryRecordDateColumn(columns), [columns]);
-  const disabledDateKey = disableDateColumnFilter ? dateColumn?.key : undefined;
-  const filterableColumns = useMemo(() => columns.filter((column) => column.key !== disabledDateKey), [columns, disabledDateKey]);
+  // Every data heading now offers its menu, including dates (owner, 8 Dec 2026).
+  const filterableColumns = columns;
   const effectiveFilters = useMemo(() => Object.fromEntries(filterableColumns.map((column) => [column.key, column.header.props.onFilterChange ? column.header.props.filterValue || "" : filters[column.key] || ""])), [filterableColumns, filters]);
   const updateFilter = (key, value) => {
-    if (key === disabledDateKey) return;
     const column = columns.find((item) => item.key === key);
     if (column?.header.props.onFilterChange) column.header.props.onFilterChange(value);
     else setFilters((current) => ({ ...current, [key]: value }));
@@ -225,7 +224,6 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
     setVisible(view.visible.length ? view.visible : allColumnKeys);
     const localOnly = {};
     columns.forEach((column) => {
-      if (column.key === disabledDateKey) return;
       const value = view.filters[column.key] || "";
       if (column.header.props.onFilterChange) column.header.props.onFilterChange(value);
       else if (value) localOnly[column.key] = value;
@@ -245,7 +243,7 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
       const column = columns.find((item) => item.index === index);
       if (cell.type !== "th" || !column || span > 1 || cell.props.onSort || !tableCellText(cell).trim() || column.label === "Actions") return cell;
       const active = sort.key === column.key;
-      if (FilterableHeader && column.key !== disabledDateKey) {
+      if (FilterableHeader) {
         return <FilterableHeader key={cell.key ?? column.key} label={column.label} sortKey={column.key} sort={sort} onSort={applySort}
           open={openFilter === column.key} onToggle={(key) => setOpenFilter((current) => current === key ? null : key)}
           values={columnValues[column.key] || []} filterValue={filters[column.key] || ""} onFilterChange={(value) => updateFilter(column.key, value)}
