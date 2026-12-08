@@ -163,11 +163,12 @@ export function readMasterSheet(rows){
 // the PH worked paid again as ex-gratia, totalDays = payable days + PH worked (+ OT days while OT is paid).
 // From 7 Dec 2026 a PH not worked but paid (PH-P) is out of the payable days and paid as ex-gratia (phPaidDays), so
 // payableDays = the days of the salary (gross), totalDays = payable days + PH-W + PH-P ex-gratia days (+ OT days).
-// noPh: the person is on the site's No-PH list (owner, 4 Dec 2026; shared/pay-lists.mjs): no PH at all, as Site Staff.
+// noPh: the person is on the site's No-PH list (owner, 4 Dec 2026; shared/pay-lists.mjs): no PH ex-gratia; a PH not worked
+// but paid (PH-P) is a normal salary day (8 Dec 2026), a PH worked is the day worked.
 // messExempt: the person is on the site's Mess exemption list: no mess is deducted.
 // TDS fixed by the owner (6 Dec 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855", November 2026
 // salary; 7 Dec 2026, with his sheet of five people for Nov-26: "I need the TDS for this users to be hard coded to be
-// deducted monthly"). Employee number (CMPL = CMLL = leading zeros) → rupees, deducted every month from FIXED_TDS_FROM on,
+// deducted monthly"; 8 Dec 2026: "cmpl5028 tds deduction as - 3900 make it fix", every month from Nov 2026). Employee number (CMPL = CMLL = leading zeros) → rupees, deducted every month from FIXED_TDS_FROM on,
 // whatever the year-to-date rule gives. Everyone else keeps the rule.
 export const FIXED_TDS_FROM='2026-11';
 export const FIXED_TDS=Object.freeze({
@@ -175,7 +176,8 @@ export const FIXED_TDS=Object.freeze({
  '7855':1820,   // GRIJESH KUMAR JHA, MINE MANAGER, Majri OB
  '19310':3900,  // JAINENDRA SINGH, MANAGER, Gouri Pouni
  '14119':23907, // ASHISH KUMAR THAKUR, GENERAL MANAGER (Maintenance), CMPL Nagpur
- '8445':39650   // NIKHIL KAMALKISHOR KARWA, CHIEF FINANCIAL OFFICER, CMPL Nagpur
+ '8445':39650,  // NIKHIL KAMALKISHOR KARWA, CHIEF FINANCIAL OFFICER, CMPL Nagpur
+ '5028':3900    // CMPL5028 (owner, 8 Dec 2026)
 });
 export const fixedTds=(month,number)=>{
  if(!(String(month||'')>=FIXED_TDS_FROM)) return null;
@@ -189,9 +191,13 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  // A public holiday not worked but paid (PH-P) is never in the salary (owner, 7 Dec 2026, HPC and Non-HPC: "agar PH-P (not
  // worked) hai to salary me nahi sirf egrashia me jana chhiye dono ke liye"): it leaves the payable days, so it is not in
  // gross, Basic / A-Basic, PF or PT, and is paid as ex-gratia at the day's salary (phPaidDays). Site Staff and the No-PH
- // list (phPaid false) are not paid it at all (phNotPaid), as before.
- const phPDays=Math.max(0,Number(roster.phPaid)||0),phNotPaid=phPaid?0:phPDays,phPaidDays=phPaid?phPDays:0;
- const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phPDays,monthDays));
+ // Site Staff (phPaid false) is not paid it at all (phNotPaid), as before.
+ // The No-PH list (owner, 8 Dec 2026, on CMPL12587 of Dudhichua East OC: "in staff category ph is already defined in
+ // salary"; asked, he chose "Normal salary day"): the PH-P stays in the payable days and is paid in the salary (gross, PF,
+ // PT), with no ex-gratia. A holiday absent on both sides is A on the roster, so it is not in the payable days anyway.
+ const phPDays=Math.max(0,Number(roster.phPaid)||0),phInSalary=noPh?phPDays:0;
+ const phNotPaid=phPaid||noPh?0:phPDays,phPaidDays=phPaid?phPDays:0;
+ const paid=Math.max(0,Math.min((Number(roster.payableDays)||0)-phPDays+phInSalary,monthDays));
  // Owner, 30 Nov 2026: "roundup should not be ... keep the actual. I need the round up only for final month, not for per day".
  // The per-day salary of a fixed salary is kept exact; only the month's amounts are rounded to the rupee
  // (33,000 × 25 ÷ 31 = 26,612.90 → 26,613, as the ERP). Before this the per-day salary was rounded first (1,065 × 25 = 26,625).
@@ -220,7 +226,8 @@ export function salaryLine({master,roster={},month,adjust={},prior={},gender='',
  // Mess on a public holiday (owner, 4 Dec 2026: "if any user works on PH day, his mess should be deducted"; caliber-hr payroll
  // messForMonth): only when worked, and once. A PH worked (PH-W) is one payable day (its second day is ex-gratia), so it
  // takes mess once; a PH not worked but paid (PH-P) takes none: it is already out of the payable days (ex-gratia).
- const messDays=paid;
+ // On the No-PH list the PH-P is in the salary days (8 Dec 2026) but was not worked: it takes no mess, as before.
+ const messDays=Math.max(0,paid-phInSalary);
  const mess=messExempt||!messDays?0:master.messUnit==='day'?round2(master.messAmount*messDays):master.messUnit==='month'?round2(master.messAmount):0;
  const otDays=otPaid?Number(roster.otDays)||0:0,phWorkedDays=phPaid?Number(roster.phWorkedDays)||0:0,exGratia=money((otDays+phWorkedDays+phPaidDays)*exactDay);
  const phDays=phPaid?phPDays+(Number(roster.phWorkedDays)||0):0,totalDays=round2(paid+phWorkedDays+phPaidDays+otDays);

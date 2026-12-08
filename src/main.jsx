@@ -3483,9 +3483,8 @@ function FilterableHeader({
   width = 0,
   onResize = null,
   className = "",
-  // One click on any heading sorts it: low to high, high to low, then the opening order
-  // (owner, 30 Nov 2026; Step tables since 19 Nov). The filter opens from its own small icon.
-  // quickSort: a Step table, which has no filter, so no icon either.
+  // Every data heading opens its filter and sort menu (owner, 8 Dec 2026).
+  // Accept legacy flags while keeping the same menu on Step and duration columns.
   quickSort = false,
   labelText = "",
 }) {
@@ -3531,8 +3530,8 @@ function FilterableHeader({
     // Date columns open only From / To pickers that filter the column by day.
     dateColumn = looksLikeDateColumn(values),
     dateRange = parseDateRange(filterValue) || { from: "", to: "" },
-    // A time-taken or date-sort column only sorted in its menu, so it has no filter to open.
-    hasFilter = !quickSort && !durationSortOnly && !dateSortOnly && Boolean(onFilterChange),
+    // Step, date and duration columns use the same heading menu.
+    hasFilter = Boolean(onFilterChange),
     headingName = labelText || (typeof label === "string" ? label : sortKey);
   useEffect(() => {
     if (!open) setValueSearch("");
@@ -3559,29 +3558,24 @@ function FilterableHeader({
       window.removeEventListener("scroll", positionPopover, true);
     };
   }, [open]);
+  useEffect(()=>{
+    if(!open)return undefined;
+    const close=event=>{if(event.key==='Escape'){onToggle(sortKey);triggerRef.current?.focus();}};
+    document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);
+  },[open,onToggle,sortKey]);
   return (
     <th className={`column-filter-header ${open ? "open" : ""} ${hasFilter ? "has-filter" : ""} ${wrapHeader ? "report-wrap-header" : ""} ${fitHeader ? "report-fit-header" : ""} ${width ? "column-resized" : ""} ${className}`} style={columnWidthStyle(width)} aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
       <button
-        className={`sort-header ${active ? "active" : ""} ${filterValue ? "filtered" : ""}`}
-        onClick={(event) => { event.stopPropagation(); onSort(sortKey); }}
-        type="button"
-        title={`Sort by ${headingName}`}
-      >
-        <span>{headingLines ? <>{headingLines[0]}<br />{headingLines[1]}</> : label}</span><Icon aria-hidden="true" />
-      </button>
-      {hasFilter && <button
         ref={triggerRef}
-        className={`column-filter-trigger ${filterValue ? "filtered" : ""}`}
-        onClick={(event) => { event.stopPropagation(); onToggle(sortKey); }}
+        className={`sort-header ${active ? "active" : ""} ${filterValue ? "filtered" : ""}`}
+        onClick={(event) => { event.stopPropagation(); if(hasFilter)onToggle(sortKey);else onSort(sortKey); }}
         type="button"
-        title={`Filter ${headingName}`}
-        aria-label={`Filter ${headingName}`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
+        title={`${hasFilter ? "Filter and sort" : "Sort by"} ${headingName}`}
+        aria-haspopup={hasFilter ? "dialog" : undefined}
+        aria-expanded={hasFilter ? open : undefined}
       >
-        <ListFilter aria-hidden="true" />
-        {filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
-      </button>}
+        <span>{headingLines ? <>{headingLines[0]}<br />{headingLines[1]}</> : label}</span><Icon aria-hidden="true" />{filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
+      </button>
       {onResize && <span className={`column-resize-handle ${resizing ? "dragging" : ""}`} role="separator" aria-orientation="vertical" aria-label={`Change the width of ${typeof label === "string" ? label : "this column"}`} title="Drag to make this column wider or narrower. Double-click to fit it again." tabIndex={0} onPointerDown={startResize} onDoubleClick={(event) => { event.stopPropagation(); onResize(null); }} onClick={(event) => event.stopPropagation()} onKeyDown={nudgeWidth} />}
       {open && hasFilter && createPortal(
         <div className="column-filter-popover column-filter-popover-portal" style={popoverPosition} role="dialog" aria-label={`${label} filter`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={() => onToggle(sortKey)}  aria-label="Close window">× Close</button></div>
@@ -3591,14 +3585,16 @@ function FilterableHeader({
               <X aria-hidden="true" />
             </button>
           </div>
-          {dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
-            <label><span>From</span><DateInput autoFocus value={dateRange.from} max={dateRange.to || undefined} onChange={(event) => onFilterChange(encodeDateRange(event.target.value, dateRange.to))} /></label>
-            <label><span>To</span><DateInput value={dateRange.to} min={dateRange.from || undefined} onChange={(event) => onFilterChange(encodeDateRange(dateRange.from, event.target.value))} /></label>
-          </div> : <><div className="column-filter-sort" aria-label={`Sort ${label}`}>
+          <div className="column-filter-sort" aria-label={`Sort ${label}`}>
             <button type="button" className={active && sort.direction === "asc" ? "active" : ""} onClick={() => onSort(sortKey, "asc")} title="Sort ascending"><ArrowUp /></button>
             <button type="button" className={active && sort.direction === "desc" ? "active" : ""} onClick={() => onSort(sortKey, "desc")} title="Sort descending"><ArrowDown /></button>
             <button type="button" onClick={() => onFilterChange("")} title="Clear this filter"><X /></button>
           </div>
+
+          {dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
+            <label><span>From</span><DateInput autoFocus value={dateRange.from} max={dateRange.to || undefined} onChange={(event) => onFilterChange(encodeDateRange(event.target.value, dateRange.to))} /></label>
+            <label><span>To</span><DateInput value={dateRange.to} min={dateRange.from || undefined} onChange={(event) => onFilterChange(encodeDateRange(dateRange.from, event.target.value))} /></label>
+          </div> : <>
           <label className="column-filter-search">
             <Search aria-hidden="true" />
             <input data-smart-search autoFocus value={valueSearch} onChange={(event) => setValueSearch(event.target.value)} placeholder="Filter..." />

@@ -13,7 +13,7 @@ const isTotal=r=>Boolean(r.total);
 export const CLOSED_STEPS={site:'',slot:null,category:null};
 const none={rows:[],total:null};
 
-export default function SavedReportSteps({id,title,period,levels,answered=CLOSED_STEPS,open=CLOSED_STEPS,onOpen,busy=false,ReportSection,dataReady,recordDateFilter}){
+export default function SavedReportSteps({id,title,period,levels,answered=CLOSED_STEPS,open=CLOSED_STEPS,onOpen,busy=false,ReportSection,dataReady,recordDateFilter,onExportDay,onViewDay,viewedDay}){
  const {site,slot,category}=open;
  const label=countLabel(id),noun=label.toLowerCase();
  const sameSlot=(a,b)=>(a?.key||'')===(b?.key||'')&&(a?.siteKey||'')===(b?.siteKey||'');
@@ -40,7 +40,8 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
 
  // Step 2: the dates down the side and the shifts across, the count of the report in each box.
  const grid=dateShiftGrid(slots.rows,{sumKeys:['count'],lineOf:r=>manySites?siteDateLine(r):dateLine(r)});
- const dayColumns=[{key:'count',label:'Day '+noun,value:t=>t.count}];
+ const dayColumns=[{key:'count',label:'Day '+noun,value:t=>t.count,
+  render:(totals,line)=><>{totals.count}{id==='vehicle'&&line&&onExportDay&&<div data-print-hide=""><button type="button" className="secondary" disabled={busy||!dataReady} title="Print every shift and equipment category for this date and site" onClick={()=>onExportDay(line.list[0])}>Export Day Logbooks</button></div>}</>}];
  const gridExport=dateShiftExport(grid,{count:r=>r.count,countLabel:noun,dayColumns});
  const slotWhere=siteLabel+' · '+(slot?slot.label:'');
 
@@ -53,13 +54,15 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
    description={'The '+noun+' of each date and shift. Press a box for that shift by equipment category, or the All dates line for every date and shift together.'}
    rows={gridExport.rows} columns={gridExport.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
    <DateShiftGrid grid={grid} count={r=>r.count} countLabel={label} dayColumns={dayColumns} onOpen={r=>openSlot(r)} onOpenAll={()=>openSlot(null)}
+    lineAction={['vehicle','equipment'].includes(id)&&onViewDay?line=><button type="button" className="secondary" disabled={busy||!dataReady} onClick={()=>onViewDay(line.list[0])}>View all categories</button>:null}
+    isLinePicked={line=>Boolean(viewedDay)&&line.list[0]?.date===viewedDay.date&&line.list[0]?.site===viewedDay.site}
     isPicked={r=>slot?.key===r.date+'|'+r.shift&&(!manySites||slot.siteKey===r.key.split('|')[2])} allPicked={slot?.key===EVERY} ariaLabel={title+' by date and shift'} emptyMessage="Nothing at this site in these dates."/>
   </ReportSection>}
   {level>=3&&slotReady&&<ReportSection key={'srs-categories-'+id+site+slot.key+slot.siteKey} reportKey={title+' by equipment category'} dataReady={dataReady} title={'Step 3 · '+title+' · '+slotWhere+' · by equipment category'} category={'operations-'+id+'-categories'}
    description={'One line per equipment category (the vehicle’s or machine’s group in the Equipment master), the most '+noun+' on top. Press a category for its lines of the report; press All categories for every one.'}
    rows={withTotal(categories)} columns={columns('category')} rowKey={r=>r.id} rowClassName={r=>(r.total?'tt-total':'')+picked(r,category?.key)} isTotalRow={isTotal} onRowClick={openCategory} emptyMessage="Nothing in this date and shift."/>}
   {level>=4&&table&&<ReportSection key={'srs-table-'+id+site+slot.key+slot.siteKey+category.key} reportKey={title} dataReady={dataReady} title={'Step 4 · '+title+' · '+slotWhere+' · '+category.label}
-   category={'operations-'+id} description={table.note||'The lines of the report for what is open above.'}
+   stepColumnFilters={id==='equipment'} category={'operations-'+id} description={table.note||'The lines of the report for what is open above.'}
    columns={table.columns.map((text,index)=>({key:id+'-'+index,label:text,value:row=>row[index]}))} rows={table.rows} emptyMessage="No matching records or exceptions found."/>}
   {waiting&&<p role="status" className="op-load-clock">Opening Step {level}…</p>}
  </div>;

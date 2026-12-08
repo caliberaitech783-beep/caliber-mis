@@ -5,6 +5,8 @@ import ProductionReports from './production-reports.jsx';
 import MeterContinuityReport from './meter-continuity-report.jsx';
 import BatchStatusReport from './batch-status-report.jsx';
 import SavedReportSteps,{CLOSED_STEPS} from './saved-report-steps.jsx';
+import {exportDayLogbooks} from './day-logbook-export.mjs';
+import DayLogbookView from './day-logbook-view.jsx';
 import {hasReportSteps} from './saved-report-steps-model.mjs';
 import {stepReport,stepAnswer,stepOpening} from './saved-report-steps-answer.mjs';
 import {stepsInBrowser} from '../shared/browser-steps.mjs';
@@ -210,6 +212,11 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  // The filter choices of the reports built on the server come with their answer.
  const asksServer=stepped||served,remoteOptions=stepped?steps.options:served?timing.options:null;
  const recordDateFilter={value:encodeDateRange(filters.from,filters.to),onChange:value=>{const range=parseDateRange(value);setFilters(current=>({...current,from:range?.from||monthStartDate(today()),to:range?.to||today()}));}};
+ const [dayView,setDayView]=useState(null);
+ const dayContext=JSON.stringify([id,filters,reload]);
+ const viewedDay=dayView?.context===dayContext?dayView:null;
+ const openStep=next=>{setDayView(null);setOpen(next);};
+ const viewDay=line=>{setOpen({...open,slot:null,category:null});setDayView({date:line.date,site:line.site,context:dayContext});};
  // The table of the chosen report. The Trip Timing tab shows it as its "All trip rows" view, beside the two delay views,
  // and the Loading Equipment-wise tab as its "All machines list" view, beside the working and idle time view.
  const table=<ReportSection key={id} reportKey={definition.title} recordDateFilter={recordDateFilter} dataReady={canExport} title={definition.title+' · '+filters.from+' to '+filters.to} category={'operations-'+id} description={'Filters: '+(Object.entries(effective).filter(([key,value])=>value&&!['from','to'].includes(key)).map(([key,value])=>key+': '+value).join(' · ')||'All assigned records')} columns={report.columns.map((label,index)=>({key:id+'-'+index,label,value:row=>row[index]}))} rows={report.rows} emptyMessage="No matching records or exceptions found."/>;
@@ -220,7 +227,8 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
   {!valid&&<p role="alert">Choose a valid date range of at most 366 days.</p>}{(stepped?steps.error:served?timing.error:error)&&<p role="alert">{stepped?steps.error:served?timing.error:error}</p>}{!stepped&&busy&&<LoadClock reading={loadReading} days={days} parts={parts}/>}{here&&busy&&<LoadClock reading={loadReading} days={days} parts={parts}/>}{stepped&&!here&&step.busy&&!step.current&&<StepClock startedAt={step.startedAt}/>}
   {served&&timing.busy&&(!timing.current||stepKind(id,timing.answered)!==stepKind(id,screenState.state))&&<StepClock startedAt={timing.startedAt}/>}
   {stepped&&valid&&!steps.error&&steps.result&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p><div className="op-totals"><span><b>{steps.result.totals.logbooks}</b> logbooks</span><span><b>{steps.result.totals.assets}</b> assets</span><span><b>{steps.result.totals.trips}</b> trips</span><span><b>{steps.result.totals.reportRows}</b> report rows</span></div>{steps.result.note&&<p className="op-notice">{steps.result.note}</p>}{id==='scans'&&steps.result.scanConnected===false&&<p role="status">Scan data source is not available.</p>}
-   <SavedReportSteps key={id} id={id} title={definition.title} period={filters.from+' to '+filters.to} levels={steps.result.levels} answered={steps.answered} open={open} onOpen={setOpen} busy={steps.busy} ReportSection={ReportSection} dataReady={steps.current&&!steps.busy} recordDateFilter={recordDateFilter}/></>}
+   <SavedReportSteps key={id} id={id} title={definition.title} period={filters.from+' to '+filters.to} levels={steps.result.levels} answered={steps.answered} open={open} onOpen={openStep} busy={steps.busy} ReportSection={ReportSection} dataReady={steps.current&&!steps.busy} recordDateFilter={recordDateFilter} onExportDay={line=>exportDayLogbooks({date:line.date,site:line.site,token:session.token})} onViewDay={viewDay} viewedDay={viewedDay}/>
+   {viewedDay&&<DayLogbookView key={id+'|'+viewedDay.date+'|'+viewedDay.site} reportId={id} date={viewedDay.date} site={viewedDay.site} token={session.token} ReportSection={ReportSection} onClose={()=>setDayView(null)}/>}</>}
   {served&&valid&&<><p className="op-filter-summary">Filters: {Object.entries(effective).filter(([k,v])=>v&&!['from','to'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')||'All sites, assets, shifts and employees'}</p>{timing.totals&&<div className="op-totals"><span><b>{timing.totals.logbooks}</b> logbooks</span><span><b>{timing.totals.assets}</b> assets</span><span><b>{timing.totals.trips}</b> trips</span><span><b>{timing.totals.reportRows}</b> report rows</span></div>}
    {id==='timing'?<TripTimingReport key={id} served={timing} onState={onScreenState} canAskException={canAskTripException(session,misView())} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={<>{report.note&&<p className="op-notice">{report.note}</p>}{table}</>}/>
     :<LoadingMachineReport key={id} served={timing} onState={onScreenState} pulseBreakdownsError={timing.pulseBreakdownsError||''} token={session?.token||''} filters={effective} loading={filters.loading} period={filters.from+' to '+filters.to} ReportSection={ReportSection} dataReady={servedReady} rowsView={table}/>}

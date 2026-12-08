@@ -1,7 +1,7 @@
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {meterCorrectionReport} from '../shared/scan-meter-history.mjs';
 import {machineSummary} from '../shared/trip-card-rules.mjs';
-import {secondOperatorFields,cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
+import {secondOperatorFields,cardOperatorsLabel,cardCaliberIdsLabel} from '../shared/one-elb-card-per-person.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -16,7 +16,7 @@ const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').repl
 function harness(){
   const slots=[];let cursor=0;
   const useState=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return [slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value}]};
-  const scope={ActionsTable,secondOperatorFields,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect: "select",React,useState,useRef:value=>useState(()=>({current:value}))[0],useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
+  const scope={ActionsTable,secondOperatorFields,cardOperatorsLabel,cardCaliberIdsLabel,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect: "select",React,useState,useRef:value=>useState(()=>({current:value}))[0],useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
   const components=new Function(...Object.keys(scope),code+';return {SavedLogBooks,SavedLogBookDetails,savedLogBookQuery}')(...Object.values(scope));
   return {...components,slots,render(kind='vehicle'){cursor=0;return components.SavedLogBooks({kind,session:{token:'test'}})}};
 }

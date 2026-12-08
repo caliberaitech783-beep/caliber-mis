@@ -6,6 +6,7 @@ import {displaySiteName} from '../shared/region-scope.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {elbCardsNeedDuplicateReview} from '../shared/log-book-shared-shift.mjs';
 import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
+import {secondOperatorOf,cardOperatorsLabel,cardCaliberIdsLabel} from '../shared/one-elb-card-per-person.mjs';
 // Every date reads the site by its OC name (owner, 22 Nov 2026: old log books still said "dhoptala ob 2nd" after the site was
 // renamed Dhoptala OC (2nd)). Only the reading changes: the saved log book keeps what was written. A value without a letter
 // ("-") stays as it is.
@@ -43,10 +44,12 @@ export function operationFilterOptions(all,{cards=[],assets=[],shifts=[]}={},fil
  return {site:siteChoices([...all.map(r=>r.location),...assets.map(a=>a.site)]).map(v=>[v,v]),shift:shiftChoices(atSite.map(r=>r.shiftName)).map(v=>[v,v]),asset:options('assetId','door'),employee:options('employeeId','employeeName'),workOrder:options('workOrderContract','workOrderContract')};
 }
 // Every person on a set of logbooks, once each. IDs and names are returned in the same order so the two columns pair up.
-function people(rows){const seen=new Map();for(const r of rows){const id=String(r.caliberId??'').trim(),name=String(r.employeeName??'').trim();if(!id&&!name)continue;const key=JSON.stringify([id,name]);if(!seen.has(key))seen.set(key,[id||'ID not recorded',name||'Name not recorded']);}const list=[...seen.values()];return [list.map(p=>p[0]).join(', '),list.map(p=>p[1]).join(', ')];}
+// An old ELB with a second operator holds two people on one card (owner, 8 Dec 2026: both names show).
+const cardPeople=r=>{const second=secondOperatorOf(r);return second?[r,{caliberId:second.caliberId||second.id,employeeName:second.name}]:[r];};
+function people(rows){const seen=new Map();for(const r of rows.flatMap(cardPeople)){const id=String(r.caliberId??'').trim(),name=String(r.employeeName??'').trim();if(!id&&!name)continue;const key=JSON.stringify([id,name]);if(!seen.has(key))seen.set(key,[id||'ID not recorded',name||'Name not recorded']);}const list=[...seen.values()];return [list.map(p=>p[0]).join(', '),list.map(p=>p[1]).join(', ')];}
 function aggregate(rows,keys,withPeople=false){const groups=new Map();for(const r of rows){const values=keys.map(k=>r[k]||'Unassigned'),key=JSON.stringify(values);if(!groups.has(key))groups.set(key,{values,rows:[]});groups.get(key).rows.push(r);}return [...groups.values()].map(g=>{const hours=g.rows.map(r=>r.hours),scheduled=g.rows.map(r=>num(r.shiftHours));const h=hours.every(v=>v!==null)?hours.reduce((s,v)=>s+v,0):null;const sh=scheduled.every(v=>v!==null)?scheduled.reduce((s,v)=>s+v,0):null;return [...g.values,...(withPeople?people(g.rows):[]),g.rows.length,new Set(g.rows.map(r=>r.assetId)).size,g.rows.reduce((s,r)=>s+r.tripsTotal,0),round(g.rows.filter(r=>r.kind==='vehicle').reduce((s,r)=>s+(r.km||0),0)),round(h),sh,sh&&h!==null?round(h/sh*100):null];});}
 function buildOperationReportData(id,rows,{assets=[],shifts=[],cards=[],filters={},monthly=false}={}){
- const common=['Date','Site','Book no.','Door no.','Caliber ID','Employee','Shift'];const base=r=>[r.bookDate,r.location,r.book,r.door,r.caliberId,r.employeeName,r.shiftName];
+ const common=['Date','Site','Book no.','Door no.','Caliber ID','Employee','Shift'];const base=r=>{const two=secondOperatorOf(r);return [r.bookDate,r.location,r.book,r.door,two?cardCaliberIdsLabel(r):r.caliberId,two?cardOperatorsLabel(r):r.employeeName,r.shiftName];};
  if(requirements[id])return {columns:['Required data','Status'],rows:[[requirements[id],'Source not connected']],note:'This report needs an additional data source. No quantities, rates or results have been estimated.'};
  if(id==='batch-status')return {columns:['Report','Where to run it'],rows:[['Batch Status & Turnaround','Reports → Operations → Batch Status & Turnaround. It reads batches and their history on the server, with its own date range.']],note:'This report runs on the server from batches; it is not built from the register below.'};
  if(id==='meter-continuity')return {columns:['Report','Where to run it'],rows:[['Meter Continuity Report','Reports → Trips & Productivity → Meter Continuity Report. It compares each tipper card with its previous card on the server, with its own date range and tolerance.']],note:'This report runs on the server from saved cards; it is not built from the register below.'};

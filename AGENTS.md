@@ -1,3 +1,20 @@
+# LMV faulty-meter OTP lasts 30 days for one door (8 December 2026)
+
+Owner: after one faulty-meter OTP for an LMV door, "he should not get any OTP till one month" and may change that faulty meter for the same door.
+
+- Only LMV changes: a verified approval is reusable for 30 days from its original verification time, for the exact Equipment Master asset ID and only the meter(s) approved. Date, shift and readings may change without another OTP.
+- A different LMV door, a newly faulty meter not named in the approval, or the 31st day requires a fresh OTP. Reuse never moves the original verification time, so repeated cards cannot extend the month.
+- VLB, ELB and DLB keep their existing approval scope and expiry. A saved LMV approval cannot be presented as another book type.
+- `mis_meter_fault_approvals.book_kind` distinguishes new approvals; old rows default to `vehicle` and are never treated as reusable LMV approvals. `test/dec-meter-fault.test.mjs` checks the boundary and isolation.
+
+# Column headings open filters and sorting (8 December 2026)
+
+Owner: "don't add separate button for filter when i click batch id only then the filter should come and apply this in every table". This replaces the earlier one-click-sort / separate filter-icon rule below.
+
+- Click a data column heading to open its menu: search values, select one or more values, All values / clear, and ascending or descending sort. No separate filter button beside the heading. This also applies to Step tables, date columns and duration columns.
+- ReportSection / Actions tables use FilterableHeader; hand-drawn tables use SortableHeader and the shared sortRows view. Sorting stays in the menu and existing multi-column sorting remains available. Filters are local to each table; row actions, totals, source data and access rules stay unchanged.
+- test/heading-column-filters.test.mjs and scripts/verify-heading-column-filters.mjs check the shared behavior.
+
 # Deployment procedure
 
 Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime and without OTP." Before that (owner, 14 Nov 2026) a merge deployed nothing by itself: `main` was released together at seven fixed times a day (06:00, 09:00, 12:00, 15:00, 18:00, 21:00, 00:00 IST), and a release at any other time needed an Approve tap on Telegram or the owner's OTP. Never bring the fixed times, the OTP or the approval back unless the owner asks.
@@ -34,7 +51,7 @@ Owner, 8 December 2026, on a HR Pulse message that showed "PM Sir – 07-12-2026
 Owner, 8 December 2026, to HR Pulse: "if any user id from dudhichua east ob ... goes to work in jayant ob ... i need that punches or trip card shifting to his location", then "yes build c & d now dont change any thing else". HR Pulse keeps the entries (Attendance Management › Biometric Attendance › Working at another site, saved and ended with a Director's OTP; caliber-hr AGENTS.md has the biometric side).
 
 - `server/services/hr-deputations.mjs` reads HR Pulse's `/api/integrations/mis/deputations` (`hr-employee-sync.mjs` `deputations`) every minute, from 15 s after start, into `shared/hr-deputations.mjs`: {number, employeeCode, name, homeSite, workSite, from, to}. A failed read keeps the list held before; until the first read the list is empty.
-- **Cards**: `employeeAtLocation` (`shared/log-book-access.mjs`) also takes a person at the work site on a date of his entry (`deputedAt`), so Fetch from Pulse-II, a manual card, a scan and Caliber ID Re-check take him there with **no site move and no Fetch OTP**. His own site (`site`, `siteMoves`) never changes. Without a date (lists), and in the browser (the list is held only on the server), nothing changes.
+- **Cards**: `employeeAtLocation` (`shared/log-book-access.mjs`) also takes a person at the work site on a date of his entry (`deputedAt`), so Fetch from Pulse-II, a manual card, a scan and Caliber ID Re-check take him there with **no site move and no Fetch OTP**. His own site (`site`, `siteMoves`) never changes. Without a date nothing changes. The card screens' employee choice offers him there too: `/api/log-books/options` puts his line in the list of a login of the work site with his entries on it (`withDeputations`; `deputedAt` reads `employee.deputations`, since the browser holds no list).
 - **Final Attendance Roster** (`liveRoster` in `server/routes/final-roster.mjs`, `dutySiteRule`): the home site also reads the work site's cards and counts his duties there on the dates of the entry; the work site leaves them out. A day counts when the home site's day is locked by the Directors, as for his own cards. A roster already locked keeps its snapshot until its month is run again. Salary Processing follows the roster.
 - **Nothing else changes**: with no entry the roster reads one site and `here` is the old rule. The HR trip card feed (`/api/integrations/hr/attendance`), its signatures and the other reports still place the duty at the card's site.
 - `test/hr-deputations.test.mjs` and `test/final-roster.test.mjs` check it.
@@ -78,7 +95,18 @@ Owner, 7 December 2026, HPC and Non-HPC: "agar PH-P (not worked) hai to salary m
 - A sheet saved before keeps its figures until Re-run salary (OTP). `arrearMonth` gives a saved line's PH-P back as PH-P, so an arrear revises the same days.
 - `test/salary.test.mjs` and `test/pay-lists.test.mjs` check it.
 
+# No-PH list: a PH not worked is a normal salary day when present around it (8 December 2026)
+
+Owner, 8 December 2026, on CMPL12587 Ayodhya Pandey of Dudhichua East OC (on the No-PH list, P on 8 and 10 Nov, A on the PH of 9 Nov): "in staff category ph is already defined in salary", "only if user is absent on [before and after the] ph day it should consider absent ... if user is absent on 8th and 10th than ph day will be A", and for a PH worked "1 day only". Asked, he chose: **the No-PH list only** (everyone else keeps the PH rules), absent on both sides **A**, and the PH paid as a **normal salary day**. This replaces "a holiday not worked is A" of 6 Dec below.
+
+- Roster (`noPhDays`): a PH not worked that `creditHolidays` pays (present the day before or after) stays **PH-P**, note "on the site's No-PH list: paid as a normal salary day, no ex-gratia", and is counted in Working days (not in the PH day column, `dayTotals` with no PH-P for a `noPh` line). Absent on both sides it is **A** (`unpaidHolidayAsAbsent`, as for everyone). A PH worked is still **P**, one day, no PH day. A PH still open (a day around it not decided) stays PH.
+- Salary (`salaryLine` `noPh`): the PH-P stays in the payable days, so it is in gross, Basic / A-Basic, PF and PT; no ex-gratia, `phNotPaid` 0. It takes no mess (`messDays` leaves it out), as a PH not worked never did. Site Staff (no list) is unchanged: no PH paid.
+- A roster locked or a salary sheet saved before this keeps its figures until it is unlocked / re-run (Re-run salary, OTP). `test/final-roster-no-ph.test.mjs` and `test/pay-lists.test.mjs` check it.
+- **Physically present** (owner, 8 Dec 2026, same day, on PL on 8th, PH on 9th, absent on 10th: "it should be A bec' he not present physically"; asked, he chose the No-PH list only and OD as presence; for PL on both sides: "it should count PL if his PL balance is there or else A"). `noPhPresence` (before `noPhDays`): a PH-P of a No-PH list person stays paid only when the day before or after is P, HD, PH-W or OD. Paid leave (L) on one side and anything else on the other is **A**. Paid leave on both sides is a **PL** day taken from the balance (`holidayInLeave` with the leave of the day before; a leave HR Pulse locked with no leave line uses `account.decide`), **A** with no balance left; it is decided after the month's leave days, so a balance used up by them leaves it A. A side not decided yet keeps the PH open. One PL over the PH stays PL (5 Dec 2026). Everyone not on the list keeps paid leave as presence (3 Dec 2026).
+
 # No-PH list on the Final Attendance Roster: A and P, never PH (6 December 2026)
+
+Replaced for the holiday not worked on 8 December 2026 (section above).
 
 Owner, 6 December 2026, on 20 people of Sasti OB (PH on 9 Nov): "I need this users PH not to be calculate. if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present single day wage". Salary already paid the site's No-PH list so (`salaryLine` `noPh`, `shared/pay-lists.mjs`, sanctioned with Mohit / Manish Chadda's OTP); then "make the roster show A instead of PH for them".
 
@@ -1280,11 +1308,11 @@ Owner, 7 December 2026, asked "Do you want prints and downloads of reports recor
 - **Checked on live after the release** (7 Dec 2026; merge `06c8840c`, live inside `21775787` at 7:22 pm): on the owner's signed-in login one Export Excel of a dashboard table ("Completed in the last 6, 12 and 24 hours", the file held back, nothing saved to the PC) was answered 204 and is the newest line of the Audit Trail's own read: MOHITCHADDA · Prints and downloads · Download Excel file · the table's title · File and "6 records". That one line is the check's, not a download of his. No request was refused.
 - `test/print-download-log.test.mjs` checks it.
 
-# TDS fixed every month for five people (6–7 December 2026)
+# TDS fixed every month for six people (6–8 December 2026)
 
 Owner, 6 December 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855"; asked which month, he chose the November 2026 salary.
 
-- **Every month, five people** (owner, 7 December 2026, with his sheet for Nov-26: "I need the TDS for this users to be hard coded to be deducted monthly"): CMPL18114 Virat Singh ₹3,120, CMPL7855 Grijesh Kumar Jha ₹1,820, CMPL19310 Jainendra Singh ₹3,900, CMPL14119 Ashish Kumar Thakur ₹23,907, CMPL8445 Nikhil Kamalkishor Karwa ₹39,650. This replaces "November 2026 only" for CMPL7855.
+- **Every month, five people** (owner, 7 December 2026, with his sheet for Nov-26: "I need the TDS for this users to be hard coded to be deducted monthly"): CMPL18114 Virat Singh ₹3,120, CMPL7855 Grijesh Kumar Jha ₹1,820, CMPL19310 Jainendra Singh ₹3,900, CMPL14119 Ashish Kumar Thakur ₹23,907, CMPL8445 Nikhil Kamalkishor Karwa ₹39,650. Owner, 8 December 2026: "i need cmpl5028 tds deduction as - 3900 make it fix"; asked, he chose every month from November 2026: CMPL5028 ₹3,900. This replaces "November 2026 only" for CMPL7855.
 - `FIXED_TDS` in `shared/salary-calc.mjs` (employee number → rupees; CMPL = CMLL = leading zeros), from `FIXED_TDS_FROM` (`2026-11`) with no end month: `salaryLine` takes that TDS instead of the year-to-date rule and marks the line `tdsFixed`. Salary Processing passes `number`. Every other person, and every month before November 2026, is unchanged. The tax panel still shows the year's tax and the balance the fixed TDS leaves.
 - A month must be calculated (or re-run) for the saved sheet to carry it; a sheet saved before keeps the TDS it was saved with.
 - `test/salary-fixed-tds.test.mjs` checks it. Add, change or end a line only on the owner's word.
@@ -1481,3 +1509,20 @@ Owner's team, 7 December 2026, "MIS Discussion Points & Solutions", Sl. No. 3: "
 - Not covered, told to the owner: a card whose previous card was itself saved with the wrong reading (both then agree and nothing is flagged); a closing read wrongly while the opening is right; readings that are simply other digits (Gauri Pauni S2/101, closing HMR "284"). Those are corrected against the card as before.
 - `test/reading-suggestion.test.mjs` checks it.
 - **Machine Roster is drawn as the approved screen** (asked twice on 8 December 2026 with pictures of it): Segoe UI, plain one-line step headings, compact tables with the hours under VLB, ELB, LMV and DLB, no Sr. No. column and no Sort button on screen (headings still sort; Smart Print keeps its serial numbers), no total chips, a count on the Category transfers tab. Step 2 has "N records", Search, and the selection bar ("N ticked in VLB · 8 Hrs", Untick all, Transfer ticked (N) →) above the list; there is no Tick all. These are exceptions to the report step style for this page only (`src/machine-roster.css`).
+
+# Request correction from the card status screen (8 December 2026)
+
+Development request "MIS Pulse - Request Correction Route and Editable Fields" (8 December 2026, with the owner's Card status screen and his mark of the button's place); the user: "Build this feature and make it live". It widens the one-card correction of 1 Dec 2026 (R7, `server/routes/vlb-card-correction.mjs`: MIS corrects one saved card in a closed batch, no OTP) and opens it from the scan review.
+
+- **Route.** MIS › Vehicle Log Book › VLB Scan › site and batch › the scan entry › Card status › an issue box › the filtered card review › **Request correction**. The same on LMV Scan and on the ELB job-card scan.
+- **Only from the issue boxes** (`REQUEST_CORRECTION_GROUPS`, `requestCorrectionOffered` in `shared/request-correction.mjs`): Needs attention, Blank / no data, Error, Wrong door no., Wrong Caliber ID, Wrong HMR, Wrong KMR, MWS / TED mismatch. The box that was clicked decides (`groupFilter`), not the card: opened from All cards or All okay the button is not shown, even when the same card is also in an issue box. A box with no cards shows the empty list, as before.
+- **Place.** In the card review header between "Review all card values" and "Show only fields needing input" (`src/bulk-card-scanning.jsx`, `.scan-request-correction-button`).
+- **The two cards** (`src/scan-request-correction.jsx`). The left half becomes the PREVIOUS SAVED card of the same vehicle or equipment, with its own original scan where it has one (`/api/log-books/:kind/:id/source-image`); a card entered by hand says so. A warning that names a saved card ("overlaps VLB VLB_S/30TH-NOV26/S3/812 …", `mentionedBooks`) opens that exact card, first; the machine's earlier cards follow (`shared/previous-readings.mjs`, 45 days) and can be chosen. The right half keeps the original scan of the card under review. The panel names the card being edited by book number, date, shift and site, and says the card on the right is not changed.
+- **It is the saved card that is edited**, not the card under review (that one is corrected in the card review, as before).
+- **Fields, where the card has them:** trips (the trips of a row, a row added after the last, a row taken out), machine number, loading time, unloading time, the machine-wise summary, and opening and closing HMR and KMR. An ELB card: opening and closing HMR. A Drill Log Book: the machine's and the compressor's opening and closing HMR. A machine number is read against Equipment Master like one typed on the entry screen. A time the card does not show is left blank, never guessed.
+- **The machine-wise summary and the trip entry details are compared again whenever either is corrected** (`summaryProblems`): a correction that leaves them different is refused.
+- **Save and audit.** MIS only (an MIS user or an MIS administrator), one card, no OTP; a reason (10 letters) and the source checked are asked. The batch is not reopened and stays closed or locked; a day frozen by attendance approval still refuses the change (the database guard, 423). Kept: on the card (`correctionHistory`: who, when, reason, source, each field before and after), in the batch audit (`card_corrected`) and, new, in the Audit Trail (module "Card correction"). A VLB card's trips changed after Lock VLB update the batch's machine trips; Pulse is asked again about a scanned VLB card.
+- **The checks of the card under review run again** after the save: the correction raises `data_revisions('saved-card-corrections')`, which is part of the scan check memo's key (`scanCheckWorld`), and the screen reloads the entry.
+- **Drill Log Book** has no scan and no Card status. The button is on its manual form only while the card has an issue, an opening that does not continue from the rig's previous card, and opens that saved card.
+- The build's choices, to be told to the owner: "Request correction" saves at once (no approval step, as R7); the door number and the Caliber ID are not in the request's field list, so the button is shown in those two boxes but those two fields are corrected as before; with no earlier saved card and none named, the panel says so; LMV, ELB and DLB corrections are checked on the card only (closing not below opening, the shift limits), VLB also against its neighbours (R2); a later saved card of the same machine is not re-judged; the earlier correction buttons (VLB Manual, OT review) are unchanged.
+- `test/request-correction.test.mjs` checks it, with `test/dec-card-correction.test.mjs` for the rule it sits on.

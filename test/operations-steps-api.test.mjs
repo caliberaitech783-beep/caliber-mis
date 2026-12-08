@@ -73,6 +73,11 @@ test('each press gets the same step lines the screen worked out from every card,
  const all=await get({id:'daily',openSite:EVERY,slot:D10+'|Shift A',slotSite:'majri ob',category:EVERY});
  assert.deepEqual(all.body.levels,before('daily',rows,{site:EVERY,slot:{key:D10+'|Shift A',siteKey:'majri ob'},category:EVERY}));
  assert.equal(all.body.totals.logbooks,5);
+ const day=await get({id:'vehicle',openSite:EVERY,slot:D10+'|*',slotSite:'majri ob',category:EVERY});
+ assert.equal(day.status,200);
+ assert.deepEqual(day.body.levels,before('vehicle',rows,{site:EVERY,slot:{key:D10+'|*',siteKey:'majri ob'},category:EVERY}));
+ assert.equal(day.body.levels.table.columns.at(-1),'Equipment category');
+ assert.ok(day.body.levels.table.rows.every(row=>row[0]===D10));
  // A filter narrows the same reading.
  const filtered=await get({id:'daily',site:OTHER});
  // The filter is written Majri OB; the line reads by the OC name (owner, 22 Nov 2026).

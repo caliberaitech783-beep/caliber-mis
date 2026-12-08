@@ -5,9 +5,10 @@
 // The previous card is found by the order of the work (date, then shift), never by save time, and the machine is
 // followed across sites: a meter does not restart when the machine moves. A card of the same date and shift (a relief
 // card saved earlier) counts as previous; among cards of one date and shift the highest closing is the latest, because
-// a meter only runs forward. A reading that says nothing about the meter is skipped: a blank, the 0 of an ELB card of
+// a meter only runs forward. DLB openings instead require a strictly earlier operational shift. A reading that says nothing about the meter is skipped: a blank, the 0 of an ELB card of
 // a machine that did not work, and a meter under an approved meter fault.
-import {SHIFT_ORDER} from './meter-continuity-report.mjs';
+// Keep this shared browser/server module independent of server-only report and OTP code.
+const SHIFT_ORDER=Object.freeze({S1:1,S2:2,S3:3,D:4,N:5});
 import {bookShiftCode} from './trip-card-rules.mjs';
 import {waivedMeters} from './meter-fault.mjs';
 
@@ -20,7 +21,8 @@ export const READING_METERS=Object.freeze({
 });
 export const PREVIOUS_READING_DAYS=45;
 export const PREVIOUS_READINGS_SQL=`SELECT id,book_no,book_date::text AS book_date,site,data-'manualAttachments' AS data FROM mis_log_books
- WHERE book_type=$1 AND deleted_at IS NULL AND asset_id=$2 AND book_date BETWEEN ($3::date-${PREVIOUS_READING_DAYS}) AND $3::date
+ WHERE book_type=$1 AND deleted_at IS NULL AND asset_id=$2
+  AND NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.deleted_at IS NOT NULL AND b.id::text=mis_log_books.data->>'batchId') AND book_date BETWEEN ($3::date-${PREVIOUS_READING_DAYS}) AND $3::date
   AND ($4::bigint IS NULL OR id<>$4) ORDER BY book_date DESC,id DESC LIMIT 400`;
 
 const number=value=>value===null||value===undefined||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
@@ -45,7 +47,7 @@ export function previousReadings({kind,bookDate,shift},cards=[],limit=3){
   const data=card.data||{},code=readingShift(data);
   const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,usable(kind,data,meter,closing)]]));
   return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0};
- }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&card.rank<=own)));
+ }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&(kind==='dlb'?card.rank<own:card.rank<=own))));
  const lead=meters[0][3];
  // Cards of one date and shift marked first and second by the user (shared/shift-card-order.mjs) follow that order.
  listed.sort((a,b)=>b.date.localeCompare(a.date)||b.rank-a.rank||(a.position&&b.position?b.position-a.position:0)||(b.readings[lead]??-1)-(a.readings[lead]??-1)||Number(b.id)-Number(a.id));

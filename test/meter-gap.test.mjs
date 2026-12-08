@@ -146,7 +146,7 @@ test('saving: every book asks the reason for a difference from the previous card
  assert.equal(drill.status,400);assert.match(drill.data.error,/Machine HMR difference of \+3 hours/);
  const drillSaved=await call('/api/drill-log-books','POST',dlb(second,'2026-12-19',[1215,1220],{meterGapReasons:{Machine:{reason}}}));
  assert.equal(drillSaved.status,201,JSON.stringify(drillSaved.data));assert.deepEqual(drillSaved.data.data.meterGaps.map(gap=>[gap.meter,gap.difference,gap.reason]),[['Machine',3,reason]]);
- // These three books have no meter fault OTP: above the limit the reason is still taken and the line is marked.
+ // Before the 8 Dec 2026 rollout these books had no meter-fault OTP: above the limit the reason is still taken and the line is marked.
  await close(second);
  const third=await batch('2026-12-20');
  const far=await call('/api/log-books/equipment','POST',elb('2026-12-20',[40,44],{meterGapReasons:{Hmr:{reason}}}));

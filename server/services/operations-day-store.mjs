@@ -30,11 +30,11 @@ export const operationsDayStoreEnabled=(env=process.env)=>env.OPERATIONS_DAY_STO
 export const OPERATIONS_RECORD_FIELDS=['bookDate','location','shiftName','shiftId','masterShiftStart','assetId','door','caliberId',
  'employeeName','employeeId','workOrderContract','openingKmr','closingKmr','replacementKmr','openingHmr','closingHmr','replacementHmr','shiftHours',
  'remark','statusReason','fleetTrips','breakdownHours','breakdownHoursSource','hoursWarning','rigNo','operatorName','drillCardNo','compressorOpening',
- 'compressorClosing','compressorRunning','machineOpening','machineClosing','machineRunning','jobs','breakdowns'];
+ 'compressorClosing','compressorRunning','machineOpening','machineClosing','machineRunning','jobs','breakdowns','operatorSplit'];
 // What a live read takes from each card: the fields above plus what the trip count is worked out from.
 const READ_FIELDS=[...OPERATIONS_RECORD_FIELDS,'trips','timeMode','completedTrips','totalTrips'];
 // Raising this stores every day again (the stored form changed).
-const FORM='ops-v4';
+const FORM='ops-v5';
 
 const num=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
 const siteDay=(site,date)=>canonicalSiteName(site)+'|'+date;

@@ -255,7 +255,9 @@ function Approvers({headers,onSaved}){
  const changeApproverSort=key=>{const next=nextSort(approverSort,key);setApproverSort(next);setApproverOrder(orderBy(rows,next));};
  const removeLine=i=>{setRows(list=>list.filter((_,k)=>k!==i));setApproverOrder(order=>order&&order.filter(k=>k!==i).map(k=>k>i?k-1:k));};
  const placed=approverOrder?[...approverOrder.filter(i=>i<rows.length),...rows.map((_,i)=>i).filter(i=>!approverOrder.includes(i))]:rows.map((_,i)=>i);
- const listed=placed.map(index=>({...rows[index],index}));
+ // Register all source values and filter the view without reordering a line being edited.
+ const matching=new Set(sortRows(rows.map((r,index)=>({...r,index})),approverSort,approverValue,false).map(r=>r.index));
+ const listed=placed.filter(index=>matching.has(index)).map(index=>({...rows[index],index}));
  return <details className="cr-embedded" open={state.admin&&!rows.length}>
   <summary>Who approves ({rows.length} {rows.length===1?'line':'lines'}){state.admin?'':' · read only'}</summary>
   <p className="cr-note">Site HR and Office HR are usually set per site, RHR per region (WCL or NCL), Directors for All sites. Any one login of a level can approve. A login gets the Telegram messages only after it has connected Telegram (Telegram Integration page).</p>

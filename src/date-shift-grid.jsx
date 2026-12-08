@@ -50,7 +50,7 @@ export function dateShiftExport(grid,{count,countLabel,boxes=[],dayColumns=[],sh
  return {columns,rows:[...grid.lines.map(l=>({...l,id:l.key})),...all]};
 }
 
-export function DateShiftGrid({grid,count,countLabel='',boxes=[],renderCell,renderTotal=null,dayColumns=[],onOpen,onOpenAll,isPicked=()=>false,pickedBox='',allPicked=false,cellNote=null,shiftLabel=s=>s,label='Date',ariaLabel='By date and shift',emptyMessage='Nothing in these dates.',hint=null}){
+export function DateShiftGrid({grid,count,countLabel='',boxes=[],renderCell,renderTotal=null,dayColumns=[],onOpen,onOpenAll,isPicked=()=>false,pickedBox='',allPicked=false,cellNote=null,shiftLabel=s=>s,label='Date',ariaLabel='By date and shift',emptyMessage='Nothing in these dates.',hint=null,lineAction=null,isLinePicked=()=>false}){
  if(!grid.lines.length)return <div className="reports-detail-table dsg">{hint}<p className="dsg-empty">{emptyMessage}</p></div>;
  // A box with a `range` (owner, 16 Nov 2026: "above 36 it should write from which to which") puts that range above its
  // colour in the shift heading; every colour then keeps its own place in the box, an empty place where it is 0, so the
@@ -79,8 +79,8 @@ export function DateShiftGrid({grid,count,countLabel='',boxes=[],renderCell,rend
    <thead><tr><th scope="col">{label}</th>{grid.shifts.map(s=><th key={s} scope="col">{shiftLabel(s)}{ranged
     ?<span className="dsg-cell dsg-legend"><small>{countLabel}</small>{boxes.filter(b=>b.range).map(b=><span key={b.key} className={'dsg-box dsg-range '+b.className} title={b.label}>{b.range}</span>)}</span>
     :countLabel&&<small>{countLabel}{boxes.length?' · colours':''}</small>}</th>)}{dayColumns.map(c=><th key={c.key} scope="col">{c.label}{c.sub&&<small>{c.sub}</small>}</th>)}</tr></thead>
-   <tbody>{grid.lines.map(l=><tr key={l.key} className={l.list.some(isPicked)?'report-row-picked':undefined}>
-    <th scope="row">{l.label}{l.sub&&<small>{l.sub}</small>}</th>
+   <tbody>{grid.lines.map(l=><tr key={l.key} className={l.list.some(isPicked)||isLinePicked(l)?'report-row-picked':undefined}>
+    <th scope="row">{l.label}{l.sub&&<small>{l.sub}</small>}{lineAction&&<div data-print-hide="">{lineAction(l)}</div>}</th>
     {grid.shifts.map(s=><td key={s}>{cell(l.cells[s],l.label+' · '+shiftLabel(s))}</td>)}
     {dayColumns.map(c=><td key={c.key}>{dayCell(c,l.day,l)}</td>)}
    </tr>)}</tbody>

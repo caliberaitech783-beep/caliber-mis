@@ -5,7 +5,7 @@ import express from 'express';
 import {PGlite} from '@electric-sql/pglite';
 import {namedApprovers,siteRegionCode,waivedMeters} from '../shared/meter-fault.mjs';
 import {registerMeterFault,attachMeterFaultApproval,meterFaultFingerprint} from '../server/routes/vlb-meter-fault.mjs';
-import {normalizeLogBook} from '../server/routes/log-book.mjs';
+import {normalizeLogBook,normalizeDrillLogBook} from '../server/routes/log-book.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
 const users=[
@@ -24,14 +24,14 @@ test('approvers follow the site region: both-region people, the region list, nev
  assert.equal(sasti.approvers.find(row=>row.login==='mohitchadda').group,'Both NCL and WCL');
 });
 
-async function harness(t,{pms=['pm.sasti']}={}){
+async function harness(t,{pms=['pm.sasti'],now=()=>Date.now()}={}){
  const db=new PGlite();t.after(()=>db.close());
  await db.exec("CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)");
  for(const user of users)await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Users & employees',$1)",[JSON.stringify(user)]);
  const sent=[];const query=(q,a)=>!a&&q.includes(';')?db.exec(q):db.query(q,a);const pool={query,connect:async()=>({query,release(){}})};
  const app=express();app.use(express.json());
  const scope=(req,res,next)=>{req.session={login:'site.mis',name:'Site MIS'};req.logBookScope={sites:null};next();};
- registerMeterFault(app,{pool,protect:[scope],pmLogins:async(_client,site)=>/sasti/i.test(site)?pms:[],deliver:async request=>{sent.push(request);return {sentTo:request.logins,channels:['telegram']};}});
+ registerMeterFault(app,{pool,protect:[scope],pmLogins:async(_client,site)=>/sasti/i.test(site)?pms:[],deliver:async request=>{sent.push(request);return {sentTo:request.logins,channels:['telegram']};},now});
  app.use((e,q,s,n)=>s.status(e.status||500).json({error:e.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
  const call=async(path,body)=>{const r=await fetch('http://127.0.0.1:'+server.address().port+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()};};
@@ -60,6 +60,34 @@ test('one OTP from the site PM approves the named meter; the save reads the veri
  assert.equal(await attachMeterFaultApproval(client,card),null);
 });
 
+test('LMV reuses one approved door and meter for 30 days, without widening to another door, meter or book',async t=>{
+ let clock=Date.parse('2026-12-08T05:00:00Z');
+ const {db,call,sent}=await harness(t,{now:()=>clock});
+ const lmv={...card,bookKind:'lmv',bookDate:'2026-12-08',cardShift:'I',meters:['Hmr'],reason:'LMV HMR meter is faulty',approver:'pm.sasti'};
+ const asked=await call('/api/log-books/meter-fault',lmv);
+ assert.equal(asked.status,200,JSON.stringify(asked.data));assert.equal(sent.length,1);
+ const otp=sent[0].message.match(/OTP: (\d{6})/)[1];
+ const verified=await call(`/api/log-books/meter-fault/${asked.data.id}/verify`,{otp});
+ assert.equal(verified.status,200,JSON.stringify(verified.data));assert.equal(verified.data.approval.reusableForLmvDoor,true);
+ assert.equal(verified.data.approval.validUntil,'2027-01-07T05:00:00.000Z');
+
+ clock+=29*86400000;
+ const changed={...lmv,bookDate:'2027-01-06',cardShift:'II',openingHmr:20000,closingHmr:20010};
+ const reused=await call('/api/log-books/meter-fault',changed);
+ assert.equal(reused.status,200,JSON.stringify(reused.data));assert.equal(reused.data.reused,true);assert.equal(reused.data.approval.id,asked.data.id);assert.equal(sent.length,1,'no second OTP is delivered');
+ const client={query:(q,a)=>db.query(q,a)};
+ const approval=await attachMeterFaultApproval(client,{...changed,meterFaultApprovalId:asked.data.id},{now:()=>clock});
+ assert.equal(approval.reusableForLmvDoor,true);assert.deepEqual(approval.meters,['Hmr']);
+ await assert.rejects(attachMeterFaultApproval(client,{...changed,bookKind:'vehicle',meterFaultApprovalId:asked.data.id},{now:()=>clock}),/another door number/);
+ await assert.rejects(attachMeterFaultApproval(client,{...changed,assetId:'119',meterFaultApprovalId:asked.data.id},{now:()=>clock}),/another door number/);
+
+ const otherMeter=await call('/api/log-books/meter-fault',{...changed,meters:['Kmr'],reason:'LMV KMR meter is faulty'});
+ assert.equal(otherMeter.status,200,JSON.stringify(otherMeter.data));assert.equal(sent.length,2,'a newly faulty meter still needs an OTP');
+ clock=Date.parse('2027-01-08T05:00:01Z');
+ const expired=await call('/api/log-books/meter-fault',{...changed,bookDate:'2027-01-08'});
+ assert.equal(expired.status,200,JSON.stringify(expired.data));assert.equal(sent.length,3,'after 30 days the LMV door needs a fresh OTP');
+});
+
 test('a faulty meter keeps its readings as written and its hours unknown, never 0',()=>{
  const base={...card,location:'Sasti OC',employeeId:2,shiftId:3,shiftHours:8,trips:[],aFormNo:'1'};
  const data=normalizeLogBook('vehicle',{...base,meterFaultApproval:{id:'x',verifiedAt:'2026-12-02T05:00:00Z',meters:['Hmr']}});
@@ -68,10 +96,22 @@ test('a faulty meter keeps its readings as written and its hours unknown, never 
  assert.equal(meterFaultFingerprint(card,['Hmr']),meterFaultFingerprint({...card,openingHmr:'19674.0'},['Hmr']));
 });
 
-test('site MIS logins reach the meter fault routes only with a VLB screen',()=>{
+test('LMV, ELB and DLB keep written readings but report a failed meter as unknown',()=>{
+ const approval=meters=>({id:'x',verifiedAt:'2026-12-08T05:00:00Z',meters});
+ const common={...card,employeeId:2,shiftId:3,shiftHours:12,trips:[],meterFaultApproval:approval(['Hmr'])};
+ assert.equal(normalizeLogBook('lmv',common).totalWorkingHmr,null);
+ assert.equal(normalizeLogBook('equipment',{...common,shiftHours:8,openingKmr:undefined,closingKmr:undefined}).totalWorkingHmr,null);
+ const dlb=normalizeDrillLogBook({location:'Sasti OC',bookDate:'2026-12-08',assetId:1,employeeId:2,shiftId:3,shiftPeriod:'day',compressorOpening:100,compressorClosing:90,machineOpening:200,machineClosing:206,meterFaultApproval:approval(['CompressorHmr']),jobRows:[{jobType:'Clay Area',holes:0,holeLength:0},{jobType:'Hard Bench',holes:0,holeLength:0},{jobType:'COAL',holes:0,holeLength:0}]});
+ assert.equal(dlb.compressorRunning,null);assert.equal(dlb.machineRunning,6);
+ assert.deepEqual(waivedMeters(dlb),new Set(['CompressorHmr']));
+ const fingerprint=meterFaultFingerprint({...dlb,cardShift:'day'},['CompressorHmr']);
+ assert.notEqual(fingerprint,meterFaultFingerprint({...dlb,compressorClosing:91,cardShift:'day'},['CompressorHmr']));
+});
+
+test('site MIS logins reach the meter fault routes from VLB, LMV, ELB and DLB screens',()=>{
  const session=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
  const req=(method,path)=>({method,path});
- for(const pages of [['Vehicle Log Book'],['Trip Card Bulk Scan']]){
+ for(const pages of [['Vehicle Log Book'],['Trip Card Bulk Scan'],['Equipment Log Book'],['Job Card Bulk Scan']]){
   const s=session(pages);
   assert.equal(misRequestAllowed(s,req('GET','/api/log-books/meter-fault/approvers')),true);
   assert.equal(misRequestAllowed(s,req('POST','/api/log-books/meter-fault')),true);

@@ -34,6 +34,13 @@ export function cardOperatorsLabel(data={}){
  return [first,(second.name||second.caliberId||'Second operator')+' (second operator)'].filter(Boolean).join(' + ');
 }
 
+// The Caliber ID column beside that Operator column: both IDs, in the same order.
+export function cardCaliberIdsLabel(data={}){
+ const second=secondOperatorOf(data);
+ if(!second)return data?.caliberId;
+ return [text(data?.caliberId),second.caliberId||second.id].filter(Boolean).join(' + ');
+}
+
 // The saved card's values of an old second operator (Saved ELB values); [] for a card of one person.
 export function secondOperatorFields(data={}){
  const second=secondOperatorOf(data);

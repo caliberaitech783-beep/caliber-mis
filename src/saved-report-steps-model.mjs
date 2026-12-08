@@ -72,7 +72,7 @@ export function stepItems(id,{records=[],cards=[],report={rows:[]},assets=[],shi
 
 // What is open: a site (or EVERY), a date and shift (or EVERY for all of them) and an equipment category (or EVERY).
 export function openedItems(items,{site,slot,category}={}){
- return items.filter(i=>(!site||site===EVERY||i.siteKey===site)&&(!slot||slot===EVERY||slotKey(i)===slot)&&(!category||category===EVERY||i.category===category));
+ return items.filter(i=>(!site||site===EVERY||i.siteKey===site)&&(!slot||slot===EVERY||slotKey(i)===slot||slot===i.date+'|*')&&(!category||category===EVERY||i.category===category));
 }
 export const slotKey=i=>i.date+'|'+i.shift;
 
@@ -101,6 +101,10 @@ export function stepLevels(id,{items,report,build},{site='',slot=null,category='
  const categories=stepLines(slotItems,'category');
  if(!category)return {sites,slots,categories,table:null,siteLabel};
  const table=stepTable(id,report,openedItems(slotItems,{category}),build);
+ // The complete day view names each row's equipment category beside its shift.
+ if(['vehicle','equipment'].includes(id)&&/^\d{4}-\d{2}-\d{2}\|\*$/.test(slot.key)&&category===EVERY){
+  return {sites,slots,categories,table:{columns:[...table.columns,'Equipment category'],rows:slotItems.map(i=>[...i.source,i.category]),note:table.note||''},siteLabel};
+ }
  return {sites,slots,categories,table:{columns:table.columns,rows:table.rows,note:table.note||''},siteLabel};
 }
 
