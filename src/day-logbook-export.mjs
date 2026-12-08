@@ -1,5 +1,8 @@
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {shiftDisplayName} from '../shared/shift-master.mjs';
+import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
+import {chooseSaveTarget,saveToTarget,saveOutcomeMessage} from './save-as.mjs';
+import {downloadBlob} from './download-history.mjs';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shiftOrder=['Day','Night','Shift A','Shift B','Shift C','Shift Not Recorded'];
@@ -11,20 +14,36 @@ export function dayLogbookParams({date,site}){
  return new URLSearchParams({id:'vehicle',from:date,to:date,openSite:canonicalSiteName(site)||site,slot:'*',category:'*'});
 }
 
-export function dayLogbookHtml({date,site,columns,rows}){
+function dayLogbookGroups(rows){
  const groups=new Map();
  for(const row of rows){const shift=shiftDisplayName(row[6])||'Shift Not Recorded';if(!groups.has(shift))groups.set(shift,[]);groups.get(shift).push(row);}
  const rank=s=>shiftOrder.includes(s)?shiftOrder.indexOf(s):shiftOrder.length;
- const sections=[...groups].sort(([a],[b])=>rank(a)-rank(b)||a.localeCompare(b));
+ return [...groups].sort(([a],[b])=>rank(a)-rank(b)||a.localeCompare(b));
+}
+
+export function dayLogbookSheets({date,site,columns,rows}){
+ return dayLogbookGroups(rows).map(([shift,books])=>({name:shift,title:`Vehicle Logbook Register · ${date} · ${site} · ${shift}`,columns:columns.map((label,index)=>({key:'column-'+index,label})),rows:books}));
+}
+
+export async function downloadDayLogbookExcel(report,{win=globalThis.window,choose=chooseSaveTarget,save=saveToTarget,download=downloadBlob}={}){
+ const fileName=`Day Logbooks ${report.date} ${report.site}`.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_')+'.xlsx';
+ const target=await choose(fileName,win);
+ const title=`Vehicle Logbook Register · ${report.date} · ${report.site} · All shifts`;
+ const workbook=buildXlsxSheetsWorkbook(title,dayLogbookSheets(report));
+ return save(target,workbook,fileName,(blob,name)=>download(blob,name,{title,doc:win.document}),{title,win});
+}
+
+export function dayLogbookHtml({date,site,columns,rows}){
+ const sections=dayLogbookGroups(rows);
  const title=`Vehicle Logbook Register · ${date} · ${site} · All shifts`;
  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title><style>
  @page{size:A3 landscape;margin:10mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#222;margin:20px}h1{font-size:20px}h2{font-size:16px}p{margin:8px 0 16px}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px}th,td{border:1px solid #ccc;padding:5px;overflow-wrap:anywhere;vertical-align:top}thead{display:table-header-group}th{background:#f1f3f7;text-align:left}tr{break-inside:avoid}tbody td:first-child{background:#15803d;color:white;print-color-adjust:exact}tbody tr:nth-child(-n+10) td:first-child{background:#ea580c}tbody tr:nth-child(-n+5) td:first-child{background:#dc2626}section{margin:24px 0}button{padding:10px 16px;cursor:pointer}nav{position:sticky;top:0;background:white;padding:12px 0} @media print{body{margin:0}nav{display:none}section+section{break-before:page}section{margin:0}}
- </style></head><body><nav><button id="print-day" type="button">Print / Save as PDF</button></nav><h1>${escape(title)}</h1><p>${rows.length} logbooks · Day, Night, Shift A, Shift B, Shift C and Shift not recorded · All equipment categories</p>
+ </style></head><body><nav><button id="print-day" type="button">Print / Save as PDF</button> <button id="excel-day" type="button">Export Excel</button><p id="export-status" role="status" aria-live="polite"></p></nav><h1>${escape(title)}</h1><p>${rows.length} logbooks · Day, Night, Shift A, Shift B, Shift C and Shift not recorded · All equipment categories</p>
  ${sections.map(([shift,books])=>`<section><h2>${escape(date)} · ${escape(site)} · ${escape(shift)} · ${books.length} logbooks</h2><table><thead><tr><th>Sr. No.</th>${columns.map(c=>`<th>${escape(c)}</th>`).join('')}</tr></thead><tbody>${books.map((r,i)=>`<tr><td>${i+1}</td>${columns.map((_,j)=>`<td>${escape(r[j])}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`).join('')}
  </body></html>`;
 }
 
-export async function exportDayLogbooks({date,site,token},{win=globalThis.window,fetcher=globalThis.fetch}={}){
+export async function exportDayLogbooks({date,site,token},{win=globalThis.window,fetcher=globalThis.fetch,excel=downloadDayLogbookExcel}={}){
  // Open while the click is active, before the network request, so popup blockers allow it.
  const preview=win.open('about:blank','_blank');
  if(!preview){win.alert('Allow pop-ups to open the day logbook print preview.');return;}
@@ -40,6 +59,14 @@ export async function exportDayLogbooks({date,site,token},{win=globalThis.window
   if(preview.closed)return;
   preview.document.open();preview.document.write(dayLogbookHtml({date,site,...table}));preview.document.close();
   preview.document.getElementById('print-day').onclick=()=>preview.print();
+  const excelButton=preview.document.getElementById('excel-day'),status=preview.document.getElementById('export-status');
+  excelButton.onclick=async()=>{
+   if(excelButton.disabled)return;
+   excelButton.disabled=true;status.textContent='Preparing Excel…';
+   try{const result=await excel({date,site,...table},{win:preview});status.textContent=saveOutcomeMessage(result,'Excel',{win:preview});}
+   catch(error){status.textContent=error?.name==='AbortError'?'Excel export cancelled.':'Excel export failed: '+error.message+' Please try again.';}
+   finally{excelButton.disabled=false;}
+  };
   preview.focus();
  }catch(error){message('Export failed: '+error.message+' Close this preview and try Export Day Logbooks again.');}
 }
