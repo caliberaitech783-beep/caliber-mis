@@ -38,11 +38,30 @@
 .machine-roster .generated-report-section .report-filter-table tbody tr:last-child > td{border-bottom:0}
 .machine-roster .generated-report-section .report-filter-table .cr-figure{padding:0 4px;color:#6d28d9}
 :root[data-theme="dark"] .machine-roster .generated-report-section .report-filter-table .cr-figure{color:#cdb8f5}
-/* Step 1: the site in bold, the hours under each book, the purple line above All sites. */
-.machine-roster [data-category="machine-roster-sites"] .report-filter-table tbody td:nth-child(2){color:var(--mr-ink);font-weight:700}
-.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(n+3):nth-child(-n+6) .sort-header > span::after{content:"8 Hrs";display:block;color:var(--mr-purple);font-size:10.5px;font-weight:700;text-transform:none}
+/* Step 1, as the approved table (picture of 8 December 2026): a tinted heading band, headings and figures in the
+   middle with the site on the left, tall rows, bold sites, the All sites line tinted with plain figures. */
+.machine-roster [data-category="machine-roster-sites"] .reports-detail-table{border-color:#cfc0e0}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table{width:100%}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th{padding:12px 10px;border-bottom:1px solid #cfc0e0;background:var(--mr-picked);color:var(--mr-ink);font-size:10.5px;font-weight:700;line-height:1.6;text-align:center;vertical-align:middle}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th .sort-header{justify-content:center;width:100%;margin:0;color:inherit;font-weight:700;text-align:center}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(2),
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(2) .sort-header{justify-content:flex-start;text-align:left}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(n+3):nth-child(-n+6) .sort-header > span{white-space:nowrap}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th{border-left:0;border-right:0}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(n+3) .sort-header > span{text-align:center}
+/* The three long headings break in two lines, as on the picture. */
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(n+7) .sort-header > span{display:inline-block;max-width:12ch}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(8) .sort-header > span{max-width:19ch}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(9) .sort-header > span{max-width:16ch}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(7){width:11%}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(n+8){width:13%}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(n+3):nth-child(-n+6) .sort-header > span::after{content:"8 Hrs";display:block;font-size:10.5px;font-weight:700;text-transform:none}
 .machine-roster [data-category="machine-roster-sites"] .report-filter-table thead th:nth-child(n+5):nth-child(-n+6) .sort-header > span::after{content:"12 Hrs"}
-.machine-roster [data-category="machine-roster-sites"] .report-filter-table :is(tfoot.report-table-totals td,tr.tt-total > td){border-top:2px solid #c7b5dd;background:var(--mr-picked);color:var(--mr-ink);font-weight:700}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table :is(tbody,tfoot) td{padding:13px 10px;border-left:0;border-right:0;color:var(--mr-ink);font-size:12px;text-align:center}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table :is(tbody,tfoot) td:nth-child(2){font-weight:700;text-align:left}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table :is(tbody,tfoot) .cr-figure{font-size:12px;font-weight:600;text-decoration:underline}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table :is(tfoot.report-table-totals td,tr.tt-total > td){border-top:1px solid #cfc0e0;background:var(--mr-picked);color:var(--mr-ink);font-weight:700}
+.machine-roster [data-category="machine-roster-sites"] .report-filter-table :is(tfoot.report-table-totals,tr.tt-total) .cr-figure{color:var(--mr-ink);font-weight:700;text-decoration:none}
 .machine-roster .generated-report-section .report-filter-table tr.report-row-picked > td{background:var(--mr-picked);box-shadow:none}
 /* Step 2: ticked lines tinted, the book as a coloured tag, the hours in a box. */
 .machine-roster .generated-report-section .report-filter-table tbody tr.ct-ticked > td{background:var(--mr-picked)}

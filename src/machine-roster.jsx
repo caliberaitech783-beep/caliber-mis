@@ -49,7 +49,8 @@ export default function MachineRoster({session,ReportSection}){
  const listed=site?machinesOf(machines,site,view):[];
  const words=searching?find.trim().toLowerCase():'';
  const shown=words?listed.filter(m=>[m.site,m.door,m.registration,m.bookLabel,m.name,m.category,m.group,m.make,m.model,m.status].join(' ').toLowerCase().includes(words)):listed;
- const figure=key=>row=>row[key]>0?<button type="button" className={'cr-figure'+(site===row.key&&view===key?' cr-figure-picked':'')} title={'Open: '+ROSTER_VIEWS.find(one=>one.key===key).label}
+ // A book column is a link even at 0, as on the approved table; the other columns only when they hold a machine.
+ const figure=key=>row=>row[key]>0||['vlb','elb','lmv','dlb'].includes(key)?<button type="button" className={'cr-figure'+(site===row.key&&view===key?' cr-figure-picked':'')} title={'Open: '+ROSTER_VIEWS.find(one=>one.key===key).label}
   onClick={event=>{event.stopPropagation();setTicked(new Set());setFind('');setOpen({site:row.key,view:key});}}>{count(row[key])}</button>:count(row[key]);
  const siteColumns=[{key:'site',label:'Site',value:row=>row.site},...ROSTER_VIEWS.map(one=>({key:one.key,label:one.label.replace(' (judged by group)',''),value:row=>row[one.key],render:figure(one.key)}))];
  const byId=new Map(machines.map(m=>[m.assetId,m]));
