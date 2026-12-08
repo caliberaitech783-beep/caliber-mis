@@ -1,3 +1,4 @@
+import {columnSortRequest,columnFilterRequest,sortLevels,tableColumnValues} from '../src/sort-rows.mjs';
 import {SortableHeader,sortRows,sortRowsBlanksLast,nextSort} from './helpers/sortable-table-stub.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
@@ -495,3 +496,21 @@ test('Site batches use the shared report table when the page has it: filters on 
  assert.ok(nodes(actions,n=>n.type==='button'&&React.Children.toArray(n.props.children).join('')==='View report').length,'View report stays on every row');
  assert.equal(nodes(render(),n=>n.type==='div'&&n.props.id==='vlb-batch-site-panel')[0]&&nodes(nodes(render(),n=>n.type==='div'&&n.props.id==='vlb-batch-site-panel')[0],n=>n.type==='table').length,0,'no second, hand-drawn table');
 });
+
+test('machine report heading menus sort and filter without changing equipment groups or source rows',async()=>{
+ const h=hooks();
+ const {MachineReport}=await compile('vlb-batch-report.jsx',{React,useState:h.useState,vlbRecordSource},['MachineReport']);
+ const report={loaders:[{assetId:'a',door:'V10',trips:10},{assetId:'b',door:'V2',trips:2},{assetId:'c',door:'V3',trips:null}],others:[{assetId:'d',door:'D10'},{assetId:'e',door:'D2'}],totals:{trips:12}};
+ const render=()=>{h.reset();return MachineReport({report})};
+ const doors=tree=>nodes(tree,n=>n.type==='tr'&&n.key!=null).map(n=>React.Children.toArray(n.props.children)[0].props.children);
+ const heading=(tree,key)=>nodes(tree,n=>n.type===SortableHeader&&n.props.sortKey===key)[0];
+ const sortBy=(tree,key,direction)=>{const header=heading(tree,key);header.props.onSort(columnSortRequest(header.props.sort,key,direction));};
+ let tree=render();assert.equal(nodes(tree,n=>n.type===SortableHeader).length,12);
+ sortBy(tree,'trips','asc');tree=render();assert.deepEqual(doors(tree),['V2','V10','V3','D10','D2']);assert.equal(sortLevels(heading(tree,'trips').props.sort)[0].direction,'asc');
+ sortBy(tree,'trips','desc');tree=render();assert.deepEqual(doors(tree),['V10','V2','V3','D10','D2']);
+ sortBy(tree,'door','asc');tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);
+ let header=heading(tree,'trips');assert.deepEqual(tableColumnValues(header.props.sort,'trips'),['','2','10']);header.props.onSort(columnFilterRequest(header.props.sort,'trips','2'));
+ tree=render();assert.deepEqual(doors(tree),['V2']);assert.match(renderToStaticMarkup(tree),/Totals · 5 machines/);
+ header=heading(tree,'trips');header.props.onSort(columnFilterRequest(header.props.sort,'trips',''));tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);assert.equal(report.loaders[0].door,'V10');
+});
+

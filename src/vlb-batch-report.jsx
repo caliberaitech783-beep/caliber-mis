@@ -126,8 +126,8 @@ export function MachineReport({report,statuses}){
    {!loaders.length&&<tr><td colSpan={12}>No machine loaded trips in this batch.</td></tr>}
    {others.length>0&&<tr className="vlb-machine-report-group"><th colSpan={12}>Other equipment</th></tr>}
    {others.map(row=><tr key={row.assetId}><td>{row.door}</td><td>{cell(row.equipmentName)}</td><td colSpan={5}>{label(row)}</td><td>{cell(row.hours)}</td><td colSpan={2}>{cell(row.idleHours!=null&&row.idleHours!==''?'Idle '+row.idleHours:'')}</td><td colSpan={2}>{cell(row.remark)}</td></tr>)}
-  </tbody><tfoot><tr><th colSpan={2}>Totals · {totals.machines??loaders.length+others.length} machines</th><th>{totals.trips??loaders.reduce((sum,row)=>sum+(Number(row.trips)||0),0)}</th><th colSpan={4}/><th>{cell(totals.hours)}</th><th colSpan={4}/></tr></tfoot></table></div>
-  <p className="vlb-machine-report-summary">Fleet summary: {totals.machines??loaders.length+others.length} machines · {totals.working??0} working · {totals.down??0} down · {totals.idle??0} idle</p>
+  </tbody><tfoot><tr><th colSpan={2}>Totals · {totals.machines??loaderRows.length+otherRows.length} machines</th><th>{totals.trips??loaderRows.reduce((sum,row)=>sum+(Number(row.trips)||0),0)}</th><th colSpan={4}/><th>{cell(totals.hours)}</th><th colSpan={4}/></tr></tfoot></table></div>
+  <p className="vlb-machine-report-summary">Fleet summary: {totals.machines??loaderRows.length+otherRows.length} machines · {totals.working??0} working · {totals.down??0} down · {totals.idle??0} idle</p>
  </details>;
 }
 
