@@ -5,6 +5,7 @@ import TableSmartPrint from './table-smart-print.jsx';
 import ActionsTable from './actions-table.jsx';
 import {vlbRecordEntryType,vlbRecordSource,vlbRecordTrips} from '../shared/vlb-batch-format.mjs';
 import {displaySiteName} from '../shared/region-scope.mjs';
+import {cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 
 function equipmentUsed({data}){
  const entries=Array.isArray(data.trips)?data.trips:data.machineSummary||[];
@@ -56,7 +57,7 @@ const elbMeter=value=>{const text=String(value??'').trim();const number=Number(t
 export const elbSavedCardColumns=[
  {key:'bookNo',label:'Book number',value:r=>r.book_no},
  {key:'door',label:'Equipment / Door',field:'Equipment',value:r=>r.data?.door||r.data?.assetName},
- {key:'operator',label:'Operator',field:'Operator name',value:r=>r.data?.employeeName},
+ {key:'operator',label:'Operator',field:'Operator name',value:r=>cardOperatorsLabel(r.data)},
  {key:'openingHmr',label:'Opening HMR',field:'Opening HMR',value:r=>r.data?.openingHmr,sortValue:r=>elbMeter(r.data?.openingHmr)},
  {key:'closingHmr',label:'Closing HMR',field:'Closing HMR',value:r=>r.data?.closingHmr,sortValue:r=>elbMeter(r.data?.closingHmr)},
  {key:'jobCard',label:'Job card',field:'Job Card no.',blanksLast:true,value:r=>r.data?.jobCardNo},
