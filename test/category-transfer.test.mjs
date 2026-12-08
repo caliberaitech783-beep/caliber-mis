@@ -16,6 +16,7 @@ import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {automationForEventKey} from '../server/services/automation-switches.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
+import {categoryTransferMobile,categoryTransferRecipient} from '../server/rules/category-transfer-otp-routing.mjs';
 
 const SASTI='Sasti OC',MAJRI='Majri OC';
 
@@ -45,26 +46,38 @@ test('a transferred machine belongs to its new book only',()=>{
  assert.equal(roster.machines.every(m=>m.transferred),true);
 });
 
-async function setup({linked=true}={}){
+test('each site of the owner\'s list has its own OTP number; any other site has none',()=>{
+ assert.deepEqual(['Majri OC','Sasti OC','Dhoptala OC (2nd)','Dudhichua East OC','Dudhichua OC','Jayant OC','Gauri Pauni OC (2nd)'].map(categoryTransferMobile),
+  ['9801238859','7397934224','9392864944','8999764370','9170731344','9936297751','7463036212']);
+ assert.equal(categoryTransferMobile('Lalpeth OC'),'');
+ assert.equal(categoryTransferRecipient(['Sasti OC','Sasti OB']),'7397934224');
+ assert.throws(()=>categoryTransferRecipient(['Sasti OC','Majri OC']),/one site at a time/);
+ assert.throws(()=>categoryTransferRecipient(['Sasti OC','Lalpeth OC']),/one site at a time/);
+});
+
+async function setup({linked=true,whatsappWorks=true,site=SASTI}={}){
  const db=new PGlite();
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT NOT NULL,record_data JSONB NOT NULL)');
  const add=async record=>String((await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Equipment master',$1::jsonb) RETURNING id",[JSON.stringify(record)])).rows[0].id);
- const bolero=await add({door:'B1',category:'VEHICLE',group:'Bolero',currentLocation:SASTI});
- const tipper=await add({door:'T2',category:'VEHICLE',group:'Tipper',currentLocation:SASTI});
+ const bolero=await add({door:'B1',category:'VEHICLE',group:'Bolero',currentLocation:site});
+ const tipper=await add({door:'T2',category:'VEHICLE',group:'Tipper',currentLocation:site});
+ // The Sasti OTP number is registered to one MIS login, written with the country code.
+ await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Users & employees',$1::jsonb)",[JSON.stringify({login:'Approver',mobile:'+91 73979 34224'})]);
  const away=await add({door:'T40',category:'VEHICLE',group:'Tipper',currentLocation:MAJRI});
  const client={query:(sql,params)=>params?db.query(sql,params):db.exec(sql).then(results=>results.at(-1)),release(){}};
  const pool={query:client.query,connect:async()=>client};
- const sent=[],audits=[];
+ const sent=[],audits=[],texted=[];
  const app=express();app.use(express.json());app.use(enforceContentDeletionPolicy);
  registerCategoryTransfer(app,{pool,requireSession:(req,res,next)=>{req.session={login:req.get('x-login')||'sasti.mis',name:'Sasti MIS'};next();},
-  getSiteScope:async()=>({sites:[canonicalSiteName(SASTI)]}),approver:()=>'approver',
+  getSiteScope:async()=>({sites:(site===SASTI?[SASTI]:[site,MAJRI]).map(canonicalSiteName)}),approver:()=>'default.approver',
+  whatsapp:{send:async(to,otp)=>{if(!whatsappWorks)throw new Error('WhatsApp delivery is paused');texted.push({to,otp});return true;}},
   telegram:{send:async(login,message,key)=>{if(!linked)return false;sent.push({login,message,key});return true;}},
   audit:(req,line)=>audits.push(line)});
  const server=app.listen(0),base='http://127.0.0.1:'+server.address().port+'/api/caliber-recheck/category-transfers';
  const call=async(path='',body,headers={})=>{const response=await fetch(base+path,body?{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)}:{headers});return {status:response.status,...await response.json()};};
  const record=async id=>(await db.query('SELECT record_data FROM master_records WHERE id=$1',[id])).rows[0].record_data;
  const otp=()=>sent.at(-1).message.match(/OTP: (\d{6})/)[1];
- return {db,pool,ids:{bolero,tipper,away},sent,audits,call,record,otp,close:async()=>{server.close();await db.close();}};
+ return {db,pool,ids:{bolero,tipper,away},sent,audits,texted,call,record,otp,close:async()=>{server.close();await db.close();}};
 }
 const ask=(ids,to='lmv')=>({assetIds:ids,to,reason:'LMV entered as Vehicle'});
 
@@ -75,6 +88,7 @@ test('nothing moves before the right OTP; the right one moves every ticked machi
   assert.equal(first.status,200);assert.equal(first.message,'OTP sent.');
   assert.equal(JSON.stringify(first).match(/nitish|approver/i),null,'the answer names nobody');
   assert.deepEqual([s.sent[0].login,automationForEventKey(s.sent[0].key)],['approver','category-transfer-otp']);
+  assert.equal(s.texted.length,0,'Telegram reached the number\'s login, so no WhatsApp');
   assert.match(s.sent[0].message,/Move to LMV \(12 Hrs\)[\s\S]*B1[\s\S]*T2[\s\S]*Asked by: Sasti MIS/);
   assert.equal((await s.record(s.ids.bolero)).misCategory,undefined);
   const wrong=await s.call('/verify',{requestId:first.requestId,otp:s.otp()==='000000'?'111111':'000000'});
@@ -109,12 +123,30 @@ test('refused: another site, already there, a second OTP within a minute, an app
   assert.equal((await s.call('/verify',{requestId:first.requestId,otp:s.otp()})).status,409,'the right code is dead after five wrong ones');
   assert.equal((await s.record(s.ids.bolero)).misCategory,undefined);
  }finally{await s.close();}
- const unlinked=await setup({linked:false});
+ const unlinked=await setup({linked:false,whatsappWorks:false});
  try{
   const refused=await unlinked.call('/otp',ask([unlinked.ids.bolero]));
-  assert.equal(refused.status,409);assert.match(refused.error,/Telegram is not connected/);
+  assert.equal(refused.status,409);assert.match(refused.error,/has not connected Telegram/);
   assert.equal((await unlinked.db.query('SELECT 1 FROM mis_category_transfer_requests')).rows.length,0);
  }finally{await unlinked.close();}
+});
+
+test('a number with no Telegram gets the OTP on WhatsApp; a site off the list keeps the one approver',async()=>{
+ const s=await setup({linked:false});
+ try{
+  const asked=await s.call('/otp',ask([s.ids.bolero]));
+  assert.equal(asked.status,200);
+  assert.equal(s.texted[0].to,'7397934224');
+  assert.equal((await s.db.query('SELECT sent_to FROM mis_category_transfer_requests')).rows[0].sent_to,'WhatsApp, number ending 4224');
+  assert.equal((await s.call('/verify',{requestId:asked.requestId,otp:s.texted[0].otp})).transferred,1);
+ }finally{await s.close();}
+ const other=await setup({site:'Lalpeth OC'});
+ try{
+  const mixed=await other.call('/otp',ask([other.ids.bolero,other.ids.away]));
+  assert.equal(mixed.status,400);assert.match(mixed.error,/one site at a time/);
+  assert.equal((await other.call('/otp',ask([other.ids.bolero]))).status,200);
+  assert.deepEqual([other.sent[0].login,other.texted.length],['default.approver',0]);
+ }finally{await other.close();}
 });
 
 test('for the people of Machine Roster only, and Pulse\'s copy keeps the transfer',()=>{
