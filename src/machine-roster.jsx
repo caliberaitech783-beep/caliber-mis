@@ -65,7 +65,18 @@ export default function MachineRoster({session,ReportSection}){
   {key:'to',label:'To',value:r=>code(r.to)},
   {key:'reason',label:'Reason',value:r=>r.reason+(r.remark?' · '+r.remark:'')},
   {key:'by',label:'Transferred by',value:r=>r.requestedBy},
-  {key:'back',label:'Transfer back',value:r=>canTakeBack(r)?'Available':'',render:r=>canTakeBack(r)?<button type="button" onClick={()=>open1(byId.get(r.assetId),r.from)}>Transfer back</button>:'—'}];
+  {key:'back',label:'Transfer back',value:r=>canTakeBack(r)?'Available':'',render:r=>canTakeBack(r)?<button type="button" className="ct-btn ct-small" onClick={()=>open1(byId.get(r.assetId),r.from)}>Transfer back</button>:'—'}];
+ // The selection bar (owner's screen of 8 Dec 2026): above the list, and again under it so a long list needs no scrolling back.
+ const books=['vlb','elb','lmv','dlb'].includes(view)?[view]:[...new Set(picked.map(m=>m.book))];
+ const where=books.map(book=>code(kindOfBook[book])+' · '+hours(book)+' Hrs').join(', ');
+ const tickable=listed.filter(m=>m.active);
+ const bar=place=><div className="ct-bar" data-place={place}>
+  <strong>{count(picked.length)} ticked</strong>{where&&<span className="ct-where">in {where}</span>}
+  <span className="ct-gap"/>
+  <button type="button" className="ct-btn" disabled={!tickable.length} onClick={()=>setTicked(new Set(tickable.slice(0,100).map(m=>m.assetId)))}>{tickable.length>100?'Tick first 100':'Tick all ('+count(tickable.length)+')'}</button>
+  <button type="button" className="ct-btn" disabled={!picked.length} onClick={()=>setTicked(new Set())}>Untick all</button>
+  <button type="button" className="ct-btn ct-run" disabled={!picked.length} onClick={()=>{setNotice('');setMoving({machines:picked,to:''});}}>Transfer ticked{picked.length?' ('+count(picked.length)+')':''} →</button>
+ </div>;
  const machineColumns=[{key:'pick',label:'Select',value:m=>ticked.has(m.assetId)?'Yes':'',render:m=>m.active?<input type="checkbox" aria-label={'Select '+m.door} checked={ticked.has(m.assetId)} onChange={event=>tick(m.assetId,event.target.checked)}/>:'—'},
   ...(site===EVERY?[{key:'site',label:'Site',value:m=>m.site}]:[]),
   {key:'door',label:'Door / registration',value:m=>m.door,render:m=><><strong>{m.door}</strong>{m.registration&&m.registration!==m.door&&<small className="cr-sub">{m.registration}</small>}</>},
@@ -76,13 +87,13 @@ export default function MachineRoster({session,ReportSection}){
   {key:'group',label:'Equipment group',value:m=>m.group},
   {key:'make',label:'Make · model',value:m=>[m.make,m.model].filter(Boolean).join(' · ')},
   {key:'status',label:'Equipment status',value:m=>m.status},
-  {key:'move',label:'Category transfer',value:m=>m.active?'Transfer':'',render:m=>m.active?<button type="button" onClick={()=>open1(m)}>Transfer</button>:'—'}];
+  {key:'move',label:'Category transfer',value:m=>m.active?'Transfer':'',render:m=>m.active?<button type="button" className="ct-btn ct-small" onClick={()=>open1(m)}>Transfer</button>:'—'}];
 
  return <section className="caliber-recheck">
   <header className="cr-head">
    <div><h1>Machine Roster (Trip Card)</h1>
     <p>Every vehicle and equipment the Equipment Master puts at each site, by book: a VLB takes a Vehicle, an ELB an Equipment, an LMV an LMV. These are the machines every batch of the site has to answer for (a card, Pulse-1 breakdown or an idle reason). A machine in the wrong book can be moved here with an OTP (category transfer); the move is kept in the MIS only. Every other detail is changed in Pulse.</p></div>
-   <button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Reading…':'Refresh'}</button>
+   <button type="button" className="ct-btn" disabled={busy} onClick={()=>void load()}>{busy?'Reading…':'Refresh'}</button>
   </header>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {total&&<div className="cr-summary" aria-label="Summary">
@@ -102,14 +113,9 @@ export default function MachineRoster({session,ReportSection}){
    rows={sites.length&&total?[...sites,total]:[]} columns={siteColumns} rowKey={row=>row.key} rowClassName={row=>(row.total?'tt-total':'')+(site&&row.key===site?' report-row-picked':'')} isTotalRow={isTotal}
    onRowClick={row=>{setTicked(new Set());setOpen({site:row.key,view:'all'});}} emptyMessage={busy?'Reading the Equipment Master…':'No machine at your sites in the Equipment Master.'}/>
   {site&&viewInfo&&<ReportSection key={'roster-machines-'+site+'|'+view} reportKey="Machine roster machines" title={'Step 2 · Machine roster · '+siteLabel+' · '+viewInfo.label} category="machine-roster-machines" dataReady={!busy} recordDateFilter={false}
-   description="One line per machine, as the Equipment Master holds it."
+   description="One line per machine, as the Equipment Master holds it." stepSearch controls={listed.length>0?bar('top'):null}
    rows={listed} columns={machineColumns} rowKey={m=>m.assetId} emptyMessage="No machine here."/>}
-  {site&&viewInfo&&listed.length>0&&<div className="ct-bar">
-   <span><strong>{count(picked.length)}</strong> ticked</span>
-   <button type="button" onClick={()=>setTicked(new Set(listed.filter(m=>m.active).slice(0,100).map(m=>m.assetId)))}>Tick all shown</button>
-   <button type="button" disabled={!picked.length} onClick={()=>setTicked(new Set())}>Untick all</button>
-   <button type="button" className="ct-run" disabled={!picked.length} onClick={()=>{setNotice('');setMoving({machines:picked,to:''});}}>Transfer ticked</button>
-  </div>}
+  {site&&viewInfo&&listed.length>0&&bar('bottom')}
   </>}
   {moving&&<CategoryTransferDialog machines={moving.machines} initialTo={moving.to} api={api} onClose={()=>setMoving(null)}
    onDone={message=>{setMoving(null);setNotice(message);void load();}}/>}

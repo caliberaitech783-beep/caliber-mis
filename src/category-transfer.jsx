@@ -28,7 +28,7 @@ export default function CategoryTransferDialog({machines,initialTo='',api,onClos
   <ul>{machines.map(m=><li key={m.assetId}><strong>{m.door}</strong> · {m.site} · now {m.bookLabel}</li>)}</ul>
   {!request?<>
    <strong>Transfer to</strong>
-   <div className="ct-choices">{TRANSFER_CATEGORIES.map(one=><button type="button" key={one.key} aria-pressed={to===one.key} disabled={taken(one.key)} onClick={()=>setTo(one.key)}>{one.code} · {one.hours} Hrs</button>)}</div>
+   <div className="ct-choices">{TRANSFER_CATEGORIES.map(one=><button type="button" className="ct-btn" key={one.key} aria-pressed={to===one.key} disabled={taken(one.key)} onClick={()=>setTo(one.key)}>{one.code} · {one.hours} Hrs</button>)}</div>
    <label>Reason<select value={reason} onChange={e=>setReason(e.target.value)}><option value="">Choose…</option>{TRANSFER_REASONS.map(one=><option key={one}>{one}</option>)}</select></label>
    <label>Remark{reason==='Other'?'':' (optional)'}<textarea rows={2} maxLength={300} value={remark} onChange={e=>setRemark(e.target.value)}/></label>
   </>:<>
@@ -38,10 +38,10 @@ export default function CategoryTransferDialog({machines,initialTo='',api,onClos
   </>}
   {error&&<p className="ct-error" role="alert">{error}</p>}
   <div className="ct-actions">
-   <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
-   {!request?<button type="button" className="ct-run" disabled={busy||Boolean(issue)} title={issue} onClick={()=>void send()}>{busy?'Sending…':'Send OTP'}</button>
-    :<><button type="button" disabled={busy||wait>0} onClick={()=>void send()}>{wait>0?`Resend OTP in ${wait}s`:'Resend OTP'}</button>
-     <button type="button" className="ct-run" disabled={busy||otp.length!==6} onClick={()=>void confirm()}>{busy?'Checking…':'Confirm transfer'}</button></>}
+   <button type="button" className="ct-btn" disabled={busy} onClick={onClose}>Cancel</button>
+   {!request?<button type="button" className="ct-btn ct-run" disabled={busy||Boolean(issue)} title={issue} onClick={()=>void send()}>{busy?'Sending…':'Send OTP'}</button>
+    :<><button type="button" className="ct-btn" disabled={busy||wait>0} onClick={()=>void send()}>{wait>0?`Resend OTP in ${wait}s`:'Resend OTP'}</button>
+     <button type="button" className="ct-btn ct-run" disabled={busy||otp.length!==6} onClick={()=>void confirm()}>{busy?'Checking…':'Confirm transfer'}</button></>}
   </div>
  </div></div>;
 }
