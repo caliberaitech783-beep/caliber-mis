@@ -24,7 +24,7 @@ import WorkOrderJobSelect from './src/work-order-job-select.jsx';
 import LogBookForm from './src/log-book-form.jsx';
 import {SavedLogBookDetails} from './src/saved-log-books.jsx';
 import {compactLogBookLabel,tripSerialNumber} from './shared/log-book-labels.mjs';
-import {tripEquipmentRequired} from './shared/trip-card-rules.mjs';
+import {tripEquipmentRequired,tripRunGap} from './shared/trip-card-rules.mjs';
 import {tripCardForRow} from './shared/trip-entry.mjs';
 import {activeResponseRecoveryIssues} from './shared/scan-response-recovery.mjs';
 const params=new URLSearchParams(location.search),mode=params.get('mode')||'scan';
