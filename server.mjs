@@ -8242,6 +8242,7 @@ const expressOtpDeps={pool,requireSession,accessContext:vehicleTransferAccessCon
 registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Category transfer (owner, 7 Dec 2026): a machine in the wrong book is moved in the MIS after an OTP. Nothing goes to Pulse.
 registerCategoryTransfer(app,{pool,requireSession,getSiteScope:logBookScope,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),
+ whatsapp:{async send(to,otp){const result=await sendMetaWhatsAppTemplate({to,templateKey:'passwordResetOtp',purpose:'pmApprovalOtp',parameters:[otp]});return Boolean(result?.sent??result?.messageId??result);}},
  audit:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Machine Roster',action,targetType:'Equipment',targetReference:reference,details};}});
 // VTC Master and OD Master (owner, 28 Nov 2026): their days are present in attendance (shared/attendance-masters.mjs).
 // The day writer runs even while scheduled jobs are off (production runs with them off, 28 Nov 2026): it only adds the

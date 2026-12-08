@@ -1,14 +1,18 @@
 // Category transfer (owner, 7 Dec 2026): Masters › Machine Roster. A machine in the wrong book is moved to VLB, ELB,
-// LMV or DLB after an OTP that goes, by Telegram only, to one approver for every site. The transfer is kept in the MIS:
+// LMV or DLB after an OTP. The OTP goes to the OTP number of the machine's site (owner's list, 8 Dec 2026,
+// server/rules/category-transfer-otp-routing.mjs): on Telegram to the MIS login registered with that number, else on
+// WhatsApp to the number. A site not on the list keeps one approver, by Telegram only. The transfer is kept in the MIS:
 // misCategory on the machine's Equipment master record (read by shared/equipment-kind.mjs) and one line per machine in
 // mis_category_transfers. Pulse's Equipment category is not changed and nothing is sent to Pulse, HR Pulse or ERP.
-// The screens and messages never name the approver (owner, 7 Dec 2026: just say the OTP was sent).
+// The screens and messages never name who gets the OTP (owner, 7 Dec 2026: just say the OTP was sent).
 import {randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {transferCategory,transferRequestIssue} from '../../shared/category-transfer.mjs';
 import {activeAsset,assetCoverageKind,assetSite,assetDoor,assetName} from '../../shared/batch-fleet-coverage.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
+import {categoryTransferRecipient} from '../rules/category-transfer-otp-routing.mjs';
+import {automationOnForEventKey} from '../services/automation-switches.mjs';
 
 export const categoryTransferApprover=(env=process.env)=>String(env.CATEGORY_TRANSFER_APPROVER||'nitish').trim().toLowerCase();
 
@@ -53,7 +57,7 @@ export function transferOtpMessage({otp,items,to,reason,remark,requestedBy}){
   `Asked by: ${requestedBy}`].join('\n');
 }
 
-export function registerCategoryTransfer(app,{pool,requireSession,getSiteScope,telegram,audit=()=>{},approver=categoryTransferApprover}){
+export function registerCategoryTransfer(app,{pool,requireSession,getSiteScope,telegram,whatsapp=null,audit=()=>{},approver=categoryTransferApprover}){
  let ready=null;const ensure=()=>ready??=pool.query(SCHEMA).catch(error=>{ready=null;throw error;});
  const handle=fn=>async(req,res)=>{
   try{res.set('Cache-Control','no-store');await ensure();await fn(req,res);}
@@ -81,6 +85,27 @@ export function registerCategoryTransfer(app,{pool,requireSession,getSiteScope,t
   });
  }
 
+ // Sends the code and says where it went, or '' when nothing could be sent. A Telegram bot cannot write to a bare
+ // number, so the number is looked up among the MIS logins.
+ async function deliver(client,{mobile,message,otp,eventKey}){
+  if(!mobile){
+   const login=approver();
+   return telegram&&await telegram.send(login,message,eventKey)?login:'';
+  }
+  const {rows}=await client.query(`SELECT DISTINCT lower(trim(record_data->>'login')) AS login FROM master_records
+   WHERE master_name='Users & employees' AND coalesce(trim(record_data->>'login'),'')<>''
+    AND EXISTS(SELECT 1 FROM unnest(ARRAY['whatsapp','mobile','phone','contact']) AS field
+     WHERE right(regexp_replace(coalesce(record_data->>field,''),'[^0-9]','','g'),10)=$1) ORDER BY 1`,[mobile]);
+  const sentTo=[];
+  for(const {login} of rows){
+   try{if(telegram&&await telegram.send(login,message,`${eventKey}:${login}`))sentTo.push(login);}catch(error){console.error('category transfer OTP on Telegram',error.message);}
+  }
+  if(sentTo.length)return sentTo.join(', ');
+  if(!whatsapp||!await automationOnForEventKey(eventKey))return '';
+  try{return await whatsapp.send(mobile,otp)?`WhatsApp, number ending ${mobile.slice(-4)}`:'';}
+  catch(error){console.error('category transfer OTP on WhatsApp',error.message);return '';}
+ }
+
  app.get('/api/caliber-recheck/category-transfers',requireSession,handle(async(req,res)=>{
   const scope=await getSiteScope(req.session);
   const {rows}=await pool.query('SELECT * FROM mis_category_transfers ORDER BY transferred_at DESC,id DESC LIMIT 2000');
@@ -96,7 +121,7 @@ export function registerCategoryTransfer(app,{pool,requireSession,getSiteScope,t
   const issue=transferRequestIssue({assetIds,to,reason,remark});
   if(issue)fail(issue);
   if(!assetIds.every(id=>/^\d{1,18}$/.test(id)))fail('Select machines from the roster.');
-  const scope=await getSiteScope(req.session),target=approver();
+  const scope=await getSiteScope(req.session);
   const request=await inTransaction(async client=>{
    // One request at a time per login, so two clicks cannot send two live codes.
    await client.query('SELECT pg_advisory_xact_lock(783,hashtext($1))',['category-transfer:'+actor]);
@@ -104,8 +129,11 @@ export function registerCategoryTransfer(app,{pool,requireSession,getSiteScope,t
    const last=(await client.query("SELECT requested_at FROM mis_category_transfer_requests WHERE requested_by=$1 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[actor])).rows[0];
    if(last&&resendTooSoon(last.requested_at))fail('An OTP was sent less than a minute ago. Wait before asking again.',429);
    const id=randomUUID(),otp=generateOtp(),expiresAt=otpExpiresAt();
-   const sent=telegram&&await telegram.send(target,transferOtpMessage({otp,items,to,reason,remark,requestedBy:text(req.session?.name)||actor}),`category-transfer-otp:${id}`);
-   if(!sent)fail('The OTP could not be sent: the approver’s Telegram is not connected to the MIS. Ask the MIS administrator.',409);
+   const mobile=categoryTransferRecipient(items.map(item=>item.rawSite));
+   const target=await deliver(client,{mobile,otp,eventKey:`category-transfer-otp:${id}`,
+    message:transferOtpMessage({otp,items,to,reason,remark,requestedBy:text(req.session?.name)||actor})});
+   if(!target)fail(mobile?'The OTP could not be sent: the OTP number of this site has not connected Telegram to the MIS, and WhatsApp could not send it. Ask the MIS administrator.'
+    :'The OTP could not be sent: the approver’s Telegram is not connected to the MIS. Ask the MIS administrator.',409);
    await client.query("UPDATE mis_category_transfer_requests SET status='cancelled' WHERE requested_by=$1 AND status='sent'",[actor]);
    await client.query('INSERT INTO mis_category_transfer_requests(id,items,to_category,reason,remark,requested_by,sent_to,otp_hash,expires_at) VALUES($1,$2::jsonb,$3,$4,$5,$6,$7,$8,$9)',
     [id,JSON.stringify(items),to,reason,remark,actor,target,hashOtp(id,otp),expiresAt]);

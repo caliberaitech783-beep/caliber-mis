@@ -183,11 +183,11 @@ export const AUTOMATIONS=[
   trigger:'At once, on request',people:'Dhruv and Mohit',format:'6-digit code with the site, date and stop times',controlledIn:'This page',
   telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['trip-exception-otp']},
   why:context=>[misBotWhy(context)],offWarning:CODE_WARNING},
- // Owner, 7 Dec 2026 (Machine Roster category transfer). One approver for every site; the code is personal.
+ // Owner, 7 Dec 2026 (Machine Roster category transfer); site-wise OTP numbers from 8 Dec 2026. The code is personal.
  {code:'A33',key:'category-transfer-otp',name:'Vehicle category transfer approval code',category:'Approvals',rule:'A machine is to be moved to another log book category (VLB, ELB, LMV or DLB) on Machine Roster',
-  trigger:'At once, on request',people:'The category transfer approver',format:'6-digit OTP with the machines, their sites, the old and new category, the reason and who asked',controlledIn:'This page',
-  telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['category-transfer-otp']},
-  why:context=>[misBotWhy(context)],offWarning:CODE_WARNING},
+  trigger:'At once, on request',people:'The OTP number of the machine’s site; for a site with none, the category transfer approver',format:'6-digit OTP with the machines, their sites, the old and new category, the reason and who asked',controlledIn:'This page',
+  telegram:context=>state(misBot(context)),whatsapp:context=>state(context.whatsappConfigured),popup:()=>null,count:{outbox:['category-transfer-otp']},
+  why:context=>[misBotWhy(context),whatsappWhy(context)],offWarning:CODE_WARNING},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 
