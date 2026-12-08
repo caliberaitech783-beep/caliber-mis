@@ -168,7 +168,7 @@ export function readMasterSheet(rows){
 // messExempt: the person is on the site's Mess exemption list: no mess is deducted.
 // TDS fixed by the owner (6 Dec 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855", November 2026
 // salary; 7 Dec 2026, with his sheet of five people for Nov-26: "I need the TDS for this users to be hard coded to be
-// deducted monthly"). Employee number (CMPL = CMLL = leading zeros) → rupees, deducted every month from FIXED_TDS_FROM on,
+// deducted monthly"; 8 Dec 2026: "cmpl5028 tds deduction as - 3900 make it fix", every month from Nov 2026). Employee number (CMPL = CMLL = leading zeros) → rupees, deducted every month from FIXED_TDS_FROM on,
 // whatever the year-to-date rule gives. Everyone else keeps the rule.
 export const FIXED_TDS_FROM='2026-11';
 export const FIXED_TDS=Object.freeze({
@@ -176,7 +176,8 @@ export const FIXED_TDS=Object.freeze({
  '7855':1820,   // GRIJESH KUMAR JHA, MINE MANAGER, Majri OB
  '19310':3900,  // JAINENDRA SINGH, MANAGER, Gouri Pouni
  '14119':23907, // ASHISH KUMAR THAKUR, GENERAL MANAGER (Maintenance), CMPL Nagpur
- '8445':39650   // NIKHIL KAMALKISHOR KARWA, CHIEF FINANCIAL OFFICER, CMPL Nagpur
+ '8445':39650,  // NIKHIL KAMALKISHOR KARWA, CHIEF FINANCIAL OFFICER, CMPL Nagpur
+ '5028':3900    // CMPL5028 (owner, 8 Dec 2026)
 });
 export const fixedTds=(month,number)=>{
  if(!(String(month||'')>=FIXED_TDS_FROM)) return null;
