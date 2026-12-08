@@ -13,7 +13,7 @@ const isTotal=r=>Boolean(r.total);
 export const CLOSED_STEPS={site:'',slot:null,category:null};
 const none={rows:[],total:null};
 
-export default function SavedReportSteps({id,title,period,levels,answered=CLOSED_STEPS,open=CLOSED_STEPS,onOpen,busy=false,ReportSection,dataReady,recordDateFilter}){
+export default function SavedReportSteps({id,title,period,levels,answered=CLOSED_STEPS,open=CLOSED_STEPS,onOpen,busy=false,ReportSection,dataReady,recordDateFilter,onExportDay}){
  const {site,slot,category}=open;
  const label=countLabel(id),noun=label.toLowerCase();
  const sameSlot=(a,b)=>(a?.key||'')===(b?.key||'')&&(a?.siteKey||'')===(b?.siteKey||'');
@@ -40,7 +40,8 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
 
  // Step 2: the dates down the side and the shifts across, the count of the report in each box.
  const grid=dateShiftGrid(slots.rows,{sumKeys:['count'],lineOf:r=>manySites?siteDateLine(r):dateLine(r)});
- const dayColumns=[{key:'count',label:'Day '+noun,value:t=>t.count}];
+ const dayColumns=[{key:'count',label:'Day '+noun,value:t=>t.count,
+  render:(totals,line)=><>{totals.count}{id==='vehicle'&&line&&onExportDay&&<div data-print-hide=""><button type="button" className="secondary" disabled={busy||!dataReady} title="Print every shift and equipment category for this date and site" onClick={()=>onExportDay(line.list[0])}>Export Day Logbooks</button></div>}</>}];
  const gridExport=dateShiftExport(grid,{count:r=>r.count,countLabel:noun,dayColumns});
  const slotWhere=siteLabel+' · '+(slot?slot.label:'');
 
