@@ -7,6 +7,8 @@
 // Owner, 1 Dec 2026 (R8): a card is checked when its book date is 1 December 2026 or later, whenever it is saved. Its
 // previous card may be a November card: the first December card must continue from the 30 November closing (owner:
 // "yes"). A November card itself is not checked, and its own readings are never changed here.
+// User, 8 Dec 2026: the start moved to 2 December 2026 (METER_CONTINUITY_FROM in shared/meter-gap.mjs). The chain
+// starts at the 1 December Shift 3 closing; a card dated 1 December or earlier is not checked on either side.
 // Owner, 1 Dec 2026 (R2): HMR must be the same reading (difference 0 after the usual 3 decimals: 19674 and 19674.0
 // agree, 19674.01 does not); KMR may differ by up to 2 km, inclusive. A genuinely failed meter is waived only through
 // the one-OTP meter fault approval (server/rules/vlb-meter-fault.mjs), for the meter it names.
@@ -16,11 +18,10 @@
 import {markedOrder} from '../../shared/shift-card-order.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {SHIFT_ORDER} from '../../shared/meter-continuity-report.mjs';
-import {newRulesApply} from '../../shared/duty-date-rules.mjs';
 import {lockVehicleForSave} from '../../shared/vehicle-save-lock.mjs';
 import {shiftWindowOf,shiftPosition} from '../../shared/shift-clock.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
-import {gapLimit,gapUnit,gapReasonIssue,gapRecord,savedGapReasons} from '../../shared/meter-gap.mjs';
+import {gapLimit,gapUnit,gapReasonIssue,gapRecord,savedGapReasons,meterContinuityApplies} from '../../shared/meter-gap.mjs';
 
 export const METER_RULE=Object.freeze({hmrHours:0,kmrKm:2});
 const fail=message=>{throw Object.assign(new Error(message),{status:400});};
@@ -97,7 +98,7 @@ export function meterContinuityIssues(data,{previous,next},{waived=new Set(),rea
 // (data.meterGaps) are used, so a correction of a saved card keeps them.
 export async function assertMeterContinuity(client,data,{recordId=null,reasons,list}={}){
  if(!data||!data.assetId||!/^\d{4}-\d{2}-\d{2}$/.test(String(data.bookDate||'')))return [];
- if(!vlbRecordShift(data)||!newRulesApply(data))return [];
+ if(!vlbRecordShift(data)||!meterContinuityApplies(data.bookDate))return [];
  if(!reasons){reasons=savedGapReasons(data.meterGaps);list=Object.values(reasons).map(entry=>entry.reason);}
  const gaps=[];
  await lockVehicleForSave(client,data.assetId);
