@@ -77,6 +77,7 @@ import {retiredEmployeeId,retiredEmployeeMessage} from '../../shared/dummy-emplo
 import {mirrorReadAt,readBreakdownRowsWithMirror,withPulseCopyTime} from '../services/pulse-breakdown-mirror.mjs';
 import {registerElbPulseRepair} from './elb-pulse-repair.mjs';
 import {logBookSiteScope,logBookAccountLocation,siteAllowed,requireLogBookSite,employeeAtLocation} from '../../shared/log-book-access.mjs';
+import {hrDeputations,withDeputations} from '../../shared/hr-deputations.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {activeWorkOrders,workOrderJobTypes,WORK_ORDER_MASTERS,meterRuleIssues,shiftMeterIssues,kmrMeterReplaced,hmrMeterReplaced,normalizeCardShift,CARD_SHIFTS,formatBookNumber,bookShiftCode,matchingWorkOrders,machineLabel,machineSummary,machineDiscrepancies,systemBookDate,latestWorkOrder,interTripGap,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
@@ -591,7 +592,10 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      const scanAssets=req.query.logBookKind==='lmv'
        ?assets.filter(asset=>asset.lmv||asset.kind==='equipment').map(asset=>asset.lmv?{...asset,kind:'vehicle'}:asset)
        :assets;
-     res.set('Cache-Control','no-store');res.json({equipmentAliasOtp:aliasOtpEnabled(),canSelectSite:req.logBookScope.sites===null,accountLocation,bookNumberCounters,vehicleCardCounters,assets:labelSites((await withEquipmentAliases(pool,scanAssets)).filter(r=>allowed(r.site)||r.transferHistory.some(t=>(!t.status||t.status==='Completed')&&allowed(t.source)))),employees:employees.filter(r=>req.logBookScope.sites===null||displaySiteSelection(r.site).some(allowed)),shifts:labelSites(shifts.filter(r=>allowed(r.site))),sites,workOrders:labelSites(workOrders.filter(r=>allowed(r.site))),workOrderConnected:workOrders.length>0,breakdownHoursConnected:Boolean(pulseMasterSync?.status().connected)});
+     // Working at another site (HR Pulse, owner 8 Dec 2026): a person working at a site of the login on an entry is in the list,
+     // carrying his entries, so every card screen's employee choice offers him there on the entry's dates (employeeAtLocation).
+     const visiting=withDeputations(employees,hrDeputations().filter(d=>allowed(d.workSite)));
+     res.set('Cache-Control','no-store');res.json({equipmentAliasOtp:aliasOtpEnabled(),canSelectSite:req.logBookScope.sites===null,accountLocation,bookNumberCounters,vehicleCardCounters,assets:labelSites((await withEquipmentAliases(pool,scanAssets)).filter(r=>allowed(r.site)||r.transferHistory.some(t=>(!t.status||t.status==='Completed')&&allowed(t.source)))),employees:employees.filter(r=>req.logBookScope.sites===null||displaySiteSelection(r.site).some(allowed)||visiting.has(r)).map(r=>visiting.get(r)||r),shifts:labelSites(shifts.filter(r=>allowed(r.site))),sites,workOrders:labelSites(workOrders.filter(r=>allowed(r.site))),workOrderConnected:workOrders.length>0,breakdownHoursConnected:Boolean(pulseMasterSync?.status().connected)});
    }catch(error){next(error)}
  });
  // input.breakdownRows carries a feed read before the caller's advisory lock, and input.client
