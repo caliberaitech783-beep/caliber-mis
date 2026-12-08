@@ -194,7 +194,7 @@ test('the bytes of the reading are written in the step thread and handed over; w
 });
 
 // ── The screen ────────────────────────────────────────────────────────────────────────────────────────────────────
-const ReportSection=()=>null,SavedReportSteps=()=>null,TripTimingReport=()=>null,LoadingMachineReport=()=>null;
+const ReportSection=()=>null,SavedReportSteps=()=>null,DayLogbookView=()=>null,TripTimingReport=()=>null,LoadingMachineReport=()=>null;
 const CLOSED_STEPS={site:'',slot:null,category:null};
 const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);};visit(tree);return found;};
 const source=readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
@@ -208,7 +208,7 @@ async function screen(initial,answers){
  const useRef=init=>{const i=refAt++;if(!refs[i])refs[i]={current:init};return refs[i];};
  const useEffect=(effect,deps)=>{const i=effectAt++,before=ran[i];if(before&&deps&&before.length===deps.length&&deps.every((value,k)=>Object.is(value,before[k])))return;ran[i]=deps||null;cleanups[i]?.();cleanups[i]=effect()||null;};
  const fetchImpl=(url,{headers}={})=>{asked.push(String(url));assert.equal(headers.Authorization,'Bearer test');const body=answers(String(url));return Promise.resolve({ok:true,status:200,json:async()=>body});};
- const environment={...operations,...loadClock,...filterOptions,SmartSelect:'select',TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,
+ const environment={...operations,...loadClock,...filterOptions,SmartSelect:'select',TripTimingReport,LoadingMachineReport,SavedReportSteps,DayLogbookView,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,
   useTimingSteps:()=>({view:null,answered:null,current:false,busy:false,error:'',options:null,totals:null,rows:null,stats:null,startedAt:0,loadMs:0}),servedLoadText:()=>'',stepKind:()=>'',canAskTripException:()=>false,
   encodeDateRange,parseDateRange,monthStartDate:date=>date.slice(0,8)+'01',shiftDisplayName,useCallback:fn=>fn,useRef,useEffect,useMemo:fn=>fn(),useState,fetch:fetchImpl};
  const render=new Function(...Object.keys(environment),code+';return SavedOperationReports')(...Object.values(environment));
@@ -226,6 +226,25 @@ const SERVER_STEP={id:'daily',totals:{logbooks:0,assets:0,trips:0,reportRows:0},
 const answers=url=>url.startsWith('/api/reports/operations/steps-reading?')?(url.includes('cards=1')?READING_CARDS:READING):SERVER_STEP;
 const drawn=tree=>nodes(tree,SavedReportSteps)[0];
 const expected=(id,open,filters=FILTERS,reading=READING)=>stepAnswer(held(reading),stepReport(held(reading),id,filters,false),{id,filters,open:stepOpening(open)});
+
+test('View all categories opens the selected day below Step 2 and closes when a shift is selected',async()=>{
+ const view=await screen([{...FILTERS}],answers);
+ view({reportId:'vehicle'});await wait(150);
+ let tree=view({reportId:'vehicle'}),steps=drawn(tree);
+ const site=steps.props.levels.sites.rows[0].key;
+ steps.props.onOpen({site,slot:null,category:null});
+ steps=drawn(view({reportId:'vehicle'}));
+ const line=steps.props.levels.slots.rows[0];
+ steps.props.onViewDay(line);
+ tree=view({reportId:'vehicle'});
+ const full=nodes(tree,DayLogbookView)[0];assert.ok(full);
+ assert.equal(full.props.date,line.date);assert.equal(full.props.site,line.site);assert.equal(full.props.token,'test');
+ assert.equal(drawn(tree).props.open.slot,null,'skip the shift/category drill-down');
+ full.props.onClose();assert.equal(nodes(view({reportId:'vehicle'}),DayLogbookView).length,0);
+ drawn(view({reportId:'vehicle'})).props.onViewDay(line);
+ drawn(view({reportId:'vehicle'})).props.onOpen({site,slot:{key:line.date+'|'+line.shift,siteKey:''},category:null});
+ assert.equal(nodes(view({reportId:'vehicle'}),DayLogbookView).length,0);
+});
 
 test('a step report downloads its reading once, and no press, filter or other step report asks the server again',async()=>{
  const view=await screen([{...FILTERS}],answers);

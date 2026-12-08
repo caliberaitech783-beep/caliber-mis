@@ -168,11 +168,6 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  // What is open in the steps, for this report only: picking another report starts it again at Step 1.
  const [stepsOpen,setStepsOpen]=useState({id,open:CLOSED_STEPS});
  const open=stepsOpen.id===id?stepsOpen.open:CLOSED_STEPS,setOpen=next=>setStepsOpen({id,open:next});
- const [dayView,setDayView]=useState(null);
- const dayContext=JSON.stringify([id,filters,reload]);
- const viewedDay=dayView?.context===dayContext?dayView:null;
- const openStep=next=>{setDayView(null);setOpen(next);};
- const viewDay=line=>{setOpen({...open,slot:null,category:null});setDayView({date:line.date,site:line.site,context:dayContext});};
  const step=useStepReading({id,filters,monthly,open,token:session.token,reload,enabled:stepped&&!here&&valid});
  // Trip Timing & Gap and Loading (Chart): the screen says what it has open (onScreenState) and the server answers it.
  // Since 6 Dec 2026 both are worked out in the browser. Only dates longer than the browser keeps (a month,
@@ -217,6 +212,11 @@ function SavedOperationReports({session,reportId='daily',onSelect=()=>{},ReportS
  // The filter choices of the reports built on the server come with their answer.
  const asksServer=stepped||served,remoteOptions=stepped?steps.options:served?timing.options:null;
  const recordDateFilter={value:encodeDateRange(filters.from,filters.to),onChange:value=>{const range=parseDateRange(value);setFilters(current=>({...current,from:range?.from||monthStartDate(today()),to:range?.to||today()}));}};
+ const [dayView,setDayView]=useState(null);
+ const dayContext=JSON.stringify([id,filters,reload]);
+ const viewedDay=dayView?.context===dayContext?dayView:null;
+ const openStep=next=>{setDayView(null);setOpen(next);};
+ const viewDay=line=>{setOpen({...open,slot:null,category:null});setDayView({date:line.date,site:line.site,context:dayContext});};
  // The table of the chosen report. The Trip Timing tab shows it as its "All trip rows" view, beside the two delay views,
  // and the Loading Equipment-wise tab as its "All machines list" view, beside the working and idle time view.
  const table=<ReportSection key={id} reportKey={definition.title} recordDateFilter={recordDateFilter} dataReady={canExport} title={definition.title+' · '+filters.from+' to '+filters.to} category={'operations-'+id} description={'Filters: '+(Object.entries(effective).filter(([key,value])=>value&&!['from','to'].includes(key)).map(([key,value])=>key+': '+value).join(' · ')||'All assigned records')} columns={report.columns.map((label,index)=>({key:id+'-'+index,label,value:row=>row[index]}))} rows={report.rows} emptyMessage="No matching records or exceptions found."/>;
