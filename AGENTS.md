@@ -67,7 +67,17 @@ Owner, 7 December 2026, HPC and Non-HPC: "agar PH-P (not worked) hai to salary m
 - A sheet saved before keeps its figures until Re-run salary (OTP). `arrearMonth` gives a saved line's PH-P back as PH-P, so an arrear revises the same days.
 - `test/salary.test.mjs` and `test/pay-lists.test.mjs` check it.
 
+# No-PH list: a PH not worked is a normal salary day when present around it (8 December 2026)
+
+Owner, 8 December 2026, on CMPL12587 Ayodhya Pandey of Dudhichua East OC (on the No-PH list, P on 8 and 10 Nov, A on the PH of 9 Nov): "in staff category ph is already defined in salary", "only if user is absent on [before and after the] ph day it should consider absent ... if user is absent on 8th and 10th than ph day will be A", and for a PH worked "1 day only". Asked, he chose: **the No-PH list only** (everyone else keeps the PH rules), absent on both sides **A**, and the PH paid as a **normal salary day**. This replaces "a holiday not worked is A" of 6 Dec below.
+
+- Roster (`noPhDays`): a PH not worked that `creditHolidays` pays (present the day before or after) stays **PH-P**, note "on the site's No-PH list: paid as a normal salary day, no ex-gratia", and is counted in Working days (not in the PH day column, `dayTotals` with no PH-P for a `noPh` line). Absent on both sides it is **A** (`unpaidHolidayAsAbsent`, as for everyone). A PH worked is still **P**, one day, no PH day. A PH still open (a day around it not decided) stays PH.
+- Salary (`salaryLine` `noPh`): the PH-P stays in the payable days, so it is in gross, Basic / A-Basic, PF and PT; no ex-gratia, `phNotPaid` 0. It takes no mess (`messDays` leaves it out), as a PH not worked never did. Site Staff (no list) is unchanged: no PH paid.
+- A roster locked or a salary sheet saved before this keeps its figures until it is unlocked / re-run (Re-run salary, OTP). `test/final-roster-no-ph.test.mjs` and `test/pay-lists.test.mjs` check it.
+
 # No-PH list on the Final Attendance Roster: A and P, never PH (6 December 2026)
+
+Replaced for the holiday not worked on 8 December 2026 (section above).
 
 Owner, 6 December 2026, on 20 people of Sasti OB (PH on 9 Nov): "I need this users PH not to be calculate. if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present single day wage". Salary already paid the site's No-PH list so (`salaryLine` `noPh`, `shared/pay-lists.mjs`, sanctioned with Mohit / Manish Chadda's OTP); then "make the roster show A instead of PH for them".
 
