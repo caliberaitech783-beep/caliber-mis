@@ -18,6 +18,16 @@ Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime 
   - The package is zipped right after the staging slot starts, inside the 90 seconds the upload has to wait after the start anyway (moved there 28 Nov 2026: zipped before the start, it still added about 90 seconds).
   - The pull request checks (`ci.yml`) build first, then test, and record the Git tree they passed (`tested-tree-<tree>` artifact). A release of exactly that tree skips the repeat full tests (lane `tested`, `scripts/release-tested-tree.mjs`); a fork, a failed or unfinished check, or any other tree runs them. `test/release-tested-tree.test.mjs` checks this.
 
+# Working at another site: trip card duties count at the person's own site (8 December 2026)
+
+Owner, 8 December 2026, to HR Pulse: "if any user id from dudhichua east ob ... goes to work in jayant ob ... i need that punches or trip card shifting to his location", then "yes build c & d now dont change any thing else". HR Pulse keeps the entries (Attendance Management › Biometric Attendance › Working at another site, saved and ended with a Director's OTP; caliber-hr AGENTS.md has the biometric side).
+
+- `server/services/hr-deputations.mjs` reads HR Pulse's `/api/integrations/mis/deputations` (`hr-employee-sync.mjs` `deputations`) every minute, from 15 s after start, into `shared/hr-deputations.mjs`: {number, employeeCode, name, homeSite, workSite, from, to}. A failed read keeps the list held before; until the first read the list is empty.
+- **Cards**: `employeeAtLocation` (`shared/log-book-access.mjs`) also takes a person at the work site on a date of his entry (`deputedAt`), so Fetch from Pulse-II, a manual card, a scan and Caliber ID Re-check take him there with **no site move and no Fetch OTP**. His own site (`site`, `siteMoves`) never changes. Without a date (lists), and in the browser (the list is held only on the server), nothing changes.
+- **Final Attendance Roster** (`liveRoster` in `server/routes/final-roster.mjs`, `dutySiteRule`): the home site also reads the work site's cards and counts his duties there on the dates of the entry; the work site leaves them out. A day counts when the home site's day is locked by the Directors, as for his own cards. A roster already locked keeps its snapshot until its month is run again. Salary Processing follows the roster.
+- **Nothing else changes**: with no entry the roster reads one site and `here` is the old rule. The HR trip card feed (`/api/integrations/hr/attendance`), its signatures and the other reports still place the duty at the card's site.
+- `test/hr-deputations.test.mjs` and `test/final-roster.test.mjs` check it.
+
 # One person off the No-PH or Mess exemption list: a Delete button beside their row (7 December 2026)
 
 Asked on 7 December 2026, on the No-PH list of Jayant OC (77 people): "give the single delete option in PH exception list, add individual workable delete button". Until now the only way to take one person off was to upload an Excel of everybody else.

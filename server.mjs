@@ -47,6 +47,7 @@ import {registerMisSharedSignIn} from './server/routes/mis-shared-signin.mjs';
 import {sharedMisDashboardIdentity} from './server/rules/mis-dashboard-identity.mjs';
 import {registerMasterSync} from './server/routes/master-sync.mjs';
 import {createHrEmployeeSync} from './server/services/hr-employee-sync.mjs';
+import {createHrDeputationWatch} from './server/services/hr-deputations.mjs';
 import {createHrEmployeeMinuteCopy} from './server/services/hr-employee-minute-copy.mjs';
 import {createDriveSpaceAlert} from './server/services/drive-space-alert.mjs';
 import {createShiftRuleReminder} from './server/services/shift-rule-reminder.mjs';
@@ -8397,6 +8398,9 @@ const erpMasters=registerErpMasters(app,{pool,config:savedOracleConfig,requireSe
 // Employee Master is copied from HR Pulse every minute (owner, 23 Nov 2026; server/services/hr-employee-minute-copy.mjs).
 // When it stops, holds a change or cannot copy, the release approvers (the owner's logins and Mr Mohit Chadda) are told on Telegram.
 const hrEmployeeSync=createHrEmployeeSync({pool});
+// Working at another site (HR Pulse, owner 8 Dec 2026): the entries in force, read every minute for the card checks and the roster.
+const hrDeputationWatch=createHrDeputationWatch({hr:hrEmployeeSync});
+scheduleBackgroundStart(()=>hrDeputationWatch.start(),15000);
 salaryHrLoans.start();
 const hrEmployeeCopyTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 const hrEmployeeCopy=createHrEmployeeMinuteCopy({pool,hr:hrEmployeeSync,live:isLiveSlot(),
