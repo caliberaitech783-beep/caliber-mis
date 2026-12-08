@@ -146,10 +146,17 @@
 /* Machine Roster: category transfer (src/machine-roster.jsx, src/category-transfer.jsx). */
 .caliber-recheck .ct-panes,.caliber-recheck .ct-bar,.ct-dialog .ct-choices,.ct-dialog .ct-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .caliber-recheck .ct-panes{margin:12px 0}
-.caliber-recheck .ct-panes button[aria-selected="true"],.ct-dialog .ct-choices button[aria-pressed="true"]{border-color:#5b2ca0;background:#5b2ca0;color:#fff;font-weight:700}
-.caliber-recheck .ct-bar{margin:8px 0 16px;font-size:13px}
-.caliber-recheck .ct-run,.ct-dialog .ct-run{border:1px solid #5b2ca0;background:#5b2ca0;color:#fff;font-weight:700}
-.caliber-recheck .ct-run:disabled,.ct-dialog .ct-run:disabled{opacity:.5}
+/* The buttons of the approved screens: white with a purple edge; the main one purple to pink. */
+.caliber-recheck .ct-btn,.ct-dialog .ct-btn,.caliber-recheck .ct-panes button{padding:7px 14px;border:1px solid #d5c2e1;border-radius:7px;background:#fff;color:#522e90;font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
+.caliber-recheck .ct-btn.ct-small{padding:4px 10px;font-size:12px}
+.caliber-recheck .ct-btn:hover:not(:disabled),.ct-dialog .ct-btn:hover:not(:disabled),.caliber-recheck .ct-panes button:hover{border-color:#522e90}
+.caliber-recheck .ct-btn:focus-visible,.ct-dialog .ct-btn:focus-visible,.caliber-recheck .ct-panes button:focus-visible{outline:2px solid #522e90;outline-offset:2px}
+.caliber-recheck .ct-btn.ct-run,.ct-dialog .ct-btn.ct-run,.caliber-recheck .ct-panes button[aria-selected="true"],.ct-dialog .ct-btn[aria-pressed="true"]{border-color:#522e90;background:linear-gradient(125deg,#522e90,#b72d6e);color:#fff;font-weight:700}
+.caliber-recheck .ct-btn:disabled,.ct-dialog .ct-btn:disabled{opacity:.5;cursor:default}
+.caliber-recheck .ct-bar{margin:8px 0 12px;padding:8px 12px;border:1px solid #d5c2e1;border-radius:9px;background:#f5effb;color:#2b2233;font-size:13px}
+.caliber-recheck .ct-bar strong{color:#522e90}
+.caliber-recheck .ct-where{color:#6b5f73}
+.caliber-recheck .ct-gap{flex:1}
 .ct-overlay{position:fixed;z-index:10000;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.7)}
 .ct-dialog{width:min(560px,96vw);max-height:92vh;overflow:auto;padding:16px 18px;border:1px solid var(--line,#e5e9f1);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#17233c);box-shadow:0 24px 70px rgba(0,0,0,.35);font-size:13px}
 .ct-dialog h2{margin:0 0 10px;font-size:18px}
