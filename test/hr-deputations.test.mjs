@@ -1,7 +1,7 @@
 // Working at another site (HR Pulse, owner 8 Dec 2026): shared/hr-deputations.mjs, the card check and the minute read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanDeputations,setHrDeputations,hrDeputations,deputedAt,dutySiteRule} from '../shared/hr-deputations.mjs';
+import {cleanDeputations,setHrDeputations,hrDeputations,deputedAt,dutySiteRule,withDeputations} from '../shared/hr-deputations.mjs';
 import {employeeAtLocation} from '../shared/log-book-access.mjs';
 import {createHrDeputationWatch} from '../server/services/hr-deputations.mjs';
 
@@ -64,4 +64,19 @@ test('the minute read: HR Pulse list held; a failed read keeps the list held bef
  assert.equal((await watch.current()).length,0,'an entry ended in HR Pulse leaves');
  setHrDeputations([RAM]);
  assert.equal((await createHrDeputationWatch({hr:{configured:()=>false}}).refresh()).length,1,'not set up: nothing is read, nothing changes');
+});
+
+test('the card screens list him at the work site on his dates: his line carries his entries, the browser holds no list',()=>{
+ const shyam={id:'2',caliberId:'CMLL777',name:'SHYAM',site:'Jayant OC'};
+ const list=cleanDeputations([RAM]);
+ const visiting=withDeputations([ramRecord,shyam],list);
+ assert.deepEqual([...visiting.keys()],[ramRecord],'only the person with an entry');
+ const line=visiting.get(ramRecord);
+ assert.equal(line.deputations.length,1);
+ assert.equal(hrDeputations().length,0,'as in the browser: no list held');
+ assert.equal(employeeAtLocation(line,'Jayant OC','2026-11-05'),true);
+ assert.equal(employeeAtLocation(line,'Jayant OC','2026-11-11'),false);
+ assert.equal(employeeAtLocation(ramRecord,'Jayant OC','2026-11-05'),false,'his line without the entries is not offered');
+ assert.equal(employeeAtLocation({...shyam,deputations:list},'Majri OC','2026-11-05'),false,'an entry of another person does nothing');
+ assert.equal(withDeputations([ramRecord],[]).size,0);
 });

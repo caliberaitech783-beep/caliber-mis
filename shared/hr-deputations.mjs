@@ -30,10 +30,23 @@ export const hrDeputations=()=>held;
 
 /** The entry under which this person works at `location` on `date`, or null. */
 export function deputedAt(employee,location,date,list=held){
- if(!list.length||!isDay(date))return null;
+ const own=Array.isArray(employee?.deputations)?cleanDeputations(employee.deputations):[];
+ if(!(list.length||own.length)||!isDay(date))return null;
  const number=recordNumber(employee||{})||employeeNumber(employee?.number),key=canonicalSiteName(location);
  if(!number||!key)return null;
- return list.find(d=>d.number===number&&d.workKey===key&&d.from<=date&&date<=d.to)||null;
+ return [...list,...own].find(d=>d.number===number&&d.workKey===key&&d.from<=date&&date<=d.to)||null;
+}
+
+/**
+ * The people of a list of choices who have entries: a Map line → the line with its entries (deputations), so the browser,
+ * which holds no list of its own, judges them the same way (deputedAt reads employee.deputations).
+ */
+export function withDeputations(employees,list=held){
+ const byNumber=new Map();
+ for(const d of list)(byNumber.get(d.number)||byNumber.set(d.number,[]).get(d.number)).push(d);
+ const out=new Map();
+ if(byNumber.size)for(const e of Array.isArray(employees)?employees:[]){const own=byNumber.get(recordNumber(e||{}));if(own)out.set(e,{...e,deputations:own});}
+ return out;
 }
 
 /**
