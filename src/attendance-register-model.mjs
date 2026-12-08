@@ -60,7 +60,7 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
  const lines=duties.map(d=>({...d,source:'card'})),held=new Set(lines.map(dutyKey));
  for(const p of presence){
   if(!p.actual||!p.employeeKey||!p.shift)continue;const k=dutyKey(p);if(held.has(k))continue;held.add(k);
-  lines.push({id:'presence:'+k,date:p.date,shift:p.shift,site:p.site,siteKey:p.siteKey,employeeKey:p.employeeKey,employeeId:p.employeeId,caliberCode:p.caliberCode,employeeName:p.employeeName,category:'',equipment:p.equipment,doors:p.doors,makeModel:p.makeModel,logBook:p.flag==='training'?'VTC Training':p.flag==='od'?'OD':'Zero-trip entry',flag:p.flag==='zero'||p.flag==='training'||p.flag==='od'?p.flag:'normal',flagLabel:p.flagLabel||'',hours:null,trips:p.trips??0,km:null,books:'',source:'presence'});
+  lines.push({id:'presence:'+k,date:p.date,shift:p.shift,site:p.site,siteKey:p.siteKey,employeeKey:p.employeeKey,employeeId:p.employeeId,caliberCode:p.caliberCode,employeeName:p.employeeName,category:'',equipment:p.equipment,doors:p.doors,makeModel:p.makeModel,logBook:p.flag==='training'?'VTC Training':p.flag==='od'?'OD':'Zero-trip entry',flag:p.flag==='zero'||p.flag==='training'||p.flag==='od'?p.flag:'normal',flagLabel:p.flagLabel||'',hours:null,trips:p.trips??0,km:null,remarks:p.remarks||'',books:'',source:'presence'});
  }
  const days=registerDays(from,to);
  const siteList=[...new Map([...sites.map(s=>[s.siteKey,s.site]),...lines.map(l=>[l.siteKey,l.site])]).entries()].map(([siteKey,site])=>({siteKey,site})).sort((a,b)=>byText(a.site,b.site));
