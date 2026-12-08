@@ -80,6 +80,9 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
  // The people of the equipment list mismatch can be typed as mobile numbers: only how many is kept (people).
  'Automation Centre': rule(['enabled', 'intervalHours', 'popup', 'telegram', 'whatsapp', 'people', 'batch', 'sent', 'verdict', 'channel'],
   {never: ['logins'], labels: {enabled: 'Switched on', intervalHours: 'Every (hours)', popup: 'Pop-up', telegram: 'Telegram', whatsapp: 'WhatsApp', sent: 'Sent', channel: 'Telegram channel'}}),
+ // A saved card corrected from its paper (server/routes/vlb-card-correction.mjs): which book, why, the source checked,
+ // and each field with the value before and after (readings, trip times, machine numbers, trips).
+ 'Card correction': rule(['book', 'site', 'date', 'reason', 'source', 'changes', 'field', 'before', 'after']),
  'Caliber ID re-check': rule(['driver', 'name', 'site', 'date', 'formA', 'formANames', 'from', 'fromName', 'to', 'toName', 'correction', 'applied', 'refused', 'cards', 'bookNo'],
   {labels: {driver: 'Driver', formA: 'Form A no.', formANames: 'Names on Form A', fromName: 'From (name)', toName: 'To (name)', correction: 'Correction no.', applied: 'Applied', refused: 'Refused', cards: 'Cards'}}),
  'Employee master': rule(['reason', 'sent', 'from', 'to', 'fromDate', 'sentTo', 'channels', 'card', 'batchId', 'cardId', 'door', 'cardNo', 'book',
