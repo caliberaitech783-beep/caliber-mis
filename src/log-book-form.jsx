@@ -187,7 +187,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
   shift:bookShiftCode(form.bookShiftCode)||bookShiftCode(form.cardShift)||bookShiftCode(vlbBatch?.shift)||bookShiftCode(form.manualShift)||bookShiftCode(baseShift?.shiftCode)||bookShiftCode(baseShift?.name),
   enabled:editing&&!saved&&!initialRecord&&!inlineEdit&&!form.scanCardId});
  const useReading=(key,value)=>{setForm(current=>({...current,[key]:value}));setSuccess('');};
- useOpeningFromPrevious(previousReadings,form,useReading);
+ useOpeningFromPrevious(previousReadings,form,useReading,readingMeters.map(meter=>meter.opening));
  // The difference from the previous card and its reason (shared/meter-gap.mjs), sent with the card as meterGapReasons.
  const gapReasons=useGapReasons(session.token);
  // Water Tanker, Diesel Tanker, Service Van, Shift Van, Bus and LMV carry no trips: no trip rows, HMR and KMR both
