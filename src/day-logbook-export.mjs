@@ -9,9 +9,10 @@ const shiftOrder=['Day','Night','Shift A','Shift B','Shift C','Shift Not Recorde
 
 // Read the entire day through the same authorized report endpoint as Step 4.
 // Deliberately omit the screen's shift, asset, employee and category filters.
-export function dayLogbookParams({date,site}){
+export function dayLogbookParams({date,site,id='vehicle'}){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!site)throw Error('Choose a date and site to export.');
- return new URLSearchParams({id:'vehicle',from:date,to:date,openSite:canonicalSiteName(site)||site,slot:'*',category:'*'});
+ if(!['vehicle','equipment'].includes(id))throw Error('Choose a vehicle or equipment logbook register.');
+ return new URLSearchParams({id,from:date,to:date,openSite:canonicalSiteName(site)||site,slot:'*',category:'*'});
 }
 
 function dayLogbookGroups(rows){

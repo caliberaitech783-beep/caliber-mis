@@ -227,23 +227,23 @@ const answers=url=>url.startsWith('/api/reports/operations/steps-reading?')?(url
 const drawn=tree=>nodes(tree,SavedReportSteps)[0];
 const expected=(id,open,filters=FILTERS,reading=READING)=>stepAnswer(held(reading),stepReport(held(reading),id,filters,false),{id,filters,open:stepOpening(open)});
 
-test('View all categories opens the selected day below Step 2 and closes when a shift is selected',async()=>{
+for(const reportId of ['vehicle','equipment'])test(reportId+' View all categories opens the selected day below Step 2 and closes when a shift is selected',async()=>{
  const view=await screen([{...FILTERS}],answers);
- view({reportId:'vehicle'});await wait(150);
- let tree=view({reportId:'vehicle'}),steps=drawn(tree);
+ view({reportId});await wait(150);
+ let tree=view({reportId}),steps=drawn(tree);
  const site=steps.props.levels.sites.rows[0].key;
  steps.props.onOpen({site,slot:null,category:null});
- steps=drawn(view({reportId:'vehicle'}));
+ steps=drawn(view({reportId}));
  const line=steps.props.levels.slots.rows[0];
  steps.props.onViewDay(line);
- tree=view({reportId:'vehicle'});
+ tree=view({reportId});
  const full=nodes(tree,DayLogbookView)[0];assert.ok(full);
- assert.equal(full.props.date,line.date);assert.equal(full.props.site,line.site);assert.equal(full.props.token,'test');
+ assert.equal(full.props.reportId,reportId);assert.equal(full.props.date,line.date);assert.equal(full.props.site,line.site);assert.equal(full.props.token,'test');
  assert.equal(drawn(tree).props.open.slot,null,'skip the shift/category drill-down');
- full.props.onClose();assert.equal(nodes(view({reportId:'vehicle'}),DayLogbookView).length,0);
- drawn(view({reportId:'vehicle'})).props.onViewDay(line);
- drawn(view({reportId:'vehicle'})).props.onOpen({site,slot:{key:line.date+'|'+line.shift,siteKey:''},category:null});
- assert.equal(nodes(view({reportId:'vehicle'}),DayLogbookView).length,0);
+ full.props.onClose();assert.equal(nodes(view({reportId}),DayLogbookView).length,0);
+ drawn(view({reportId})).props.onViewDay(line);
+ drawn(view({reportId})).props.onOpen({site,slot:{key:line.date+'|'+line.shift,siteKey:''},category:null});
+ assert.equal(nodes(view({reportId}),DayLogbookView).length,0);
 });
 
 test('a step report downloads its reading once, and no press, filter or other step report asks the server again',async()=>{

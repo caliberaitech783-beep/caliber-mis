@@ -102,7 +102,7 @@ export function stepLevels(id,{items,report,build},{site='',slot=null,category='
  if(!category)return {sites,slots,categories,table:null,siteLabel};
  const table=stepTable(id,report,openedItems(slotItems,{category}),build);
  // The complete day view names each row's equipment category beside its shift.
- if(id==='vehicle'&&/^\d{4}-\d{2}-\d{2}\|\*$/.test(slot.key)&&category===EVERY){
+ if(['vehicle','equipment'].includes(id)&&/^\d{4}-\d{2}-\d{2}\|\*$/.test(slot.key)&&category===EVERY){
   return {sites,slots,categories,table:{columns:[...table.columns,'Equipment category'],rows:slotItems.map(i=>[...i.source,i.category]),note:table.note||''},siteLabel};
  }
  return {sites,slots,categories,table:{columns:table.columns,rows:table.rows,note:table.note||''},siteLabel};
