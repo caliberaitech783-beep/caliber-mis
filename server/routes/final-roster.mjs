@@ -226,7 +226,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  async function hrLeaveOdOf(range,numbers){
   let answer;
   try{answer=await hrLeaveOd({from:range.from,to:range.to});}
-  catch(error){return {leaves:[],ods:[],vtc:[],gatePasses:[],holidays:[],joinings:[],plBalances:new Map(),gatePassRule:null,status:{read:false,error:clean(error?.message,300),leaves:0,ods:0,vtc:0,gatePasses:0,holidays:0,joinings:0,plBalances:0}};}
+  catch(error){return {leaves:[],ods:[],vtc:[],gatePasses:[],holidays:[],joinings:[],plBalances:new Map(),exceptions:[],gatePassRule:null,status:{read:false,error:clean(error?.message,300),leaves:0,ods:0,vtc:0,gatePasses:0,holidays:0,joinings:0,plBalances:0}};}
   const mine=line=>numbers.has(employeeNumber(line?.number||line?.employeeCode));
   const leaves=(answer?.leaves||[]).filter(mine).map(l=>({id:'hr:'+text(l.id),number:employeeNumber(l.number||l.employeeCode),from:text(l.from),to:text(l.to),
    reason:'HR Pulse'+(text(l.type)?' · '+text(l.type):''),source:'hr',paid:text(l.paid),compOff:Boolean(l.compOff),asWorking:l.asWorking===true,halfDay:Boolean(l.halfDay)}));
@@ -252,8 +252,11 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    const held=plBalances.get(number);
    plBalances.set(number,{allocated:(held?.allocated||0)+allocated,type:[held?.type,clean(b.type,40)].filter(Boolean).join(' + '),period:clean(b.period,60)});
   }
+  // HR Pulse's Biometric Exception Master (owner, 7 Dec 2026): their public holiday is PH, one day, no extra (exceptionHoliday).
+  const exceptions=(Array.isArray(answer?.biometricExceptions)?answer.biometricExceptions:[]).filter(mine)
+   .map(x=>({number:employeeNumber(x.number||x.employeeCode),from:text(x.from),to:text(x.to)})).filter(x=>validDate(x.from)&&(!x.to||validDate(x.to)));
   const rule=answer?.gatePassRule,gatePassRule=Number.isFinite(Number(rule?.freeMinutes))&&Number(rule?.hoursPerDay)>0?{freeMinutes:Number(rule.freeMinutes),hoursPerDay:Number(rule.hoursPerDay)}:null;
-  return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,joinings,plBalances,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length,joinings:joinings.length,plBalances:plBalances.size}};
+  return {leaves:[...leaves,...pendingLeaves],ods,vtc,gatePasses,holidays,joinings,plBalances,exceptions,gatePassRule,status:{read:true,error:'',leaves:leaves.length,ods:ods.length,vtc:vtc.length,gatePasses:gatePasses.length,holidays:holidays.length,joinings:joinings.length,plBalances:plBalances.size}};
  }
  // A public holiday on the first day of the month looks back into the month before (owner, 3 Dec 2026: "Pichhle mahine
  // ka din bhi dekho"): that month as it was locked, else as it stands now. Read only when the first day is a holiday.
@@ -300,7 +303,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // PH as before; Salary Processing reads the list itself and still pays them no PH.
   const noPh=noPhFor?await noPhFor(site).then(l=>l?.noPh instanceof Set?l.noPh:new Set()).catch(()=>new Set()):new Set();
   const roster=buildRoster({corrections,otEdits,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,plBalances:hr.plBalances,plBalancesRead:Boolean(hr.status?.read),
-   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings,noPh});
+   vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings,noPh,exceptions:hr.exceptions||[]});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
   return {...roster,biometric,hrLeave:hr.status,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};

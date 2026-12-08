@@ -47,5 +47,5 @@ test('a holiday inside paid leave keeps its PL; other marks are untouched',()=>{
 
 test('the server gives the roster the site\'s No-PH list',()=>{
  assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/createFinalRoster\(\{pool,noPhFor:site=>payLists\.forSite\(site\)/);
- assert.match(readFileSync(new URL('../server/routes/final-roster.mjs',import.meta.url),'utf8'),/joinings:hr\.joinings,noPh\}\)/);
+ assert.match(readFileSync(new URL('../server/routes/final-roster.mjs',import.meta.url),'utf8'),/joinings:hr\.joinings,noPh[,}]/);
 });

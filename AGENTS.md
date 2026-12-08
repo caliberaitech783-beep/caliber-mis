@@ -29,6 +29,15 @@ Asked on 7 December 2026, on the No-PH list of Jayant OC (77 people): "give the 
 - Salary and the roster are unchanged: they read the list as they always did (`salaryLine` `noPh` / `messExempt`, `buildRoster` `noPh`), and a salary sheet or a locked roster already saved keeps its figures until it is worked out again.
 - `server/routes/pay-lists.mjs` (`removeOne`, and `askOtp` shared with the upload), `src/pay-lists.jsx`, `src/final-roster.css`, `shared/mis-application-access.mjs`. `test/pay-lists.test.mjs` checks it.
 
+# Biometric Exception Master: the public holiday shows PH, one day, no extra (7 December 2026)
+
+Owner, 7 December 2026, on HR Pulse's Biometric Exception Master (staff present every day with no punch asked): "make PH not applicabel for exception users.....no extra for worked or not worked, it should show PH in roaster"; asked about Site Staff, "Pay nothing".
+
+- HR Pulse's leave-od feed sends the list as `biometricExceptions` [{number, employeeCode, from, to}] (`hrLeaveOdOf` in `server/routes/final-roster.mjs`, `exceptions` of `buildRoster`). HR Pulse also sends no punch and no P for such a person's public holiday.
+- Other staff on the list, on a public holiday of the entry's dates: a PH or PH-W day becomes **PH-P with `show: 'PH'`** (`exceptionHoliday` in `shared/final-roster.mjs`), whatever the punches and the days around it. The screen, exports and payroll steps show `dayShown(day)`: PH. A holiday inside paid leave (L), LWP, A and drivers are untouched; the No-PH list still turns it into A.
+- Pay is PH-P's: HPC / Non-HPC 1 day (ex-gratia, section below), never PH-W's 2; Site Staff nothing (`salaryLine` `phPaid`). The PH-P count column counts it.
+- `test/final-roster-exception-ph.test.mjs` checks it.
+
 # Scan: a corrected card is never saved automatically (7 December 2026)
 
 Asked on 7 December 2026, after KMR / HMR read wrongly from trip cards were saved once the correction passed: "cards which is throwing for Correction only that card will not close with auto save."

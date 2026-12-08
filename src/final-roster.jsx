@@ -4,7 +4,7 @@
 // user-wise report of single-punch decisions, "Final from HR" for Roster 1 and Roster 2, Lock for salary, and the
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
+import {MARKS,showMark,dayShown,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {OT_EDIT_REASON_MIN,cardOtOf} from '../shared/roster-ot-edit.mjs';
 import {holidayMoneyWords,HOLIDAY_MONEY_NOTE} from '../shared/decision-money.mjs';
 import {CORRECTION_REASONS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget,correctionMark,correctionScheme,correctionLoss,correctionLossWords,correctionRupees,CORRECTION_LOSS_NOTE} from '../shared/roster-correction.mjs';
@@ -29,7 +29,7 @@ const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/
 // After a critical OTP the server sends the result PDF on Telegram (shared/sanction-results.mjs); the notice says to how many.
 const resultNote=answer=>answer?.resultSentTo?.length?` Its result PDF went on Telegram to ${answer.resultSentTo.length} ${answer.resultSentTo.length===1?'person':'people'}.`:'';
 const markClass=mark=>'fr-mark fr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
-const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{showMark(day.mark)}</span>:<span className="fr-mark fr-none"> </span>;
+const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{dayShown(day)}</span>:<span className="fr-mark fr-none"> </span>;
 // Working days, PH day and total days (owner, 4 Dec 2026): a PH worked is a working day, and its PH day is shown in a
 // column of its own, never inside the working days; total = working days + PH days. A roster locked before keeps only
 // payableDays and phWorkedDays, so the three are worked out from those.
@@ -104,7 +104,7 @@ export default function FinalRoster({session,ReportSection}){
   // while HR Pulse holds none (shared/joining-date.mjs). Where it comes from is a column of its own, so the Excel says it.
   {key:'joined',label:'Joined',value:r=>r.joinedOn||'',render:r=>r.joinedOn?<span>{fullDate(r.joinedOn)}<span className="cr-sub">{JOINED_SHORT[r.joinedFrom]||''}</span></span>:''},
   {key:'joinedFrom',label:'Joining date from',value:r=>r.joinedOn?JOINED_SHORT[r.joinedFrom]||'':''},
-  ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>showMark(r.days[date]?.mark),render:r=><Mark day={r.days[date]}/>})),
+  ...days.map(date=>({key:'d'+date,label:date.slice(8)+(holidayDates.has(date)?' PH':''),value:r=>dayShown(r.days[date]),render:r=><Mark day={r.days[date]}/>})),
   ...DAY_COLUMNS,...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.otDays}]:[]),{key:'open',label:'Open',value:r=>r.openIssues}];
  const salaryColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'category',label:'Category',value:r=>r.total?'':CATEGORY_LABEL[r.category]},
   ...MARKS.filter(m=>m.mark!=='?').map(m=>({key:'m'+m.mark,label:showMark(m.mark),value:r=>r.counts[m.mark]||0})),
@@ -240,7 +240,7 @@ function PersonDays({ask,person,site,month,locked,otEditMonth='',requests=[],Rep
  const [date,setDate]=useState(single.includes(startDate)?startDate:single.find(d=>person.days[d].mark==='MP')||single[0]||''),[decision,setDecision]=useState('P'),[reason,setReason]=useState('');
  const [otDays,setOtDays]=useState(String(person.otDays||0)),[otReason,setOtReason]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const rows=Object.entries(person.days).filter(([,day])=>day.mark).map(([day,value])=>({date:day,...value}));
- const columns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},{key:'mark',label:'Mark',value:r=>showMark(r.mark),render:r=><Mark day={r}/>},
+ const columns=[{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},{key:'mark',label:'Mark',value:r=>dayShown(r),render:r=><Mark day={r}/>},
   {key:'meaning',label:'Meaning',value:r=>markInfo(r.mark)?.label||''},{key:'note',label:'Where it comes from',value:r=>r.note||''},...(OT_PAID?[{key:'ot',label:'OT days',value:r=>r.ot||''}]:[])];
  const send=async(what,url,method,body,message)=>{
   setBusy(what);setError('');
