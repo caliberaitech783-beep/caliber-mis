@@ -24,3 +24,9 @@
 .scan-request-correction .scan-correction-save:disabled{opacity:.55}
 /* The button itself: on the card review header and on the Drill Log Book form. */
 .scan-request-correction-button{background:#5b2d8e;color:#fff;border-color:#5b2d8e;font-weight:600}
+
+/* Readings: opening, closing and what the pair makes (total working hours, total KM), three to a row. */
+.scan-correction-readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.scan-correction-readings>label{display:grid;gap:4px;align-content:start}
+.scan-correction-readings output{padding:9px;border:1px solid #dacee8;border-radius:5px;background:#f5f2fa;color:#000;min-height:38px;font-variant-numeric:tabular-nums}
+@media(max-width:650px){.scan-correction-readings{grid-template-columns:1fr}}
