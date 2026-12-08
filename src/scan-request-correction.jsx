@@ -84,31 +84,31 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
     {scan.pages.filter(page=>page.url).map(page=><a key={page.page} href={page.url} target="_blank" rel="noopener noreferrer" title="Open full size"><img src={page.url} alt={'Original scan of saved card '+record.book_no+(scan.pages.length>1?' · '+page.label:'')}/></a>)}
    </section>
    <fieldset disabled={busy} className="scan-correction-fields">
-    <h3>Readings</h3>
-    <div className="scan-correction-readings">{(CORRECTION_METER_FIELDS[bookKind]||[]).flatMap(([key,label])=>[<label key={key}>{label}<input type="number" step="0.001" inputMode="decimal" value={form.meters[key]} onChange={setMeter(key)}/>{form.meters[key]!==original(key)&&<small>was {original(key)||'blank'}</small>}</label>,...(CORRECTION_TOTAL_LABELS[key]?[<label key={key+'Total'}>{CORRECTION_TOTAL_LABELS[key]}<output>{correctionTotal(form.meters[CORRECTION_TOTAL_OPENINGS[key]],form.meters[key])||'—'}</output>{correctionTotal(form.meters[CORRECTION_TOTAL_OPENINGS[key]],form.meters[key])!==correctionTotal(original(CORRECTION_TOTAL_OPENINGS[key]),original(key))&&<small>was {correctionTotal(original(CORRECTION_TOTAL_OPENINGS[key]),original(key))||'blank'}</small>}</label>]:[])])}</div>
+    <section className="scan-correction-block"><h3>Readings</h3>
+    <div className="scan-correction-readings">{(CORRECTION_METER_FIELDS[bookKind]||[]).flatMap(([key,label])=>[<label key={key}>{label}<input type="number" step="0.001" inputMode="decimal" value={form.meters[key]} onChange={setMeter(key)}/>{form.meters[key]!==original(key)&&<small>was {original(key)||'blank'}</small>}</label>,...(CORRECTION_TOTAL_LABELS[key]?[<label key={key+'Total'}>{CORRECTION_TOTAL_LABELS[key]}<output>{correctionTotal(form.meters[CORRECTION_TOTAL_OPENINGS[key]],form.meters[key])||'—'}</output>{correctionTotal(form.meters[CORRECTION_TOTAL_OPENINGS[key]],form.meters[key])!==correctionTotal(original(CORRECTION_TOTAL_OPENINGS[key]),original(key))&&<small>was {correctionTotal(original(CORRECTION_TOTAL_OPENINGS[key]),original(key))||'blank'}</small>}</label>]:[])])}</div></section>
     {trips&&<>
-     <h3>Trip entry details</h3>
-     {form.trips.length?<table className="logbook-table scan-correction-table"><thead><tr><th>Trip</th><th>Machine no.</th>{!without&&<th>Loading</th>}{!without&&<th>Unloading</th>}<th>Trips</th><th></th></tr></thead><tbody>{form.trips.map((row,position)=>{
+     <section className="scan-correction-block"><h3>Trip entry details</h3>
+     {form.trips.length?<table className="logbook-table scan-correction-table scan-correction-trips"><thead><tr><th>Trip</th><th>Machine no.</th>{!without&&<th>Loading</th>}{!without&&<th>Unloading</th>}<th>Trips</th><th></th></tr></thead><tbody>{form.trips.map((row,position)=>{
       const before=row.index===null?null:data.trips?.[row.index],label=row.removed?'':'Trip '+tripNumber(position);
       return <tr key={row.index===null?'new'+position:row.index} className={row.removed?'scan-correction-removed':row.index===null?'scan-correction-added':''}>
        <td>{row.removed?'Taken out':row.index===null?'New':tripNumber(position)}</td>
        <td><input aria-label={label+' machine number'} value={row.equipmentName} disabled={row.removed} onChange={setRow('trips',position,'equipmentName')}/>{before&&!row.removed&&row.equipmentName.trim()!==String(before.equipmentName??'').trim()&&<small>was {before.equipmentName||'blank'}</small>}</td>
        {!without&&['loadingTime','unloadingTime'].map(key=><td key={key}><input type="time" aria-label={label+(key==='loadingTime'?' loading time':' unloading time')} value={row[key]} disabled={row.removed} onChange={setRow('trips',position,key)}/>{before&&!row.removed&&row[key]!==String(before[key]||'').slice(0,5)&&<small>was {String(before[key]||'').slice(0,5)||'blank'}</small>}</td>)}
        <td><input type="number" min="1" step="1" aria-label={label+' trips'} value={row.tripCount} disabled={row.removed} onChange={setRow('trips',position,'tripCount')}/>{before&&!row.removed&&row.tripCount!==String(before.tripCount??1)&&<small>was {String(before.tripCount??1)}</small>}</td>
-       <td><button type="button" onClick={toggleRow('trips',position)}>{row.removed?'Put back':row.index===null?'Remove':'Take out'}</button></td>
+       <td><button type="button" className="scan-correction-rowbtn" onClick={toggleRow('trips',position)}>{row.removed?'Put back':row.index===null?'Remove':'Take out'}</button></td>
       </tr>;})}</tbody></table>:<p className="scan-correction-noscan">This saved card has no trip rows.</p>}
-     <button type="button" onClick={addRow('trips',blankCorrectionTrip)}>Add a trip written on the card</button>
-     <h3>Machine-wise summary</h3>
+     <button type="button" className="scan-correction-add" onClick={addRow('trips',blankCorrectionTrip)}>+ Add a trip written on the card</button></section>
+     <section className="scan-correction-block"><h3>Machine-wise summary</h3>
      {form.summary.length?<table className="logbook-table scan-correction-table"><thead><tr><th>S. No.</th><th>Machine no.</th><th>Trips</th><th></th></tr></thead><tbody>{form.summary.map((row,position)=>{
       const before=row.index===null?null:data.scanMachineSummary?.[row.index];
       return <tr key={row.index===null?'new'+position:row.index} className={row.removed?'scan-correction-removed':row.index===null?'scan-correction-added':''}>
        <td>{row.removed?'Taken out':row.index===null?'New':position+1}</td>
        <td><input aria-label={'Machine-wise summary machine number, line '+(position+1)} value={row.equipmentName} disabled={row.removed} onChange={setRow('summary',position,'equipmentName')}/>{before&&!row.removed&&row.equipmentName.trim()!==String(before.equipmentName??'').trim()&&<small>was {before.equipmentName||'blank'}</small>}</td>
        <td><input type="number" min="1" step="1" aria-label={'Machine-wise summary trips, line '+(position+1)} value={row.tripCount} disabled={row.removed} onChange={setRow('summary',position,'tripCount')}/>{before&&!row.removed&&row.tripCount!==String(before.tripCount??'')&&<small>was {String(before.tripCount??'')||'blank'}</small>}</td>
-       <td><button type="button" onClick={toggleRow('summary',position)}>{row.removed?'Put back':row.index===null?'Remove':'Take out'}</button></td>
+       <td><button type="button" className="scan-correction-rowbtn" onClick={toggleRow('summary',position)}>{row.removed?'Put back':row.index===null?'Remove':'Take out'}</button></td>
       </tr>;})}</tbody></table>:<p className="scan-correction-noscan">No machine-wise summary was saved with this card.</p>}
-     <button type="button" onClick={addRow('summary',blankCorrectionSummary)}>Add a summary line written on the card</button>
-     <p className="scan-correction-note">The machine-wise summary is compared with the trip entry details when either is corrected. Write only what the card shows; leave a time the card does not show blank.</p>
+     <button type="button" className="scan-correction-add" onClick={addRow('summary',blankCorrectionSummary)}>+ Add a summary line written on the card</button>
+     <p className="scan-correction-note">The machine-wise summary is compared with the trip entry details when either is corrected. Write only what the card shows; leave a time the card does not show blank.</p></section>
     </>}
    </fieldset>
    {error&&<p className="scan-error" role="alert">{error}</p>}

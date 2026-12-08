@@ -30,3 +30,40 @@
 .scan-correction-readings>label{display:grid;gap:4px;align-content:start}
 .scan-correction-readings output{padding:9px;border:1px solid #dacee8;border-radius:5px;background:#f5f2fa;color:#000;min-height:38px;font-variant-numeric:tabular-nums}
 @media(max-width:650px){.scan-correction-readings{grid-template-columns:1fr}}
+
+/* Layout of the panel (8 Dec 2026). The card review's compact rules lay a fieldset out as a four-column grid, which
+   scattered this panel's readings, tables and buttons across the page. Here the fieldset is one column of blocks:
+   Readings, Trip entry details, Machine-wise summary, each a bordered card with its own heading. */
+.scan-request-correction.scan-draft .scan-draft-sheet fieldset.scan-correction-fields{display:flex;flex-direction:column;gap:12px;grid-template-columns:none;flex:0 0 auto;overflow:visible;padding:0;border:0;margin:0;min-width:0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-block{border:1px solid #d9d2e6;border-radius:8px;background:#fff;padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-block>h3{margin:0;padding-bottom:6px;border-bottom:1px solid #ece6f3;font-size:15px;font-weight:700;color:#3b1d63}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-source{margin-bottom:12px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;margin:0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings>label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#4a4458;min-width:0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings input,.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings output{display:block;width:100%;box-sizing:border-box;height:36px;padding:6px 9px;font-size:15px;font-weight:400;line-height:22px;border:1px solid #cfc5de;border-radius:6px;color:#000;font-variant-numeric:tabular-nums}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings output{background:#f1ecf8;border-color:#dacee8;font-weight:700;min-height:0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table{width:100%;border-collapse:collapse;table-layout:auto;margin:0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table th{text-align:left;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:#5a5566;background:#f6f2fb;padding:6px 8px;border-bottom:1px solid #dcd3ea;white-space:nowrap}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table td{padding:5px 8px;border-bottom:1px solid #eee9f4;vertical-align:top;font-size:14px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table tbody tr:last-child td{border-bottom:0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table th:first-child,.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table td:first-child{width:52px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#4a4458;padding-top:11px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table th:first-child{padding-top:6px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table th:last-child,.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table td:last-child{width:1%;white-space:nowrap;text-align:right}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table input{display:block;width:100%;min-width:0;box-sizing:border-box;height:34px;padding:5px 8px;font-size:14px;border:1px solid #cfc5de;border-radius:6px;font-variant-numeric:tabular-nums}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table input[type=time]{min-width:112px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table input[type=number]{min-width:64px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table input:disabled{background:#f3f1f6}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-rowbtn{height:34px;padding:0 10px;font-size:13px;font-weight:600;border:1px solid #cfc5de;border-radius:6px;background:#fff;color:#5b2d8e;white-space:nowrap;min-height:0;width:auto}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-add{align-self:flex-start;height:34px;padding:0 12px;font-size:13px;font-weight:600;border:1px dashed #a88fd0;border-radius:6px;background:#faf7fd;color:#5b2d8e;min-height:0;width:auto}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-block .scan-correction-note,.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-block .scan-correction-noscan{margin:0}
+.scan-request-correction.scan-draft .scan-draft-sheet>.scan-correction-note{margin:8px 0 0}
+.scan-request-correction.scan-draft .scan-draft-sheet>.scan-error{margin:10px 0 0}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-entry-footer{display:flex;gap:8px;align-items:center;margin-top:10px;padding-top:10px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-entry-footer button{height:38px;padding:0 14px;font-size:14px;font-weight:600;min-height:0;width:auto}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-fields small{font-size:12px;font-weight:400}
+@media(max-width:650px){.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings{grid-template-columns:1fr}.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-table{display:block;overflow-x:auto}}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings>label{display:grid;grid-template-rows:minmax(0,1fr) 36px minmax(15px,auto);align-items:end;gap:4px}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-readings>label>small{align-self:start}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-correction-block{overflow-x:auto}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-entry-footer{flex-wrap:wrap}
+.scan-request-correction.scan-draft .scan-draft-sheet .scan-entry-footer button{height:auto;min-height:38px;padding:6px 14px;line-height:1.25}
