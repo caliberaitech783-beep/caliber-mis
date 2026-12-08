@@ -105,33 +105,40 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  find(Component({...props,busy:true}));
  assert.equal(findButton(gridProps.dayColumns[0].render({count:769},{list:[chosen]})).props.disabled,true);
  assert.equal(gridProps.lineAction({list:[chosen]}).props.disabled,true);
+ find(Component({...props,id:'equipment',title:'Equipment Logbook Register'}));
+ const equipmentButton=gridProps.lineAction({list:[chosen]});
+ assert.equal(equipmentButton.props.children[0],'View all categories');
+ assert.equal(equipmentButton.props.disabled,false);equipmentButton.props.onClick();assert.equal(viewed,chosen);
 });
 
-test('complete day view selects all 769 books across every shift and category, and no other date or site',()=>{
+for(const id of ['vehicle','equipment'])test(id+' complete day view selects all 769 books across every shift and category, and no other date or site',()=>{
  const counts=[14,3,256,240,251,5],shifts=['Day','Night','Shift A','Shift B','Shift C',''];
  const books=counts.flatMap((count,shift)=>Array.from({length:count},(_,i)=>[date,site,'BOOK-'+shift+'-'+i,'V'+i,'ID','Driver',shifts[shift]]));
  const report={columns:columns.slice(0,7),rows:[...books,[date,'Majri OC','OTHER-SITE'],['2026-11-02',site,'OTHER-DATE']]};
- const items=stepItems('vehicle',{report,assets:Array.from({length:256},(_,i)=>({id:i,site,door:'V'+i,group:i%2?'TIPPER':'WATER TANKER'}))});
- const selected=stepLevels('vehicle',{items,report},{site:dayLogbookParams({date,site}).get('openSite'),slot:{key:date+'|*'},category:'*'}).table;
+ const items=stepItems(id,{report,assets:Array.from({length:256},(_,i)=>({id:i,site,door:'V'+i,group:i%2?'TIPPER':'WATER TANKER'}))});
+ const selected=stepLevels(id,{items,report},{site:dayLogbookParams({date,site,id}).get('openSite'),slot:{key:date+'|*'},category:'*'}).table;
  assert.equal(selected.rows.length,769);
  assert.equal(selected.columns.at(-1),'Equipment category');
  assert.deepEqual(selected.rows.map(r=>r.slice(0,-1)),books);
  assert.ok(new Set(selected.rows.map(r=>r.at(-1))).size>1);
 });
 
-test('all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
+for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
  const React={createElement:(type,props,...children)=>({type,props:{...props,children}})};
  const source=readFileSync(new URL('../src/day-logbook-view.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
  const {code}=await transformWithOxc(source,'day-logbook-view.jsx',{jsx:{runtime:'classic'}});
  let state={table:null,error:'',busy:true},effect,request;
  const Component=new Function('React','useState','useEffect','dayLogbookParams','fetch',code+';return DayLogbookView;')(React,()=>[state,next=>{state=next;}],fn=>{effect=fn;},dayLogbookParams,async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table:{columns,rows}}})};});
- const Section=()=>{},props={date,site,token:'test-token',ReportSection:Section,onClose(){}};
+ const Section=()=>{},props={date,site,token:'test-token',reportId,ReportSection:Section,onClose(){}};
  Component(props);const cleanup=effect();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(request.options.headers.Authorization,'Bearer test-token');
  const params=new URL(request.url,'https://example.com').searchParams;
+ assert.equal(params.get('id'),reportId);
  assert.equal(params.get('slot'),date+'|*');assert.equal(params.get('category'),'*');assert.equal(params.has('shift'),false);
  const tree=Component(props),section=tree.props.children.flat(Infinity).find(n=>n?.type===Section);
  assert.equal(section.props.exportLabel,'Export PDF / Excel');assert.equal(section.props.dataReady,true);
+ assert.ok(section.props.title.includes((reportId==='equipment'?'Equipment':'Vehicle')+' Logbook Register'));
+ assert.equal(section.props.category,'operations-'+reportId+'-day');
  assert.deepEqual(section.props.rows,rows);assert.deepEqual(section.props.columns.map(c=>c.value(rows[0])),rows[0]);
  cleanup();assert.equal(request.options.signal.aborted,true);
 });
