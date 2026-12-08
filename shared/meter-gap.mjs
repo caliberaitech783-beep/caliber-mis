@@ -15,9 +15,15 @@
 import {READING_METERS} from './previous-readings.mjs';
 
 export const GAP_LIMIT=Object.freeze({hours:10,km:50});
-// LMV, ELB and DLB cards had no check against the previous card: theirs starts with duty dates from this day.
-// VLB cards are checked from 1 Dec 2026, as before.
-export const GAP_BOOKS_FROM='2026-12-08';
+// User, 8 Dec 2026 ("1 December 3rd batch closing will HMR and KMR open with 2 December opening"; asked, the answers
+// were "Start from 2 Dec opening" and "All four books"): the chain of readings starts at the closing of 1 December,
+// Shift 3. The first card checked against its previous card is one dated 2 December 2026; a card dated 1 December or
+// earlier (Shift 1, 2 or 3) is not checked against any other card. This replaces the two earlier starts: VLB from
+// 1 Dec 2026 (against the 30 November closing) and LMV, ELB and DLB from 8 Dec 2026.
+export const METER_CONTINUITY_FROM='2026-12-02';
+export const meterContinuityApplies=date=>{const value=String(date??'').trim().slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(value)&&value>=METER_CONTINUITY_FROM;};
+// LMV, ELB and DLB: the same day (kept under its own name for the callers that send it to the screen).
+export const GAP_BOOKS_FROM=METER_CONTINUITY_FROM;
 export const OTHER_REASON='Other';
 export const DEFAULT_GAP_REASONS=Object.freeze(['Engine run during repair in workshop','Driven to workshop / garage','Trial run after repair','Shifted inside the site (not on a trip)','Fuelling / washing / servicing run','Meter replaced or reset','Previous card reading wrong (to be corrected)']);
 export const GAP_REASON_MAX=15;
