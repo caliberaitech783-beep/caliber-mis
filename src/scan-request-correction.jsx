@@ -8,7 +8,7 @@
 import React,{useEffect,useState} from 'react';
 import {loadSourceScanPages,revokeSourceScanPages} from './source-scan-pages.mjs';
 import {bookShiftCode} from '../shared/trip-card-rules.mjs';
-import {CORRECTION_METER_FIELDS,CORRECTION_BOOK_LABELS,correctionHasTrips,mentionedBooks,correctionForm,correctionChanges,blankCorrectionTrip,blankCorrectionSummary,correctionCardShift,correctionCardDate} from '../shared/request-correction.mjs';
+import {CORRECTION_METER_FIELDS,CORRECTION_BOOK_LABELS,correctionHasTrips,mentionedBooks,correctionForm,correctionChanges,blankCorrectionTrip,blankCorrectionSummary,correctionCardShift,correctionCardDate,CORRECTION_TOTAL_LABELS,CORRECTION_TOTAL_OPENINGS,correctionTotal,REQUEST_CORRECTION_REASON,requestCorrectionSource} from '../shared/request-correction.mjs';
 import './scan-request-correction.css';
 
 const newKey=()=>globalThis.crypto?.randomUUID?.()||String(Date.now())+Math.random().toString(16).slice(2);
@@ -19,7 +19,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
  const [chosen,setChosen]=useState('');
  const [form,setForm]=useState(null);
  const [scan,setScan]=useState({id:'',pages:[],error:'',loading:false});
- const [reason,setReason]=useState(''),[evidence,setEvidence]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[requestKey,setRequestKey]=useState(newKey);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[requestKey,setRequestKey]=useState(newKey);
  const shift=bookShiftCode(draft?.bookShiftCode)||bookShiftCode(draft?.cardShift)||bookShiftCode(draft?.manualShift)||'';
  const books=mentionedBooks(messages).join(',');
  const query=new URLSearchParams({kind,assetId:String(draft?.assetId||''),bookDate:String(draft?.bookDate||''),shift,location:String(draft?.location||''),books}).toString();
@@ -56,11 +56,12 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
  const toggleRow=(list,position)=>()=>setForm(current=>({...current,[list]:current[list].flatMap((row,i)=>i!==position?[row]:row.index===null?[]:[{...row,removed:!row.removed}])}));
  const addRow=(list,blank)=>()=>setForm(current=>({...current,[list]:[...current[list],blank()]}));
  const original=key=>String(data[key]??'');
- const ready=changes.length>0&&reason.trim().length>=10&&evidence.trim().length>=5;
+ const ready=changes.length>0;
  const save=async()=>{
+  if(!ready){setError('Nothing is changed yet. Correct a value of the saved card first, then save.');return;}
   setBusy(true);setError('');
   try{
-   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason,evidence,requestKey})});
+   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason:REQUEST_CORRECTION_REASON,evidence:requestCorrectionSource(scan.pages.length>0),requestKey})});
    onSaved?.(saved);
   }catch(e){setError(e.message||'The correction could not be saved.');}
   finally{setBusy(false);}
@@ -84,7 +85,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
    </section>
    <fieldset disabled={busy} className="scan-correction-fields">
     <h3>Readings</h3>
-    <div className="scan-fields">{(CORRECTION_METER_FIELDS[bookKind]||[]).map(([key,label])=><label key={key}>{label}<input type="number" step="0.001" inputMode="decimal" value={form.meters[key]} onChange={setMeter(key)}/>{form.meters[key]!==original(key)&&<small>was {original(key)||'blank'}</small>}</label>)}</div>
+    <div className="scan-correction-readings">{(CORRECTION_METER_FIELDS[bookKind]||[]).flatMap(([key,label])=>[<label key={key}>{label}<input type="number" step="0.001" inputMode="decimal" value={form.meters[key]} onChange={setMeter(key)}/>{form.meters[key]!==original(key)&&<small>was {original(key)||'blank'}</small>}</label>,...(CORRECTION_TOTAL_LABELS[key]?[<label key={key+'Total'}>{CORRECTION_TOTAL_LABELS[key]}<output>{correctionTotal(form.meters[CORRECTION_TOTAL_OPENINGS[key]],form.meters[key])||'—'}</output>{correctionTotal(form.meters[CORRECTION_TOTAL_OPENINGS[key]],form.meters[key])!==correctionTotal(original(CORRECTION_TOTAL_OPENINGS[key]),original(key))&&<small>was {correctionTotal(original(CORRECTION_TOTAL_OPENINGS[key]),original(key))||'blank'}</small>}</label>]:[])])}</div>
     {trips&&<>
      <h3>Trip entry details</h3>
      {form.trips.length?<table className="logbook-table scan-correction-table"><thead><tr><th>Trip</th><th>Machine no.</th>{!without&&<th>Loading</th>}{!without&&<th>Unloading</th>}<th>Trips</th><th></th></tr></thead><tbody>{form.trips.map((row,position)=>{
@@ -109,12 +110,10 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
      <button type="button" onClick={addRow('summary',blankCorrectionSummary)}>Add a summary line written on the card</button>
      <p className="scan-correction-note">The machine-wise summary is compared with the trip entry details when either is corrected. Write only what the card shows; leave a time the card does not show blank.</p>
     </>}
-    <label>Why is it corrected? *<textarea rows={2} maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/><small>At least 10 letters.</small></label>
-    <label>Source checked (original paper, its photo, or both) *<input maxLength={1000} value={evidence} onChange={event=>setEvidence(event.target.value)}/></label>
    </fieldset>
    {error&&<p className="scan-error" role="alert">{error}</p>}
-   <div className="scan-actions scan-entry-footer"><button type="button" className="scan-correction-save" disabled={busy||!ready} onClick={save}>{busy?'Saving…':'Save '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button><button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
-   <p className="scan-correction-note">No OTP is asked. Your login, the date and time, the reason, the source and the old and new values are recorded. A day already approved by HR stays locked and refuses the change.</p>
+   <div className="scan-actions scan-entry-footer"><button type="button" className="scan-correction-save" disabled={busy} onClick={save}>{busy?'Saving…':'Save '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button><button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
+   <p className="scan-correction-note">No OTP is asked. No remark is asked. Your login, the date and time and the old and new values are recorded. A day already approved by HR stays locked and refuses the change.</p>
   </>}
  </div></div>;
 }

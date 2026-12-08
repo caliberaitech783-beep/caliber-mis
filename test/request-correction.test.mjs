@@ -276,3 +276,20 @@ test('the correction addresses are on the MIS allow-list for the log book and sc
  }
  assert.equal(misRequestAllowed(session(['Reports']),req('POST','/api/log-books/card-corrections')),false);
 });
+
+test('the readings show the total working hours and the total KM, and Save asks no remark',async()=>{
+ const {correctionTotal,CORRECTION_TOTAL_LABELS,REQUEST_CORRECTION_REASON,requestCorrectionSource}=await import('../shared/request-correction.mjs');
+ assert.equal(correctionTotal('17893','17900'),'7');
+ assert.equal(correctionTotal('288543.8','288630.2'),'86.4');
+ assert.equal(correctionTotal('','17900'),'');
+ assert.equal(correctionTotal('abc','5'),'');
+ assert.equal(correctionTotal('10','8'),'-2');
+ assert.equal(CORRECTION_TOTAL_LABELS.closingHmr,'Total working hours');
+ assert.equal(CORRECTION_TOTAL_LABELS.closingKmr,'Total KM');
+ assert.ok(REQUEST_CORRECTION_REASON.length>=10);
+ assert.ok(requestCorrectionSource(true).length>=5&&requestCorrectionSource(false).length>=5);
+ const panel=source('scan-request-correction.jsx');
+ assert.doesNotMatch(panel,/Why is it corrected|Source checked|<textarea/);
+ assert.match(panel,/className="scan-correction-save" disabled=\{busy\} onClick=\{save\}/);
+ assert.match(panel,/reason:REQUEST_CORRECTION_REASON,evidence:requestCorrectionSource\(scan\.pages\.length>0\)/);
+});

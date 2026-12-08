@@ -75,3 +75,14 @@ export function correctionChanges(record,form){
 // The shift of a saved card as the screen names it.
 export const correctionCardShift=data=>text(data?.bookShiftCode)||text(data?.cardShift)||text(data?.manualShift)||text(data?.shiftName)||text(data?.shiftPeriod);
 export const correctionCardDate=value=>{const match=text(value).match(/^(\d{4})-(\d{2})-(\d{2})/);return match?`${match[3]}-${match[2]}-${match[1].slice(2)}`:text(value);};
+
+// Owner, 8 Dec 2026: beside each opening and closing pair the panel shows what they make, the total working hours of
+// an HMR pair and the total KM of the KMR pair, worked out from the values on the screen as they are typed. It is
+// blank while either reading is blank or not a number; a closing below its opening shows the minus figure.
+export const CORRECTION_TOTAL_LABELS=Object.freeze({closingHmr:'Total working hours',closingKmr:'Total KM',machineClosing:'Machine working hours',compressorClosing:'Compressor working hours'});
+export const CORRECTION_TOTAL_OPENINGS=Object.freeze({closingHmr:'openingHmr',closingKmr:'openingKmr',machineClosing:'machineOpening',compressorClosing:'compressorOpening'});
+export const correctionTotal=(opening,closing)=>{const a=String(opening??'').trim(),b=String(closing??'').trim();if(!a||!b||!Number.isFinite(Number(a))||!Number.isFinite(Number(b)))return '';return String(Math.round((Number(b)-Number(a))*1000)/1000);};
+// Owner, 8 Dec 2026: the panel asks no remark. The reason and the source of a correction made here are written by the
+// screen, so Save is ready as soon as one value is changed; who, when and the old and new values are kept as before.
+export const REQUEST_CORRECTION_REASON='Request correction from the card review';
+export const requestCorrectionSource=scanned=>scanned?'Original scan of the saved card, compared on screen':'Paper card (the saved card has no scan)';
