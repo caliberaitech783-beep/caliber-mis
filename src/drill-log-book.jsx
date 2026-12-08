@@ -41,7 +41,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  const approvedFaults=new Set(form.meterFaultMeters||form.meterFaultApproval?.meters||[]),compressorRunning=approvedFaults.has('CompressorHmr')?null:delta(form.compressorOpening,form.compressorClosing),machineRunning=approvedFaults.has('MachineHmr')?null:delta(form.machineOpening,form.machineClosing);
  // A new Drill Log Book opens at its rig's previous closing readings (shared/previous-readings.mjs).
  const readingMeters=[{label:'Compressor HMR',opening:'compressorOpening',closing:'compressorClosing'},{label:'Machine HMR',opening:'machineOpening',closing:'machineClosing'}];
- const previousReadings=usePreviousReadings({token:session.token,kind:'dlb',assetId:form.assetId,bookDate:form.bookDate,location:form.location,shift:bookShiftCode(form.shiftPeriod)||batch?.shift,enabled:!initialRecord&&!loading});
+ const previousReadings=usePreviousReadings({token:session.token,kind:'dlb',assetId:form.assetId,bookDate:form.bookDate,location:form.location,shift:bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftCode)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftName)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.name)||bookShiftCode(batch?.shift)||bookShiftCode(form.shiftPeriod),enabled:!initialRecord&&!loading});
  useOpeningFromPrevious(previousReadings,form,(key,value)=>setForm(current=>({...current,[key]:value})));
  const gapReasons=useGapReasons(session.token);
  const jobMetrics=form.jobRows.map(row=>drillJobMetrics(row,compressorRunning));
