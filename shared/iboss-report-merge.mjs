@@ -1,4 +1,5 @@
 import {ledgerSql} from './iboss-bank-ledger.mjs';
+import {indiaCalendarDateKey} from './date-time-format.mjs';
 // Accounts Report Merge: joins up to 10 Accounts reports that belong to one
 // business process into a single row per anchor document (or party), without
 // repeating shared columns, and builds the document trail used for drill-down.
@@ -21,7 +22,8 @@ const loanScope=anchored('a.loandate','TO_CHAR(a.tno)');
 const voucherScope=s=>s.key?"v.tno = TO_NUMBER(:anchor_key DEFAULT NULL ON CONVERSION ERROR)":range('v.voucherdate');
 
 const paid=value=>['Y','YES','1','T','TRUE','PAID'].includes(String(value??'').trim().toUpperCase());
-const today=()=>new Date().toISOString().slice(0,10);
+// Today in India (8 Dec 2026): the UTC day was yesterday between 00:00 and 05:30 IST.
+const today=()=>indiaCalendarDateKey(new Date());
 const daysBetween=(from,to)=>Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000);
 const sum=(rows,key)=>rows.reduce((total,row)=>total+(Number(row[key])||0),0);
 // Vehicle numbers are matched the same way as the fleet log-book lookup: letters and digits only.

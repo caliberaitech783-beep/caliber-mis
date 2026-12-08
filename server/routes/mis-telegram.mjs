@@ -1,5 +1,6 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {requireMisAdministrator} from '../../shared/mis-admin-access.mjs';
+import {formatDisplayDateTime} from '../../shared/date-time-format.mjs';
 import {telegramFetch} from '../services/telegram-fetch.mjs';
 import {automationOn} from '../services/automation-switches.mjs';
 import {siteReportBanner,speedReportBanner} from '../services/site-report-banner.mjs';
@@ -21,7 +22,8 @@ export const MIS_BOT_COMMANDS=[
 const TELEGRAM_PAGE='https://pulse-ll.cmll.in/?page=telegram';
 const CONNECT_STEPS=`To connect: sign in to Pulse-II, open Telegram Integration (${TELEGRAM_PAGE}) and press "Connect my Telegram". The link opens this chat and connects your login.`;
 export const MIS_BOT_HELP=['Caliber Pulse-II MIS bot','','It sends you:','• Shift and VLB batch alerts for your site','• Reports such as the speed report','• Approval requests and release updates','• Updates on your MIS tickets','','Commands:','/status – is this Telegram connected?','/stop – turn off messages here','/help – this message','',CONNECT_STEPS].join('\n');
-const shownDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString('en-GB',{timeZone:'Asia/Kolkata'}).replace(/\//g,'-')};
+// When the login was linked: India date and time (owner, 8 Dec 2026: an action shows its time, not the date alone).
+const shownDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':formatDisplayDateTime(date,'')};
 const equal=(a,b)=>{const x=Buffer.from(String(a||'')),y=Buffer.from(String(b||''));return x.length===y.length&&x.length>0&&timingSafeEqual(x,y)};
 export const MIS_TELEGRAM_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_telegram_links(login_name TEXT PRIMARY KEY,chat_id TEXT NOT NULL,linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW());

@@ -18,6 +18,17 @@ Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime 
   - The package is zipped right after the staging slot starts, inside the 90 seconds the upload has to wait after the start anyway (moved there 28 Nov 2026: zipped before the start, it still added about 90 seconds).
   - The pull request checks (`ci.yml`) build first, then test, and record the Git tree they passed (`tested-tree-<tree>` artifact). A release of exactly that tree skips the repeat full tests (lane `tested`, `scripts/release-tested-tree.mjs`); a fork, a failed or unfinished check, or any other tree runs them. `test/release-tested-tree.test.mjs` checks this.
 
+# An action shows its date and time, in India time (8 December 2026)
+
+Owner, 8 December 2026, on a HR Pulse message that showed "PM Sir – 07-12-2026": "there is no time written in it", then "yes fix it". Wherever Pulse-II says when something was done, it shows the time with the date. Calendar dates (duty, attendance, transfer, period) stay dates.
+
+- MIS bot `/status`: "(since dd-mm-yy hh:mm:ss AM)" (`shownDate` in `server/routes/mis-telegram.mjs`).
+- Scanned Card Backup › Backup history: "Verified · 08 Dec 2026, 14:05" (`stamp` in `src/scan-card-backup.jsx`; the scan window stays dates).
+- Scan batch reports › Report batch: the batch's scan date and time. Automation Centre › Messages sent: Counted from with its time.
+- Automations page, HR trip card days: "last check" with the time (`lastNight.at`; a record with no time keeps its day). Caliber Directory: "generated" with the time.
+- India day, not the UTC day (which was yesterday between 00:00 and 05:30 IST): the When column of the Sheet corrections Excel (`shared/site-sheet-fix.mjs`, it read 5½ hours early), today in the iBOSS merged reports (`shared/iboss-report-merge.mjs`: days to expiry, overdue EMIs) and the default date of an Express vehicle transfer with no batch date.
+- `test/action-date-time.test.mjs` and `test/mis-telegram-commands.test.mjs` check it.
+
 # Working at another site: trip card duties count at the person's own site (8 December 2026)
 
 Owner, 8 December 2026, to HR Pulse: "if any user id from dudhichua east ob ... goes to work in jayant ob ... i need that punches or trip card shifting to his location", then "yes build c & d now dont change any thing else". HR Pulse keeps the entries (Attendance Management › Biometric Attendance › Working at another site, saved and ended with a Director's OTP; caliber-hr AGENTS.md has the biometric side).
