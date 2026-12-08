@@ -46,6 +46,25 @@ export function secondOperatorFields(data={}){
  ];
 }
 
+// The conversion of the old cards (owner, 5 Dec 2026; server/rules/second-operator-conversion.mjs). The old card names its
+// relief card and what it held before; the relief card names the card it came from. [] for any other card.
+const stamp=({at,by}={})=>{
+ const time=new Date(at);
+ const when=text(at)&&!Number.isNaN(time.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(time)+' IST':'';
+ return [when,text(by)?'by '+text(by):''].filter(Boolean).join(' ');
+};
+export function conversionFields(data={}){
+ const done=data?.secondOperatorConversion;
+ if(!done)return [];
+ if(done.from)return [['Relief card of',text(done.from.bookNo)+(text(done.from.firstOperator)?' (first operator '+text(done.from.firstOperator)+')':'')],['Converted',stamp(done)]];
+ const was=done.previous||{},second=was.operatorSplit||{};
+ return [
+  ['Relief card (second operator)',[done.relief?.bookNo,second.secondOperatorName,second.secondOperatorCaliberId].map(text).filter(Boolean).join(' · ')],
+  ['Before conversion',['Closing HMR '+text(was.closingHmr),hours(was.totalWorkingHmr)?hours(was.totalWorkingHmr)+' h on this card, with the second operator from HMR '+text(second.handoverHmr):''].filter(Boolean).join(' · ')],
+  ['Converted',stamp(done)],
+ ];
+}
+
 // The Duty note of a Present that comes from someone else's card: the card and its first operator.
 export function secondOperatorNote({book,employeeName}={}){
  if(!text(book))return 'Second operator on another person\'s ELB';

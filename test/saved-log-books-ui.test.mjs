@@ -1,7 +1,7 @@
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {meterCorrectionReport} from '../shared/scan-meter-history.mjs';
 import {machineSummary} from '../shared/trip-card-rules.mjs';
-import {secondOperatorFields,cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
+import {secondOperatorFields,conversionFields,cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -16,7 +16,7 @@ const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').repl
 function harness(){
   const slots=[];let cursor=0;
   const useState=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return [slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value}]};
-  const scope={ActionsTable,secondOperatorFields,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect: "select",React,useState,useRef:value=>useState(()=>({current:value}))[0],useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
+  const scope={ActionsTable,secondOperatorFields,conversionFields,compactLogBookLabel,tripSerialNumber,meterCorrectionReport,machineSummary,SmartSelect: "select",React,useState,useRef:value=>useState(()=>({current:value}))[0],useEffect:()=>{},LogBookSectionTabs:()=>null,PulseTripVerification:()=>null,SortableHeader,sortRowsBlanksLast};
   const components=new Function(...Object.keys(scope),code+';return {SavedLogBooks,SavedLogBookDetails,savedLogBookQuery}')(...Object.values(scope));
   return {...components,slots,render(kind='vehicle'){cursor=0;return components.SavedLogBooks({kind,session:{token:'test'}})}};
 }
@@ -85,4 +85,17 @@ test('an old ELB with a second operator shows him, the handover HMR and each per
   assert.match(html,/RUDAL KUMAR · CMPL6770/);assert.match(html,/<dd>4433<\/dd>/);assert.match(html,/First operator 2.30 h · Second operator 3.00 h/);
   const single=renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record:{...record,data:{...record.data,operatorSplit:undefined}},kind:'equipment'}));
   assert.doesNotMatch(single,/RUDAL|4433/);
+});
+
+// The conversion of the old cards (owner, 5 Dec 2026): the old card names its relief card, the relief card the old card.
+test("a converted ELB and its relief card name each other on their saved values",()=>{
+  const {SavedLogBookDetails}=harness();
+  const at='2026-12-05T10:00:00.000Z';
+  const first={id:2,book_no:'CAL/ELB/06-11-26/034',data:{caliberId:'CMPL6734',employeeName:'MONU KUMAR',openingHmr:4430.7,closingHmr:4434,totalWorkingHmr:3.3,
+   secondOperatorConversion:{at,by:'mohitchadda',relief:{id:'900',bookNo:'CAL/ELB/06-11-26/951'},previous:{closingHmr:4436,totalWorkingHmr:5.3,operatorSplit:{secondOperatorId:8,secondOperatorName:'RUDAL KUMAR',secondOperatorCaliberId:'CMPL6770',handoverHmr:4434}}}}};
+  const html=renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record:first,kind:'equipment'}));
+  assert.match(html,/Relief card \(second operator\)/);assert.match(html,/CAL\/ELB\/06-11-26\/951 · RUDAL KUMAR · CMPL6770/);assert.match(html,/Closing HMR 4436 · 5\.30 h on this card/);assert.match(html,/05 Dec 2026, 15:30 IST by mohitchadda/);
+  const relief={id:900,book_no:'CAL/ELB/06-11-26/951',data:{caliberId:'CMPL6770',employeeName:'RUDAL KUMAR',openingHmr:4434,closingHmr:4436,totalWorkingHmr:2,
+   secondOperatorConversion:{at,by:'mohitchadda',from:{id:'2',bookNo:'CAL/ELB/06-11-26/034',firstOperator:'MONU KUMAR',firstOperatorCaliberId:'CMPL6734'}}}};
+  assert.match(renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record:relief,kind:'equipment'})),/Relief card of<\/dt><dd>CAL\/ELB\/06-11-26\/034 \(first operator MONU KUMAR\)/);
 });
