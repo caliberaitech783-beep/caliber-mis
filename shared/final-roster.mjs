@@ -444,14 +444,22 @@ export function creditHolidays(marks,days,before=null,joinedOn='',joinedFrom=JOI
 // The No-PH list on the roster (owner, 6 Dec 2026, on 20 people of Sasti OB: "I need this users PH not to be calculate.
 // if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present
 // single day wage", then "make the roster show A instead of PH for them"). Salary already paid them so (salaryLine noPh);
-// the roster now shows it: a holiday not worked (PH, PH-P) is A, a holiday worked (PH-W) is P, one day, no PH day.
-// A holiday inside paid leave stays PL (holidayInLeave, hard rule of 5 Dec 2026). Applied after creditHolidays.
-const NO_PH_MARK=Object.freeze({'PH':'A','PH-P':'A','PH-W':'P'});
+// the roster now shows it: a holiday worked (PH-W) is P, one day, no PH day.
+// Changed by the owner, 8 Dec 2026, on CMPL12587 of Dudhichua East OC (on the list, P on 8 and 10 Nov, A on the PH of
+// 9 Nov): "in staff category ph is already defined in salary", "only if user is absent on [before and after the] ph day it
+// should consider absent ... if user is absent on 8th and 10th than ph day will be A"; asked, he chose the No-PH list only
+// and the PH paid as a normal salary day. So a holiday not worked that creditHolidays pays (PH-P: present the day before or
+// after) stays PH-P and is one day of the salary (in the working days, gross and PF; never ex-gratia: salaryLine noPh); a
+// holiday absent on both sides is A as for everyone (unpaidHolidayAsAbsent). A PH still open (a day around it not decided)
+// stays PH until it is decided. A holiday inside paid leave stays PL (holidayInLeave, hard rule of 5 Dec 2026).
+// Applied after creditHolidays.
+const NO_PH_MARK=Object.freeze({'PH-W':'P'});
 export function noPhDays(marks){
  const out={};
  for(const [date,day] of Object.entries(marks||{})){
   const mark=NO_PH_MARK[day?.mark];
-  out[date]=mark?{...day,mark,noPh:true,phMark:day.mark,note:`${text(day.note)} · on the site's No-PH list: ${mark==='A'?'holiday not worked is A':'holiday worked is P, one day'}`}:day;
+  out[date]=mark?{...day,mark,noPh:true,phMark:day.mark,note:`${text(day.note)} · on the site's No-PH list: holiday worked is P, one day`}
+   :day?.mark==='PH-P'?{...day,noPh:true,note:`${text(day.note)} · on the site's No-PH list: paid as a normal salary day, no ex-gratia`}:day;
  }
  return out;
 }
@@ -627,7 +635,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
    listed:Boolean(person),days:marks,counts,payableDays:Math.max(0,round2(payableDays(counts)-gateCut)),gatePassMinutes:gateMinutes,gatePassCut:gateCut,otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),
-   ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0,counts['PH-P']||0),
+   // On the No-PH list a PH-P is a normal salary day: it stays in the working days, not in the PH day column.
+   ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0,onNoPh?0:counts['PH-P']||0),
    ...(account?{leave:account.closing()}:{}),
    joinedOn:joining.date,joinedFrom:joining.from,
    ...(onNoPh?{noPh:true}:{}),
@@ -645,7 +654,7 @@ export function rosterSummary(rows,{pendingDates=[],month,today}={}){
  return {drivers:drivers.length,staff:staff.length,people:rows.length,
   present:count(rows,'P'),phWorked:count(rows,'PH-W'),phPaid:count(rows,'PH-P'),od:count(rows,'OD'),paidLeave:count(rows,'L'),unpaidLeave:count(rows,'LWP'),halfDays:count(rows,'HD'),holidays:count(rows,'PH'),vtc:count(rows,'VTC'),absent:count(rows,'A'),
   missPunch:count(staff,'MP'),pendingDays:pendingDates.length,
-  payableDays:sum(rows,r=>r.payableDays),...dayTotals(sum(rows,r=>r.payableDays),count(rows,'PH-W'),count(rows,'PH-P')),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
+  payableDays:sum(rows,r=>r.payableDays),...dayTotals(sum(rows,r=>r.payableDays),count(rows,'PH-W'),sum(rows,r=>r.noPh?0:r.counts['PH-P'])),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
   // What stops each roster from being marked final.
   roster1Open:pendingDates.length,roster2Open:count(staff,'MP'),monthEnded:month&&today?monthEnded(month,today):false};
 }
