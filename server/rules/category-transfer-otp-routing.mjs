@@ -4,7 +4,7 @@
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 
 const SITE_MOBILES=[
- ['9801238859',['majri ob']],
+ ['9370551983',['majri ob']],
  ['7397934224',['sasti ob']],
  ['9392864944',['dhoptala ob 2nd']],
  ['8999764370',['dudhichua east ob','dch east ob']],
