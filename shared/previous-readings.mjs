@@ -21,7 +21,8 @@ export const READING_METERS=Object.freeze({
 });
 export const PREVIOUS_READING_DAYS=45;
 export const PREVIOUS_READINGS_SQL=`SELECT id,book_no,book_date::text AS book_date,site,data-'manualAttachments' AS data FROM mis_log_books
- WHERE book_type=$1 AND deleted_at IS NULL AND asset_id=$2 AND book_date BETWEEN ($3::date-${PREVIOUS_READING_DAYS}) AND $3::date
+ WHERE book_type=$1 AND deleted_at IS NULL AND asset_id=$2
+  AND NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.deleted_at IS NOT NULL AND b.id::text=mis_log_books.data->>'batchId') AND book_date BETWEEN ($3::date-${PREVIOUS_READING_DAYS}) AND $3::date
   AND ($4::bigint IS NULL OR id<>$4) ORDER BY book_date DESC,id DESC LIMIT 400`;
 
 const number=value=>value===null||value===undefined||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
