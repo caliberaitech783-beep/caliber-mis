@@ -215,7 +215,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
  let recordId=editedId;
  // A meter fault approval is read from its verified record, never from the browser (owner, 1 Dec 2026, R2).
- {const {meterFaultApproval:_ignored,...rest}=input;input={...rest,meterFaultApproval:await attachMeterFaultApproval(client,input)};}
+ {const {meterFaultApproval:_ignored,...rest}=input;input={...rest,meterFaultApproval:await attachMeterFaultApproval(client,{...input,bookKind:kind})};}
  if(!recordId&&requestKey)recordId=(await client.query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL LIMIT 1',[requestKey])).rows[0]?.id??null;
  // knownAssets already carry their transfer history and aliases (readSaveEquipment in the scan routes).
  const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
@@ -637,7 +637,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   let client;
   try{
    await ensure();
-   const approval=await attachMeterFaultApproval(pool,req.body||{});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
+   const approval=await attachMeterFaultApproval(pool,{...(req.body||{}),bookKind:'dlb'});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.batchId))fail('Open the DLB stage from Create Batch before saving.',409);
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.requestKey))fail('Invalid save reference.');
    const ids=[data.assetId,data.employeeId,data.shiftId,...(data.workOrderId?[data.workOrderId]:[])];
@@ -679,7 +679,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   let client;
   try{
    await ensure();if(!/^\d+$/.test(req.params.id))fail('Invalid Drill Log Book.',400);
-   const approval=await attachMeterFaultApproval(pool,req.body||{});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
+   const approval=await attachMeterFaultApproval(pool,{...(req.body||{}),bookKind:'dlb'});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
    client=await pool.connect();await client.query('BEGIN');await lockVlbBatchWrites(client);
    const record=(await client.query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
    if(!record)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,record.site);

@@ -13,6 +13,8 @@ export const FAULT_METERS=Object.freeze({Hmr:'HMR',Kmr:'KMR',CompressorHmr:'Comp
 export const FAULT_METERS_BY_BOOK=Object.freeze({vehicle:['Hmr','Kmr'],lmv:['Hmr','Kmr'],equipment:['Hmr'],dlb:['CompressorHmr','MachineHmr']});
 // How long a verified approval can be used to save its card.
 export const METER_FAULT_APPROVAL_HOURS=24;
+// LMV only: one approved Equipment Master door and its named meter(s) stay approved for 30 days.
+export const LMV_METER_FAULT_APPROVAL_DAYS=30;
 
 // Who may approve (owner, 1 Dec 2026). A person is named by name, matched to one Pulse-II login in Users & employees,
 // or, where the owner gave it, by the login itself (owner, 1 Dec 2026: Hemanth, Gulnawaz and Ranjit are spelled

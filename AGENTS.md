@@ -1,3 +1,12 @@
+# LMV faulty-meter OTP lasts 30 days for one door (8 December 2026)
+
+Owner: after one faulty-meter OTP for an LMV door, "he should not get any OTP till one month" and may change that faulty meter for the same door.
+
+- Only LMV changes: a verified approval is reusable for 30 days from its original verification time, for the exact Equipment Master asset ID and only the meter(s) approved. Date, shift and readings may change without another OTP.
+- A different LMV door, a newly faulty meter not named in the approval, or the 31st day requires a fresh OTP. Reuse never moves the original verification time, so repeated cards cannot extend the month.
+- VLB, ELB and DLB keep their existing approval scope and expiry. A saved LMV approval cannot be presented as another book type.
+- `mis_meter_fault_approvals.book_kind` distinguishes new approvals; old rows default to `vehicle` and are never treated as reusable LMV approvals. `test/dec-meter-fault.test.mjs` checks the boundary and isolation.
+
 # Column headings open filters and sorting (8 December 2026)
 
 Owner: "don't add separate button for filter when i click batch id only then the filter should come and apply this in every table". This replaces the earlier one-click-sort / separate filter-icon rule below.

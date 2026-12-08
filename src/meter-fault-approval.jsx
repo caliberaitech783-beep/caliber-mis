@@ -3,7 +3,7 @@
 // through the continuity check of the meter(s) named; every other check still applies, and any change to the
 // vehicle, date, shift or readings needs a new approval (the server checks this at save).
 import React,{useEffect,useState} from 'react';
-import {FAULT_METERS,FAULT_METERS_BY_BOOK} from '../shared/meter-fault.mjs';
+import {FAULT_METERS,FAULT_METERS_BY_BOOK,LMV_METER_FAULT_APPROVAL_DAYS} from '../shared/meter-fault.mjs';
 import {newRulesApply} from '../shared/duty-date-rules.mjs';
 
 export default function MeterFaultApproval({api,card,approvalId,onApproved,disabled=false,bookKind='vehicle'}){
@@ -15,13 +15,13 @@ export default function MeterFaultApproval({api,card,approvalId,onApproved,disab
  if(!card||!newRulesApply(card))return null;
  const available=FAULT_METERS_BY_BOOK[bookKind]||FAULT_METERS_BY_BOOK.vehicle;
  const toggle=meter=>setMeters(current=>current.includes(meter)?current.filter(one=>one!==meter):[...current,meter]);
- const send=async()=>{setBusy(true);setError('');try{const sent=await api('/api/log-books/meter-fault',{method:'POST',body:JSON.stringify({...card,bookKind,door:card.door||card.doorText,meters,reason,approver})});setRequest(sent);setOtp('');}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const send=async()=>{setBusy(true);setError('');try{const sent=await api('/api/log-books/meter-fault',{method:'POST',body:JSON.stringify({...card,bookKind,door:card.door||card.doorText,meters,reason,approver})});if(sent.approval){setApproved(sent.approval);onApproved(sent.approval.id,sent.approval);setRequest(null);setOpen(false);}else{setRequest(sent);setOtp('');}}catch(e){setError(e.message);}finally{setBusy(false);}};
  const verify=async()=>{setBusy(true);setError('');try{const result=await api('/api/log-books/meter-fault/'+request.id+'/verify',{method:'POST',body:JSON.stringify({otp})});setApproved(result.approval);onApproved(result.approval.id,result.approval);setRequest(null);setOpen(false);}catch(e){setError(e.message);}finally{setBusy(false);}};
- if(approvalId&&approved)return <p className="meter-fault-approved" role="status">Meter fault approved by {approved.approverName} ({approved.approverGroup}) for {approved.meters.map(meter=>FAULT_METERS[meter]).join(' and ')}. Changing the vehicle, date, shift or meter readings needs a new approval. <button type="button" onClick={()=>{onApproved('');setApproved(null);}} disabled={disabled}>Remove</button></p>;
+ if(approvalId&&approved)return <p className="meter-fault-approved" role="status">Meter fault approved by {approved.approverName} ({approved.approverGroup}) for {approved.meters.map(meter=>FAULT_METERS[meter]).join(' and ')}. {bookKind==='lmv'?`This exact LMV door can reuse it for ${LMV_METER_FAULT_APPROVAL_DAYS} days; date, shift and reading changes need no new OTP.`:'Changing the vehicle, date, shift or meter readings needs a new approval.'} <button type="button" onClick={()=>{onApproved('');setApproved(null);}} disabled={disabled}>Remove</button></p>;
  if(approvalId)return <p className="meter-fault-approved" role="status">A meter fault approval is attached to this card. <button type="button" onClick={()=>onApproved('')} disabled={disabled}>Remove</button></p>;
  if(!open)return <button type="button" className="meter-fault-open" onClick={()=>setOpen(true)} disabled={disabled||!card.assetId||!site}>Meter not working? Ask for approval</button>;
  return <fieldset className="meter-fault-panel">
-  <legend>Meter not working: one OTP from one approver</legend>
+  <legend>{bookKind==='lmv'?`Meter not working: reuse this door's ${LMV_METER_FAULT_APPROVAL_DAYS}-day approval, or ask one approver`:'Meter not working: one OTP from one approver'}</legend>
   <p>Use this only when the meter itself does not work. It lets this card through the check for that meter only; every other check still applies. Write the readings as the card shows them.</p>
   <div role="group" aria-label="Meter not working">{available.map(meter=><label key={meter}><input type="checkbox" checked={meters.includes(meter)} onChange={()=>toggle(meter)} disabled={busy||Boolean(request)}/> {FAULT_METERS[meter]}</label>)}</div>
   <label>Why is the meter not working?<textarea rows={2} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy||Boolean(request)}/></label>
@@ -30,7 +30,7 @@ export default function MeterFaultApproval({api,card,approvalId,onApproved,disab
    {(list?.approvers||[]).map(row=><option key={row.login} value={row.login}>{row.name} · {row.group}</option>)}
   </select></label>
   {list?.unmapped?.length>0&&<small>Not linked to one Pulse-II login yet: {list.unmapped.join(', ')}.</small>}
-  {!request&&<button type="button" onClick={send} disabled={busy||!meters.length||reason.trim().length<5||!approver}>Send OTP to the approver</button>}
+  {!request&&<button type="button" onClick={send} disabled={busy||!meters.length||reason.trim().length<5||!approver}>{bookKind==='lmv'?`Continue · OTP only if this door has no active ${LMV_METER_FAULT_APPROVAL_DAYS}-day approval`:'Send OTP to the approver'}</button>}
   {request&&<><label>OTP sent to {request.approver.name} (valid {request.expiresInMinutes} minutes)<input inputMode="numeric" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))} autoComplete="one-time-code"/></label>
    <button type="button" onClick={verify} disabled={busy||otp.length!==6}>Verify OTP</button> <button type="button" onClick={()=>{setRequest(null);setOtp('');}} disabled={busy}>Ask again</button></>}
   <button type="button" onClick={()=>{setOpen(false);setRequest(null);setError('');}} disabled={busy}>Close</button>

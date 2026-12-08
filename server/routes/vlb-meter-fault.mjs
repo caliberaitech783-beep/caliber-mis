@@ -9,7 +9,7 @@
 // (attachMeterFaultApproval), never as a way round another check, and never to repair an old card.
 import {createHash,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {FAULT_METERS,FAULT_METERS_BY_BOOK,METER_FAULT_APPROVAL_HOURS,namedApprovers,siteRegionCode} from '../../shared/meter-fault.mjs';
+import {FAULT_METERS,FAULT_METERS_BY_BOOK,LMV_METER_FAULT_APPROVAL_DAYS,METER_FAULT_APPROVAL_HOURS,namedApprovers,siteRegionCode} from '../../shared/meter-fault.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
 import {requireLogBookSite} from '../../shared/log-book-access.mjs';
@@ -20,6 +20,7 @@ export const METER_FAULT_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_meter_fault_appr
  readings JSONB NOT NULL DEFAULT '{}'::jsonb,requested_by TEXT NOT NULL,requested_name TEXT,approver_login TEXT NOT NULL,approver_name TEXT,approver_group TEXT,
  sent_to TEXT[] NOT NULL DEFAULT '{}',channels TEXT[] NOT NULL DEFAULT '{}',otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
  status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),verified_at TIMESTAMPTZ,verified_by TEXT);
+ ALTER TABLE mis_meter_fault_approvals ADD COLUMN IF NOT EXISTS book_kind TEXT NOT NULL DEFAULT 'vehicle';
  CREATE INDEX IF NOT EXISTS mis_meter_fault_approvals_card ON mis_meter_fault_approvals(asset_id,book_date,requested_at DESC);`;
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
@@ -51,19 +52,26 @@ export async function meterFaultApprovers(client,site,{pmLogins}={}){
 
 // The verified approval for a card being saved, as kept on the card (meterFaultApproval), or null. Throws when the
 // card names an approval that is not verified, has lapsed, or no longer matches the card.
-export async function attachMeterFaultApproval(client,input){
+export async function attachMeterFaultApproval(client,input,{now=()=>Date.now()}={}){
  const id=clean(input?.meterFaultApprovalId,64);
  if(!id)return null;
  if(!/^[0-9a-f-]{36}$/i.test(id))fail('The meter fault approval reference is not valid. Ask for a new approval.');
  const row=(await client.query('SELECT * FROM mis_meter_fault_approvals WHERE id=$1',[id])).rows[0];
  if(!row||row.status!=='approved')fail('The meter fault approval on this card is not approved yet. Enter the OTP from the approver, or ask for a new approval.');
- if(Date.now()-new Date(row.verified_at).getTime()>METER_FAULT_APPROVAL_HOURS*3600000)fail('The meter fault approval on this card has lapsed ('+METER_FAULT_APPROVAL_HOURS+' hours). Ask for a new approval.');
- if(meterFaultFingerprint(input,row.meters)!==row.fingerprint)fail('The meter fault approval no longer matches this card: its vehicle, date, shift or meter readings changed after approval. Ask for a new approval.');
- return {id:row.id,meters:row.meters,reason:row.reason,requestedBy:row.requested_by,approvedBy:row.verified_by||row.approver_login,approverName:row.approver_name||'',approverGroup:row.approver_group||'',verifiedAt:new Date(row.verified_at).toISOString()};
+ const age=now()-new Date(row.verified_at).getTime(),lmv=row.book_kind==='lmv';
+ if(lmv){
+  if(clean(input?.bookKind,20)!=='lmv'||String(input?.assetId??'')!==String(row.asset_id))fail('This 30-day LMV meter approval belongs to another door number. Ask for a new approval.');
+  if(age>LMV_METER_FAULT_APPROVAL_DAYS*86400000)fail('The LMV meter fault approval has completed its 30 days. Ask for a new approval.');
+ }else{
+  if(age>METER_FAULT_APPROVAL_HOURS*3600000)fail('The meter fault approval on this card has lapsed ('+METER_FAULT_APPROVAL_HOURS+' hours). Ask for a new approval.');
+  if(meterFaultFingerprint(input,row.meters)!==row.fingerprint)fail('The meter fault approval no longer matches this card: its vehicle, date, shift or meter readings changed after approval. Ask for a new approval.');
+ }
+ return {id:row.id,meters:row.meters,reason:row.reason,requestedBy:row.requested_by,approvedBy:row.verified_by||row.approver_login,approverName:row.approver_name||'',approverGroup:row.approver_group||'',verifiedAt:new Date(row.verified_at).toISOString(),...(lmv?{validUntil:new Date(new Date(row.verified_at).getTime()+LMV_METER_FAULT_APPROVAL_DAYS*86400000).toISOString(),reusableForLmvDoor:true}:{})};
 }
 
-export function meterFaultOtpMessage({site,door,bookDate,cardShift,meters,reason,requestedBy,otp,minutes}){
- return `🔧 Meter fault approval\nSite: ${site} (${siteRegionCode(site)||'region not set'})\nVehicle: ${door||'(selected)'}\nCard: ${ddmmyy(bookDate)}, ${shiftLabel(cardShift)}\nMeter not working: ${meters.map(meter=>FAULT_METERS[meter]).join(' and ')}\nReason: ${reason}\nAsked by: ${requestedBy}\n\nOTP: ${otp}\nValid for ${minutes} minutes. Share it only if the meter is really not working. It lets this one card through the ${meters.map(meter=>FAULT_METERS[meter]).join(' and ')} continuity check only; every other check still applies.`;
+export function meterFaultOtpMessage({site,door,bookDate,cardShift,meters,reason,requestedBy,otp,minutes,bookKind}){
+ const use=bookKind==='lmv'?`Once approved, this exact LMV door may use the approved ${meters.map(meter=>FAULT_METERS[meter]).join(' and ')} fault for ${LMV_METER_FAULT_APPROVAL_DAYS} days without another OTP.`:`It lets this one card through the ${meters.map(meter=>FAULT_METERS[meter]).join(' and ')} continuity check only; every other check still applies.`;
+ return `🔧 Meter fault approval\nSite: ${site} (${siteRegionCode(site)||'region not set'})\nVehicle: ${door||'(selected)'}\nCard: ${ddmmyy(bookDate)}, ${shiftLabel(cardShift)}\nMeter not working: ${meters.map(meter=>FAULT_METERS[meter]).join(' and ')}\nReason: ${reason}\nAsked by: ${requestedBy}\n\nOTP: ${otp}\nValid for ${minutes} minutes. Share it only if the meter is really not working. ${use}`;
 }
 
 export function registerMeterFault(app,{pool,protect,pmLogins,deliver,now=()=>Date.now()}){
@@ -83,23 +91,30 @@ export function registerMeterFault(app,{pool,protect,pmLogins,deliver,now=()=>Da
   if(!newRulesApply({bookDate}))fail('Meter fault approval is for cards dated '+NEW_RULES_FROM_LABEL+'. Earlier cards, 30 November Shift C included, follow the earlier rules.');
   if(!meters)fail('Choose the meter that is not working: HMR, KMR or both.');
   if(reason.length<5)fail('Write why the meter is not working (at least 5 characters).');
+  const login=lower(req.session?.login||req.session?.name),name=clean(req.session?.name||login,80);
+  // LMV only: reuse the original verified approval for this exact Equipment Master door and meter(s).
+  // Its verified_at is never moved, so repeated cards cannot extend the 30-day window.
+  if(bookKind==='lmv'){
+   const cutoff=new Date(now()-LMV_METER_FAULT_APPROVAL_DAYS*86400000).toISOString();
+   const reusable=(await pool.query(`SELECT * FROM mis_meter_fault_approvals WHERE book_kind='lmv' AND asset_id=$1 AND status='approved' AND verified_at >= $2::timestamptz AND meters @> $3::jsonb ORDER BY verified_at DESC LIMIT 1`,[assetId,cutoff,JSON.stringify(meters)])).rows[0];
+   if(reusable){const approval=await attachMeterFaultApproval(pool,{...body,bookKind:'lmv',meterFaultApprovalId:reusable.id},{now});return res.json({approval,reused:true});}
+  }
   const {approvers}=await meterFaultApprovers(pool,site,{pmLogins});
   const chosen=approvers.find(row=>row.login===approver);
   if(!chosen)fail('Choose an approver from the list for this site.',403);
-  const login=lower(req.session?.login||req.session?.name),name=clean(req.session?.name||login,80);
   const last=(await pool.query('SELECT requested_at FROM mis_meter_fault_approvals WHERE asset_id=$1 AND book_date=$2::date AND requested_by=$3 ORDER BY requested_at DESC LIMIT 1',[assetId,bookDate,login])).rows[0];
   if(last&&resendTooSoon(last.requested_at,{now:now()}))fail('Wait a minute before asking again.',429);
   const readingKeys=bookKind==='dlb'?DLB_READINGS:READINGS;
   const card={location:site,assetId,bookDate,cardShift:clean(body.cardShift||body.shiftPeriod,10),...Object.fromEntries(readingKeys.map(key=>[key,body[key]]))};
   const id=randomUUID(),otp=generateOtp(),door=clean(body.door||body.doorText,40);
-  const message=meterFaultOtpMessage({site,door,bookDate,cardShift:card.cardShift,meters,reason,requestedBy:name,otp,minutes:OTP_TTL_MINUTES});
+  const message=meterFaultOtpMessage({site,door,bookDate,cardShift:card.cardShift,meters,reason,requestedBy:name,otp,minutes:OTP_TTL_MINUTES,bookKind});
   const delivery=await deliver({logins:[chosen.login],message,otp,eventKey:'meter-fault-otp:'+id});
   if(!delivery?.sentTo?.length)fail(`The OTP could not reach ${chosen.name}: they have not connected Telegram or a mobile number. Choose another approver.`,409);
   await pool.query("UPDATE mis_meter_fault_approvals SET status='cancelled' WHERE asset_id=$1 AND book_date=$2::date AND requested_by=$3 AND status='sent'",[assetId,bookDate,login]);
-  await pool.query(`INSERT INTO mis_meter_fault_approvals(id,site,asset_id,door,book_date,card_shift,meters,reason,fingerprint,readings,requested_by,requested_name,approver_login,approver_name,approver_group,sent_to,channels,otp_hash,expires_at,requested_at)
-   VALUES($1,$2,$3,$4,$5::date,$6,$7::jsonb,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+  await pool.query(`INSERT INTO mis_meter_fault_approvals(id,site,asset_id,door,book_date,card_shift,meters,reason,fingerprint,readings,requested_by,requested_name,approver_login,approver_name,approver_group,sent_to,channels,otp_hash,expires_at,requested_at,book_kind)
+   VALUES($1,$2,$3,$4,$5::date,$6,$7::jsonb,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
    [id,site,assetId,door,bookDate,card.cardShift,JSON.stringify(meters),reason,meterFaultFingerprint(card,meters),JSON.stringify(Object.fromEntries(readingKeys.map(key=>[key,reading(card[key])]))),
-    login,name,chosen.login,chosen.name,chosen.group,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),new Date(now()).toISOString()]);
+    login,name,chosen.login,chosen.name,chosen.group,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),new Date(now()).toISOString(),bookKind]);
   res.json({id,approver:{name:chosen.name,group:chosen.group},expiresInMinutes:OTP_TTL_MINUTES});
  }));
  app.post('/api/log-books/meter-fault/:id/verify',...protect,wrap(async(req,res)=>{
@@ -117,7 +132,7 @@ export function registerMeterFault(app,{pool,protect,pmLogins,deliver,now=()=>Da
    const at=new Date(now()).toISOString();
    await client.query("UPDATE mis_meter_fault_approvals SET status='approved',verified_at=$2,verified_by=$3,attempts=$4 WHERE id=$1",[id,at,row.approver_login,check.attempts]);
    await client.query('COMMIT');
-   res.json({approval:{id,meters:row.meters,approverName:row.approver_name,approverGroup:row.approver_group,verifiedAt:at}});
+   res.json({approval:{id,meters:row.meters,approverName:row.approver_name,approverGroup:row.approver_group,verifiedAt:at,...(row.book_kind==='lmv'?{validUntil:new Date(new Date(at).getTime()+LMV_METER_FAULT_APPROVAL_DAYS*86400000).toISOString(),reusableForLmvDoor:true}:{})}});
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
  }));
  return {ensure};
