@@ -35,12 +35,12 @@ function menu(props = {}) {
 const headingButton = (tree, kind = "sort-header") => descendants(tree, (node) => node.type === "button" && String(node.props.className || "").includes(kind))[0];
 
 // Owner, 30 Nov 2026 (sorting audit): every heading sorts on one click; a time-taken column has nothing to filter, so no menu.
-test("time-taken headings sort on one click, with no menu and no filter icon", () => {
-  const { tree, events, html } = menu();
-  for (const unwanted of ["Filter...", "All values", "0d 0h 7m", "Lowest to highest time taken", "Clear sort", "aria-haspopup", "column-filter-trigger"]) assert.ok(!html.includes(unwanted), unwanted);
-  assert.ok(html.includes('title="Sort by Days of breakdown"'));
-  headingButton(tree).props.onClick({ stopPropagation() {} });
-  assert.deepEqual(events, [["sort", "breakdownDays"]]);
+test("time-taken headings open the shared filter and sort menu without a separate trigger", () => {
+ const {tree,events,html}=menu();
+ assert.ok(html.includes('Filter...'));assert.ok(html.includes('All values'));
+ assert.ok(!html.includes('column-filter-trigger'));
+ headingButton(tree).props.onClick({stopPropagation(){}});assert.deepEqual(events,[['toggle','breakdownDays']]);
+ const ascending=descendants(tree,n=>n.type==='button'&&n.props.title==='Sort ascending')[0];ascending.props.onClick();assert.deepEqual(events.at(-1),['sort','breakdownDays','asc']);
 });
 
 test("Reports offer duration shortcuts while dates, status and meter readings keep their filters", () => {
@@ -160,27 +160,10 @@ test("generated duration reports all receive a descending default, including dif
   assert.deepEqual(defaultDurationSort(report.columns), { key: "", direction: "asc" });
 });
 
-test("quickSort headings sort on one click with no menu, and both Attendance tabs use them", () => {
-  const { tree, events, html } = menu({ quickSort: true, durationSortOnly: false, label: "Duties", sortKey: "duties" });
-  for (const unwanted of ["Filter...", "All values", "Close window"]) assert.ok(!html.includes(unwanted), unwanted);
-  assert.ok(!html.includes("aria-haspopup"));
-  assert.ok(html.includes('title="Sort by Duties"'));
-  assert.ok(!html.includes("column-filter-trigger"), "a Step table has no filter icon");
-  headingButton(tree).props.onClick({ stopPropagation() {} });
-  assert.deepEqual(events, [["sort", "duties"]]);
-  // Owner, 30 Nov 2026: tables that are not Steps sort on one click too; their filter opens from its own icon.
-  const plain = menu({ durationSortOnly: false, label: "Duties", sortKey: "duties", open: false });
-  assert.ok(plain.html.includes('title="Sort by Duties"'));
-  assert.ok(plain.html.includes('aria-label="Filter Duties"'));
-  headingButton(plain.tree).props.onClick({ stopPropagation() {} });
-  headingButton(plain.tree, "column-filter-trigger").props.onClick({ stopPropagation() {} });
-  assert.deepEqual(plain.events, [["sort", "duties"], ["toggle", "duties"]]);
-  assert.ok(menu({ quickSort: true, durationSortOnly: false, label: "Hours", labelText: "BD hours", sortKey: "hours" }).html.includes('title="Sort by BD hours"'));
-  const report = main.slice(main.indexOf("function ReportTable("), main.indexOf("function MasterField(", main.indexOf("function ReportTable(")));
-  assert.match(report, /quickSort=\{quickSort\}/);
-  // Owner, 19 Nov 2026: every "Step N · …" table (Batch Status, BD hours, Loading, saved reports, Manpower) sorts on one click.
-  assert.match(main, /stepLook=\{stepLook\} quickSort=\{quickSort \|\| stepLook\}/);
-  const attendance = readFileSync(new URL("../src/attendance-register.jsx", import.meta.url), "utf8");
-  const sections = attendance.match(/<ReportSection\b/g).length;
-  assert.equal(attendance.match(/<ReportSection quickSort\b/g).length, sections, "every Attendance step sorts on one click");
+test("step and ordinary report headings both open filters from the heading",()=>{
+ for(const quickSort of [true,false]){
+  const {tree,events,html}=menu({quickSort,durationSortOnly:false,label:'Duties',sortKey:'duties'});
+  assert.ok(html.includes('Filter...'));assert.ok(html.includes('aria-haspopup="dialog"'));assert.ok(!html.includes('column-filter-trigger'));
+  headingButton(tree).props.onClick({stopPropagation(){}});assert.deepEqual(events,[['toggle','duties']]);
+ }
 });

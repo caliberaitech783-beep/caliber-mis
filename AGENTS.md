@@ -1,3 +1,11 @@
+# Column headings open filters and sorting (8 December 2026)
+
+Owner: "don't add separate button for filter when i click batch id only then the filter should come and apply this in every table". This replaces the earlier one-click-sort / separate filter-icon rule below.
+
+- Click a data column heading to open its menu: search values, select one or more values, All values / clear, and ascending or descending sort. No separate filter button beside the heading. This also applies to Step tables, date columns and duration columns.
+- ReportSection / Actions tables use FilterableHeader; hand-drawn tables use SortableHeader and the shared sortRows view. Sorting stays in the menu and existing multi-column sorting remains available. Filters are local to each table; row actions, totals, source data and access rules stay unchanged.
+- test/heading-column-filters.test.mjs and scripts/verify-heading-column-filters.mjs check the shared behavior.
+
 # Deployment procedure
 
 Changed on 5 December 2026: "Delete this rule and now allow us to merge anytime and without OTP." Before that (owner, 14 Nov 2026) a merge deployed nothing by itself: `main` was released together at seven fixed times a day (06:00, 09:00, 12:00, 15:00, 18:00, 21:00, 00:00 IST), and a release at any other time needed an Approve tap on Telegram or the owner's OTP. Never bring the fixed times, the OTP or the approval back unless the owner asks.
