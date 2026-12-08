@@ -1288,11 +1288,11 @@ Owner, 7 December 2026, asked "Do you want prints and downloads of reports recor
 - **Checked on live after the release** (7 Dec 2026; merge `06c8840c`, live inside `21775787` at 7:22 pm): on the owner's signed-in login one Export Excel of a dashboard table ("Completed in the last 6, 12 and 24 hours", the file held back, nothing saved to the PC) was answered 204 and is the newest line of the Audit Trail's own read: MOHITCHADDA · Prints and downloads · Download Excel file · the table's title · File and "6 records". That one line is the check's, not a download of his. No request was refused.
 - `test/print-download-log.test.mjs` checks it.
 
-# TDS fixed every month for five people (6–7 December 2026)
+# TDS fixed every month for six people (6–8 December 2026)
 
 Owner, 6 December 2026: "make this user hard code for TDS THIS MONTH 1820 RS FOR CMPL7855"; asked which month, he chose the November 2026 salary.
 
-- **Every month, five people** (owner, 7 December 2026, with his sheet for Nov-26: "I need the TDS for this users to be hard coded to be deducted monthly"): CMPL18114 Virat Singh ₹3,120, CMPL7855 Grijesh Kumar Jha ₹1,820, CMPL19310 Jainendra Singh ₹3,900, CMPL14119 Ashish Kumar Thakur ₹23,907, CMPL8445 Nikhil Kamalkishor Karwa ₹39,650. This replaces "November 2026 only" for CMPL7855.
+- **Every month, five people** (owner, 7 December 2026, with his sheet for Nov-26: "I need the TDS for this users to be hard coded to be deducted monthly"): CMPL18114 Virat Singh ₹3,120, CMPL7855 Grijesh Kumar Jha ₹1,820, CMPL19310 Jainendra Singh ₹3,900, CMPL14119 Ashish Kumar Thakur ₹23,907, CMPL8445 Nikhil Kamalkishor Karwa ₹39,650. Owner, 8 December 2026: "i need cmpl5028 tds deduction as - 3900 make it fix"; asked, he chose every month from November 2026: CMPL5028 ₹3,900. This replaces "November 2026 only" for CMPL7855.
 - `FIXED_TDS` in `shared/salary-calc.mjs` (employee number → rupees; CMPL = CMLL = leading zeros), from `FIXED_TDS_FROM` (`2026-11`) with no end month: `salaryLine` takes that TDS instead of the year-to-date rule and marks the line `tdsFixed`. Salary Processing passes `number`. Every other person, and every month before November 2026, is unchanged. The tax panel still shows the year's tax and the balance the fixed TDS leaves.
 - A month must be calculated (or re-run) for the saved sheet to carry it; a sheet saved before keeps the TDS it was saved with.
 - `test/salary-fixed-tds.test.mjs` checks it. Add, change or end a line only on the owner's word.
