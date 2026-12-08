@@ -7,7 +7,8 @@
 // card saved earlier) counts as previous; among cards of one date and shift the highest closing is the latest, because
 // a meter only runs forward. DLB openings instead require a strictly earlier operational shift. A reading that says nothing about the meter is skipped: a blank, the 0 of an ELB card of
 // a machine that did not work, and a meter under an approved meter fault.
-import {SHIFT_ORDER} from './meter-continuity-report.mjs';
+// Keep this shared browser/server module independent of server-only report and OTP code.
+const SHIFT_ORDER=Object.freeze({S1:1,S2:2,S3:3,D:4,N:5});
 import {bookShiftCode} from './trip-card-rules.mjs';
 import {waivedMeters} from './meter-fault.mjs';
 
