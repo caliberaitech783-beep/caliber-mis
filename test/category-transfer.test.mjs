@@ -48,7 +48,7 @@ test('a transferred machine belongs to its new book only',()=>{
 
 test('each site of the owner\'s list has its own OTP number; any other site has none',()=>{
  assert.deepEqual(['Majri OC','Sasti OC','Dhoptala OC (2nd)','Dudhichua East OC','Dudhichua OC','Jayant OC','Gauri Pauni OC (2nd)'].map(categoryTransferMobile),
-  ['9801238859','7397934224','9392864944','8999764370','9170731344','9936297751','7463036212']);
+  ['9370551983','7397934224','9392864944','8999764370','9170731344','9936297751','7463036212']);
  assert.equal(categoryTransferMobile('Lalpeth OC'),'');
  assert.equal(categoryTransferRecipient(['Sasti OC','Sasti OB']),'7397934224');
  assert.throws(()=>categoryTransferRecipient(['Sasti OC','Majri OC']),/one site at a time/);
