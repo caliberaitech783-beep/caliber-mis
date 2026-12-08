@@ -1,4 +1,4 @@
-import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
+import {SortableHeader,sortRows,sortRowsBlanksLast,nextSort} from './helpers/sortable-table-stub.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {isJayantSite} from '../shared/site-shift-hours.mjs';
@@ -25,7 +25,7 @@ const fleetReport=tree=>nodes(tree,n=>n.type===SmartSearchReport&&String(n.props
 const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??''));
 
 async function compile(file,scope,names){
- scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
+ scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRows,sortRowsBlanksLast,nextSort,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},useGapReasons:()=>({reasons:[],other:'Other',limit:{hours:10,km:50}}),...scope};
  scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,RELIEF_CARD_HINT,secondOperatorOf,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
@@ -425,10 +425,12 @@ test('machine report headers toggle numeric sorting and keep missing values last
  const report={loaders:[{assetId:'a',door:'V10',trips:10},{assetId:'b',door:'V2',trips:2},{assetId:'c',door:'V3',trips:null}],others:[{assetId:'d',door:'D10'},{assetId:'e',door:'D2'}],totals:{trips:12}};
  const render=()=>{h.reset();return MachineReport({report})};
  const doors=tree=>nodes(tree,n=>n.type==='tr'&&n.key!=null).map(n=>React.Children.toArray(n.props.children)[0].props.children);
- let tree=render();assert.equal(nodes(tree,n=>n.type==='th'&&n.props['aria-sort']).length,12);
- button(tree,'Trips').props.onClick();tree=render();assert.deepEqual(doors(tree),['V2','V10','V3','D10','D2']);assert.equal(nodes(tree,n=>n.type==='th'&&n.props['aria-sort']==='ascending').length,1);
- button(tree,'Trips').props.onClick();tree=render();assert.deepEqual(doors(tree),['V10','V2','V3','D10','D2']);
- button(tree,'Door').props.onClick();tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);assert.equal(report.loaders[0].door,'V10');assert.match(renderToStaticMarkup(tree),/Totals · 5 machines/);
+ const headings=tree=>nodes(tree,n=>n.type===SortableHeader);
+ const sortBy=(tree,key)=>headings(tree).find(n=>n.props.sortKey===key).props.onSort(key);
+ let tree=render();assert.equal(headings(tree).length,12);
+ sortBy(tree,'trips');tree=render();assert.deepEqual(doors(tree),['V2','V10','V3','D10','D2']);assert.deepEqual(headings(tree)[0].props.sort,{key:'trips',direction:'asc'});
+ sortBy(tree,'trips');tree=render();assert.deepEqual(doors(tree),['V10','V2','V3','D10','D2']);
+ sortBy(tree,'door');tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);assert.equal(report.loaders[0].door,'V10');assert.match(renderToStaticMarkup(tree),/Totals · 5 machines/);
 });
 
 test('a batch owner can start an additional ELB card from the same machine row',async()=>{
