@@ -29,12 +29,12 @@ export const operationsDayStoreEnabled=(env=process.env)=>env.OPERATIONS_DAY_STO
 // test/operations-day-store.test.mjs builds every step report from these and from whole cards and expects the same tables.
 export const OPERATIONS_RECORD_FIELDS=['bookDate','location','shiftName','shiftId','masterShiftStart','assetId','door','caliberId',
  'employeeName','employeeId','workOrderContract','openingKmr','closingKmr','replacementKmr','openingHmr','closingHmr','replacementHmr','shiftHours',
- 'remark','breakdownHours','breakdownHoursSource','hoursWarning','rigNo','operatorName','drillCardNo','compressorOpening',
+ 'remark','statusReason','fleetTrips','breakdownHours','breakdownHoursSource','hoursWarning','rigNo','operatorName','drillCardNo','compressorOpening',
  'compressorClosing','compressorRunning','machineOpening','machineClosing','machineRunning','jobs','breakdowns'];
 // What a live read takes from each card: the fields above plus what the trip count is worked out from.
 const READ_FIELDS=[...OPERATIONS_RECORD_FIELDS,'trips','timeMode','completedTrips','totalTrips'];
 // Raising this stores every day again (the stored form changed).
-const FORM='ops-v3';
+const FORM='ops-v4';
 
 const num=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
 const siteDay=(site,date)=>canonicalSiteName(site)+'|'+date;
@@ -44,7 +44,7 @@ const dayKey=(site,date)=>site+'\u0000'+date;
 export function operationsStepRecord(row){
  const source=row.data&&typeof row.data==='object'?row.data:{},data={};
  for(const field of OPERATIONS_RECORD_FIELDS)if(source[field]!==undefined)data[field]=source[field];
- data.completedTrips=num(source.completedTrips)??num(source.totalTrips)??(Array.isArray(source.trips)?source.trips:[]).reduce((s,t)=>s+(num(t?.completedTrips)??num(t?.tripCount)??0),0);
+ data.completedTrips=(row.book_type==='equipment'?num(source.fleetTrips):null)??num(source.completedTrips)??num(source.totalTrips)??(Array.isArray(source.trips)?source.trips:[]).reduce((s,t)=>s+(num(t?.completedTrips)??num(t?.tripCount)??0),0);
  return {id:row.id,book_no:row.book_no,book_type:row.book_type,data};
 }
 // Cards read with their trip rows → step records, VLB trip counts worked out as the VLB register counts them.
