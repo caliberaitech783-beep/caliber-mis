@@ -8,7 +8,11 @@
 // The boxes of Card status that offer the button. A card opened from All cards or All okay never shows it, even when
 // the same card is also in one of these boxes: the box that was clicked decides, not the card.
 export const REQUEST_CORRECTION_GROUPS=Object.freeze(['brown','red','error','wrong-door','wrong-caliber','wrong-hmr','wrong-kmr','mws-ted']);
-export const requestCorrectionOffered=(group,card)=>Boolean(card)&&REQUEST_CORRECTION_GROUPS.includes(group)&&!['queued','reading','posted'].includes(card.status);
+// The review that opens by itself once the cards are read lists only the cards that need action ('actionable': every
+// card of the issue boxes together, never an All okay card), so it is an issue route too. 8 Dec 2026, the day it went
+// live: the button was missing there, and that is how most cards reach the review.
+export const REQUEST_CORRECTION_ROUTES=Object.freeze([...REQUEST_CORRECTION_GROUPS,'actionable']);
+export const requestCorrectionOffered=(group,card)=>Boolean(card)&&REQUEST_CORRECTION_ROUTES.includes(group)&&!['queued','reading','posted'].includes(card.status);
 
 // The fields of each book, with the labels the form shows.
 export const CORRECTION_METER_FIELDS=Object.freeze({
