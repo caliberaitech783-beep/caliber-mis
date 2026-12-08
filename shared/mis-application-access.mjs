@@ -266,8 +266,8 @@ export function misRequestAllowed(session,req){
  // Meter fault approval (owner, 1 Dec 2026, R2): asked and verified from the VLB entry and scan review screens.
  // One-card correction in a closed batch (owner, 1 Dec 2026, R7): MIS only, checked again on the server.
  if(route==='/api/log-books/card-corrections')return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
- if(route==='/api/log-books/meter-fault/approvers')return read&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
- if(route==='/api/log-books/meter-fault'||/^\/api\/log-books\/meter-fault\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
+ if(route==='/api/log-books/meter-fault/approvers')return read&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
+ if(route==='/api/log-books/meter-fault'||/^\/api\/log-books\/meter-fault\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
  // Trip Timing exception time (spec 2026-12-03): asked, read and verified from the Trip Timing report page.
  if(route==='/api/log-books/trip-exceptions/site'||route==='/api/log-books/trip-exceptions/sites')return read&&TRIP_EXCEPTION_RIGHTS.some(allowed);
  if(route==='/api/log-books/trip-exceptions'||/^\/api\/log-books\/trip-exceptions\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&TRIP_EXCEPTION_RIGHTS.some(allowed);

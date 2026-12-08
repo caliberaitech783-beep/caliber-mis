@@ -9,7 +9,7 @@
 // (attachMeterFaultApproval), never as a way round another check, and never to repair an old card.
 import {createHash,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {FAULT_METERS,METER_FAULT_APPROVAL_HOURS,namedApprovers,siteRegionCode} from '../../shared/meter-fault.mjs';
+import {FAULT_METERS,FAULT_METERS_BY_BOOK,METER_FAULT_APPROVAL_HOURS,namedApprovers,siteRegionCode} from '../../shared/meter-fault.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
 import {requireLogBookSite} from '../../shared/log-book-access.mjs';
@@ -28,14 +28,16 @@ const lower=value=>clean(value).toLowerCase();
 const ddmmyy=date=>/^\d{4}-\d{2}-\d{2}$/.test(String(date))?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):String(date||'');
 const shiftLabel=shift=>({I:'Shift A',II:'Shift B',III:'Shift C',Day:'Day',Night:'Night'})[shift]||shift||'shift not recorded';
 const READINGS=['openingHmr','closingHmr','openingKmr','closingKmr'];
+const DLB_READINGS=['compressorOpening','compressorClosing','machineOpening','machineClosing'];
 const reading=value=>value===null||value===undefined||String(value).trim()===''?'':String(Number(value));
 
 // The fingerprint an approval is tied to: site, vehicle, date, shift, named meters and the four readings.
 export function meterFaultFingerprint(card={},meters=[]){
- return createHash('sha256').update(JSON.stringify([canonicalSiteName(card.location||card.site),String(card.assetId??''),String(card.bookDate||''),String(card.cardShift||''),
-  [...new Set(meters)].sort(),READINGS.map(key=>reading(card[key]))])).digest('hex');
+ const readings=meters.some(meter=>meter==='CompressorHmr'||meter==='MachineHmr')?DLB_READINGS:READINGS;
+ return createHash('sha256').update(JSON.stringify([canonicalSiteName(card.location||card.site),String(card.assetId??''),String(card.bookDate||''),String(card.cardShift||card.shiftPeriod||''),
+  [...new Set(meters)].sort(),readings.map(key=>reading(card[key]))])).digest('hex');
 }
-const faultMeters=value=>{const list=[...new Set((Array.isArray(value)?value:[]).map(String))];return list.length&&list.every(meter=>Object.hasOwn(FAULT_METERS,meter))?list.sort():null;};
+const faultMeters=(value,bookKind)=>{const list=[...new Set((Array.isArray(value)?value:[]).map(String))],allowed=FAULT_METERS_BY_BOOK[bookKind]||[];return list.length&&list.every(meter=>allowed.includes(meter))?list.sort():null;};
 
 // Every eligible approver for the site: [{name, login, group}], and the named people not mapped to one login.
 export async function meterFaultApprovers(client,site,{pmLogins}={}){
@@ -74,8 +76,8 @@ export function registerMeterFault(app,{pool,protect,pmLogins,deliver,now=()=>Da
   res.set('Cache-Control','no-store').json({site,region:siteRegionCode(site),...await meterFaultApprovers(pool,site,{pmLogins})});
  }));
  app.post('/api/log-books/meter-fault',...protect,wrap(async(req,res)=>{
-  const body=req.body||{},site=clean(body.location||body.site,200),assetId=clean(body.assetId,40),bookDate=clean(body.bookDate,10);
-  const meters=faultMeters(body.meters),reason=clean(body.reason,500),approver=lower(body.approver);
+  const body=req.body||{},site=clean(body.location||body.site,200),assetId=clean(body.assetId,40),bookDate=clean(body.bookDate,10),bookKind=clean(body.bookKind||'vehicle',20);
+  const meters=faultMeters(body.meters,bookKind),reason=clean(body.reason,500),approver=lower(body.approver);
   if(!site||!assetId||!/^\d{4}-\d{2}-\d{2}$/.test(bookDate))fail('Choose the card site, vehicle and date first.');
   requireLogBookSite(req.logBookScope,site);
   if(!newRulesApply({bookDate}))fail('Meter fault approval is for cards dated '+NEW_RULES_FROM_LABEL+'. Earlier cards, 30 November Shift C included, follow the earlier rules.');
@@ -87,7 +89,8 @@ export function registerMeterFault(app,{pool,protect,pmLogins,deliver,now=()=>Da
   const login=lower(req.session?.login||req.session?.name),name=clean(req.session?.name||login,80);
   const last=(await pool.query('SELECT requested_at FROM mis_meter_fault_approvals WHERE asset_id=$1 AND book_date=$2::date AND requested_by=$3 ORDER BY requested_at DESC LIMIT 1',[assetId,bookDate,login])).rows[0];
   if(last&&resendTooSoon(last.requested_at,{now:now()}))fail('Wait a minute before asking again.',429);
-  const card={location:site,assetId,bookDate,cardShift:clean(body.cardShift,10),...Object.fromEntries(READINGS.map(key=>[key,body[key]]))};
+  const readingKeys=bookKind==='dlb'?DLB_READINGS:READINGS;
+  const card={location:site,assetId,bookDate,cardShift:clean(body.cardShift||body.shiftPeriod,10),...Object.fromEntries(readingKeys.map(key=>[key,body[key]]))};
   const id=randomUUID(),otp=generateOtp(),door=clean(body.door||body.doorText,40);
   const message=meterFaultOtpMessage({site,door,bookDate,cardShift:card.cardShift,meters,reason,requestedBy:name,otp,minutes:OTP_TTL_MINUTES});
   const delivery=await deliver({logins:[chosen.login],message,otp,eventKey:'meter-fault-otp:'+id});
@@ -95,7 +98,7 @@ export function registerMeterFault(app,{pool,protect,pmLogins,deliver,now=()=>Da
   await pool.query("UPDATE mis_meter_fault_approvals SET status='cancelled' WHERE asset_id=$1 AND book_date=$2::date AND requested_by=$3 AND status='sent'",[assetId,bookDate,login]);
   await pool.query(`INSERT INTO mis_meter_fault_approvals(id,site,asset_id,door,book_date,card_shift,meters,reason,fingerprint,readings,requested_by,requested_name,approver_login,approver_name,approver_group,sent_to,channels,otp_hash,expires_at,requested_at)
    VALUES($1,$2,$3,$4,$5::date,$6,$7::jsonb,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-   [id,site,assetId,door,bookDate,card.cardShift,JSON.stringify(meters),reason,meterFaultFingerprint(card,meters),JSON.stringify(Object.fromEntries(READINGS.map(key=>[key,reading(card[key])]))),
+   [id,site,assetId,door,bookDate,card.cardShift,JSON.stringify(meters),reason,meterFaultFingerprint(card,meters),JSON.stringify(Object.fromEntries(readingKeys.map(key=>[key,reading(card[key])]))),
     login,name,chosen.login,chosen.name,chosen.group,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),otpExpiresAt(now()),new Date(now()).toISOString()]);
   res.json({id,approver:{name:chosen.name,group:chosen.group},expiresInMinutes:OTP_TTL_MINUTES});
  }));

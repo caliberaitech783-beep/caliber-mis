@@ -3,26 +3,27 @@
 // through the continuity check of the meter(s) named; every other check still applies, and any change to the
 // vehicle, date, shift or readings needs a new approval (the server checks this at save).
 import React,{useEffect,useState} from 'react';
-import {FAULT_METERS} from '../shared/meter-fault.mjs';
+import {FAULT_METERS,FAULT_METERS_BY_BOOK} from '../shared/meter-fault.mjs';
 import {newRulesApply} from '../shared/duty-date-rules.mjs';
 
-export default function MeterFaultApproval({api,card,approvalId,onApproved,disabled=false}){
+export default function MeterFaultApproval({api,card,approvalId,onApproved,disabled=false,bookKind='vehicle'}){
  const [open,setOpen]=useState(false),[meters,setMeters]=useState([]),[reason,setReason]=useState(''),[approver,setApprover]=useState('');
  const [list,setList]=useState(null),[request,setRequest]=useState(null),[otp,setOtp]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[approved,setApproved]=useState(null);
  const site=card?.location||'';
  useEffect(()=>{if(!open||!site)return;let stale=false;setList(null);api('/api/log-books/meter-fault/approvers?site='+encodeURIComponent(site)).then(value=>{if(!stale)setList(value)}).catch(e=>{if(!stale)setError(e.message)});return ()=>{stale=true};},[open,site]);
  useEffect(()=>{if(!approvalId){setApproved(null);}},[approvalId]);
  if(!card||!newRulesApply(card))return null;
+ const available=FAULT_METERS_BY_BOOK[bookKind]||FAULT_METERS_BY_BOOK.vehicle;
  const toggle=meter=>setMeters(current=>current.includes(meter)?current.filter(one=>one!==meter):[...current,meter]);
- const send=async()=>{setBusy(true);setError('');try{const sent=await api('/api/log-books/meter-fault',{method:'POST',body:JSON.stringify({location:card.location,assetId:card.assetId,door:card.door||card.doorText,bookDate:card.bookDate,cardShift:card.cardShift,openingHmr:card.openingHmr,closingHmr:card.closingHmr,openingKmr:card.openingKmr,closingKmr:card.closingKmr,meters,reason,approver})});setRequest(sent);setOtp('');}catch(e){setError(e.message);}finally{setBusy(false);}};
- const verify=async()=>{setBusy(true);setError('');try{const result=await api('/api/log-books/meter-fault/'+request.id+'/verify',{method:'POST',body:JSON.stringify({otp})});setApproved(result.approval);onApproved(result.approval.id);setRequest(null);setOpen(false);}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const send=async()=>{setBusy(true);setError('');try{const sent=await api('/api/log-books/meter-fault',{method:'POST',body:JSON.stringify({...card,bookKind,door:card.door||card.doorText,meters,reason,approver})});setRequest(sent);setOtp('');}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const verify=async()=>{setBusy(true);setError('');try{const result=await api('/api/log-books/meter-fault/'+request.id+'/verify',{method:'POST',body:JSON.stringify({otp})});setApproved(result.approval);onApproved(result.approval.id,result.approval);setRequest(null);setOpen(false);}catch(e){setError(e.message);}finally{setBusy(false);}};
  if(approvalId&&approved)return <p className="meter-fault-approved" role="status">Meter fault approved by {approved.approverName} ({approved.approverGroup}) for {approved.meters.map(meter=>FAULT_METERS[meter]).join(' and ')}. Changing the vehicle, date, shift or meter readings needs a new approval. <button type="button" onClick={()=>{onApproved('');setApproved(null);}} disabled={disabled}>Remove</button></p>;
  if(approvalId)return <p className="meter-fault-approved" role="status">A meter fault approval is attached to this card. <button type="button" onClick={()=>onApproved('')} disabled={disabled}>Remove</button></p>;
  if(!open)return <button type="button" className="meter-fault-open" onClick={()=>setOpen(true)} disabled={disabled||!card.assetId||!site}>Meter not working? Ask for approval</button>;
  return <fieldset className="meter-fault-panel">
   <legend>Meter not working: one OTP from one approver</legend>
   <p>Use this only when the meter itself does not work. It lets this card through the check for that meter only; every other check still applies. Write the readings as the card shows them.</p>
-  <div role="group" aria-label="Meter not working">{Object.entries(FAULT_METERS).map(([meter,label])=><label key={meter}><input type="checkbox" checked={meters.includes(meter)} onChange={()=>toggle(meter)} disabled={busy||Boolean(request)}/> {label}</label>)}</div>
+  <div role="group" aria-label="Meter not working">{available.map(meter=><label key={meter}><input type="checkbox" checked={meters.includes(meter)} onChange={()=>toggle(meter)} disabled={busy||Boolean(request)}/> {FAULT_METERS[meter]}</label>)}</div>
   <label>Why is the meter not working?<textarea rows={2} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy||Boolean(request)}/></label>
   <label>Approver<select value={approver} onChange={e=>setApprover(e.target.value)} disabled={busy||Boolean(request)||!list}>
    <option value="">{list?'Choose who approves':'Loading approvers…'}</option>

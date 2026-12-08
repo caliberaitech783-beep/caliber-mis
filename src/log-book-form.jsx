@@ -13,6 +13,7 @@ import ManualLogBookDetails from './manual-log-book-details.jsx';
 import {blankJob,blankBreakdown,padManualRows} from '../shared/manual-log-book-details.mjs';
 import {idleShiftHours} from '../shared/breakdown-hours-source.mjs';
 import BreakdownHoursField from './breakdown-hours-field.jsx';
+import MeterFaultApproval from './meter-fault-approval.jsx';
 import {logBookEmployees} from '../shared/log-book-employees.mjs';
 import {blankTrip,TRIP_CARD_ROWS,tripCardForRow} from '../shared/trip-entry.mjs';
 import SmartSelect from './smart-select.jsx';
@@ -42,7 +43,7 @@ import './log-book-form.css';
 
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
-const fresh=()=>({bookDate:today(),bookDateSource:'system',location:'',assetId:'',workOrderId:'',employeeId:'',shiftId:'',shiftHours:8,openingKmr:'',closingKmr:'',openingHmr:'',closingHmr:'',aFormNo:'',remark:'',timeMode:'with',trips:Array.from({length:5},blankTrip),jobDetails:Array.from({length:2},blankJob),breakdownDetails:Array.from({length:2},blankBreakdown),manualAttributes:[],manualAttachments:[],openingEngineHmr:'',closingEngineHmr:'',requestKey:crypto.randomUUID()});
+const fresh=()=>({bookDate:today(),bookDateSource:'system',location:'',assetId:'',workOrderId:'',employeeId:'',shiftId:'',shiftHours:8,openingKmr:'',closingKmr:'',openingHmr:'',closingHmr:'',meterFaultApprovalId:'',meterFaultMeters:[],aFormNo:'',remark:'',timeMode:'with',trips:Array.from({length:5},blankTrip),jobDetails:Array.from({length:2},blankJob),breakdownDetails:Array.from({length:2},blankBreakdown),manualAttributes:[],manualAttachments:[],openingEngineHmr:'',closingEngineHmr:'',requestKey:crypto.randomUUID()});
 
 const delta=(opening,closing)=>opening!==''&&closing!==''&&Number(closing)>=Number(opening)?Math.round((Number(closing)-Number(opening))*1000)/1000:null;
 
@@ -202,7 +203,8 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
  const replacedKmr=vehicle&&kmrMeterReplaced(form,kind);
  const meterIssues=vehicle?shiftMeterIssues(form,kind):{};
  const replacedHmr=vehicle&&hmrMeterReplaced(form);
- const kmr=replacedKmr?delta(0,form.replacementKmr??''):delta(form.openingKmr,form.closingKmr),hmr=replacedHmr?delta(0,form.replacementHmr??''):delta(form.openingHmr,form.closingHmr);
+ const approvedFaults=new Set(form.meterFaultMeters||form.meterFaultApproval?.meters||[]);
+ const kmr=approvedFaults.has('Kmr')?null:replacedKmr?delta(0,form.replacementKmr??''):delta(form.openingKmr,form.closingKmr),hmr=approvedFaults.has('Hmr')?null:replacedHmr?delta(0,form.replacementHmr??''):delta(form.openingHmr,form.closingHmr);
 
  useEffect(()=>{const controller=new AbortController();setHours(null);setHoursError('');if(!form.bookDate||!form.assetId||!form.shiftId||!form.location){setHoursLoading(false);return;}setHoursLoading(true);const timer=setTimeout(()=>{api('/api/log-books/hours',{method:'POST',signal:controller.signal,body:JSON.stringify({bookDate:form.bookDate,assetId:form.assetId,shiftId:form.shiftId,location:form.location,shiftHours:form.shiftHours||CARD_SHIFTS[form.cardShift]?.hours||8,manualEntry:true,manualShift:form.manualShift,runningHours:hmr})}).then(value=>{if(!controller.signal.aborted)setHours(value)}).catch(e=>{if(!controller.signal.aborted)setHoursError(e.message)}).finally(()=>{if(!controller.signal.aborted)setHoursLoading(false)});},500);return ()=>{controller.abort();clearTimeout(timer)};},[vehicle,form.bookDate,form.assetId,form.shiftId,form.location,form.shiftHours,form.manualShift,hmr,session.token,hoursRefresh]);
 
@@ -317,9 +319,10 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 </>}<Field label="Opening HMR"><input type="number" step="0.001" required={hmrRequired} value={form.openingHmr} onChange={e=>update('openingHmr',e.target.value)}/></Field>
 <Field label="Closing HMR"><input type="number" step="0.001" required={hmrRequired} value={form.closingHmr} onChange={e=>update('closingHmr',e.target.value)}/></Field>
 {replacedHmr&&<Field label="Actual working hours" hint="HMR meter replaced during the shift"><input type="number" min="0" max="12" step="0.001" required value={form.replacementHmr??''} onChange={e=>update('replacementHmr',e.target.value)}/></Field>}
-<Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR"><output>{fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR"><output>{fixed(hmr)}</output></Field>
+<Field label="Remark"><textarea rows={2} maxLength={4000} value={form.remark} onChange={e=>update('remark',e.target.value)}/></Field>{vehicle&&<><Field label="Total running KMR"><output>{approvedFaults.has('Kmr')?'Unknown':fixed(kmr)}</output></Field><div className="logbook-sheet-spacer"/></>}<Field label="Total working HMR"><output>{approvedFaults.has('Hmr')?'Unknown':fixed(hmr)}</output></Field>
      </div></section>
      <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={useReading} door={asset?.door} disabled={working} gap={{kind,reasons:gapReasons.reasons,value:form.meterGapReasons,onChange:value=>useReading('meterGapReasons',value)}} unloading={kind==='vehicle'?{value:form.manualUnloadingTime,onChange:value=>useReading('manualUnloadingTime',value),trips:form.trips,timeMode:form.timeMode}:null}/>
+     <MeterFaultApproval api={api} bookKind={kind} card={{...form,door:asset?.door||''}} approvalId={form.meterFaultApprovalId||''} onApproved={(id,approval)=>setForm(current=>({...current,meterFaultApprovalId:id,meterFaultMeters:approval?.meters||[]}))} disabled={working||!editing}/>
 
      {assetMessage&&<div className="logbook-message logbook-master-help" role="status"><p>{assetMessage}</p><a href="?page=master-sync" target="_blank" rel="noopener noreferrer">Open master sync</a></div>}
      </fieldset>

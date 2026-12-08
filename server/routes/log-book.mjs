@@ -122,19 +122,20 @@ export function normalizeDrillLogBook(input={}){
  const assetId=number(input.assetId,'Rig number',{integer:true}),employeeId=number(input.employeeId,'Operator',{integer:true}),shiftId=number(input.shiftId,'Shift',{integer:true});
  const workOrderId=input.workOrderId?number(input.workOrderId,'Work Order',{integer:true}):null;
  const shiftPeriod=text(input.shiftPeriod).toLowerCase(),period=DRILL_SHIFT_PERIODS.find(row=>row.id===shiftPeriod);if(!period)fail('Select Day or Night for Shift Hrs.');const shiftHours=period.hours;
- const compressorOpening=number(input.compressorOpening,'Compressor opening HMR',{signed:true}),compressorClosing=number(input.compressorClosing,'Compressor closing HMR',{signed:true});
- const machineOpening=number(input.machineOpening,'Machine opening HMR',{signed:true}),machineClosing=number(input.machineClosing,'Machine closing HMR',{signed:true});
- if(compressorClosing<compressorOpening)fail('Compressor closing HMR cannot be less than opening HMR.');
- if(machineClosing<machineOpening)fail('Machine closing HMR cannot be less than opening HMR.');
- const compressorRunning=rounded(compressorClosing-compressorOpening),machineRunning=rounded(machineClosing-machineOpening);
- if(machineRunning<compressorRunning)fail('Machine running HMR must be greater than or equal to compressor running HMR.');
+ const faulty=waivedMeters(input),compressorFaulty=faulty.has('CompressorHmr'),machineFaulty=faulty.has('MachineHmr');
+ const compressorOpening=number(input.compressorOpening,'Compressor opening HMR',{signed:true,optional:compressorFaulty}),compressorClosing=number(input.compressorClosing,'Compressor closing HMR',{signed:true,optional:compressorFaulty});
+ const machineOpening=number(input.machineOpening,'Machine opening HMR',{signed:true,optional:machineFaulty}),machineClosing=number(input.machineClosing,'Machine closing HMR',{signed:true,optional:machineFaulty});
+ if(!compressorFaulty&&compressorClosing<compressorOpening)fail('Compressor closing HMR cannot be less than opening HMR.');
+ if(!machineFaulty&&machineClosing<machineOpening)fail('Machine closing HMR cannot be less than opening HMR.');
+ const compressorRunning=compressorFaulty?null:rounded(compressorClosing-compressorOpening),machineRunning=machineFaulty?null:rounded(machineClosing-machineOpening);
+ if(!compressorFaulty&&!machineFaulty&&machineRunning<compressorRunning)fail('Machine running HMR must be greater than or equal to compressor running HMR.');
  const supplied=Array.isArray(input.jobRows)?input.jobRows:[];
  const jobs=DRILL_JOB_TYPES.map((jobType,index)=>{const row=supplied.find(item=>text(item?.jobType).toLowerCase()===jobType.toLowerCase());if(!row)fail(`The fixed drill job row ${index+1} must be ${jobType}.`);const hasHoles=text(row.holes)!=='',hasLength=text(row.holeLength)!=='';if(hasHoles!==hasLength)fail(`Enter both No. of holes and Length of hole for ${jobType}.`);const holes=hasHoles?number(row.holes,`No. of holes for ${jobType}`,{integer:true}):0,holeLength=hasLength?number(row.holeLength,`Length of hole for ${jobType}`):0;return {jobType,holes,holeLength,...drillJobMetrics({holes,holeLength},compressorRunning)};});
  const breakdowns=(Array.isArray(input.breakdowns)?input.breakdowns:[]).filter(row=>row&&Object.values(row).some(value=>text(value))).slice(0,20).map((row,index)=>{
   const startTime=text(row.startTime,8),endTime=text(row.endTime,8);if((startTime||endTime)&&(!/^\d{2}:\d{2}$/.test(startTime)||!/^\d{2}:\d{2}$/.test(endTime)))fail(`Enter both valid start and end times in breakdown row ${index+1}.`);
   return {detail:text(row.detail,500),startTime,endTime,actionTaken:text(row.actionTaken,1000),mechanic:text(row.mechanic,200),tmExecution:text(row.tmExecution,500),remark:text(row.remark,1000)};
  });
- return {docType:'DLB',batchId:text(input.batchId),bookDate,location,projectName:text(input.projectName||location,200),assetId,employeeId,shiftId,workOrderId,shiftPeriod,shiftHours,drillCardNo:text(input.drillCardNo,100),compressorOpening,compressorClosing,compressorRunning,machineOpening,machineClosing,machineRunning,jobs,breakdowns,requestKey:text(input.requestKey||randomUUID())};
+ return {docType:'DLB',batchId:text(input.batchId),bookDate,location,projectName:text(input.projectName||location,200),assetId,employeeId,shiftId,workOrderId,shiftPeriod,shiftHours,drillCardNo:text(input.drillCardNo,100),compressorOpening,compressorClosing,compressorRunning,machineOpening,machineClosing,machineRunning,...(faulty.size?{meterFaultApproval:input.meterFaultApproval}:{}),jobs,breakdowns,requestKey:text(input.requestKey||randomUUID())};
 }
 
 // Pulse errors 6-10 (owner, 30 Nov 2026): a trip time that cannot be true stops every save of a Vehicle Log Book,
@@ -169,14 +170,14 @@ export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false,
  const shiftStatus=kind==='equipment'&&FLEET_STATUSES[input.shiftStatus]?input.shiftStatus:'',nonWorking=Boolean(shiftStatus)&&NON_WORKING_STATUSES.includes(shiftStatus);
  const assetId=number(input.assetId,'Door number',{integer:true}),employeeId=number(input.employeeId,vehicle?'Driver':'Operator',{integer:true,optional:nonWorking}),shiftId=number(input.shiftId,'Shift',{integer:true,optional:optionalShift});
  if(!assetId||!employeeId&&!nonWorking||!shiftId&&!optionalShift)fail('Select an asset, employee and shift from their masters.');
- const openingHmr=number(input.openingHmr,'Opening HMR',{signed:true,optional:nonWorking||optionalHmr})??(optionalHmr?null:0),closingHmr=number(input.closingHmr,'Closing HMR',{signed:true,optional:nonWorking||optionalHmr})??(optionalHmr?null:openingHmr);
-const openingKmr=vehicle?number(input.openingKmr,'Opening KMR',{signed:true}):null,closingKmr=vehicle?number(input.closingKmr,'Closing KMR',{signed:true}):null;
-if(vehicle){const limits=Object.values(shiftMeterIssues(input,meterKind));if(limits.length)fail(limits.join(' '));}
+ const faulty=waivedMeters(input),hmrFaulty=faulty.has('Hmr'),kmrFaulty=faulty.has('Kmr');
+ const openingHmr=number(input.openingHmr,'Opening HMR',{signed:true,optional:nonWorking||optionalHmr||hmrFaulty})??(optionalHmr||hmrFaulty?null:0),closingHmr=number(input.closingHmr,'Closing HMR',{signed:true,optional:nonWorking||optionalHmr||hmrFaulty})??(optionalHmr||hmrFaulty?null:openingHmr);
+const openingKmr=vehicle?number(input.openingKmr,'Opening KMR',{signed:true,optional:kmrFaulty}):null,closingKmr=vehicle?number(input.closingKmr,'Closing KMR',{signed:true,optional:kmrFaulty}):null;
+if(vehicle){const limits=Object.entries(shiftMeterIssues(input,meterKind)).filter(([key])=>!hmrFaulty||!key.toLowerCase().includes('hmr')).filter(([key])=>!kmrFaulty||!key.toLowerCase().includes('kmr')).map(([,issue])=>issue);if(limits.length)fail(limits.join(' '));}
 const replacementKmr=vehicle&&kmrMeterReplaced(input,meterKind)?number(input.replacementKmr,'Actual KMR distance'):null;
 const replacementHmr=vehicle&&hmrMeterReplaced(input)?number(input.replacementHmr,'Actual HMR hours'):null;
 // A meter approved as not working (shared/meter-fault.mjs): its readings stay as written, the hours or km worked out
 // from it are unknown, never 0 (owner, 1 Dec 2026, R2).
-const faulty=kind==='vehicle'?waivedMeters(input):new Set();
 const timeMode=input.timeMode==='without'?'without':'with';
  if(!Array.isArray(input.trips??[]))fail('Trip details must be a list.');
  if((input.trips||[]).length>300)fail('A log book can contain up to 300 trip rows.');
@@ -214,7 +215,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
  let recordId=editedId;
  // A meter fault approval is read from its verified record, never from the browser (owner, 1 Dec 2026, R2).
- if(kind==='vehicle'){const {meterFaultApproval:_ignored,...rest}=input;input={...rest,meterFaultApproval:await attachMeterFaultApproval(client,input)};}
+ {const {meterFaultApproval:_ignored,...rest}=input;input={...rest,meterFaultApproval:await attachMeterFaultApproval(client,input)};}
  if(!recordId&&requestKey)recordId=(await client.query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL LIMIT 1',[requestKey])).rows[0]?.id??null;
  // knownAssets already carry their transfer history and aliases (readSaveEquipment in the scan routes).
  const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
@@ -636,7 +637,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   let client;
   try{
    await ensure();
-   const data=normalizeDrillLogBook(req.body||{});requireLogBookSite(req.logBookScope,data.location);
+   const approval=await attachMeterFaultApproval(pool,req.body||{});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.batchId))fail('Open the DLB stage from Create Batch before saving.',409);
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.requestKey))fail('Invalid save reference.');
    const ids=[data.assetId,data.employeeId,data.shiftId,...(data.workOrderId?[data.workOrderId]:[])];
@@ -678,7 +679,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   let client;
   try{
    await ensure();if(!/^\d+$/.test(req.params.id))fail('Invalid Drill Log Book.',400);
-   const data=normalizeDrillLogBook(req.body||{});requireLogBookSite(req.logBookScope,data.location);
+   const approval=await attachMeterFaultApproval(pool,req.body||{});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
    client=await pool.connect();await client.query('BEGIN');await lockVlbBatchWrites(client);
    const record=(await client.query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
    if(!record)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,record.site);

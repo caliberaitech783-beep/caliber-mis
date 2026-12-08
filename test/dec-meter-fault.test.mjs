@@ -5,7 +5,7 @@ import express from 'express';
 import {PGlite} from '@electric-sql/pglite';
 import {namedApprovers,siteRegionCode,waivedMeters} from '../shared/meter-fault.mjs';
 import {registerMeterFault,attachMeterFaultApproval,meterFaultFingerprint} from '../server/routes/vlb-meter-fault.mjs';
-import {normalizeLogBook} from '../server/routes/log-book.mjs';
+import {normalizeLogBook,normalizeDrillLogBook} from '../server/routes/log-book.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
 const users=[
@@ -68,10 +68,22 @@ test('a faulty meter keeps its readings as written and its hours unknown, never 
  assert.equal(meterFaultFingerprint(card,['Hmr']),meterFaultFingerprint({...card,openingHmr:'19674.0'},['Hmr']));
 });
 
-test('site MIS logins reach the meter fault routes only with a VLB screen',()=>{
+test('LMV, ELB and DLB keep written readings but report a failed meter as unknown',()=>{
+ const approval=meters=>({id:'x',verifiedAt:'2026-12-08T05:00:00Z',meters});
+ const common={...card,employeeId:2,shiftId:3,shiftHours:12,trips:[],meterFaultApproval:approval(['Hmr'])};
+ assert.equal(normalizeLogBook('lmv',common).totalWorkingHmr,null);
+ assert.equal(normalizeLogBook('equipment',{...common,shiftHours:8,openingKmr:undefined,closingKmr:undefined}).totalWorkingHmr,null);
+ const dlb=normalizeDrillLogBook({location:'Sasti OC',bookDate:'2026-12-08',assetId:1,employeeId:2,shiftId:3,shiftPeriod:'day',compressorOpening:100,compressorClosing:90,machineOpening:200,machineClosing:206,meterFaultApproval:approval(['CompressorHmr']),jobRows:[{jobType:'Clay Area',holes:0,holeLength:0},{jobType:'Hard Bench',holes:0,holeLength:0},{jobType:'COAL',holes:0,holeLength:0}]});
+ assert.equal(dlb.compressorRunning,null);assert.equal(dlb.machineRunning,6);
+ assert.deepEqual(waivedMeters(dlb),new Set(['CompressorHmr']));
+ const fingerprint=meterFaultFingerprint({...dlb,cardShift:'day'},['CompressorHmr']);
+ assert.notEqual(fingerprint,meterFaultFingerprint({...dlb,compressorClosing:91,cardShift:'day'},['CompressorHmr']));
+});
+
+test('site MIS logins reach the meter fault routes from VLB, LMV, ELB and DLB screens',()=>{
  const session=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
  const req=(method,path)=>({method,path});
- for(const pages of [['Vehicle Log Book'],['Trip Card Bulk Scan']]){
+ for(const pages of [['Vehicle Log Book'],['Trip Card Bulk Scan'],['Equipment Log Book'],['Job Card Bulk Scan']]){
   const s=session(pages);
   assert.equal(misRequestAllowed(s,req('GET','/api/log-books/meter-fault/approvers')),true);
   assert.equal(misRequestAllowed(s,req('POST','/api/log-books/meter-fault')),true);

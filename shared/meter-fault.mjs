@@ -9,7 +9,8 @@
 import {canonicalSiteName} from './site-location.mjs';
 import {REGION_DATA} from './region-scope.mjs';
 
-export const FAULT_METERS=Object.freeze({Hmr:'HMR',Kmr:'KMR'});
+export const FAULT_METERS=Object.freeze({Hmr:'HMR',Kmr:'KMR',CompressorHmr:'Compressor HMR',MachineHmr:'Machine HMR'});
+export const FAULT_METERS_BY_BOOK=Object.freeze({vehicle:['Hmr','Kmr'],lmv:['Hmr','Kmr'],equipment:['Hmr'],dlb:['CompressorHmr','MachineHmr']});
 // How long a verified approval can be used to save its card.
 export const METER_FAULT_APPROVAL_HOURS=24;
 
