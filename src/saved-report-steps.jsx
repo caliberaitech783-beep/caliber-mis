@@ -13,7 +13,7 @@ const isTotal=r=>Boolean(r.total);
 export const CLOSED_STEPS={site:'',slot:null,category:null};
 const none={rows:[],total:null};
 
-export default function SavedReportSteps({id,title,period,levels,answered=CLOSED_STEPS,open=CLOSED_STEPS,onOpen,busy=false,ReportSection,dataReady,recordDateFilter,onExportDay}){
+export default function SavedReportSteps({id,title,period,levels,answered=CLOSED_STEPS,open=CLOSED_STEPS,onOpen,busy=false,ReportSection,dataReady,recordDateFilter,onExportDay,onViewDay,viewedDay}){
  const {site,slot,category}=open;
  const label=countLabel(id),noun=label.toLowerCase();
  const sameSlot=(a,b)=>(a?.key||'')===(b?.key||'')&&(a?.siteKey||'')===(b?.siteKey||'');
@@ -54,6 +54,8 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
    description={'The '+noun+' of each date and shift. Press a box for that shift by equipment category, or the All dates line for every date and shift together.'}
    rows={gridExport.rows} columns={gridExport.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
    <DateShiftGrid grid={grid} count={r=>r.count} countLabel={label} dayColumns={dayColumns} onOpen={r=>openSlot(r)} onOpenAll={()=>openSlot(null)}
+    lineAction={id==='vehicle'&&onViewDay?line=><button type="button" className="secondary" disabled={busy||!dataReady} onClick={()=>onViewDay(line.list[0])}>View all categories</button>:null}
+    isLinePicked={line=>Boolean(viewedDay)&&line.list[0]?.date===viewedDay.date&&line.list[0]?.site===viewedDay.site}
     isPicked={r=>slot?.key===r.date+'|'+r.shift&&(!manySites||slot.siteKey===r.key.split('|')[2])} allPicked={slot?.key===EVERY} ariaLabel={title+' by date and shift'} emptyMessage="Nothing at this site in these dates."/>
   </ReportSection>}
   {level>=3&&slotReady&&<ReportSection key={'srs-categories-'+id+site+slot.key+slot.siteKey} reportKey={title+' by equipment category'} dataReady={dataReady} title={'Step 3 · '+title+' · '+slotWhere+' · by equipment category'} category={'operations-'+id+'-categories'}
