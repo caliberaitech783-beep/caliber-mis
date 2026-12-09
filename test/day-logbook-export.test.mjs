@@ -148,7 +148,12 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view 
  const table=reportId==='equipment'?
   {columns:['Date','Opening HMR','Closing HMR','Running HRS','Trips','Equipment category'],rows:[
    [date,100,104,4,40,'Excavator'],[date,50,52,'2','30','Excavator'],[date,10,10,0,0,'Dozer'],
-  ]}:{columns,rows};
+  ]}:{columns:[...columns,'KM','Running HRS'],rows:[
+   [...rows[4].slice(0,6),'Shift A',5,38.70000000001164,6],
+   [...rows[4].slice(0,6),'Shift A',3,21,-27852.553],
+   [...rows[2],-20,4],
+   [...rows[0],17,5],
+  ]};
  const source=readFileSync(new URL('../src/day-logbook-view.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
  const {code}=await transformWithOxc(source,'day-logbook-view.jsx',{jsx:{runtime:'classic'}});
  let state={table:null,error:'',busy:true},effect,request;
@@ -174,10 +179,17 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view 
   assert.deepEqual(values(total),['Total (full day)',null,null,6,70,12.5,null]);
   assert.match(section.props.description,/· 3 logbooks\./);
  }else{
-  assert.deepEqual(section.props.rows.slice(0,-1),rows);
-  const total=section.props.rows.at(-1);
-  assert.equal(total.isTotal,true);
-  assert.deepEqual(section.props.columns.map(c=>c.value(total)),['Total (full day)',null,null,null,null,null,null,30]);
+  const details=section.props.rows.filter(row=>!row.isTotal);
+  assert.equal(details.length,4);
+  assert.equal(details[1].at(-1),-27852.553);
+  assert.match(section.props.description,/4 logbooks/);
+  assert.match(section.props.description,/Negative meter differences excluded from totals \(2 logbooks\)/);
+  assert.deepEqual(section.props.rows.filter(row=>row.isTotal).map(row=>row.slice(6)),[
+   ['Shift A · 2 logbooks',8,59.7,6],
+   ['Shift B · 1 logbooks',5,null,4],
+   ['Shift C · 1 logbooks',5,17,5],
+   ['All shifts · 4 logbooks',18,76.7,15],
+  ]);
  }
  cleanup();assert.equal(request.options.signal.aborted,true);
 });

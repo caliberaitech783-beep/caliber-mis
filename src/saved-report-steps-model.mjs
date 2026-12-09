@@ -89,6 +89,7 @@ export function stepLines(items,by,metrics=[]){
     const value=item.source[index];
     if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))continue;
     const number=key==='km'?Number(Number(value).toFixed(3)):Number(value);
+    if(key!=='trips'&&number<0)continue;
     total=(total??0)+number;
    }
    return [key,total==null?null:Number(total.toFixed(3))];
