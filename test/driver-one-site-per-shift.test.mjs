@@ -57,6 +57,50 @@ test('a dummy ID stands for many temporary drivers and is never held',async()=>{
  assert.equal(await otherSiteSameShift(client,card(WEST,'S1',dummy)),null);
 });
 
+// Change request of 9 Dec 2026 (CALIBER PULSE 2, System Development, Point 1): CMPL19759 on a scanned West trip card
+// and on a manual East card, 1 Dec 2026, Shift A.
+const WEST_CARD={location:'Dudhichua OB',bookDate:'2026-12-01',bookShiftCode:'S1',cardShift:'I',shiftName:'Shift A',employeeId:'4711',caliberId:'CMPL19759',employeeName:'ROHIT KORI'};
+const EAST_CARD={location:'dudhichua east ob',bookDate:'2026-12-01',bookShiftCode:'S1',shiftName:'Shift A',employeeId:'4711',caliberId:'CMPL19759',employeeName:'ROHIT KORI'};
+test('the cards of the change request: a manual East card after the scanned West card is refused, both ways',async()=>{
+ const {client,save}=await db();
+ await save('vehicle',WEST_CARD);
+ const found=await otherSiteSameShift(client,EAST_CARD);
+ assert.ok(found,'East after West');
+ assert.match(otherSiteSameShiftMessage(found,EAST_CARD),/ROHIT KORI · CMPL19759 is already on card .* on 01-12-2026, Shift A\./);
+ const b=await db();
+ await b.save('vehicle',EAST_CARD);
+ assert.ok(await otherSiteSameShift(b.client,WEST_CARD),'West after East');
+});
+
+test('an LMV Day card is the Shift A batch and a Night card the Shift C batch: the same shift at another site',async()=>{
+ const lmvDay={...EAST_CARD,bookShiftCode:'',shiftName:'Day',manualShift:'day'},lmvNight={...EAST_CARD,bookShiftCode:'',shiftName:'Night',manualShift:'night'};
+ const {client,save}=await db();
+ await save('vehicle',WEST_CARD);
+ const found=await otherSiteSameShift(client,lmvDay);
+ assert.ok(found,'LMV Day at East, VLB Shift A at West');
+ assert.match(otherSiteSameShiftMessage(found,lmvDay),/on 01-12-2026, Shift A\. .*Day.*Shift A batch/);
+ assert.equal(await otherSiteSameShift(client,lmvNight),null,'Night is not Shift A');
+ assert.equal(await otherSiteSameShift(client,{...lmvDay,location:'Dudhichua OB'}),null,'the same site stays allowed (LMV beside the VLB)');
+ const b=await db();
+ await b.save('lmv',lmvDay);
+ assert.ok(await otherSiteSameShift(b.client,WEST_CARD),'VLB Shift A at West after the LMV Day at East');
+ assert.equal(await otherSiteSameShift(b.client,{...WEST_CARD,bookShiftCode:'S2',cardShift:'II',shiftName:'Shift B'}),null,'Shift B after a Day card stays allowed (OT, as before)');
+ const c=await db();
+ await c.save('vehicle',{...WEST_CARD,bookShiftCode:'S3',cardShift:'III',shiftName:'Shift C'});
+ assert.ok(await otherSiteSameShift(c.client,lmvNight),'LMV Night at East, VLB Shift C at West');
+});
+
+test('one person whatever the prefix or the master line: CMPL19759, CMLL19759 and CMLL-019759 are one number',async()=>{
+ const {client,save}=await db();
+ await save('vehicle',WEST_CARD);
+ assert.ok(await otherSiteSameShift(client,{...EAST_CARD,employeeId:'9120',caliberId:'CMLL19759'}),'CMLL on another master line');
+ assert.ok(await otherSiteSameShift(client,{...EAST_CARD,employeeId:'9120',caliberId:'cmll-019759'}),'written with a dash and a leading zero');
+ assert.equal(await otherSiteSameShift(client,{...EAST_CARD,employeeId:'9121',caliberId:'CMLL1975'}),null,'another number');
+ const b=await db();
+ await b.save('equipment',{...WEST_CARD,employeeId:'1',caliberId:'CMPL1',operatorSplit:{secondOperatorId:'77',secondOperatorCaliberId:'CMLL19759'}});
+ assert.ok(await otherSiteSameShift(b.client,{...EAST_CARD,employeeId:'9120'}),'as the second operator, by number');
+});
+
 test('every card save runs the rule (resolveLogBookData)',()=>{
  const source=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
  assert.match(source,/otherSiteSameShift\(client,data,recordId\)/);
