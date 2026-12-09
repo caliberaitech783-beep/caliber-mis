@@ -12,6 +12,7 @@ test('all four dashboard totals and drilldowns exclude deleted batch owners and 
    CREATE TABLE mis_vlb_batches(id TEXT PRIMARY KEY,site TEXT,book_date DATE,shift TEXT,deleted_at TIMESTAMPTZ,archived_at TIMESTAMPTZ,purged_at TIMESTAMPTZ);
    CREATE TABLE mis_vlb_batch_entries(batch_id TEXT,logbook_id BIGINT);
    CREATE TABLE mis_vlb_batch_fleet(batch_id TEXT,logbook_id BIGINT);
+   CREATE TABLE mis_elb_batch_entries(batch_id TEXT,logbook_id BIGINT);
    CREATE TABLE mis_dlb_batch_entries(batch_id TEXT,logbook_id BIGINT);
    INSERT INTO mis_vlb_batches VALUES ('deleted','sasti ob','2026-12-01','S1',now(),now(),null),('purged','sasti ob','2026-12-01','S2',now(),now(),now()),('live','sasti ob','2026-12-01','S3',null,null,null);`);
   const add=async(kind,data,deleted=null)=> (await db.query("INSERT INTO mis_log_books(book_no,book_type,book_date,site,data,deleted_at) VALUES('card',$1,'2026-12-01','Sasti OC',$2,$3) RETURNING id",[kind,JSON.stringify(data),deleted])).rows[0].id;
@@ -24,7 +25,7 @@ test('all four dashboard totals and drilldowns exclude deleted batch owners and 
    await add(kind,{batchId:'live',cardShift:'III'},'2026-12-01');
   }
   // Legacy links without data.batchId, and unlinked LMV scope ownership.
-  for(const [kind,table] of [['vehicle','mis_vlb_batch_entries'],['equipment','mis_vlb_batch_fleet'],['dlb','mis_dlb_batch_entries']]){
+  for(const [kind,table] of [['vehicle','mis_vlb_batch_entries'],['equipment','mis_vlb_batch_fleet'],['equipment','mis_elb_batch_entries'],['dlb','mis_dlb_batch_entries']]){
    const id=await add(kind,{cardShift:'I'});await db.query(`INSERT INTO ${table} VALUES('deleted',$1)`,[id]);
   }
   await add('lmv',{location:'Sasti OC',bookShiftCode:'S1'});
@@ -40,7 +41,7 @@ test('all four dashboard totals and drilldowns exclude deleted batch owners and 
   result=await get('?'+range);assert.equal(result.totals.lmv,2,'legacy scope-owned LMV belongs to the live replacement');assert.equal(result.totals.equipment,1);
   await db.query("UPDATE mis_vlb_batches SET deleted_at=null,archived_at=null WHERE id='deleted'");
   result=await get('?'+range);
-  for(const kind of kinds)assert.equal(result.totals[kind],3,kind+' restoration includes direct and legacy ownership');
-  assert.equal((await get('/records?'+range+'&kind=equipment')).records.length,3);
+  for(const kind of kinds)assert.equal(result.totals[kind],kind==='equipment'?4:3,kind+' restoration includes direct and legacy ownership');
+  assert.equal((await get('/records?'+range+'&kind=equipment')).records.length,4);
  }finally{server?.closeAllConnections();if(server)await new Promise(r=>server.close(r));await db.close()}
 });

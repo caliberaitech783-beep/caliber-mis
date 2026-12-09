@@ -10,7 +10,7 @@ const shiftSql=`CASE COALESCE(NULLIF(mis_log_books.data->>'bookShiftCode',''),NU
 // Dashboard visibility, not deletion: retained cards remain available to recovery.
 // Exact ownership wins over a replacement with the same site/date/shift.
 export async function dashboardActiveBooks(pool){
- const tables=['mis_vlb_batches','mis_vlb_batch_entries','mis_vlb_batch_fleet','mis_dlb_batch_entries'];
+ const tables=['mis_vlb_batches','mis_vlb_batch_entries','mis_vlb_batch_fleet','mis_elb_batch_entries','mis_dlb_batch_entries'];
  const available=(await pool.query('SELECT name,to_regclass(name)::text AS present FROM unnest($1::text[]) AS name',[tables])).rows;
  const has=name=>available.some(row=>row.name===name&&row.present);
  const clauses=["COALESCE(mis_log_books.data->>'permanentlyDeleted','false')<>'true'"];
