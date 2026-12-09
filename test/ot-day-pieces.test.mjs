@@ -47,6 +47,18 @@ function world(seed){
  return {cards,entries,batches,hrChanges,rnd};
 }
 const masters={assets,employees,shifts},VIEW={site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'};
+
+test('the report-only exclusion hides exactly the eight named Dudhichua LMV cards',()=>{
+ const date='2026-12-02',site='Dudhichua OC';
+ const card=(number,index,location=site)=>({id:index+1,book_no:`CAL/LMV/02-12-26/${number}`,book_type:'lmv',book_date:date,site:location,asset_id:1,
+  data:{bookDate:date,location,assetId:1,employeeId:21+index,caliberId:'CMPL'+(101+index),door:'V1',shiftName:'Day',openingKmr:100,closingKmr:140,trips:[{tripCount:1}]},batches:[]});
+ const hidden=['012','013','014','015','017','019','036','037'].map((number,index)=>card(number,index));
+ const controls=[card('018',8),card('012',9,'Jayant OC')];
+ const input={masters,view:'ot',attendance:[],batches:[],filters:manpowerFilters({from:date,to:date}),now:Date.parse(date)};
+ const dutyCount=report=>report.otDuties.length;
+ assert.equal(dutyCount(buildManpowerWeek({...input,rows:[...hidden,...controls]})),10);
+ assert.equal(dutyCount(buildManpowerWeek({...input,rows:[...hidden,...controls],hideDudhichuaLmvDuties:true})),2);
+});
 const between=(list,from,to,field='date')=>list.filter(row=>row[field]>=from&&row[field]<=to);
 // What the read hands one build of the dates from … to: cards, batches and changes with a day on either side, entries of the dates.
 function input(w,from,to,pick={}){
