@@ -1,3 +1,13 @@
+# HR Pulse salary increment arrears in Salary Processing (9 December 2026)
+
+Owner, 9 December 2026, after HR Pulse got Payroll Management › Salary Increment (Office HR → RHR → Director): "Yes, build it" for its arrears to reach this salary sheet.
+
+- Salary Processing reads caliber-hr `GET /api/integrations/mis/increment-arrears?month=` (`hrEmployeeSync.incrementArrears`, at most once a minute a month): every increment the Director approved whose Arrear pay month is the sheet's month, by employee number (CMPL = CMLL = leading zeros). Two increments of one person in one month are added.
+- The arrear goes in the sheet's **Arrear** column (gross, taxed in the month) and its EPF (12%, as HR Pulse works it out) in EPF, only where the master has PF (`salaryLine`). Whole rupees, as the sheet pays. The line's arrear months say "HR Pulse › Salary Increment INC/…".
+- A person with an HR Pulse increment arrear in the month is paid that, **in place of** an arrear prepared here for the same month (the line says the prepared one is not paid), so one revision is never paid twice.
+- HR Pulse not answering: the sheet shows why and is not saved (503, as for the loans). Nothing is written back to HR Pulse.
+- `shared/salary-hr-increments.mjs`, `server/routes/salary-hr-increments.mjs` (`salaryHrIncrements` in `server.mjs`), `server/routes/salary.mjs` (`sheetOf`, `save`), `src/salary-processing.jsx`; `test/salary-hr-increments.test.mjs` checks it.
+
 # LMV faulty-meter OTP lasts 30 days for one door (8 December 2026)
 
 Owner: after one faulty-meter OTP for an LMV door, "he should not get any OTP till one month" and may change that faulty meter for the same door.

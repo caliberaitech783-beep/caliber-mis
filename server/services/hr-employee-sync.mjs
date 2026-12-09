@@ -212,6 +212,8 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   salaryDetails:()=>read('salary-details'),
   // The month's loan and salary advance dues by employee number (caliber-hr server/mis-loan-dues.mjs), for Salary Processing.
   loanDues:month=>read('loan-dues?'+new URLSearchParams({month})),
+  // The approved salary increment arrears paid in the month (caliber-hr server/salary-increments.mjs), for Salary Processing.
+  incrementArrears:month=>read('increment-arrears?'+new URLSearchParams({month})),
   sendLoanRecoveries,
   sendSiteMove,
   sendBatchEvent,
