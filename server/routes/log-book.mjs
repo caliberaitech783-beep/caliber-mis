@@ -492,7 +492,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerMeterContinuityReport(app,{pool,protect,ensureBooks:ensure});
  registerPreviousReadings(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure,assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site),
   // Sl. No. 8: the open trip the vehicle's previous card ends with, so the screen can ask for its unloading time.
-  extra:async({kind,assetId,bookDate,shift,exclude})=>kind==='vehicle'?{openTrip:openTripAnswer(await openTripBefore(pool,{assetId,bookDate,bookShiftCode:shift,timeMode:'without'},{recordId:exclude||null}))}:{}});
+  extra:async({kind,assetId,bookDate,shift,exclude,cardNumber})=>kind==='vehicle'?{openTrip:openTripAnswer(await openTripBefore(pool,{assetId,bookDate,bookShiftCode:shift,cardNumber,aFormNo:cardNumber,timeMode:'without'},{recordId:exclude||null}))}:{}});
  registerMeterGapReasons(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure});
  registerBatchStatusReport(app,{pool,protect,ensureBooks:ensure,lane});
  registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});

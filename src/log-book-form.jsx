@@ -186,7 +186,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
  // A new manual card opens at its machine's previous closing (shared/previous-readings.mjs). A saved card and a scanned
  // card keep their own opening.
  const readingMeters=vehicle?[{label:'KMR',opening:'openingKmr',closing:'closingKmr'},{label:'HMR',opening:'openingHmr',closing:'closingHmr'}]:[{label:'HMR',opening:'openingHmr',closing:'closingHmr'}];
- const previousReadings=usePreviousReadings({token:session.token,kind,assetId:form.assetId,bookDate:form.bookDate,location:form.location,
+ const previousReadings=usePreviousReadings({token:session.token,kind,assetId:form.assetId,bookDate:form.bookDate,location:form.location,cardNumber:form.scanCardNumber||(vehicle?form.aFormNo:form.jobCardNo)||'',
   shift:bookShiftCode(form.bookShiftCode)||bookShiftCode(form.cardShift)||bookShiftCode(vlbBatch?.shift)||bookShiftCode(form.manualShift)||bookShiftCode(baseShift?.shiftCode)||bookShiftCode(baseShift?.name),
   enabled:editing&&!saved&&!initialRecord&&!inlineEdit&&!form.scanCardId});
  const useReading=(key,value)=>{setForm(current=>({...current,[key]:value}));setSuccess('');};
