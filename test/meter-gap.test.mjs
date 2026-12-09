@@ -18,7 +18,7 @@ process.env.VLB_MULTI_DAY_BATCHES_UNTIL='off';
 // column of its own, with a reason from a list, and the user moves ahead. His answers: forward and backward; a limit
 // (10 hours, 50 km) with the OTP above it; a starting list an MIS administrator edits; all four books.
 test('the difference is the opening less the previous closing, forward or backward, per meter of the book',()=>{
- assert.deepEqual(GAP_LIMIT,{hours:10,km:50});assert.equal(GAP_BOOKS_FROM,'2026-12-02');
+ assert.deepEqual(GAP_LIMIT,{hours:10,km:50});assert.equal(GAP_BOOKS_FROM,'2026-12-08');
  const previous={openingHmr:{value:100,bookNo:'CAL/VLB/1'},openingKmr:{value:5000,bookNo:'CAL/VLB/1'}};
  // The owner's case: closed at 100, engine kept running in the garage, the next card opens at 102.
  const garage=openingGaps('vehicle',{openingHmr:102,openingKmr:5002},previous);
@@ -159,15 +159,13 @@ test('saving: every book asks the reason for a difference from the previous card
  assert.equal(report.rows.find(row=>row.date==='2026-12-19').gapReason,'HMR +2 hours · '+reason);
 });
 
-test('cards of a duty date before 2 Dec 2026 are not asked: the chain starts at the 1 December Shift 3 closing',async t=>{
+test('LMV, ELB and DLB cards of a duty date before 8 Dec 2026 are not asked',async t=>{
  const {ids,call,batch,close}=await site(t);
  const elb=(date,hmr)=>({bookDate:date,location:'Sasti OC',assetId:ids.D1,employeeId:ids.bob,shiftId:ids['Shift A'],shiftHours:8,openingHmr:hmr[0],closingHmr:hmr[1],requestKey:randomUUID()});
- const tipper={bookDate:'2026-11-30',location:'Sasti OC',assetId:ids.V1,employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips:[],requestKey:randomUUID()};
- await batch('2026-11-30').then(async id=>{assert.equal((await call('/api/log-books/vehicle','POST',tipper)).status,201);assert.equal((await call('/api/log-books/equipment','POST',elb('2026-11-30',[1,3]))).status,201);await close(id);});
- await batch('2026-12-01');
- const saved=await call('/api/log-books/equipment','POST',elb('2026-12-01',[5,9]));
- const late=await call('/api/log-books/vehicle','POST',{...tipper,bookDate:'2026-12-01',openingHmr:110,closingHmr:116,openingKmr:1100,closingKmr:1150,requestKey:randomUUID()});
- assert.equal(late.status,201,'a 1 December VLB card is not checked against 30 November: '+JSON.stringify(late.data));assert.equal(late.data.data.meterGaps,undefined);
+ const tipper={bookDate:'2026-12-06',location:'Sasti OC',assetId:ids.V1,employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips:[],requestKey:randomUUID()};
+ await batch('2026-12-06').then(async id=>{assert.equal((await call('/api/log-books/vehicle','POST',tipper)).status,201);assert.equal((await call('/api/log-books/equipment','POST',elb('2026-12-06',[1,3]))).status,201);await close(id);});
+ await batch('2026-12-07');
+ const saved=await call('/api/log-books/equipment','POST',elb('2026-12-07',[5,9]));
  assert.equal(saved.status,201,JSON.stringify(saved.data));assert.equal(saved.data.data.meterGaps,undefined);
 });
 
@@ -200,14 +198,4 @@ test('MIS logins reach the previous readings and the reasons; the screens carry 
  assert.ok(panel.indexOf('const reasonsFor=useRef(result.key);')<panel.indexOf('if(!result.key&&!result.loading&&!result.error)return null;'));
  assert.match(readFileSync(new URL('../server/rules/vlb-batch-stages.mjs',import.meta.url),'utf8'),/meterGapReasons:input\.meterGapReasons/);
  assert.match(source('meter-continuity-report.jsx'),/column\('gapReason','Reason for the difference'/);
-});
-
-// User, 9 Dec 2026: a 1 December card showed the 30 November readings and asked a reason above its own fields.
-test('a card dated before 2 December is not shown the difference box, a reason or the meter approval',async()=>{
- const {readFileSync}=await import('node:fs');const src=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
- const {meterContinuityApplies}=await import('../shared/meter-gap.mjs');
- assert.equal(meterContinuityApplies('2026-12-01'),false);assert.equal(meterContinuityApplies('2026-12-02'),true);assert.equal(meterContinuityApplies(''),false);
- assert.ok(src('meter-gap-scan.jsx').includes('!(meterContinuityApplies(draft.bookDate)&&openingGaps(kind,draft,result.previous).length)'));
- assert.ok(src('previous-readings.jsx').includes('const asked=gap&&meterContinuityApplies(values?.bookDate)?gap:null;'));
- assert.ok(src('meter-fault-approval.jsx').includes('if(!card||!meterContinuityApplies(card.bookDate))return null;'));
 });

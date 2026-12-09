@@ -6,7 +6,7 @@ import './previous-readings.css';
 import {isUnloadingOnlyTrip} from '../shared/trip-card-rules.mjs';
 import {readingSuggestion} from '../shared/reading-suggestion.mjs';
 import {openingFills} from '../shared/opening-fill.mjs';
-import {meterContinuityApplies,openingGaps,shownGap,gapLimit,gapTolerance,OTHER_REASON,DEFAULT_GAP_REASONS,GAP_REMARK_MIN} from '../shared/meter-gap.mjs';
+import {openingGaps,shownGap,gapLimit,gapTolerance,OTHER_REASON,DEFAULT_GAP_REASONS,GAP_REMARK_MIN} from '../shared/meter-gap.mjs';
 
 const SHIFT_LABEL={S1:'Shift I',S2:'Shift II',S3:'Shift III',D:'Day',N:'Night'};
 const blank=value=>value===null||value===undefined||String(value).trim()==='';
@@ -106,10 +106,7 @@ export default function PreviousReadings({result,meters,values,onUse,door,disabl
  const reasonsFor=useRef(result.key);
  useEffect(()=>{if(reasonsFor.current&&reasonsFor.current!==result.key&&gap?.value&&Object.keys(gap.value).length)gap.onChange({});reasonsFor.current=result.key;},[result.key]);
  if(!result.key&&!result.loading&&!result.error)return null;
- // User, 9 Dec 2026: the chain of readings starts at the 1 December Shift 3 closing, so a card dated before 2 December
- // is not asked a reason for a difference from its previous card (METER_CONTINUITY_FROM in shared/meter-gap.mjs).
- const asked=gap&&meterContinuityApplies(values?.bookDate)?gap:null;
- const gaps=asked?openingGaps(asked.kind,values,result.previous):[];
+ const gaps=gap?openingGaps(gap.kind,values,result.previous):[];
  return <section className="logbook-section previous-readings" aria-label="Previous readings">
   <div className="logbook-section-title"><h2>Previous readings</h2><span>{door?'Last saved cards of '+door:'Last saved cards of this machine'}</span></div>
   {result.loading&&<p role="status">Reading the previous cards…</p>}
@@ -129,7 +126,7 @@ export default function PreviousReadings({result,meters,values,onUse,door,disabl
    return <li key={meter.opening} className={blank(own)?undefined:match?'previous-readings-match':'previous-readings-mismatch'}>
     <strong>Opening {meter.label}</strong><span>On this card: {shown(own)}</span><span>Previous closing: {shown(previous.value)} ({previous.bookNo})</span>
     {blank(own)?<span>Not entered</span>:match?<span>Matches</span>:<span role="alert">Does not match</span>}
-    {asked&&!blank(own)&&!match&&(gaps.find(line=>line.field===meter.opening)?<GapReason line={gaps.find(line=>line.field===meter.opening)} gap={asked} disabled={disabled}/>:<span>Within {gapTolerance('Kmr')} km: no reason needed</span>)}
+    {gap&&!blank(own)&&!match&&(gaps.find(line=>line.field===meter.opening)?<GapReason line={gaps.find(line=>line.field===meter.opening)} gap={gap} disabled={disabled}/>:<span>Within {gapTolerance('Kmr')} km: no reason needed</span>)}
     {read&&<span className="previous-readings-suggestion" role="status">Possibly read wrongly from the card: with {read.how}, the opening is {read.opening}{read.closing?' and the closing '+read.closing:''}. Check the card.</span>}
     {read&&!disabled&&<button type="button" onClick={()=>{onUse(meter.opening,read.opening);if(read.closing)onUse(meter.closing,read.closing);}}>Use {read.opening}{read.closing?' and '+read.closing:''} (as on the card)</button>}
     {!match&&!disabled&&<button type="button" onClick={()=>onUse(meter.opening,String(previous.value))}>Use {shown(previous.value)} as opening</button>}

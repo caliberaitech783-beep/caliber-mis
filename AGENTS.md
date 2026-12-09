@@ -1521,72 +1521,12 @@ Owner's team, 7 December 2026, "MIS Discussion Points & Solutions", Sl. No. 3: "
 - `test/reading-suggestion.test.mjs` checks it.
 - **Machine Roster is drawn as the approved screen** (asked twice on 8 December 2026 with pictures of it): Segoe UI, plain one-line step headings, compact tables with the hours under VLB, ELB, LMV and DLB, no Sr. No. column and no Sort button on screen (headings still sort; Smart Print keeps its serial numbers), no total chips, a count on the Category transfers tab. Step 2 has "N records", Search, and the selection bar ("N ticked in VLB · 8 Hrs", Untick all, Transfer ticked (N) →) above the list; there is no Tick all. These are exceptions to the report step style for this page only (`src/machine-roster.css`).
 
-# Request correction from the card status screen (8 December 2026)
+# Request correction from the card status screen: taken back (9 December 2026)
 
-Development request "MIS Pulse - Request Correction Route and Editable Fields" (8 December 2026, with the owner's Card status screen and his mark of the button's place); the user: "Build this feature and make it live". It widens the one-card correction of 1 Dec 2026 (R7, `server/routes/vlb-card-correction.mjs`: MIS corrects one saved card in a closed batch, no OTP) and opens it from the scan review.
+User, 9 December 2026: "Revert all the changes which is running in this chat. related to KMR and HMR Changes and Preview cards etc...", and, asked how much: "Everything from this chat".
 
-- **Route.** MIS › Vehicle Log Book › VLB Scan › site and batch › the scan entry › Card status › an issue box › the filtered card review › **Request correction**. The same on LMV Scan and on the ELB job-card scan.
-- **Only from the issue boxes** (`REQUEST_CORRECTION_GROUPS`, `requestCorrectionOffered` in `shared/request-correction.mjs`): Needs attention, Blank / no data, Error, Wrong door no., Wrong Caliber ID, Wrong HMR, Wrong KMR, MWS / TED mismatch. The box that was clicked decides (`groupFilter`), not the card: opened from All cards or All okay the button is not shown, even when the same card is also in an issue box. A box with no cards shows the empty list, as before. The review that opens by itself once the cards are read (`scanGroup=actionable`: only cards that need action, never an All okay card) offers the button too (`REQUEST_CORRECTION_ROUTES`; user, 8 Dec 2026, after it went live: "Button is not showing").
-- **Place.** In the card review header between "Review all card values" and "Show only fields needing input" (`src/bulk-card-scanning.jsx`, `.scan-request-correction-button`).
-- **The two cards** (`src/scan-request-correction.jsx`). The left half becomes the PREVIOUS SAVED card of the same vehicle or equipment, with its own original scan where it has one (`/api/log-books/:kind/:id/source-image`); a card entered by hand says so. A warning that names a saved card ("overlaps VLB VLB_S/30TH-NOV26/S3/812 …", `mentionedBooks`) opens that exact card, first; the machine's earlier cards follow (`shared/previous-readings.mjs`, 45 days) and can be chosen. The right half keeps the original scan of the card under review. The panel names the card being edited by book number, date, shift and site, and says the card on the right is not changed.
-- **It is the saved card that is edited**, not the card under review (that one is corrected in the card review, as before).
-- **Fields, where the card has them:** trips (the trips of a row, a row added after the last, a row taken out), machine number, loading time, unloading time, the machine-wise summary, and opening and closing HMR and KMR. An ELB card: opening and closing HMR. A Drill Log Book: the machine's and the compressor's opening and closing HMR. A machine number is read against Equipment Master like one typed on the entry screen. A time the card does not show is left blank, never guessed.
-- **The machine-wise summary and the trip entry details are compared again whenever either is corrected** (`summaryProblems`): a correction that leaves them different is refused.
-- **Save and audit.** MIS only (an MIS user or an MIS administrator), one card, no OTP; a reason (10 letters) and the source checked are asked. The batch is not reopened and stays closed or locked; a day frozen by attendance approval still refuses the change (the database guard, 423). Kept: on the card (`correctionHistory`: who, when, reason, source, each field before and after), in the batch audit (`card_corrected`) and, new, in the Audit Trail (module "Card correction"). A VLB card's trips changed after Lock VLB update the batch's machine trips; Pulse is asked again about a scanned VLB card.
-- **The checks of the card under review run again** after the save: the correction raises `data_revisions('saved-card-corrections')`, which is part of the scan check memo's key (`scanCheckWorld`), and the screen reloads the entry.
-- **Drill Log Book** has no scan and no Card status. The button is on its manual form only while the card has an issue, an opening that does not continue from the rig's previous card, and opens that saved card.
-- The build's choices, to be told to the owner: "Request correction" saves at once (no approval step, as R7); the door number and the Caliber ID are not in the request's field list, so the button is shown in those two boxes but those two fields are corrected as before; with no earlier saved card and none named, the panel says so; LMV, ELB and DLB corrections are checked on the card only (closing not below opening, the shift limits), VLB also against its neighbours (R2); a later saved card of the same machine is not re-judged; the earlier correction buttons (VLB Manual, OT review) are unchanged.
-- **Totals beside the readings (user, 8 Dec 2026, later the same day).** After each opening and closing pair the panel shows what they make, read-only and worked out as the values are typed: **Total working hours** from the HMR pair and **Total KM** from the KMR pair (a Drill Log Book: machine and compressor working hours). `correctionTotal` in `shared/request-correction.mjs`.
-- **No remark is asked, and Save is never greyed out (user, 8 Dec 2026: "That save Button is Disable - Make it Enable Now. Also Remove remark Option").** The "Why is it corrected?" and "Source checked" boxes are gone from this panel. The screen sends a fixed reason (`REQUEST_CORRECTION_REASON`) and source (`requestCorrectionSource`: the saved card's scan, or its paper card when it has none), so the route and its record are unchanged; who, when and the old and new values are kept as before. Save pressed with nothing changed says so instead of being disabled. The Correct buttons of VLB Manual and OT review still ask their reason.
-- **Layout (user, 8 Dec 2026: "its look very un professional make it properly").** The card review's compact rules lay every fieldset out as a four-column grid, which scattered this panel. The panel's fieldset is one column of bordered blocks (Readings, Trip entry details, Machine-wise summary), set by rules under `.scan-request-correction.scan-draft .scan-draft-sheet` in `src/scan-request-correction.css` that outrank the compact rules; keep that prefix on any new rule for the panel.
-- `test/request-correction.test.mjs` checks it, with `test/dec-card-correction.test.mjs` for the rule it sits on.
-
-# The chain of HMR and KMR starts at the 1 December Shift 3 closing (8 December 2026)
-
-User, 8 December 2026: "1 December 3rd batch closing will HMR and KMR Open with 2 December Opening". Asked which start and which books, the answers were "Start from 2 Dec opening" and "All four books".
-
-- **The first card checked against its previous card is one dated 2 December 2026** (`METER_CONTINUITY_FROM`, `meterContinuityApplies` in `shared/meter-gap.mjs`). Its opening HMR and KMR must continue from the closing of the machine's previous card, normally the 1 December Shift 3 card.
-- **A card dated 1 December or earlier is not checked against any other card**, on either side: not against the 30 November closing, and not Shift 1 to Shift 2 to Shift 3 inside 1 December. This replaces the owner's 1 Dec 2026 answer that the first December card continues from the 30 November closing.
-- **All four books**: VLB (was 1 Dec 2026) and LMV, ELB, DLB (was 8 Dec 2026, `GAP_BOOKS_FROM`, now the same day). LMV, ELB and DLB are still checked on new cards only.
-- Everything else of the rule is unchanged: HMR the same reading, KMR within 2 km, a reason within 10 hours / 50 km, the meter fault OTP above it on VLB, and the check against the next card. The other 1 December rules (`shared/duty-date-rules.mjs`) still start on 1 December.
-- The build's choices, told to the user: when the machine has no 1 December Shift 3 card, a 2 December card is checked against the latest earlier card it has (which may be an earlier shift of 1 December or a November card), as before; a saved card is never rewritten by this change.
-- `test/pulse-errors-meter-continuity.test.mjs` and `test/meter-gap.test.mjs` check it.
-
-# Request correction saves on a day frozen by attendance approval, without the OTP (8 December 2026)
-
-User, 8 December 2026, after the panel's save was refused for Jayant OB 30-11-2026 ("frozen by attendance approval"): "Dont ask OTP for Only correction Only". This changes the 8 Dec rule of the Request correction section that a day approved by HR stays locked for it.
-
-- **Only the Request correction panel.** Its save sends `source:'request-correction'`; the route (`POST /api/log-books/card-corrections`) then sets `mis.card_correction` for its transaction, and the lock trigger (`mis_attendance_lock_guard` in `server/routes/attendance-approval.mjs`) lets the card's content be updated. Still MIS only, one card, no OTP, the batch stays closed.
-- **What stays locked on a frozen day:** the card's site, date, machine and deletion, new cards, attendance entries and batches. The Correct buttons of VLB Manual and OT review do not send the source and are refused with 423, as before. Everything else on a frozen day still needs the Director's OTP.
-- **Kept:** the correction's line on the card and in the batch audit carries `approvedDay:true` when the day was frozen.
-- **Not done, told to the user:** the day's attendance approval is not reopened or marked corrected, and nothing is sent to Site HR. A trip or time corrected on an approved day changes the card and the reports built from it without a new approval. The owner has not ruled on this.
-- `test/request-correction.test.mjs` checks it with the real trigger.
-
-# Request correction: from cards of 2 December, on saved cards of 1 December or later (9 December 2026)
-
-User, 9 December 2026: "Correction option should come from 2 December Only - Please Discuss"; shown three options, the answer was "Option B". It follows the start of the chain of readings (1 December Shift 3 closing).
-
-- **The button** (card review header, and the Drill Log Book form) is offered only on a card under review dated **2 December 2026 or later** (`REQUEST_CORRECTION_REVIEW_FROM`, `requestCorrectionOffered` / `requestCorrectionReviewAllowed` in `shared/request-correction.mjs`), in every issue box alike. A scanned card whose date is not read yet still shows it.
-- **The saved card it edits** must be dated **1 December 2026 or later** (`REQUEST_CORRECTION_CARDS_FROM`, `requestCorrectionCardAllowed`): the 1 December Shift 3 closing, the first link of the chain, can be corrected; a November card is never offered and never edited by the panel, named in a warning or not.
-- **Held by the server**, not only hidden: `GET /api/log-books/card-corrections/cards` answers no cards for a review date before 2 December and leaves November cards out; `POST /api/log-books/card-corrections` with `source:'request-correction'` refuses a card dated before 1 December.
-- So the save on a day frozen by attendance approval (section above) reaches days from 1 December only; an approved November day stays locked for the panel.
-- The Correct buttons of VLB Manual and OT review (R7) are not changed by this.
-- `test/request-correction.test.mjs` checks it.
-
-# A card dated before 2 December does not show the previous card's readings box (9 December 2026)
-
-User, 9 December 2026, with a 1 December scan card whose review opened on the 30 November readings and "Reason for the difference *": "I cant See December Card". It follows the start of the chain of readings (2 December, `meterContinuityApplies`).
-
-- **Scan review:** the Previous readings box with the difference and its reason (`src/meter-gap-scan.jsx`) is not shown on a card dated before 2 December 2026, so the card's own fields come first. It still appears when the previous card's open trip needs its unloading time (Sl. No. 8).
-- **Manual screens:** the Previous readings table stays, as information; the reason for a difference is not asked before 2 December (`asked` in `src/previous-readings.jsx`).
-- **"Meter not working? Ask for approval"** (`src/meter-fault-approval.jsx`) is not shown before 2 December: there is no meter check to waive. The route itself is unchanged.
-- `test/meter-gap.test.mjs` checks it.
-
-# Scan: a card is not saved automatically after a Request correction (9 December 2026)
-
-User, 9 December 2026: "Card is saving automatically without click on save and next button", then "Don't save Card Without click on save button after correction". It completes the 7 Dec rule "a corrected card is never saved automatically".
-
-- The gap: after the previous saved card was corrected from the Request correction panel, the checks of the card under review ran again, passed, and the automatic save took the card without Save being pressed.
-- Now the panel sends the scan card's id (`scanCardId`), and the correction route marks that card `raw_fields.correctionPending` (`{by, at, requestCorrection: <book corrected>}`) in the same transaction: only a card still under review (no saved log book; status review, approved or error). `awaitsSaveConfirmation` then holds it: it stays under Needs attention and is saved only by Save & next card / Save corrections.
-- Unchanged: a card nobody corrected, and whose previous card nobody corrected, still saves automatically once it passes every check. That includes a card dated before 2 December, which is no longer compared with its previous card. Told to the user; turning the automatic save off altogether was offered and not chosen.
-- `test/request-correction.test.mjs` checks it.
+- Taken back together, by reverting their merges: the Request correction button and panel (8 Dec), its totals / no remark / layout, the HMR and KMR chain starting at 2 December, the save on a day frozen by attendance approval without the OTP, the 2 December / 1 December date limits, the hidden previous-readings box on cards before 2 December, and the hold from the automatic save after a correction.
+- Back in force: the HMR / KMR continuity rules as they stood on 8 December before the feature (`shared/meter-gap.mjs`, `server/rules/vlb-meter-continuity.mjs`), and the attendance lock trigger with no exception (`server/routes/attendance-approval.mjs`).
+- Kept: other people's releases of the same two days, and the fix "another door number always replaces the opening readings" (not part of this work).
+- Data is not rolled back: cards saved or corrected while the feature was live stay as saved, with their correction history.
+- Do not rebuild any of it without a new request from the owner.

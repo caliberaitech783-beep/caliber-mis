@@ -556,10 +556,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   let revision=null;try{revision=(await client.query("SELECT revision FROM data_revisions WHERE revision_key='master-data'")).rows[0]?.revision??null;}catch{revision=null;}
   if(revision===null)return null;
   // The half hour keeps a result from outliving the change of day (Asia/Kolkata is UTC+05:30).
-  // A saved card corrected from its paper (server/routes/vlb-card-correction.mjs) raises this revision: the checks of a
-  // card it blocked (an overlap, a reading that did not continue) are worked out again on the next read.
-  let corrections=0;try{corrections=(await client.query("SELECT revision FROM data_revisions WHERE revision_key='saved-card-corrections'")).rows[0]?.revision??0;}catch{corrections=0;}
-  return memoKey(String(revision),String(corrections),await loadEquipmentAliases(client),Math.floor(Date.now()/1800000));
+  return memoKey(String(revision),await loadEquipmentAliases(client),Math.floor(Date.now()/1800000));
  };
  app.get('/api/scan-batches/:id',...protect,wrap(async(req,res)=>{
   if(req.query.progress==='1')return sendScanProgress(req,res);

@@ -11,7 +11,7 @@ test('OCR completion replaces the reading draft without autosaving stale empty v
   for(const name of match[1].split(',').map(v=>v.trim()))scope[name]=module[name];
  }
  source=source.replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
- scope.useStepBackTarget=()=>({current:null}); scope.MeterFaultApproval=()=>null; scope.ScanMeterGap=()=>null; scope.ScanRequestCorrection=()=>null;
+ scope.useStepBackTarget=()=>({current:null}); scope.MeterFaultApproval=()=>null; scope.ScanMeterGap=()=>null;
  source=source.slice(0,source.indexOf(' const originalScan='))+' return {draft,dirty,update,visibleField};\n}';
  // This hook harness omits the continuation tab markup along with the review UI.
  source=source.replace(/ const tripPageTabs=[\s\S]*?\n <\/div>;/,' const tripPageTabs=null;');
