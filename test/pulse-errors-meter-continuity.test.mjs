@@ -58,25 +58,21 @@ test('no neighbour means nothing to check; neighbours come by date and shift, no
  assert.equal(meterNeighbours(card(11,'I',1,2).data,[card(12,'I',1,2)]).previous,null);
 });
 
-// User, 8 Dec 2026: cards dated from 2 December are checked whenever they are saved; 1 December and earlier are not.
-test('the save check runs for book dates from 2 December and leaves earlier cards alone',async()=>{
+// Owner, 1 Dec 2026 (R8): December cards are checked whenever they are saved; November cards are not.
+test('the save check runs for December book dates and leaves November cards alone',async()=>{
  const calls=[];const client={query:async(sql,args)=>{calls.push({sql,args});return {rows:[a,c]};}};
- await assert.rejects(assertMeterContinuity(client,card(0,'II',230.61,230.68,1040,1080,'2026-12-02').data),/does not continue from closing HMR 23075/);
+ await assert.rejects(assertMeterContinuity(client,card(0,'II',230.61,230.68,1040,1080).data),/does not continue from closing HMR 23061/);
  assert.match(calls[0].sql,/pg_advisory_xact_lock/);assert.deepEqual(calls[0].args,[709224300,'vlb-vehicle:118'],'the vehicle is locked first');
  assert.equal(calls[1].sql,METER_NEIGHBOUR_SQL);
- assert.deepEqual(calls[1].args,[118,'2026-12-02',null]);
+ assert.deepEqual(calls[1].args,[118,'2026-12-01',null]);
  calls.length=0;
  await assert.doesNotReject(assertMeterContinuity(client,card(0,'II',230.61,230.68,1040,1080,'2026-11-30').data,{recordId:'6905'}));
  assert.equal(calls.length,0);
- await assert.doesNotReject(assertMeterContinuity(client,card(0,'II',230.61,230.68,1040,1080).data));
- assert.equal(calls.length,0,'a 1 December card is not checked');
 });
 
-test('the chain starts at the 1 December Shift C closing: the 2 December opening must continue from it',async()=>{
- const first=card(1,'III',23050,23058,900,950);
- const client={query:async()=>({rows:[first]})};
- await assert.rejects(assertMeterContinuity(client,card(0,'I',23061,23068,950,990,'2026-12-02').data),/Opening HMR 23061 does not continue from closing HMR 23058 on VLB\/1 \(01-12-26, Shift C\)/);
- await assert.doesNotReject(assertMeterContinuity(client,card(0,'I',23058,23065,952,990,'2026-12-02').data));
- const november={query:async()=>({rows:[card(1,'III',23050,23058,900,950,'2026-11-30')]})};
- await assert.doesNotReject(assertMeterContinuity(november,card(0,'I',23061,23068,950,990).data),'1 December Shift A is not checked against 30 November');
+test('the first December card must continue from the 30 November closing',async()=>{
+ const november=card(1,'III',23050,23058,900,950,'2026-11-30');
+ const client={query:async()=>({rows:[november]})};
+ await assert.rejects(assertMeterContinuity(client,card(0,'I',23061,23068,950,990).data),/Opening HMR 23061 does not continue from closing HMR 23058 on VLB\/1 \(30-11-26, Shift C\)/);
+ await assert.doesNotReject(assertMeterContinuity(client,card(0,'I',23058,23065,952,990).data));
 });

@@ -4,7 +4,7 @@
 // vehicle, date, shift or readings needs a new approval (the server checks this at save).
 import React,{useEffect,useState} from 'react';
 import {FAULT_METERS,FAULT_METERS_BY_BOOK,LMV_METER_FAULT_APPROVAL_DAYS} from '../shared/meter-fault.mjs';
-import {meterContinuityApplies} from '../shared/meter-gap.mjs';
+import {newRulesApply} from '../shared/duty-date-rules.mjs';
 
 export default function MeterFaultApproval({api,card,approvalId,onApproved,disabled=false,bookKind='vehicle'}){
  const [open,setOpen]=useState(false),[meters,setMeters]=useState([]),[reason,setReason]=useState(''),[approver,setApprover]=useState('');
@@ -12,8 +12,7 @@ export default function MeterFaultApproval({api,card,approvalId,onApproved,disab
  const site=card?.location||'';
  useEffect(()=>{if(!open||!site)return;let stale=false;setList(null);api('/api/log-books/meter-fault/approvers?site='+encodeURIComponent(site)).then(value=>{if(!stale)setList(value)}).catch(e=>{if(!stale)setError(e.message)});return ()=>{stale=true};},[open,site]);
  useEffect(()=>{if(!approvalId){setApproved(null);}},[approvalId]);
- // A card dated before 2 December 2026 is not compared with its neighbours, so there is no meter check to waive.
- if(!card||!meterContinuityApplies(card.bookDate))return null;
+ if(!card||!newRulesApply(card))return null;
  const available=FAULT_METERS_BY_BOOK[bookKind]||FAULT_METERS_BY_BOOK.vehicle;
  const toggle=meter=>setMeters(current=>current.includes(meter)?current.filter(one=>one!==meter):[...current,meter]);
  const send=async()=>{setBusy(true);setError('');try{const sent=await api('/api/log-books/meter-fault',{method:'POST',body:JSON.stringify({...card,bookKind,door:card.door||card.doorText,meters,reason,approver})});if(sent.approval){setApproved(sent.approval);onApproved(sent.approval.id,sent.approval);setRequest(null);setOpen(false);}else{setRequest(sent);setOtp('');}}catch(e){setError(e.message);}finally{setBusy(false);}};
