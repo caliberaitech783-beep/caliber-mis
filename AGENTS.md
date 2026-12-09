@@ -1537,3 +1537,7 @@ The owner asked to add the second operator to ELB Manual and enlarge its top act
 
 # Request correction restored with scoped rules (9 December 2026)
 The owner explicitly requested implementation and deployment again. Offer Request correction only through the eight issue boxes, for current cards dated 2 December 2026 onward. The previous saved card can be dated 1 December or earlier. Caliber ID and employee/operator names remain read-only; the server rejects identity field changes. Keep reason, source and before/after audit history, one-card saves without OTP, existing attendance locks and closed batch state. Do not restore the reverted continuity-chain changes or attendance-lock exemption. This supersedes the earlier instruction against rebuilding this feature.
+
+# ELB handover and Job type only (9 December 2026)
+
+The owner confirmed Handover to is the next-shift operator, separate from the second operator on the current shift, and requested deployment. ELB Manual has an optional searchable Handover to employee selection; its master ID, name and Caliber ID are validated and saved independently, displayed in saved card details, and never grant current-shift attendance. Job detail entry shows only Job type, with Add job/remove-row controls. Existing hidden row details remain in state and are preserved on editing older cards. Breakdown detail is unchanged.

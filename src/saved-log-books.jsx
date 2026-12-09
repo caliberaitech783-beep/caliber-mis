@@ -59,7 +59,7 @@ export function SavedLogBookDetails({record,kind,imageUrl='',imageError='',scanP
     [vehicle?'Door number':'Equipment / Door number',data.door],['Equipment name',data.assetName],['Employee ID / Caliber ID',data.caliberId],
     [vehicle?'Driver':'Operator',data.employeeName],
     // One person, one ELB card (owner, 4 Dec 2026): an old card that holds a second operator shows him here.
-    ...secondOperatorFields(data),['Work order / Contract',data.workOrderContract],['Shift hours',data.shiftHours],['Shift',data.shiftName],
+    ...secondOperatorFields(data),...(kind==='equipment'&&data.handoverToEmployeeId?[['Handover to (next shift)',[data.handoverToName,data.handoverToCaliberId].filter(Boolean).join(' · ')]]:[]),['Work order / Contract',data.workOrderContract],['Shift hours',data.shiftHours],['Shift',data.shiftName],
     [vehicle?'A Form / Trip Card number':'Job Card number',vehicle?data.aFormNo:data.jobCardNo],
     ...(vehicle?[['Opening KMR',data.openingKmr],['Closing KMR',data.closingKmr],['Total running KMR',data.totalRunningKmr]]:[]),
     ['Opening HMR',data.openingHmr],['Closing HMR',data.closingHmr],['Total working HMR',data.totalWorkingHmr],

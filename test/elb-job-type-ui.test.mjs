@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import {readFileSync} from 'node:fs';
+import {transformWithOxc} from 'vite';
+import * as details from '../shared/manual-log-book-details.mjs';
+import {compactLogBookLabel} from '../shared/log-book-labels.mjs';
+import {continueManualRemark} from '../src/log-book-enter-navigation.mjs';
+const source=readFileSync(new URL('../src/manual-log-book-details.jsx',import.meta.url),'utf8');
+const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replace('export default function','function'),'manual-log-book-details.jsx',{jsx:{runtime:'classic'}});
+const Null=()=>null,Job=()=>null;
+const scope={React,useRef:()=>({current:null}),WorkOrderJobSelect:Job,compactLogBookLabel,continueManualRemark,...details,Plus:Null,Trash2:Null,Upload:Null,Download:Null,Eye:Null};
+const Component=new Function(...Object.keys(scope),code+';return ManualLogBookDetails')(...Object.values(scope));
+const nodes=(tree,predicate)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(predicate(node))found.push(node);visit(node.props.children)};visit(tree);return found};
+test('ELB job entry contains Job type only and preserves hidden historical values on selection',()=>{
+ const historical={...details.blankJob(),jobType:'Old job',tripCount:5,uom:'Trips',startDate:'2026-12-01',startTime:'08:00',endDate:'2026-12-01',endTime:'09:00',remark:'Preserve this'};
+ let form={jobDetails:[historical],breakdownDetails:[]};
+ const render=(editing=true,vehicle=false)=>Component({form,contracts:[],vehicle,editing,update:(key,value)=>{form={...form,[key]:value}}});
+ const section=()=>nodes(render(),node=>node.props.className?.includes('logbook-job-details'))[0];
+ assert.deepEqual(nodes(section(),node=>node.type==='th').map(node=>node.props.children),['Job type']);
+ assert.equal(nodes(section(),node=>node.type==='input'||node.type==='output').length,0);
+ nodes(section(),node=>node.type===Job)[0].props.onChange({jobType:'New job',workOrderId:'6',masterJob:true});
+ assert.deepEqual(form.jobDetails[0],{...historical,jobType:'New job',workOrderId:'6',masterJob:true});
+ const add=nodes(section(),node=>node.type==='button'&&!node.props['aria-label'])[0];add.props.onClick();assert.equal(form.jobDetails.length,2);
+ nodes(section(),node=>node.props['aria-label']==='Remove job row 2')[0].props.onClick();assert.equal(form.jobDetails.length,1);
+ assert.ok(nodes(render(false),node=>node.props.className?.includes('logbook-job-details'))[0]);
+ assert.equal(nodes(render(true,true),node=>node.props.className?.includes('logbook-job-details')).length,0);
+});
