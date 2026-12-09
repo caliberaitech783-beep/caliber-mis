@@ -71,8 +71,8 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
   if(inlineCard&&!editingCard(record,kind)&&!window.confirm('Discard unsaved changes and edit this card?'))return;
   setInlineCard({batchId:viewed.id,id:record.id,kind,field});
  };
- // LMV cards are deleted from the LMV Log Book by an MIS administrator, not from this table.
- const canDeleteCard=(record,kind)=>kind!=='lmv'&&!cardsLocked(kind)&&
+ // Saved LMV cards use the same confirmation-only deletion as VLB.
+ const canDeleteCard=(record,kind)=>!cardsLocked(kind)&&
   Number.isInteger(record.revision);
  const action=(record,kind)=><div className="vlb-batch-actions">
   {canEditCard(record,kind)? <button type="button" aria-label={'Edit '+record.book_no} aria-expanded={editingCard(record,kind)} onClick={()=>editCard(record,kind)}>Edit</button>

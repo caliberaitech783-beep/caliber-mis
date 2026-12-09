@@ -880,12 +880,13 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      requireLogBookSite(req.logBookScope,record.site);
      const actor=req.session.login||req.session.name;
      if(kind==='lmv'){
-       if(!isMisAdministrator(req.session))fail('Only an MIS administrator can delete LMV entries.',403);
-       await assertLmvBatchWrite(client,record.data);
+       // MIS users and administrators share VLB card deletion access.
+       const batch=await assertLmvBatchWrite(client,record.data);
        if(record.revision!==req.body?.revision)fail('This log book changed. Reload it before deleting.',409);
        await client.query('UPDATE mis_log_books SET deleted_at=NOW(),revision=revision+1 WHERE id=$1',[id]);
        const scanTable=(await client.query("SELECT to_regclass('mis_scan_cards') AS name")).rows[0].name;
        if(scanTable)await client.query("UPDATE mis_scan_cards SET review_note='Card deleted manually by user through LMV Log Book',revision=revision+1 WHERE logbook_id=$1",[id]);
+       if(batch)await auditVlbBatch(client,batch,actor,'card_deleted',{kind,logbookId:id,revision:record.revision});
        await client.query('COMMIT');
        return res.json({deleted:true});
      }
