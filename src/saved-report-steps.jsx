@@ -2,6 +2,7 @@ import React from 'react';
 import {StepBackButton} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport,dateLine,siteDateLine} from './date-shift-grid.jsx';
 import {EVERY,countLabel} from './saved-report-steps-model.mjs';
+import {withLogbookTotals} from './day-logbook-export.mjs';
 
 // The Operations reports that were one long table, drawn in the owner's steps (17 Nov 2026): Step 1 one line per site;
 // Step 2 that site date by shift; Step 3 the date and shift opened, by equipment category; Step 4 the report's own
@@ -21,7 +22,8 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
  const siteReady=Boolean(site)&&answered.site===site&&levels?.slots;
  const slotReady=siteReady&&Boolean(slot)&&sameSlot(answered.slot,slot)&&levels?.categories;
  const tableReady=slotReady&&Boolean(category)&&answered.category?.key===category.key&&levels?.table;
- const sites=levels?.sites||none,slots=siteReady?levels.slots:none,categories=slotReady?levels.categories:none,table=tableReady?levels.table:null;
+ const sites=levels?.sites||none,slots=siteReady?levels.slots:none,categories=slotReady?levels.categories:none;
+ const table=tableReady?(['vehicle','equipment'].includes(id)?withLogbookTotals(levels.table,'Total (selection)'):levels.table):null;
  const siteLabel=site===EVERY?'All sites':(siteReady&&levels.siteLabel)||site;
  const manySites=site===EVERY;
  const level=!site?1:!slot?2:!category?3:4;
