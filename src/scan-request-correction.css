@@ -1,0 +1,34 @@
+/* Request correction from the card status screen (src/scan-request-correction.jsx). */
+.scan-request-correction .scan-correction-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.scan-request-correction .scan-correction-heading h2{margin:0;font-size:18px}
+.scan-request-correction h3{margin:12px 0 6px;font-size:15px}
+.scan-correction-editing{margin:0 0 8px;padding:8px 10px;border-left:4px solid #5b2d8e;background:#f4effa;border-radius:6px;line-height:1.4}
+.scan-correction-choice{display:grid;gap:4px;margin-bottom:8px}
+.scan-correction-choice select{max-width:100%}
+.scan-correction-source{border:1px solid #d9d2e6;border-radius:8px;padding:8px;background:#fff}
+.scan-correction-source h3{margin-top:0}
+.scan-correction-source a{display:block;max-height:46vh;overflow:auto;border:1px solid #e4e0ea;border-radius:6px}
+.scan-correction-source a+a{margin-top:8px}
+.scan-correction-source img{display:block;width:100%;height:auto}
+.scan-correction-noscan,.scan-correction-note{margin:6px 0;color:#5a5566;font-size:13px}
+.scan-correction-fields{border:0;padding:0;margin:0;min-width:0;display:grid;gap:6px}
+.scan-correction-fields small{display:block;color:#8a4b00;font-size:12px}
+.scan-correction-fields>label{display:grid;gap:4px}
+.scan-correction-identity,.scan-correction-readings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.scan-correction-identity label{display:grid;gap:4px;min-width:0}
+.scan-correction-identity input{width:100%;min-width:0;box-sizing:border-box;background:#f3f3f3}
+.scan-request-correction{min-width:0}
+.scan-correction-table{table-layout:fixed}
+.scan-correction-table th,.scan-correction-table td{overflow-wrap:anywhere}
+@media(max-width:600px){.scan-correction-identity{grid-template-columns:1fr}.scan-correction-table th,.scan-correction-table td{padding:4px 2px}.scan-correction-table input{font-size:12px}.scan-correction-table button{font-size:11px;padding:4px 2px}}
+.scan-correction-table{width:100%}
+.scan-correction-table input{width:100%;min-width:0;box-sizing:border-box}
+.scan-correction-table td{vertical-align:top}
+.scan-correction-table tr.scan-correction-removed td{opacity:.55;text-decoration:line-through}
+.scan-correction-table tr.scan-correction-removed td:last-child{opacity:1;text-decoration:none}
+.scan-correction-table tr.scan-correction-added td{background:#f1f8f1}
+.scan-request-correction .scan-correction-save{background:#5b2d8e;color:#fff;border-color:#5b2d8e;font-weight:600}
+.scan-request-correction .scan-correction-save:disabled{opacity:.55}
+/* The button itself: on the card review header and on the Drill Log Book form. */
+.scan-request-correction-button{background:#5b2d8e;color:#fff;border-color:#5b2d8e;font-weight:600}
+.scan-correction-table-scroll{max-width:100%;overflow-x:auto}.scan-correction-table-scroll .scan-correction-table{min-width:560px}
