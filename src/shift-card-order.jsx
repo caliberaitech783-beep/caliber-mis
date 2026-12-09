@@ -17,7 +17,11 @@ function Group({group,stops,disabled,onSave}){
  const ordered=complete?[...group.cards].sort((a,b)=>numbers[a.id]-numbers[b.id]):null;
  const joins=ordered?orderJoins(ordered):null;
  const changed=!group.marked||group.cards.some((card,index)=>Number(numbers[card.id])!==index+1);
- const state=group.marked?'Marked':group.needsOrder?(stops?'To be marked before Close batch':'Not marked'):'Order taken from the trip times';
+ const unsaved=group.marked&&changed;
+ // The order the trip times give, when it is not the order now chosen and the readings meet in it.
+ const tripCards=group.tripOrder?group.tripOrder.map(id=>group.cards.find(card=>card.id===id)).filter(Boolean):null;
+ const hint=tripCards&&tripCards.length===count&&(!ordered||tripCards.some((card,index)=>ordered[index].id!==card.id))&&orderJoins(tripCards)?tripCards:null;
+ const state=unsaved?'Marked · unsaved change, not saved yet':group.marked?'Marked':group.needsOrder?(stops?'To be marked before Close batch':'Not marked'):'Order taken from the trip times';
  return <div className={'shift-card-order-group'+(group.needsOrder?' shift-card-order-open':'')}>
   <h3>{group.door||'Machine '+group.assetId} · {count} cards <span>{state}</span></h3>
   <div className="logbook-table-wrap"><table className="logbook-table shift-card-order-table">
@@ -30,6 +34,7 @@ function Group({group,stops,disabled,onSave}){
   {!complete&&<p role="status">Give every card its own number.</p>}
   {complete&&joins&&<p className="shift-card-order-ok" role="status">In this order the closing readings of each card meet the opening readings of the next.</p>}
   {complete&&joins===false&&<p className="shift-card-order-warn" role="alert">In this order the closing readings of one card do not meet the opening readings of the next. Check the readings against the cards; the order can still be saved, and a reading is corrected on its own card.</p>}
+  {hint&&!disabled&&<p className="shift-card-order-hint" role="status">The trip times and readings fit this order: {hint.map(card=>card.bookNo).join(' first, then ')}. <button type="button" onClick={()=>setNumbers(Object.fromEntries(hint.map((card,index)=>[card.id,index+1])))}>Use that order</button></p>}
   {group.marked&&group.cards[0].markedBy&&<p className="shift-card-order-by">Marked by {group.cards[0].markedBy}{when(group.cards[0].markedAt)?' on '+when(group.cards[0].markedAt):''}.</p>}
   {!disabled&&<button type="button" className="vlb-approval-primary" disabled={!complete||!changed} onClick={()=>onSave(group.assetId,ordered.map(card=>({id:card.id,revision:card.revision})))}>{group.marked?'Save changed order':'Submit number one and number two'}</button>}
  </div>;
