@@ -4,7 +4,9 @@ import {manualScanIssues} from '../src/scan-manual-fields.mjs';
 // "Sheet 2/2 of this trip card: …" says where its trips go when saved; it is information, not a problem to fix.
 // "Shift continuation: …" (owner's rule, 15 Nov 2026) says the driver continued from another shift, which
 // is OT, not a duplicate; the card saves as it is.
-const OPTIONAL_WARNINGS=[/^No Work Order selected\./,/^Batch values applied\./,/^Sheet \d+\/\d+ of this trip card: /,/^Shift continuation: /];
+// "The paper also carries a Shift B mark, but its trip times fit only Shift A…" (9 Dec 2026) says the card
+// was kept in its entry by its trip times; it is information, and the card saves.
+const OPTIONAL_WARNINGS=[/^The paper also carries a .+ mark, but its trip times fit only /,/^No Work Order selected\./,/^Batch values applied\./,/^Sheet \d+\/\d+ of this trip card: /,/^Shift continuation: /];
 export const blockingScanWarnings=warnings=>(warnings||[]).filter(message=>!OPTIONAL_WARNINGS.some(pattern=>pattern.test(String(message))));
 
 // A card a person corrected (raw_fields.correctionPending, written with the saved corrections) is not
