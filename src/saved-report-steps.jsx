@@ -65,7 +65,8 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
    description={'One line per equipment category (the vehicle’s or machine’s group in the Equipment master), the most '+noun+' on top. Press a category for its lines of the report; press All categories for every one.'}
    rows={withTotal(categories)} columns={columns('category')} rowKey={r=>r.id} rowClassName={r=>(r.total?'tt-total':'')+picked(r,category?.key)} isTotalRow={isTotal} onRowClick={openCategory} emptyMessage="Nothing in this date and shift."/>}
   {level>=4&&table&&<ReportSection key={'srs-table-'+id+site+slot.key+slot.siteKey+category.key} reportKey={title} dataReady={dataReady} title={'Step 4 · '+title+' · '+slotWhere+' · '+category.label}
-   stepColumnFilters={id==='equipment'} category={'operations-'+id} description={table.note||(['vehicle','equipment'].includes(id)?levels.table.rows.length+' '+noun+' in this selection.':'The lines of the report for what is open above.')}
+   stepColumnFilters={id==='equipment'} category={'operations-'+id} description={(table.note||(['vehicle','equipment'].includes(id)?levels.table.rows.length+' '+noun+' in this selection.':'The lines of the report for what is open above.'))
+    +(table.invalidMeterCount?' Negative meter differences excluded from totals ('+table.invalidMeterCount+' logbooks).':'')}
    columns={table.columns.map((text,index)=>({key:id+'-'+index,label:text,value:row=>row[index]}))} rows={table.rows} emptyMessage="No matching records or exceptions found."/>}
   {waiting&&<p role="status" className="op-load-clock">Opening Step {level}…</p>}
  </div>;

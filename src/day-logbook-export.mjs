@@ -8,27 +8,36 @@ import {downloadBlob} from './download-history.mjs';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shiftOrder=['Day','Night','Shift A','Shift B','Shift C','Shift Not Recorded'];
 
-export function withLogbookTotals(table,label){
+export function withLogbookTotals(table,label,{byShift=false}={}){
  const metrics=table.columns.flatMap((column,index)=>['KM','Running HRS','Trips'].includes(compactLogBookLabel(column))?[index]:[]);
  if(!metrics.length||!table.rows.length)return table;
- const totals=Array(table.columns.length).fill(null);
- totals[0]=label;
- totals.isTotal=true;
  const round=value=>Number(value.toFixed(3));
  const km=table.columns.indexOf('KM');
+ const trips=table.columns.indexOf('Trips');
+ const shiftColumn=table.columns.indexOf('Shift');
+ const numeric=value=>value!=null&&String(value).trim()!==''&&Number.isFinite(Number(value));
+ const invalidMeter=(row,index)=>index!==trips&&numeric(row[index])&&Number(row[index])<0;
+ const invalidMeterCount=table.rows.filter(row=>metrics.some(index=>invalidMeter(row,index))).length;
  const rows=table.rows.map(row=>{
   const detail=[...row];
-  for(const index of metrics){
-   const value=row[index];
-   if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))continue;
-   const number=index===km?round(Number(value)):Number(value);
-   detail[index]=number;
-   totals[index]=(totals[index]??0)+number;
-  }
+  if(km>=0&&numeric(row[km]))detail[km]=round(Number(row[km]));
   return detail;
  });
- for(const index of metrics)if(totals[index]!=null)totals[index]=round(totals[index]);
- return {...table,rows:[...rows,totals]};
+ const totalRow=(books,title,shift)=>{
+  const totals=Array(table.columns.length).fill(null);
+  totals[0]=title;
+  totals.isTotal=true;
+  if(shiftColumn>=0&&byShift)totals[shiftColumn]=shift+' · '+books.length+' logbooks';
+  for(const index of metrics){
+   let sum=null;
+   for(const row of books)if(numeric(row[index])&&!invalidMeter(row,index))sum=(sum??0)+Number(row[index]);
+   totals[index]=sum==null?null:round(sum);
+  }
+  return totals;
+ };
+ const shifts=byShift&&shiftColumn>=0?dayLogbookGroups(rows,shiftColumn):[];
+ const shiftTotals=shifts.map(([shift,books])=>totalRow(books,'Shift total',shift));
+ return {...table,invalidMeterCount,rows:[...rows,...shiftTotals,totalRow(rows,label,'All shifts')]};
 }
 
 // Read the entire day through the same authorized report endpoint as Step 4.
@@ -39,9 +48,9 @@ export function dayLogbookParams({date,site,id='vehicle'}){
  return new URLSearchParams({id,from:date,to:date,openSite:canonicalSiteName(site)||site,slot:'*',category:'*'});
 }
 
-function dayLogbookGroups(rows){
+function dayLogbookGroups(rows,shiftColumn=6){
  const groups=new Map();
- for(const row of rows){const shift=shiftDisplayName(row[6])||'Shift Not Recorded';if(!groups.has(shift))groups.set(shift,[]);groups.get(shift).push(row);}
+ for(const row of rows){const shift=shiftDisplayName(row[shiftColumn])||'Shift Not Recorded';if(!groups.has(shift))groups.set(shift,[]);groups.get(shift).push(row);}
  const rank=s=>shiftOrder.includes(s)?shiftOrder.indexOf(s):shiftOrder.length;
  return [...groups].sort(([a],[b])=>rank(a)-rank(b)||a.localeCompare(b));
 }
