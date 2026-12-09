@@ -125,10 +125,14 @@ for(const id of ['vehicle','equipment'])test(id+' complete day view selects all 
 
 for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
  const React={createElement:(type,props,...children)=>({type,props:{...props,children}})};
+ const table=reportId==='equipment'?
+  {columns:['Date','Opening HMR','Closing HMR','Running hours','Trips','Equipment category'],rows:[
+   [date,100,104,4,40,'Excavator'],[date,50,52,'2','30','Excavator'],[date,10,10,0,0,'Dozer'],
+  ]}:{columns,rows};
  const source=readFileSync(new URL('../src/day-logbook-view.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
  const {code}=await transformWithOxc(source,'day-logbook-view.jsx',{jsx:{runtime:'classic'}});
  let state={table:null,error:'',busy:true},effect,request;
- const Component=new Function('React','useState','useEffect','dayLogbookParams','fetch',code+';return DayLogbookView;')(React,()=>[state,next=>{state=next;}],fn=>{effect=fn;},dayLogbookParams,async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table:{columns,rows}}})};});
+ const Component=new Function('React','useState','useEffect','dayLogbookParams','fetch',code+';return DayLogbookView;')(React,()=>[state,next=>{state=next;}],fn=>{effect=fn;},dayLogbookParams,async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table}})};});
  const Section=()=>{},props={date,site,token:'test-token',reportId,ReportSection:Section,onClose(){}};
  Component(props);const cleanup=effect();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(request.options.headers.Authorization,'Bearer test-token');
@@ -139,6 +143,18 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view 
  assert.equal(section.props.exportLabel,'Export PDF / Excel');assert.equal(section.props.dataReady,true);
  assert.ok(section.props.title.includes((reportId==='equipment'?'Equipment':'Vehicle')+' Logbook Register'));
  assert.equal(section.props.category,'operations-'+reportId+'-day');
- assert.deepEqual(section.props.rows,rows);assert.deepEqual(section.props.columns.map(c=>c.value(rows[0])),rows[0]);
+ if(reportId==='equipment'){
+  const values=row=>section.props.columns.map(c=>c.value(row));
+  assert.equal(section.props.columns[5].label,'Avg trips / running hr');
+  assert.deepEqual(section.props.rows.slice(0,-1).map(values),[
+   [date,100,104,4,40,10,'Excavator'],[date,50,52,'2','30',15,'Excavator'],[date,10,10,0,0,null,'Dozer'],
+  ]);
+  const total=section.props.rows.at(-1);
+  assert.equal(total.isTotal,true);
+  assert.deepEqual(values(total),['Total (full day)',null,null,6,70,12.5,null]);
+  assert.match(section.props.description,/· 3 logbooks\./);
+ }else{
+  assert.deepEqual(section.props.rows,rows);assert.deepEqual(section.props.columns.map(c=>c.value(rows[0])),rows[0]);
+ }
  cleanup();assert.equal(request.options.signal.aborted,true);
 });
