@@ -7,6 +7,29 @@ import {downloadBlob} from './download-history.mjs';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shiftOrder=['Day','Night','Shift A','Shift B','Shift C','Shift Not Recorded'];
 
+export function withLogbookTotals(table,label){
+ const metrics=table.columns.flatMap((column,index)=>['KM','Running hours','Trips'].includes(column)?[index]:[]);
+ if(!metrics.length||!table.rows.length)return table;
+ const totals=Array(table.columns.length).fill(null);
+ totals[0]=label;
+ totals.isTotal=true;
+ const round=value=>Number(value.toFixed(3));
+ const km=table.columns.indexOf('KM');
+ const rows=table.rows.map(row=>{
+  const detail=[...row];
+  for(const index of metrics){
+   const value=row[index];
+   if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))continue;
+   const number=index===km?round(Number(value)):Number(value);
+   detail[index]=number;
+   totals[index]=(totals[index]??0)+number;
+  }
+  return detail;
+ });
+ for(const index of metrics)if(totals[index]!=null)totals[index]=round(totals[index]);
+ return {...table,rows:[...rows,totals]};
+}
+
 // Read the entire day through the same authorized report endpoint as Step 4.
 // Deliberately omit the screen's shift, asset, employee and category filters.
 export function dayLogbookParams({date,site,id='vehicle'}){

@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {dayLogbookParams} from './day-logbook-export.mjs';
+import {dayLogbookParams,withLogbookTotals} from './day-logbook-export.mjs';
 
 function equipmentDaySummary(table){
  const hoursIndex=table.columns.indexOf('Running hours'),tripsIndex=table.columns.indexOf('Trips');
@@ -38,7 +38,7 @@ export default function DayLogbookView({date,site,token,ReportSection,onClose,re
   const params=dayLogbookParams({date,site,id});params.set('slot',date+'|*');
   fetch('/api/reports/operations/steps?'+params,{headers:{Authorization:'Bearer '+token},signal:controller.signal})
    .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||'Day logbooks could not be loaded.');const table=body.levels?.table;if(!Array.isArray(table?.rows)||!Array.isArray(table?.columns))throw Error('The day report was incomplete. Please try again.');return table;})
-   .then(table=>{if(!controller.signal.aborted)setState({table:id==='equipment'?equipmentDaySummary(table):table,error:'',busy:false});})
+   .then(table=>{if(!controller.signal.aborted)setState({table:id==='equipment'?equipmentDaySummary(table):withLogbookTotals(table,'Total (full day)'),error:'',busy:false});})
    .catch(error=>{if(!controller.signal.aborted)setState({table:null,error:error.message,busy:false});});
   return()=>controller.abort();
  },[date,site,token,id]);

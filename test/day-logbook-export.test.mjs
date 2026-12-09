@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dayLogbookParams,dayLogbookHtml,dayLogbookSheets,downloadDayLogbookExcel,exportDayLogbooks} from '../src/day-logbook-export.mjs';
+import {dayLogbookParams,dayLogbookHtml,dayLogbookSheets,downloadDayLogbookExcel,exportDayLogbooks,withLogbookTotals} from '../src/day-logbook-export.mjs';
 import {stepItems,stepLevels} from '../src/saved-report-steps-model.mjs';
 import {readFileSync} from 'node:fs';
 import {transformWithOxc} from 'vite';
@@ -88,12 +88,13 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  const source=readFileSync(new URL('../src/saved-report-steps.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'saved-report-steps.jsx',{jsx:{runtime:'classic'}});
  const grid={lines:[]};let gridProps;
- const create=new Function('React','StepBackButton','DateShiftGrid','dateShiftGrid','dateShiftExport','dateLine','siteDateLine','EVERY','countLabel',code+';return SavedReportSteps;');
+ const create=new Function('React','StepBackButton','DateShiftGrid','dateShiftGrid','dateShiftExport','dateLine','siteDateLine','EVERY','countLabel','withLogbookTotals',code+';return SavedReportSteps;');
  const Grid=()=>{};
- const Component=create(React,()=>{},Grid,()=>grid,()=>({rows:[],columns:[]}),()=>{},()=>{},'*',()=> 'Log books');
+ const Component=create(React,()=>{},Grid,()=>grid,()=>({rows:[],columns:[]}),()=>{},()=>{},'*',()=> 'Log books',withLogbookTotals);
  const chosen={date,site,key:date+'|Shift A|jayant ob',count:256};let exported,viewed;
  const props={id:'vehicle',title:'Vehicle Logbook Register',period:date,levels:{sites:{rows:[]},slots:{rows:[chosen]}},answered:{site:'*'},open:{site:'*'},onOpen(){},ReportSection:()=>{},dataReady:true,onExportDay:r=>{exported=r;},onViewDay:r=>{viewed=r;}};
- const find=node=>{if(!node||typeof node!=='object')return;if(node.type===Grid)gridProps=node.props;for(const child of node.props?.children?.flat(Infinity)||[])find(child);};
+ let step4;
+ const find=node=>{if(!node||typeof node!=='object')return;if(node.type===Grid)gridProps=node.props;if(node.props?.title?.startsWith('Step 4'))step4=node.props;for(const child of node.props?.children?.flat(Infinity)||[])find(child);};
  find(Component(props));
  const render=gridProps.dayColumns[0].render;
  const findButton=node=>node?.type==='button'?node:(node?.props?.children?.flat(Infinity)||[]).map(findButton).find(Boolean);
@@ -109,6 +110,16 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  const equipmentButton=gridProps.lineAction({list:[chosen]});
  assert.equal(equipmentButton.props.children[0],'View all categories');
  assert.equal(equipmentButton.props.disabled,false);equipmentButton.props.onClick();assert.equal(viewed,chosen);
+ const open={site,slot:{key:date+'|Shift A',label:'Shift A'},category:{key:'*',label:'All categories'}};
+ const table={columns:['Date','Opening KMR','Closing KMR','KM','Running hours','Trips'],rows:[
+  [date,265160.7,265199.4,38.70000000001164,6,16],[date,93752.2,93849.6,97.40000000000873,6,10],[date,0,0,null,0,22],
+ ]};
+ find(Component({...props,open,answered:open,levels:{...props.levels,categories:{rows:[]},table}}));
+ const values=row=>step4.columns.map(column=>column.value(row));
+ assert.equal(step4.rows.length,4);
+ assert.equal(values(step4.rows[0])[3],38.7);
+ assert.equal(step4.rows[3].isTotal,true);
+ assert.deepEqual(values(step4.rows[3]),['Total (selection)',null,null,136.1,12,48]);
 });
 
 for(const id of ['vehicle','equipment'])test(id+' complete day view selects all 769 books across every shift and category, and no other date or site',()=>{
@@ -132,7 +143,7 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view 
  const source=readFileSync(new URL('../src/day-logbook-view.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
  const {code}=await transformWithOxc(source,'day-logbook-view.jsx',{jsx:{runtime:'classic'}});
  let state={table:null,error:'',busy:true},effect,request;
- const Component=new Function('React','useState','useEffect','dayLogbookParams','fetch',code+';return DayLogbookView;')(React,()=>[state,next=>{state=next;}],fn=>{effect=fn;},dayLogbookParams,async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table}})};});
+ const Component=new Function('React','useState','useEffect','dayLogbookParams','withLogbookTotals','fetch',code+';return DayLogbookView;')(React,()=>[state,next=>{state=next;}],fn=>{effect=fn;},dayLogbookParams,withLogbookTotals,async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table}})};});
  const Section=()=>{},props={date,site,token:'test-token',reportId,ReportSection:Section,onClose(){}};
  Component(props);const cleanup=effect();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(request.options.headers.Authorization,'Bearer test-token');
@@ -154,7 +165,10 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view 
   assert.deepEqual(values(total),['Total (full day)',null,null,6,70,12.5,null]);
   assert.match(section.props.description,/· 3 logbooks\./);
  }else{
-  assert.deepEqual(section.props.rows,rows);assert.deepEqual(section.props.columns.map(c=>c.value(rows[0])),rows[0]);
+  assert.deepEqual(section.props.rows.slice(0,-1),rows);
+  const total=section.props.rows.at(-1);
+  assert.equal(total.isTotal,true);
+  assert.deepEqual(section.props.columns.map(c=>c.value(total)),['Total (full day)',null,null,null,null,null,null,30]);
  }
  cleanup();assert.equal(request.options.signal.aborted,true);
 });
