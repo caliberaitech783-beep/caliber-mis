@@ -1,3 +1,4 @@
+import {dashboardActiveBooks as activeBatchBooks} from './dashboard-active-books.mjs';
 import {assignmentWindows,logBookAssignment} from '../../shared/log-book-transfers.mjs';
 import {transferForAsset} from '../../shared/equipment-transfer-history.mjs';
 import {idleShiftHours} from '../../shared/breakdown-hours-source.mjs';
@@ -65,7 +66,7 @@ export async function fleetRows(client,batch){
 }
 // The batch's saved LMV cards: LMV cards of its site, date and shift.
 export async function batchLmvRecords(client,batch){
- const {rows}=await client.query("SELECT id,book_no,book_type,data,revision FROM mis_log_books WHERE book_type='lmv' AND book_date=$1 AND deleted_at IS NULL ORDER BY id",[batch.report_date]);
+ const {rows}=await client.query(`SELECT id,book_no,book_type,data,revision FROM mis_log_books WHERE book_type='lmv' AND book_date=$1 AND deleted_at IS NULL AND ${await activeBatchBooks(client)} ORDER BY id`,[batch.report_date]);
  return rows.filter(record=>canonicalSiteName(record.data?.location)===canonicalSiteName(batch.site)&&vlbRecordScope(record.data).shift===batch.shift);
 }
 export async function batchDlbRecords(client,batch){

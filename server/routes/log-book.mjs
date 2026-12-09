@@ -1,3 +1,4 @@
+import {dashboardActiveBooks as activeBatchBooks} from '../rules/dashboard-active-books.mjs';
 import {validShiftHours,isJayantSecondShift,isJayantSite} from '../../shared/site-shift-hours.mjs';
 import {sendJsonInChunks} from '../services/chunked-json.mjs';
 import {readReportBreakdowns} from '../rules/report-pulse-breakdowns.mjs';
@@ -359,7 +360,7 @@ export async function insertLogBook(client,kind,data,requestKey,createdBy,batchO
        let meterBatch=null;
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,createdBy,undefined,{adding:true});await assertSingleVlbCardPerShift(client,data,{batch,actor:createdBy});}
        else if(kind==='equipment')meterBatch=await assertElbBatchWrite(client,data,{adding:true});
-       else if(kind==='lmv')await assertLmvBatchWrite(client,data);
+       else if(kind==='lmv'){const batch=await assertLmvBatchWrite(client,data);if(batch)data.batchId=batch.id;}
        await assertCombinedShiftMeters(client,kind,data,null,meterBatch);
        const id=(await client.query("SELECT nextval(pg_get_serial_sequence('mis_log_books','id')) AS id")).rows[0].id;
        const bookNo=kind==='vehicle'?await allocateVlbCardNumber(client,data):formatBookNumber(kind,data.bookDate,(await client.query('INSERT INTO mis_log_book_counters(book_type,book_date,last_number) VALUES($1,$2,1) ON CONFLICT(book_type,book_date) DO UPDATE SET last_number=mis_log_book_counters.last_number+1 RETURNING last_number',[kind,data.bookDate])).rows[0].last_number);
@@ -739,7 +740,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      if(req.query.saveReference!==undefined){
       const reference=String(req.query.saveReference);
       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference))return res.status(400).json({error:'Invalid save reference.'});
-      const record=(await pool.query('SELECT id,book_no,book_type,data,revision,created_at,updated_at FROM mis_log_books WHERE request_key=$1 AND created_by=$2 AND book_type=$3 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[reference,req.session.login||req.session.name,req.params.kind])).rows[0];
+      const record=(await pool.query(`SELECT id,book_no,book_type,data,revision,created_at,updated_at FROM mis_log_books WHERE ${req.params.kind==='lmv'?await activeBatchBooks(pool):'TRUE'} AND request_key=$1 AND created_by=$2 AND book_type=$3 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$`,[reference,req.session.login||req.session.name,req.params.kind])).rows[0];
       const visible=record&&siteAllowed(req.logBookScope,record.data?.location);
       if(visible&&Array.isArray(record.data?.manualAttachments))record.data={...record.data,manualAttachments:record.data.manualAttachments.map(({data,...file})=>file)};
       return res.set('Cache-Control','no-store').json({saveReference:reference,records:visible?[req.params.kind==='vehicle'?linkVlbTripHandovers([record])[0]:record]:[],nextCursor:null});
@@ -751,7 +752,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      const filters=savedLogBookFilters(req.query);
      if(filters.location)requireLogBookSite(req.logBookScope,filters.location);
      const permittedSites=await filterLogBookSites(pool,filters.location?{sites:[canonicalSiteName(filters.location)]}:req.logBookScope);
-     const {rows}=await pool.query(`SELECT id,book_no,book_type,CASE WHEN jsonb_typeof(data->'manualAttachments')='array' THEN jsonb_set(data,'{manualAttachments}',(SELECT COALESCE(jsonb_agg(file-'data'),'[]'::jsonb) FROM jsonb_array_elements(data->'manualAttachments') file)) ELSE data END AS data,created_at,updated_at,revision FROM mis_log_books WHERE deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND book_type=$1 AND ($2::bigint IS NULL OR id<$2::bigint) AND ($3::text[] IS NULL OR site=ANY($3::text[])) AND ($4::text IS NULL OR book_no ILIKE $4 OR data->>'door' ILIKE $4 OR data->>'employeeName' ILIKE $4 OR data->>'caliberId' ILIKE $4 OR data->>'aFormNo' ILIKE $4 OR data->>'jobCardNo' ILIKE $4 OR site ILIKE $4) AND ($5::date IS NULL OR book_date>=$5::date) AND ($6::date IS NULL OR book_date<=$6::date) AND ($7::bigint IS NULL OR asset_id=$7::bigint) ORDER BY id ${first?'ASC':'DESC'} LIMIT ${first||last?'1':'101'}`,[req.params.kind,before||null,permittedSites,filters.search,filters.from,filters.to,assetId||null]);
+     const {rows}=await pool.query(`SELECT id,book_no,book_type,CASE WHEN jsonb_typeof(data->'manualAttachments')='array' THEN jsonb_set(data,'{manualAttachments}',(SELECT COALESCE(jsonb_agg(file-'data'),'[]'::jsonb) FROM jsonb_array_elements(data->'manualAttachments') file)) ELSE data END AS data,created_at,updated_at,revision FROM mis_log_books WHERE deleted_at IS NULL AND ${req.params.kind==='lmv'?await activeBatchBooks(pool):'TRUE'} AND book_date>=$$2026-11-01$$ AND book_type=$1 AND ($2::bigint IS NULL OR id<$2::bigint) AND ($3::text[] IS NULL OR site=ANY($3::text[])) AND ($4::text IS NULL OR book_no ILIKE $4 OR data->>'door' ILIKE $4 OR data->>'employeeName' ILIKE $4 OR data->>'caliberId' ILIKE $4 OR data->>'aFormNo' ILIKE $4 OR data->>'jobCardNo' ILIKE $4 OR site ILIKE $4) AND ($5::date IS NULL OR book_date>=$5::date) AND ($6::date IS NULL OR book_date<=$6::date) AND ($7::bigint IS NULL OR asset_id=$7::bigint) ORDER BY id ${first?'ASC':'DESC'} LIMIT ${first||last?'1':'101'}`,[req.params.kind,before||null,permittedSites,filters.search,filters.from,filters.to,assetId||null]);
      const more=rows.length>100;const records=req.params.kind==='vehicle'?await withVlbTripHandovers(pool,rows.slice(0,100),permittedSites):rows.slice(0,100);res.set('Cache-Control','no-store').json({records,nextCursor:more?String(rows[99].id):null});
    }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}
  });
@@ -843,7 +844,11 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,req.session.login||req.session.name,req.params.id);await assertSingleVlbCardPerShift(client,data,{recordId:req.params.id,batch,actor:req.session.login||req.session.name});}
        else if(kind==='lmv'){
          if(twoStageEnabled()&&prior&&vlbBatchScope(vlbRecordScope(prior))!==vlbBatchScope(vlbRecordScope(data)))fail('An existing LMV must stay in its original batch.',409);
-         await assertLmvBatchWrite(client,data);
+         const visible=await client.query(`SELECT id FROM mis_log_books WHERE id=$1 AND ${await activeBatchBooks(client)}`,[req.params.id]);
+         if(!visible.rows.length)fail('This LMV entry belongs to a deleted batch and is no longer active.',409);
+         const batch=await assertLmvBatchWrite(client,data);
+         if(batch&&prior?.batchId&&String(prior.batchId)!==String(batch.id))fail('An existing LMV must stay in its original batch.',409);
+         if(batch)data.batchId=batch.id;
        }else if(kind==='equipment'){
          const priorBatch=prior&&await assertElbBatchWrite(client,prior);
          const batch=await assertElbBatchWrite(client,data);meterBatch=batch;
