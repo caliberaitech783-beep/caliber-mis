@@ -61,7 +61,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
   if(!ready){setError('Nothing is changed yet. Correct a value of the saved card first, then save.');return;}
   setBusy(true);setError('');
   try{
-   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason:REQUEST_CORRECTION_REASON,evidence:requestCorrectionSource(scan.pages.length>0),requestKey})});
+   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason:REQUEST_CORRECTION_REASON,evidence:requestCorrectionSource(scan.pages.length>0),source:'request-correction',requestKey})});
    onSaved?.(saved);
   }catch(e){setError(e.message||'The correction could not be saved.');}
   finally{setBusy(false);}
@@ -113,7 +113,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
    </fieldset>
    {error&&<p className="scan-error" role="alert">{error}</p>}
    <div className="scan-actions scan-entry-footer"><button type="button" className="scan-correction-save" disabled={busy} onClick={save}>{busy?'Saving…':'Save '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button><button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
-   <p className="scan-correction-note">No OTP is asked. No remark is asked. Your login, the date and time and the old and new values are recorded. A day already approved by HR stays locked and refuses the change.</p>
+   <p className="scan-correction-note">No OTP is asked. No remark is asked. Your login, the date and time and the old and new values are recorded. A card of a day already approved by HR is corrected here too, without the Director's OTP; its date, site and machine cannot change.</p>
   </>}
  </div></div>;
 }

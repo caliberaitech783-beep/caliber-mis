@@ -19,6 +19,7 @@ import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,FROZEN_HELP,isFrozenLevel,ALL
  UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage,knownSites,withNoWorkDays,noBatchDates,markNoWorkDay,noWorkSignature,indiaDate} from '../../shared/attendance-approval.mjs';
 import {VTC_TRAINING_REASON,OD_REASON} from '../../shared/vtc-training.mjs';
 
+export const ATTENDANCE_CARD_CORRECTION_SETTING='mis.card_correction';
 const LOCK_GUARD=`
  CREATE OR REPLACE FUNCTION mis_attendance_day_locked(p_site TEXT,p_date DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
   $f$SELECT EXISTS(SELECT 1 FROM mis_attendance_locked_sites WHERE site=lower(btrim(p_site)) AND book_date=p_date)$f$;
@@ -29,6 +30,15 @@ const LOCK_GUARD=`
   IF TG_TABLE_NAME='mis_shift_attendance' AND current_setting('mis.director_otp_change',true)='1' THEN
    IF TG_OP='DELETE' THEN RETURN OLD; END IF;
    RETURN NEW;
+  END IF;
+  -- Request correction (user, 8 Dec 2026: "Dont ask OTP for Only correction Only"): the one-card correction made from the
+  -- Request correction panel saves on a frozen day without the Director's OTP. Only in the transaction that says so
+  -- (vlb-card-correction.mjs), only a saved card's content: its site, date, machine and deletion stay locked.
+  IF TG_OP='UPDATE' AND TG_TABLE_NAME='mis_log_books' AND current_setting('mis.card_correction',true)='1' THEN
+   IF NEW.site IS NOT DISTINCT FROM OLD.site AND NEW.book_date IS NOT DISTINCT FROM OLD.book_date
+      AND NEW.asset_id IS NOT DISTINCT FROM OLD.asset_id AND NEW.deleted_at IS NOT DISTINCT FROM OLD.deleted_at THEN
+    RETURN NEW;
+   END IF;
   END IF;
   -- A card's own content, site, date, machine or deletion is what a lock keeps; housekeeping columns (a search key
   -- filled in later, a counter) may still be written.
@@ -101,6 +111,8 @@ export const ATTENDANCE_APPROVAL_SCHEMA=`
   marked_by TEXT NOT NULL,marked_name TEXT,marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),removed_at TIMESTAMPTZ,removed_by TEXT,removed_reason TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS mis_attendance_no_work_live ON mis_attendance_no_work(site_key,book_date) WHERE removed_at IS NULL;
  ${LOCK_GUARD}`;
+// The guard alone, for the tests of the routes it stops or lets through.
+export const ATTENDANCE_LOCK_GUARD=LOCK_GUARD;
 
 const REASON_WAIT_MINUTES=30;
 const SEND_PER_RUN=300;

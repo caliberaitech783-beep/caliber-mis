@@ -295,6 +295,12 @@ export function registerCardCorrection(app,{pool,protect}){
    const actor=await vlbBatchActor(client,req.session);
    if(!actor.mis&&!isMisAdministrator(req.session))fail('Only MIS corrects a card in a closed batch.',403);
    await client.query('BEGIN');
+   // User, 8 Dec 2026 ("Dont ask OTP for Only correction Only"): a correction made from the Request correction panel saves on
+   // a day frozen by attendance approval, without the Director's OTP. The transaction says so to the lock trigger
+   // (mis_attendance_lock_guard); the card's site, date, machine and deletion stay locked. The Correct buttons of VLB
+   // Manual and OT review do not say so and are refused on a frozen day, as before.
+   const fromPanel=clean(body.source,40)==='request-correction';
+   if(fromPanel)await client.query("SELECT set_config('mis.card_correction','1',true)");
    const row=(await client.query("SELECT id,book_no,book_type,site,data,revision FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",[id])).rows[0];
    if(!row||!CORRECTION_METERS[row.book_type])fail('That saved log book card was not found.',404);
    const kind=row.book_type;
@@ -308,13 +314,15 @@ export function registerCardCorrection(app,{pool,protect}){
    if(problems.length)fail(problems.join(' '));
    if(kind==='vehicle'&&newRulesApply(next)&&done.some(change=>METERS.includes(change.field)))await assertMeterContinuity(client,{...next,assetId:next.assetId},{recordId:row.id});
    const at=new Date().toISOString(),by=actor.login;
-   next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision}];
+   // Kept on the card: the correction was made while the day was frozen by attendance approval.
+   const approvedDay=fromPanel&&await tableReady(client,'mis_attendance_locked_sites')&&(await client.query('SELECT 1 FROM mis_attendance_locked_sites WHERE site=lower(btrim($1)) AND book_date=$2::date',[row.site,clean(next.bookDate,10)])).rows.length>0;
+   next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision,...(approvedDay?{approvedDay:true}:{})}];
    const saved=(await client.query('UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 AND revision=$3 RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[JSON.stringify(next),row.id,row.revision])).rows[0];
    if(!saved)fail(`${row.book_no} changed while it was being corrected. Reload it and correct again.`,409);
    const batch=await cardBatch(client,row);
    if(batch){
     if(batch.table)await client.query(`UPDATE ${batch.table} SET snapshot=$2::jsonb WHERE logbook_id=$1`,[row.id,JSON.stringify(saved)]);
-    await auditVlbBatch(client,{id:batch.id},by,'card_corrected',{logbookId:row.id,bookNo:row.book_no,reason,evidence,changes:done});
+    await auditVlbBatch(client,{id:batch.id},by,'card_corrected',{logbookId:row.id,bookNo:row.book_no,reason,evidence,changes:done,...(approvedDay?{approvedDay:true}:{})});
     // A VLB card whose trips changed after Lock VLB: the batch's machine trips follow it, and the batch stays as it is.
     if(kind==='vehicle'&&touched.rows&&await tableReady(client,'mis_vlb_batch_machines')&&(await client.query('SELECT 1 FROM mis_vlb_batch_machines WHERE batch_id=$1 LIMIT 1',[batch.id])).rows.length){
      const whole=(await client.query('SELECT * FROM mis_vlb_batches WHERE id=$1',[batch.id])).rows[0];
