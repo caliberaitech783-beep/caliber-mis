@@ -25,7 +25,7 @@ const fixture=async()=>{
  const salary=createSalary({pool,roster,approvers,now:()=>clock.now,readIndex:async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))})});
  const approval=createSalaryApproval({pool,salary,roster,approvers,now:()=>clock.now,deliverOtp:async({logins,otp})=>{otps.push({logins,otp});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  const u=(login,name)=>({login,name,administrator:false});
- const who={office:u('office.hr','Office HR'),vinod:u('vinodpinjarkar','Vinod Pinjarkar'),virat:u('viratsing','Virat Sing'),mohit:u('mohitchadda','Mohit Chadda'),rahul:u('rahulchadda','Rahul Chadda')};
+ const who={office:u('office.hr','Office HR'),vinod:u('vinodpinjarkar','Vinod Pinjarkar'),virat:u('viratsingh','Virat Singh'),mohit:u('mohitchadda','Mohit Chadda'),rahul:u('rahulchadda','Rahul Chadda')};
  const at={site:'Majri OC',month:'2026-11',scheme:'FIX'};
  await salary.masterSave({site:'Majri OC',lines:MASTER,user:who.office});
  const save=async()=>(await salary.save({...at,payDate:'2026-12-02',user:who.office})).calcNo;
@@ -34,7 +34,7 @@ const fixture=async()=>{
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
 
 test('the six named logins: RHR and Director at every location, on top of the levels',()=>{
- assert.deepEqual(NAMED_RHR,['vinodpinjarkar','viratsing','rohitkarade']);
+ assert.deepEqual(NAMED_RHR,['vinodpinjarkar','viratsingh','rohitkarade']);
  assert.deepEqual(NAMED_DIRECTORS,['mohitchadda','manishchadda','rahulchadda']);
  assert.equal(SALARY_HOLD_LOGINS.length,6);
  for(const site of ['Majri OC','Jayant OB','Sasti OB']){

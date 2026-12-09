@@ -42,7 +42,7 @@ const rupees=value=>'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 // Salary Processing › Bank file. It gives no view of the salary: only the bank files (shared/salary-bank.mjs).
 // Owner, 1 Dec 2026 (HR Pulse › Payroll Management › Salary Hold): these Pulse logins are the RHR and the Directors of
 // the salary sheet at every location, on top of Levels 3 and 4 of Masters › Attendance Approval (Trip Cards).
-export const NAMED_RHR=Object.freeze(['vinodpinjarkar','viratsing','rohitkarade']);
+export const NAMED_RHR=Object.freeze(['vinodpinjarkar','viratsingh','rohitkarade']);
 export const NAMED_DIRECTORS=Object.freeze(['mohitchadda','manishchadda','rahulchadda']);
 export const SALARY_HOLD_LOGINS=Object.freeze([...NAMED_RHR,...NAMED_DIRECTORS]);
 // The Directors of a location: Level 4 there, and the named Directors.

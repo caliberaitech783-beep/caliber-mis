@@ -1,5 +1,6 @@
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {shiftDisplayName} from '../shared/shift-master.mjs';
+import {compactLogBookLabel} from '../shared/log-book-labels.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {chooseSaveTarget,saveToTarget,saveOutcomeMessage} from './save-as.mjs';
 import {downloadBlob} from './download-history.mjs';
@@ -8,7 +9,7 @@ const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 const shiftOrder=['Day','Night','Shift A','Shift B','Shift C','Shift Not Recorded'];
 
 export function withLogbookTotals(table,label){
- const metrics=table.columns.flatMap((column,index)=>['KM','Running hours','Trips'].includes(column)?[index]:[]);
+ const metrics=table.columns.flatMap((column,index)=>['KM','Running HRS','Trips'].includes(compactLogBookLabel(column))?[index]:[]);
  if(!metrics.length||!table.rows.length)return table;
  const totals=Array(table.columns.length).fill(null);
  totals[0]=label;

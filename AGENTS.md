@@ -19,6 +19,16 @@ Asked on 9 December 2026, on Jayant door 220, 1 Dec, Form 2943 (Shift A ticked, 
 - A card already stopped is judged again when it is opened or saved; nothing is scanned again.
 - `test/pulse-errors-paper-shift.test.mjs` checks it.
 
+# Drill machines are out of ELB (9 December 2026)
+
+Asked on 9 December 2026 (System Development point 1.1, with LDM-28, LDM-33, LDM-34 and LDM-35 showing in ELB Manual at Dudhichua East): "Remove all drill machines from the ELB section. Drill entries are now made separately in DLB." The user chose the rule in the code over transferring each drill on Machine Roster.
+
+- A machine that reads as a drill (`isDrillMachine` in `shared/drill-log-book.mjs`: drill, drilling, drill rig or blast hole in its group, name, make or model) belongs to DLB by itself, with no transfer and no OTP, when Pulse keeps it as Equipment or with no category (`isDrillByItself`, `misBook` in `shared/equipment-kind.mjs`). This replaces "a drill not transferred is still counted by its Pulse category".
+- So it is out of ELB wherever the book is decided: the ELB door list and door search, the ELB fleet list, scanning, and the save, which refuses it by name and says to enter it in the Drill Log Book. Batch close asks no ELB answer for it (a Drill Log Book is still optional), and Machine Roster and fleet reconciliation count it under DLB.
+- A transfer on Machine Roster still wins. A machine taken for a drill only by its name is transferred to ELB there. A drill Pulse keeps as Vehicle or LMV stays in that book. These two are the build's choices.
+- Saved ELB cards of drills are not changed or moved to DLB; Machine Category Re-check lists them, and one saved again is refused.
+- Nothing is sent to Pulse, HR Pulse or ERP. `test/category-transfer.test.mjs` checks it.
+
 # LMV faulty-meter OTP lasts 30 days for one door (8 December 2026)
 
 Owner: after one faulty-meter OTP for an LMV door, "he should not get any OTP till one month" and may change that faulty meter for the same door.
@@ -1357,7 +1367,7 @@ Asked on 7 December 2026: four categories, VLB, ELB, LMV and DLB (VLB and ELB 8 
 - **The OTP is site-wise** (owner's list, 8 Dec 2026: "set this number for OTP - for Vehicle transfer site wise"): Majri, Sasti, Dhoptala, Dudhichua East, Dudhichua (West), Jayant and Gauri Pauni each have one mobile number in `server/rules/category-transfer-otp-routing.mjs` (Majri's changed the same day, from Vishal Patel's to Sakib Chaus's). It goes on Telegram to the MIS logins registered with that number in Login Details; if none has connected Telegram, on WhatsApp to the number. A site not on the list (Lalpeth) keeps the login `nitish`, Telegram only (`CATEGORY_TRANSFER_APPROVER` names another). One request holds machines of one OTP number; others are refused ("one site at a time"). Change a number only on the owner's word.
 - The move is `misCategory` on the Equipment master record. Pulse's own category is never changed and nothing is sent to Pulse, HR Pulse or ERP. It wins over Pulse's category wherever the book is decided (cards, door lists, machine roster of a batch, DLB rigs), also after a later correction in Pulse. A database trigger keeps it through every rewrite of the record. A machine removed in Pulse and added again loses it.
 - It takes effect at once, for every date: saved cards are not changed, and Machine Category Re-check lists those that no longer fit. The 8 / 12 hours are shown, not enforced by this feature; the shift rules above are unchanged.
-- A drill not transferred is still counted by its Pulse category (usually ELB). Automation Centre line A33 (`category-transfer-otp`).
+- A drill is in DLB by itself, with no transfer (9 Dec 2026, section "Drill machines are out of ELB"); until then a drill not transferred was counted by its Pulse category, usually ELB. Automation Centre line A33 (`category-transfer-otp`).
 - `shared/category-transfer.mjs`, `server/routes/category-transfer.mjs`, `src/category-transfer.jsx`; `test/category-transfer.test.mjs` checks it.
 
 # A report sent as a link opens only after a Pulse-II sign-in (7 December 2026)
