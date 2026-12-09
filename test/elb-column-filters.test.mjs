@@ -1,3 +1,4 @@
+import {withLogbookTotals} from '../src/day-logbook-export.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -34,17 +35,18 @@ async function compile(source,name,scope){
  return new Function(...Object.keys(scope),code+';return '+name)(...Object.values(scope));
 }
 
-test('only the ELB detail step enables column dropdowns and preserves every row and column',async()=>{
+test('only ELB enables column dropdowns; detail rows and columns survive with vehicle and equipment totals',async()=>{
  const text=readFileSync(new URL('../src/saved-report-steps.jsx',import.meta.url),'utf8');
  const Section=()=>null,empty={rows:[],total:null};
- const Steps=await compile(text.slice(text.indexOf('const day=')),'SavedReportSteps',{React,StepBackButton:()=>null,DateShiftGrid:()=>null,dateShiftGrid:()=>({}),dateShiftExport:()=>empty,dateLine:()=>{},siteDateLine:()=>{},EVERY:'*',countLabel:()=> 'Log books'});
+ const Steps=await compile(text.slice(text.indexOf('const day=')),'SavedReportSteps',{React,withLogbookTotals,StepBackButton:()=>null,DateShiftGrid:()=>null,dateShiftGrid:()=>({}),dateShiftExport:()=>empty,dateLine:()=>{},siteDateLine:()=>{},EVERY:'*',countLabel:()=> 'Log books'});
  for(const id of ['equipment','vehicle','daily','lmv']){
   const columns=['Site','Employee','Trips','Remarks'],rows=[['Jayant OC','Operator',27,'Waiting']];
   const open={site:'*',slot:{key:'*'},category:{key:'*',label:'All categories'}};
   const tree=Steps({id,title:'Register',period:'November',levels:{sites:empty,slots:empty,categories:empty,table:{columns,rows}},answered:open,open,onOpen:()=>{},ReportSection:Section});
   const sections=nodes(tree,Section),detail=sections.at(-1);
   assert.equal(detail.props.stepColumnFilters,id==='equipment',id);
-  assert.equal(detail.props.rows,rows);assert.deepEqual(detail.props.columns.map(c=>c.label),columns);
+  assert.deepEqual(detail.props.rows,['vehicle','equipment'].includes(id)?withLogbookTotals({columns,rows},'Total (selection)').rows:rows);assert.deepEqual(detail.props.columns.map(c=>c.label),columns);
+  assert.deepEqual(rows,[['Jayant OC','Operator',27,'Waiting']],'rendering totals never changes the detail source');
   assert.ok(sections.slice(0,-1).every(s=>!s.props.stepColumnFilters));
  }
 });
