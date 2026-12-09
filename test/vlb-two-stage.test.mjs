@@ -213,7 +213,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal((await call('/api/log-books/lmv/'+savedLmv.data.id,'DELETE',{revision:savedLmv.data.revision})).status,409);
  assert.ok(lockedDlb.data.vlb_locked_at);assert.ok(lockedDlb.data.dlb_locked_at);assert.equal(lockedDlb.data.canClose,true);assert.equal(lockedDlb.data.canContinue,false);
  assert.deepEqual(lockedDlb.data.machines.map(m=>[m.label,m.trips,m.sourceCards]),[['VPC-019',8,1],['VPC-077',4,1]]);
- assert.deepEqual(lockedDlb.data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0]],'manual ELB contains loaders and unused site equipment');
+ assert.deepEqual(lockedDlb.data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0]],'manual ELB contains loaders and unused ELB equipment; the drill belongs to DLB');
  assert.equal(lockedDlb.data.fleetProgress.total,3);
  // The batch page reads the batch every 10 s. A read writes the machine list only when a machine is
  // missing from it, in one statement, and uses one connection that it always returns.
