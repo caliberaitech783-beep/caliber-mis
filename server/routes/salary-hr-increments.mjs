@@ -22,7 +22,8 @@ export function createSalaryHrIncrements({hr = null, now = () => Date.now(), cac
     try { return await promise; } catch (error) { throw fail(502, error?.message || 'HR Pulse did not answer.'); }
   }
   // ref: the sheet's place (site, month, scheme), the same for every save and re-run of it.
-  const claim = ({ref, month, numbers}) => { cache.delete(month); return hr.claimIncrementArrears({action: 'claim', calcNo: ref, month, numbers}); };
-  const release = ({ref, month, numbers = []}) => { cache.delete(month); return hr.claimIncrementArrears({action: 'release', calcNo: ref, month, numbers}); };
+  const claim = ({ref, month, ids}) => { cache.delete(month); return hr.claimIncrementArrears({action: 'claim', calcNo: ref, month, ids}); };
+  // release: {ids} frees those lines, {keep} every line of the sheet but those.
+  const release = ({ref, month, ids, keep}) => { cache.delete(month); return hr.claimIncrementArrears({action: 'release', calcNo: ref, month, ...(ids ? {ids} : {keep: keep || []})}); };
   return {arrears, claim, release, connected};
 }

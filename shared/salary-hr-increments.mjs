@@ -21,9 +21,10 @@ const rupees = value => Math.round((Number(value) || 0) * 100) / 100;
 export function incrementArrearsByNumber(body) {
   const out = new Map();
   for (const row of Array.isArray(body?.arrears) ? body.arrears : []) {
-    const key = number(row?.number), amount = rupees(row?.amount);
-    if (!key || !(amount > 0)) continue;
-    const line = {no: text(row.no).slice(0, 40), amount, pf: rupees(row.pf), arrearFrom: text(row.arrearFrom).slice(0, 10), effectiveMonth: text(row.effectiveMonth).slice(0, 7)};
+    const key = number(row?.number), amount = rupees(row?.amount), id = text(row?.id).slice(0, 36);
+    // Without its line id an arrear cannot be taken in HR Pulse, so it is not paid here (paid once).
+    if (!key || !id || !(amount > 0)) continue;
+    const line = {id, no: text(row.no).slice(0, 40), amount, pf: rupees(row.pf), arrearFrom: text(row.arrearFrom).slice(0, 10), effectiveMonth: text(row.effectiveMonth).slice(0, 7)};
     const had = out.get(key) || {amount: 0, pf: 0, lines: []};
     out.set(key, {amount: rupees(had.amount + line.amount), pf: rupees(had.pf + line.pf), lines: [...had.lines, line]});
   }

@@ -8,10 +8,11 @@ import {createSalary} from '../server/routes/salary.mjs';
 import {createSalaryHrIncrements} from '../server/routes/salary-hr-increments.mjs';
 
 const FEED={month:'2026-11',arrears:[
- {number:'CMPL8812',no:'INC/26-27/000001',amount:1800,pf:216,arrearFrom:'2026-09-01',effectiveMonth:'2026-11'},
- {number:'08812',no:'INC/26-27/000004',amount:200.5,pf:24.06,arrearFrom:'2026-10-01',effectiveMonth:'2026-11'},
- {number:'2602',no:'INC/26-27/000002',amount:0,pf:0},
- {number:'',no:'x',amount:500}]};
+ {id:'a0000000-0000-4000-8000-000000000001',number:'CMPL8812',no:'INC/26-27/000001',amount:1800,pf:216,arrearFrom:'2026-09-01',effectiveMonth:'2026-11'},
+ {id:'a0000000-0000-4000-8000-000000000004',number:'08812',no:'INC/26-27/000004',amount:200.5,pf:24.06,arrearFrom:'2026-10-01',effectiveMonth:'2026-11'},
+ {id:'a0000000-0000-4000-8000-000000000002',number:'2602',no:'INC/26-27/000002',amount:0,pf:0},
+ {number:'3301',no:'no id: not paid here',amount:700},
+ {id:'a0000000-0000-4000-8000-000000000003',number:'',no:'x',amount:500}]};
 
 test('the arrears by number, two increments of one person added; they become the month\'s arrear',()=>{
  const due=incrementArrearsByNumber(FEED);
@@ -40,7 +41,7 @@ test('the sheet pays the arrear and its EPF; HR Pulse not answering stops the sa
  const roster={monthLocked:async()=>'locked',siteRoster:async({site,month})=>({site,month,locked:true,lockedAt:'2026-12-01T10:00:00.000Z',salary:people})};
  const claims=[],paidInHr=new Set();
 const hrIncrements=createSalaryHrIncrements({now,cacheMs:0,hr:{configured:()=>true,incrementArrears:async month=>{hr.asked.push(month);if(hr.down)throw new Error('HR Pulse did not answer.');return {...FEED,month};},
-  claimIncrementArrears:async body=>{claims.push(body);if(body.action==='release')return {released:1};return {taken:Object.fromEntries(body.numbers.filter(n=>!paidInHr.has(n)).map(n=>[n,n==='8812'?(hr.amount||2000.5):0])),refused:body.numbers.filter(n=>paidInHr.has(n))};}}});
+  claimIncrementArrears:async body=>{claims.push(body);if(hr.claimDown)throw new Error('HR Pulse did not answer.');if(body.action==='release')return {released:1};const refused=body.ids.filter(id=>paidInHr.has(id)).map(id=>({id,number:'8812',reason:'paid in HR Pulse payslip PSL/2026-11/CMPL8812'}));return {taken:refused.length?[]:body.ids,refused};}}});
  const approvers=async()=>[{level:2,scope:'Majri OC',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'director.one'}];
  const readIndex=async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))});
  const salary=createSalary({pool,roster,approvers,now,readIndex,hrIncrements});
@@ -67,20 +68,23 @@ const hrIncrements=createSalaryHrIncrements({now,cacheMs:0,hr:{configured:()=>tr
  hr.down=false;
  // HR Pulse not answering the feed takes nothing.
  assert.equal(claims.length,0);
- // Paid once (owner, 9 Dec 2026): saving takes the arrears in HR Pulse under the sheet's place.
+ // Paid once (owner, 9 Dec 2026): saving takes the exact lines it pays in HR Pulse, then frees the sheet's others.
+ const ids=['a0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000004'],ref='Majri OC 2026-11 FIX';
  const {calcNo}=await salary.save({...at,payDate:'2026-12-02',user:office});
  assert.ok(calcNo);
- assert.deepEqual(claims.at(-1),{action:'claim',calcNo:'Majri OC 2026-11 FIX',month:'2026-11',numbers:['8812']});
- // Deleting the sheet gives them back.
+ assert.deepEqual(claims.slice(-2),[{action:'claim',calcNo:ref,month:'2026-11',ids},{action:'release',calcNo:ref,month:'2026-11',keep:ids}]);
+ // Deleting the sheet frees all of its lines.
  await salary.remove({...at,reason:'Wrong pay date chosen',user:office});
- assert.deepEqual(claims.at(-1),{action:'release',calcNo:'Majri OC 2026-11 FIX',month:'2026-11',numbers:[]});
- // An arrear an HR Pulse payslip paid in between stops the save; nothing of the save is kept.
- paidInHr.add('8812');
- await assert.rejects(salary.save({...at,payDate:'2026-12-02',user:office}),error=>error.status===409&&/changed in HR Pulse › Salary Increment just now[^]*CMPL8812/.test(error.message));
- assert.equal(claims.at(-1).action,'claim');
- // Taken, but for another amount (another increment approved meanwhile): given back, and the save stops.
+ assert.deepEqual(claims.at(-1),{action:'release',calcNo:ref,month:'2026-11',keep:[]});
+ // A line an HR Pulse payslip paid in between refuses the claim (nothing taken) and stops the save.
+ paidInHr.add(ids[1]);
+ const n=claims.length;
+ await assert.rejects(salary.save({...at,payDate:'2026-12-02',user:office}),error=>error.status===409&&/changed in HR Pulse › Salary Increment just now: CMPL8812 .paid in HR Pulse payslip/.test(error.message));
+ assert.deepEqual(claims.slice(n).map(c=>c.action),['claim']);
  paidInHr.clear();
- hr.amount=2500;
- await assert.rejects(salary.save({...at,payDate:'2026-12-02',user:office}),error=>error.status===409);
- assert.deepEqual(claims.at(-1),{action:'release',calcNo:'Majri OC 2026-11 FIX',month:'2026-11',numbers:['8812']});
+ // HR Pulse not answering the claim: nothing is saved.
+ hr.claimDown=true;
+ await assert.rejects(salary.save({...at,payDate:'2026-12-02',user:office}),error=>error.status===503&&/could not be taken/.test(error.message));
+ hr.claimDown=false;
+ assert.equal((await salary.calculate({...at,user:office})).saved,null);
 });
