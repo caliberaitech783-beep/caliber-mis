@@ -137,7 +137,7 @@ export function registerVlbBatchDeletions(app,{pool,protect,handle,ensure,sendOt
  }
  function publicRequest(row){return {id:row.id,operation:row.operation,manifest:row.manifest,approval:approval(row),impact:row.operation.startsWith('purge')?purgeImpact:row.operation==='erase'?eraseImpact:impact,expiresAt:row.expires_at,otpRequired:row.operation==='restore',...(row.operation==='restore'?{recipient:deletionRecipient(deletionPhone(deletionSites(row.manifest)))}:{}),requiresReplacementDeletion:Boolean(row.operation==='restore'&&row.manifest.target)}}
  app.get('/api/vlb-batch-deletions',...protect,handle(async(req,res)=>{
-  const rows=(await pool.query('SELECT id,name,site,book_date::text AS report_date,shift,deleted_at,deleted_by,restore_until,purged_at,deleted_counts,restore_until>clock_timestamp() AND purged_at IS NULL AS can_restore FROM mis_vlb_batches WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC')).rows;
+  const rows=(await pool.query('SELECT id,name,site,book_date::text AS report_date,shift,deleted_at,deleted_by,restore_until,purged_at,deleted_counts,restore_until>clock_timestamp() AND purged_at IS NULL AS can_restore FROM mis_vlb_batches WHERE deleted_at IS NOT NULL AND purged_at IS NULL ORDER BY deleted_at DESC')).rows;
   res.json({batches:rows.filter(b=>siteAllowed(req.logBookScope,b.site))});
  }));
  app.post('/api/vlb-batch-deletions/preview',...protect,handle(async(req,res)=>{
