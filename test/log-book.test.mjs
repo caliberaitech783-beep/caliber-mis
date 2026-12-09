@@ -96,7 +96,21 @@ test('database-backed log books enforce access, persist both forms, generate num
  assert.equal((await call(`/api/log-books/vehicle/${first.data.id}`,'PUT',{...body,revision:1})).status,409);
  assert.equal((await call('/api/log-books/vehicle','POST',{...body,requestKey:randomUUID(),shiftId:5})).status,400);
  assert.equal((await call('/api/log-books/equipment','POST',{...body,requestKey:randomUUID()})).status,400);
- const equipment=await call('/api/log-books/equipment','POST',{...body,assetId:4,requestKey:randomUUID()});assert.equal(equipment.status,201);assert.match(equipment.data.book_no,/^CAL\/ELB\/18-12-26\/001$/);assert.equal(equipment.data.data.breakdownHours,0);assert.equal(equipment.data.data.hoursSource.runningHours,6.5);assert.equal(equipment.data.data.idleHours,1.5);
+ const secondOperatorId=(await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1) RETURNING id",[{name:'Second operator',caliberId:'CM-SECOND',site:'Sasti OC'}])).rows[0].id;
+ const otherSiteOperatorId=(await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1) RETURNING id",[{name:'Other site operator',caliberId:'CM-OTHER',site:'Jayant OC'}])).rows[0].id;
+ for(const secondOperatorId of [7,otherSiteOperatorId]){const rejected=await call('/api/log-books/equipment','POST',{...body,assetId:4,secondOperatorId,requestKey:randomUUID()});assert.equal(rejected.status,400,JSON.stringify(rejected.data));}
+ const equipment=await call('/api/log-books/equipment','POST',{...body,assetId:4,secondOperatorId,requestKey:randomUUID()});assert.equal(equipment.status,201);assert.match(equipment.data.book_no,/^CAL\/ELB\/18-12-26\/001$/);assert.equal(equipment.data.data.breakdownHours,0);assert.equal(equipment.data.data.hoursSource.runningHours,6.5);assert.equal(equipment.data.data.idleHours,1.5);
+ assert.equal(equipment.data.data.operatorSplit.mode,'shared');
+ assert.equal(equipment.data.data.operatorSplit.secondOperatorName,'Second operator');
+ assert.equal(equipment.data.data.operatorSplit.secondOperatorCaliberId,'CM-SECOND');
+ assert.equal(equipment.data.data.totalWorkingHmr,6.5,'equipment hours count once');
+ const equipmentPath='/api/log-books/equipment/'+equipment.data.id;
+ const editedEquipment=await call(equipmentPath,'PUT',{...body,assetId:4,secondOperatorId,revision:1});
+ assert.equal(editedEquipment.status,200,JSON.stringify(editedEquipment.data));
+ assert.equal(editedEquipment.data.data.operatorSplit.secondOperatorId,Number(secondOperatorId));
+ const singleEquipment=await call(equipmentPath,'PUT',{...body,assetId:4,secondOperatorId:'',revision:2});
+ assert.equal(singleEquipment.status,200,JSON.stringify(singleEquipment.data));
+ assert.equal(singleEquipment.data.data.operatorSplit,undefined,'Single operator removes the optional second operator');
  assert.equal((await call('/api/log-books/equipment')).data.records.length,1);// The continuation card works later in the shift: one tipper cannot be on two trips at once (owner, 1 Dec 2026, R1).
  const second=await call('/api/log-books/vehicle','POST',{...body,openingHmr:206.5,closingHmr:208,openingKmr:1070,closingKmr:1090,trips:[{...body.trips[0],loadingTime:'10:20:00',unloadingTime:'10:40:00'},{...body.trips[1],loadingTime:'10:50:00',unloadingTime:'11:10:00'}],requestKey:randomUUID(),duplicateReason:'Test fixture: continuation card for the same tipper'});assert.equal(second.data.book_no,'VLB_M/18TH-DEC26/S1/002',JSON.stringify(second.data));
  const nextDay=await call('/api/log-books/vehicle','POST',{...body,assetId:11,bookDate:'2026-12-19',requestKey:randomUUID()});

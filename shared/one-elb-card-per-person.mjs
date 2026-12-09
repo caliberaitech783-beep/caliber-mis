@@ -47,8 +47,8 @@ export function secondOperatorFields(data={}){
  if(!second)return [];
  const each=hours(second.firstHours)&&hours(second.secondHours)?'First operator '+hours(second.firstHours)+' h · Second operator '+hours(second.secondHours)+' h':'';
  return [
-  ['Second operator (old entry)',[second.name,second.caliberId].filter(Boolean).join(' · ')],
-  ['Handover HMR',second.handoverHmr],
+  [data.operatorSplit.mode==='shared'?'Second operator':'Second operator (old entry)',[second.name,second.caliberId].filter(Boolean).join(' · ')],
+  ...(data.operatorSplit.mode==='shared'?[['Shared card hours',data.operatorSplit.totalHours]]:[['Handover HMR',second.handoverHmr]]),
   ['Hours each',each],
  ];
 }

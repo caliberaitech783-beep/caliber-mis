@@ -53,3 +53,9 @@ test('a Present that comes from someone else\'s card names that card',()=>{
 test('the entry screen tells the user to add a relief card',()=>{
  assert.match(RELIEF_CARD_HINT,/Add relief card/);
 });
+
+test('shared ELB Manual entries show both operators and one shared HMR total',()=>{
+ const data={employeeName:'FIRST',operatorSplit:{mode:'shared',secondOperatorId:8,secondOperatorName:'SECOND',secondOperatorCaliberId:'CM-2',totalHours:6.5}};
+ assert.equal(cardOperatorsLabel(data),'FIRST + SECOND (second operator)');
+ assert.deepEqual(secondOperatorFields(data).slice(0,2),[['Second operator','SECOND · CM-2'],['Shared card hours',6.5]]);
+});

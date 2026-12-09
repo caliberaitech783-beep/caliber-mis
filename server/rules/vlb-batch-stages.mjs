@@ -326,7 +326,9 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
   const savedSplit=row.logbook_id&&!additional?(await client.query("SELECT data->'operatorSplit' AS split FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[row.logbook_id])).rows[0]?.split:null;
   const splitIssue=secondOperatorEntryIssue({secondOperatorId:input.secondOperatorId,handoverHmr:input.handoverHmr,additionalCard:additional,saved:savedSplit});
   if(splitIssue)fail(splitIssue,400);
-  operatorSplit=splitEquipmentOperatorHmr(input);
+  operatorSplit=savedSplit?.mode==='shared'
+   ? {mode:'shared',secondOperatorId:Number(input.secondOperatorId),totalHours:Math.round((Number(input.closingHmr)-Number(input.openingHmr))*1000)/1000}
+   : splitEquipmentOperatorHmr(input);
   if(operatorSplit.error)fail(operatorSplit.error,400);
  }
  const shiftHours=input.shiftHours!==undefined&&input.shiftHours!==''?manualShiftHours({...input,location:batch.site,bookShiftCode:batch.shift}):null;

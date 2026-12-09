@@ -252,6 +252,12 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
   }
  }
 
+ // ELB Manual may name a second operator sharing the same card hours. Resolve IDs from masters, never names from the browser.
+ if(manualEntry&&kind==='equipment'&&!operatorSplit&&text(input.secondOperatorId)){
+   const secondOperatorId=number(input.secondOperatorId,'Second operator',{integer:true});
+   if(secondOperatorId===Number(data.employeeId))fail('Select two different operators.');
+   operatorSplit={mode:'shared',secondOperatorId,totalHours:data.totalWorkingHmr};
+ }
  const optionalShift=kind==='lmv'||manualEntry&&kind==='vehicle'&&!input.scanCardId;
      const masterIds=[data.assetId,data.employeeId,data.shiftId];
      if(operatorSplit)masterIds.push(operatorSplit.secondOperatorId);
@@ -261,8 +267,11 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
      const findEmployee=id=>masters.find(row=>String(row.id)===String(id)&&['Users & employees','C-Dir Employee master','ERP Employee master','Employee master'].includes(row.master_name))?.record_data;
      const employee=findEmployee(data.employeeId);
      if(operatorSplit){
+       if(Number(operatorSplit.secondOperatorId)===Number(data.employeeId))fail('Select two different operators.');
        const secondOperator=findEmployee(operatorSplit.secondOperatorId);
        if(!secondOperator||!employeeAtLocation(secondOperator,data.location,data.bookDate))fail('Select a second operator assigned to this location.');
+       const retiredSecond=retiredEmployeeId(secondOperator);if(retiredSecond)fail(retiredEmployeeMessage(retiredSecond));
+       if(employeeCode(employee)&&employeeCode(employee)===employeeCode(secondOperator))fail('Select two different operators.');
        data.operatorSplit={...operatorSplit,secondOperatorName:text(secondOperator.employee||secondOperator.name||secondOperator.login),secondOperatorCaliberId:employeeCode(secondOperator)};
      }
      const baseShift=masters.find(row=>String(row.id)===String(data.shiftId)&&row.master_name==='Shift Master')?.record_data;
@@ -815,7 +824,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
            if(!(await client.query('SELECT 1 FROM '+table+' WHERE batch_id=$1 AND logbook_id=$2',[batch.id,req.params.id])).rows.length)fail('Card belongs to another batch.',403);
          }
        }
-       if(kind==='equipment'&&prior?.entrySource==='batch-fleet'&&req.query?.siteBatchEdit!=='1'&&!isMisAdministrator(req.session)&&!(await vlbBatchActor(client,req.session)).mis)fail('Only an MIS user or MIS administrator can edit a saved manual ELB.',403);if(kind==='equipment'&&prior?.operatorSplit)fail('Open ELB Manual for this batch to edit the Surface Miner operator split.',409);if(prior?.scanCardId){for(const key of ['scanCardId','scanBatchId','scanEntrySource','reviewedBy','reviewedAt','meterCorrectionHistory'])data[key]=prior[key];data.scanCardNumber=String(kind==='equipment'?data.jobCardNo:data.aFormNo).toUpperCase().replace(/[^A-Z0-9]/g,'')||null;}if(prior)for(const key of ['tripCardSheet','joinedSheets'])if(prior[key]!==undefined)data[key]=prior[key];if(prior)data.meterCorrectionHistory=recordMeterCorrection(prior.meterCorrectionHistory,prior,data,kind==='lmv'?'vehicle':kind,req.session.login||req.session.name);
+       if(kind==='equipment'&&prior?.entrySource==='batch-fleet'&&req.query?.siteBatchEdit!=='1'&&!isMisAdministrator(req.session)&&!(await vlbBatchActor(client,req.session)).mis)fail('Only an MIS user or MIS administrator can edit a saved manual ELB.',403);if(kind==='equipment'&&prior?.operatorSplit&&prior.operatorSplit.mode!=='shared')fail('Open ELB Manual for this batch to edit the Surface Miner operator split.',409);if(prior?.scanCardId){for(const key of ['scanCardId','scanBatchId','scanEntrySource','reviewedBy','reviewedAt','meterCorrectionHistory'])data[key]=prior[key];data.scanCardNumber=String(kind==='equipment'?data.jobCardNo:data.aFormNo).toUpperCase().replace(/[^A-Z0-9]/g,'')||null;}if(prior)for(const key of ['tripCardSheet','joinedSheets'])if(prior[key]!==undefined)data[key]=prior[key];if(prior)data.meterCorrectionHistory=recordMeterCorrection(prior.meterCorrectionHistory,prior,data,kind==='lmv'?'vehicle':kind,req.session.login||req.session.name);
        if(kind==='vehicle'&&!data.scanCardId)data.duplicateReason=text(req.body.duplicateReason)||text(prior?.duplicateReason);
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,req.session.login||req.session.name,req.params.id);await assertSingleVlbCardPerShift(client,data,{recordId:req.params.id,batch,actor:req.session.login||req.session.name});}
        else if(kind==='lmv'){
