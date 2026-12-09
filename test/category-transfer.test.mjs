@@ -8,7 +8,9 @@ import {PGlite} from '@electric-sql/pglite';
 import {registerCategoryTransfer} from '../server/routes/category-transfer.mjs';
 import {applyPulseSnapshot} from '../server/routes/pulse-master-sync.mjs';
 import {TRANSFER_CATEGORIES,transferRequestIssue} from '../shared/category-transfer.mjs';
-import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle} from '../shared/equipment-kind.mjs';
+import {assetBookKind,bookCategoryIssue,isDrillByItself,isLmv,isNoTripVehicle,masterCategory} from '../shared/equipment-kind.mjs';
+import {logBookAssets} from '../src/log-book-asset-options.mjs';
+import {searchSiteDoors} from '../src/door-search.mjs';
 import {isDrillMachine} from '../shared/drill-log-book.mjs';
 import {siteRoster} from '../shared/batch-fleet-coverage.mjs';
 import {machineRoster} from '../shared/machine-roster.mjs';
@@ -44,6 +46,37 @@ test('a transferred machine belongs to its new book only',()=>{
  const roster=machineRoster([['1',bolero],['2',rig],['3',was]]);
  assert.deepEqual([roster.total.vlb,roster.total.elb,roster.total.lmv,roster.total.dlb],[1,0,1,1]);
  assert.equal(roster.machines.every(m=>m.transferred),true);
+});
+
+// 9 Dec 2026: "Remove all drill machines from the ELB section" (drill entries are made in DLB).
+test('a drill belongs to DLB by itself, with no transfer, and is out of ELB everywhere',()=>{
+ const drill={door:'LDM-28',category:'Equipment',group:'Drill Machine',currentLocation:SASTI};
+ const excavator={door:'EX-1',category:'Equipment',group:'Excavator',currentLocation:SASTI};
+ assert.equal(isDrillByItself(drill),true);assert.equal(assetBookKind(drill),'dlb');assert.equal(masterCategory(drill),'dlb');
+ assert.match(bookCategoryIssue(drill,'equipment'),/LDM-28 is a drill machine, so it cannot be on an ELB card\. Enter it in the Drill Log Book/);
+ assert.match(bookCategoryIssue(drill,'vehicle'),/drill machine/);
+ assert.equal(bookCategoryIssue(excavator,'equipment'),'');
+ // A drill with no category in the master was guessed Equipment by its group; it is DLB too.
+ assert.equal(assetBookKind({door:'D2',group:'DRILL',currentLocation:SASTI}),'dlb');
+ // The ELB door list and door search, on the options as the server sends them to the forms.
+ const options={assets:[{id:'1',door:'LDM-28',name:'Drill Machine',group:'Drill Machine',category:'Equipment',kind:assetBookKind(drill),site:SASTI},
+  {id:'2',door:'EX-1',name:'Excavator',group:'Excavator',category:'Equipment',kind:'equipment',site:SASTI},
+  {id:'3',door:'LDM-33',name:'D75K',group:'',category:'Equipment',kind:'dlb',site:SASTI}]};
+ assert.deepEqual(logBookAssets(options,'equipment',SASTI).map(a=>a.door),['EX-1']);
+ assert.deepEqual(searchSiteDoors(options.assets,'equipment',SASTI,'LDM'),[]);
+ // Batch close asks no ELB answer for it, and Machine Roster counts it under DLB, not transferred.
+ const coverage=siteRoster([{id:'1',...drill},{id:'2',...excavator}],SASTI);
+ assert.deepEqual(coverage.equipment.map(m=>m.door),['EX-1']);
+ const roster=machineRoster([['1',drill],['2',excavator]]);
+ assert.deepEqual([roster.total.elb,roster.total.dlb],[1,1]);
+ assert.equal(roster.machines.find(m=>m.door==='LDM-28').transferred,false);
+ // A transfer on Machine Roster still wins: a machine taken for a drill by its name is moved back to ELB.
+ const back={...drill,misCategory:'equipment'};
+ assert.equal(isDrillByItself(back),false);assert.equal(bookCategoryIssue(back,'equipment'),'');assert.equal(assetBookKind(back),'equipment');
+ // A drill Pulse keeps as Vehicle or LMV stays in that book.
+ const van={door:'V7',category:'Vehicle',group:'Drill Service Van',currentLocation:SASTI};
+ assert.equal(isDrillByItself(van),false);assert.equal(assetBookKind(van),'vehicle');assert.equal(bookCategoryIssue(van,'vehicle'),'');
+ assert.equal(isDrillByItself({door:'L1',category:'LMV',group:'Drill crew camper'}),false);
 });
 
 test('each site of the owner\'s list has its own OTP number; any other site has none',()=>{
