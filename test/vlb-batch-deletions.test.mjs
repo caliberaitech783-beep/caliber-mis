@@ -274,3 +274,16 @@ test('PostgreSQL serializes concurrent restores and consumes one approval only',
  assert.equal((await h.db.query('SELECT count(*)::int AS n FROM mis_vlb_batches WHERE deleted_at IS NULL')).rows[0].n,1);
  assert.equal((await h.db.query('SELECT count(*)::int AS n FROM mis_scan_cards')).rows[0].n,1);
 });
+
+test('manual LMV entries follow batch deletion, restoration and permanent erase without touching another shift or scanned LMV',async t=>{
+ const h=await setup(t),b=await h.create();await h.add(b,{scan:false});
+ const add=async(label,shift,scanned=false)=>(await h.db.query("INSERT INTO mis_log_books(book_no,book_type,site,book_date,data,created_by) VALUES($1,'lmv',$2,$3,$4,'alice') RETURNING *",[label,b.site,b.report_date,JSON.stringify({location:b.site,bookDate:b.report_date,bookShiftCode:shift,manualEntry:!scanned,...(scanned?{scanCardId:randomUUID()}:{}),door:'L1'})])).rows[0];
+ const manual=await add('LMV manual','S1'),other=await add('other shift','S2'),scan=await add('LMV scan','S1',true);
+ const preview=await h.preview(b);assert.equal(preview.status,200,JSON.stringify(preview.data));assert.ok(preview.data.manifest.target.records.some(r=>String(r.id)===String(manual.id)),'exact preview includes manual LMV');
+ await h.execute(b);
+ assert.ok((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[manual.id])).rows[0].deleted_at);
+ for(const row of [other,scan])assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[row.id])).rows[0].deleted_at,null);
+ await h.execute(b,'restore');assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[manual.id])).rows[0].deleted_at,null);
+ await h.execute(b,'erase');assert.deepEqual((await h.db.query('SELECT data FROM mis_log_books WHERE id=$1',[manual.id])).rows[0].data,{permanentlyDeleted:true});
+ for(const row of [other,scan])assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[row.id])).rows[0].deleted_at,null);
+});
