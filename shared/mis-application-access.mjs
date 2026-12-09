@@ -262,7 +262,7 @@ export function misRequestAllowed(session,req){
  // Fetch from Pulse-II with OTP on a card (server/routes/employee-site-move.mjs): asked and confirmed from the same
  // Fetch box as the lookup above, so the same menus. 23 Nov 2026: PR 486 left these two off this list, so a site
  // MIS login pressing the button got "This MIS menu is not assigned to your login".
- if(route==='/api/log-books/employee-site-move'||/^\/api\/log-books\/employee-site-move\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
+ if(route==='/api/log-books/employee-site-move'||route==='/api/log-books/employee-day-work'||/^\/api\/log-books\/employee-(site-move|day-work)\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
  // Meter fault approval (owner, 1 Dec 2026, R2): asked and verified from the VLB entry and scan review screens.
  // One-card correction in a closed batch (owner, 1 Dec 2026, R7): MIS only, checked again on the server.
  // Request correction from the card status screen (8 Dec 2026): the same correction for VLB, LMV, ELB and DLB cards,

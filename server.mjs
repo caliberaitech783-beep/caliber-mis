@@ -48,6 +48,7 @@ import {sharedMisDashboardIdentity} from './server/rules/mis-dashboard-identity.
 import {registerMasterSync} from './server/routes/master-sync.mjs';
 import {createHrEmployeeSync} from './server/services/hr-employee-sync.mjs';
 import {createHrDeputationWatch} from './server/services/hr-deputations.mjs';
+import {isOneDayOtpHead} from './shared/hr-deputations.mjs';
 import {createHrEmployeeMinuteCopy} from './server/services/hr-employee-minute-copy.mjs';
 import {createDriveSpaceAlert} from './server/services/drive-space-alert.mjs';
 import {createShiftRuleReminder} from './server/services/shift-rule-reminder.mjs';
@@ -5268,6 +5269,12 @@ async function vehicleTransferPmLogins(client,site){
   return [...new Set(logins)];
 }
 
+// The MIS head's logins, for the one-date OTP at a card (owner, 9 Dec 2026; shared/hr-deputations.mjs ONE_DAY_OTP_HEAD).
+async function oneDayOtpHeadLogins(client){
+  const {rows}=await client.query(`SELECT record_data FROM master_records WHERE master_name='Users & employees'`);
+  return [...new Set(rows.map(row=>row.record_data||{}).filter(isOneDayOtpHead).map(user=>String(user.login).trim().toLowerCase()))];
+}
+
 async function vehicleTransferMisLogins(client,site){
   const {rows}=await client.query(`SELECT record_data FROM master_records WHERE master_name='Users & employees'`);
   const logins=[];
@@ -8304,7 +8311,7 @@ const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.a
 registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
-registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),afterMove:()=>hrSiteMoveOutbox?.flush()});
+registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),headLogins:oneDayOtpHeadLogins,afterMove:()=>hrSiteMoveOutbox?.flush()});
 registerVehicleTransferExpress(app,{...expressOtpDeps,auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action,targetType:'Vehicle transfer',targetReference:reference,changedFields:details?.changedFields||[],details};},
   notify:async(client,transfer)=>{const recipients=await vehicleTransferPmLogins(client,transfer.destination);await addTicketNotificationsBestEffort(client,recipients,transfer.transferNo,`Express transfer ${transfer.transferNo}: ${transfer.equipment} joined ${transfer.destination} from ${transfer.source} with source-site PM OTP approval.`,null,{whatsapp:false});}});
 // Written-machine aliases (card "L21" = Pulse DEMO21-00179) learned once in scan review and applied to every later card.

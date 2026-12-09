@@ -85,7 +85,7 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
  'Card correction': rule(['book', 'site', 'date', 'reason', 'source', 'changes', 'field', 'before', 'after']),
  'Caliber ID re-check': rule(['driver', 'name', 'site', 'date', 'formA', 'formANames', 'from', 'fromName', 'to', 'toName', 'correction', 'applied', 'refused', 'cards', 'bookNo'],
   {labels: {driver: 'Driver', formA: 'Form A no.', formANames: 'Names on Form A', fromName: 'From (name)', toName: 'To (name)', correction: 'Correction no.', applied: 'Applied', refused: 'Refused', cards: 'Cards'}}),
- 'Employee master': rule(['reason', 'sent', 'from', 'to', 'fromDate', 'sentTo', 'channels', 'card', 'batchId', 'cardId', 'door', 'cardNo', 'book',
+ 'Employee master': rule(['reason', 'sent', 'from', 'to', 'fromDate', 'date', 'mode', 'siteChanged', 'sentTo', 'channels', 'card', 'batchId', 'cardId', 'door', 'cardNo', 'book',
   'approvedBy', 'requestedBy', 'alreadyThere', 'designation', 'site', 'kind', 'aFormConfirmed', 'aForm', 'own', 'boxNames', 'bookDate', 'added',
   'lines', 'updated', 'siteChanged', 'notListed', 'left', 'linesLeftOut', 'peopleLeftAsTheyAre', 'name', 'same', 'stopped', 'summary', 'people',
   'unchanged', 'removed', 'moved', 'held'],
