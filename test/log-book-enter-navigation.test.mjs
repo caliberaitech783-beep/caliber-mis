@@ -1,3 +1,4 @@
+import {cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
@@ -109,7 +110,7 @@ function harness({saveOptions={}}={}){
   const slots=[],effects=[];let cursor=0;
   const state=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return[slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value}]};
   const Null=()=>null;
- const scope={confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow,lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY,newRulesApplyOn,isJayantSite,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
+ const scope={cardOperatorsLabel,confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow,lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY,newRulesApplyOn,isJayantSite,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
   for(const name of ['WorkOrderJobSelect','ManualLogBookDetails','BreakdownHoursField','SmartSelect','DoorCombobox','EmployeeIdLookup','ManualBookDate','MeterFaultApproval','Plus','Save','Trash2','RotateCcw','BookOpen','Search','ChevronsLeft','ChevronsRight','Pencil','Printer','X','LogOut','Info','ListFilter'])scope[name]=Null;
   // The previous readings of the machine are read from the server (src/previous-readings.jsx); none here.
   Object.assign(scope,{PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},useGapReasons:()=>({reasons:[],other:'Other',limit:{hours:10,km:50}})});
@@ -447,4 +448,17 @@ test('With the shared report table, saved log books get the VLB column filters a
  assert.equal(list.columns.at(-1).render(list.rows[0]).props.children,'Open');
  assert.equal(report('equipment').columns.find(column=>column.key==='employee').label,'Operator');
  assert.equal(all(app.render('vehicle',{ReportSection}),node=>node.type===SortableHeader).length,0,'no second, hand-drawn table');
+});
+
+
+test('ELB Manual second operator selection is optional and refuses the primary operator',()=>{
+ const app=harness();app.slots[0]={...app.slots[0],location:'Sasti OC',employeeId:'1'};
+ app.slots[2]={...app.slots[2],employees:[{id:'1',name:'First',site:'Sasti OC'},{id:'2',name:'Second',site:'Sasti OC'}]};
+ const select=()=>all(app.render('equipment'),node=>node.props['aria-label']==='Second operator name (optional)')[0];
+ assert.ok(select());select().props.onChange({target:{value:'1'}});
+ assert.equal(app.slots[0].secondOperatorId,'');
+ assert.match(app.slots[6],/two different operators/);
+ select().props.onChange({target:{value:'2'}});assert.equal(app.slots[0].secondOperatorId,'2');
+ select().props.onChange({target:{value:''}});assert.equal(app.slots[0].secondOperatorId,'');
+ assert.equal(all(app.render('vehicle'),node=>node.props['aria-label']==='Second operator name (optional)').length,0);
 });
