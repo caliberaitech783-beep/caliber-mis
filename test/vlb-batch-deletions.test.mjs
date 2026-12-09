@@ -150,7 +150,7 @@ test('a deleted batch can be permanently deleted at once and never restored',asy
  assert.equal((await h.preview(old,'purge')).status,409);
  await h.recovery.cleanupExpired();
  assert.deepEqual(h.removed,['vehicle/'+card.scanId]);
- assert.equal((await h.call('vlb-batch-deletions')).data.batches.find(b=>b.id===old.id).can_restore,false);
+ assert.equal((await h.call('vlb-batch-deletions')).data.batches.some(b=>b.id===old.id),false,'purged batches and their counts leave the recovery list');
 });
 
 test('all deleted batches can be permanently deleted with one approval',async t=>{
@@ -167,7 +167,7 @@ test('all deleted batches can be permanently deleted with one approval',async t=
  for(const id of [a.id,b.id])assert.deepEqual((await h.db.query('SELECT data FROM mis_log_books WHERE id=$1',[id])).rows[0].data,{permanentlyDeleted:true});
  assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[live.id])).rows[0].deleted_at,null);
  assert.equal((await h.db.query('SELECT deleted_at FROM mis_vlb_batches WHERE id=$1',[kept.id])).rows[0].deleted_at,null);
- assert.equal((await h.preview({id:'all'},'purge-all')).status,409,'nothing left to erase');
+ assert.equal((await h.preview({id:'all'},'purge-all')).status,409,'nothing left to erase'); assert.deepEqual((await h.call('vlb-batch-deletions')).data.batches,[]);
 });
 
 test('an active batch and its cards can be permanently deleted in one approved step',async t=>{
