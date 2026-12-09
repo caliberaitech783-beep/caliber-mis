@@ -7,6 +7,15 @@ Owner, 9 December 2026, after HR Pulse got Payroll Management › Salary Increme
 - A person with an HR Pulse increment arrear in the month is paid that, **in place of** an arrear prepared here for the same month (the line says the prepared one is not paid), so one revision is never paid twice.
 - HR Pulse not answering: the sheet shows why and is not saved (503, as for the loans). Nothing is written back to HR Pulse.
 - `shared/salary-hr-increments.mjs`, `server/routes/salary-hr-increments.mjs` (`salaryHrIncrements` in `server.mjs`), `server/routes/salary.mjs` (`sheetOf`, `save`), `src/salary-processing.jsx`; `test/salary-hr-increments.test.mjs` checks it.
+# Scan: a paper with a second shift mark is kept when its trip times fit only the entry's shift (9 December 2026)
+
+Asked on 9 December 2026, on Jayant door 220, 1 Dec, Form 2943 (Shift A ticked, Shift B ticked and scratched out, read as "clearly Shift B", trips 05:07 to 11:39, stopped in the Shift A entry with "reject this scan and enter the card by hand"): "Card is already scanned and we can not scan it again", then "merge it and make it live".
+
+- The stop of 30 Nov 2026 (`paperShiftMismatch` in `server/rules/scan-paper-shift.mjs`: a paper clearly marked with another shift belongs to that shift's entry) stays. It is lifted for a card whose trip times prove the entry's shift: at least 3 written times (`PROOF_TIMES`), every one inside the entry's shift, and not all of them inside the shift that was read (`tripTimesProveEntryShift`). Each time is tried on both halves of the 12-hour clock.
+- The shift hours are the site's Shift Master line for the card's date (`shiftWindowFor`), else the standard 05:00 / 13:00 / 21:00 of 8 hours (`paperShiftWindow`). The Shift Master is read only for a card whose paper mark differs from its entry.
+- Such a card keeps the entry's shift and carries the note "The paper also carries a Shift B mark, but its trip times fit only Shift A…". Times that fit both shifts, fewer than 3 times, a time outside the entry's shift, and a Day / Night entry with no hours prove nothing: the card is stopped as before.
+- A card already stopped is judged again when it is opened or saved; nothing is scanned again.
+- `test/pulse-errors-paper-shift.test.mjs` checks it.
 
 # LMV faulty-meter OTP lasts 30 days for one door (8 December 2026)
 
