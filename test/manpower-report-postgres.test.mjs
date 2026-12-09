@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {registerManpowerReports} from '../server/routes/manpower-report-api.mjs';
+import {OT_DAY_CARDS_SQL,registerManpowerReports,slimCards} from '../server/routes/manpower-report-api.mjs';
 import {OT_STEP_FIELDS} from '../shared/ot-steps.mjs';
 import {SHIFT_ATTENDANCE_SCHEMA} from '../server/routes/shift-attendance.mjs';
 import {VLB_TRIP_HANDOVER_SCHEMA} from '../server/rules/vlb-trip-handover-schema.mjs';
@@ -18,7 +18,7 @@ async function booksFixture(t,prefix){
  await pool.query(`CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);
   CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,deleted_at TIMESTAMPTZ,revision INTEGER NOT NULL DEFAULT 1);
   CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY,name TEXT,site TEXT,book_date DATE,closed_at TIMESTAMPTZ,archived_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,shift TEXT,stage TEXT,closure_revision INTEGER NOT NULL DEFAULT 0);
-  CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id BIGINT);CREATE TABLE mis_dlb_batch_entries(batch_id UUID,logbook_id BIGINT,snapshot JSONB);`+SHIFT_ATTENDANCE_SCHEMA+VLB_TRIP_HANDOVER_SCHEMA+REPORT_KEPT_SCHEMA);
+  CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id BIGINT);CREATE TABLE mis_elb_batch_entries(batch_id UUID,logbook_id BIGINT);CREATE TABLE mis_dlb_batch_entries(batch_id UUID,logbook_id BIGINT,snapshot JSONB);`+SHIFT_ATTENDANCE_SCHEMA+VLB_TRIP_HANDOVER_SCHEMA+REPORT_KEPT_SCHEMA);
  for(const [id,master_name,record_data] of [[1,'Equipment master',{door:'V1',site:'Sasti OC',category:'Vehicle',group:'Tipper',make:'Volvo',model:'FMX'}],[21,'Employee master',{caliberId:'101',caliberCode:'CMLL101',name:'Example Driver'}],[31,'Shift Master',{site:'Sasti OC',shiftCode:'A',startTime:'05:00',endTime:'13:00'}],[32,'Shift Master',{site:'Sasti OC',shiftCode:'B',startTime:'13:00',endTime:'21:00'}]])await pool.query('INSERT INTO master_records VALUES($1,$2,$3)',[id,master_name,record_data]);
  const batchId=randomUUID();await pool.query("INSERT INTO mis_vlb_batches VALUES($1,'TEST BATCH','Sasti OC','2026-11-10',NOW(),NULL,NULL,'S1','closed')",[batchId]);
  for(const [id,shift,site,deleted] of [[1,1,'Sasti OC',null],[2,2,'Sasti OC',null],[3,1,'Jayant OC',null],[4,1,'Sasti OC','2026-11-11']]){
@@ -397,4 +397,24 @@ test('the attendance of a site sheet is the register answer cut to its site and 
  assert.equal((await ask({site:'Jayant OC',from:'2026-11-10',to:'2026-11-10',ids:[]})).status,403);
  assert.equal((await ask({site:'Sasti OC',from:'2026-11-10',to:'2026-11-10'})).status,400);
  assert.equal((await ask({site:'Sasti OC',from:'2026-11-10',to:'2027-11-10',ids:[]})).status,400);
+});
+
+test('OT card reads exclude ELB cards linked to a deleted batch and include them again after restore',{skip:!connectionString},async t=>{
+ const {pool,batchId}=await booksFixture(t,'deleted_elb_parent');
+ await pool.query("INSERT INTO mis_log_books (id,book_no,book_type,book_date,site,asset_id,data) VALUES (5,'ELB-LINKED','equipment','2026-11-10','Sasti OC',1,'{}'), (6,'ELB-UNLINKED','equipment','2026-11-10','Sasti OC',1,'{}')");
+ await pool.query('INSERT INTO mis_elb_batch_entries VALUES($1,5)',[batchId]);
+ const site='Sasti OC',date='2026-11-10',range={contextFrom:date,contextTo:date};
+ const read=async()=>{
+  const slim=(await slimCards(pool,range,[site],[],{withBatches:true})).filter(card=>card.book_type==='equipment');
+  const {rows}=await pool.query(OT_DAY_CARDS_SQL,[[site],[date],date,date,[]]);
+  const packed=JSON.parse(rows[0].cards).filter(card=>card.book_type==='equipment');
+  assert.deepEqual(packed.map(card=>card.book_no),slim.map(card=>card.book_no));
+  return slim;
+ };
+ assert.deepEqual((await read()).map(card=>card.book_no),['ELB-LINKED','ELB-UNLINKED']);
+ assert.equal((await read())[0].batches[0].name,'TEST BATCH');
+ await pool.query('UPDATE mis_vlb_batches SET deleted_at=NOW(),archived_at=NOW() WHERE id=$1',[batchId]);
+ assert.deepEqual((await read()).map(card=>card.book_no),['ELB-UNLINKED']);
+ await pool.query('UPDATE mis_vlb_batches SET deleted_at=NULL,archived_at=NULL WHERE id=$1',[batchId]);
+ assert.deepEqual((await read()).map(card=>card.book_no),['ELB-LINKED','ELB-UNLINKED']);
 });
