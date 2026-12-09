@@ -64,3 +64,10 @@ test('trip times that fit only the entry shift keep a paper with a second shift 
  assert.equal(tripTimesProveEntryShift(card,null,std('II')),false,'a Day or Night entry with no hours proves nothing');
  assert.match(paperShiftKeptNote('II','I'),/also carries a Shift B mark, but its trip times fit only Shift A/);
 });
+
+test('the note of a paper kept by its trip times does not stop the save',async()=>{
+ const {blockingScanWarnings}=await import('../shared/scan-auto-save.mjs');
+ const {paperShiftKeptNote}=await import('../server/rules/scan-paper-shift.mjs');
+ assert.deepEqual(blockingScanWarnings([paperShiftKeptNote('II','I'),'Batch values applied. Card shows Shift: II; batch I.']),[]);
+ assert.deepEqual(blockingScanWarnings(['Opening HMR differs.']),['Opening HMR differs.']);
+});
