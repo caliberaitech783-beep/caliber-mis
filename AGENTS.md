@@ -1,3 +1,14 @@
+# Trip Card OT vs Final Roster (9 December 2026)
+
+Asked on 9 December 2026, on the month-wise register of Majri OC (P1+2, PD+1 days): "i need the report -- in differance between final attendence roaster and trip card OT which is not given and marked as differance"; asked how the trip card side counts, he chose "every duty".
+
+- Reports › Manpower & OT › **Trip Card OT vs Final Roster** (`src/ot-roster-difference.jsx`): a month and a site, or every site of the login read one after the other. Trip card OT of a date = every duty after the first (P1+2 = 1, P1+2+3 = 2). Roster OT = the day's OT on the Final Attendance Roster as locked for salary (its snapshot), else live. Only dates that differ are listed.
+- Each difference carries its reasons, and the OT days are shared among them so they add up to the date's difference (`judgeDay` in `shared/ot-roster-difference.mjs`): not on this site's roster; other staff; day not locked by the Directors; made Absent with the OTP (these four take the whole difference); a duty with 0 trips (VLB) or 0 hours (ELB / LMV); a 12-hour Day / Night card over a Shift A / B / C card; OT lowered by HR on the roster; cards changed after the roster was locked (can be negative: the roster gives more than the cards now).
+- Step 1 sites (each reason a figure that narrows Step 2), Step 2 people, Step 3 the person's dates with the register code (P1+2) and roster mark, Step 4 the duties of the date (shift, book, door, card, batch, trips, hours). The ID is the one on the card (CMLL…).
+- `GET /api/reports/manpower/ot-roster-difference?site=&month=` (`otDifference` in `server/routes/final-roster.mjs`), for a login with the Reports menu and the site. It reads the duties by the roster's own rule (`dutyScope`, which `liveRoster` uses too, working at another site included). It only reads: nothing changes a card, the roster or pay. No rupee figure is shown (not asked).
+- **Also Sr 4 of the Payroll Dashboard** (owner, 9 Dec 2026: "i need this report to be in dashboard in HR"; HR Pulse › Payroll Management opens the dashboard): the same screen on the page's month, for the sites whose salary the login may see (`/api/payroll-dashboard/ot-difference` and `/sites`, `otSites` / `otDifference` in `server/routes/payroll-dashboard.mjs`, 403 for another site). It reads only when Check is pressed, never by itself.
+- `test/ot-roster-difference.test.mjs` checks it.
+
 # HR Pulse salary increment arrears in Salary Processing (9 December 2026)
 
 Owner, 9 December 2026, after HR Pulse got Payroll Management › Salary Increment (Office HR → RHR → Director): "Yes, build it" for its arrears to reach this salary sheet.
