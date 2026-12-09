@@ -44,7 +44,9 @@ const hrIncrements=createSalaryHrIncrements({now,cacheMs:0,hr:{configured:()=>tr
   claimIncrementArrears:async body=>{claims.push(body);if(hr.claimDown)throw new Error('HR Pulse did not answer.');if(body.action==='release')return {released:1};const refused=body.ids.filter(id=>paidInHr.has(id)).map(id=>({id,number:'8812',reason:'paid in HR Pulse payslip PSL/2026-11/CMPL8812'}));return {taken:refused.length?[]:body.ids,refused};}}});
  const approvers=async()=>[{level:2,scope:'Majri OC',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'director.one'}];
  const readIndex=async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))});
- const salary=createSalary({pool,roster,approvers,now,readIndex,hrIncrements});
+ // A save that breaks after the claim (its notice cannot be queued, so the transaction rolls back).
+ const notices={queue:async()=>{if(hr.breakSave)throw new Error('The notice could not be queued.');}};
+ const salary=createSalary({pool,roster,approvers,now,readIndex,hrIncrements,notices});
  const office={login:'office.hr',name:'Office HR',administrator:false},at={site:'Majri OC',month:'2026-11',scheme:'FIX'};
  await salary.masterSave({site:'Majri OC',lines:MASTER,user:office});
  const before=await salary.calculate({...at,user:office});
@@ -87,4 +89,19 @@ const hrIncrements=createSalaryHrIncrements({now,cacheMs:0,hr:{configured:()=>tr
  await assert.rejects(salary.save({...at,payDate:'2026-12-02',user:office}),error=>error.status===503&&/could not be taken/.test(error.message));
  hr.claimDown=false;
  assert.equal((await salary.calculate({...at,user:office})).saved,null);
+ // Taken, then the save fails: with no live sheet, every line it took is freed again.
+ hr.breakSave=true;
+ let k=claims.length;
+ await assert.rejects(salary.save({...at,payDate:'2026-12-02',user:office}),/notice could not be queued/);
+ assert.deepEqual(claims.slice(k),[{action:'claim',calcNo:ref,month:'2026-11',ids},{action:'release',calcNo:ref,month:'2026-11',ids}]);
+ assert.equal((await salary.calculate({...at,user:office})).saved,null);
+ // With a live sheet that pays them, a failed save again frees nothing: the live sheet keeps its lines.
+ hr.breakSave=false;
+ const live=await salary.save({...at,payDate:'2026-12-02',user:office});
+ hr.breakSave=true;
+ k=claims.length;
+ await assert.rejects(salary.save({...at,payDate:'2026-12-03',user:office}),/notice could not be queued/);
+ assert.deepEqual(claims.slice(k).map(c=>c.action),['claim']);
+ assert.equal((await salary.calculate({...at,user:office})).saved.calcNo,live.calcNo);
+ hr.breakSave=false;
 });
