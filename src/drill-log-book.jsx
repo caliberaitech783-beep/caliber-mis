@@ -8,6 +8,7 @@ import {bookShiftCode} from '../shared/trip-card-rules.mjs';
 import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious,useGapReasons} from './previous-readings.jsx';
 import ScanRequestCorrection from './scan-request-correction.jsx';
 import {openingGaps} from '../shared/meter-gap.mjs';
+import {requestCorrectionReviewAllowed} from '../shared/request-correction.mjs';
 import {DRILL_SHIFT_PERIODS,blankDrillBreakdown,drillJobMetrics,fixedDrillJobs,isDrillMachine} from '../shared/drill-log-book.mjs';
 import {BATCH_SHIFT_LABELS,batchDrillPeriods,drillPeriodLabel} from '../shared/drill-batch-shift.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
@@ -80,7 +81,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
    </div>
    <MeterFaultApproval api={api} bookKind="dlb" card={{...form,cardShift:form.shiftPeriod,door:rigs.find(row=>String(row.id)===String(form.assetId))?.door||''}} approvalId={form.meterFaultApprovalId||''} onApproved={(id,approval)=>setForm(current=>({...current,meterFaultApprovalId:id,meterFaultMeters:approval?.meters||[]}))} disabled={saving}/>
    <PreviousReadings result={previousReadings} meters={readingMeters} values={form} onUse={update} door={rigs.find(row=>String(row.id)===String(form.assetId))?.door} disabled={saving} gap={{kind:'dlb',reasons:gapReasons.reasons,value:form.meterGapReasons,onChange:value=>update('meterGapReasons',value)}}/>
-   {!initialRecord&&!correcting&&openingGaps('dlb',form,previousReadings.previous).length>0&&<p className="dlb-note"><button type="button" className="scan-request-correction-button" disabled={saving} onClick={()=>{setCorrected('');setCorrecting(true);}}>Request correction</button> The previous saved card has the wrong reading? Correct that card from its paper.</p>}
+   {!initialRecord&&!correcting&&requestCorrectionReviewAllowed(form.bookDate)&&openingGaps('dlb',form,previousReadings.previous).length>0&&<p className="dlb-note"><button type="button" className="scan-request-correction-button" disabled={saving} onClick={()=>{setCorrected('');setCorrecting(true);}}>Request correction</button> The previous saved card has the wrong reading? Correct that card from its paper.</p>}
    {corrected&&!correcting&&<p className="dlb-note" role="status">{corrected}</p>}
    {correcting&&<ScanRequestCorrection api={api} token={session.token} kind="dlb" draft={{assetId:form.assetId,bookDate:form.bookDate,location:form.location,bookShiftCode:bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftCode)||bookShiftCode(batch?.shift)||bookShiftCode(form.shiftPeriod)}} messages={[]} currentLabel="This Drill Log Book" onClose={()=>setCorrecting(false)} onSaved={saved=>{setCorrecting(false);setCorrected(saved.book_no+' was corrected. Its readings are read again.');}}/>}
    <div className="dlb-section-title"><h2>Detail - drill job details</h2><small>Fixed job types for every DLB entry</small></div>

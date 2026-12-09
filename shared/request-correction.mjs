@@ -12,7 +12,17 @@ export const REQUEST_CORRECTION_GROUPS=Object.freeze(['brown','red','error','wro
 // card of the issue boxes together, never an All okay card), so it is an issue route too. 8 Dec 2026, the day it went
 // live: the button was missing there, and that is how most cards reach the review.
 export const REQUEST_CORRECTION_ROUTES=Object.freeze([...REQUEST_CORRECTION_GROUPS,'actionable']);
-export const requestCorrectionOffered=(group,card)=>Boolean(card)&&REQUEST_CORRECTION_ROUTES.includes(group)&&!['queued','reading','posted'].includes(card.status);
+// User, 9 Dec 2026 ("Correction option should come from 2 December Only", then "Option B"): the chain of readings starts
+// at the 1 December Shift 3 closing (METER_CONTINUITY_FROM in shared/meter-gap.mjs), so
+// - the button is offered only on a card under review dated 2 December 2026 or later, and
+// - the saved card it edits must be dated 1 December 2026 or later; a November card is never edited by this panel.
+// A card whose date is not read yet still shows the button: the server decides with the date it is sent.
+export const REQUEST_CORRECTION_REVIEW_FROM='2026-12-02';
+export const REQUEST_CORRECTION_CARDS_FROM='2026-12-01';
+const isoDate=value=>{const text=String(value??'').trim().slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(text)?text:'';};
+export const requestCorrectionReviewAllowed=date=>{const day=isoDate(date);return !day||day>=REQUEST_CORRECTION_REVIEW_FROM;};
+export const requestCorrectionCardAllowed=date=>isoDate(date)>=REQUEST_CORRECTION_CARDS_FROM;
+export const requestCorrectionOffered=(group,card)=>Boolean(card)&&REQUEST_CORRECTION_ROUTES.includes(group)&&!['queued','reading','posted'].includes(card.status)&&requestCorrectionReviewAllowed(card.draft?.bookDate);
 
 // The fields of each book, with the labels the form shows.
 export const CORRECTION_METER_FIELDS=Object.freeze({
