@@ -1,3 +1,4 @@
+import {dashboardActiveBooks} from '../rules/dashboard-active-books.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA,displaySiteName} from '../../shared/region-scope.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
@@ -45,7 +46,7 @@ export function summarizeLogBooks({rows,sites,from,to,location='',draftCount=0,k
 export function registerLogBookDashboard(app,{pool,protect,ensureBooks,now=()=>Date.now()}){
  // The server's one list of sites that hold cards (server/services/log-book-site-list.mjs).
  const filterLogBookSites=sharedLogBookSites(pool);
- const handle=fn=>async(req,res,next)=>{try{await ensureBooks();res.set('Cache-Control','no-store');await fn(req,res)}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}};
+ const handle=fn=>async(req,res,next)=>{try{await ensureBooks();req.dashboardActiveBooks=await dashboardActiveBooks(pool);res.set('Cache-Control','no-store');await fn(req,res)}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}};
  const context=async req=>{
   // With hours (6, 12 or 24) the time of the save decides, so every operational card date is read.
   const hours=recentWindow(req.query.hours);
@@ -58,7 +59,7 @@ export function registerLogBookDashboard(app,{pool,protect,ensureBooks,now=()=>D
  const where=`deleted_at IS NULL AND book_date BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR site=ANY($3::text[])) AND book_type=ANY($4::text[]) AND ($5='' OR ${shiftSql}=$5)`;
  app.get('/api/dashboard/log-books',...protect,handle(async(req,res)=>{
   const {filters,kinds,params}=await context(req);
-  const rows=(await pool.query(`SELECT site,book_type,book_date::text AS day,count(*)::int AS count FROM mis_log_books WHERE ${where} GROUP BY site,book_type,book_date`,params)).rows;
+  const rows=(await pool.query(`SELECT site,book_type,book_date::text AS day,count(*)::int AS count FROM mis_log_books WHERE ${where} AND ${req.dashboardActiveBooks} GROUP BY site,book_type,book_date`,params)).rows;
   const masters=(await pool.query("SELECT record_data FROM master_records WHERE master_name='Equipment master'")).rows;
   const sites=[...REGION_DATA.flatMap(r=>r.sites),...masters.flatMap(({record_data:r})=>[r.currentLocation||r.site||r.location]).filter(Boolean),...(req.logBookScope.sites||[])].filter(site=>siteAllowed(req.logBookScope,site));
   let draftCount=0;
@@ -81,7 +82,7 @@ export function registerLogBookDashboard(app,{pool,protect,ensureBooks,now=()=>D
   const cards=(await pool.query(`SELECT CASE WHEN book_type='lmv' THEN COALESCE(NULLIF(data->>'location',''),site) ELSE site END AS site,book_type,book_date::text AS date,
    COALESCE(data->>'bookShiftCode','') AS book_shift,COALESCE(data->>'cardShift','') AS card_shift,COALESCE(data->>'batchShift','') AS batch_shift,COALESCE(data->>'shiftName','') AS shift_name,COALESCE(data->>'shiftPeriod','') AS shift_period,
    ${counts}
-   FROM mis_log_books WHERE deleted_at IS NULL AND book_date>=$${p+1}::date AND created_at>=$${p+2}::timestamptz AND book_type=ANY($${p+3}::text[]) GROUP BY 1,2,3,4,5,6,7,8`,
+   FROM mis_log_books WHERE deleted_at IS NULL AND ${req.dashboardActiveBooks} AND book_date>=$${p+1}::date AND created_at>=$${p+2}::timestamptz AND book_type=ANY($${p+3}::text[]) GROUP BY 1,2,3,4,5,6,7,8`,
    [...windows.map(since),OPERATIONAL_START,since(widest),['vehicle','lmv','dlb','equipment']])).rows.filter(allowed)
    .map(row=>({site:row.site,book_type:row.book_type,date:row.date,shift:savedCardShift(row),...Object.fromEntries(windows.map(hours=>['h'+hours,row['h'+hours]]))}));
   // Every site this login may see that works in batches, so that a site which locked nothing can be named.
@@ -127,7 +128,7 @@ export function registerLogBookDashboard(app,{pool,protect,ensureBooks,now=()=>D
   const {filters,kinds,hours,params}=await context(req),kind=String(req.query.kind||'');
   if(!kinds.includes(kind))return res.status(403).json({error:'This logbook type is not available to your login.'});
   const before=String(req.query.before||'');if(before&&!/^\d+$/.test(before))return res.status(400).json({error:'Invalid page cursor.'});
-  const rows=(await pool.query(`SELECT id,book_no,book_type,book_date::text AS day,site,data,COALESCE(NULLIF(data->>'door',''),NULLIF(data->>'rigNo',''),data->>'assetName') AS door,CASE WHEN book_type='dlb' THEN CASE lower(COALESCE(data->>'shiftPeriod','')) WHEN 'night' THEN 'S2' ELSE 'S1' END ELSE data->>'cardShift' END AS shift FROM mis_log_books WHERE ${where} AND book_type=$6 AND ($7::bigint IS NULL OR id<$7::bigint)${hours?' AND created_at>=$8::timestamptz':''} ORDER BY id DESC LIMIT 101`,[...params,kind,before||null,...(hours?[new Date(now()-hours*3600000).toISOString()]:[])])).rows.filter(row=>!filters.location||canonicalSiteName(row.site)===canonicalSiteName(filters.location));
+  const rows=(await pool.query(`SELECT id,book_no,book_type,book_date::text AS day,site,data,COALESCE(NULLIF(data->>'door',''),NULLIF(data->>'rigNo',''),data->>'assetName') AS door,CASE WHEN book_type='dlb' THEN CASE lower(COALESCE(data->>'shiftPeriod','')) WHEN 'night' THEN 'S2' ELSE 'S1' END ELSE data->>'cardShift' END AS shift FROM mis_log_books WHERE ${where} AND ${req.dashboardActiveBooks} AND book_type=$6 AND ($7::bigint IS NULL OR id<$7::bigint)${hours?' AND created_at>=$8::timestamptz':''} ORDER BY id DESC LIMIT 101`,[...params,kind,before||null,...(hours?[new Date(now()-hours*3600000).toISOString()]:[])])).rows.filter(row=>!filters.location||canonicalSiteName(row.site)===canonicalSiteName(filters.location));
   res.json({records:rows.slice(0,100),nextCursor:rows.length>100?String(rows[99].id):null});
  }));
 }
