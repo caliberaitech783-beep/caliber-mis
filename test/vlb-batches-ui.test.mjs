@@ -252,7 +252,8 @@ test('Create Batch edits VLB and ELB from the selected row and respects their lo
  const lmv={id:7,book_no:'LMV-7',revision:1,data:{openingKmr:5}};
  slots[5]={...batch,stage:'lmv_open',lmvRecords:[lmv]};
  assert.ok(button(report(render()).rowAction(lmv),'Edit LMV-7'));
- assert.equal(button(report(render()).rowAction(lmv),'Delete LMV-7'),undefined,'LMV cards are deleted from the LMV Log Book');
+ await button(report(render()).rowAction(lmv),'Delete LMV-7').props.onClick();
+ assert.deepEqual(deletions[2],['/api/log-books/lmv/7','DELETE',{revision:1}],'LMV deletion uses confirmation without OTP');
  report(render()).renderField(lmv,'Opening KMR',5).props.onClick();
  editor=nodes(report(render()).rowEditor(lmv,8),node=>node.type===Editor)[0];
  assert.equal(editor.props.kind,'lmv');

@@ -138,7 +138,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal((await createBatch(tomorrow)).status,409);
  // 14 Nov 2026: a shift was locked with 42 scanned trip cards still in review. A card still waiting in a
  // scan entry for this site/date/shift now holds Lock VLB; another shift's or another site's does not.
- await db.exec("CREATE TABLE mis_scan_batches(id UUID PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expected_context JSONB);CREATE TABLE mis_scan_cards(id UUID PRIMARY KEY,batch_id UUID NOT NULL,filename TEXT NOT NULL DEFAULT '',status TEXT NOT NULL,duplicate_of UUID,review_note TEXT NOT NULL DEFAULT '',raw_fields JSONB NOT NULL DEFAULT '{}')");
+ await db.exec("CREATE TABLE mis_scan_batches(id UUID PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expected_context JSONB);CREATE TABLE mis_scan_cards(id UUID PRIMARY KEY,batch_id UUID NOT NULL,filename TEXT NOT NULL DEFAULT '',logbook_id BIGINT,revision INTEGER NOT NULL DEFAULT 1,status TEXT NOT NULL,duplicate_of UUID,review_note TEXT NOT NULL DEFAULT '',raw_fields JSONB NOT NULL DEFAULT '{}')");
  const scanEntry=async(name,context,statuses)=>{const id=randomUUID();await db.query('INSERT INTO mis_scan_batches(id,kind,name,expected_context) VALUES($1,$2,$3,$4)',[id,'vehicle',name,JSON.stringify(context)]);for(const status of statuses)await db.query('INSERT INTO mis_scan_cards(id,batch_id,status) VALUES($1,$2,$3)',[randomUUID(),id,status]);return id;};
  const waitingEntry=await scanEntry('CMLL/2026-12-18/SASTI OB/S1/ALICE/B02',{bookDate:'2026-12-18',location:'Sasti OB',cardShift:'I',confirmed:true},['review','review','error','posted','rejected']);
  const otherShiftScan=await scanEntry('other shift',{bookDate:'2026-12-18',location:'Sasti OC',cardShift:'II'},['review']);
@@ -156,6 +156,14 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal(vlbLocked.status,200,JSON.stringify(vlbLocked.data));
  assert.equal(vlbLocked.data.stage,'lmv_open');
  assert.equal(vlbLocked.data.canClose,false);
+ const deletableLmv=await call('/api/log-books/lmv','POST',lmv());
+ assert.equal(deletableLmv.status,201,JSON.stringify(deletableLmv.data));
+ const deleteLmv='/api/log-books/lmv/'+deletableLmv.data.id;
+ assert.equal((await call(deleteLmv,'DELETE',{revision:99},'bob')).status,409,'stale revisions cannot delete LMV');
+ const removedLmv=await call(deleteLmv,'DELETE',{revision:deletableLmv.data.revision},'bob');
+ assert.equal(removedLmv.status,200,JSON.stringify(removedLmv.data));
+ assert.ok((await db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[deletableLmv.data.id])).rows[0].deleted_at);
+ assert.equal((await call(deleteLmv,'DELETE',{revision:deletableLmv.data.revision},'bob')).status,404);
  const savedLmv=await call('/api/log-books/lmv','POST',lmv());
  assert.equal(savedLmv.status,201,JSON.stringify(savedLmv.data));
  assert.equal((await createBatch(tomorrow)).status,409,'locking VLB alone does not release the next report date');
