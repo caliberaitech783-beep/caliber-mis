@@ -123,6 +123,7 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
    labels: {lines: 'Lines saved', replaced: 'Replaced', rows: 'Rows read', problems: 'Problems', deletedRows: 'Rows deleted', currentEntries: 'Entries now',
     preservedAdvances: 'Entries with an advance kept'}}),
  'Salary re-run': rule(['sites', 'reason', 'sentTo', 'channels', 'status']),
+ 'Shift Chart (All Machines)': rule(['again', 'machines', 'model']),
  'Site Sheet vs Trip Card': rule(['reason', 'checks', 'ranBy', 'otpFrom', 'sentTo', 'file', 'counts', ...SITE_SHEET_COUNTS, 'line', 'remark', 'request', 'undo', 'undone',
   'decidedBy', 'description', 'askedBy', 'lines', 'made', 'back', 'question', 'proposed', 'listRows', 'row', 'employeeId', 'present', 'absent', 'takenBack'],
   {labels: {checks: 'Checks', ranBy: 'Run by', file: 'File', counts: 'Counts', line: 'Line', request: 'Request no.', undo: 'Decision to undo', undone: 'Decision undone',
