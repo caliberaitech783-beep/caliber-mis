@@ -275,7 +275,11 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   return {site:name,siteKey,month,monthLabel:monthLabel(month),group,groupLabel:EXCEPTION_GROUPS.find(one=>one.key===group)?.label||'',
    lines:all.lines.filter(line=>line.siteKey===siteKey&&(!group||groupOfKind(line.kind)===group)).map(({siteKey:_,...line})=>line)};
  }
- return {status,site,day,dayPeople,cards,exceptions,exceptionsOf,rosterPeople:rosterPeopleOf,person,sheet};
+ // Sr 4 · Trip Card OT vs Final Roster (owner, 9 Dec 2026: "i need this report to be in dashboard in HR"): the sites whose
+ // salary the login may see, and one site's differences (roster.otDifference, shared/ot-roster-difference.mjs). Reads only.
+ async function otSites({user}){const roles=await salary.rolesFor(user);return {sites:SITES.filter(name=>roles(name).view)};}
+ async function otDifference({site:asked,month,user}){month_(month);const name=await siteOf(asked,user);return roster.otDifference({site:name,month});}
+ return {status,site,day,dayPeople,cards,exceptions,exceptionsOf,rosterPeople:rosterPeopleOf,person,sheet,otSites,otDifference};
 }
 
 export function registerPayrollDashboard(app,{dashboard,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -291,5 +295,7 @@ export function registerPayrollDashboard(app,{dashboard,requireSession,isAdminis
  app.get('/api/payroll-dashboard/person',requireSession,wrap(async(req,res)=>{res.json(await dashboard.person({site:text(req.query.site),month:text(req.query.month),employee:text(req.query.employee),user:user(req)}));}));
  app.get('/api/payroll-dashboard/sheet',requireSession,wrap(async(req,res)=>{res.json(await dashboard.sheet({site:text(req.query.site),month:text(req.query.month),calc:text(req.query.calc),user:user(req)}));}));
  app.get('/api/payroll-dashboard/exceptions',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptions({month:text(req.query.month),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/ot-difference/sites',requireSession,wrap(async(req,res)=>{res.json(await dashboard.otSites({user:user(req)}));}));
+ app.get('/api/payroll-dashboard/ot-difference',requireSession,wrap(async(req,res)=>{res.json(await dashboard.otDifference({site:text(req.query.site),month:text(req.query.month),user:user(req)}));}));
  app.get('/api/payroll-dashboard/exceptions/site',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptionsOf({site:text(req.query.site),month:text(req.query.month),group:text(req.query.group),user:user(req)}));}));
 }
