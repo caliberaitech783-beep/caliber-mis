@@ -201,3 +201,13 @@ test('MIS logins reach the previous readings and the reasons; the screens carry 
  assert.match(readFileSync(new URL('../server/rules/vlb-batch-stages.mjs',import.meta.url),'utf8'),/meterGapReasons:input\.meterGapReasons/);
  assert.match(source('meter-continuity-report.jsx'),/column\('gapReason','Reason for the difference'/);
 });
+
+// User, 9 Dec 2026: a 1 December card showed the 30 November readings and asked a reason above its own fields.
+test('a card dated before 2 December is not shown the difference box, a reason or the meter approval',async()=>{
+ const {readFileSync}=await import('node:fs');const src=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
+ const {meterContinuityApplies}=await import('../shared/meter-gap.mjs');
+ assert.equal(meterContinuityApplies('2026-12-01'),false);assert.equal(meterContinuityApplies('2026-12-02'),true);assert.equal(meterContinuityApplies(''),false);
+ assert.ok(src('meter-gap-scan.jsx').includes('!(meterContinuityApplies(draft.bookDate)&&openingGaps(kind,draft,result.previous).length)'));
+ assert.ok(src('previous-readings.jsx').includes('const asked=gap&&meterContinuityApplies(values?.bookDate)?gap:null;'));
+ assert.ok(src('meter-fault-approval.jsx').includes('if(!card||!meterContinuityApplies(card.bookDate))return null;'));
+});

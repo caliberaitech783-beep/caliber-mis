@@ -1561,3 +1561,12 @@ User, 9 December 2026: "Correction option should come from 2 December Only - Ple
 - So the save on a day frozen by attendance approval (section above) reaches days from 1 December only; an approved November day stays locked for the panel.
 - The Correct buttons of VLB Manual and OT review (R7) are not changed by this.
 - `test/request-correction.test.mjs` checks it.
+
+# A card dated before 2 December does not show the previous card's readings box (9 December 2026)
+
+User, 9 December 2026, with a 1 December scan card whose review opened on the 30 November readings and "Reason for the difference *": "I cant See December Card". It follows the start of the chain of readings (2 December, `meterContinuityApplies`).
+
+- **Scan review:** the Previous readings box with the difference and its reason (`src/meter-gap-scan.jsx`) is not shown on a card dated before 2 December 2026, so the card's own fields come first. It still appears when the previous card's open trip needs its unloading time (Sl. No. 8).
+- **Manual screens:** the Previous readings table stays, as information; the reason for a difference is not asked before 2 December (`asked` in `src/previous-readings.jsx`).
+- **"Meter not working? Ask for approval"** (`src/meter-fault-approval.jsx`) is not shown before 2 December: there is no meter check to waive. The route itself is unchanged.
+- `test/meter-gap.test.mjs` checks it.
