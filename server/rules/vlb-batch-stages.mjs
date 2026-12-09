@@ -302,8 +302,9 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  if(additional&&!row.logbook_id)fail('Save the first ELB card before adding a relief operator.',409);
  if(row.logbook_id&&!additional){
   if(!ops.allowEditSaved)fail('Only an MIS user or MIS administrator can edit a saved ELB.',403);
-  const prior=(await client.query('SELECT revision FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[row.logbook_id])).rows[0];
+  const prior=(await client.query('SELECT revision,data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[row.logbook_id])).rows[0];
   if(!prior)fail('This ELB is unavailable. Reload the batch.',409);
+  if(input.handoverToEmployeeId===undefined)input={...input,handoverToEmployeeId:prior.data?.handoverToEmployeeId};
   if(Number(input.revision)!==Number(prior.revision))fail('This ELB changed. Reload the batch before editing.',409);
  }
  // Shift and Shift Hrs are mandatory on every manual ELB (owner, 24 Nov 2026; shared/duty-shift.mjs): the user picks the
@@ -355,7 +356,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  const nonWorking=NON_WORKING_STATUSES.includes(status);
  const opening=num(input.openingHmr),closing=num(input.closingHmr);
  const body={bookDate:batch.report_date,bookDateSource:'batch',location:displaySiteName(batch.site),assetId:String(assetId),employeeId:nonWorking&&!text(input.employeeId)?null:text(input.employeeId),shiftId:shift.id,shiftHours:hours,manualShift:input.manualShift,
-  workOrderId:batch.work_order_id,jobDetails:input.jobDetails,openingHmr:opening??(nonWorking?0:''),closingHmr:closing??(nonWorking?(opening??0):''),jobCardNo:text(input.jobCardNo),remark:text(input.remark),timeMode:'without',
+  workOrderId:batch.work_order_id,handoverToEmployeeId:input.handoverToEmployeeId,jobDetails:input.jobDetails,openingHmr:opening??(nonWorking?0:''),closingHmr:closing??(nonWorking?(opening??0):''),jobCardNo:text(input.jobCardNo),remark:text(input.remark),timeMode:'without',
   manualBreakdownHours:(status==='breakdown'&&!pulse?input.manualBreakdownHours:breakdownHours)??'',shiftStatus:status,statusReason:text(input.statusReason),breakdownDetails:Array.isArray(input.breakdownDetails)?input.breakdownDetails:undefined,
   idleHoursEntered:num(input.idleHours),meterGapReasons:input.meterGapReasons,batchId:batch.id,fleetTrips:elbTripCount(row),bookShiftCode:batch.shift};
  // The saved card this entry saves again (also a relief card sent twice): its reading is not compared with itself.

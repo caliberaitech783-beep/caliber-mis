@@ -165,3 +165,7 @@
 .logbook-page.logbook-single-sheet:not(.logbook-vehicle) .logbook-header-actions{gap:6px;flex-wrap:wrap;overflow-x:visible}
 .logbook-page.logbook-single-sheet:not(.logbook-vehicle) .logbook-header-actions button{min-height:38px;padding:8px 11px;font-size:13px;gap:6px}
 .logbook-page.logbook-single-sheet:not(.logbook-vehicle) .logbook-header-actions button svg{width:17px;height:17px;flex-shrink:0}
+
+.logbook-job-type-row{display:flex;align-items:center;gap:8px;min-width:0}.logbook-job-type-row>:first-child{flex:1;min-width:0}.logbook-job-type-row .logbook-remove{flex-shrink:0}
+
+.logbook-page .logbook-job-details .logbook-table{width:100%;min-width:0!important;table-layout:fixed}.logbook-page .logbook-job-details .logbook-table :is(th,td){width:auto;min-width:0!important}.logbook-job-type-row>:first-child{width:0}

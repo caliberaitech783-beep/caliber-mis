@@ -261,11 +261,21 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  const optionalShift=kind==='lmv'||manualEntry&&kind==='vehicle'&&!input.scanCardId;
      const masterIds=[data.assetId,data.employeeId,data.shiftId];
      if(operatorSplit)masterIds.push(operatorSplit.secondOperatorId);
+     const handoverId=kind==='equipment'&&text(input.handoverToEmployeeId)?number(input.handoverToEmployeeId,'Handover to operator',{integer:true}):null;
+     if(handoverId!==null)masterIds.push(handoverId);
      if(input.workOrderId)masterIds.push(number(input.workOrderId,'Work Order',{integer:true}));
      const masters=(await client.query('SELECT id,master_name,record_data FROM master_records WHERE id=ANY($1::bigint[])',[masterIds])).rows;
      const asset=masters.find(row=>String(row.id)===String(data.assetId)&&row.master_name==='Equipment master')?.record_data;
      const findEmployee=id=>masters.find(row=>String(row.id)===String(id)&&['Users & employees','C-Dir Employee master','ERP Employee master','Employee master'].includes(row.master_name))?.record_data;
      const employee=findEmployee(data.employeeId);
+     if(handoverId!==null){
+       const receiver=findEmployee(handoverId);
+       if(!receiver||!employeeAtLocation(receiver,data.location,data.bookDate))fail('Select a handover operator assigned to this location.');
+       const retiredReceiver=retiredEmployeeId(receiver);if(retiredReceiver)fail(retiredEmployeeMessage(retiredReceiver));
+       data.handoverToEmployeeId=String(handoverId);
+       data.handoverToName=text(receiver.employee||receiver.name||receiver.login);
+       data.handoverToCaliberId=employeeCode(receiver);
+     }
      if(operatorSplit){
        if(Number(operatorSplit.secondOperatorId)===Number(data.employeeId))fail('Select two different operators.');
        const secondOperator=findEmployee(operatorSplit.secondOperatorId);
@@ -825,6 +835,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
          }
        }
        if(kind==='equipment'&&prior?.entrySource==='batch-fleet'&&req.query?.siteBatchEdit!=='1'&&!isMisAdministrator(req.session)&&!(await vlbBatchActor(client,req.session)).mis)fail('Only an MIS user or MIS administrator can edit a saved manual ELB.',403);if(kind==='equipment'&&prior?.operatorSplit&&prior.operatorSplit.mode!=='shared')fail('Open ELB Manual for this batch to edit the Surface Miner operator split.',409);if(prior?.scanCardId){for(const key of ['scanCardId','scanBatchId','scanEntrySource','reviewedBy','reviewedAt','meterCorrectionHistory'])data[key]=prior[key];data.scanCardNumber=String(kind==='equipment'?data.jobCardNo:data.aFormNo).toUpperCase().replace(/[^A-Z0-9]/g,'')||null;}if(prior)for(const key of ['tripCardSheet','joinedSheets'])if(prior[key]!==undefined)data[key]=prior[key];if(prior)data.meterCorrectionHistory=recordMeterCorrection(prior.meterCorrectionHistory,prior,data,kind==='lmv'?'vehicle':kind,req.session.login||req.session.name);
+       if(kind==='equipment'&&prior&&req.body.handoverToEmployeeId===undefined)for(const key of ['handoverToEmployeeId','handoverToName','handoverToCaliberId'])if(prior[key]!==undefined)data[key]=prior[key];
        if(kind==='vehicle'&&!data.scanCardId)data.duplicateReason=text(req.body.duplicateReason)||text(prior?.duplicateReason);
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,req.session.login||req.session.name,req.params.id);await assertSingleVlbCardPerShift(client,data,{recordId:req.params.id,batch,actor:req.session.login||req.session.name});}
        else if(kind==='lmv'){

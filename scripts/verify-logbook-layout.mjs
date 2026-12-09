@@ -90,6 +90,14 @@ try{
    if(mode.startsWith('manual-elb')){
     const second=document.querySelector('[aria-label="Second operator Employee ID or Caliber ID lookup"]');
     if(!second||!visible(second))issues.push('Second operator lookup is missing');
+    const handover=document.querySelector('[aria-label="Handover to"]');
+    if(!handover||!visible(handover))issues.push('Next-shift handover selector is missing');
+    const section=document.querySelector('.logbook-job-details');
+    const wrap=section.querySelector('.logbook-table-wrap');
+    if(wrap.scrollWidth>wrap.clientWidth+2)issues.push('Job-type-only table must fit without horizontal scrolling');
+    const headings=[...section.querySelectorAll('th')].map(node=>node.textContent.trim());
+    if(JSON.stringify(headings)!==JSON.stringify(['Job type']))issues.push('Job details must contain only Job type');
+    if(section.querySelector('input:not([role="combobox"]):not([type="hidden"])')||section.querySelector('output'))issues.push('Removed job fields or totals are still shown');
    }
    if(mode==='manual-elb-new')for(const button of document.querySelectorAll('.logbook-header-actions button')){
     const style=getComputedStyle(button);
