@@ -337,7 +337,7 @@ test('the Fetch box: Correct the number first, then Fetch from Pulse-II with OTP
  assert.deepEqual([box.calls[0].url,box.calls[0].body.bookDate,box.calls[0].body.location],['/api/log-books/employee-lookup?scan=1','2026-11-20',SASTI]);
  tree=box.render();
  assert.deepEqual(box.buttons(tree).map(box.label),['Fetch driver','Correct the number','Working here on this date only (OTP)','Transferred here permanently (OTP)'],'the correction comes first, then the two choices (owner, 9 Dec 2026)');
- assert.ok(box.notes(tree).some(note=>note.includes('moves MOVING MAN from Majri OC to Sasti OC from 20-11-2026, for salary and every record;')&&note.includes('MOVING MAN stays with Majri OC')&&note.includes('the Project Manager of Majri OC and Mr. Nitesh Tiwari (MIS head) both get it, and either can give it.')&&note.includes('for salary and every record; the Project Manager of Majri OC gets the OTP.')),box.notes(tree).join(' | '));
+ assert.ok(box.notes(tree).some(note=>note.includes('moves MOVING MAN from Majri OC to Sasti OC from 20-11-2026, for salary and every record;')&&note.includes('MOVING MAN stays with Majri OC')&&note.includes('the Project Manager of Majri OC and Mr. Nitish Tiwari (MIS head) both get it, and either can give it.')&&note.includes('for salary and every record; the Project Manager of Majri OC gets the OTP.')),box.notes(tree).join(' | '));
  assert.equal(box.calls.length,1,'the OTP is not asked for until Fetch from Pulse-II is pressed');
 
  await box.buttons(tree)[3].props.onClick({});

@@ -49,7 +49,7 @@ test('the roster counts that date at his own site and leaves it out at the other
  assert.equal(east.here({n:'5001',site:EAST,day:'2026-12-10'}),true,'two shifts of one date are seen together at his own site');
 });
 
-const fixture=async({pm={[canonicalSiteName(EAST)]:['east.pm'],[canonicalSiteName(WEST)]:['west.pm']},heads=['niteshtiwari'],deliverTo=null}={})=>{
+const fixture=async({pm={[canonicalSiteName(EAST)]:['east.pm'],[canonicalSiteName(WEST)]:['west.pm']},heads=['nitish'],deliverTo=null}={})=>{
  const db=new PGlite();
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
  for(const record of [person(5001,'RAM',EAST),person(6001,'SHYAM',WEST)])await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1)",[JSON.stringify(record)]);
@@ -80,8 +80,8 @@ test('Working here on this date only: OTP from the PM of his own site, the card 
   assert.equal((await f.lookup('5001',WEST,'2026-12-10')).status,403,'held first: he is of another site');
   const asked=await f.askOtp('5001',WEST,'2026-12-10','day');
   assert.equal(asked.status,201);assert.equal(asked.body.mode,'day');
-  assert.deepEqual(f.sent[0].logins,['east.pm','niteshtiwari'],'one OTP to the PM of his own site and the MIS head; either gives it');
-  assert.match(f.sent[0].message,/went to the Project Manager of Dudhichua East OC and to Nitesh Tiwari \(MIS head\)\. Either of them can give it\./);
+  assert.deepEqual(f.sent[0].logins,['east.pm','nitish'],'one OTP to the PM of his own site and the MIS head; either gives it');
+  assert.match(f.sent[0].message,/went to the Project Manager of Dudhichua East OC and to Nitish Tiwari \(MIS head\)\. Either of them can give it\./);
   assert.match(f.sent[0].message,/working at another site for one date/);
   assert.match(f.sent[0].message,/on 10-12-2026 only/);
   assert.match(f.sent[0].message,/The site does not change/);
@@ -107,7 +107,7 @@ test('Working here on this date only: OTP from the PM of his own site, the card 
   assert.deepEqual([works[0].number,works[0].homeKey,works[0].workKey,works[0].from,works[0].to],['5001',canonicalSiteName(EAST),canonicalSiteName(WEST),'2026-12-10','2026-12-10']);
   const register=(await f.call('/api/employee-master/site-moves')).body;
   assert.deepEqual(register.moves,[]);
-  assert.deepEqual([register.dayWorks[0].employeeId,register.dayWorks[0].from,register.dayWorks[0].to,register.dayWorks[0].date,register.dayWorks[0].approvedBy.join()],['CMPL5001',EAST,WEST,'2026-12-10','east.pm,niteshtiwari']);
+  assert.deepEqual([register.dayWorks[0].employeeId,register.dayWorks[0].from,register.dayWorks[0].to,register.dayWorks[0].date,register.dayWorks[0].approvedBy.join()],['CMPL5001',EAST,WEST,'2026-12-10','east.pm,nitish']);
   assert.ok(f.audits.some(a=>a.action==='Work at another site for one date by OTP'&&a.details.siteChanged===false));
   // Asked again for a date already given: refused, he already stands there.
   assert.equal((await f.askOtp('5001',WEST,'2026-12-10','day')).status,409);
@@ -122,7 +122,7 @@ test('the other way round, and the permanent transfer is still the move it was',
  const f=await fixture();
  try{
   const day=await f.askOtp('6001',EAST,'2026-12-10','day');
-  assert.deepEqual(f.sent[0].logins,['west.pm','niteshtiwari']);
+  assert.deepEqual(f.sent[0].logins,['west.pm','nitish']);
   assert.equal((await f.verify(day.body.otp.id,f.sent[0].otp)).status,200);
   assert.equal((await f.record(2)).site,WEST);
   const move=await f.askOtp('5001',WEST,'2026-12-10');
@@ -152,8 +152,11 @@ test('asking the other choice cancels the OTP sent for the first one',async()=>{
 });
 
 test('the MIS head is found by login or by name, and gives the OTP when the Project Manager cannot',async()=>{
- assert.equal(ONE_DAY_OTP_HEAD.name,'Nitesh Tiwari');
- assert.equal(isOneDayOtpHead({login:'NiteshTiwari',name:'x'}),true);
+ assert.equal(ONE_DAY_OTP_HEAD.name,'Nitish Tiwari');
+ assert.equal(isOneDayOtpHead({login:'NITISH',name:'NITISH TIWARI'}),true,'the login as the live list holds it');
+ assert.equal(isOneDayOtpHead({login:'Nitish',name:'x'}),true);
+ assert.equal(isOneDayOtpHead({login:'NITESHSHARMA',name:'NITESH SHARMA'}),false);
+ assert.equal(isOneDayOtpHead({login:'CHANDANTIWARI',name:'CHANDAN TIWARI'}),false);
  assert.equal(isOneDayOtpHead({login:'ntiwari.mis',name:'Mr. NITESH  TIWARI'}),true);
  assert.equal(isOneDayOtpHead({login:'ntiwari',employee:'Nitesh Kumar Tiwari'}),false,'another person with a longer name is not him');
  assert.equal(isOneDayOtpHead({login:'nsharma',name:'Nitesh Sharma'}),false);
@@ -163,21 +166,21 @@ test('the MIS head is found by login or by name, and gives the OTP when the Proj
  const noPm=await fixture({pm:{}});
  try{
   const asked=await noPm.askOtp('5001',WEST,'2026-12-10','day');
-  assert.equal(asked.status,201);assert.deepEqual(noPm.sent[0].logins,['niteshtiwari']);
+  assert.equal(asked.status,201);assert.deepEqual(noPm.sent[0].logins,['nitish']);
   assert.equal((await noPm.verify(asked.body.otp.id,noPm.sent[0].otp)).status,200);
   assert.equal((await noPm.askOtp('5001',WEST,'2026-12-12')).status,409);
  }finally{await noPm.close();}
  // The Project Manager has no Telegram: the MIS head alone gets it, and the entry says who it went to.
- const one=await fixture({deliverTo:['niteshtiwari']});
+ const one=await fixture({deliverTo:['nitish']});
  try{
   const asked=await one.askOtp('5001',WEST,'2026-12-10','day');
-  assert.deepEqual(asked.body.otp.sentTo,['niteshtiwari']);
+  assert.deepEqual(asked.body.otp.sentTo,['nitish']);
  }finally{await one.close();}
  // Nobody reachable: refused, naming both.
  const none=await fixture({deliverTo:[]});
  try{
   const asked=await none.askOtp('5001',WEST,'2026-12-10','day');
-  assert.equal(asked.status,409);assert.match(asked.body.error,/Neither the Project Manager of Dudhichua East OC nor Nitesh Tiwari has a Telegram or mobile registered/);
+  assert.equal(asked.status,409);assert.match(asked.body.error,/Neither the Project Manager of Dudhichua East OC nor Nitish Tiwari has a Telegram or mobile registered/);
  }finally{await none.close();}
 });
 
