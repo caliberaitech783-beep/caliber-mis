@@ -10,6 +10,14 @@
 //  - the Final Attendance Roster credits his duties on the work site's cards to his own site and leaves them out of
 //    the work site's (server/routes/final-roster.mjs, dutySiteRule below).
 // With no entry (or before HR Pulse has been read) the list is empty and nothing changes.
+//
+// Working here on this date only (owner, 9 Dec 2026: "working here on this date only, or transferred here permanently
+// ... go ahead"): cards are entered by scanning, so the site of the card asks for it at the Fetch box and the Project
+// Manager of the person's own site gives the OTP (server/routes/employee-site-move.mjs, mode 'day'). On the OTP one
+// entry of one date is kept on the person (dayWorks, the same shape as an HR Pulse entry) and in the register
+// mis_employee_day_works. deputedAt reads it from the person, so every server instance and the browser judge the card
+// the same way at once; the roster reads the register beside HR Pulse's list. The person's site never changes, and the
+// next day at the other site needs a new OTP.
 import {employeeNumber,recordNumber} from './hr-employee-master.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 
@@ -28,9 +36,26 @@ let held=[];
 export const setHrDeputations=list=>{held=cleanDeputations(list);return held;};
 export const hrDeputations=()=>held;
 
+// Who can give the one-date OTP (owner, 9 Dec 2026): "these one day OTPs should go to Mr. Nitesh Tiwari, MIS head, and
+// the respective project manager. Both. Any of the one can give the OTP ... a person can be on leave or ... sleeping. It
+// can be late night." One OTP goes to both; whichever of them answers gives it. The permanent transfer stays with the
+// Project Manager alone. He is found among the logins by his login or by his name (server.mjs oneDayOtpHeadLogins).
+export const ONE_DAY_OTP_HEAD=Object.freeze({name:'Nitesh Tiwari',title:'MIS head',logins:Object.freeze(['niteshtiwari'])});
+/** Is this login record (Users & employees) the MIS head's? By login, or by exactly his name (another Tiwari or another Nitesh is not him). */
+export function isOneDayOtpHead(user){
+ const login=text(user?.login).toLowerCase(),name=text(user?.name||user?.employee).toLowerCase().replace(/[^a-z]+/g,' ');
+ if(!login)return false;
+ return ONE_DAY_OTP_HEAD.logins.includes(login)||name.trim().replace(/^(mr|shri|sri) /,'').trim()===ONE_DAY_OTP_HEAD.name.toLowerCase();
+}
+
+/** One date at another site, in the shape of an HR Pulse entry (from = to = the card's date). */
+export const dayWorkEntry=({number,employeeCode='',name='',homeSite,workSite,date})=>({number:employeeNumber(number)||employeeNumber(employeeCode),employeeCode:text(employeeCode),name:text(name),homeSite:text(homeSite),workSite:text(workSite),from:text(date),to:text(date),oneDay:true});
+/** The one-date entries kept on a person (dayWorks), whole ones only. */
+export const dayWorksOf=employee=>Array.isArray(employee?.dayWorks)?cleanDeputations(employee.dayWorks.map(d=>({...d,number:d?.number||recordNumber(employee||{})}))):[];
+
 /** The entry under which this person works at `location` on `date`, or null. */
 export function deputedAt(employee,location,date,list=held){
- const own=Array.isArray(employee?.deputations)?cleanDeputations(employee.deputations):[];
+ const own=[...(Array.isArray(employee?.deputations)?cleanDeputations(employee.deputations):[]),...dayWorksOf(employee)];
  if(!(list.length||own.length)||!isDay(date))return null;
  const number=recordNumber(employee||{})||employeeNumber(employee?.number),key=canonicalSiteName(location);
  if(!number||!key)return null;

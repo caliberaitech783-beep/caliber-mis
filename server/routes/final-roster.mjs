@@ -40,6 +40,7 @@ import {buildHolidayResultPdf,buildCorrectionResultPdf,buildCorrectionRequestPdf
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {hrDeputations,dutySiteRule} from '../../shared/hr-deputations.mjs';
+import {readOneDayWorks} from './employee-site-move.mjs';
 import {personChanges} from '../../shared/salary-rerun.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
@@ -123,7 +124,8 @@ const monthBefore=month=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month
 export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=createHrEmployeeSync({pool}).biometricPunches,hrFinal=createHrEmployeeSync({pool}).finalAttendance,hrLeaveOd=createHrEmployeeSync({pool}).leaveOd,readIndex=readAFormPeople,approvers=async()=>[],ensureApproval=async()=>{},
  deliverOtp=null,readPunches=readBiometricDays,salaryApproved=async()=>'',monthPaid=async()=>'',now=()=>Date.now(),today=()=>indiaToday(now()),
  sendPdf=null,buildHolidayPdf=buildHolidayResultPdf,buildCorrectionPdf=buildCorrectionResultPdf,buildRequestPdf=buildCorrectionRequestPdf,noPhFor=null,
- deputations=async()=>hrDeputations()}){
+ // HR Pulse's entries and the one-date entries given by OTP at a card (owner, 9 Dec 2026; mis_employee_day_works).
+ deputations=async()=>[...hrDeputations(),...await readOneDayWorks(pool)]}){
  let schema=null;
  const ensure=()=>schema??=pool.query(FINAL_ROSTER_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -276,7 +278,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // Working at another site (HR Pulse, owner 8 Dec 2026; shared/hr-deputations.mjs): this site's people working at another
   // site have their duties there credited here on the dates of their entry (that site's cards are read too), and a person
   // of another site working here has his duties here left out on those dates. With no entry the rule is the old one.
-  const entries=(await deputations().catch(()=>[])).filter(d=>d.from<=range.to&&d.to>=range.from);
+  // A list that cannot be read stops the roster (it is not built without it: the duty would be counted at the wrong site).
+  const entries=(await deputations()).filter(d=>d.from<=range.to&&d.to>=range.from);
   const rule=dutySiteRule(siteKey,entries,{number:lineNumber,site:line=>line.siteKey||line.site,date:line=>line.date});
   const scope={sites:[siteKey,...rule.workSites.filter(key=>key!==siteKey)]};
   const started=range.from<=day;
