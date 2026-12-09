@@ -29,6 +29,15 @@ const number=value=>value===null||value===undefined||String(value).trim()===''||
 export const readingShift=(data={})=>bookShiftCode(data.bookShiftCode)||bookShiftCode(data.cardShift)||bookShiftCode(data.manualShift)||bookShiftCode(data.shiftName)||bookShiftCode(data.shiftPeriod);
 const rank=shift=>SHIFT_ORDER[shift]||0;
 
+export const readingCardNumber=(data={},kind='vehicle')=>String(data.cardNumber||data.scanCardNumber||(kind==='equipment'?data.jobCardNo:kind==='dlb'?data.drillCardNo:data.aFormNo)||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+// Re-scans and additional sheets of one printed card are not meter neighbours.
+// Card numbers can be reused on another duty date/shift or another machine.
+export function sameReadingCard(a={},b={},kind='vehicle'){
+ const number=readingCardNumber(a,kind),shift=readingShift(a);
+ return Boolean(number&&number===readingCardNumber(b,kind)&&a.bookDate&&a.bookDate===b.bookDate&&shift&&shift===readingShift(b)
+  &&(!a.assetId||!b.assetId||String(a.assetId)===String(b.assetId)));
+}
+
 function usable(kind,data,meter,field){
  const value=number(data[field]);
  if(value===null||value<0)return null;
@@ -39,11 +48,12 @@ function usable(kind,data,meter,field){
 
 // cards: rows of PREVIOUS_READINGS_SQL. Answers the latest `limit` cards before the card being written and, for each
 // opening field, the closing it should continue from with the card that closing is on.
-export function previousReadings({kind,bookDate,shift},cards=[],limit=3){
+export function previousReadings({kind,bookDate,shift,cardNumber='',assetId},cards=[],limit=3){
  const meters=READING_METERS[kind];
  if(!meters||!/^\d{4}-\d{2}-\d{2}$/.test(String(bookDate||'')))return {cards:[],previous:{}};
  const own=rank(bookShiftCode(shift));
- const listed=cards.map(card=>{
+ const current={bookDate,bookShiftCode:shift,cardNumber,assetId};
+ const listed=cards.filter(card=>!sameReadingCard(current,{...card.data,bookDate:card.book_date||card.data?.bookDate},kind)).map(card=>{
   const data=card.data||{},code=readingShift(data);
   const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,usable(kind,data,meter,closing)]]));
   return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0};
@@ -74,8 +84,9 @@ export function registerPreviousReadings(app,{pool,access,ensureBooks,assertSite
    assertSite(req,String(req.query.location||''));
    await ensureBooks();
    const {rows}=await pool.query(PREVIOUS_READINGS_SQL,[kind,assetId,bookDate,exclude||null]);
-   const more=extra?await extra({kind,assetId,bookDate,shift:String(req.query.shift||''),exclude}):{};
-   res.set('Cache-Control','private, no-store').json({...previousReadings({kind,bookDate,shift:req.query.shift},rows),...more});
+   const cardNumber=String(req.query.cardNumber||'').slice(0,120);
+   const more=extra?await extra({kind,assetId,bookDate,shift:String(req.query.shift||''),exclude,cardNumber}):{};
+   res.set('Cache-Control','private, no-store').json({...previousReadings({kind,bookDate,shift:req.query.shift,cardNumber,assetId},rows),...more});
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}
  });
 }

@@ -36,6 +36,34 @@ test('a card of the same date and shift saved earlier counts, and the highest cl
  assert.equal(previousReadings({kind:'equipment',bookDate:'2026-12-04',shift:''},cards).previous.openingHmr.value,100);
 });
 
+test('Jayant card 2283 excludes its saved copy and sheets from both meter anchors',()=>{
+ const previous=card('2026-11-30',{assetId:303,cardShift:'III',aFormNo:'2230',closingKmr:303377.3,closingHmr:20242});
+ const duplicate=card('2026-12-01',{assetId:303,cardShift:'I',scanCardNumber:'2283',openingKmr:303377.5,closingKmr:303488.8,openingHmr:20242,closingHmr:20249});
+ const laterSheet=card('2026-12-01',{...duplicate.data,tripCardSheet:'2/2'});
+ const current={kind:'vehicle',assetId:'303',bookDate:'2026-12-01',shift:'S1',cardNumber:'22-83'};
+ const answer=previousReadings(current,[duplicate,laterSheet,previous]);
+ assert.deepEqual(answer.cards.map(row=>row.id),[String(previous.id)]);
+ assert.equal(answer.previous.openingKmr.value,303377.3);
+ assert.equal(answer.previous.openingHmr.value,20242);
+ assert.deepEqual(previousReadings(current,[duplicate,laterSheet]),{cards:[],previous:{}});
+ // Another printed card in this shift still counts, and numbers reused yesterday are distinct.
+ const relief=card('2026-12-01',{assetId:303,cardShift:'I',aFormNo:'2284',closingKmr:303400,closingHmr:20244});
+ assert.equal(previousReadings(current,[duplicate,relief,previous]).previous.openingHmr.value,20244);
+ assert.equal(previousReadings({...current,bookDate:'2026-12-02'},[duplicate]).cards.length,1);
+ assert.equal(previousReadings({...current,shift:'S2'},[duplicate]).cards.length,1);
+});
+
+test('previous-readings API uses current card number and returns the true earlier card',async()=>{
+ const rows=[card('2026-12-01',{assetId:303,cardShift:'I',aFormNo:'2283',closingHmr:20249,closingKmr:303488.8}),card('2026-11-30',{assetId:303,cardShift:'III',aFormNo:'2200',closingHmr:20242,closingKmr:303377.3})];
+ let handler;
+ registerPreviousReadings({get:(_path,...handlers)=>handler=handlers.at(-1)},{pool:{query:async()=>({rows})},access:[],ensureBooks:async()=>{},assertSite:()=>{}});
+ const res={set(){return this},json(body){this.body=body;return this}};
+ await handler({query:{kind:'vehicle',assetId:'303',bookDate:'2026-12-01',shift:'S1',location:'Jayant OC',cardNumber:'2283'}},res,error=>{throw error});
+ assert.equal(res.body.cards.length,1);
+ assert.equal(res.body.previous.openingHmr.value,20242);
+ assert.equal(res.body.previous.openingKmr.value,303377.3);
+});
+
 test('readings that say nothing about the meter are skipped',()=>{
  const idle=[card('2026-12-03',{bookShiftCode:'S3',shiftStatus:'idle',openingHmr:0,closingHmr:0}),card('2026-12-03',{bookShiftCode:'S2',shiftStatus:'working',openingHmr:111,closingHmr:118})];
  assert.equal(previousReadings({kind:'equipment',bookDate:'2026-12-04',shift:'S1'},idle).previous.openingHmr.value,118);
