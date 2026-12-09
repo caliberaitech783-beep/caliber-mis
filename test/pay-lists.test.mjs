@@ -42,7 +42,7 @@ test('salary: on the No-PH list a PH-P is a normal salary day with no ex-gratia 
  assert.deepEqual([usual.mess,exempt.mess,exempt.messExempt,usual.messExempt,exempt.net-usual.net],[2200,0,true,undefined,2200]);
  const wiring=readFileSync(new URL('../server/routes/salary.mjs',import.meta.url),'utf8');
  assert.match(wiring,/noPh:listed\.noPh\.has\(String\(person\.number\)\),messExempt:listed\.messExempt\.has\(String\(person\.number\)\)/);
- assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/hrLoans:salaryHrLoans,payLists\}\);/);
+ assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,payLists\}\);/);
 });
 
 const fixture=async({deliver=true,rhr=true,left=new Set()}={})=>{

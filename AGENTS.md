@@ -1,3 +1,14 @@
+# HR Pulse salary increment arrears in Salary Processing (9 December 2026)
+
+Owner, 9 December 2026, after HR Pulse got Payroll Management › Salary Increment (Office HR → RHR → Director): "Yes, build it" for its arrears to reach this salary sheet.
+
+- Salary Processing reads caliber-hr `GET /api/integrations/mis/increment-arrears?month=` (`hrEmployeeSync.incrementArrears`, at most once a minute a month): every increment the Director approved whose Arrear pay month is the sheet's month, by employee number (CMPL = CMLL = leading zeros). Two increments of one person in one month are added.
+- The arrear goes in the sheet's **Arrear** column (gross, taxed in the month) and its EPF (12%, as HR Pulse works it out) in EPF, only where the master has PF (`salaryLine`). Whole rupees, as the sheet pays. The line's arrear months say "HR Pulse › Salary Increment INC/…".
+- A person with an HR Pulse increment arrear in the month is paid that, **in place of** an arrear prepared here for the same month (the line says the prepared one is not paid), so one revision is never paid twice.
+- HR Pulse not answering: the sheet shows why and is not saved (503, as for the loans).
+- **Paid once** (owner, 9 Dec 2026: "fix the double payment overlap too", then "fix the small gap too"). HR Pulse's own Payroll Processing pays the same arrears to joined employees, so each arrear line is taken by whichever pays it first. HR Pulse's feed gives each line's `id` (a line without one is not paid here). Before a sheet is saved or re-run, `claimArrears` takes exactly the lines it pays in HR Pulse (`POST /api/integrations/mis/increment-arrears/claim` {action claim, calcNo = site, month and scheme of the sheet, ids}), all or none; HR Pulse's payroll then leaves them out. A line paid in an HR Pulse payslip or held by another sheet refuses the claim and the save stops (409, work the sheet out again). A line approved after the sheet was worked out is never taken by it. After the save, `settleArrears` frees the sheet's lines no longer on it ({keep}); a failed save frees what it took except what the live sheet pays (`releaseArrears`); a deleted sheet frees all ({keep: []}). Never pay an arrear without taking it first.
+- `shared/salary-hr-increments.mjs`, `server/routes/salary-hr-increments.mjs` (`salaryHrIncrements` in `server.mjs`), `server/routes/salary.mjs` (`sheetOf`, `save`), `src/salary-processing.jsx`; `test/salary-hr-increments.test.mjs` checks it.
+
 # Scan: a paper with a second shift mark is kept when its trip times fit only the entry's shift (9 December 2026)
 
 Asked on 9 December 2026, on Jayant door 220, 1 Dec, Form 2943 (Shift A ticked, Shift B ticked and scratched out, read as "clearly Shift B", trips 05:07 to 11:39, stopped in the Shift A entry with "reject this scan and enter the card by hand"): "Card is already scanned and we can not scan it again", then "merge it and make it live".
