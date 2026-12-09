@@ -60,6 +60,7 @@ import {assertSingleVlbCardPerShift} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tripSourceFields,tagSheetTrips,joinSheetTrips} from '../../shared/trip-card-sheet.mjs';
 import {newRulesApply,newRulesApplyOn} from '../../shared/duty-date-rules.mjs';
 import {dayNightEntryIssue,strictShiftIssue,lmvBatchDuty} from '../../shared/duty-shift.mjs';
+import {otherSiteSameShift,otherSiteSameShiftMessage} from '../rules/driver-one-site-per-shift.mjs';
 import {twoStageEnabled,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {assertLmvBatchWrite,assertElbBatchWrite,syncElbBatchRecord} from '../rules/vlb-batch-stages.mjs';
 import {VLB_CARD_COUNTER_SCHEMA,allocateVlbCardNumber} from '../../shared/vlb-card-number.mjs';
@@ -317,6 +318,8 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
   if(strict&&!savedShift&&recordId)strict=judge((await client.query('SELECT data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL',[recordId])).rows[0]?.data??null);
   if(strict)fail(strict);
  }
+ // One person, one site per date and duty shift (owner, 9 Dec 2026; server/rules/driver-one-site-per-shift.mjs).
+ {const elsewhere=await otherSiteSameShift(client,data,recordId);if(elsewhere)fail(otherSiteSameShiftMessage(elsewhere,data));}
  // Trip times are saved on the shift's clock (owner, 17 Nov 2026): "12:50" written on a Shift C card is saved as 00:50,
  // and the written time stays on the row. The minutes of each row and the gap between rows follow the saved times.
  // Owner, 7 Dec 2026 (Sl. No. 8): the unloading time of the previous card's open trip, typed by MIS when it is not on
