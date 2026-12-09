@@ -2,6 +2,7 @@ import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {manpowerFilters,buildManpowerReport,attendanceWindows,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS,clockMark} from '../rules/manpower-report.mjs';
+import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {createKeptPieces} from '../services/report-kept.mjs';
 import {codeVersion} from '../services/report-rules-version.mjs';
 import {reportPrebuildEnabled} from '../services/report-pieces.mjs';
@@ -37,6 +38,20 @@ const CARD_BATCHES=`COALESCE((SELECT jsonb_agg(jsonb_build_object('id',b.id,'nam
 const REPORT_CARD_VISIBLE=`l.deleted_at IS NULL AND NOT EXISTS (
  SELECT 1 FROM mis_elb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id
  WHERE l.book_type='equipment' AND e.logbook_id=l.id AND b.deleted_at IS NOT NULL)`;
+// Older LMV saves resolve their parent by site, duty date and shift, without storing a parent ID.
+// Use the batch's lifetime so cards saved for a later replacement at the same scope stay visible.
+export async function deletedLmvReportCards(client,{contextFrom,contextTo},sites){
+ const {rows}=await client.query(`SELECT DISTINCT l.id::text,l.book_date::text AS date,l.site,
+  l.data->>'batchId' AS parent_id,l.data->>'bookShiftCode' AS "bookShiftCode",l.data->>'cardShift' AS "cardShift",
+  l.data->>'shiftName' AS "shiftName",b.site AS batch_site,b.shift AS batch_shift
+  FROM mis_vlb_batches b JOIN mis_log_books l ON l.book_date=b.book_date
+  WHERE b.deleted_at IS NOT NULL AND b.book_date BETWEEN $1 AND $2
+   AND l.book_type='lmv' AND l.deleted_at IS NULL AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
+   AND CASE WHEN NULLIF(l.data->>'batchId','') IS NOT NULL THEN b.id::text=l.data->>'batchId'
+            ELSE l.created_at BETWEEN b.created_at AND b.deleted_at END
+  ORDER BY date,id`,[contextFrom,contextTo,sites]);
+ return rows.filter(row=>row.parent_id||(canonicalSiteName(row.site)===canonicalSiteName(row.batch_site)&&vlbRecordShift(row)===row.batch_shift));
+}
 export async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{withBatches=false,asText=false,tooLarge='Earlier duty history is too large to read for this selection. Open one site and try again.'}={}){
  const sql=`SELECT l.id${asText?'::text AS id':''},l.book_no,l.book_type,l.book_date::text${asText?' AS book_date':''},l.site,l.asset_id${asText?'::text AS asset_id':''},
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($4::text[])) AS data,
@@ -438,6 +453,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    watch.mark('batches');
    const signed=Boolean(otDates||otDays),signatures=signed?await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches):new Map();
    const marks=new Map(signed?(await client.query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
+   const hiddenLmv=forSteps?await deletedLmvReportCards(client,filters,sites):[];
+   const hiddenIdsNear=near=>[...new Set(hiddenLmv.filter(row=>near(row.date)).map(row=>row.id))];
    watch.mark('signatures');
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites??null};
    const dates=[];for(let date=filters.from;date<=filters.to;date=nextReportDate(date))dates.push(date);
@@ -450,6 +467,11 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
       days:signedDays.filter(d=>near(d.date)).map(d=>[d.site,d.date,d.signature,marks.get(d.site+'\u0000'+d.date)||'']),clock:clockMark(shifts,[date],now)};
      plan.key=otDateKey({scopeSites:scope.sites,sites,range,...parts});
      plan.slot=fingerprint('manpower-ot-slot',sortedSites(scope.sites),sortedSites(sites),range);plan.parts=otKeyParts(parts);
+     const hiddenIds=hiddenIdsNear(near);
+     if(hiddenIds.length){
+      plan.key=fingerprint(plan.key,hiddenIds);
+      plan.slot=fingerprint(plan.slot,'hide-deleted-lmv-duties');
+     }
     }
     return plan;
    });
@@ -470,6 +492,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    for(const run of runs){
     const range=manpowerFilters({...filters,from:run[0].date,to:run.at(-1).date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
     const input={scope,attendance:present.filter(r=>r.date>=range.from&&r.date<=range.to),mastersJson,batches:batches.filter(b=>near(b.report_date)),filters:range,hrChanges:hrAbsent.filter(c=>near(c.date)),days:run.map(plan=>plan.date),now};
+    input.hiddenLmvIds=hiddenIdsNear(near);
     // The run's cards: with the day store, only the site-days that changed since they were last read; else one read.
     if(otDays){
      const days=signedDays.filter(d=>near(d.date)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.site<b.site?-1:a.site>b.site?1:0);

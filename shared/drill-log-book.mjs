@@ -4,7 +4,10 @@ export function isDrillMachine(asset={}){
  // A category transfer in the MIS decides: DLB is a drill, any other book is not.
  if(asset.misCategory)return asset.misCategory==='dlb';
  const description=[asset.category,asset.equipmentCategory,asset.group,asset.equipmentGroup,asset.name,asset.equipmentName,asset.equipment,asset.type,asset.machineType,asset.make,asset.model].map(text).join(' ');
- return /\b(?:drill|drilling|drill\s*rig|blast\s*hole)\b/i.test(description);
+ if(/\b(?:drill|drilling|drill\s*rig|blast\s*hole)\b/i.test(description))return true;
+ // An LDM door is a drill (9 Dec 2026, Jayant LDM11 to LDM18: door "LDM11", name a chassis number, nothing that says
+ // drill). The same test as isLdmDrill of the ELB fleet list (server/rules/vlb-two-stage.mjs).
+ return [asset.door,asset.doorNo,asset.equipmentName,asset.equipment,asset.name].some(value=>/^LDM(?=\d|\W|$)/i.test(text(value)));
 }
 
 export const DRILL_JOB_TYPES=['Clay Area','Hard Bench','Coal'];

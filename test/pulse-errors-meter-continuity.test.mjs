@@ -41,6 +41,14 @@ test('another card of the same shift is a neighbour by its first trip time; a la
  assert.equal(meterNeighbours({...relief,trips:[]},[first]).previous,null,'no trip time: cannot order inside the shift');
 });
 
+test('a duplicate printed card is excluded before marked order can make it a meter neighbour',()=>{
+ const original={...card(1,'I',20242,20249,303377.3,303488.8).data,aFormNo:'2283',shiftCardOrder:{position:1}};
+ const scan={...original,scanCardNumber:'22-83',shiftCardOrder:{position:2}};
+ assert.deepEqual(meterNeighbours(scan,[{id:1,book_no:'saved-2283',data:original}]),{previous:null,next:null});
+ const realPrevious=card(2,'III',20236,20242,303255.7,303377.3,'2026-11-30');
+ assert.equal(meterNeighbours(scan,[{id:1,book_no:'saved-2283',data:original},realPrevious]).previous.id,2);
+});
+
 test('an approved meter fault waives only the meter it names',()=>{
  const previous=card(1,'I',19660,19674,5000,5050);
  const data={...card(2,'II',0,6,0,40).data};

@@ -45,6 +45,7 @@ import {personChanges} from '../../shared/salary-rerun.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
 import {otEditMonth,otEditRefusal,cardOtOf} from '../../shared/roster-ot-edit.mjs';
+import {otRosterDifference} from '../../shared/ot-roster-difference.mjs';
 import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,ROSTER_FIRST_MONTH,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore,presenceMakesDriver} from '../../shared/final-roster.mjs';
 
 export const FINAL_ROSTER_SCHEMA=`
@@ -273,16 +274,21 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  // The live roster of a site and month, from what Pulse-II holds now.
  // keep: people ({number,name,designation}) of a month already locked: listed even when Employee Master no longer lists them
  // here, and never left out as settled elsewhere (a re-run reads the month with the people it was locked with).
- async function liveRoster({site,siteKey,month,range},{keep=[]}={}){
+ // Which duties a site's roster reads: the scope of the attendance read and the rule that keeps a line here.
+ // Working at another site (HR Pulse, owner 8 Dec 2026; shared/hr-deputations.mjs): this site's people working at another
+ // site have their duties there credited here on the dates of their entry (that site's cards are read too), and a person
+ // of another site working here has his duties here left out on those dates. With no entry the rule is the old one.
+ // A list that cannot be read stops the roster (it is not built without it: the duty would be counted at the wrong site).
+ async function dutyScope({siteKey,range}){
   const day=today(),to=range.to<day?range.to:day;
-  // Working at another site (HR Pulse, owner 8 Dec 2026; shared/hr-deputations.mjs): this site's people working at another
-  // site have their duties there credited here on the dates of their entry (that site's cards are read too), and a person
-  // of another site working here has his duties here left out on those dates. With no entry the rule is the old one.
-  // A list that cannot be read stops the roster (it is not built without it: the duty would be counted at the wrong site).
   const entries=(await deputations()).filter(d=>d.from<=range.to&&d.to>=range.from);
   const rule=dutySiteRule(siteKey,entries,{number:lineNumber,site:line=>line.siteKey||line.site,date:line=>line.date});
   const scope={sites:[siteKey,...rule.workSites.filter(key=>key!==siteKey)]};
-  const started=range.from<=day;
+  const here=entries.length?rule.here:line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
+  return {day,to,entries,scope,started:range.from<=day,here};
+ }
+ async function liveRoster({site,siteKey,month,range},{keep=[]}={}){
+  const {day,to,entries,scope,started,here}=await dutyScope({siteKey,range});
   const listed=await sitePeople(siteKey),settled=await settledElsewhere(siteKey,month,listed.map(p=>p.number));
   const kept=new Map(keep.map(p=>[String(p.number),{number:String(p.number),name:p.name,designation:p.designation}]));
   const people=[...listed.filter(p=>!settled.has(p.number)||kept.has(p.number)),...[...kept.values()].filter(p=>!listed.some(l=>l.number===p.number))],numbers=people.map(p=>p.number);
@@ -293,7 +299,6 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const [answer,locked,holidayList,sanctions,staffOt,odStaff]=await Promise.all([
    started?attendanceRead({from:range.from,to,scope}):{otDuties:[],attendanceEquipment:[]},
    lockedDates(siteKey,site,range),holidays(pool,range),liveSanctions(pool,siteKey,range),liveStaffOt(pool,siteKey,month),staffOd(siteKey,range)]);
-  const here=entries.length?rule.here:line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   // Punches are read for everyone but drivers and operators; a standalone "Present — 0 trips" makes nobody a driver.
   const onCard=new Set([...duties,...presence.filter(presenceMakesDriver)].map(lineNumber).filter(Boolean));
@@ -1107,7 +1112,20 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const row=await readState(pool,canonicalSiteName(name),month);
   return row?.locked_at?`The Final Attendance Roster of ${name} for ${monthLabel(month)} is locked for salary. A Director unlocks the roster first (Masters › Final Attendance Roster).`:'';
  }
- return {ensure,overview,siteRoster,sanction,sanctions,editOt,correct,correctMany,verifyCorrection,resendCorrection,cancelCorrection,correctionPay,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,resendHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
+ // Trip card OT vs Final Roster OT (owner, 9 Dec 2026; shared/ot-roster-difference.mjs): the roster as locked for salary,
+ // else live, against the trip card duties of the month that the roster reads. It only reads.
+ async function otDifference({site,month}){
+  const at=place(site,month);
+  await ensure();
+  const row=await readState(pool,at.siteKey,month),locked=Boolean(row?.locked_at&&row.snapshot);
+  const roster=locked?row.snapshot:await liveRoster(at);
+  const read=await dutyScope(at);
+  const answer=read.started?await attendanceRead({from:at.range.from,to:read.to,scope:read.scope}):{otDuties:[]};
+  const duties=(answer.otDuties||[]).filter(read.here);
+  return {site:at.site,month,monthLabel:monthLabel(month),locked,lockedAt:locked?row.locked_at:null,lockedBy:locked?row.locked_name||row.locked_by||'':'',
+   readAt:iso(),...otRosterDifference({roster,duties,locked})};
+ }
+ return {ensure,overview,siteRoster,otDifference,sanction,sanctions,editOt,correct,correctMany,verifyCorrection,resendCorrection,cancelCorrection,correctionPay,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,resendHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.
@@ -1120,6 +1138,8 @@ export function registerFinalRoster(app,{roster,requireSession,requireAdministra
  const month=req=>String(req.query?.month||req.body?.month||'');
 
  app.get('/api/final-roster',...protect,wrap(async(req,res)=>{res.json({...await roster.overview({month:month(req),scope:req.logBookScope}),administrator:isAdministrator(req.session)});}));
+ // Reports › Manpower & OT › Trip Card OT vs Final Roster (owner, 9 Dec 2026): a login with the Reports menu, for the sites of its login.
+ app.get('/api/reports/manpower/ot-roster-difference',...protect,wrap(async(req,res)=>{res.json(await roster.otDifference({site:mine(req,req.query.site),month:month(req)}));}));
  app.get('/api/final-roster/site',...protect,wrap(async(req,res)=>{res.json(await roster.siteRoster({site:mine(req,req.query.site),month:month(req),waiting:true}));}));
  app.post('/api/final-roster/sanction',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await roster.sanction({site,date:body.date,number:body.number,decision:body.decision,reason:body.reason,...who(req)});

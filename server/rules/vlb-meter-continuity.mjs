@@ -14,6 +14,7 @@
 // neighbour too, ordered by its first trip time; a later sheet of the same printed card is the same card, not a
 // neighbour. The vehicle is locked while its card is judged and saved, so two saves at once cannot both pass.
 import {markedOrder} from '../../shared/shift-card-order.mjs';
+import {sameReadingCard} from '../../shared/previous-readings.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {SHIFT_ORDER} from '../../shared/meter-continuity-report.mjs';
 import {newRulesApply} from '../../shared/duty-date-rules.mjs';
@@ -42,6 +43,7 @@ const compare=(a,b)=>a[0].localeCompare(b[0])||a[1]-b[1];
 // Compare two cards by the order of their work: date and shift, then (same shift) the first trip time. null when two
 // cards of one shift cannot be put in order (one has no trip time) or are sheets of the same printed card.
 function workOrder(a,b){
+ if(sameReadingCard(a,b,'vehicle'))return null;
  const c=compare(order(a),order(b));if(c)return c;
  // Owner, 7 Dec 2026 (Sl. No. 7): the first and second card of a vehicle as the user marked them go before anything else.
  const marked=markedOrder(a,b);if(marked!==null)return marked;

@@ -155,7 +155,7 @@ export function misRequestAllowed(session,req){
  if(route==='/api/salary/bank/export'||route==='/api/salary/bank/download')return req.method==='POST';
  if(route==='/api/salary/finance')return read||req.method==='PUT';
  // Payroll Dashboard: reads only (Sr 1 with its steps, Sr 3 · Exceptions); the routes give each login only the sites whose salary it may see.
- if(['/api/payroll-dashboard/status','/api/payroll-dashboard/site','/api/payroll-dashboard/day','/api/payroll-dashboard/day-people','/api/payroll-dashboard/cards','/api/payroll-dashboard/exceptions','/api/payroll-dashboard/exceptions/site','/api/payroll-dashboard/roster-people','/api/payroll-dashboard/person','/api/payroll-dashboard/sheet'].includes(route))return read;
+ if(['/api/payroll-dashboard/status','/api/payroll-dashboard/site','/api/payroll-dashboard/day','/api/payroll-dashboard/day-people','/api/payroll-dashboard/cards','/api/payroll-dashboard/exceptions','/api/payroll-dashboard/exceptions/site','/api/payroll-dashboard/roster-people','/api/payroll-dashboard/person','/api/payroll-dashboard/sheet','/api/payroll-dashboard/ot-difference','/api/payroll-dashboard/ot-difference/sites'].includes(route))return read;
  // Salary Tracker: two reads; the route checks that the login is an MIS administrator, or the site's RHR or Director.
  if(route==='/api/salary/tracker'||route==='/api/salary/tracker/site')return read;
  // Only session maintenance and menu discovery are unconditional. New routes fail closed.
@@ -265,7 +265,10 @@ export function misRequestAllowed(session,req){
  if(route==='/api/log-books/employee-site-move'||route==='/api/log-books/employee-day-work'||/^\/api\/log-books\/employee-(site-move|day-work)\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
  // Meter fault approval (owner, 1 Dec 2026, R2): asked and verified from the VLB entry and scan review screens.
  // One-card correction in a closed batch (owner, 1 Dec 2026, R7): MIS only, checked again on the server.
- if(route==='/api/log-books/card-corrections')return req.method==='POST'&&['Vehicle Log Book','Trip Card Bulk Scan'].some(allowed);
+ // Request correction from the card status screen (8 Dec 2026): the same correction for VLB, LMV, ELB and DLB cards,
+ // opened from the scan review; /cards reads the saved cards a review may correct.
+ if(route==='/api/log-books/card-corrections')return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
+ if(route==='/api/log-books/card-corrections/cards')return read&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
  if(route==='/api/log-books/meter-fault/approvers')return read&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
  if(route==='/api/log-books/meter-fault'||/^\/api\/log-books\/meter-fault\/[0-9a-f-]{36}\/verify$/i.test(route))return req.method==='POST'&&['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan'].some(allowed);
  // Trip Timing exception time (spec 2026-12-03): asked, read and verified from the Trip Timing report page.

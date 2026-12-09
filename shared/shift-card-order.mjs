@@ -76,7 +76,9 @@ export function shiftCardGroups(records=[]){
   const suggested=!marked&&trip.every(value=>value!==null)&&new Set(trip).size===list.length;
   const ordered=marked?[...list].sort((a,b)=>cardPosition(a.data)-cardPosition(b.data)):suggested?[...list].sort((a,b)=>firstTripPosition(a.data)-firstTripPosition(b.data)):[...list].sort((a,b)=>Number(a.id)-Number(b.id));
   const cards=ordered.map(orderCard),joins=orderJoins(cards);
-  groups.push({assetId,door:String(list[0].data?.door||list[0].data?.assetDoor||list[0].data?.assetName||''),cards,marked,suggested,joins,needsOrder:!marked&&!(suggested&&joins)});
+  // The order the first trip times give, whether or not the user marked one (the screen offers it as a hint).
+  const tripOrder=trip.every(value=>value!==null)&&new Set(trip).size===list.length?[...list].sort((a,b)=>firstTripPosition(a.data)-firstTripPosition(b.data)).map(record=>String(record.id)):null;
+  groups.push({assetId,door:String(list[0].data?.door||list[0].data?.assetDoor||list[0].data?.assetName||''),cards,marked,suggested,tripOrder,joins,needsOrder:!marked&&!(suggested&&joins)});
  }
  return groups.sort((a,b)=>a.door.localeCompare(b.door,undefined,{numeric:true}));
 }

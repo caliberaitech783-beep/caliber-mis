@@ -5,7 +5,7 @@
 // previous card needs a reason. Above the limit the reason is still taken and the line is marked overLimit: these
 // three books have no meter fault OTP yet, so nothing may be left with no way to save. A saved card saved again
 // keeps what it holds: among the cards of one date and shift a later card cannot be told from an earlier one.
-import {PREVIOUS_READINGS_SQL,previousReadings,readingShift} from '../../shared/previous-readings.mjs';
+import {PREVIOUS_READINGS_SQL,previousReadings,readingShift,readingCardNumber} from '../../shared/previous-readings.mjs';
 import {GAP_BOOKS_FROM,cleanGapReasons,savedGapReasons,cleanReasonList,openingGaps,gapReasonIssue,gapRecord} from '../../shared/meter-gap.mjs';
 import {assertMeterContinuity} from './vlb-meter-continuity.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
@@ -32,7 +32,7 @@ export async function openingGapRecords(client,kind,data,input,{recordId=null}={
  if(kind==='equipment'&&data.shiftStatus&&data.shiftStatus!=='working')return [];
  const {rows}=await client.query(PREVIOUS_READINGS_SQL,[kind,data.assetId,data.bookDate,null]);
  const waived=waivedMeters(data);
- const gaps=openingGaps(kind,data,previousReadings({kind,bookDate:data.bookDate,shift:readingShift(data)},rows).previous).filter(gap=>!waived.has(gap.meter));
+ const gaps=openingGaps(kind,data,previousReadings({kind,bookDate:data.bookDate,shift:readingShift(data),cardNumber:readingCardNumber(data,kind),assetId:data.assetId},rows).previous).filter(gap=>!waived.has(gap.meter));
  const issues=gaps.map(gap=>gapReasonIssue(gap,reasons[gap.meter],list)).filter(Boolean);
  if(issues.length)fail(issues.join(' ')+' Choose it under Previous readings, or correct the opening reading if it was typed wrong.');
  return gaps.map(gap=>gapRecord(gap,reasons[gap.meter]));

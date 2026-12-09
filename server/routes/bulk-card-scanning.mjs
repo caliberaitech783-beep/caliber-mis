@@ -62,7 +62,8 @@ import {randomUUID,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {sendDeletionOtp} from '../services/deletion-whatsapp.mjs';
 import {deletionPhone} from '../rules/deletion-otp-routing.mjs';
 import {resolveLogBookData,insertLogBook,joinVlbCardSheet} from './log-book.mjs';
-import {paperShiftMismatch} from '../rules/scan-paper-shift.mjs';
+import {paperShiftMismatch,paperShiftWindow,tripTimesProveEntryShift,paperShiftKeptNote} from '../rules/scan-paper-shift.mjs';
+import {shiftWindowFor} from '../../shared/trip-exception-rules.mjs';
 import {findVlbSheetTarget} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,parseTripCardSheet,savedCardSheets} from '../../shared/trip-card-sheet.mjs';
 import {responseReviewNeeded,recoveredTripNumberIssues} from '../../shared/scan-response-recovery.mjs';
@@ -178,7 +179,12 @@ export async function checkScanCard(client,kind,card,input=card.draft,{enforceEm
  errors.push(...Object.values(recoveredTripNumberIssues(card.raw_fields,input)));
  if(responseReviewNeeded(card.raw_fields,input))errors.push('Check the flagged extraction response issues against the original scan and confirm the corrections.');
  if(kind==='vehicle'&&!lmv&&card.raw_fields?.shiftRuleVersion===1){const hours=CARD_SHIFTS[input.cardShift]?.hours;if(!hours)errors.push('Select one clearly marked Trip Card shift: I, II, III, Day or Night.');}
- {const marked=paperShiftMismatch(kind,lmv,context,card.raw_fields);if(marked)errors.push(marked);}
+ {const marked=paperShiftMismatch(kind,lmv,context,card.raw_fields);if(marked){
+  // The Shift Master is read only for the rare card whose paper mark differs from its entry.
+  const read=card.raw_fields.extractionDraft.cardShift,shifts=(await client.query(MASTER_SQL,[['Shift Master']])).rows.map(r=>r.record_data);
+  const windowOf=shift=>paperShiftWindow(shift,shiftWindowFor(shifts,input.location,shift,context.bookDate||input.bookDate));
+  if(tripTimesProveEntryShift(input.trips,windowOf(context.cardShift),windowOf(read)))warnings.push(paperShiftKeptNote(read,context.cardShift));else errors.push(marked);
+ }}
  if(kind==='vehicle'&&(input.machineNotationRuleVersion===1||card.raw_fields?.machineNotation?.version===1)){const readEquipment=async()=>{const rows=(await client.query(MASTER_SQL,[['Equipment master','Vehicle transfers']])).rows;return withEquipmentAliases(client,attachTransferHistory(scanEquipmentMasters(rows),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)));};const equipment=(knownMasters?.equipment||await readEquipment()).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));input=normalizeScanEquipmentRows({...input,machineNotationRuleVersion:1,tripBodyRuleVersion:card.raw_fields?.tripBodyRuleVersion||input.tripBodyRuleVersion||1},equipment);errors.push(...new Set(Object.values(scanEquipmentMatchIssues(input,equipment))));}if(card.page_count<card.expected_pages)errors.push('The back page is missing. Reject this card and rescan both sides.');
  for(const [key,label] of [['bookDate','Book date'],['location','Location'],['assetId','Door number'],['employeeId',kind==='vehicle'?'Driver':'Operator'],['shiftHours','Shift hours'],...(lmv?[]:[['shiftId','Shift'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR']]),...(kind==='vehicle'?[['openingKmr','Opening KMR'],['closingKmr','Closing KMR']]:[])])if(input[key]===undefined||input[key]===null||input[key]==='')errors.push(label+' is missing or unreadable.');
  try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null});}catch(e){errors.push(e.message)}
@@ -556,7 +562,10 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   let revision=null;try{revision=(await client.query("SELECT revision FROM data_revisions WHERE revision_key='master-data'")).rows[0]?.revision??null;}catch{revision=null;}
   if(revision===null)return null;
   // The half hour keeps a result from outliving the change of day (Asia/Kolkata is UTC+05:30).
-  return memoKey(String(revision),await loadEquipmentAliases(client),Math.floor(Date.now()/1800000));
+  // A saved card corrected from its paper (server/routes/vlb-card-correction.mjs) raises this revision: the checks of a
+  // card it blocked (an overlap, a reading that did not continue) are worked out again on the next read.
+  let corrections=0;try{corrections=(await client.query("SELECT revision FROM data_revisions WHERE revision_key='saved-card-corrections'")).rows[0]?.revision??0;}catch{corrections=0;}
+  return memoKey(String(revision),String(corrections),await loadEquipmentAliases(client),Math.floor(Date.now()/1800000));
  };
  app.get('/api/scan-batches/:id',...protect,wrap(async(req,res)=>{
   if(req.query.progress==='1')return sendScanProgress(req,res);

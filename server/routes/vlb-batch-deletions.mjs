@@ -1,3 +1,4 @@
+import {dashboardActiveBooks as activeBatchBooks} from '../rules/dashboard-active-books.mjs';
 import {randomUUID,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
@@ -14,8 +15,8 @@ const exists=async(c,name)=>Boolean((await c.query('SELECT to_regclass($1) AS na
 const sameScope=(b,d)=>canonicalSiteName(b.site)===canonicalSiteName(d?.location)&&b.report_date===d?.bookDate&&b.shift===vlbRecordShift(d||{});
 const approval=row=>`Approve ${row.operation} ${row.id} ${scopeHash(row.manifest).slice(0,12)}`;
 const purgeImpact='The deleted batch is erased now instead of at the end of its 10-day restore window. Its retained VLB entries, scans and source images are removed permanently and it can no longer be restored, so the same cards can be scanned fresh. Existing downloaded exports, SSD copies and platform backups are outside this application action.';
-const eraseImpact='The selected batch and all its saved VLB entries, unsaved scans and source images are erased now, with no 10-day restore window. Nothing can be restored afterwards, so the same cards can be scanned fresh. Other shifts keep their entered values; trip links and totals recalculate. Existing downloaded exports, SSD copies and platform backups are outside this application action.';
-const impact='The selected batch and its saved VLB entries, unsaved scans and source images leave active use. They can be restored for 240 hours after deletion. After that, application recovery expires and retained application data is purged. Other shifts keep their entered values; trip links and totals recalculate. Existing downloaded exports, SSD copies and platform backups are outside this application action.';
+const eraseImpact='The selected batch and all its saved VLB and manual LMV entries, unsaved scans and source images are erased now, with no 10-day restore window. Nothing can be restored afterwards, so the same cards can be scanned fresh. Other shifts keep their entered values; trip links and totals recalculate. Existing downloaded exports, SSD copies and platform backups are outside this application action.';
+const impact='The selected batch and its saved VLB and manual LMV entries, unsaved scans and source images leave active use. They can be restored for 240 hours after deletion. After that, application recovery expires and retained application data is purged. Other shifts keep their entered values; trip links and totals recalculate. Existing downloaded exports, SSD copies and platform backups are outside this application action.';
 
 export function registerVlbBatchDeletions(app,{pool,protect,handle,ensure,sendOtp,imageStorage}){
  async function transaction(fn){const c=await pool.connect();try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(709224102)');await lockVlbBatchWrites(c);const value=await fn(c);await c.query('COMMIT');return value}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}
@@ -31,6 +32,11 @@ export function registerVlbBatchDeletions(app,{pool,protect,handle,ensure,sendOt
  }
  async function scope(c,b){
   const records=(await c.query('SELECT l.*,md5(to_jsonb(l)::text) AS fingerprint FROM mis_log_books l JOIN mis_vlb_batch_entries e ON e.logbook_id=l.id WHERE e.batch_id=$1 ORDER BY l.id FOR UPDATE OF l',[b.id])).rows;
+  // Manual LMV cards share this batch's lifecycle, even on older saves without
+  // an explicit batch ID. Exclude cards already owned by a deleted predecessor.
+  const manualLmv=(await c.query(`SELECT l.*,md5(to_jsonb(l)::text) AS fingerprint FROM mis_log_books l WHERE l.book_type='lmv' AND l.book_date=$1 AND l.deleted_at IS NULL AND COALESCE(l.data->>'scanCardId','')='' AND ${ (await activeBatchBooks(c)).replaceAll('mis_log_books.', 'l.').replaceAll('to_jsonb(mis_log_books)', 'to_jsonb(l)') } ORDER BY l.id FOR UPDATE OF l`,[b.report_date])).rows.filter(r=>(!r.data?.batchId||String(r.data.batchId)===String(b.id))&&sameScope(b,r.data));
+  records.push(...manualLmv.filter(r=>!records.some(owned=>String(owned.id)===String(r.id))));
+  records.sort((a,b)=>Number(a.id)-Number(b.id));
   if(records.some(r=>r.deleted_at))fail('This batch includes an independently deleted record. Resolve that deletion before deleting the complete batch.');
   const ids=records.map(r=>String(r.id)),linked=records.map(r=>r.data?.scanCardId).filter(Boolean);
   let scans=[],scanBatches=[],deletedScanRecords=[];
@@ -137,7 +143,7 @@ export function registerVlbBatchDeletions(app,{pool,protect,handle,ensure,sendOt
  }
  function publicRequest(row){return {id:row.id,operation:row.operation,manifest:row.manifest,approval:approval(row),impact:row.operation.startsWith('purge')?purgeImpact:row.operation==='erase'?eraseImpact:impact,expiresAt:row.expires_at,otpRequired:row.operation==='restore',...(row.operation==='restore'?{recipient:deletionRecipient(deletionPhone(deletionSites(row.manifest)))}:{}),requiresReplacementDeletion:Boolean(row.operation==='restore'&&row.manifest.target)}}
  app.get('/api/vlb-batch-deletions',...protect,handle(async(req,res)=>{
-  const rows=(await pool.query('SELECT id,name,site,book_date::text AS report_date,shift,deleted_at,deleted_by,restore_until,purged_at,deleted_counts,restore_until>clock_timestamp() AND purged_at IS NULL AS can_restore FROM mis_vlb_batches WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC')).rows;
+  const rows=(await pool.query('SELECT id,name,site,book_date::text AS report_date,shift,deleted_at,deleted_by,restore_until,purged_at,deleted_counts,restore_until>clock_timestamp() AND purged_at IS NULL AS can_restore FROM mis_vlb_batches WHERE deleted_at IS NOT NULL AND purged_at IS NULL ORDER BY deleted_at DESC')).rows;
   res.json({batches:rows.filter(b=>siteAllowed(req.logBookScope,b.site))});
  }));
  app.post('/api/vlb-batch-deletions/preview',...protect,handle(async(req,res)=>{

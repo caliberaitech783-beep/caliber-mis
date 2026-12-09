@@ -86,3 +86,11 @@ test('an old ELB with a second operator shows him, the handover HMR and each per
   const single=renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record:{...record,data:{...record.data,operatorSplit:undefined}},kind:'equipment'}));
   assert.doesNotMatch(single,/RUDAL|4433/);
 });
+
+
+test('saved ELB shows the next-shift handover independently of current operators',()=>{
+ const {SavedLogBookDetails}=harness();
+ const record={id:9,book_no:'ELB/9',data:{employeeName:'Current operator',handoverToEmployeeId:'8',handoverToName:'Next shift operator',handoverToCaliberId:'CM-NEXT'}};
+ const html=renderToStaticMarkup(React.createElement(SavedLogBookDetails,{record,kind:'equipment'}));
+ assert.match(html,/Handover to \(next shift\)/);assert.match(html,/Next shift operator/);assert.match(html,/CM-NEXT/);assert.doesNotMatch(html,/Second operator/);
+});

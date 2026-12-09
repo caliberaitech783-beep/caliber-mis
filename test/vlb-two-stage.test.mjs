@@ -213,8 +213,8 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal((await call('/api/log-books/lmv/'+savedLmv.data.id,'DELETE',{revision:savedLmv.data.revision})).status,409);
  assert.ok(lockedDlb.data.vlb_locked_at);assert.ok(lockedDlb.data.dlb_locked_at);assert.equal(lockedDlb.data.canClose,true);assert.equal(lockedDlb.data.canContinue,false);
  assert.deepEqual(lockedDlb.data.machines.map(m=>[m.label,m.trips,m.sourceCards]),[['VPC-019',8,1],['VPC-077',4,1]]);
- assert.deepEqual(lockedDlb.data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0],['DR1',0]],'manual ELB contains loaders and unused site equipment');
- assert.equal(lockedDlb.data.fleetProgress.total,4);
+ assert.deepEqual(lockedDlb.data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0]],'manual ELB contains loaders and unused ELB equipment; the drill belongs to DLB');
+ assert.equal(lockedDlb.data.fleetProgress.total,3);
  // The batch page reads the batch every 10 s. A read writes the machine list only when a machine is
  // missing from it, in one statement, and uses one connection that it always returns.
  const fleetWrites=()=>statements.filter(sql=>sql.includes('INSERT INTO mis_vlb_batch_fleet')).length;
@@ -226,13 +226,13 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  }
  await db.query("DELETE FROM mis_vlb_batch_fleet WHERE batch_id=$1 AND door='D1'",[created.data.id]);
  statements.length=0;
- assert.deepEqual((await call(batch)).data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0],['DR1',0]],'a machine missing from the list is added by the read');
+ assert.deepEqual((await call(batch)).data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0]],'a machine missing from the list is added by the read');
  assert.equal(fleetWrites(),1,'all missing machines are added in one statement');
- statements.length=0;assert.equal((await call(batch)).data.fleet.length,4);assert.equal(fleetWrites(),0);
+ statements.length=0;assert.equal((await call(batch)).data.fleet.length,3);assert.equal(fleetWrites(),0);
  statements.length=0;taken=returned=0;
  assert.equal((await call('/api/vlb-batches/not-a-batch')).status,400);assert.deepEqual([taken,returned],[1,1],'a refused read returns its connection too');
  await db.query('DELETE FROM mis_vlb_batch_fleet WHERE batch_id=$1 AND asset_id=$2',[created.data.id,ids.D1]);
- assert.deepEqual((await call(batch)).data.fleet.map(row=>row.door),['VPC-019','VPC-077','D1','DR1'],'an older open batch automatically gains its missing zero-trip site equipment');
+ assert.deepEqual((await call(batch)).data.fleet.map(row=>row.door),['VPC-019','VPC-077','D1'],'an older open batch automatically gains its missing zero-trip site equipment');
  assert.equal((await call(batch+'/lock-vlb','POST',{})).status,409,'cannot lock twice');
  assert.equal((await call('/api/log-books/vehicle','POST',card('V1',[{equipmentName:'V19',tripCount:1}]))).status,409,'VLB frozen after lock');
  const fleet=assetId=>batch+'/fleet/'+assetId;
@@ -265,7 +265,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  let closeTry=await call(batch+'/close','POST',{});assert.equal(closeTry.status,409);assert.match(closeTry.data.error,/VPC-077 loaded 4 trips, no ELB saved/);
  const elbForm=await call('/api/log-books/equipment','POST',{bookDate:'2026-12-18',location:'Sasti OC',assetId:ids['VPC-077'],employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,openingHmr:40,closingHmr:44,shiftStatus:'working',requestKey:randomUUID()});
  assert.equal(elbForm.status,201,JSON.stringify(elbForm.data));
- view=await call(batch);assert.deepEqual(view.data.fleetProgress,{total:4,saved:2,remaining:0,optionalUnsaved:2,skipped:0,drafts:0,loaders:2});assert.deepEqual(view.data.closeBlockers,[]);
+ view=await call(batch);assert.deepEqual(view.data.fleetProgress,{total:3,saved:2,remaining:0,optionalUnsaved:1,skipped:0,drafts:0,loaders:2});assert.deepEqual(view.data.closeBlockers,[]);
  const relief={...editInput,additionalCard:true,employeeId:ids.bob,openingHmr:505,closingHmr:508,requestKey:randomUUID()};
  const over=await call(fleet(ids['VPC-019']),'POST',{...relief,closingHmr:508.001});
  assert.equal(over.status,409,JSON.stringify(over.data));

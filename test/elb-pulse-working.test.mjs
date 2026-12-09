@@ -4,7 +4,7 @@ import {saveFleetEntry,readFleetBreakdowns} from '../server/rules/vlb-batch-stag
 import {resolveLogBookData} from '../server/routes/log-book.mjs';
 
 const batch={id:'batch',site:'Sasti OC',report_date:'2026-11-02',shift:'S1',stage:'elb_open'};
-function fixture({bd=0,trips=0,unavailable=false,surfaceMiner=false,secondSite='Sasti OC',shiftHours=8,savedSplit}={}){
+function fixture({bd=0,trips=0,unavailable=false,surfaceMiner=false,secondSite='Sasti OC',shiftHours=8,savedSplit,savedHandover}={}){
  // savedSplit: the machine's card was saved before 4 Dec 2026 with a second operator (an old card).
  const row={asset_id:'19',door:surfaceMiner?'SM1':'EX19',trips,logbook_id:savedSplit===undefined?null:'55'};
  const shift={site:'Sasti OC',shiftCode:'I',startTime:'06:00',endTime:'14:00'};
@@ -12,7 +12,7 @@ function fixture({bd=0,trips=0,unavailable=false,surfaceMiner=false,secondSite='
  const client={async query(sql,args){
   if(sql.includes('FROM mis_vlb_batches older'))return {rows:[]};
   if(sql.startsWith('SELECT * FROM mis_vlb_batch_fleet'))return {rows:[row]};
-  if(sql.startsWith('SELECT revision FROM mis_log_books'))return {rows:[{revision:3}]};
+  if(sql.startsWith('SELECT revision,data FROM mis_log_books'))return {rows:[{revision:3,data:{handoverToEmployeeId:savedHandover}}]};
   if(sql.includes("data->'operatorSplit'"))return {rows:[{split:savedSplit??null}]};
   if(sql.startsWith('SELECT asset_id FROM mis_vlb_batch_fleet'))return {rows:[{asset_id:'19'}]};
   if(sql.includes("master_name='Vehicle transfers'"))return {rows:[]};
@@ -96,4 +96,12 @@ test('Pulse failure and invalid Pulse totals never save an invented zero; loaded
  const f=fixture({unavailable:true});await assert.rejects(()=>saveFleetEntry(f.client,batch,'19',{entryMode:'working-only',manualShift:'batch',shiftHours:8,openingHmr:100,closingHmr:100},'mis',f.ops),/Pulse disconnected/);assert.equal(f.writes.length,0);
  const bad=fixture({bd:9});await assert.rejects(()=>readFleetBreakdowns(bad.client,batch,'19',bad.ops.readHours,'mis'),/invalid breakdown/);
  const loaded=fixture({trips:2});await assert.rejects(()=>saveFleetEntry(loaded.client,batch,'19',{entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',openingHmr:100,closingHmr:100},'mis',loaded.ops),/greater than zero/);
+});
+
+
+test('editing a saved fleet card preserves next-shift handover without making it a current-shift operator',async()=>{
+ const f=fixture({savedSplit:null,savedHandover:'8'});
+ const input={entryMode:'working-only',manualShift:'batch',shiftHours:8,employeeId:'7',openingHmr:100,closingHmr:108,requestKey:'handover-test',revision:3};
+ const record=await saveFleetEntry(f.client,batch,'19',input,'mis',{...f.ops,resolve:resolveLogBookData,allowEditSaved:true});
+ assert.equal(record.data.handoverToEmployeeId,'8');assert.equal(record.data.handoverToName,'Operator B');assert.equal(record.data.operatorSplit,undefined);
 });
