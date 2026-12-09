@@ -223,11 +223,13 @@ test('ELB shares VLB keyboard flow and controls while retaining equipment fields
 test('rendered VLB header follows the requested sequence and driver is explicitly skipped',()=>{
   const tree=harness().render();
   const fields=all(tree,node=>node.props.label&&node.props.children);
-  assert.deepEqual(fields.slice(0,17).filter(node=>!['Doc type','Book no.','Driver name'].includes(node.props.label)).map(node=>node.props.label),[
+  // 'Driver of another site' (9 Dec 2026, the Fetch box of a manual card) is skipped by Enter, like Driver name.
+  assert.deepEqual(fields.slice(0,18).filter(node=>!['Doc type','Book no.','Driver name','Driver of another site'].includes(node.props.label)).map(node=>node.props.label),[
     'Location','Book date','Project name','Door no.','Wo.Cont.','Employee ID / Caliber ID','Shift','Shift Hrs','A Form no. (Trip Card)',
     'Opening KMR','Closing KMR','Opening HMR','Closing HMR','Remark',
   ]);
   assert.equal(fields.find(node=>node.props.label==='Driver name').props.skipEnter,true);
+  assert.equal(fields.find(node=>node.props.label==='Driver of another site').props.skipEnter,true);
   for(const label of ['Shift Hrs','Shift']) {
     const dropdown=fields.find(node=>node.props.label===label).props.children;
     assert.doesNotMatch(String(dropdown.props.onChange),/focusNextLogBookField/,'arrow changes must not move focus');
