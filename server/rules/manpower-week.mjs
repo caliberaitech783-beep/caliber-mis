@@ -7,13 +7,7 @@ import {buildManpowerReport,trimManpowerWeek,manpowerCategoryCells,joinOtDays,jo
 import {sliceAttendanceDay} from './attendance-read.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
-import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {packJson,unpackJson} from './packed-json.mjs';
-
-export const DUDHICHUA_LMV_REPORT_DATE='2026-12-02';
-const hiddenDudhichuaLmvCards=new Set(['012','013','014','015','017','019','036','037'].map(number=>`CAL/LMV/02-12-26/${number}`));
-const dudhichuaSite=canonicalSiteName('Dudhichua OC');
-const hiddenDudhichuaDuty=row=>row.book_type==='lmv'&&row.book_date===DUDHICHUA_LMV_REPORT_DATE&&hiddenDudhichuaLmvCards.has(row.book_no)&&canonicalSiteName(row.site)===dudhichuaSite;
 
 // rowsPieces: the cards as one packed (or plain) JSON array per site-day, put in the order one read of the week gives
 // (date, then card id), so the build is the same as from rowsJson.
@@ -21,10 +15,13 @@ export const joinCardPieces=pieces=>pieces.flatMap(piece=>JSON.parse(unpackJson(
  .sort((a,b)=>a.book_date<b.book_date?-1:a.book_date>b.book_date?1:Number(a.id)-Number(b.id));
 // now: the time of the read that keyed the week (report-kept: a kept piece is built for the moment of its key); none, the
 // time the week is built.
-export function buildManpowerWeek({rows,rowsJson,rowsPieces,masters,mastersJson,attendance,batches,filters,view,hrChanges=[],scope,dayOptions=false,now,hideDudhichuaLmvDuties=false}){
+export function buildManpowerWeek({rows,rowsJson,rowsPieces,masters,mastersJson,attendance,batches,filters,view,hrChanges=[],scope,dayOptions=false,now,hiddenLmvIds=[]}){
  rows??=rowsPieces?joinCardPieces(rowsPieces):JSON.parse(rowsJson);masters??=JSON.parse(mastersJson);
  if(scope)rows=rows.filter(row=>siteAllowed(scope,row.site));
- if(view==='ot'&&hideDudhichuaLmvDuties)rows=rows.filter(row=>!hiddenDudhichuaDuty(row));
+ if(view==='ot'&&hiddenLmvIds.length){
+  const hidden=new Set(hiddenLmvIds);
+  rows=rows.filter(row=>row.book_type!=='lmv'||!hidden.has(String(row.id)));
+ }
  const vehicles=linkVlbTripHandovers(rows.filter(r=>r.book_type==='vehicle'));
  const report=buildManpowerReport({records:[...vehicles,...rows.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,hrChanges,parts:view==='ot'?'ot':'all',dayOptions,now});
  return view==='ot'?report:trimManpowerWeek(report,view);
