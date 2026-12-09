@@ -187,7 +187,8 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
  const workingStatus=true;
  const operatorRequired=Number(row.trips)>0||fleetHours(form.openingHmr,form.closingHmr)!==0;
  const hours=fleetHours(form.openingHmr,form.closingHmr);
- const operatorSplit=form.secondOperatorId?splitEquipmentOperatorHmr(form):null;
+ const sharedOperators=!additional&&row.logbook?.operatorSplit?.mode==='shared';
+ const operatorSplit=form.secondOperatorId&&!sharedOperators?splitEquipmentOperatorHmr(form):null;
  // One person, one ELB card (owner, 4 Dec 2026; shared/one-elb-card-per-person.mjs): only an old card that already holds a
  // second operator shows him; a new second operator takes a relief card.
  const oldSecond=additional?null:secondOperatorOf(row.logbook||{});
@@ -217,7 +218,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
    {workingStatus&&<label className="logbook-field"><span>Caliber ID{operatorRequired?' *':''}</span><SmartSelect data-elb-entry="operator" value={form.employeeId} disabled={busy} required={operatorRequired} onChange={e=>update('employeeId',e.target.value)}><option value="">Select Caliber ID</option>{employees.map(e=><option key={e.id} value={String(e.id)}>{(e.caliberId||e.employeeCode||'')+' · '+(e.name||e.employee||'')}</option>)}</SmartSelect></label>}
    <label className="logbook-field"><span>Opening HMR{workingStatus?' *':''}</span><input data-elb-entry="opening-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.openingHmr} disabled={busy} onChange={e=>update('openingHmr',e.target.value)}/>{openingDiffers&&<small role="alert">Previous card closed at {previousReadings.previous.openingHmr.value} ({previousReadings.previous.openingHmr.bookNo}). <button type="button" disabled={busy} onClick={()=>update('openingHmr',String(previousReadings.previous.openingHmr.value))}>Use {previousReadings.previous.openingHmr.value}</button></small>}</label>
    <label className="logbook-field"><span>Closing HMR{workingStatus?' *':''}</span><input data-elb-entry="closing-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.closingHmr} disabled={busy} onChange={e=>update('closingHmr',e.target.value)}/><small>{hours===null?'Hours: closing − opening HMR':'Hours: '+hours}</small></label>
-   {oldSecond?<label className="logbook-field"><span>Second operator (old entry)</span>
+   {oldSecond?<label className="logbook-field"><span>{sharedOperators?'Second operator':'Second operator (old entry)'}</span>
     <SmartSelect data-elb-entry="second-operator" value={form.secondOperatorId||''} disabled={busy} onChange={event=>{
      const secondOperatorId=event.target.value;
      setForm(current=>({...current,secondOperatorId,handoverHmr:secondOperatorId?current.handoverHmr:''}));
@@ -226,7 +227,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
      <option value="">Single operator</option>
      <option value={oldSecond.id}>{[oldSecond.caliberId,oldSecond.name].filter(Boolean).join(' · ')||'Saved second operator'}</option>
     </SmartSelect>
-    <small>Saved before one person, one ELB card. Keep him, or choose Single operator and give him a relief card.</small>
+    <small>{sharedOperators?'Both operators share this card’s hours. Choose Single operator to remove the second operator.':'Saved before one person, one ELB card. Keep him, or choose Single operator and give him a relief card.'}</small>
    </label>:!additional&&<p className="logbook-message" data-elb-entry="relief-hint">{RELIEF_CARD_HINT}</p>}
    {operatorSplit&&<label className="logbook-field"><span>Handover HMR *</span>
     <input data-elb-entry="handover-hmr" type="number" inputMode="decimal" step="0.01" min="0" required value={form.handoverHmr||''} disabled={busy} onChange={event=>update('handoverHmr',event.target.value)}/>

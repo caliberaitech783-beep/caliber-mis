@@ -1530,3 +1530,7 @@ User, 9 December 2026: "Revert all the changes which is running in this chat. re
 - Kept: other people's releases of the same two days, and the fix "another door number always replaces the opening readings" (not part of this work).
 - Data is not rolled back: cards saved or corrected while the feature was live stay as saved, with their correction history.
 - Do not rebuild any of it without a new request from the owner.
+
+# ELB Manual second operator and toolbar (9 December 2026)
+
+The owner asked to add the second operator to ELB Manual and enlarge its top action buttons, then authorized deployment. This supersedes the one-person-only entry rule for the general ELB Manual form. An optional second Employee ID/name is resolved from the employee master with the same site and retired-person checks, and cannot identify the primary operator. New shared entries use operatorSplit.mode=shared, with one equipment HMR total and both operator names visible. No separate operator hours are entered; legacy handover splits keep their existing editing path. The ELB toolbar wraps and has 38px targets.

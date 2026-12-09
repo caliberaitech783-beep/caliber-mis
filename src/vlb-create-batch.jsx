@@ -64,7 +64,7 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  // An open batch never stops a user (owner, 19 Nov 2026): VLB, LMV and ELB cards show Edit
  // while that stage is open, whoever created or reopened the batch.
  const canEditCard=(record,kind)=>kind==='equipment'
-  ? !elbLocked&&viewed.canEditSavedFleet===true&&!record.data?.operatorSplit
+  ? !elbLocked&&viewed.canEditSavedFleet===true&&(!record.data?.operatorSplit||record.data.operatorSplit.mode==='shared')
   : kind==='dlb'?!dlbLocked&&viewed.canEditSavedFleet===true:!cardsLocked(kind);
  const editingCard=(record,kind)=>inlineCard?.batchId===viewed.id&&inlineCard?.id===record.id&&inlineCard?.kind===kind;
  const editCard=(record,kind,field)=>{

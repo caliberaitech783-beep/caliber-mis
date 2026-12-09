@@ -160,3 +160,8 @@
 :root[data-theme="dark"] .logbook-zero-trip-attendance.is-present{background:#12321f;color:#bff0cf;border-color:#2e8b57}
 :root[data-theme="dark"] :is(.logbook-zero-trip-attendance.is-absent,.logbook-zero-trip-attendance.is-no-code){background:#3a1616;color:#ffd0d0;border-color:#e05252}
 :root[data-theme="dark"] .logbook-zero-trip-attendance.is-error{background:#3a2a10;color:#ffe0a8;border-color:#c77700}
+
+/* ELB Manual toolbar: larger targets, with wrapping at every screen size. */
+.logbook-page.logbook-single-sheet:not(.logbook-vehicle) .logbook-header-actions{gap:6px;flex-wrap:wrap;overflow-x:visible}
+.logbook-page.logbook-single-sheet:not(.logbook-vehicle) .logbook-header-actions button{min-height:38px;padding:8px 11px;font-size:13px;gap:6px}
+.logbook-page.logbook-single-sheet:not(.logbook-vehicle) .logbook-header-actions button svg{width:17px;height:17px;flex-shrink:0}
