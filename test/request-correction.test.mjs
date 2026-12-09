@@ -321,3 +321,29 @@ test('a correction from the Request correction panel saves on a day frozen by at
  await assert.rejects(db.query("UPDATE mis_log_books SET data=data||'{\"x\":1}'::jsonb WHERE id=$1",[id]),/frozen by attendance approval/);
  await assert.rejects(db.transaction(async tx=>{await tx.query("SELECT set_config('mis.card_correction','1',true)");await tx.query("UPDATE mis_log_books SET book_date='2026-12-05' WHERE id=$1",[id]);}),/frozen by attendance approval/);
 });
+
+// The whole route the user described on 9 Dec 2026: a 2 December card under review, the 1 December saved card beside it,
+// its closing reading corrected and saved without an OTP on an approved day, and the 2 December card then joins it.
+test('2 December card under review: the 1 December card is corrected and saved, and the 2 December card then continues from it',async t=>{
+ const {ATTENDANCE_LOCK_GUARD}=await import('../server/routes/attendance-approval.mjs');
+ const {assertMeterContinuity}=await import('../server/rules/vlb-meter-continuity.mjs');
+ const {db,add,call,cards}=await harness(t);
+ await add('VLB_S/30TH-NOV26/S3/001','vehicle','2026-11-30',vlb({cardShift:'III',openingHmr:90,closingHmr:100,openingKmr:900,closingKmr:1000}),118);
+ const first=await add('VLB_S/01ST-DEC26/S3/002','vehicle','2026-12-01',vlb({bookDate:'2026-12-01',cardShift:'III',openingHmr:100,closingHmr:107,openingKmr:1000,closingKmr:1040}),118,'mis_vlb_batch_entries');
+ // 1 December is already approved by Site HR.
+ await db.exec('CREATE TABLE IF NOT EXISTS mis_attendance_locked_sites(site TEXT NOT NULL,book_date DATE NOT NULL,locked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site,book_date))');
+ await db.exec(ATTENDANCE_LOCK_GUARD);
+ await db.query('INSERT INTO mis_attendance_locked_sites(site,book_date) SELECT lower(btrim(site)),book_date FROM mis_log_books WHERE id=$1',[first]);
+ const second=vlb({bookDate:'2026-12-02',cardShift:'I',openingHmr:108,closingHmr:115,openingKmr:1041,closingKmr:1080});
+ const judge=()=>db.transaction(tx=>assertMeterContinuity(tx,second));
+ await assert.rejects(judge(),/Opening HMR 108 does not continue from closing HMR 107 on VLB_S\/01ST-DEC26\/S3\/002/);
+ // Request correction on the 2 December card offers the 1 December card, and not the 30 November one.
+ const offered=await cards({kind:'vehicle',assetId:'118',bookDate:'2026-12-02',shift:'S1',location:'Sasti OC',books:''});
+ assert.deepEqual(offered.data.cards.map(card=>card.book_no),['VLB_S/01ST-DEC26/S3/002']);
+ // Closing HMR and KMR corrected from the paper and saved: no OTP, the approved day does not stop it.
+ const saved=await call({...request(first,[{field:'closingHmr',value:108},{field:'closingKmr',value:1041}]),source:'request-correction'});
+ assert.equal(saved.status,200,JSON.stringify(saved.data));
+ assert.equal(Number(saved.data.data.closingHmr),108);assert.equal(Number(saved.data.data.closingKmr),1041);
+ assert.equal(Number(saved.data.data.totalWorkingHmr),8);assert.equal(Number(saved.data.data.totalRunningKmr),41);
+ assert.deepEqual(await judge(),[],'the 2 December card now continues from the 1 December closing');
+});
