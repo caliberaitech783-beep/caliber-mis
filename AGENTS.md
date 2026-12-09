@@ -1540,3 +1540,13 @@ User, 8 December 2026: "1 December 3rd batch closing will HMR and KMR Open with 
 - Everything else of the rule is unchanged: HMR the same reading, KMR within 2 km, a reason within 10 hours / 50 km, the meter fault OTP above it on VLB, and the check against the next card. The other 1 December rules (`shared/duty-date-rules.mjs`) still start on 1 December.
 - The build's choices, told to the user: when the machine has no 1 December Shift 3 card, a 2 December card is checked against the latest earlier card it has (which may be an earlier shift of 1 December or a November card), as before; a saved card is never rewritten by this change.
 - `test/pulse-errors-meter-continuity.test.mjs` and `test/meter-gap.test.mjs` check it.
+
+# Request correction saves on a day frozen by attendance approval, without the OTP (8 December 2026)
+
+User, 8 December 2026, after the panel's save was refused for Jayant OB 30-11-2026 ("frozen by attendance approval"): "Dont ask OTP for Only correction Only". This changes the 8 Dec rule of the Request correction section that a day approved by HR stays locked for it.
+
+- **Only the Request correction panel.** Its save sends `source:'request-correction'`; the route (`POST /api/log-books/card-corrections`) then sets `mis.card_correction` for its transaction, and the lock trigger (`mis_attendance_lock_guard` in `server/routes/attendance-approval.mjs`) lets the card's content be updated. Still MIS only, one card, no OTP, the batch stays closed.
+- **What stays locked on a frozen day:** the card's site, date, machine and deletion, new cards, attendance entries and batches. The Correct buttons of VLB Manual and OT review do not send the source and are refused with 423, as before. Everything else on a frozen day still needs the Director's OTP.
+- **Kept:** the correction's line on the card and in the batch audit carries `approvedDay:true` when the day was frozen.
+- **Not done, told to the user:** the day's attendance approval is not reopened or marked corrected, and nothing is sent to Site HR. A trip or time corrected on an approved day changes the card and the reports built from it without a new approval. The owner has not ruled on this.
+- `test/request-correction.test.mjs` checks it with the real trigger.

@@ -293,3 +293,22 @@ test('the readings show the total working hours and the total KM, and Save asks 
  assert.match(panel,/className="scan-correction-save" disabled=\{busy\} onClick=\{save\}/);
  assert.match(panel,/reason:REQUEST_CORRECTION_REASON,evidence:requestCorrectionSource\(scan\.pages\.length>0\)/);
 });
+
+// User, 8 Dec 2026: "Dont ask OTP for Only correction Only".
+test('a correction from the Request correction panel saves on a day frozen by attendance approval, without the OTP',async t=>{
+ const {ATTENDANCE_LOCK_GUARD}=await import('../server/routes/attendance-approval.mjs');
+ const {db,add,call}=await harness(t);
+ const id=await add('VLB_S/30TH-NOV26/S2/009','vehicle','2026-11-30',vlb(),118,'mis_vlb_batch_entries');
+ await db.exec('CREATE TABLE IF NOT EXISTS mis_attendance_locked_sites(site TEXT NOT NULL,book_date DATE NOT NULL,locked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site,book_date))');
+ await db.exec(ATTENDANCE_LOCK_GUARD);
+ await db.query("INSERT INTO mis_attendance_locked_sites(site,book_date) SELECT lower(btrim(site)),book_date FROM mis_log_books WHERE id=$1",[id]);
+ // The Correct buttons of VLB Manual and OT review do not say they are the panel: refused, as before.
+ const refused=await call(request(id,[{field:'closingHmr',value:106}]));
+ assert.equal(refused.status,423,JSON.stringify(refused.data));assert.match(refused.data.error,/frozen by attendance approval/);
+ const saved=await call({...request(id,[{field:'closingHmr',value:106}]),source:'request-correction'});
+ assert.equal(saved.status,200,JSON.stringify(saved.data));assert.equal(Number(saved.data.data.closingHmr),106);
+ assert.equal(saved.data.data.correctionHistory.at(-1).approvedDay,true);
+ // Outside that transaction the day is still frozen, and the panel's transaction cannot move a card to another day.
+ await assert.rejects(db.query("UPDATE mis_log_books SET data=data||'{\"x\":1}'::jsonb WHERE id=$1",[id]),/frozen by attendance approval/);
+ await assert.rejects(db.transaction(async tx=>{await tx.query("SELECT set_config('mis.card_correction','1',true)");await tx.query("UPDATE mis_log_books SET book_date='2026-12-05' WHERE id=$1",[id]);}),/frozen by attendance approval/);
+});
