@@ -132,6 +132,17 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   if(!response.ok||!body)throw fail(502,`HR Pulse refused the loan recoveries (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
+ // The salary increment arrears a saved sheet pays, taken in HR Pulse so they are paid once (caliber-hr server/salary-increments.mjs,
+ // misIncrementArrearClaim): {action:'claim'|'release',calcNo,month,numbers}.
+ async function claimIncrementArrears(body){
+  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
+  let response;
+  try{response=await request(new URL('/api/integrations/mis/increment-arrears/claim',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30_000)});}
+  catch{throw fail(502,'HR Pulse did not answer.');}
+  const answer=await response.json().catch(()=>null);
+  if(!response.ok||!answer)throw fail(502,`HR Pulse refused the increment arrears (${response.status}${answer?.error?': '+answer.error:''}).`);
+  return answer;
+ }
  // A batch closed or reopened here, told to HR Pulse for its approval on Telegram (caliber-hr server/trip-batch-bot.mjs).
  async function sendBatchEvent(event){
   if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
@@ -214,6 +225,7 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   loanDues:month=>read('loan-dues?'+new URLSearchParams({month})),
   // The approved salary increment arrears paid in the month (caliber-hr server/salary-increments.mjs), for Salary Processing.
   incrementArrears:month=>read('increment-arrears?'+new URLSearchParams({month})),
+  claimIncrementArrears,
   sendLoanRecoveries,
   sendSiteMove,
   sendBatchEvent,

@@ -320,6 +320,8 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
   const at=iso(),replace=now_.schemes.filter(s=>s.action==='replace'),keep=now_.schemes.filter(s=>s.action==='keep'),written={};
   let tookBack=false,lockedAt=null,outcome=null;
   try{
+   // HR Pulse's increment arrears the new sheets pay are taken first, as a save does (paid once).
+   for(const s of replace)if(salary.claimArrears)await salary.claimArrears({site:r.site,siteKey:r.siteKey,month,scheme:s.scheme,sheet:sheets[s.scheme]});
    await transaction(async client=>{
     // The key Office HR's save takes: no save of this site and month in between.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+r.siteKey+':'+month]);

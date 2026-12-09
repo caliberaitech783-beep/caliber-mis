@@ -392,6 +392,35 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   try{return {dues:await hrIncrements.arrears(month),problem:''};}
   catch(error){return {dues:null,problem:`The salary increment arrears of ${HR_INCREMENTS_LABEL} could not be read (${error.message}).`};}
  }
+ // Paid once (owner, 9 Dec 2026): before a sheet is saved (or re-run), the HR Pulse increment arrears it pays are taken in
+ // HR Pulse, so HR Pulse's own payroll leaves them out. One taken meanwhile by an HR Pulse payslip, or changed there, stops
+ // the save: the sheet is worked out again. ref: the sheet's place, the same for every save of it.
+ const arrearRef=(site,month,scheme)=>`${site} ${month} ${scheme}`.slice(0,40);
+ const arrearKey=value=>String(value??'').trim().toUpperCase().replace(/^(CMPL|CMLL)/,'').replace(/^0+/,'');
+ async function claimArrears({site,siteKey,month,scheme,sheet}){
+  const lines=sheet.lines.filter(l=>l.hrIncrements?.length);
+  if(!lines.length||!hrIncrements?.claim)return [];
+  let answer;
+  try{answer=await hrIncrements.claim({ref:arrearRef(site,month,scheme),month,numbers:lines.map(l=>String(l.number))});}
+  catch(error){throw fail(503,`The salary increment arrears could not be taken in ${HR_INCREMENTS_LABEL} (${error.message}). Save again in a minute.`);}
+  const refused=new Set((answer?.refused||[]).map(arrearKey)),taken=Object.fromEntries(Object.entries(answer?.taken||{}).map(([k,v])=>[arrearKey(k),Number(v)||0]));
+  const cents=v=>Math.round((Number(v)||0)*100);
+  const changed=lines.filter(l=>refused.has(arrearKey(l.number))||cents(taken[arrearKey(l.number)])!==cents(l.hrIncrements.reduce((s,a)=>s+(Number(a.amount)||0),0)));
+  // What this call took is given back (a live sheet of the place keeps its own), then the save stops.
+  if(changed.length){await releaseArrears({site,siteKey,month,scheme,numbers:lines.map(l=>String(l.number)).filter(n=>!refused.has(arrearKey(n)))});throw fail(409,`${changed.length} salary increment arrear${changed.length===1?'':'s'} changed in ${HR_INCREMENTS_LABEL} just now (paid in an HR Pulse payslip, or another increment approved): ${changed.slice(0,5).map(l=>l.employeeId).join(', ')}. Open the sheet again and save.`);}
+  return lines.map(l=>String(l.number));
+ }
+ // A sheet not saved, or deleted: its arrears are given back, except those a live sheet of the place still pays.
+ async function releaseArrears({site,siteKey,month,scheme,numbers=null}){
+  if(!hrIncrements?.release||(numbers&&!numbers.length))return '';
+  const live=await liveRun(pool,siteKey,month,scheme);
+  const keep=new Set((live?.lines||[]).filter(l=>l.hrIncrements?.length).map(l=>String(l.number)));
+  const give=numbers?numbers.filter(n=>!keep.has(n)):null;
+  if(give&&!give.length)return '';
+  if(!give&&keep.size)return '';
+  try{await hrIncrements.release({ref:arrearRef(site,month,scheme),month,numbers:give||[]});return '';}
+  catch(error){return `The increment arrears of this sheet stay taken in ${HR_INCREMENTS_LABEL} (${error.message}); save the sheet again, or ask HR to free them.`;}
+ }
  async function adjustments({site,month,user}){
   const at=place(site,month);
   const role=await allow(user,at.site);
@@ -613,7 +642,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   // Nor without HR Pulse's increment arrears, which would go unpaid.
   if(sheet.hrIncrements.problem)throw fail(503,`${sheet.hrIncrements.problem} Save again in a minute.`);
   const who=lower(user.login),label=clean(user.name,80)||who;
-  return transaction(async client=>{
+  const claimed=await claimArrears({site:at.site,siteKey:at.siteKey,month,scheme,sheet});
+  try{return await transaction(async client=>{
    // One save of a site and month at a time, so a person moved between schemes is never saved in both.
    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+at.siteKey+':'+month]);
    const runs=await liveRuns(client,at.siteKey,month,true),old=runs.find(r=>r.scheme===scheme)||null;
@@ -623,7 +653,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    if(twice.length)throw fail(409,`${twice.length} of these employees ${twice.length===1?'is':'are'} already in the other scheme's calculation of ${monthLabel(month)} (${twice.slice(0,5).map(l=>l.employeeId).join(', ')}). Open the sheet again.`);
    const {calcNo,replaced}=await writeRun(client,{site:at.site,siteKey:at.siteKey,month,scheme,payDate,sheet,by:{login:who,name:label},old});
    return {calcNo,site:at.site,month,scheme,schemeLabel:name,payDate,totals:sheet.totals,replaced};
-  });
+  });}
+  catch(error){await releaseArrears({site:at.site,siteKey:at.siteKey,month,scheme,numbers:claimed});throw error;}
  }
  // The body of save's transaction after its checks, on the client given (no BEGIN or COMMIT here): the old run of the scheme is
  // marked replaced, the new one inserted and numbered, and the 'saved' notice queued. old may be null. rerun: {reason} marks
@@ -726,15 +757,18 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   if(why.length<10)throw fail(400,'Write why the salary of this month is deleted (at least 10 letters).');
   await ensure();
   const who=lower(user.login),label=clean(user.name,80)||who;
-  return transaction(async client=>{
+  const done=await transaction(async client=>{
    const old=await liveRun(client,at.siteKey,month,scheme,true);
    if(!old)throw fail(404,`No ${name} salary of ${at.site} for ${monthLabel(month)} is saved.`);
    refuseAfterSave(old);
    await client.query('UPDATE mis_salary_runs SET replaced_at=$2,replaced_by=$3 WHERE id=$1',[old.id,iso(),`deleted by ${who} (${label}): ${why}`.slice(0,400)]);
    return {site:at.site,month,scheme,schemeLabel:name,calcNo:old.calc_no,deleted:true};
   });
+  // The HR Pulse increment arrears it was to pay are free again (HR Pulse's payroll may pay them).
+  const note=await releaseArrears({site:at.site,siteKey:at.siteKey,month,scheme});
+  return note?{...done,hrIncrementsNote:note}:done;
  }
- return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,claimArrears,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
