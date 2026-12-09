@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {buildOperationReport,operationReports,requirements} from '../src/operations-report-model.mjs';
-import {STEP_REPORTS,LINE_REPORTS,EVERY,hasReportSteps,stepItems,openedItems,stepLines,stepTable,assetCategoryOf} from '../src/saved-report-steps-model.mjs';
+import {STEP_REPORTS,LINE_REPORTS,EVERY,hasReportSteps,stepItems,openedItems,stepLines,stepTable,stepLevels,assetCategoryOf} from '../src/saved-report-steps-model.mjs';
 
 const site='Dhoptala OB (2nd)';
 const assets=[{id:'1',door:'V103',site,kind:'vehicle',group:'TIPPER'},{id:'2',door:'V104',site,kind:'vehicle',group:'TIPPER'},{id:'3',door:'EX7',site,kind:'equipment',group:'EXCAVATOR'},{id:'4',door:'V9',site:'Majri OB',kind:'vehicle',group:'WATER TANKER'}];
@@ -42,6 +42,26 @@ test('a line report opens its own lines: site, date and shift, category, with th
  const table=stepTable('vehicle',report,openedItems(inSlot,{category:'Tipper'}),()=>assert.fail('a line report is not built again'));
  assert.deepEqual(table.columns,report.columns);
  assert.deepEqual(table.rows.map(r=>r[2]),['B1','B2']);
+});
+
+test('selecting each site shift returns its category summaries before opening any category',()=>{
+ const date='2026-11-01',selected=[...records,
+  rec(6,'1','V103',date,2,'Shift B',{km:38.70000000001164,hours:3,tripsTotal:2}),
+  rec(7,'2','V104',date,3,'Shift C',{km:21,hours:4,tripsTotal:0}),
+ ];
+ for(const id of ['vehicle','equipment']){
+  const report=buildOperationReport(id,selected,{assets,shifts,filters});
+  const items=stepItems(id,{report,assets});
+  const expected=id==='vehicle'?[[2,80,12,10],[1,38.7,3,2],[1,21,4,0]]:[[0,undefined,null,null],[1,undefined,6,5],[0,undefined,null,null]];
+  for(const [index,shift] of ['Shift A','Shift B','Shift C'].entries()){
+   const levels=stepLevels(id,{report,items},{site:items[0].siteKey,slot:{key:date+'|'+shift}});
+   const {count,km,hours,trips}=levels.categories.total;
+   assert.equal(levels.table,null);
+   assert.deepEqual([count,km,hours,trips],expected[index],id+' '+shift);
+   assert.deepEqual(levels.categories.metrics.map(metric=>metric.key),id==='vehicle'?['km','hours','trips']:['hours','trips']);
+   if(count)assert.deepEqual(levels.categories.rows.map(row=>[row.count,row.km,row.hours,row.trips]),[expected[index]]);
+  }
+ }
 });
 
 test('the meter exceptions count exceptions, and Potential missing logbooks are found by door and shift',()=>{
