@@ -5,8 +5,9 @@ const siteSql=value=>{
  const normalized=`trim(regexp_replace(regexp_replace(lower(${value}), '[^a-z0-9]+', ' ', 'g'), '\\moc\\M', 'ob', 'g'))`;
  return `(CASE ${normalized} ${[...SITE_ALIASES].map(([from,to])=>`WHEN ${literal(from)} THEN ${literal(to)}`).join(' ')} ELSE ${normalized} END)`;
 };
-const shiftSql=`CASE COALESCE(NULLIF(mis_log_books.data->>'bookShiftCode',''),NULLIF(mis_log_books.data->>'cardShift',''),NULLIF(mis_log_books.data->>'batchShift',''),mis_log_books.data->>'shiftName','') WHEN 'I' THEN 'S1' WHEN 'II' THEN 'S2' WHEN 'III' THEN 'S3' WHEN 'Day' THEN 'D' WHEN 'Night' THEN 'N' WHEN 'DN' THEN 'D' ELSE COALESCE(NULLIF(mis_log_books.data->>'bookShiftCode',''),NULLIF(mis_log_books.data->>'cardShift',''),NULLIF(mis_log_books.data->>'batchShift',''),mis_log_books.data->>'shiftName','') END`;
-
+const shiftCodes={1:'S1',2:'S2',3:'S3',I:'S1',II:'S2',III:'S3',A:'S1',B:'S2',C:'S3',S1:'S1',S2:'S2',S3:'S3',DAY:'D',NIGHT:'N',D:'D',N:'N'};
+const shiftOf=field=>`CASE regexp_replace(regexp_replace(upper(trim(COALESCE(mis_log_books.data->>${literal(field)},''))), '^SHIFT\\s*|\\s*SHIFT$', '', 'g'), '[ ._-]', '', 'g') ${Object.entries(shiftCodes).map(([key,value])=>`WHEN ${literal(key)} THEN ${literal(value)}`).join(' ')} END`;
+const shiftSql=`COALESCE(${['bookShiftCode','cardShift','batchShift','shiftName'].map(shiftOf).join(',')},'')`;
 // Dashboard visibility, not deletion: retained cards remain available to recovery.
 // Exact ownership wins over a replacement with the same site/date/shift.
 export async function dashboardActiveBooks(pool){
@@ -23,9 +24,9 @@ export async function dashboardActiveBooks(pool){
  clauses.push(`NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.id::text=mis_log_books.data->>'batchId' AND ${inactive})`);
  if(links.length)clauses.push(`mis_log_books.id NOT IN (${links.map(sql=>sql+' AND '+inactive).join(' UNION ')})`);
  const hasOwner=`EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.id::text=mis_log_books.data->>'batchId')${links.length?' OR mis_log_books.id IN ('+links.join(' UNION ')+')':''}`;
- // Older LMV cards have no batch ID. They belong to the site's date/shift;
- // a live replacement keeps these shared cards, just as the LMV batch report does.
+ // Legacy LMV cards have no batch ID. A later replacement must not revive
+ // cards saved before deletion of their site/date/shift batch.
  const scope=`b.book_date=mis_log_books.book_date AND ${siteSql('b.site')}=${siteSql("COALESCE(NULLIF(mis_log_books.data->>'location',''),mis_log_books.site)")} AND b.shift=(${shiftSql})`;
- clauses.push(`(mis_log_books.book_type<>'lmv' OR (${hasOwner}) OR NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE ${scope}) OR EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE ${scope} AND NOT ${inactive}))`);
+ clauses.push(`(mis_log_books.book_type<>'lmv' OR (${hasOwner}) OR (NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE ${scope} AND ${inactive} AND (to_jsonb(b)->>'created_at' IS NULL OR to_jsonb(mis_log_books)->>'created_at' IS NULL OR (to_jsonb(b)->>'created_at')::timestamptz<=(to_jsonb(mis_log_books)->>'created_at')::timestamptz) AND (to_jsonb(mis_log_books)->>'created_at' IS NULL OR (to_jsonb(mis_log_books)->>'created_at')::timestamptz<=COALESCE(b.deleted_at,(to_jsonb(b)->>'purged_at')::timestamptz,b.archived_at))) AND (NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE ${scope}) OR EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE ${scope} AND NOT ${inactive}))))`);
  return clauses.join(' AND ');
 }
