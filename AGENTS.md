@@ -1550,3 +1550,14 @@ User, 8 December 2026, after the panel's save was refused for Jayant OB 30-11-20
 - **Kept:** the correction's line on the card and in the batch audit carries `approvedDay:true` when the day was frozen.
 - **Not done, told to the user:** the day's attendance approval is not reopened or marked corrected, and nothing is sent to Site HR. A trip or time corrected on an approved day changes the card and the reports built from it without a new approval. The owner has not ruled on this.
 - `test/request-correction.test.mjs` checks it with the real trigger.
+
+# Request correction: from cards of 2 December, on saved cards of 1 December or later (9 December 2026)
+
+User, 9 December 2026: "Correction option should come from 2 December Only - Please Discuss"; shown three options, the answer was "Option B". It follows the start of the chain of readings (1 December Shift 3 closing).
+
+- **The button** (card review header, and the Drill Log Book form) is offered only on a card under review dated **2 December 2026 or later** (`REQUEST_CORRECTION_REVIEW_FROM`, `requestCorrectionOffered` / `requestCorrectionReviewAllowed` in `shared/request-correction.mjs`), in every issue box alike. A scanned card whose date is not read yet still shows it.
+- **The saved card it edits** must be dated **1 December 2026 or later** (`REQUEST_CORRECTION_CARDS_FROM`, `requestCorrectionCardAllowed`): the 1 December Shift 3 closing, the first link of the chain, can be corrected; a November card is never offered and never edited by the panel, named in a warning or not.
+- **Held by the server**, not only hidden: `GET /api/log-books/card-corrections/cards` answers no cards for a review date before 2 December and leaves November cards out; `POST /api/log-books/card-corrections` with `source:'request-correction'` refuses a card dated before 1 December.
+- So the save on a day frozen by attendance approval (section above) reaches days from 1 December only; an approved November day stays locked for the panel.
+- The Correct buttons of VLB Manual and OT review (R7) are not changed by this.
+- `test/request-correction.test.mjs` checks it.

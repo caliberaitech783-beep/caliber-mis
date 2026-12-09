@@ -25,6 +25,7 @@
 import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {shiftMeterIssues,interTripGap,machineSummary,machineDiscrepancies,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
 import {requireLogBookSite,siteAllowed} from '../../shared/log-book-access.mjs';
+import {requestCorrectionReviewAllowed,requestCorrectionCardAllowed,REQUEST_CORRECTION_REVIEW_FROM} from '../../shared/request-correction.mjs';
 import {newRulesApply} from '../../shared/duty-date-rules.mjs';
 import {waivedMeters} from '../../shared/meter-fault.mjs';
 import {vlbCountedTrips} from '../../shared/vlb-trip-handover.mjs';
@@ -264,6 +265,9 @@ export function registerCardCorrection(app,{pool,protect}){
    if(!CORRECTION_METERS[kind])fail('Invalid log book type.');
    const books=[...new Set(clean(req.query.books,2000).split(',').map(book=>clean(book,120)).filter(Boolean))].slice(0,6);
    const found=new Map();
+   // Option B (user, 9 Dec 2026): nothing is offered for a card under review dated before 2 December, and a saved
+   // card dated before 1 December is never offered.
+   if(/^\d{4}-\d{2}-\d{2}$/.test(bookDate)&&!requestCorrectionReviewAllowed(bookDate))return res.set('Cache-Control','private, no-store').json({cards:[],from:REQUEST_CORRECTION_REVIEW_FROM});
    const columns="id,book_no,book_type,site,book_date::text AS book_date,data-'manualAttachments' AS data,revision";
    if(books.length)for(const row of (await pool.query(`SELECT ${columns} FROM mis_log_books WHERE book_no=ANY($1::text[]) AND deleted_at IS NULL ORDER BY book_date DESC,id DESC`,[books])).rows)found.set(String(row.id),{...row,named:true});
    if(/^[1-9]\d{0,17}$/.test(assetId)&&/^\d{4}-\d{2}-\d{2}$/.test(bookDate)){
@@ -275,7 +279,7 @@ export function registerCardCorrection(app,{pool,protect}){
    }
    const cards=[];
    for(const row of found.values()){
-    if(!CORRECTION_METERS[row.book_type]||!siteAllowed(req.logBookScope,row.site))continue;
+    if(!CORRECTION_METERS[row.book_type]||!siteAllowed(req.logBookScope,row.site)||!requestCorrectionCardAllowed(row.book_date))continue;
     const pages=row.book_type==='dlb'?[]:savedCardPages(row.data||{});
     const posted=pages.length?new Set((await pool.query('SELECT id::text AS id FROM mis_scan_cards WHERE id=ANY($1::uuid[]) AND logbook_id=$2',[pages.map(page=>page.scanCardId),row.id])).rows.map(card=>card.id)):new Set();
     const batch=await cardBatch(pool,row),state=batch&&(await pool.query('SELECT name,closed_at FROM mis_vlb_batches WHERE id=$1',[batch.id])).rows[0];
@@ -305,6 +309,7 @@ export function registerCardCorrection(app,{pool,protect}){
    if(!row||!CORRECTION_METERS[row.book_type])fail('That saved log book card was not found.',404);
    const kind=row.book_type;
    requireLogBookSite(req.logBookScope,row.site);
+   if(fromPanel&&!requestCorrectionCardAllowed(row.data?.bookDate))fail(`${row.book_no} is dated before 1 December 2026. Request correction edits saved cards dated 1 December 2026 or later only.`);
    const history=Array.isArray(row.data?.correctionHistory)?row.data.correctionHistory:[];
    if(history.some(entry=>entry.requestKey===requestKey)){await client.query('COMMIT');return res.json({id:row.id,book_no:row.book_no,book_type:kind,data:row.data,revision:row.revision,repeated:true});}
    if(Number(body.revision)!==Number(row.revision))fail(`${row.book_no} changed since it was opened (revision ${row.revision}). Reload it and correct again.`,409);

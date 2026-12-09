@@ -33,6 +33,11 @@ test('the button is offered from the eight issue boxes only, never from All card
  assert.match(source('bulk-card-scanning.jsx'),/navigateReview\(true,'actionable'\);/);
  assert.equal(requestCorrectionOffered('wrong-hmr',null),false);
  assert.equal(requestCorrectionOffered('wrong-hmr',{status:'posted'}),false,'a saved card is not under review');
+ // Option B: only on a card under review dated 2 December 2026 or later; a card whose date is not read yet still shows it.
+ assert.equal(requestCorrectionOffered('wrong-hmr',{status:'review',draft:{bookDate:'2026-12-02'}}),true);
+ assert.equal(requestCorrectionOffered('wrong-hmr',{status:'review',draft:{bookDate:'2026-12-01'}}),false);
+ assert.equal(requestCorrectionOffered('actionable',{status:'review',draft:{bookDate:'2026-11-30'}}),false);
+ assert.equal(requestCorrectionOffered('wrong-hmr',{status:'review',draft:{bookDate:''}}),true);
 });
 
 test('the card review header has the button between the heading and "Show only fields needing input"',()=>{
@@ -49,7 +54,7 @@ test('the card review header has the button between the heading and "Show only f
 
 test('the Drill Log Book form offers it only while the opening does not continue from the previous card',()=>{
  const dlb=source('drill-log-book.jsx');
- assert.match(dlb,/\{!initialRecord&&!correcting&&openingGaps\('dlb',form,previousReadings\.previous\)\.length>0&&<p className="dlb-note"><button type="button" className="scan-request-correction-button"/);
+ assert.match(dlb,/\{!initialRecord&&!correcting&&requestCorrectionReviewAllowed\(form\.bookDate\)&&openingGaps\('dlb',form,previousReadings\.previous\)\.length>0&&<p className="dlb-note"><button type="button" className="scan-request-correction-button"/);
  assert.match(dlb,/<ScanRequestCorrection api=\{api\} token=\{session\.token\} kind="dlb"/);
 });
 
@@ -248,18 +253,18 @@ test('a day locked by attendance approval stays locked: the correction is refuse
 
 test('the saved cards a review may correct: the card a warning names first, then the machine\'s previous cards',async t=>{
  const {db,add,cards}=await harness(t);
- const earlier=await add('VLB_S/29TH-NOV26/S2/004','vehicle','2026-11-29',vlb({bookDate:'2026-11-29',closingHmr:100,openingHmr:93}),118);
- const previous=await add('VLB_S/30TH-NOV26/S2/008','vehicle','2026-11-30',vlb({scanCardId:'123e4567-e89b-12d3-a456-426614174000'}),118,'mis_vlb_batch_entries');
- const named=await add('VLB_S/30TH-NOV26/S3/812','vehicle','2026-11-30',vlb({cardShift:'III',assetId:119}),119);
+ const earlier=await add('VLB_S/30TH-NOV26/S2/004','vehicle','2026-11-30',vlb({closingHmr:100,openingHmr:93}),118);
+ const previous=await add('VLB_S/01ST-DEC26/S2/008','vehicle','2026-12-01',vlb({bookDate:'2026-12-01',scanCardId:'123e4567-e89b-12d3-a456-426614174000'}),118,'mis_vlb_batch_entries');
+ const named=await add('VLB_S/01ST-DEC26/S3/812','vehicle','2026-12-01',vlb({bookDate:'2026-12-01',cardShift:'III',assetId:119}),119);
  await db.query('INSERT INTO mis_scan_cards VALUES($1,$2)',['123e4567-e89b-12d3-a456-426614174000',previous]);
- const found=await cards({kind:'vehicle',assetId:'118',bookDate:'2026-12-01',shift:'S1',location:'Sasti OC',books:'VLB_S/30TH-NOV26/S3/812'});
+ const found=await cards({kind:'vehicle',assetId:'118',bookDate:'2026-12-02',shift:'S1',location:'Sasti OC',books:'VLB_S/01ST-DEC26/S3/812,VLB_S/30TH-NOV26/S2/004'});
  assert.equal(found.status,200,JSON.stringify(found.data));
- assert.deepEqual(found.data.cards.map(card=>card.id),[named,previous,earlier]);
- assert.deepEqual(found.data.cards.map(card=>card.named),[true,false,false]);
+ assert.deepEqual(found.data.cards.map(card=>card.id),[named,previous],'the 30 November card is never offered, named or not');assert.ok(earlier);
+ assert.deepEqual(found.data.cards.map(card=>card.named),[true,false]);
  const card=found.data.cards[1];
- assert.equal(card.book_no,'VLB_S/30TH-NOV26/S2/008');assert.equal(card.revision,1);assert.equal(card.data.trips.length,3);
- assert.deepEqual(card.scanPages,[1],'its original scan is shown');assert.deepEqual(card.batch,{name:'Sasti/30-11/S2',closed:true});
- assert.deepEqual(found.data.cards[2].scanPages,[],'a card entered by hand has no scan');
+ assert.equal(card.book_no,'VLB_S/01ST-DEC26/S2/008');assert.equal(card.revision,1);assert.equal(card.data.trips.length,3);
+ assert.deepEqual(card.scanPages,[1],'its original scan is shown');assert.equal(card.batch?.closed,true);
+ assert.deepEqual((await cards({kind:'vehicle',assetId:'118',bookDate:'2026-12-01',shift:'S3',location:'Sasti OC',books:'VLB_S/01ST-DEC26/S2/008'})).data.cards,[],'nothing is offered for a card under review dated 1 December');
  const none=await cards({kind:'vehicle',assetId:'',bookDate:'',shift:'',location:'',books:''});
  assert.deepEqual(none.data.cards,[]);
  assert.equal((await cards({kind:'tender',assetId:'118',bookDate:'2026-12-01'})).status,400);
@@ -298,7 +303,7 @@ test('the readings show the total working hours and the total KM, and Save asks 
 test('a correction from the Request correction panel saves on a day frozen by attendance approval, without the OTP',async t=>{
  const {ATTENDANCE_LOCK_GUARD}=await import('../server/routes/attendance-approval.mjs');
  const {db,add,call}=await harness(t);
- const id=await add('VLB_S/30TH-NOV26/S2/009','vehicle','2026-11-30',vlb(),118,'mis_vlb_batch_entries');
+ const id=await add('VLB_S/01ST-DEC26/S2/009','vehicle','2026-12-01',vlb({bookDate:'2026-12-01'}),118,'mis_vlb_batch_entries');
  await db.exec('CREATE TABLE IF NOT EXISTS mis_attendance_locked_sites(site TEXT NOT NULL,book_date DATE NOT NULL,locked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(site,book_date))');
  await db.exec(ATTENDANCE_LOCK_GUARD);
  await db.query("INSERT INTO mis_attendance_locked_sites(site,book_date) SELECT lower(btrim(site)),book_date FROM mis_log_books WHERE id=$1",[id]);
@@ -308,6 +313,10 @@ test('a correction from the Request correction panel saves on a day frozen by at
  const saved=await call({...request(id,[{field:'closingHmr',value:106}]),source:'request-correction'});
  assert.equal(saved.status,200,JSON.stringify(saved.data));assert.equal(Number(saved.data.data.closingHmr),106);
  assert.equal(saved.data.data.correctionHistory.at(-1).approvedDay,true);
+ // Option B: a November card is never edited from the panel; the older Correct buttons are not touched by this.
+ const november=await add('VLB_S/30TH-NOV26/S2/010','vehicle','2026-11-30',vlb(),118);
+ const old=await call({...request(november,[{field:'closingHmr',value:106}]),source:'request-correction'});
+ assert.equal(old.status,400,JSON.stringify(old.data));assert.match(old.data.error,/dated before 1 December 2026/);
  // Outside that transaction the day is still frozen, and the panel's transaction cannot move a card to another day.
  await assert.rejects(db.query("UPDATE mis_log_books SET data=data||'{\"x\":1}'::jsonb WHERE id=$1",[id]),/frozen by attendance approval/);
  await assert.rejects(db.transaction(async tx=>{await tx.query("SELECT set_config('mis.card_correction','1',true)");await tx.query("UPDATE mis_log_books SET book_date='2026-12-05' WHERE id=$1",[id]);}),/frozen by attendance approval/);
