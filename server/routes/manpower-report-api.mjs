@@ -41,7 +41,7 @@ export async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{w
  const sql=`SELECT l.id${asText?'::text AS id':''},l.book_no,l.book_type,l.book_date::text${asText?' AS book_date':''},l.site,l.asset_id${asText?'::text AS asset_id':''},
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($4::text[])) AS data,
   ${withBatches?CARD_BATCHES:"'[]'::jsonb"} AS batches
-  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=$2026-11-01$
+  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
   AND l.book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
   ORDER BY l.book_date,l.id LIMIT 50001`;
  // Keep large card JSON opaque on the HTTP thread. Parsing and stringifying
@@ -203,7 +203,7 @@ export const OT_DATE_KEEP_MS=3*60*60_000;
 export const CARD_BATCH_MARKS_SQL=`SELECT l.site,l.book_date::text AS date,
  md5(string_agg(e.logbook_id::text||':'||b.id::text||':'||COALESCE(b.closed_at::text,'')||':'||md5(COALESCE(b.name::text,'')),',' ORDER BY e.logbook_id,b.id)) AS mark
  FROM mis_log_books l JOIN ${REPORT_BATCH_LINKS} e ON e.logbook_id=l.id JOIN mis_vlb_batches b ON b.id=e.batch_id
- WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=$2026-11-01$ AND l.book_date BETWEEN $1 AND $2
+ WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01' AND l.book_date BETWEEN $1 AND $2
  AND ($3::text[] IS NULL OR l.site=ANY($3::text[])) AND b.archived_at IS NULL AND b.deleted_at IS NULL
  GROUP BY l.site,l.book_date`;
 // The weeks of an OT read: whole weeks up to the day before keepBefore (those can be kept), then the days from keepBefore.
@@ -213,7 +213,7 @@ export const OT_DAY_CARDS_SQL=`SELECT c.site,c.book_date AS date,count(*)::int A
  SELECT l.id::text AS id,l.book_no,l.book_type,l.book_date::text AS book_date,l.site,l.asset_id::text AS asset_id,
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($5::text[])) AS data,
   ${CARD_BATCHES} AS batches
-  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=$2026-11-01$
+  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
   AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
  ) c GROUP BY c.site,c.book_date`;
 const gzipAsync=promisify(gzip);
@@ -370,7 +370,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const {rows}=await client.query(`SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,
     l.data-'manualAttachments' AS data,
     ${CARD_BATCHES} AS batches
-    FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=$2026-11-01$
+    FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
     AND l.book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
     ORDER BY l.book_date,l.id LIMIT 50001`,[filters.contextFrom,filters.contextTo,sites]);
    if(rows.length>50000)throw Object.assign(new Error('This range contains too many saved cards. Select a shorter date range.'),{status:400});
