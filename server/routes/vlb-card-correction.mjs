@@ -336,6 +336,12 @@ export function registerCardCorrection(app,{pool,protect}){
    }
    // Pulse is asked again about a scanned VLB card whose trips were corrected (server/routes/pulse-trip-verification.mjs).
    if(kind==='vehicle'&&touched.rows&&saved.data?.scanCardId&&await tableReady(client,'mis_pulse_trip_verifications')){const {enqueueTripVerification}=await import('./pulse-trip-verification.mjs');await enqueueTripVerification(client,saved);}
+   // User, 9 Dec 2026 ("Don't save Card Without click on save button after correction"): the scan card under review, whose
+   // previous card was just corrected, is held like a card a person corrected (raw_fields.correctionPending,
+   // shared/scan-auto-save.mjs). Its checks may now pass, but the automatic save passes over it until Save is pressed.
+   const scanCardId=clean(body.scanCardId,40);
+   if(fromPanel&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(scanCardId)&&await tableReady(client,'mis_scan_cards'))
+    await client.query("UPDATE mis_scan_cards SET raw_fields=COALESCE(raw_fields,'{}'::jsonb)||jsonb_build_object('correctionPending',jsonb_build_object('by',$2::text,'at',$3::text,'requestCorrection',$4::text)) WHERE id=$1::uuid AND logbook_id IS NULL AND status IN('review','approved','error')",[scanCardId,by,at,row.book_no]);
    // Scan cards waiting for review are checked again on their next read (scanCheckWorld in bulk-card-scanning.mjs).
    if(await tableReady(client,'data_revisions'))await client.query("INSERT INTO data_revisions(revision_key,revision) VALUES('saved-card-corrections',2) ON CONFLICT(revision_key) DO UPDATE SET revision=data_revisions.revision+1");
    await client.query('COMMIT');
