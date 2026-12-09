@@ -40,12 +40,15 @@ export const hrDeputations=()=>held;
 // the respective project manager. Both. Any of the one can give the OTP ... a person can be on leave or ... sleeping. It
 // can be late night." One OTP goes to both; whichever of them answers gives it. The permanent transfer stays with the
 // Project Manager alone. He is found among the logins by his login or by his name (server.mjs oneDayOtpHeadLogins).
-export const ONE_DAY_OTP_HEAD=Object.freeze({name:'Nitesh Tiwari',title:'MIS head',logins:Object.freeze(['niteshtiwari'])});
+// 9 Dec 2026, read from the live login list after the first release: his login is NITISH and the name on it is
+// NITISH TIWARI (no login 'niteshtiwari' and no name 'Nitesh Tiwari' exists, so the first release reached the Project
+// Manager alone). Both spellings of the name are taken.
+export const ONE_DAY_OTP_HEAD=Object.freeze({name:'Nitish Tiwari',title:'MIS head',logins:Object.freeze(['nitish']),names:Object.freeze(['nitish tiwari','nitesh tiwari'])});
 /** Is this login record (Users & employees) the MIS head's? By login, or by exactly his name (another Tiwari or another Nitesh is not him). */
 export function isOneDayOtpHead(user){
  const login=text(user?.login).toLowerCase(),name=text(user?.name||user?.employee).toLowerCase().replace(/[^a-z]+/g,' ');
  if(!login)return false;
- return ONE_DAY_OTP_HEAD.logins.includes(login)||name.trim().replace(/^(mr|shri|sri) /,'').trim()===ONE_DAY_OTP_HEAD.name.toLowerCase();
+ return ONE_DAY_OTP_HEAD.logins.includes(login)||ONE_DAY_OTP_HEAD.names.includes(name.trim().replace(/^(mr|shri|sri) /,'').trim());
 }
 
 /** One date at another site, in the shape of an HR Pulse entry (from = to = the card's date). */
