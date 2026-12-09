@@ -38,7 +38,7 @@ test('all four dashboard totals and drilldowns exclude deleted batch owners and 
   for(const kind of kinds){assert.equal(result.totals[kind],1,kind+' counts active cards only');assert.equal((await get('/records?'+range+'&kind='+kind)).records.length,1,kind+' drilldown agrees');}
   // A replacement does not revive explicitly linked cards of the deleted batch.
   await db.query("INSERT INTO mis_vlb_batches VALUES ('replacement','Sasti OC','2026-12-01','S1',null,null,null)");
-  result=await get('?'+range);assert.equal(result.totals.lmv,2,'legacy scope-owned LMV belongs to the live replacement');assert.equal(result.totals.equipment,1);
+  result=await get('?'+range);assert.equal(result.totals.lmv,1,'replacement does not revive the deleted batch legacy LMV cards');assert.equal(result.totals.equipment,1);
   await db.query("UPDATE mis_vlb_batches SET deleted_at=null,archived_at=null WHERE id='deleted'");
   result=await get('?'+range);
   for(const kind of kinds)assert.equal(result.totals[kind],kind==='equipment'?4:3,kind+' restoration includes direct and legacy ownership');
