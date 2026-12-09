@@ -153,7 +153,7 @@ test('Sr 2 is the Salary Tracker, drawn inside the page: the page\'s heading, mo
 
 test('the page reads only its own two routes, by itself only while Sr 1 is on screen and in front',()=>{
  const page=read('src/payroll-dashboard.jsx');
- assert.deepEqual([...new Set([...page.matchAll(/\/api\/[a-z-]+\/[a-z-]+/g)].map(m=>m[0]))],['/api/payroll-dashboard/status','/api/payroll-dashboard/site']);
+ assert.deepEqual([...new Set([...page.matchAll(/\/api\/[a-z-]+\/[a-z-]+/g)].map(m=>m[0]))],['/api/payroll-dashboard/status','/api/payroll-dashboard/site','/api/payroll-dashboard/ot-difference'],'Sr 4 hands its own read to its screen, which reads only on Check (test/ot-roster-difference.test.mjs)');
  assert.doesNotMatch(page,/method:|POST|PUT|DELETE/,'it changes nothing');
  assert.match(page,/if\(!active\)return undefined;/);
  assert.match(page,/document\.visibilityState==='visible'&&readAt\.current&&Date\.now\(\)-readAt\.current>=PAYROLL_REFRESH_MS/);

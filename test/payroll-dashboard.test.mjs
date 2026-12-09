@@ -106,7 +106,7 @@ test('months: from November 2026, opening on the month that ended; only built Sr
  assert.equal(defaultMonth('2026-12-02'),'2026-11');
  assert.deepEqual([monthChoices('2027-01-15').length,defaultMonth('2027-01-15'),defaultMonth('2026-11-10')],[3,'2026-12','2026-11']);
  assert.deepEqual([monthDates('2026-11').length,monthDates('2027-02').at(-1)],[30,'2027-02-28']);
- assert.deepEqual(PAYROLL_PANELS,[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'},{sr:3,name:'Exceptions, site-wise'}]);
+ assert.deepEqual(PAYROLL_PANELS,[{sr:1,name:'Salary status, site-wise'},{sr:2,name:'Salary Tracker'},{sr:3,name:'Exceptions, site-wise'},{sr:4,name:'Trip card OT vs Final Roster'}]);
 });
 
 const MAJRI=canonicalSiteName('Majri OC'),SASTI=canonicalSiteName('Sasti OC');
