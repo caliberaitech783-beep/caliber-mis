@@ -347,3 +347,21 @@ test('2 December card under review: the 1 December card is corrected and saved, 
  assert.equal(Number(saved.data.data.totalWorkingHmr),8);assert.equal(Number(saved.data.data.totalRunningKmr),41);
  assert.deepEqual(await judge(),[],'the 2 December card now continues from the 1 December closing');
 });
+
+// User, 9 Dec 2026: "Don't save Card Without click on save button after correction".
+test('after a Request correction the card under review is held from the automatic save until Save is pressed',async t=>{
+ const {awaitsSaveConfirmation}=await import('../shared/scan-auto-save.mjs');
+ const {db,add,call}=await harness(t);
+ await db.exec("ALTER TABLE mis_scan_cards ADD COLUMN raw_fields JSONB, ADD COLUMN status TEXT NOT NULL DEFAULT 'review'");
+ const review='223e4567-e89b-12d3-a456-426614174111',saved='323e4567-e89b-12d3-a456-426614174222';
+ const first=await add('VLB_S/01ST-DEC26/S3/020','vehicle','2026-12-01',vlb({bookDate:'2026-12-01',cardShift:'III'}),118,'mis_vlb_batch_entries');
+ await db.query('INSERT INTO mis_scan_cards(id,logbook_id,raw_fields) VALUES($1,NULL,$2),($3,$4,NULL)',[review,JSON.stringify({extractionDraft:{a:1}}),saved,first]);
+ const done=await call({...request(first,[{field:'closingHmr',value:108}]),source:'request-correction',scanCardId:review});
+ assert.equal(done.status,200,JSON.stringify(done.data));
+ const held=(await db.query('SELECT raw_fields,status FROM mis_scan_cards WHERE id=$1',[review])).rows[0];
+ assert.equal(held.raw_fields.correctionPending.requestCorrection,'VLB_S/01ST-DEC26/S3/020');assert.deepEqual(held.raw_fields.extractionDraft,{a:1},'the rest of the card is kept');
+ assert.equal(awaitsSaveConfirmation(held),true,'the automatic save passes over it');
+ assert.equal((await db.query('SELECT raw_fields FROM mis_scan_cards WHERE id=$1',[saved])).rows[0].raw_fields,null,'a scan card already saved is not touched');
+ const panel=source('scan-request-correction.jsx');assert.ok(panel.includes("...(scanCardId?{scanCardId}:{})"));
+ assert.ok(source('bulk-card-scanning.jsx').includes('scanCardId={card.id}'));
+});

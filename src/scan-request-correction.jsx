@@ -14,7 +14,7 @@ import './scan-request-correction.css';
 const newKey=()=>globalThis.crypto?.randomUUID?.()||String(Date.now())+Math.random().toString(16).slice(2);
 const cardLine=card=>[card.book_no,correctionCardDate(card.data?.bookDate),correctionCardShift(card.data)&&'Shift '+correctionCardShift(card.data),card.site].filter(Boolean).join(' · ');
 
-export default function ScanRequestCorrection({api,token,kind,draft,messages,currentLabel,onClose,onSaved}){
+export default function ScanRequestCorrection({api,token,kind,draft,messages,currentLabel,scanCardId,onClose,onSaved}){
  const [found,setFound]=useState({loading:true,cards:[],error:''});
  const [chosen,setChosen]=useState('');
  const [form,setForm]=useState(null);
@@ -61,7 +61,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
   if(!ready){setError('Nothing is changed yet. Correct a value of the saved card first, then save.');return;}
   setBusy(true);setError('');
   try{
-   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason:REQUEST_CORRECTION_REASON,evidence:requestCorrectionSource(scan.pages.length>0),source:'request-correction',requestKey})});
+   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason:REQUEST_CORRECTION_REASON,evidence:requestCorrectionSource(scan.pages.length>0),source:'request-correction',...(scanCardId?{scanCardId}:{}),requestKey})});
    onSaved?.(saved);
   }catch(e){setError(e.message||'The correction could not be saved.');}
   finally{setBusy(false);}

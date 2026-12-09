@@ -1570,3 +1570,12 @@ User, 9 December 2026, with a 1 December scan card whose review opened on the 30
 - **Manual screens:** the Previous readings table stays, as information; the reason for a difference is not asked before 2 December (`asked` in `src/previous-readings.jsx`).
 - **"Meter not working? Ask for approval"** (`src/meter-fault-approval.jsx`) is not shown before 2 December: there is no meter check to waive. The route itself is unchanged.
 - `test/meter-gap.test.mjs` checks it.
+
+# Scan: a card is not saved automatically after a Request correction (9 December 2026)
+
+User, 9 December 2026: "Card is saving automatically without click on save and next button", then "Don't save Card Without click on save button after correction". It completes the 7 Dec rule "a corrected card is never saved automatically".
+
+- The gap: after the previous saved card was corrected from the Request correction panel, the checks of the card under review ran again, passed, and the automatic save took the card without Save being pressed.
+- Now the panel sends the scan card's id (`scanCardId`), and the correction route marks that card `raw_fields.correctionPending` (`{by, at, requestCorrection: <book corrected>}`) in the same transaction: only a card still under review (no saved log book; status review, approved or error). `awaitsSaveConfirmation` then holds it: it stays under Needs attention and is saved only by Save & next card / Save corrections.
+- Unchanged: a card nobody corrected, and whose previous card nobody corrected, still saves automatically once it passes every check. That includes a card dated before 2 December, which is no longer compared with its previous card. Told to the user; turning the automatic save off altogether was offered and not chosen.
+- `test/request-correction.test.mjs` checks it.
