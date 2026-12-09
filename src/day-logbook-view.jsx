@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {dayLogbookParams,withLogbookTotals} from './day-logbook-export.mjs';
 
 function equipmentDaySummary(table){
- const hoursIndex=table.columns.indexOf('Running hours'),tripsIndex=table.columns.indexOf('Trips');
+ const hoursIndex=table.columns.findIndex(label=>label==='Running HRS'||label==='Running hours'),tripsIndex=table.columns.indexOf('Trips');
  if(hoursIndex<0||tripsIndex<0)return table;
  const number=value=>value==null||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
  const round=value=>Number(value.toFixed(2));

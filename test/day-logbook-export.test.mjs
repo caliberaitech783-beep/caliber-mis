@@ -93,8 +93,8 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  const Component=create(React,()=>{},Grid,()=>grid,()=>({rows:[],columns:[]}),()=>{},()=>{},'*',()=> 'Log books',withLogbookTotals);
  const chosen={date,site,key:date+'|Shift A|jayant ob',count:256};let exported,viewed;
  const props={id:'vehicle',title:'Vehicle Logbook Register',period:date,levels:{sites:{rows:[]},slots:{rows:[chosen]}},answered:{site:'*'},open:{site:'*'},onOpen(){},ReportSection:()=>{},dataReady:true,onExportDay:r=>{exported=r;},onViewDay:r=>{viewed=r;}};
- let step4;
- const find=node=>{if(!node||typeof node!=='object')return;if(node.type===Grid)gridProps=node.props;if(node.props?.title?.startsWith('Step 4'))step4=node.props;for(const child of node.props?.children?.flat(Infinity)||[])find(child);};
+ let step3,step4;
+ const find=node=>{if(!node||typeof node!=='object')return;if(node.type===Grid)gridProps=node.props;if(node.props?.title?.startsWith('Step 3'))step3=node.props;if(node.props?.title?.startsWith('Step 4'))step4=node.props;for(const child of node.props?.children?.flat(Infinity)||[])find(child);};
  find(Component(props));
  const render=gridProps.dayColumns[0].render;
  const findButton=node=>node?.type==='button'?node:(node?.props?.children?.flat(Infinity)||[]).map(findButton).find(Boolean);
@@ -111,10 +111,19 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  assert.equal(equipmentButton.props.children[0],'View all categories');
  assert.equal(equipmentButton.props.disabled,false);equipmentButton.props.onClick();assert.equal(viewed,chosen);
  const open={site,slot:{key:date+'|Shift A',label:'Shift A'},category:{key:'*',label:'All categories'}};
- const table={columns:['Date','Opening KMR','Closing KMR','KM','Running hours','Trips'],rows:[
+ const table={columns:['Date','Opening KMR','Closing KMR','KM','Running HRS','Trips'],rows:[
   [date,265160.7,265199.4,38.70000000001164,6,16],[date,93752.2,93849.6,97.40000000000873,6,10],[date,0,0,null,0,22],
  ]};
- find(Component({...props,open,answered:open,levels:{...props.levels,categories:{rows:[]},table}}));
+ const levels=stepLevels('vehicle',{report:table,items:table.rows.map(source=>({source,site,siteKey:site,date,shift:'Shift A',category:'Tipper'}))},{site,slot:open.slot});
+ const shiftOpen={...open,category:null};
+ find(Component({...props,open:shiftOpen,answered:shiftOpen,levels}));
+ assert.match(step3.title,/Shift A/);
+ assert.deepEqual(step3.columns.slice(-3).map(column=>column.label),['Total KM','Total running hours','Total trips']);
+ assert.deepEqual(step3.columns.slice(-3).map(column=>column.value(step3.rows.at(-1))),[136.1,12,48]);
+ assert.equal(step3.rows.at(-1).count,3);
+ assert.equal(step4,undefined);
+ find(Component({...props,open,answered:open,levels:{...levels,table}}));
+ assert.match(step4.description,/3 log books/);
  const values=row=>step4.columns.map(column=>column.value(row));
  assert.equal(step4.rows.length,4);
  assert.equal(values(step4.rows[0])[3],38.7);
@@ -137,7 +146,7 @@ for(const id of ['vehicle','equipment'])test(id+' complete day view selects all 
 for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
  const React={createElement:(type,props,...children)=>({type,props:{...props,children}})};
  const table=reportId==='equipment'?
-  {columns:['Date','Opening HMR','Closing HMR','Running hours','Trips','Equipment category'],rows:[
+  {columns:['Date','Opening HMR','Closing HMR','Running HRS','Trips','Equipment category'],rows:[
    [date,100,104,4,40,'Excavator'],[date,50,52,'2','30','Excavator'],[date,10,10,0,0,'Dozer'],
   ]}:{columns,rows};
  const source=readFileSync(new URL('../src/day-logbook-view.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
