@@ -70,6 +70,14 @@ test('a drill belongs to DLB by itself, with no transfer, and is out of ELB ever
  const roster=machineRoster([['1',drill],['2',excavator]]);
  assert.deepEqual([roster.total.elb,roster.total.dlb],[1,1]);
  assert.equal(roster.machines.find(m=>m.door==='LDM-28').transferred,false);
+ // An LDM door is a drill even when nothing in its record says drill (Jayant, 9 Dec 2026).
+ for(const ldm of [{door:'LDM11',equipmentName:'LDM11- CLG922ELC0423397',category:'Equipment',group:'Excavator',currentLocation:SASTI},
+  {equipmentName:'LDM18 - 123543',category:'Equipment',currentLocation:SASTI},{door:'LDM-28',category:'Equipment',currentLocation:SASTI},
+  {id:'9',door:'LDM16',name:'CLG922ELC1023489',category:'Equipment',kind:'equipment',site:SASTI}]){
+  assert.equal(isDrillMachine(ldm),true);assert.equal(assetBookKind(ldm),'dlb');assert.match(bookCategoryIssue(ldm,'equipment'),/drill machine/);
+ }
+ assert.equal(isDrillMachine({door:'LD-5',equipmentName:'Loader LDMX',category:'Equipment'}),false);
+ assert.deepEqual(searchSiteDoors([{id:'9',door:'LDM16',name:'CLG922ELC1023489',category:'Equipment',kind:'equipment',site:SASTI}],'equipment',SASTI,'LDM'),[]);
  // A transfer on Machine Roster still wins: a machine taken for a drill by its name is moved back to ELB.
  const back={...drill,misCategory:'equipment'};
  assert.equal(isDrillByItself(back),false);assert.equal(bookCategoryIssue(back,'equipment'),'');assert.equal(assetBookKind(back),'equipment');
