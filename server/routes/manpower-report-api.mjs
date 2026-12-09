@@ -2,6 +2,7 @@ import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {manpowerFilters,buildManpowerReport,attendanceWindows,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS,clockMark} from '../rules/manpower-report.mjs';
+import {DUDHICHUA_LMV_REPORT_DATE} from '../rules/manpower-week.mjs';
 import {createKeptPieces} from '../services/report-kept.mjs';
 import {codeVersion} from '../services/report-rules-version.mjs';
 import {reportPrebuildEnabled} from '../services/report-pieces.mjs';
@@ -450,6 +451,10 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
       days:signedDays.filter(d=>near(d.date)).map(d=>[d.site,d.date,d.signature,marks.get(d.site+'\u0000'+d.date)||'']),clock:clockMark(shifts,[date],now)};
      plan.key=otDateKey({scopeSites:scope.sites,sites,range,...parts});
      plan.slot=fingerprint('manpower-ot-slot',sortedSites(scope.sites),sortedSites(sites),range);plan.parts=otKeyParts(parts);
+     if(forSteps&&near(DUDHICHUA_LMV_REPORT_DATE)){
+      plan.key=fingerprint(plan.key,'hide-dudhichua-lmv-duties');
+      plan.slot=fingerprint(plan.slot,'hide-dudhichua-lmv-duties');
+     }
     }
     return plan;
    });
@@ -470,6 +475,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    for(const run of runs){
     const range=manpowerFilters({...filters,from:run[0].date,to:run.at(-1).date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
     const input={scope,attendance:present.filter(r=>r.date>=range.from&&r.date<=range.to),mastersJson,batches:batches.filter(b=>near(b.report_date)),filters:range,hrChanges:hrAbsent.filter(c=>near(c.date)),days:run.map(plan=>plan.date),now};
+    if(forSteps&&near(DUDHICHUA_LMV_REPORT_DATE))input.hideDudhichuaLmvDuties=true;
     // The run's cards: with the day store, only the site-days that changed since they were last read; else one read.
     if(otDays){
      const days=signedDays.filter(d=>near(d.date)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.site<b.site?-1:a.site>b.site?1:0);
