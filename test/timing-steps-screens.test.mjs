@@ -223,7 +223,7 @@ test('while the next answer is on its way the steps already answered stay and no
 test('no report screen asks the server for its steps: Trip Timing and Loading (Chart) are worked out in the browser',()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
  assert.ok(source.includes("const SERVED_STEPS=new Set();"));
- assert.ok(source.includes("const OPERATIONS_LOGBOOKS_ONLY=new Set(['timing','loading']);"),'both read the cards of the dates once, without the scanned cards');
+ assert.ok(source.includes("const OPERATIONS_LOGBOOKS_ONLY=new Set(['timing','loading','shift-chart']);"),'both read the cards of the dates once, without the scanned cards');
  assert.ok(source.includes("id==='loading'?<LoadingMachineReport records={selected} assets={data.assets} fleet={data.fleet} batches={data.batches} pulseBreakdowns={data.pulseBreakdowns??null} pulseBreakdownsError={data.pulseBreakdownsError||''}"),'Loading (Chart) is drawn from the cards downloaded');
  assert.match(source,/useTimingSteps\(\{id,filters,state:screenState\.state,view:screenState\.view,token:session\.token,reload,enabled:served&&valid\}\)/);
  // 6 Dec 2026: a step report within a month of dates (here) does read its reading; one that asks the server does not.
