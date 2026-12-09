@@ -32,7 +32,7 @@ const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(nod
 // The Trip Timing tab hands its plain table to the delay view as `rowsView` (its "All trip rows" sub-tab).
 const TripTimingReport=()=>null;
 // The Loading Equipment-wise tab does the same with its "All machines list" sub-tab.
-const LoadingMachineReport=()=>null;
+const LoadingMachineReport=()=>null,ShiftChartReport=()=>null;
 // Since 3 Dec 2026 those two ask the server for the steps they have open (test/timing-steps-screens.test.mjs); here the
 // first answer has not come yet.
 const useTimingSteps=()=>({view:null,answered:null,current:false,busy:true,error:'',options:null,totals:null,rows:null,stats:null,startedAt:0,loadMs:0,pulseBreakdownsError:''});
@@ -56,7 +56,7 @@ async function component(file,name,scope={},initial=[]){
   const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
   const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),file,{jsx:{runtime:'classic'}});
   const slots=[...initial];let cursor=0;
-  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,useTimingSteps,useOtSteps:otStepsStub(()=>slots[1]?.payload),servedLoadText,stepKind,canAskTripException,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
+  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,ShiftChartReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,useTimingSteps,useOtSteps:otStepsStub(()=>slots[1]?.payload),servedLoadText,stepKind,canAskTripException,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
   const render=new Function(...Object.keys(environment),code+';return '+name)(...Object.values(environment));
   const draw=props=>{cursor=0;return render({...props,ReportSection})};
   draw.slots=slots;
@@ -101,6 +101,17 @@ test('all operational reports use shared controls with full filtered data, prese
       const [rows]=nodes(screen.props.rowsView,ReportSection);
       assert.deepEqual(rows.props.rows,expected.rows,'loading: All machines list');
       assert.deepEqual(rows.props.columns.map(c=>c.label),expected.columns,'loading: All machines list columns');
+      continue;
+    }
+    // Shift Chart (All Machines) (owner, 9 Dec 2026): worked out in the browser from the same download as Loading (Chart),
+    // with the approved exception times; it has no table of its own and asks the server only for the commentary of a shift.
+    if(id==='shift-chart'){
+      const [screen]=nodes(tree,ShiftChartReport);
+      assert.ok(screen,'shift chart draws its screen');
+      assert.equal(screen.props.records.length,selected.length,'shift chart: every card of the filters');
+      assert.deepEqual(screen.props.tripExceptions,[],'shift chart: the approved exception times of the download');
+      assert.equal(screen.props.token,'test');
+      assert.equal(nodes(tree,LoadingMachineReport).length,0);
       continue;
     }
     if(hasReportSteps(id)){

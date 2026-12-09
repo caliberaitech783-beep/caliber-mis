@@ -46,6 +46,7 @@ import {HR_ATTENDANCE_CHANGE_SCHEMA,registerSiteSheetOtpChange} from './hr-atten
 import {registerBiometricAttendance} from './biometric-attendance.mjs';
 import {registerAttendanceSheetCheck,readBiometricDays} from './attendance-sheet-check.mjs';
 import {registerSiteSheetChecks} from './site-sheet-checks.mjs';
+import {registerShiftChartCommentary} from './shift-chart-commentary.mjs';
 import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {zeroTripAttendance,attendanceRange,validCardDate} from '../../shared/zero-trip-attendance.mjs';
 import {registerProductionReports} from './production-report-api.mjs';
@@ -480,6 +481,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // Saved checks of Site Sheet vs Trip Card (owner, 5 Dec 2026): kept with a reason on delete, never erased.
  // Undo of a Pass / Reject decision and Delete of a saved check need the OTP of Mohit Chadda (owner, 6 Dec 2026): the same delivery as the other OTPs.
  registerSiteSheetChecks(app,{pool,protect,deliverOtp:approvalOtp.deliver||null});
+ // Shift Chart (All Machines): the AI commentary of a shift (owner, 9 Dec 2026). It reads no card; the screen sends its figures.
+ registerShiftChartCommentary(app,{pool,protect});
  // Its ticked lines are changed in Pulse-II with one Director OTP (owner, 6 Dec 2026).
  if(sheetOtpChanges)registerSiteSheetOtpChange(app,{changes:sheetOtpChanges,protect});
  const attendanceAccess=(req,res,next)=>{
