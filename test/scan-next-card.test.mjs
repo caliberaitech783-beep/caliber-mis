@@ -22,7 +22,7 @@ function harness({fail=false,postFail=false,autosaving=false,last=false,contextB
  const location={href:'https://example.test/?batch=test&card=1&scanView=review#scan'};
  const dirtyRef={current:true},selectedRevision={current:'1:1'};
  const scope={SmartSelect: "select",contextBlocked,groupFilter:'brown',card:current,savingRef:{current:autosaving},autoSavingRef:{current:null},setNotice:v=>events.push(['notice',v]),setSavedCardId:()=>{},setBusy:v=>events.push(['busy',v]),setProgress:v=>events.push(['progress',v]),setError:v=>events.push(['error',v]),api:async(path,config)=>{events.push([config.method==='PUT'?'put':'post',path,JSON.parse(config.body)]);if(fail)throw Error('Save failed');if(config.method==='POST'){if(postFail)throw Error('Equipment is not assigned to this site');return {record:{id:9,book_no:'TEST/0001',data:{scanCardId:current.id,scanBatchId:'test'}},archive:null};}return {revision:2};},draft:{},draftRef:{current:{}},editBaseline:{current:{}},selectedCardRef:{current:current.id},setDraft:()=>{},mergeScanCorrections,saveScanCorrections,editRevision:{current:1},checked:false,noTrips:false,localStorage:{removeItem:()=>{}},draftKey:id=>id,setDirty:()=>{},dirtyRef,load:async()=>{events.push(['load']);return visible.map(row=>row.id===current.id&&!postFail?{...row,status:'posted'}:row);},batch:{id:'test'},cardsView:{current:{cards:visible}},setConnectionError:v=>events.push(['connection',v]),list:async()=>events.push(['list']),nextScanReviewCard,remainingScanCards,applySavedScanCard,setCards:()=>{},setResults:()=>{},setArchiveResult:()=>{},filtered:visible,setAutosaveStatus:()=>{},selectedRevision,setSelected:id=>events.push(['selected',id]),window:{location,history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location.href).href;}}},reviewPage:true,navigateReview:()=>events.push(['overview'])};
- return {run:new Function(...Object.keys(scope),persistHandler+'return ('+handler+')')(...Object.values(scope)),events,location,selectedRevision};
+ return {run:new Function(...Object.keys(scope),persistHandler+'return ('+handler+')')(...Object.values(scope)),events,location,selectedRevision,dirtyRef};
 }
 test('successful explicit save advances after persistence and updates the card link',async()=>{
  const h=harness();await h.run('save');
@@ -44,6 +44,26 @@ test('failed or in-flight save never advances or closes the card',async()=>{
   const h=harness(options);await h.run('save');
   assert.equal(h.events.some(e=>['selected','overview'].includes(e[0])),false);
  }
+});
+
+test('Save & next waits for the draft already saving, then posts its confirmed revision',async()=>{
+ let finish;
+ const pending=new Promise(resolve=>{finish=resolve;});
+ const h=harness({autosaving:pending});
+ const saving=h.run('save');
+ assert.equal(h.events.some(([event])=>['put','post','selected'].includes(event)),false);
+ h.dirtyRef.current=false;
+ finish({saved:{revision:3},more:false,switched:false});
+ await saving;
+ assert.equal(h.events.some(([event])=>event==='put'),false);
+ assert.deepEqual(h.events.find(([event])=>event==='post'),['post','/api/scan-cards/1/auto-save',{revision:3}]);
+ assert.deepEqual(h.events.find(([event])=>event==='selected'),['selected','2']);
+});
+
+test('Save & next retries an unconfirmed background draft before posting',async()=>{
+ const h=harness({autosaving:Promise.resolve(null)});
+ await h.run('save');
+ assert.deepEqual(h.events.filter(([event])=>['put','post','selected'].includes(event)).map(([event])=>event),['put','post','selected']);
 });
 
 test('a blocked batch cannot save or advance, while rejecting a wrong card remains available',async()=>{
