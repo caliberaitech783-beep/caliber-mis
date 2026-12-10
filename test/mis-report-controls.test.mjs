@@ -32,7 +32,7 @@ const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(nod
 // The Trip Timing tab hands its plain table to the delay view as `rowsView` (its "All trip rows" sub-tab).
 const TripTimingReport=()=>null;
 // The Loading Equipment-wise tab does the same with its "All machines list" sub-tab.
-const LoadingMachineReport=()=>null,ShiftChartReport=()=>null;
+const LoadingMachineReport=()=>null,ShiftChartReport=()=>null,PerformanceMarksReport=()=>null;
 // Since 3 Dec 2026 those two ask the server for the steps they have open (test/timing-steps-screens.test.mjs); here the
 // first answer has not come yet.
 const useTimingSteps=()=>({view:null,answered:null,current:false,busy:true,error:'',options:null,totals:null,rows:null,stats:null,startedAt:0,loadMs:0,pulseBreakdownsError:''});
@@ -56,7 +56,7 @@ async function component(file,name,scope={},initial=[]){
   const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
   const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),file,{jsx:{runtime:'classic'}});
   const slots=[...initial];let cursor=0;
-  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,ShiftChartReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,useTimingSteps,useOtSteps:otStepsStub(()=>slots[1]?.payload),servedLoadText,stepKind,canAskTripException,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
+  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,ShiftChartReport,PerformanceMarksReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,useTimingSteps,useOtSteps:otStepsStub(()=>slots[1]?.payload),servedLoadText,stepKind,canAskTripException,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
   const render=new Function(...Object.keys(environment),code+';return '+name)(...Object.values(environment));
   const draw=props=>{cursor=0;return render({...props,ReportSection})};
   draw.slots=slots;
@@ -112,6 +112,17 @@ test('all operational reports use shared controls with full filtered data, prese
       assert.deepEqual(screen.props.tripExceptions,[],'shift chart: the approved exception times of the download');
       assert.equal(screen.props.token,'test');
       assert.equal(nodes(tree,LoadingMachineReport).length,0);
+      continue;
+    }
+    // Performers · Marks out of 100 (owner, 10 Dec 2026; dashboard Sr 10): worked out in the browser from the same download,
+    // from every kind of log book, with the Pulse breakdowns and the approved exception times. It asks the server nothing more.
+    if(id==='marks'){
+      const [screen]=nodes(tree,PerformanceMarksReport);
+      assert.ok(screen,'marks draws its screen');
+      assert.equal(screen.props.records.length,selected.length,'marks: every card of the filters');
+      assert.deepEqual(Object.keys(screen.props).sort(),['ReportSection','assets','dataReady','filters','period','pulseBreakdowns','pulseBreakdownsError','records','tripExceptions'],'marks: the cards, the masters, the Pulse breakdowns and the exception times of the download');
+      assert.deepEqual(screen.props.tripExceptions,[]);assert.equal(screen.props.token,undefined,'marks: no request of its own');
+      assert.equal(nodes(tree,ShiftChartReport).length,0);assert.equal(nodes(tree,ReportSection).length,0,'marks: no table of the old kind');
       continue;
     }
     if(hasReportSteps(id)){
