@@ -81,8 +81,13 @@ export default function PerformanceMarksReport({records=[],assets=[],pulseBreakd
  const open=kept.loaded===loaded?kept:{loaded,from:loadedFrom,to:loadedTo,site:'',category:'',person:''};
  const set=patch=>setKept({...open,...patch});
  const {from,to}=open;
- const inDates=useMemo(()=>records.filter(r=>(!from||r.bookDate>=from)&&(!to||r.bookDate<=to)),[records,from,to]);
- const lines=useMemo(()=>performers(inDates,{assets,pulseBreakdowns,tripExceptions,from,to}),[inDates,assets,pulseBreakdowns,tripExceptions,from,to]);
+ // The marks are worked out from every card of every site at once. A card the rules cannot read must not take the
+ // dashboard down with it: the screen says so in a line and shows no marks (the report went live without a trial on real cards).
+ const worked=useMemo(()=>{
+  try{const inDates=records.filter(r=>(!from||r.bookDate>=from)&&(!to||r.bookDate<=to));return {inDates,lines:performers(inDates,{assets,pulseBreakdowns,tripExceptions,from,to}),failed:''};}
+  catch(error){return {inDates:[],lines:[],failed:String(error?.message||error)};}
+ },[records,assets,pulseBreakdowns,tripExceptions,from,to]);
+ const {inDates,lines,failed}=worked;
  const sites=useMemo(()=>siteLines(lines),[lines]);
  // A login of one site, or a Site filter at the top, leaves one site: it opens by itself.
  const site=open.site||(sites.rows.length===1?sites.rows[0].site:'');
@@ -104,6 +109,7 @@ export default function PerformanceMarksReport({records=[],assets=[],pulseBreakd
  return <div className="tt-report pm-report">
   <nav className="tt-crumbs" aria-label="Steps">{back&&<StepBackButton onBack={back} label={backTo}/>}{crumbs.map(([label,go],i)=><React.Fragment key={i}>{i>0&&<span aria-hidden="true">›</span>}{go&&i<crumbs.length-1?<button type="button" onClick={go}>{label}</button>:<strong aria-current="step">{label}</strong>}</React.Fragment>)}</nav>
   {pulseBreakdownsError&&<p className="tt-insight" role="status">Pulse could not be read just now ({pulseBreakdownsError}). Breakdowns of tippers are not taken out of these marks, and the machines use the breakdowns copied onto their ELB cards; press Refresh to read Pulse again.</p>}
+  {failed&&<p role="alert">The marks could not be worked out ({failed}). Press Refresh; if it stays, tell the MIS team.</p>}
   <p className="tt-insight">Press a site, choose the dates, then press an equipment category: the report lists its best and its worst performers with marks out of 100. Press a person to see how the marks were judged.</p>
   <ReportSection key="pm-sites" reportKey="Marks sites" dataReady={dataReady} title={'Step 1 · Marks out of 100 · All sites · '+dated} category="operations-marks-sites" description={'One line per site: its people on the cards of '+dated+', how many are ranked, their average marks and how many stand in each band. People are ranked inside their own site and equipment category only. Press a site.'}
    rows={sites.rows.length?[...sites.rows,sites.total]:[]} columns={siteColumns} rowKey={r=>r.id} rowClassName={r=>lineClass(r,site)} isTotalRow={isTotal} onRowClick={r=>{if(!r.total)set({site:r.site,category:'',person:''});}} emptyMessage="No card with a driver or an operator in these dates and filters."/>

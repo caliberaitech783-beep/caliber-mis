@@ -139,3 +139,10 @@ test('the report is wired into Reports and is Sr 9 of the Dashboard',()=>{
  assert.match(dashboard,/\{sr:9,name:'Performers · Marks out of 100'\}/);
  assert.match(dashboard,/<SrPanel sr=\{9\} chosen=\{sr\} opened=\{opened\}>[\s\S]{0,200}reportId="marks"/);
 });
+
+test('a card the rules cannot read does not take the page down: the screen says so in a line',async()=>{
+ const broken=[{kind:'vehicle',bookDate:'2026-12-01',id:1,get location(){throw new Error('unreadable card');}}];
+ const html=await draw(null,{records:broken});
+ assert.match(html,/role="alert"[^>]*>The marks could not be worked out \(unreadable card\)\. Press Refresh; if it stays, tell the MIS team\./);
+ assert.deepEqual(titles(html),['Step 1 · Marks out of 100 · All sites · 01-12-2026 to 05-12-2026'],'Step 1 stays, empty');
+});
