@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Count saved VLB records, not scan images or retained deletion snapshots.
 // Keep this predicate shared by the list, detail and lightweight count endpoint.
 export const ACTIVE_VLB_ENTRY_FROM='mis_vlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id';
@@ -6,7 +7,7 @@ export const ACTIVE_VLB_ENTRY_FILTER="l.deleted_at IS NULL AND l.book_type='vehi
 // is read separately. Keep the same active-record predicates as the old list.
 export async function readVlbBatchListCounts(client,batchIds){
  if(!batchIds.length)return [];
- return (await client.query(`WITH visible_batches AS (
+ return (await activeBookReader(client).query(`WITH visible_batches AS (
   SELECT unnest($1::uuid[]) AS id
  ), vlb_counts AS (
   SELECT e.batch_id,count(*)::int AS total
@@ -23,7 +24,7 @@ export async function readVlbBatchListCounts(client,batchIds){
  LEFT JOIN elb_counts e ON e.batch_id=b.id`,[batchIds])).rows;
 }
 export async function readVlbCardCounts(client,batchId){
- const {rows}=await client.query(`SELECT count(*)::int AS entry_count,
+ const {rows}=await activeBookReader(client).query(`SELECT count(*)::int AS entry_count,
  count(*) FILTER(WHERE COALESCE(e.snapshot->'data'->>'scanCardId','')='')::int AS manual_count,
  count(*) FILTER(WHERE COALESCE(e.snapshot->'data'->>'scanCardId','')<>'')::int AS scan_count
  FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER}`,[batchId]);

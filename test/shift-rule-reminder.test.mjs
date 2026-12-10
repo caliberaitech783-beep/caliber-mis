@@ -37,9 +37,10 @@ test('the message names each site, the total and how to correct; none pending is
 function fixture({at,state={},cards=rows,live=true,fail=false}){
  const store={...state},alerts=[];let clock=Date.parse(at),reads=0;
  const pool={async query(sql,args){
+  if(sql.includes('AS present'))return {rows:[]};
   if(sql.startsWith('CREATE TABLE')||sql.startsWith('INSERT INTO app_settings'))return {rows:[]};
   if(sql.startsWith('SELECT setting_value'))return {rows:[{setting_value:{...store}}]};
-  if(sql===SHIFT_REMINDER_CARDS_SQL){reads++;assert.deepEqual(args,['2026-12-01']);return {rows:cards};}
+  if(sql.includes('FROM mis_log_books')){reads++;assert.deepEqual(args,['2026-12-01']);return {rows:cards};}
   if(sql.includes("COALESCE(setting_value->>'toldAt','')=''")){if(store.toldAt)return {rows:[]};Object.assign(store,JSON.parse(args[1]));return {rows:[{setting_key:args[0]}]};}
   if(sql.startsWith('UPDATE app_settings')){Object.assign(store,JSON.parse(args[1]));return {rows:[]};}
   throw new Error('unexpected query: '+sql);

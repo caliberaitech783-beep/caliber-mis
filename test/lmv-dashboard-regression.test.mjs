@@ -6,7 +6,7 @@ import {dashboardActiveBooks} from '../server/rules/dashboard-active-books.mjs';
 test('replacement batches do not revive pre-deletion LMV cards; fresh cards, explicit owners and other shifts remain visible',async()=>{
  const db=new PGlite();try{
   await db.exec(`CREATE TABLE mis_vlb_batches(id TEXT,site TEXT,book_date DATE,shift TEXT,created_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,archived_at TIMESTAMPTZ,purged_at TIMESTAMPTZ);
-   CREATE TABLE mis_log_books(id BIGSERIAL,book_no TEXT,book_type TEXT,site TEXT,book_date DATE,data JSONB,created_at TIMESTAMPTZ);
+   CREATE TABLE mis_log_books(id BIGSERIAL,book_no TEXT,book_type TEXT,site TEXT,book_date DATE,data JSONB,created_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ);
    INSERT INTO mis_vlb_batches VALUES ('old','gauri pauni ob 2nd','2026-12-01','S1','2026-12-01','2026-12-03','2026-12-03','2026-12-03'),('new','gauri pauni ob 2nd','2026-12-01','S1','2026-12-04',null,null,null);`);
   const add=async(name,data,at='2026-12-02')=>db.query("INSERT INTO mis_log_books(book_no,book_type,site,book_date,data,created_at) VALUES($1,'lmv','Gauri Pauni OC (2nd)','2026-12-01',$2,$3)",[name,JSON.stringify({location:'Gauri Pauni OC (2nd)',...data}),at]);
   for(const shift of ['S1','I','A','1','Shift A','SHIFT I','1st shift']){

@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Meter continuity at save (Pulse errors 6-10, owner 30 Nov 2026). Jayant V118, 1 Nov Shift B, record 6905: the card
 // was saved with HMR 230.61 to 230.68 (0.07 hours) between cards reading 23056 to 23061 and 23068 to 23075. A card's
 // opening HMR and KMR must continue from the closing of the vehicle's previous card, and its closing must meet the
@@ -103,7 +104,7 @@ export async function assertMeterContinuity(client,data,{recordId=null,reasons,l
  if(!reasons){reasons=savedGapReasons(data.meterGaps);list=Object.values(reasons).map(entry=>entry.reason);}
  const gaps=[];
  await lockVehicleForSave(client,data.assetId);
- const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows;
+ const cards=(await activeBookReader(client).query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows;
  const issues=meterContinuityIssues(data,meterNeighbours(data,cards),{waived:waivedMeters(data),reasons,list,gaps});
  if(issues.length)fail(issues.join(' '));
  return gaps;

@@ -140,7 +140,7 @@ test('the server limits the full read to the selected cards and still gates on e
  const handler=lines.slice(first,lines.indexOf(' }));',first)+1).join('\n');
  assert.match(handler,/const only=selectedScanCards\(req\.query\.cards\);/);
  assert.match(handler,/AND \(\$2::text\[\] IS NULL OR c\.id::text=ANY\(\$2::text\[\]\)\) ORDER BY ordinal`,\[batch\.id,only\]/,'the card rows, and so their checks, are limited to the selection');
- assert.match(handler,/const gateCards=only\?\(await db\.query\(`SELECT c\.status FROM mis_scan_cards c WHERE [^`]*c\.batch_id=\$1[^`]*`,\[batch\.id\]\)\)\.rows:cards;/,'the save gate still sees every card of the entry');
+ assert.match(handler,/const gateCards=only\?\(await (?:db|activeBookReader\(db\))\.query\(`SELECT c\.status FROM mis_scan_cards c WHERE [^`]*c\.batch_id=\$1[^`]*`,\[batch\.id\]\)\)\.rows:cards;/,'the save gate still sees every card of the entry');
  assert.match(handler,/\.\.\.\(only\?\{partial:true\}:\{\}\)/);
  assert.match(handler,/contextGate:scanContextGate\(batch\.expected_context,gateCards\)/);
  const start=source.indexOf(' const selectedScanCards=value=>{'),body=source.slice(start,source.indexOf('\n };',start)+4);

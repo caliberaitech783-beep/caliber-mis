@@ -159,4 +159,17 @@ test('an entry read with reuse returns what a full recheck returns, through ever
  assert.equal(Number(cards[5].draft.openingKmr),960);assert.equal(Number(cards[5].draft.openingHmr),200);
  assert.ok(cards[5].revision>missing.revision,'the filled meters are stored on the card');
  await same('on the read after the meters were filled');
+ // A retained previous card stops supplying readings when its owning batch is deleted.
+ const previousBatch=randomUUID();
+ await db.query("INSERT INTO mis_vlb_batches(id,name,site,book_date,shift,sequence,created_by,creator_login,request_key) VALUES($1,'PREVIOUS','sasti ob','2026-12-18','S3',1,'alice','alice',$2)",[previousBatch,randomUUID()]);
+ await db.query("UPDATE mis_log_books SET data=data||jsonb_build_object('batchId',$1::text) WHERE book_no='VLB/EARLIER/1'",[previousBatch]);
+ await db.query('UPDATE mis_vlb_batches SET deleted_at=NOW() WHERE id=$1',[previousBatch]);
+ cards=await same('after the previous card batch was deleted');
+ assert.notEqual(Number(cards[5].draft.openingKmr),960,'the deleted card no longer supplies the opening');
+ assert.deepEqual(cards[5].draft.openingMeterCarryover.values,{});
+ await db.query('UPDATE mis_vlb_batches SET deleted_at=NULL WHERE id=$1',[previousBatch]);
+ await db.query(`UPDATE mis_scan_cards SET draft=draft||'{"openingKmr":"","openingHmr":""}'::jsonb WHERE id=$1`,[vehicle.id]);
+ cards=await same('after the previous card batch was restored');
+ assert.equal(Number(cards[5].draft.openingKmr),960);
+
 });

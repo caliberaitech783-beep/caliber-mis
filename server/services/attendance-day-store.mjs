@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Stored locked days (owner, 16 Nov 2026). Attendance Batch-wise, Month-wise and the HR feed count only fully locked
 // site-days, and a locked day does not change. So the card fields the attendance build needs are kept per site and date
 // once the day is locked, and the report reads them instead of reading every card again.
@@ -38,7 +39,7 @@ export function batchSignatures(batches){
 }
 // The live signature of every saved site-day (card site as written) in the dates, with its batches.
 export async function cardSignatures(client,{from,to},sites,batches){
- const {rows}=await client.query(`SELECT site,book_date::text AS date,count(*)::int AS n,sum(id)::text AS ids,sum(revision)::text AS revs
+ const {rows}=await activeBookReader(client).query(`SELECT site,book_date::text AS date,count(*)::int AS n,sum(id)::text AS ids,sum(revision)::text AS revs
   FROM mis_log_books WHERE book_type IN ('vehicle','equipment','lmv','dlb') AND deleted_at IS NULL AND book_date>=$$2026-11-01$$
   AND book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[])) GROUP BY site,book_date`,[from,to,sites]);
  const ofBatches=batchSignatures(batches),out=new Map();
@@ -56,7 +57,7 @@ const dayArgs=(days,fields)=>{const dates=days.map(d=>d.date).sort();return [day
 const tooLarge=()=>Object.assign(new Error('Earlier duty history is too large to read for this selection. Open one site and try again.'),{status:400});
 async function readDayCards(client,days,fields){
  if(!days.length)return [];
- const {rows}=await client.query(DAY_CARDS_SQL(CARD_LIMIT+1),dayArgs(days,fields));
+ const {rows}=await activeBookReader(client).query(DAY_CARDS_SQL(CARD_LIMIT+1),dayArgs(days,fields));
  if(rows.length>CARD_LIMIT)throw tooLarge();
  return rows;
 }
@@ -66,7 +67,7 @@ async function readDayCards(client,days,fields){
 async function readDayCardsText(client,days,fields){
  if(!days.length)return {text:'[]',count:0};
  const sql=DAY_CARDS_SQL(CARD_LIMIT+1).replace('SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,','SELECT l.id::text AS id,l.book_no,l.book_type,l.book_date::text AS book_date,l.site,l.asset_id::text AS asset_id,');
- const {rows:[row]}=await client.query(`SELECT count(*)::int AS n,COALESCE(json_agg(c ORDER BY c.book_date,c.id::bigint),'[]')::text AS cards FROM (${sql}) c`,dayArgs(days,fields));
+ const {rows:[row]}=await activeBookReader(client).query(`SELECT count(*)::int AS n,COALESCE(json_agg(c ORDER BY c.book_date,c.id::bigint),'[]')::text AS cards FROM (${sql}) c`,dayArgs(days,fields));
  if(row.n>CARD_LIMIT)throw tooLarge();
  return {text:row.cards,count:row.n};
 }
@@ -80,7 +81,7 @@ export async function lockedDayCards(client,{from,to},{sites,locked,signatures,u
  if(!wanted.length)return asText?{cardsJson:[],days:[],stored:0,live:0}:{rows:[],stored:0,live:0};
  const fresh=new Map();
  if(useStore){
-  const {rows}=await client.query(`SELECT site,book_date::text AS date,signature,${asText?'cards::text AS cards':'cards'} FROM mis_attendance_day_cards
+  const {rows}=await activeBookReader(client).query(`SELECT site,book_date::text AS date,signature,${asText?'cards::text AS cards':'cards'} FROM mis_attendance_day_cards
    WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))`,[from,to,sites]);
   for(const r of rows){const k=dayKey(r.site,r.date);if(signatures.get(k)?.signature===r.signature)fresh.set(k,r.cards);}
  }
@@ -100,7 +101,7 @@ export async function dayCardBatchesText(client,days){
  if(!days.length)return '{}';
  const dates=days.map(d=>d.date).sort();
  const args=[days.map(d=>d.site),days.map(d=>d.date),dates[0],dates.at(-1)];
- const read=async table=>{try{const {rows:[row]}=await client.query(`SELECT COALESCE(json_object_agg(x.id,x.batches),'{}')::text AS links FROM (
+ const read=async table=>{try{const {rows:[row]}=await activeBookReader(client).query(`SELECT COALESCE(json_object_agg(x.id,x.batches),'{}')::text AS links FROM (
   SELECT e.logbook_id::text AS id,jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'closed_at',b.closed_at) ORDER BY b.id) AS batches
   FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id JOIN mis_log_books l ON l.id=e.logbook_id
   WHERE b.archived_at IS NULL AND b.deleted_at IS NULL AND l.book_type IN ('vehicle','equipment','lmv','dlb') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
@@ -128,8 +129,8 @@ export function attendanceDayStoreSweep({pool,ensure=async()=>{},days=45,perPass
    locked=(await client.query("SELECT pg_try_advisory_lock(hashtext('mis_attendance_day_cards')) AS ok")).rows[0]?.ok===true;
    if(!locked)return {skipped:'another instance'};
    const to=istToday(now()),earliest=nextReportDate(to,-days),from=earliest<OPERATIONAL_START?OPERATIONAL_START:earliest;
-   const shifts=(await client.query(SHIFT_MASTER_SQL)).rows.map(r=>({...r.record_data,id:String(r.id)}));
-   const batches=(await client.query(BATCHES_SQL,[from,to])).rows;
+   const shifts=(await activeBookReader(client).query(SHIFT_MASTER_SQL)).rows.map(r=>({...r.record_data,id:String(r.id)}));
+   const batches=(await activeBookReader(client).query(BATCHES_SQL,[from,to])).rows;
    const lockedDays=lockedSiteDays(shifts,batches);
    const signatures=await cardSignatures(client,{from,to},null,batches);
    const stored=new Map((await client.query('SELECT site,book_date::text AS date,signature FROM mis_attendance_day_cards WHERE book_date BETWEEN $1 AND $2',[from,to])).rows.map(r=>[dayKey(r.site,r.date),r.signature]));
@@ -140,7 +141,7 @@ export function attendanceDayStoreSweep({pool,ensure=async()=>{},days=45,perPass
     try{
      // The day's signature and cards from one snapshot, so what is stored is exactly what the signature describes.
      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-     const dayBatches=(await client.query(BATCHES_SQL,[day.date,day.date])).rows;
+     const dayBatches=(await activeBookReader(client).query(BATCHES_SQL,[day.date,day.date])).rows;
      if(!lockedSiteDays(shifts,dayBatches).has(siteDay(day.site,day.date))){await client.query('ROLLBACK');continue;}
      const current=(await cardSignatures(client,{from:day.date,to:day.date},[day.site],dayBatches)).get(dayKey(day.site,day.date));
      if(!current){await client.query('ROLLBACK');continue;}

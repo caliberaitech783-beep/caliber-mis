@@ -18,14 +18,14 @@ process.env.VLB_TWO_STAGE_BATCHES='0';
 // report lane, so people asking for the same dates and sites at the same time share one reading.
 async function server(t,lane,extra={}){
  const db=new PGlite();t.after(()=>db.close());await db.exec(LOG_BOOK_SCHEMA);
- await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB); CREATE TABLE mis_scan_batches(id TEXT PRIMARY KEY,kind TEXT); CREATE TABLE mis_scan_cards(id TEXT,batch_id TEXT,filename TEXT,status TEXT,draft JSONB,error TEXT,logbook_id BIGINT,created_at TIMESTAMPTZ,ordinal INTEGER)');
+ await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB); CREATE TABLE mis_scan_batches(id TEXT PRIMARY KEY,kind TEXT,expected_context JSONB); CREATE TABLE mis_scan_cards(id TEXT,batch_id TEXT,filename TEXT,status TEXT,draft JSONB,error TEXT,logbook_id BIGINT,created_at TIMESTAMPTZ,ordinal INTEGER)');
  const data={bookDate:'2026-11-12',location:'Sasti',door:'V1',assetId:1,shiftId:3,employeeId:2,shiftHours:8,openingHmr:0,closingHmr:6,trips:[],...extra};
  await db.query("INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data,request_key,created_by) SELECT 'BOOK-'||n,'vehicle','2026-11-12','Sasti',1,$1,md5(n::text)::uuid,'fixture' FROM generate_series(1,3) AS n",[JSON.stringify(data)]);
  await db.exec("INSERT INTO mis_scan_batches VALUES('batch','vehicle')");
  await db.query("INSERT INTO mis_scan_cards VALUES('card','batch','scan.png','review',$1,NULL,NULL,'2026-11-12',1)",[JSON.stringify(encodeScanJson({bookDate:'2026-11-12',location:'Sasti'}))]);
  // Every statement the route sends, so a test can count the readings and see which tables they touch.
  const statements=[];let hold=null;
- const query=async(sql,args)=>{statements.push(sql);if(hold&&/FROM mis_log_books WHERE deleted_at IS NULL AND book_date/.test(sql))await hold;return !args&&sql.includes(';')?db.exec(sql):db.query(sql,args);};
+ const query=async(sql,args)=>{statements.push(sql);if(hold&&(sql.includes('FROM mis_log_books')&&sql.includes('WHERE deleted_at IS NULL AND book_date')))await hold;return !args&&sql.includes(';')?db.exec(sql):db.query(sql,args);};
  const app=express();
  registerLogBooks(app,{pool:{query},lane,
   requireSession:(req,res,next)=>{req.session={role:'super',permissions:{adminLevel:'Admin',separateMisCredentials:Boolean(req.headers['x-site'])},...(req.headers['x-site']?{site:req.headers['x-site']}:{})};next();},
@@ -37,7 +37,7 @@ async function server(t,lane,extra={}){
   holdReadings(){let release;hold=new Promise(r=>{release=r;});return ()=>{hold=null;release();};},
   get:async(extra='',headers={})=>{const response=await fetch(url+extra,{headers:{Authorization:'admin',...headers}});return {status:response.status,body:await response.json()};}};
 }
-const readings=statements=>statements.filter(sql=>/FROM mis_log_books WHERE deleted_at IS NULL AND book_date/.test(sql)).length;
+const readings=statements=>statements.filter(sql=>(sql.includes('FROM mis_log_books')&&sql.includes('WHERE deleted_at IS NULL AND book_date'))).length;
 const scanReads=statements=>statements.filter(sql=>/mis_scan_cards/.test(sql)).length;
 
 test('Trip Timing and Loading Equipment-wise read the log books without the scanned cards',async t=>{

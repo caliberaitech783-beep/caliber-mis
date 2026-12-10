@@ -121,7 +121,7 @@ test('the attendance read puts the batch names on its cards (the stored days kee
  const {dayCardBatchesText}=await import('../server/services/attendance-day-store.mjs');
  const {buildAttendanceWeek}=await import('../server/rules/attendance-read.mjs');
  const asked=[];
- const client={query:async(sql,params)=>{asked.push(params);return {rows:[{links:JSON.stringify({11:[{id:5,name:'GP2/VLB/01-11/A',closed_at:'x'}]})}]};}};
+ const client={query:async(sql,params)=>{if(sql.includes('AS present'))return {rows:[]};asked.push(params);return {rows:[{links:JSON.stringify({11:[{id:5,name:'GP2/VLB/01-11/A',closed_at:'x'}]})}]};}};
  const linksJson=await dayCardBatchesText(client,[{site:'Gauri Pauni OC',date:'2026-11-02'},{site:'Gauri Pauni OC',date:'2026-11-01'}]);
  assert.deepEqual(asked,[
   [['Gauri Pauni OC','Gauri Pauni OC'],['2026-11-02','2026-11-01'],'2026-11-01','2026-11-02'],

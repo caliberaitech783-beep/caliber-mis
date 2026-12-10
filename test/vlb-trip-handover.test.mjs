@@ -15,7 +15,7 @@ test('partial cards fetch full history only for matching canonical site/door, wi
  const records=[card(1,'2026-11-02','First',[loading()],{door:'Volvo 00189',location:'Sasti II'}),card(2,'2026-12-28','Second',[unloading()],{door:'V-189',location:'Sasti OC'})];
  const unrelated=Array.from({length:1000},(_,i)=>card(10+i,'2026-12-28','Other',[loading()],{door:'V'+(1000+i)}));
  const calls=[],scope=['Sasti OC'];
- const client={async query(sql,args){calls.push({sql,args});if(calls.length===1)return {rows:[...records,...unrelated].map(r=>({ids:[r.id],location:r.data.location,door:r.data.door}))};return {rows:records.filter(r=>args[0].includes(r.id))};}};
+ const client={async query(sql,args){if(sql.includes('AS present'))return {rows:[]};calls.push({sql,args});if(calls.length===1)return {rows:[...records,...unrelated].map(r=>({ids:[r.id],location:r.data.location,door:r.data.door}))};return {rows:records.filter(r=>args[0].includes(r.id))};}};
  const result=await withVlbTripHandovers(client,[records[1]],scope);
  assert.deepEqual(result,linkVlbTripHandovers(records).filter(r=>r.id===2));
  assert.equal(calls.length,2);assert.deepEqual(calls[1].args,[[1,2],scope]);

@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Check and resolve for OT REVIEW rows (owner, 1 Dec 2026, R6).
 //   POST /api/reports/ot-review/check        {dutyKey, books}  the linked cards side by side, and the checks run again now
 //   POST /api/reports/ot-review/resolve      {dutyKey, books, revisions, reason, evidence}  verify genuinely separate duties
@@ -68,7 +69,7 @@ export function linkedCardProblems(rows){
 
 async function linkedCards(client,{books,scope}){
  const list=bookList(books);if(!list.length)fail('No saved card is linked to this row.');
- const rows=(await client.query("SELECT id,book_no,book_type,site,asset_id::text AS asset_id,revision,data FROM mis_log_books WHERE book_no=ANY($1::text[]) AND deleted_at IS NULL AND book_type IN ('vehicle','equipment','lmv') ORDER BY book_date,id",[list])).rows;
+ const rows=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,asset_id::text AS asset_id,revision,data FROM mis_log_books WHERE book_no=ANY($1::text[]) AND deleted_at IS NULL AND book_type IN ('vehicle','equipment','lmv') ORDER BY book_date,id",[list])).rows;
  for(const row of rows)if(!siteAllowed(scope,row.site))fail('A linked card belongs to a site not assigned to your login.',403);
  return rows;
 }
@@ -79,7 +80,7 @@ async function linkedCards(client,{books,scope}){
 export async function validResolutions(pool,{from,to,scope}){
  const rows=(await pool.query('SELECT duty_key,duty_date::text AS duty_date,site_key,cards,outcome,reason,evidence,resolved_by,resolved_at FROM mis_ot_review_resolutions WHERE duty_date BETWEEN $1::date AND $2::date',[from,to])).rows;
  const ids=[...new Set(rows.flatMap(row=>(row.cards||[]).map(card=>card.id)))];
- const now=new Map(ids.length?(await pool.query('SELECT id::text AS id,revision,site FROM mis_log_books WHERE id=ANY($1::bigint[]) AND deleted_at IS NULL',[ids])).rows.map(row=>[row.id,row]):[]);
+ const now=new Map(ids.length?(await activeBookReader(pool).query('SELECT id::text AS id,revision,site FROM mis_log_books WHERE id=ANY($1::bigint[]) AND deleted_at IS NULL',[ids])).rows.map(row=>[row.id,row]):[]);
  const out=[];
  for(const row of rows){
   const cards=row.cards||[];
@@ -113,7 +114,7 @@ export function registerOtReview(app,{pool,protect}){
    await client.query('BEGIN');
    const rows=await linkedCards(client,{books:body.books,scope:req.logBookScope});
    if(rows.length<2)fail('A REVIEW row needs at least two linked saved cards to check against each other.');
-   await client.query('SELECT id FROM mis_log_books WHERE id=ANY($1::bigint[]) FOR UPDATE',[rows.map(row=>row.id)]);
+   await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE id=ANY($1::bigint[]) FOR UPDATE',[rows.map(row=>row.id)]);
    const seen=body.revisions&&typeof body.revisions==='object'?body.revisions:{};
    const stale=rows.filter(row=>Number(seen[String(row.id)])!==Number(row.revision));
    if(stale.length)fail(`${stale.map(row=>row.book_no).join(', ')} changed since the check was opened. Run the check again.`,409);

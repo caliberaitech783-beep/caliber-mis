@@ -132,3 +132,16 @@ test('the four manual screens fill a blank opening and show the previous reading
  assert.match(read('log-book-form.jsx'),/enabled:editing&&!saved&&!initialRecord&&!inlineEdit&&!form\.scanCardId/);
  assert.match(readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8'),/registerPreviousReadings\(app,\{pool,access:\[requireSession,batchScope\]/);
 });
+
+
+test('a scan opening carried from a deleted previous card is cleared, while a typed reading stays',async()=>{
+ let rows=[{date:'2026-12-03',bookShiftCode:'S3',openingKmr:105,openingHmr:50}];
+ const fill=draft=>fillVlbScanOpeningMeters(null,draft,{sites:null,extraction:{},readRows:async()=>rows});
+ const first=await fill({assetId:'1',location:'Site A',bookDate:'2026-12-04',cardShift:'I',openingKmr:'',openingHmr:'',closingKmr:'',closingHmr:''});
+ assert.equal(first.openingKmr,105);
+ rows=[];
+ const refreshed=await fill(first);
+ assert.equal(refreshed.openingKmr,'');assert.equal(refreshed.openingHmr,'');
+ assert.deepEqual(refreshed.openingMeterCarryover.values,{});
+ assert.equal((await fill({...first,openingKmr:'106'})).openingKmr,'106');
+});

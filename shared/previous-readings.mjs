@@ -1,3 +1,4 @@
+import {activeBookReader} from './active-log-books.mjs';
 // Previous readings of one machine (7 Dec 2026). A new card must open at the reading its machine's previous card closed
 // at: the previous card closed at 100, so the new one starts at 100, not 105. The four manual screens (VLB, LMV, DLB,
 // ELB) ask this for the machine, date and shift of the card being written, fill a blank opening with the previous
@@ -83,7 +84,7 @@ export function registerPreviousReadings(app,{pool,access,ensureBooks,assertSite
    if(exclude&&!/^[1-9]\d{0,17}$/.test(exclude))return invalid('Invalid log book ID.');
    assertSite(req,String(req.query.location||''));
    await ensureBooks();
-   const {rows}=await pool.query(PREVIOUS_READINGS_SQL,[kind,assetId,bookDate,exclude||null]);
+   const {rows}=await activeBookReader(pool).query(PREVIOUS_READINGS_SQL,[kind,assetId,bookDate,exclude||null]);
    const cardNumber=String(req.query.cardNumber||'').slice(0,120);
    const more=extra?await extra({kind,assetId,bookDate,shift:String(req.query.shift||''),exclude,cardNumber}):{};
    res.set('Cache-Control','private, no-store').json({...previousReadings({kind,bookDate,shift:req.query.shift,cardNumber,assetId},rows),...more});
