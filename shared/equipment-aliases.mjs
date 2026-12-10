@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {cardMachineKey,identifyCardMachine,matchCardMachine,tripRowWrittenMachine} from './scan-machine-rules.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteName} from './region-scope.mjs';
-import {assetBookKind} from './equipment-kind.mjs';
+import {assetBookKind,loadingMachines} from './equipment-kind.mjs';
 import {equipmentDoorNumber} from './equipment-door.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,otpFail,OTP_TTL_MINUTES} from './otp-approval.mjs';
 import {aliasWrittenText,aliasWrittenKey,assetIdentifiers,attachEquipmentAliases,deriveLetterRules,attachLetterRules,aliasNumberMatches} from './equipment-alias-rules.mjs';
@@ -350,7 +350,7 @@ export async function reconcileEquipmentAliases(pool,{telegram=null,notifyLogins
 export function scanBatchMismatches({cards=[],assets=[],site='',kind='vehicle',aliases=[]}){
  const canonical=canonicalSiteName(site);
  const atSite=assets.filter(a=>!a.sourceMissing&&recordSite(a)===canonical);
- const vehicles=atSite.filter(a=>assetBookKind(a)==='vehicle'),equipment=atSite.filter(a=>assetBookKind(a)==='equipment');
+ const vehicles=atSite.filter(a=>assetBookKind(a)==='vehicle'),equipment=kind==='vehicle'?loadingMachines(atSite):atSite.filter(a=>assetBookKind(a)==='equipment');
  const live=cards.filter(card=>['review','approved','error'].includes(card.status));
  const pending=aliases.filter(a=>['pending','suspended'].includes(a.status));
  const category=(id,label,rows,pool,assetKind)=>{

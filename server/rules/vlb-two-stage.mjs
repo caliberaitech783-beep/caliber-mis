@@ -1,6 +1,6 @@
 import {cardWorkingHmr} from '../../shared/log-book-shared-shift.mjs';
 import {canonicalSiteName,equipmentSiteName} from '../../shared/site-location.mjs';
-import {assetBookKind,isLmv} from '../../shared/equipment-kind.mjs';
+import {assetBookKind,isLmv,loadingMachines} from '../../shared/equipment-kind.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
 import {resolveTripEquipment} from '../../shared/trip-equipment-validation.mjs';
 import {isUnloadingOnlyTrip} from '../../shared/trip-card-rules.mjs';
@@ -93,7 +93,7 @@ export const describeHolds=holds=>holds.map(h=>`${h.label||'Asset '+h.assetId} f
 // Every loading machine named on a tipper card, resolved to its Equipment master id.
 // V19, VL19 and VPC 019 reconcile to one machine because the id, not the label, is the key.
 export function buildMachineSnapshot(records,assets,site,onResolvedTrip){
- const equipment=assets.filter(asset=>assetBookKind(asset)==='equipment'),index=new Map(equipment.map(asset=>[machineKey(asset),asset]));
+ const equipment=loadingMachines(assets),index=new Map(equipment.map(asset=>[machineKey(asset),asset]));
  const machines=new Map(),unresolved=[];
  for(const record of records){
   const data=record.data||{};

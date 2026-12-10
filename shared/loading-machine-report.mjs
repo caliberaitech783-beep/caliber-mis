@@ -10,6 +10,7 @@ import {vlbRecordShift} from './vlb-batch-format.mjs';
 import {isUnloadingOnlyTrip,CARD_SHIFTS,normalizeCardShift} from './trip-card-rules.mjs';
 import {cardWorkingHmr} from './log-book-shared-shift.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
+import {loadingMachines} from './equipment-kind.mjs';
 import {equipmentGroupName} from './equipment-group.mjs';
 import {tripSerialNumber} from './log-book-labels.mjs';
 import {cardOnShiftClock} from './shift-clock.mjs';
@@ -93,7 +94,7 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
  if(live)for(const r of pulseBreakdowns){const site=canonicalSiteName(r.site);if(!requests.has(site))requests.set(site,[]);requests.get(site).push({...r,keys:pulseMachineKeys([r.door,r.equipment,r.reg]),chassisKey:pulseMachineKey(r.chassis)});}
  // Door numbers of the machines of each site; a door shared by two machines identifies neither.
  const doors=new Map();
- for(const a of assets){if(a.kind!=='equipment')continue;const site=canonicalSiteName(a.site),key=fleetDoorKey(a.door);if(!key)continue;if(!doors.has(site))doors.set(site,new Map());doors.get(site).set(key,doors.get(site).has(key)?null:a);}
+ for(const a of loadingMachines(assets)){const site=canonicalSiteName(a.site),key=fleetDoorKey(a.door);if(!key)continue;if(!doors.has(site))doors.set(site,new Map());doors.get(site).set(key,doors.get(site).has(key)?null:a);}
  const slots=new Map();
  const slotOf=(site,date,code)=>{const key=slotKey(site,date,code);if(!slots.has(key))slots.set(key,{key,site:text(site),date,code,names:[],starts:[],elbStarts:[],hours:[],stage:null,machines:new Map()});return slots.get(key);};
  const machineOf=(slot,key)=>{if(!slot.machines.has(key))slot.machines.set(key,{key,names:new Set(),trips:0,tippers:new Set(),loadings:[],untimed:0,cards:[],roster:null});return slot.machines.get(key);};
