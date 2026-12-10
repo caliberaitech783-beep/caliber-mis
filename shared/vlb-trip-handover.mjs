@@ -1,3 +1,4 @@
+import {normalizedSiteSql,siteSqlSpellings} from './site-location-sql.mjs';
 import {activeBookReader} from './active-log-books.mjs';
 import {operationalDate} from './operational-start.mjs';
 import {canonicalSiteName} from './site-location.mjs';
@@ -102,8 +103,9 @@ export async function withVlbTripHandovers(client,records,permittedSites=null){
  // identity fields first so aliases and arbitrarily old open trips still work.
  const candidates=(await activeBookReader(client).query(`SELECT data->>'location' AS location,data->>'door' AS door,array_agg(id) AS ids FROM mis_log_books
  WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($1::text[] IS NULL OR site=ANY($1::text[]))
+ AND ${normalizedSiteSql("data->>'location'")}=ANY($2::text[])
  AND mis_vlb_has_handover_trip(data)
- GROUP BY data->>'location',data->>'door'`,[permittedSites])).rows;
+ GROUP BY data->>'location',data->>'door'`,[permittedSites,siteSqlSpellings(records.map(record=>record.data?.location).filter(Boolean))])).rows;
  // Send each raw spelling once, while retaining the primary-key lookup for the
  // selected cards. Grouping must not add a date limit or change FIFO ordering.
  const ids=candidates.filter(row=>keys.has(keyFor(row))).flatMap(row=>row.ids);
