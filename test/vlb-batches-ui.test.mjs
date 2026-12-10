@@ -59,7 +59,7 @@ test('LMV Manual and Scan preselect the account site in the batch picker',async(
    React,useState,useRef:value=>useState(()=>({current:value}))[0],useEffect:effect=>effects.push(effect),
    canonicalSiteName,displaySiteName,withLmvEntrySite,bookShiftCode,systemBookDate,
    fetch:async url=>{
-    assert.equal(url,'/api/log-books/options'+(entryMode==='scan'?'?scan=1':''));
+    assert.equal(url,'/api/log-books/options?view=batch-picker'+(entryMode==='scan'?'&scan=1':''));
     return {ok:true,json:async()=>({accountLocation:'Sasti OC',sites:['Jayant OC'],shifts:[]})};
    }
   },['VlbCreateBatch']);
