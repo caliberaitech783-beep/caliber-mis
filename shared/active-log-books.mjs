@@ -14,26 +14,38 @@ const policies=new WeakMap();
 export async function activeLogBookFilter(pool){
  if(policies.has(pool))return policies.get(pool);
  const tables=['mis_vlb_batches','mis_vlb_batch_entries','mis_vlb_batch_fleet','mis_elb_batch_entries','mis_dlb_batch_entries'];
- const available=(await pool.query('SELECT name,to_regclass(name)::text AS present,(SELECT array_agg(attname::text) FROM pg_attribute WHERE attrelid=to_regclass(name) AND attnum>0 AND NOT attisdropped) AS columns FROM unnest($1::text[]) AS name',[tables])).rows;
+ const available=(await pool.query('SELECT name,to_regclass(name)::text AS present,(SELECT array_agg(attname::text) FROM pg_attribute WHERE attrelid=to_regclass(name) AND attnum>0 AND NOT attisdropped) AS columns FROM unnest($1::text[]) AS name',[[...tables,'mis_log_books']])).rows;
  const has=name=>available.some(row=>row.name===name&&row.present);
  const clauses=["mis_log_books.deleted_at IS NULL","COALESCE(mis_log_books.data->>'permanentlyDeleted','false')<>'true'"];
  if(!has('mis_vlb_batches'))return clauses.join(' AND ');
- const inactive=`(to_jsonb(b)->>'deleted_at' IS NOT NULL OR to_jsonb(b)->>'archived_at' IS NOT NULL OR to_jsonb(b)->>'purged_at' IS NOT NULL)`;
+ const columns=name=>available.find(row=>row.name===name)?.columns;
+ const batchColumns=columns('mis_vlb_batches');
+ const inactive='('+['deleted_at','archived_at','purged_at'].map(field=>!batchColumns?`to_jsonb(b)->>'${field}' IS NOT NULL`:batchColumns.includes(field)?`b.${field} IS NOT NULL`:'FALSE').join(' OR ')+')';
+ // Read the timestamp column directly. Serializing a whole card to JSON just
+ // to read created_at also serialized its trip grids and retained attachments.
+ const createdAt=(table,alias)=>{const names=columns(table);return !names?`(to_jsonb(${alias})->>'created_at')::timestamptz`:names.includes('created_at')?`${alias}.created_at::timestamptz`:'NULL::timestamptz';};
  const linked=tables.slice(1).filter(has);
  const links=linked.map(table=>`SELECT e.logbook_id FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id IS NOT NULL`);
  // Uncorrelated ID sets let PostgreSQL hash the links once, rather than scan
  // the fleet table once per card (older schemas have no logbook_id index there).
- clauses.push(`NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.id::text=mis_log_books.data->>'batchId' AND ${inactive})`);
- if(links.length)clauses.push(`mis_log_books.id NOT IN (${links.map(sql=>sql+' AND '+inactive).join(' UNION ')})`);
- const hasOwner=`EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.id::text=mis_log_books.data->>'batchId')${links.length?' OR mis_log_books.id IN ('+links.join(' UNION ')+')':''}`;
+ clauses.push(`COALESCE(mis_log_books.data->>'batchId','') NOT IN (SELECT b.id::text FROM mis_vlb_batches b WHERE ${inactive})`);
+ if(links.length)clauses.push(`mis_log_books.id NOT IN (${links.map(sql=>sql+' AND '+inactive).join(' UNION ALL ')})`);
+ // EXISTS can use each link's logbook_id index when its ownership set is too
+ // large for work_mem. IN (UNION of every link) can fall back to repeatedly
+ // scanning a materialized history for every card.
+ const linkedOwner=linked.map(table=>`EXISTS (SELECT 1 FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=mis_log_books.id)`);
+ const hasOwner=`COALESCE(mis_log_books.data->>'batchId','') IN (SELECT b.id::text FROM mis_vlb_batches b)${linkedOwner.length?' OR '+linkedOwner.join(' OR '):''}`;
  // Resolve legacy ownership at the time of the save. A replacement cannot
  // claim the original's cards; a restored original is active again. A card
  // imported before its first batch belongs to that first matching batch.
  const code='card_scope.shift';
  const sameShift=`(b.shift=${code} OR (mis_log_books.book_type IN ('lmv','dlb') AND (( ${code}='D' AND b.shift='S1') OR (${code}='N' AND b.shift='S3'))))`;
  const scope=`b.book_date=mis_log_books.book_date AND ${siteSql('b.site')}=card_scope.site AND ${sameShift}`;
- const cardAt='card_scope.saved_at',batchAt=`(to_jsonb(b)->>'created_at')::timestamptz`;
- if(['site','book_date','shift'].every(column=>available.find(row=>row.name==='mis_vlb_batches')?.columns?.includes(column)))clauses.push(`((${hasOwner}) OR COALESCE((SELECT NOT ${inactive} FROM mis_vlb_batches b CROSS JOIN LATERAL (SELECT ${shiftSql} AS shift,${siteSql("COALESCE(NULLIF(mis_log_books.data->>'location',''),mis_log_books.site)")} AS site,(to_jsonb(mis_log_books)->>'created_at')::timestamptz AS saved_at) card_scope WHERE ${scope} ORDER BY CASE WHEN b.shift=${code} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN ${batchAt} END DESC,${batchAt} ASC,b.id LIMIT 1),TRUE))`);
+ const cardAt='card_scope.saved_at',batchAt=createdAt('mis_vlb_batches','b');
+ // Hash membership sets once; CASE guarantees legacy matching is skipped for
+ // known owners and dates without inactive batches. Exact owners
+ // and linked deleted cards have already been excluded above.
+ if(['site','book_date','shift'].every(column=>available.find(row=>row.name==='mis_vlb_batches')?.columns?.includes(column)))clauses.push(`(CASE WHEN mis_log_books.book_date NOT IN (SELECT b.book_date FROM mis_vlb_batches b WHERE ${inactive} AND b.book_date IS NOT NULL) THEN TRUE WHEN (${hasOwner}) THEN TRUE ELSE COALESCE((SELECT NOT ${inactive} FROM mis_vlb_batches b CROSS JOIN LATERAL (SELECT ${shiftSql} AS shift,${siteSql("COALESCE(NULLIF(mis_log_books.data->>'location',''),mis_log_books.site)")} AS site,${createdAt('mis_log_books','mis_log_books')} AS saved_at) card_scope WHERE ${scope} ORDER BY CASE WHEN b.shift=${code} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN ${batchAt} END DESC,${batchAt} ASC,b.id LIMIT 1),TRUE) END)`);
  const predicate=clauses.join(' AND ');if(tables.every(has))policies.set(pool,predicate);return predicate;
 }
 

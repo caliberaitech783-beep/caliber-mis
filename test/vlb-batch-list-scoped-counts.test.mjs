@@ -33,12 +33,21 @@ test('list count sharing isolates sites, preserves restricted-owner notices, and
  const app=express();app.use(express.json());
  registerVlbBatches(app,{pool,ensureBooks:async()=>{},listCacheMs:60000,getActor:async session=>({login:session.login,mis:true}),protect:[(req,res,next)=>{const who=req.headers.authorization;req.session={login:who};req.logBookScope={sites:who==='empty'?[]:who==='jayant'||who==='moved'?['jayant ob']:['sasti ob']};next();}]});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.on('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();});
- const read=async(who,method='GET')=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/vlb-batches',{method,headers:{Authorization:who,'Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})});return response.json();};
+ const read=async(who,method='GET',query='')=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/vlb-batches'+query,{method,headers:{Authorization:who,'Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})});return response.json();};
+ const picker=await read('jayant','GET','?view=entry-picker');
+ assert.deepEqual(picker.batches.map(b=>b.id),[rows[1].id]);
+ assert.equal(picker.batches[0].name,rows[1].name);
+ assert.equal(picker.batches[0].stageWait,'');
+ assert.ok(!Object.hasOwn(picker.batches[0],'entry_count'));
+ assert.deepEqual(counted,[],'opening the entry picker must not query card counts');
  const [first,second]=await Promise.all([read('alice'),read('bob')]);
  assert.equal(metadataReads,1);assert.deepEqual(counted,[[rows[0].id]]);
  assert.equal(first.batches[0].entry_count,7);assert.deepEqual(first.batches,second.batches);
  const moved=await read('moved');assert.deepEqual(moved.batches.map(b=>b.id),[rows[1].id]);assert.deepEqual(moved.openBatch,{id:rows[0].id,restricted:true});
  assert.equal(moved.batches[0].entry_count,2);assert.equal(moved.openBatchStatuses.length,2);
+ for(const field of ['id','name','site','report_date','shift','closed_at','deleted_at','lmv_locked_at','stageWait','twoStage','lockPaused','stage']){
+  assert.equal(picker.batches[0][field],moved.batches[0][field],field);
+ }
  assert.deepEqual((await read('empty')).batches,[]);assert.equal(counted.length,2);
  assert.ok(rows.every(row=>!Object.hasOwn(row,'entry_count')),'a scoped response must never mutate shared metadata');
  await read('alice','POST');await read('alice');

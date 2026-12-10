@@ -8,6 +8,7 @@ import './log-book-readability.css';
 import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious,useGapReasons} from './previous-readings.jsx';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {resolveTripEquipment,validateTripEquipment} from '../shared/trip-equipment-validation.mjs';
+import {loadingMachines} from '../shared/equipment-kind.mjs';
 import {vlbEntryFields,sameVlbEntryContext,withLmvEntrySite} from './vlb-entry-context.mjs';
 import WorkOrderJobSelect from './work-order-job-select.jsx';
 import ManualLogBookDetails from './manual-log-book-details.jsx';
@@ -44,7 +45,7 @@ import './log-book-form.css';
 
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
-const fresh=()=>({bookDate:today(),bookDateSource:'system',location:'',assetId:'',workOrderId:'',employeeId:'',secondOperatorId:'',handoverToEmployeeId:'',shiftId:'',shiftHours:8,openingKmr:'',closingKmr:'',openingHmr:'',closingHmr:'',meterFaultApprovalId:'',meterFaultMeters:[],aFormNo:'',remark:'',timeMode:'with',trips:Array.from({length:5},blankTrip),jobDetails:Array.from({length:2},blankJob),breakdownDetails:Array.from({length:2},blankBreakdown),manualAttributes:[],manualAttachments:[],openingEngineHmr:'',closingEngineHmr:'',requestKey:crypto.randomUUID()});
+const fresh=()=>({bookDate:today(),bookDateSource:'system',location:'',assetId:'',workOrderId:'',employeeId:'',secondOperatorId:'',handoverHmr:'',shiftId:'',shiftHours:8,openingKmr:'',closingKmr:'',openingHmr:'',closingHmr:'',meterFaultApprovalId:'',meterFaultMeters:[],aFormNo:'',remark:'',timeMode:'with',trips:Array.from({length:5},blankTrip),jobDetails:Array.from({length:2},blankJob),breakdownDetails:Array.from({length:2},blankBreakdown),manualAttributes:[],manualAttachments:[],openingEngineHmr:'',closingEngineHmr:'',requestKey:crypto.randomUUID()});
 
 const delta=(opening,closing)=>opening!==''&&closing!==''&&Number(closing)>=Number(opening)?Math.round((Number(closing)-Number(opening))*1000)/1000:null;
 
@@ -200,7 +201,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
  const transferNote=transferPeriodLabel(asset,form,selectedShift);
 
  const datedAssets=(options?.assets||[]).map(asset=>assetForSiteOnDate(asset,form.location,form.bookDate));
- const tripEquipmentOptions=datedAssets.filter(asset=>asset.kind==='equipment'&&form.location&&canonicalSiteName(asset.site)===canonicalSiteName(form.location));
+ const tripEquipmentOptions=loadingMachines(datedAssets).filter(asset=>form.location&&canonicalSiteName(asset.site)===canonicalSiteName(form.location));
  const tripEquipmentValues=new Set(tripEquipmentOptions.map(asset=>machineLabel(asset.door||asset.name)));
  const equipmentValidation=vehicle?validateTripEquipment({...form,trips:noTrips?[]:form.trips.filter(row=>!isEmptyTripPlaceholder(row))},datedAssets):{draft:form,issues:{}};
  const replacedKmr=vehicle&&kmrMeterReplaced(form,kind);
@@ -322,7 +323,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 <Field label="Opening HMR"><input type="number" step="0.001" required={hmrRequired} value={form.openingHmr} onChange={e=>update('openingHmr',e.target.value)}/></Field>
 <Field label="Closing HMR"><input type="number" step="0.001" required={hmrRequired} value={form.closingHmr} onChange={e=>update('closingHmr',e.target.value)}/></Field>
 </>}
-{!vehicle&&<Field label="Handover to" hint="Operator receiving the equipment for the next shift"><SmartSelect searchable showOverflowValue aria-label="Handover to" disabled={!editing||working||!form.location} value={form.handoverToEmployeeId||''} onChange={e=>update('handoverToEmployeeId',e.target.value)}><option value="">Select next-shift operator (optional)</option>{siteEmployees.map(row=><option key={row.id} value={row.id}>{row.lookupLabel}</option>)}</SmartSelect></Field>}
+{!vehicle&&<Field label="Handover HMR (optional)" hint="Meter reading at handover; leave blank when not recorded"><input aria-label="Handover HMR (optional)" type="number" min="0" step="0.001" value={form.handoverHmr??''} onChange={e=>update('handoverHmr',e.target.value)}/></Field>}
 <Field label="Shift Hrs">{lmv?<input type="number" name="shiftHours" min="0" step="any" required disabled={!editing||working} value={form.shiftHours} onChange={e=>update('shiftHours',e.target.value)}/>:<SmartSelect showOverflowValue name="shiftHours" disabled={!editing||working} required={kind!=='vehicle'} value={form.shiftHours} onChange={e=>{update('shiftHours',e.target.value?Number(e.target.value):'');}}>{kind==='vehicle'&&<option value="">Use batch hours</option>}<option value={8} disabled={['day','night'].includes(form.manualShift)}>8 Hrs</option>{!eightOnly&&<option value={12}>12 Hrs</option>}</SmartSelect>}</Field>
 <Field label={vehicle?'A Form no. (Trip Card)':'Job Card no.'}><input maxLength={200} value={(vehicle?form.aFormNo:form.jobCardNo)||''} onChange={e=>update(vehicle?'aFormNo':'jobCardNo',e.target.value)} placeholder={vehicle?'Enter A Form number':'Enter Job Card number'}/></Field>
 {vehicle&&<><Field label="Opening KMR"><input type="number" step="0.001" required value={form.openingKmr} onChange={e=>update('openingKmr',e.target.value)}/></Field>

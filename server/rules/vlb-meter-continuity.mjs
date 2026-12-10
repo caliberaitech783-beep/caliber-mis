@@ -87,7 +87,7 @@ export function meterContinuityIssues(data,{previous,next},{waived=new Set(),rea
    const difference=(units(opening)-units(before))/1000,overLimit=Math.abs(units(difference))>units(gapLimit(meter));
    const gap={meter,label,field:'opening'+meter,opening,previousClosing:before,previousBook:previous.book_no,difference,unit:gapUnit(meter),overLimit};
    const missing=overLimit?`The difference is more than ${gapLimit(meter)} ${unit}, so a reason cannot pass it.`:gapReasonIssue(gap,reasons?.[meter],list);
-   if(missing)issues.push(`Opening ${label} ${fmt(opening)} does not continue from closing ${label} ${fmt(before)} on ${name(previous)}, the vehicle's previous card: a difference of ${fmt(Math.abs(opening-before))} ${unit}. ${limit(allowed,unit)}. ${missing} Check both cards; if the earlier card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
+   if(missing)issues.push(`Opening ${label} ${fmt(opening)} does not continue from closing ${label} ${fmt(before)} on ${name(previous)}, the vehicle's previous card: a difference of ${fmt(Math.abs(opening-before))} ${unit}. ${limit(allowed,unit)}${allowed?' without a reason':''}. ${missing} Check both cards; if the earlier card is wrong, MIS corrects it first. If the meter is not working, ask for meter fault approval.`);
    else gaps.push(gapRecord(gap,reasons[meter]));
   }
   if(closing!==null&&after!==null&&over(closing,after))

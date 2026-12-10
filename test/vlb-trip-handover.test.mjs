@@ -19,6 +19,9 @@ test('partial cards fetch full history only for matching canonical site/door, wi
  const result=await withVlbTripHandovers(client,[records[1]],scope);
  assert.deepEqual(result,linkVlbTripHandovers(records).filter(r=>r.id===2));
  assert.equal(calls.length,2);assert.deepEqual(calls[1].args,[[1,2],scope]);
+ assert.match(calls[0].sql,/ANY\(\$2::text\[\]\)/);
+ assert.ok(calls[0].args[1].includes('sasti ii'));assert.ok(!calls[0].args[1].includes('jayant ob'));
+ assert.equal(calls[0].args[0],scope,'the caller site restriction is retained as well as the batch site');
  assert.equal(result[0].data.trips[0].handoverLinks[0].counterpart.logBookId,'1');
 });
 // Trip Timing's step thread links the cards itself (3 Dec 2026): the server reads the partner cards (any card at a site and

@@ -52,6 +52,7 @@ import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readHrPunchesWithDayBefore} from '../services/hr-machine-punches.mjs';
 import {machineCategoryIssues} from '../../shared/machine-category-recheck.mjs';
 import {machineRoster,ROSTER_VIEWS} from '../../shared/machine-roster.mjs';
+import {otherSiteSameShift,otherSiteSameShiftMessage,assertOneSitePerShift} from '../rules/driver-one-site-per-shift.mjs';
 
 export const CALIBER_RECHECK_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_caliber_corrections(
@@ -160,6 +161,9 @@ export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Da
   const twin=(await findOtherVlbCards(client,next,card.id)).find(row=>!row.additional&&shareCardOperator(next,row.data));
   if(twin)return {refused:name+' already has card '+twin.bookNo+' for this vehicle in this shift. Check both cards.'};
  }
+ // One person, one site per date and shift (server/rules/driver-one-site-per-shift.mjs): the person now chosen may
+ // already be on a card of another site in this shift. Checked here because this changes who is on a saved card.
+ {const elsewhere=await otherSiteSameShift(client,cardForSiteRule(card,next),card.id);if(elsewhere)return {refused:otherSiteSameShiftMessage(elsewhere,cardForSiteRule(card,next))};}
  // The mark of an earlier correction of this card is kept inside the new one, so Undo can put it back.
  const patch={employeeId:next.employeeId,employeeName:next.employeeName,caliberId:next.caliberId,
   caliberCorrection:{correctionId:String(pick.id),fromEmployeeId:text(data.employeeId),fromCaliberId:text(data.caliberId),fromName:text(data.employeeName),reason:pick.reason||'',pickedBy:pick.picked_by,at,by,...(data.caliberCorrection?{earlier:data.caliberCorrection}:{})}};
@@ -171,6 +175,8 @@ export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Da
  await client.query("UPDATE mis_caliber_corrections SET status='applied',applied_by=$2,applied_name=$3,applied_at=$4,new_caliber_id=$5,new_name=$6,note='' WHERE id=$1",[pick.id,by,byName,at,identity.employeeId,name]);
  return {applied:true,bookNo:card.book_no,from:text(data.caliberId),to:identity.employeeId};
 }
+// The card as the one-site-per-shift rule reads it: its own fields, with the site and date of the saved row behind them.
+const cardForSiteRule=(card,data)=>({...data,location:text(data.location)||card.site,bookDate:text(data.bookDate)||card.date});
 // The batch keeps its own copy of each card; it follows the card. (LMV cards have no batch copy.)
 async function followBatchCopy(client,card,saved){
  const copy=card.book_type==='vehicle'?'mis_vlb_batch_entries':card.book_type==='equipment'?'mis_elb_batch_entries':null;
@@ -188,6 +194,8 @@ export async function undoCaliberCorrection(client,correction,{by,byName='',at=n
  const data=card.data||{},mark=data.caliberCorrection||{};
  if(String(mark.correctionId??'')!==String(correction.id)||String(data.employeeId??'')!==String(correction.new_employee_id??''))return {refused:'The card was changed after this correction, so it cannot be taken back from here.'};
  const patch={employeeId:text(mark.fromEmployeeId),employeeName:text(mark.fromName),caliberId:text(mark.fromCaliberId),...(mark.earlier?{caliberCorrection:mark.earlier}:{})};
+ // The person who goes back on the card may meanwhile be on a card of another site in this shift (the same rule).
+ {const back=cardForSiteRule(card,{...data,...patch}),elsewhere=await otherSiteSameShift(client,back,card.id);if(elsewhere)return {refused:otherSiteSameShiftMessage(elsewhere,back)};}
  const saved=(await activeBookReader(client).query(UNDO_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
  await followBatchCopy(client,card,saved);
  await client.query("UPDATE mis_caliber_corrections SET status='cancelled',note=$2 WHERE id=$1",[correction.id,('Taken back by '+(byName||by)+' on '+at).slice(0,400)]);
@@ -467,6 +475,8 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   const saved=await transaction(async client=>{
    const live=(await activeBookReader(client).query(CARD_SQL+' FOR UPDATE',[card.id,OPERATIONAL_START])).rows[0];
    if(!live||Number(live.revision)!==Number(card.revision))fail('The card was changed meanwhile. Check the list again.',409);
+   // The card had no shift and now gets one: its person may already be on a card of another site in that shift.
+   await assertOneSitePerShift(client,cardForSiteRule(card,{...(live.data||{}),...patch}),card.id);
    const row=(await activeBookReader(client).query(UPDATE_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
    await followBatchCopy(client,card,row);
    return row;

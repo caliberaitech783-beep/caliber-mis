@@ -18,7 +18,7 @@ const EMPTY={loading:false,error:'',cards:[],previous:{},openTrip:null,key:''};
 
 // Reads the previous cards of one machine before a date and shift. `enabled` false (a saved card, no machine yet)
 // reads nothing.
-export function usePreviousReadings({token,kind,assetId,bookDate,shift,location,excludeId,cardNumber='',enabled=true,siteBatchEdit=false}){
+export function usePreviousReadings({token,kind,assetId,bookDate,shift,location,excludeId,cardNumber='',enabled=true,siteBatchEdit=false,retryAttempt=0,retryOnTimeout=false}){
  const [result,setResult]=useState(EMPTY),[refresh,setRefresh]=useState(0);
  useEffect(()=>{const update=()=>{if(document.visibilityState!=='hidden')setRefresh(value=>value+1)};window.addEventListener('focus',update);document.addEventListener('visibilitychange',update);return()=>{window.removeEventListener('focus',update);document.removeEventListener('visibilitychange',update)};},[]);
  const ready=enabled&&/^\d+$/.test(String(assetId||''))&&/^\d{4}-\d{2}-\d{2}$/.test(String(bookDate||''))&&Boolean(location);
@@ -26,14 +26,15 @@ export function usePreviousReadings({token,kind,assetId,bookDate,shift,location,
  useEffect(()=>{
   if(!key){setResult(EMPTY);return undefined;}
   const controller=new AbortController();
+  const signal=!retryOnTimeout?controller.signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
   const query=new URLSearchParams({kind,assetId:String(assetId),bookDate,location,...(shift?{shift}:{}),...(excludeId?{excludeId:String(excludeId)}:{}),...(cardNumber?{cardNumber}:{}),...(siteBatchEdit?{siteBatchEdit:'1'}:{})});
   setResult(current=>current.key===key?{...current,loading:true}:{...EMPTY,loading:true});
-  fetch('/api/log-book-previous-readings?'+query,{signal:controller.signal,cache:'no-store',headers:{Authorization:'Bearer '+token}})
+  fetch('/api/log-book-previous-readings?'+query,{signal,cache:'no-store',headers:{Authorization:'Bearer '+token}})
    .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||'Could not read the previous readings.');return body;})
    .then(body=>{if(!controller.signal.aborted)setResult({loading:false,error:'',cards:body.cards||[],previous:body.previous||{},openTrip:body.openTrip||null,key});})
    .catch(error=>{if(!controller.signal.aborted)setResult({...EMPTY,error:error.message});});
   return()=>controller.abort();
- },[key,token,refresh]);
+ },[key,token,refresh,retryAttempt,retryOnTimeout]);
  return result;
 }
 

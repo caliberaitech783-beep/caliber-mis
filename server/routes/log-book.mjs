@@ -13,7 +13,7 @@ import {registerFleetReconciliation} from './fleet-reconciliation-api.mjs';
 import {withEquipmentAliases,aliasOtpEnabled} from '../../shared/equipment-aliases.mjs';
 import {recordMeterCorrection} from '../../shared/scan-meter-history.mjs';
 import {requireOperationalDate,operationalScanSql} from '../../shared/operational-start.mjs';
-import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
+import {assetBookKind,bookCategoryIssue,isLmv,isLoadingMachine,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
 import {reportPrebuild} from '../services/report-prebuild.mjs';
@@ -63,7 +63,7 @@ import {assertSingleVlbCardPerShift} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tripSourceFields,tagSheetTrips,joinSheetTrips} from '../../shared/trip-card-sheet.mjs';
 import {newRulesApply,newRulesApplyOn} from '../../shared/duty-date-rules.mjs';
 import {dayNightEntryIssue,strictShiftIssue,lmvBatchDuty} from '../../shared/duty-shift.mjs';
-import {otherSiteSameShift,otherSiteSameShiftMessage} from '../rules/driver-one-site-per-shift.mjs';
+import {otherSiteSameShift,otherSiteSameShiftMessage,assertOneSitePerShift} from '../rules/driver-one-site-per-shift.mjs';
 import {twoStageEnabled,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {assertLmvBatchWrite,assertElbBatchWrite,syncElbBatchRecord} from '../rules/vlb-batch-stages.mjs';
 import {VLB_CARD_COUNTER_SCHEMA,allocateVlbCardNumber} from '../../shared/vlb-card-number.mjs';
@@ -176,6 +176,7 @@ export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false,
  if(!assetId||!employeeId&&!nonWorking||!shiftId&&!optionalShift)fail('Select an asset, employee and shift from their masters.');
  const faulty=waivedMeters(input),hmrFaulty=faulty.has('Hmr'),kmrFaulty=faulty.has('Kmr');
  const openingHmr=number(input.openingHmr,'Opening HMR',{signed:true,optional:nonWorking||optionalHmr||hmrFaulty})??(optionalHmr||hmrFaulty?null:0),closingHmr=number(input.closingHmr,'Closing HMR',{signed:true,optional:nonWorking||optionalHmr||hmrFaulty})??(optionalHmr||hmrFaulty?null:openingHmr);
+ const handoverHmr=kind==='equipment'?number(input.handoverHmr,'Handover HMR',{optional:true}):null;
 const openingKmr=vehicle?number(input.openingKmr,'Opening KMR',{signed:true,optional:kmrFaulty}):null,closingKmr=vehicle?number(input.closingKmr,'Closing KMR',{signed:true,optional:kmrFaulty}):null;
 if(vehicle){const limits=Object.entries(shiftMeterIssues(input,meterKind)).filter(([key])=>!hmrFaulty||!key.toLowerCase().includes('hmr')).filter(([key])=>!kmrFaulty||!key.toLowerCase().includes('kmr')).map(([,issue])=>issue);if(limits.length)fail(limits.join(' '));}
 const replacementKmr=vehicle&&kmrMeterReplaced(input,meterKind)?number(input.replacementKmr,'Actual KMR distance'):null;
@@ -198,7 +199,7 @@ const timeMode=input.timeMode==='without'?'without':'with';
  if(noTrips&&trips.length)fail(NO_TRIP_VEHICLE_MESSAGE);
  trips.forEach((row,index)=>{row.gapMinutes=timeMode==='with'?interTripGap(trips,index):null});
  const workingHmr=faulty.has('Hmr')?null:replacementHmr!==null?rounded(replacementHmr):openingHmr===null||closingHmr===null?null:rounded(closingHmr-openingHmr);
- return {...normalizeManualDetails(input,kind),bookDate,location,...(input.bookShiftCode?{bookShiftCode:input.bookShiftCode}:{}),assetId,employeeId,shiftId,shiftHours,...(manualEntry?{manualShift:isManualShift(input.manualShift)?input.manualShift:'',manualShiftOverride:true}:{}),docType:kind==='lmv'?'LMV':vehicle?'VLB':'QLB',
+ return {...normalizeManualDetails(input,kind),bookDate,location,...(handoverHmr!==null?{handoverHmr}:{}),...(input.bookShiftCode?{bookShiftCode:input.bookShiftCode}:{}),assetId,employeeId,shiftId,shiftHours,...(manualEntry?{manualShift:isManualShift(input.manualShift)?input.manualShift:'',manualShiftOverride:true}:{}),docType:kind==='lmv'?'LMV':vehicle?'VLB':'QLB',
    meterRuleErrors:meterRuleIssues(input,meterKind),openingKmr,closingKmr,openingHmr,closingHmr,...(replacementKmr!==null?{replacementKmr}:{}),...(replacementHmr!==null?{replacementHmr}:{}),totalRunningKmr:vehicle&&!faulty.has('Kmr')?rounded(replacementKmr??(closingKmr-openingKmr)):null,...(faulty.size?{meterFaultApproval:input.meterFaultApproval}:{}),totalWorkingHmr:workingHmr,
    cardShift:CARD_SHIFTS[input.cardShift]?input.cardShift:'',bookDateSource:text(input.bookDateSource||'manual'),machineSummary:machineSummary(trips),scanMachineSummary:Array.isArray(input.scanMachineSummary)?input.scanMachineSummary.map(r=>({...r,equipmentName:text(r.equipmentName),tripCount:number(r.tripCount,'Machine summary trips',{integer:true})})):[],
    aFormNo:vehicle?text(input.aFormNo):'',jobCardNo:kind==='equipment'?text(input.jobCardNo):'',remark:text(input.remark,4000),timeMode,trips,shiftStatus,statusReason:kind==='equipment'?text(input.statusReason,2000):'',
@@ -574,7 +575,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // The masters both Operations readings use, inside the caller's sites.
  async function readOperationsMasters(scope){
      const masters=(await pool.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])",[['Equipment master','Shift Master']])).rows;
-     const assets=masters.filter(r=>r.master_name==='Equipment master').map(({id,record_data:r})=>({id:String(id),door:equipmentDoorNumber(r),site:text(r.currentLocation||r.site||r.location),kind:assetBookKind(r),group:text(r.group||r.equipmentGroup),name:text(r.equipmentName||r.equipment||r.name),chassis:text(r.chassisNo||r.chassis)}));
+     const assets=masters.filter(r=>r.master_name==='Equipment master').map(({id,record_data:r})=>({id:String(id),door:equipmentDoorNumber(r),site:text(r.currentLocation||r.site||r.location),kind:assetBookKind(r),...(isLmv(r)&&isLoadingMachine(r)?{loading:true}:{}),group:text(r.group||r.equipmentGroup),name:text(r.equipmentName||r.equipment||r.name),chassis:text(r.chassisNo||r.chassis)}));
      const shifts=masters.filter(r=>r.master_name==='Shift Master').map(({id,record_data:r})=>({id:String(id),name:text(r.shiftName||r.name||r.shift),site:text(r.site||r.siteName),shiftCode:text(r.shiftCode)}));
      return {assets:assets.filter(r=>siteAllowed(scope,r.site)),shifts:shifts.filter(r=>siteAllowed(scope,r.site))};
  }
@@ -690,6 +691,10 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    if(!drillShiftEntryAllowed(shift,batch.shift,data.shiftPeriod))fail('Select the shift belonging to this batch.',409);
    const siteShifts=(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)}));
    const periodIssue=drillBatchShiftIssue(data.shiftPeriod,batch.shift,{shifts:siteShifts,site:batch.site,date:batch.report_date});if(periodIssue)fail(periodIssue,409);
+   // One person, one site per date and shift (server/rules/driver-one-site-per-shift.mjs), for the drill operator too:
+   // the shift is the batch's, or Day / Night when the Shift Master entry is named so. (The edit below cannot change
+   // the operator, the shift, the date or the site, so it does not ask again.)
+   await assertOneSitePerShift(client,{...data,bookShiftCode:batch.shift});
    const prior=(await activeBookReader(client).query("SELECT id,book_no,book_type,data,revision,created_at,updated_at,created_by FROM mis_log_books WHERE request_key=$1",[data.requestKey])).rows[0];
    if(prior){if(prior.created_by!==(req.session.login||req.session.name)||prior.book_type!=='dlb')fail('Save reference already used.',409);await client.query('COMMIT');client.release();client=null;return res.json(prior);}
    // A card left behind by a deleted batch (batch deletion retires VLB cards only) is not a duplicate.
@@ -845,6 +850,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        }
        if(kind==='equipment'&&prior?.entrySource==='batch-fleet'&&req.query?.siteBatchEdit!=='1'&&!isMisAdministrator(req.session)&&!(await vlbBatchActor(client,req.session)).mis)fail('Only an MIS user or MIS administrator can edit a saved manual ELB.',403);if(kind==='equipment'&&prior?.operatorSplit&&prior.operatorSplit.mode!=='shared')fail('Open ELB Manual for this batch to edit the Surface Miner operator split.',409);if(prior?.scanCardId){for(const key of ['scanCardId','scanBatchId','scanEntrySource','reviewedBy','reviewedAt','meterCorrectionHistory'])data[key]=prior[key];data.scanCardNumber=String(kind==='equipment'?data.jobCardNo:data.aFormNo).toUpperCase().replace(/[^A-Z0-9]/g,'')||null;}if(prior)for(const key of ['tripCardSheet','joinedSheets'])if(prior[key]!==undefined)data[key]=prior[key];if(prior)data.meterCorrectionHistory=recordMeterCorrection(prior.meterCorrectionHistory,prior,data,kind==='lmv'?'vehicle':kind,req.session.login||req.session.name);
        if(kind==='equipment'&&prior&&req.body.handoverToEmployeeId===undefined)for(const key of ['handoverToEmployeeId','handoverToName','handoverToCaliberId'])if(prior[key]!==undefined)data[key]=prior[key];
+       if(kind==='equipment'&&prior&&req.body.handoverHmr===undefined&&prior.handoverHmr!==undefined)data.handoverHmr=prior.handoverHmr;
        if(kind==='vehicle'&&!data.scanCardId)data.duplicateReason=text(req.body.duplicateReason)||text(prior?.duplicateReason);
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,req.session.login||req.session.name,req.params.id);await assertSingleVlbCardPerShift(client,data,{recordId:req.params.id,batch,actor:req.session.login||req.session.name});}
        else if(kind==='lmv'){

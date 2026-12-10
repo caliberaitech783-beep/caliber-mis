@@ -17,9 +17,9 @@ test('slow open batch reads survive refreshes, coalesce requests and stop after 
  const start=source.indexOf(' const detailLoad=useRef(null);'),end=source.indexOf(' // Refreshes must not cancel',start);
  assert.ok(start>=0&&end>start);
  const effects=[],requests=[],state={};
- const setup=new Function('useRef','useEffect','viewed','entryMode','session','refresh','busy','detailLoading','detailRequest','readDetail','setViewed','setError',source.slice(start,end));
+ const setup=new Function('useRef','useEffect','viewed','entryMode','session','refresh','busy','detailLoading','detailRequest','readDetail','setViewed','setError','detailCache',source.slice(start,end));
  setup(()=>({current:null}),(run,deps)=>effects.push({run,deps}),{id:'one'},false,{token:'test'},7,false,false,{current:1},
-  (id,signal)=>new Promise(resolve=>requests.push({id,signal,resolve})),value=>state.batch=value,value=>state.error=value);
+  (id,signal)=>new Promise(resolve=>requests.push({id,signal,resolve})),value=>state.batch=value,value=>state.error=value,{current:{id:"",data:null}});
  assert.equal(effects[0].deps.includes(7),false,'refresh cannot cancel an open batch read');
  const cleanup=effects[0].run();
  for(let tick=0;tick<5;tick++)effects[1].run();
@@ -54,4 +54,15 @@ test('slow batch preview survives repeated refreshes and ignores a cancelled sel
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(state.preview,result,'cancelled selection cannot overwrite the new preview');
  assert.equal(requests[1].signal.aborted,true);
+});
+
+test('opening a cached report waits for the next refresh instead of starting it twice',()=>{
+ const source=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
+ const start=source.indexOf(' const detailLoad=useRef(null);'),end=source.indexOf(' // Refreshes must not cancel',start);
+ const effects=[],batch={id:'one'};
+ const setup=new Function('useRef','useEffect','viewed','entryMode','session','refresh','busy','detailLoading','detailRequest','readDetail','setViewed','setError','detailCache',source.slice(start,end));
+ setup(()=>({current:null}),(run,deps)=>effects.push({run,deps}),batch,false,{token:'test'},0,false,false,{current:1},()=>assert.fail('report was already loaded'),()=>{},()=>{},{current:{id:'one',data:batch}});
+ const cleanup=effects[0].run();effects[1].run();cleanup();
+ assert.deepEqual(effects[1].deps,[0],'finishing the initial read does not trigger another refresh');
+ assert.match(source,/const result=await readDetail\(batch.id\)/);
 });

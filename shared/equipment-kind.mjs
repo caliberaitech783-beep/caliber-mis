@@ -72,3 +72,28 @@ export function assetBookKind(asset={}){
  if(isSurfaceMiner({equipmentGroup:asset.group||asset.equipmentGroup||asset.category,equipmentName:asset.equipmentName||asset.equipment||asset.name,door:asset.door||asset.doorNo}))return 'equipment';
  return /excavator|dozer|grader|loader|drill|shovel|crane|equipment/i.test(text(asset.group||asset.equipmentGroup||asset.equipmentName))?'equipment':'vehicle';
 }
+
+// A loader whose hours are written in LMV (12 hours) still loads the tippers (10 Dec 2026: the tippers of PL82 at
+// Dudhichua were refused and their trips not counted). The loading machine of a trip is an Equipment, or an LMV-book
+// machine that was Equipment before it was moved there on Machine Roster, or one that reads as a loading machine. It
+// stays an LMV in every other way. `loading:true` is how the server marks it where the category is not sent.
+const LOADER_TEXT=/\b(?:\w*loader|excavator|shovel|surface[\s-]*min[eo]r)\b/i;
+export function isLoadingMachine(asset){
+ if(!asset)return false;
+ if(asset.loading===true)return true;
+ const category=masterCategory(asset)||assetBookKind(asset);
+ if(category!=='lmv')return category==='equipment';
+ const {misCategory:_moved,kind:_kind,lmv:_lmv,...own}=asset;
+ return (pulseCategory(own)||assetBookKind(own))==='equipment'||LOADER_TEXT.test(assetTypeText(asset));
+}
+// The loading machines of a master list, each read as an Equipment by the trip matching. Kept per list, so the
+// matching indexes built on it are reused.
+const loadingLists=new WeakMap();
+export function loadingMachines(assets=[]){
+ let list=loadingLists.get(assets);
+ if(list)return list;
+ list=assets.filter(isLoadingMachine).map(asset=>asset.loading!==true&&masterCategory(asset)!=='lmv'?asset
+  :{...asset,misCategory:undefined,category:'Equipment',equipmentCategory:'Equipment',lmv:false,kind:'equipment'});
+ loadingLists.set(assets,list);loadingLists.set(list,list);
+ return list;
+}
