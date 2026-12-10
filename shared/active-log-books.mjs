@@ -28,9 +28,13 @@ export async function activeLogBookFilter(pool){
  const links=linked.map(table=>`SELECT e.logbook_id FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id IS NOT NULL`);
  // Uncorrelated ID sets let PostgreSQL hash the links once, rather than scan
  // the fleet table once per card (older schemas have no logbook_id index there).
- clauses.push(`NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.id::text=mis_log_books.data->>'batchId' AND ${inactive})`);
- if(links.length)clauses.push(`mis_log_books.id NOT IN (${links.map(sql=>sql+' AND '+inactive).join(' UNION ')})`);
- const hasOwner=`EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.id::text=mis_log_books.data->>'batchId')${links.length?' OR mis_log_books.id IN ('+links.join(' UNION ')+')':''}`;
+ clauses.push(`COALESCE(mis_log_books.data->>'batchId','') NOT IN (SELECT b.id::text FROM mis_vlb_batches b WHERE ${inactive})`);
+ if(links.length)clauses.push(`mis_log_books.id NOT IN (${links.map(sql=>sql+' AND '+inactive).join(' UNION ALL ')})`);
+ // EXISTS can use each link's logbook_id index when its ownership set is too
+ // large for work_mem. IN (UNION of every link) can fall back to repeatedly
+ // scanning a materialized history for every card.
+ const linkedOwner=linked.map(table=>`EXISTS (SELECT 1 FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=mis_log_books.id)`);
+ const hasOwner=`COALESCE(mis_log_books.data->>'batchId','') IN (SELECT b.id::text FROM mis_vlb_batches b)${linkedOwner.length?' OR '+linkedOwner.join(' OR '):''}`;
  // Resolve legacy ownership at the time of the save. A replacement cannot
  // claim the original's cards; a restored original is active again. A card
  // imported before its first batch belongs to that first matching batch.
@@ -38,9 +42,10 @@ export async function activeLogBookFilter(pool){
  const sameShift=`(b.shift=${code} OR (mis_log_books.book_type IN ('lmv','dlb') AND (( ${code}='D' AND b.shift='S1') OR (${code}='N' AND b.shift='S3'))))`;
  const scope=`b.book_date=mis_log_books.book_date AND ${siteSql('b.site')}=card_scope.site AND ${sameShift}`;
  const cardAt='card_scope.saved_at',batchAt=createdAt('mis_vlb_batches','b');
- // Dates without an inactive batch need no legacy scope lookup. Exact owners
+ // Hash membership sets once; CASE guarantees legacy matching is skipped for
+ // known owners and dates without inactive batches. Exact owners
  // and linked deleted cards have already been excluded above.
- if(['site','book_date','shift'].every(column=>available.find(row=>row.name==='mis_vlb_batches')?.columns?.includes(column)))clauses.push(`(NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.book_date=mis_log_books.book_date AND ${inactive}) OR (${hasOwner}) OR COALESCE((SELECT NOT ${inactive} FROM mis_vlb_batches b CROSS JOIN LATERAL (SELECT ${shiftSql} AS shift,${siteSql("COALESCE(NULLIF(mis_log_books.data->>'location',''),mis_log_books.site)")} AS site,${createdAt('mis_log_books','mis_log_books')} AS saved_at) card_scope WHERE ${scope} ORDER BY CASE WHEN b.shift=${code} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN ${batchAt} END DESC,${batchAt} ASC,b.id LIMIT 1),TRUE))`);
+ if(['site','book_date','shift'].every(column=>available.find(row=>row.name==='mis_vlb_batches')?.columns?.includes(column)))clauses.push(`(CASE WHEN mis_log_books.book_date NOT IN (SELECT b.book_date FROM mis_vlb_batches b WHERE ${inactive} AND b.book_date IS NOT NULL) THEN TRUE WHEN (${hasOwner}) THEN TRUE ELSE COALESCE((SELECT NOT ${inactive} FROM mis_vlb_batches b CROSS JOIN LATERAL (SELECT ${shiftSql} AS shift,${siteSql("COALESCE(NULLIF(mis_log_books.data->>'location',''),mis_log_books.site)")} AS site,${createdAt('mis_log_books','mis_log_books')} AS saved_at) card_scope WHERE ${scope} ORDER BY CASE WHEN b.shift=${code} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN ${batchAt} END DESC,${batchAt} ASC,b.id LIMIT 1),TRUE) END)`);
  const predicate=clauses.join(' AND ');if(tables.every(has))policies.set(pool,predicate);return predicate;
 }
 
