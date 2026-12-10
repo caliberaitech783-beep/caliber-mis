@@ -146,3 +146,8 @@ test('a card the rules cannot read does not take the page down: the screen says 
  assert.match(html,/role="alert"[^>]*>The marks could not be worked out \(unreadable card\)\. Press Refresh; if it stays, tell the MIS team\./);
  assert.deepEqual(titles(html),['Step 1 · Marks out of 100 · All sites · 01-12-2026 to 05-12-2026'],'Step 1 stays, empty');
 });
+
+test('the notes say which log books the report does not read yet',async()=>{
+ const html=await draw(null);
+ assert.match(html,/<li>Read from the VLB and ELB cards\. Drill machines \(DLB book\) and light vehicles \(LMV book\) are not in this report yet\.<\/li>/);
+});

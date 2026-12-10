@@ -145,6 +145,7 @@ export default function PerformanceMarksReport({records=[],assets=[],pulseBreakd
    <li>On time: the first loading within {SHIFT_GRACE} minutes of the shift start, and the last unloading (a tipper) or loading (a machine) within {SHIFT_GRACE} minutes of the shift end.</li>
    <li>Ranked: {MIN_SHIFTS} shifts or more in the dates (half the days when the dates are fewer than 10) and at least {MIN_POSSIBLE} of the 100 marks judged. The others are listed under Not ranked.</li>
    <li>Bands: {MARK_BANDS.map(b=>b.label).join(', ')}.</li>
+   <li>Read from the VLB and ELB cards. Drill machines (DLB book) and light vehicles (LMV book) are not in this report yet.</li>
    <li>The cards do not hold tonnes, bucket fill, fuel or the dump point, so a longer haul is not allowed for. The marks follow the cards saved so far: a date still being entered changes them.</li>
    <li>The marks split, the {SHIFT_GRACE} minutes and the least shifts were set when the report was built on 10 December 2026 and can be changed.</li>
   </ul></details>

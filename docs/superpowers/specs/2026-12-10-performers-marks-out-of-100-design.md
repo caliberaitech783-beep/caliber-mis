@@ -28,7 +28,7 @@ He was asked what the marks will be used for and did not answer. Research (repor
 - Marks = points earned ÷ points that could be judged × 100. A part the cards cannot judge is left out of both, it is never counted as zero.
 - Tipper categories (cards with trips): trips against the best tenth of the same category in the same shift 40; loading to unloading within 15 minutes 25; unloading to next loading within 15 minutes 15; shift started and finished on time 20.
 - Loading machines (machines named on tipper cards): loadings without an idle stop above 5 minutes 35; no tipper kept waiting 30; hours worked of hours available, against the best tenth of the category at the site 15; shift started and finished on time 20.
-- Every other category (dozer, grader, water tanker, drill, LMV and the rest): hours worked of hours available, against the best tenth 50; available shifts worked 30; attendance (duty days against six days a week) 20.
+- Every other category (dozer, grader, water tanker and the rest; drill machines entered in DLB and LMV are not reached by the download yet, see AGENTS.md): hours worked of hours available, against the best tenth 50; available shifts worked 30; attendance (duty days against six days a week) 20.
 - The limits already ruled by him are reused, not new ones: 15 minutes for a trip and a gap (Trip Timing), 5 minutes for an idle stop (Loading Chart).
 - On time: the first loading within 45 minutes of the shift start, the last unloading (tipper) or loading (machine) within 45 minutes of the shift end.
 - Never cut: breakdown in Pulse, approved exception time (breakfast, blasting), a gap in which the loading machine was in breakdown, a machine "not in use".
