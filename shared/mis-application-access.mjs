@@ -98,7 +98,7 @@ export function misRequestAllowed(session,req){
  if(route==='/api/vlb-batch-alerts/state')return read&&isMisAdministrator(session);
  if(route==='/api/vlb-batch-alerts/run')return req.method==='POST'&&isMisAdministrator(session);
  // "Send sample to Telegram" on A24 and A25.
- if(route==='/api/automation-centre/scan-batch-report/sample'||route==='/api/automation-centre/health-report/sample')return req.method==='POST'&&isMisAdministrator(session);
+ if(route==='/api/automation-centre/scan-batch-report/sample'||route==='/api/automation-centre/health-report/sample'||route==='/api/automation-centre/exchange-filing/sample')return req.method==='POST'&&isMisAdministrator(session);
  // "Create Telegram channel" on an automation line (16 Nov 2026: the owner's MIS login got
  // "This MIS menu is not assigned to your login" because PR 387 left these routes off the list).
  if(route==='/api/automation-centre/channel')return (read||req.method==='DELETE')&&isMisAdministrator(session);

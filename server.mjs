@@ -52,6 +52,7 @@ import {createHrDeputationWatch} from './server/services/hr-deputations.mjs';
 import {isOneDayOtpHead} from './shared/hr-deputations.mjs';
 import {createHrEmployeeMinuteCopy} from './server/services/hr-employee-minute-copy.mjs';
 import {createDriveSpaceAlert} from './server/services/drive-space-alert.mjs';
+import {createExchangeFilingWatch,EXCHANGE_FILING_LOGINS} from './server/services/exchange-filing-watch.mjs';
 import {createShiftRuleReminder} from './server/services/shift-rule-reminder.mjs';
 import {createHrSiteMoveOutbox} from './server/services/hr-site-move-outbox.mjs';
 import {createHrBatchOutbox} from './server/services/hr-batch-outbox.mjs';
@@ -8357,6 +8358,13 @@ const driveSpaceTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(
 const driveSpaceAlert=createDriveSpaceAlert({pool,live:isLiveSlot(),
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await driveSpaceTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
 scheduleBackgroundStart(()=>driveSpaceAlert.start(),120000);
+// Caliber's stock exchange filings (A34, Mr Mohit Chadda 10 Dec 2026): the live server reads NSE's public announcements feed every
+// 5 minutes and tells him each new filing of the company once. Nobody reached (Telegram not connected, or the line switched OFF):
+// the filing is tried again at the next check while the exchange still lists it.
+const exchangeFilingWatch=createExchangeFilingWatch({pool,live:isLiveSlot(),
+ alert:async(message,key)=>{let reached=false;for(const login of EXCHANGE_FILING_LOGINS){try{reached=await driveSpaceTelegram.send(login,message,`${key}:${login}`)||reached;}catch{/* the next person is still told */}}
+  if(!reached)throw new Error('nobody reached');}});
+scheduleBackgroundStart(()=>exchangeFilingWatch.start(),135000);
 // December VLB / ELB cards still on Day, Night or 12 Hrs (A31, owner 3 Dec 2026): the live server counts them once, at
 // 10:00 IST on 10 Dec 2026, and tells the release approvers. It changes no card.
 const shiftRuleReminder=createShiftRuleReminder({pool,live:isLiveSlot(),
@@ -8368,7 +8376,7 @@ const automationCentre=createAutomationCentre({pool,ensureSchema:()=>logBooks.in
   pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',['mis_deletion_whatsapp']).then(result=>result.rows[0]?.setting_value,()=>null)]);
  return {whatsappSettings,whatsappConfigured:metaWhatsAppConfiguration(whatsappEnv).configured,misTelegram:{enabled:Boolean(misBot?.enabled&&misBot?.webhookReady)},
   pulseTelegram:telegramConfiguration(),pulseTelegramPurpose:purpose=>telegramPurposeEnabled(whatsappSettings,purpose),vlbAlerts,vlbAlertsRunning:process.env.VLB_BATCH_ALERTS!=='0',scanBatchReportRunning:scanBatchReportEnabled(),healthReportRunning:healthReportEnabled()&&isLiveSlot(),
-  driveSpace:driveSpaceAlert.status(),shiftRuleReminder:shiftRuleReminder.status(),hrDayWatch:hrDayWatch.last(),salaryNotices:{running:isLiveSlot()},scheduledJobs:scheduledJobsEnabled,emailConfigured:ticketEmailConfiguration().configured,deletionWhatsApp:deletion?.enabled===true};
+  driveSpace:driveSpaceAlert.status(),exchangeFilings:exchangeFilingWatch.status(),shiftRuleReminder:shiftRuleReminder.status(),hrDayWatch:hrDayWatch.last(),salaryNotices:{running:isLiveSlot()},scheduledJobs:scheduledJobsEnabled,emailConfigured:ticketEmailConfiguration().configured,deletionWhatsApp:deletion?.enabled===true};
 }});
 // Site-wise batch completion report on Telegram to the owner: one message per VLB batch when it is closed (MIS_SCAN_BATCH_REPORT=off stops it).
 // The Automation Centre sends a sample of it on request.
@@ -8384,7 +8392,7 @@ app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,asy
   res.set('Cache-Control','no-store').json(await healthReporter.preview());
  }catch(error){next(error);}
 });
-registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram});
+registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
 scheduleBackgroundStart(()=>automationCentre.start(),180000);
 // Equipment alias OTP rule (EQUIPMENT_ALIAS_OTP): aliases saved on a reviewer's choice alone go back to pending once the rule is on; weekly mapping summary to the approver and the MIS managers.
 if(aliasOtpEnabled())scheduleBackgroundStart(()=>demoteUnapprovedAliases(pool).catch(e=>console.error('Alias demotion failed:',e?.message||e)),60000);

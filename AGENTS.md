@@ -1595,6 +1595,21 @@ The owner confirmed Handover to is the next-shift operator, separate from the se
 
 # ELB Manual optional Handover HMR (10 December 2026)
 The owner replaced the Handover to operator selector with an optional numeric Handover HMR reading. This supersedes the earlier next-shift operator selector instruction for ELB Manual. The reading starts blank, is stored on the card and restored on edit, and may be cleared. It does not require a second operator or change card hours or attendance. Keep historical next-shift operator metadata intact.
+- `FIXED_TDS` in `shared/salary-calc.mjs` (month → employee number → rupees; CMPL = CMLL = leading zeros): `salaryLine` takes that TDS instead of the year-to-date rule and marks the line `tdsFixed`. Salary Processing passes `number`. Every other person and month is unchanged.
+- The month must be calculated (or re-run) for the saved sheet to carry it. Later months read the ₹1,820 from the saved calculation as TDS already deducted.
+- `test/salary-fixed-tds.test.mjs` checks it. Add a line only on the owner's word.
+
+# Caliber's stock exchange filings on Telegram (10 December 2026)
+
+Mr Mohit Chadda, 10 December 2026, with a picture of the company's letter of 5 Dec 2026 to the exchanges (schedule of analyst / investor meetings, Regulation 30): "I have not received this notification for Caliber ... Why this circular was not received on my Telegram?"; told that nothing read the exchanges, "Yes, build it and send alerts to my Telegram".
+
+- Automation line **A34** `exchange-filing` (category Company, `channel:true`). `server/services/exchange-filing-watch.mjs`: on the live server only, every 5 minutes, NSE's public announcements feed (`EXCHANGE_FILING_FEED`, an RSS file) is read under the application's own name (`User-Agent: CaliberPulse-FilingWatch/1.0`). An item is Caliber's when its company is "Caliber Mining and Logistics Limited" (or Ltd) or its document is named `CMLL_...`. Each is told once: company, subject, the exchange's text, its time on NSE, the link to the document.
+- **Why NSE and not BSE.** BSE's website refuses automated readers (403). Do not get round that with a browser's name or any other disguise. The company files the same letters with both exchanges.
+- **Who is told.** `EXCHANGE_FILING_LOGINS` (`mohitchadda`), through the Pulse-II Telegram outbox, so the login must have Telegram connected. A channel linked to A34 gets each filing too. Add a login only on his or the owner's word.
+- **Once only.** A filing is claimed by its row in `mis_exchange_filings` before it is told. When nobody was reached (Telegram not connected, the line OFF, the send failed) the claim is given back and the next check tries again while the exchange still lists the filing.
+- **Limits.** The feed holds the current day only, so a filing made while the live server was down all day is not told. A feed that cannot be read tells nothing; the Automation Centre line then says the last read failed.
+- **Send sample to Telegram** on line A34 ("Send me a test alert on Telegram", 10 Dec 2026): an MIS administrator sends the 5 Dec 2026 letter, marked SAMPLE, to the same people (`POST /api/automation-centre/exchange-filing/sample`). It claims nothing and follows the A34 switch.
+- `test/exchange-filing-watch.test.mjs` checks it with a made-up feed.
 
 # Performers · Marks out of 100, dashboard Sr 9 (10 December 2026)
 
