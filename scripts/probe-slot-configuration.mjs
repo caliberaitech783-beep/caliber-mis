@@ -112,9 +112,9 @@ await attempt('virtual network links', () => {
 });
 
 // The app's own output and the platform's container log are files on the slot's drive, readable while the app is stopped.
-await attempt('staging: the newest start-up logs of the app (masked, last lines)', async () => {
+await attempt('production: the newest start-up logs of the app (masked, last lines)', async () => {
   const token = az(['account', 'get-access-token', '--resource', 'https://management.azure.com/', '--query', 'accessToken', '-o', 'tsv']);
-  const hosts = json(['webapp', 'show', ...where('staging'), '--query', 'enabledHostNames']);
+  const hosts = json(['webapp', 'show', ...where('production'), '--query', 'enabledHostNames']);
   const host = (hosts || []).find(value => value.startsWith(app) && /^[a-z0-9-]+\.scm\.(?:[a-z0-9-]+\.)?azurewebsites\.net$/.test(value));
   if (!host) throw Error('Azure did not return a recognized deployment hostname.');
   const headers = {Authorization: 'Bearer ' + token, 'Accept-Encoding': 'identity'};
