@@ -1590,3 +1590,6 @@ The owner explicitly requested implementation and deployment again. Offer Reques
 # ELB handover and Job type only (9 December 2026)
 
 The owner confirmed Handover to is the next-shift operator, separate from the second operator on the current shift, and requested deployment. ELB Manual has an optional searchable Handover to employee selection; its master ID, name and Caliber ID are validated and saved independently, displayed in saved card details, and never grant current-shift attendance. Job detail entry shows only Job type, with Add job/remove-row controls. Existing hidden row details remain in state and are preserved on editing older cards. Breakdown detail is unchanged.
+
+# ELB Manual optional Handover HMR (10 December 2026)
+The owner replaced the Handover to operator selector with an optional numeric Handover HMR reading. This supersedes the earlier next-shift operator selector instruction for ELB Manual. The reading starts blank, is stored on the card and restored on edit, and may be cleared. It does not require a second operator or change card hours or attendance. Keep historical next-shift operator metadata intact.

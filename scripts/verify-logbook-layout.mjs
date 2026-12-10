@@ -90,8 +90,8 @@ try{
    if(mode.startsWith('manual-elb')){
     const second=document.querySelector('[aria-label="Second operator Employee ID or Caliber ID lookup"]');
     if(!second||!visible(second))issues.push('Second operator lookup is missing');
-    const handover=document.querySelector('[aria-label="Handover to"]');
-    if(!handover||!visible(handover))issues.push('Next-shift handover selector is missing');
+    const handover=document.querySelector('[aria-label="Handover HMR (optional)"]');
+    if(!handover||!visible(handover)||handover.type!=='number'||handover.required)issues.push('Optional numeric Handover HMR field is missing');
     const section=document.querySelector('.logbook-job-details');
     const wrap=section.querySelector('.logbook-table-wrap');
     if(wrap.scrollWidth>wrap.clientWidth+2)issues.push('Job-type-only table must fit without horizontal scrolling');
