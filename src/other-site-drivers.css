@@ -1,0 +1,12 @@
+/* Dashboard Sr 9 · Drivers from Other Sites. The step tables take the shared step look; only the note above them and the
+   Came / Went mark are drawn here. */
+.other-site-drivers .osd-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px;margin:0 0 10px}
+.other-site-drivers .osd-head p{flex:1 1 420px;margin:0;line-height:1.45}
+.other-site-drivers .osd-head button{padding:7px 14px;border:1px solid #c7b5dd;border-radius:9px;background:#fff;color:#2b1d3f;font:inherit;cursor:pointer}
+.other-site-drivers .osd-head button:disabled{opacity:.6;cursor:default}
+.other-site-drivers .osd-pill{display:inline-block;padding:2px 9px;border-radius:6px;font-weight:650;white-space:nowrap}
+.other-site-drivers .osd-came{background:#dcfce7;color:#14532d}
+.other-site-drivers .osd-went{background:#ffedd5;color:#7c2d12}
+:root[data-theme="dark"] .other-site-drivers .osd-head button{background:#2a2038;color:#f3ecfa;border-color:#5b4a75}
+:root[data-theme="dark"] .other-site-drivers .osd-came{background:#14532d;color:#dcfce7}
+:root[data-theme="dark"] .other-site-drivers .osd-went{background:#7c2d12;color:#ffedd5}
