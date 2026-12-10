@@ -31,6 +31,7 @@ import {mirrorReadAt} from '../services/pulse-breakdown-mirror.mjs';
 import {ACTIVE_VLB_ENTRY_FROM,ACTIVE_VLB_ENTRY_FILTER} from './vlb-card-counts.mjs';
 import {readWaitingScans,vlbLockScanBlocker,lmvLockScanBlocker,closeScanBlocker} from './vlb-waiting-scans.mjs';
 import {isDrillMachine} from '../../shared/drill-log-book.mjs';
+import {misBook} from '../../shared/equipment-kind.mjs';
 import {batchDrillPeriods} from '../../shared/drill-batch-shift.mjs';
 const batchWaitingScans=(client,batch)=>readWaitingScans(client,{site:batch.site,date:batch.report_date,shift:batch.shift});
 
@@ -64,6 +65,13 @@ export async function fleetRows(client,batch){
   l.book_no,l.data AS logbook,l.revision AS logbook_revision FROM mis_vlb_batch_fleet f LEFT JOIN mis_log_books l ON l.id=f.logbook_id AND l.deleted_at IS NULL WHERE f.batch_id=$1 ORDER BY f.trips DESC,f.door`,[batch.id]);
  return rows.map(row=>({...row,trips:elbTripCount(row),tripExempt:isLdmDrill(row),source_cards:row.sourceCards,saved_at:row.logbook_id&&!row.book_no?null:row.saved_at}));
 }
+// A batch's ELB list is stored at Lock VLB. A machine that has left the ELB book since (a drill, 9 Dec 2026, or a
+// transfer on Machine Roster) takes no ELB and no answer, so an open batch drops its line unless an ELB is saved on it.
+export function elbFleetRows(rows,assets,batch){
+ if(batch.closed_at)return rows;
+ const gone=new Set(assets.filter(asset=>!['','equipment'].includes(misBook(asset))).map(asset=>String(asset.id)));
+ return rows.filter(row=>(row.logbook_id&&row.book_no)||!gone.has(String(row.assetId)));
+}
 // The batch's saved LMV cards: LMV cards of its site, date and shift.
 export async function batchLmvRecords(client,batch){
  const {rows}=await client.query(`SELECT id,book_no,book_type,data,revision FROM mis_log_books WHERE book_type='lmv' AND book_date=$1 AND deleted_at IS NULL AND ${await activeBatchBooks(client)} ORDER BY id`,[batch.report_date]);
@@ -86,7 +94,7 @@ export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords
  assets??=await equipmentAssets(client);
  vlbRecords??=await activeVlbCards(client,batch);
  lmvRecords??=await batchLmvRecords(client,batch);
- fleet??=batchStage(batch)==='vlb_open'?[]:await fleetRows(client,batch);
+ fleet??=batchStage(batch)==='vlb_open'?[]:elbFleetRows(await fleetRows(client,batch),assets,batch);
  elbRecords??=await batchElbRecords(client,batch);
  let pulse={error:pulseRows?.error?String(pulseRows.error.message||pulseRows.error):'Pulse-1 was not read for this page.'};
  if(Array.isArray(pulseRows?.rows)){
@@ -126,6 +134,7 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
    fleet=await fleetRows(client,batch);
   }
  }
+ fleet=elbFleetRows(fleet,assets,batch);
  const report=stage==='vlb_open'?null:machineReportRows(fleet,elb);
  const shiftSummaries=new Map([...(report?.loaders||[]),...(report?.others||[])].map(row=>[row.assetId,row]));
  for(const row of fleet)row.shiftSummary=shiftSummaries.get(row.assetId);
