@@ -64,7 +64,7 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  // An open batch never stops a user (owner, 19 Nov 2026): VLB, LMV and ELB cards show Edit
  // while that stage is open, whoever created or reopened the batch.
  const canEditCard=(record,kind)=>kind==='equipment'
-  ? !elbLocked&&viewed.canEditSavedFleet===true&&(!record.data?.operatorSplit||record.data.operatorSplit.mode==='shared')
+  ? !elbLocked&&viewed.canEditSavedFleet===true&&!record.data?.operatorSplit
   : kind==='dlb'?!dlbLocked&&viewed.canEditSavedFleet===true:!cardsLocked(kind);
  const editingCard=(record,kind)=>inlineCard?.batchId===viewed.id&&inlineCard?.id===record.id&&inlineCard?.kind===kind;
  const editCard=(record,kind,field)=>{
@@ -94,10 +94,13 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
   const response=await fetch(url,{method,signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   const data=await response.json();if(!response.ok)throw Error(data.error||'Could not read VLB batches.');return data;
  };
+ const rememberedSiteResolved=useRef(false);
  useEffect(()=>{const controller=new AbortController();
-  read(entryMode&&entryKind==='lmv'?'/api/log-books/options':'/api/log-books/options?view=batch-picker&siteBatchEdit=1',{signal:controller.signal}).then(async masters=>{
+  rememberedSiteResolved.current=false;
+  const pickerUrl='/api/log-books/options?view=batch-picker';
+  read(entryMode&&entryKind==='lmv'?pickerUrl:pickerUrl+'&siteBatchEdit=1',{signal:controller.signal}).then(async masters=>{
    const data=entryMode&&entryKind==='lmv'
-    ?await withLmvEntrySite(masters,session,path=>read(path,{signal:controller.signal}))
+    ?await withLmvEntrySite(masters,session)
     :masters;
    if(controller.signal.aborted)return;
    setOptions(data);
@@ -126,13 +129,24 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  // both authorized lists arrive, then let the normal picker fetch its details.
  useEffect(()=>{
   if(!entryMode||!options||!batchStatusReady)return;
-  const key='vlb-entry-handoff:'+String(session.login||session.name||'');let id='';
-  try{id=sessionStorage.getItem(key)||'';if(id)sessionStorage.removeItem(key)}catch{}
+  const user=String(session.login||session.name||'');
+  const key='vlb-entry-handoff:'+user;let id='',remembered='';
+  try{
+   id=sessionStorage.getItem(key)||'';
+   if(id)sessionStorage.removeItem(key);
+   else if(entryKind==='lmv'&&!rememberedSiteResolved.current)remembered=sessionStorage.getItem('vlb-entry-batch:'+user)||'';
+  }catch{}
+  rememberedSiteResolved.current=true;
+  if(!id&&remembered){
+   const batch=batches.find(row=>row.id===remembered);
+   const site=batch&&options.sites?.find(value=>canonicalSiteName(value)===canonicalSiteName(batch.site));
+   if(site)setSelection(current=>current.site?current:{...current,site});
+  }
   if(!id)return;
   const batch=batches.find(row=>row.id===id),site=batch&&options.sites?.find(value=>canonicalSiteName(value)===canonicalSiteName(batch.site));
   if(!batch||!site){setError('The selected batch is no longer available for your account. Select an available site and batch.');return}
   setSelection({site,date:batch.report_date,shift:batch.shift});
- },[entryMode,options,batchStatusReady,batches,session.login,session.name]);
+ },[entryMode,entryKind,options,batchStatusReady,batches,session.login,session.name]);
  // The 10 s board refresh (list, open batch, preview) runs only while the tab is visible,
  // and once at the moment it becomes visible again.
  useEffect(()=>{const tick=()=>{if(document.visibilityState!=='hidden')setRefresh(n=>n+1)};const timer=setInterval(tick,10000);document.addEventListener('visibilitychange',tick);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick)}},[]);
