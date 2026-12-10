@@ -82,8 +82,8 @@ async function details(client,batch,req){
  const scanIds=records.map(record=>record.data?.scanCardId).filter(id=>uuid(id));
  const scanTable=scanIds.length&&(await client.query("SELECT to_regclass('mis_scan_cards') AS name")).rows[0]?.name;
  if(scanTable){
-  const scans=(await client.query('SELECT id,filename,raw_fields FROM mis_scan_cards WHERE id=ANY($1::uuid[])',[scanIds])).rows;
-  const sources=new Map(scans.map(scan=>[String(scan.id),scan.raw_fields?.entrySource||(/scanner|page-\d+\.png/i.test(scan.filename||'')?'scan':'upload')]));
+  const scans=(await client.query("SELECT id,filename,raw_fields->>'entrySource' AS entry_source FROM mis_scan_cards WHERE id=ANY($1::uuid[])",[scanIds])).rows;
+  const sources=new Map(scans.map(scan=>[String(scan.id),scan.entry_source||(/scanner|page-\d+\.png/i.test(scan.filename||'')?'scan':'upload')]));
   records=records.map(record=>record.data?.scanCardId?{...record,data:{...record.data,scanEntrySource:record.data.scanEntrySource||sources.get(String(record.data.scanCardId))||'upload'}}:record);
  }
  records=await withVlbTripHandovers(client,records);
