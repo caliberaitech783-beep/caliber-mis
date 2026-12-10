@@ -8,6 +8,7 @@ import {scopeHash} from '../services/log-book-deletion-scope.mjs';
 import {deletionPhone,deletionRecipient} from '../rules/deletion-otp-routing.mjs';
 const deletionSites=m=>m.target?[m.target.batch.site]:m.batches?m.batches.map(b=>b.original.site):m.original?.site?[m.original.site]:[];
 import {decodeScanRow} from '../rules/scan-text-storage.mjs';
+import {otherSiteSameShift,otherSiteSameShiftMessage} from '../rules/driver-one-site-per-shift.mjs';
 
 const uuid=v=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v||'');
 const digest=(id,otp)=>createHash('sha256').update(`${id}:${otp}`).digest('hex');
@@ -113,6 +114,9 @@ export function registerVlbBatchDeletions(app,{pool,protect,handle,ensure,sendOt
   for(const r of items){
    const current=(await c.query('SELECT deleted_at,data,revision FROM mis_log_books WHERE id=$1 FOR UPDATE',[r.id])).rows[0];
    if(!current?.deleted_at||current.revision!==r.revision+1||scopeHash(current.data)!==scopeHash(r.data))fail('A retained card changed or is missing. Nothing was restored.');
+   // One person, one site per date and shift (server/rules/driver-one-site-per-shift.mjs): while this batch was deleted,
+   // a person of it may have been saved at another site in the same shift. A restore would put him on two sites.
+   {const elsewhere=await otherSiteSameShift(c,current.data,r.id);if(elsewhere)fail(otherSiteSameShiftMessage(elsewhere,current.data)+' Nothing was restored.',409);}
    await c.query('UPDATE mis_log_books SET deleted_at=NULL,revision=revision+1 WHERE id=$1',[r.id]);
    await c.query('UPDATE mis_vlb_batch_entries SET snapshot=(SELECT to_jsonb(l) FROM mis_log_books l WHERE l.id=$2) WHERE batch_id=$1 AND logbook_id=$2',[b.id,r.id]);
   }

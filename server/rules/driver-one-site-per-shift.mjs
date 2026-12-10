@@ -59,12 +59,34 @@ function samePerson(data,other){
   (id&&id===otherId)||(code&&code===otherCode)||(employeeNumber(code)&&employeeNumber(code)===employeeNumber(otherCode))));
 }
 
+// Two sites saving the same person in the same instant (10 Dec 2026): each save reads before the other has committed,
+// so both would find "no other card". Each save therefore holds the person for its date and batch shift until its own
+// transaction ends, and the second one reads only after the first has finished. It never waits inside the database (no
+// deadlock with the batch locks): it asks, and asks again for about three seconds, then tells the user to save again.
+// A shared dummy ID is on many cards at once and is never held.
+export const PERSON_BUSY='This driver / operator is being saved on another card at this moment. Save this card again.';
+const HOLD_TRIES=25,HOLD_PAUSE_MS=120;
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function holdPeople(client,data,shift){
+ const date=text(data.bookDate).slice(0,10);
+ const keys=[...new Set(people(data).filter(([,code])=>!isDummyEmployeeId(code,{date})).map(([id,code])=>employeeNumber(code)||(code?'code:'+code:'id:'+id)))].sort();
+ for(const key of keys){
+  for(let attempt=1;;attempt++){
+   const result=await client.query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS held',[`one-site-per-shift|${key}|${date}|${shift}`]);
+   if(result?.rows?.[0]?.held!==false)break;
+   if(attempt>=HOLD_TRIES)throw Object.assign(new Error(PERSON_BUSY),{status:409});
+   await pause(HOLD_PAUSE_MS);
+  }
+ }
+}
+
 /** The saved card of another site, same date and (batch) shift, that shares a person with `data`; null when there is none. */
 export async function otherSiteSameShift(client,data,recordId=null){
  const site=canonicalSiteName(data?.location),duty=cardDutyShift(data||{});
  const who=people(data);
  if(!site||!duty.code||duty.conflict||!who.length||!text(data?.bookDate))return null;
  const ids=who.map(([id])=>id).filter(Boolean),codes=who.map(([,code])=>code).filter(Boolean),numbers=[...new Set(codes.map(employeeNumber).filter(Boolean))];
+ await holdPeople(client,data,batchShift(duty.code));
  const {rows}=await withoutRowSecurityRequest(()=>activeBookReader(client).query(OTHER_CARDS_SQL,[text(data.bookDate).slice(0,10),recordId==null||recordId===''?null:String(recordId),ids,codes,numbers]));
  for(const row of rows){
   const other=row.data||{},otherSite=canonicalSiteName(other.location),otherDuty=cardDutyShift(other);
@@ -74,6 +96,17 @@ export async function otherSiteSameShift(client,data,recordId=null){
    name:text(other.employeeName)||text(data.employeeName),caliberId:text(other.caliberId)||text(data.caliberId)};
  }
  return null;
+}
+
+/**
+ * Refuses (409) a card that would put a person on cards of two sites in one shift. EVERY code path that puts a person,
+ * a date, a shift or a site on a saved card, or brings a deleted card back, runs the rule: the card save through
+ * resolveLogBookData, the others through this. test/one-site-per-shift-every-door.test.mjs lists every statement that
+ * writes mis_log_books and fails when a new one appears, so a new door cannot be added without deciding about this rule.
+ */
+export async function assertOneSitePerShift(client,data,recordId=null){
+ const elsewhere=await otherSiteSameShift(client,data,recordId);
+ if(elsewhere)throw Object.assign(new Error(otherSiteSameShiftMessage(elsewhere,data)),{status:409});
 }
 
 export function otherSiteSameShiftMessage(found,data){
