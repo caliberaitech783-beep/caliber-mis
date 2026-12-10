@@ -38,6 +38,7 @@ export const VLB_TWO_STAGE_SCHEMA=`
   batch_id UUID NOT NULL REFERENCES mis_vlb_batches(id),asset_id BIGINT NOT NULL,door TEXT NOT NULL,equipment_name TEXT NOT NULL DEFAULT '',equipment_group TEXT NOT NULL DEFAULT '',
   trips INTEGER NOT NULL DEFAULT 0,source_cards INTEGER NOT NULL DEFAULT 0,shift_status TEXT CHECK(shift_status IN ('working','working_partial_breakdown','breakdown','maintenance','no_operator','not_in_use')),
   draft JSONB,logbook_id BIGINT REFERENCES mis_log_books(id),saved_at TIMESTAMPTZ,saved_by TEXT,skipped BOOLEAN NOT NULL DEFAULT FALSE,PRIMARY KEY(batch_id,asset_id));
+ CREATE INDEX IF NOT EXISTS mis_vlb_batch_fleet_logbook ON mis_vlb_batch_fleet(logbook_id) WHERE logbook_id IS NOT NULL;
  CREATE TABLE IF NOT EXISTS mis_elb_batch_entries(
   batch_id UUID NOT NULL REFERENCES mis_vlb_batches(id),logbook_id BIGINT PRIMARY KEY REFERENCES mis_log_books(id),snapshot JSONB NOT NULL);
  CREATE INDEX IF NOT EXISTS mis_elb_batch_entries_batch ON mis_elb_batch_entries(batch_id);
