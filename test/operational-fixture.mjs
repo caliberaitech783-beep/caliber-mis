@@ -12,7 +12,7 @@ export async function prepareVlbFixture(db,input={},login='test-admin'){
  await db.query('INSERT INTO mis_vlb_batches(id,name,site,book_date,shift,sequence,created_by,creator_login,request_key,continuous_entry,saved_lock_policy) VALUES($1,$2,$3,$4,$5,1,NULL,$6,$7,TRUE,TRUE)',[randomUUID(),'FIXTURE/'+site+'/'+date+'/'+shift,site,date,shift,login,randomUUID()]);
 }
 export async function extendOperationalScanFixture(db){
- await db.exec(`CREATE TABLE IF NOT EXISTS mis_log_books(id BIGINT PRIMARY KEY,book_date DATE);
+ await db.exec(`CREATE TABLE IF NOT EXISTS mis_log_books(id BIGINT PRIMARY KEY,book_date DATE,deleted_at TIMESTAMPTZ,data JSONB DEFAULT '{}',book_type TEXT,site TEXT,created_at TIMESTAMPTZ);
  ALTER TABLE mis_scan_batches ADD COLUMN IF NOT EXISTS expected_context JSONB DEFAULT '{"bookDate":"2026-12-01"}';
  ALTER TABLE mis_scan_cards ADD COLUMN IF NOT EXISTS draft JSONB DEFAULT '{}';
  ALTER TABLE mis_scan_cards ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT '2026-12-01T00:00:00Z';

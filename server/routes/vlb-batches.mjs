@@ -1,4 +1,6 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {ACTIVE_VLB_ENTRY_FROM,ACTIVE_VLB_ENTRY_FILTER,readVlbCardCounts,readVlbBatchListCounts} from '../rules/vlb-card-counts.mjs';
+import {BATCH_HR_GATE_SCHEMA,hrGateState,requestHrGateOtp,verifyHrGateOtp} from '../rules/batch-hr-gate.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {registerVlbBatchDeletions} from './vlb-batch-deletions.mjs';
 import {withVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
@@ -14,14 +16,14 @@ import {createBreakdownRowsPrefetchCache,lockedReadHours} from '../../shared/bre
 import {jsonEntityTag,requestEtagMatches} from '../services/response-etag.mjs';
 import {withoutRowSecurityRequest} from '../services/row-security.mjs';
 import {vlbBatchActor,batchPmAtSite} from '../rules/vlb-batch-access.mjs';
-import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
+import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,markShiftCardOrder,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
 import {twoStageEnabled,batchStage,FLEET_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../rules/batch-machine-answers.mjs';
 import {consumeApprovalOtp,liveApprovalOtps,publicApprovalOtp} from '../services/vlb-approval-otp.mjs';
 import {batchStageWaits} from '../rules/vlb-batch-queue.mjs';
 import {previousBatchScope,batchOrderBlock} from '../../shared/vlb-batch-order.mjs';
 import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
-import {batchLockPause,batchLocksPaused,batchLockPauseNote} from '../../shared/batch-lock-pause.mjs';
+import {batchStagesFree as batchLocksPaused,batchStagesFreeInfo} from '../../shared/batch-modules-together.mjs';
 export {VLB_BATCH_SCHEMA} from '../rules/vlb-batch-policy.mjs';
 const uuid=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value||'');
 const fail=batchFail;
@@ -35,7 +37,7 @@ const mayUnlockVlb=(batch,actor)=>actor.admin||actor.mis||isOwner(batch,actor)||
 // While locking is paused Close batch advances every required book stage before closing.
 const canClose=(batch,actor,twoStage)=>!batch.closed_at&&(!twoStage||batchLocksPaused()||batchStage(batch)==='elb_open')&&mayClose(batch,actor,twoStage);
 async function eligible(client,selection){
- const {rows}=await client.query(`SELECT l.id,l.book_no,l.book_type,l.site,l.book_date::text,l.data,l.revision,l.created_by,l.created_at
+ const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.site,l.book_date::text,l.data,l.revision,l.created_by,l.created_at
  FROM mis_log_books l WHERE l.book_type='vehicle' AND l.deleted_at IS NULL AND l.book_date=$1
  AND NOT EXISTS(SELECT 1 FROM mis_vlb_batch_entries e WHERE e.logbook_id=l.id) ORDER BY l.id FOR UPDATE OF l`,[selection.date]);
  return rows.filter(r=>canonicalSiteName(r.site)===selection.site&&vlbRecordShift(r.data)===selection.shift);
@@ -76,7 +78,7 @@ async function details(client,batch,req){
  // does not pass through the card form (Pulse BD hours repair, 18 Nov 2026) raised the card's
  // revision and left the snapshot's behind, so every later save from the batch was refused with
  // "This log book changed or is unavailable" however often the user reloaded.
- let records=(await client.query(`SELECT e.snapshot,l.revision FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY e.logbook_id`,[batch.id])).rows.map(r=>({...r.snapshot,revision:r.revision})).filter(r=>operationalDate(r.data?.bookDate));
+ let records=(await activeBookReader(client).query(`SELECT e.snapshot,l.revision FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY e.logbook_id`,[batch.id])).rows.map(r=>({...r.snapshot,revision:r.revision})).filter(r=>operationalDate(r.data?.bookDate));
  const scanIds=records.map(record=>record.data?.scanCardId).filter(id=>uuid(id));
  const scanTable=scanIds.length&&(await client.query("SELECT to_regclass('mis_scan_cards') AS name")).rows[0]?.name;
  if(scanTable){
@@ -98,7 +100,7 @@ async function details(client,batch,req){
  const owner=isOwner(batch,req.batchActor);
  // "Present — 0 trips" entries of this site, date and shift (shared/vlb-zero-trip-entries.mjs).
  const zeroTripEntries=await readVlbZeroTripEntries(client,batch);
- return {...batch,canEditSavedFleet:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),created_by:creator(batch),trialExpired,records,lmvRecords,zeroTripEntries,canLockLmv:!stageInfo.stageWait&&stageInfo.stage==='lmv_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lmvLockBlockers?.length,canLockDlb:!stageInfo.stageWait&&stageInfo.stage==='dlb_open'&&(owner||req.batchActor.admin)&&!trialExpired,entry_count:records.length,requests,audit,approvalOtps,...stageInfo,canLockVlb:stageInfo.twoStage&&stageInfo.stage==='vlb_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lockBlockers.length,canUnlockVlb:stageInfo.twoStage&&['lmv_open','dlb_open','elb_open'].includes(stageInfo.stage)&&mayUnlockVlb(batch,req.batchActor),canEnterFleet:!stageInfo.stageWait&&stageInfo.twoStage&&stageInfo.stage==='elb_open'&&!trialExpired&&mayEnterFleet(batch,req.batchActor),canContinue:!trialExpired&&!batch.closed_at&&(!stageInfo.twoStage||stageInfo.stage==='vlb_open'||batchLocksPaused()),lockPaused:Boolean(stageInfo.twoStage)&&batchLocksPaused(),lockPause:{...batchLockPause(),note:batchLockPauseNote(batchLockPause())},canClose:!stageInfo.stageWait&&canClose(batch,req.batchActor,stageInfo.twoStage),canRequestReopen:Boolean(batch.closed_at),canReopen:Boolean(batch.closed_at&&(req.batchActor.admin||req.batchActor.pm||req.batchActor.mis)),approvalExpired:false};
+ return {...batch,canEditSavedFleet:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),created_by:creator(batch),trialExpired,records,lmvRecords,zeroTripEntries,canLockLmv:!stageInfo.stageWait&&stageInfo.stage==='lmv_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lmvLockBlockers?.length,canLockDlb:!stageInfo.stageWait&&stageInfo.stage==='dlb_open'&&(owner||req.batchActor.admin)&&!trialExpired,entry_count:records.length,requests,audit,approvalOtps,...stageInfo,canLockVlb:stageInfo.twoStage&&stageInfo.stage==='vlb_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lockBlockers.length,canUnlockVlb:stageInfo.twoStage&&['lmv_open','dlb_open','elb_open'].includes(stageInfo.stage)&&mayUnlockVlb(batch,req.batchActor),canEnterFleet:!stageInfo.stageWait&&stageInfo.twoStage&&stageInfo.stage==='elb_open'&&!trialExpired&&mayEnterFleet(batch,req.batchActor),canContinue:!trialExpired&&!batch.closed_at&&(!stageInfo.twoStage||stageInfo.stage==='vlb_open'||batchLocksPaused()),lockPaused:Boolean(stageInfo.twoStage)&&batchLocksPaused(),lockPause:batchStagesFreeInfo(),canClose:!stageInfo.stageWait&&canClose(batch,req.batchActor,stageInfo.twoStage),canRequestReopen:Boolean(batch.closed_at),canReopen:Boolean(batch.closed_at&&(req.batchActor.admin||req.batchActor.pm||req.batchActor.mis)),approvalExpired:false};
 }
 // One read shared by callers that arrive together and reused for ttlMs. clear() drops the
 // copy, and a read already running when clear() is called is not handed to later callers.
@@ -154,6 +156,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    // If that table cannot be made, batches still work: the line is then simply not written.
    await batchEvents()?.ensure().catch(()=>{});
    await pool.query(BATCH_MACHINE_ANSWER_SCHEMA);
+   await pool.query(BATCH_HR_GATE_SCHEMA);
   })().catch(e=>{ready=null;throw e}));
  };
  const handle=(fn,allowSiteEditor=false)=>async(req,res,next)=>{try{
@@ -231,8 +234,8 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   })):undefined;
   const open=rows.find(b=>!b.closed_at&&(isOwner(b,req.batchActor)||batchLogin(creator(b))===req.batchActor.login));
   const openBatch=open?(siteAllowed(req.logBookScope,open.site)?{...open,...counts.get(open.id),created_by:creator(open),stageWait:waits.get(open.id)||'',canClose:!waits.has(open.id)&&canClose(open,req.batchActor,twoStage)}:{id:open.id,restricted:true}):null;
-  const lockPause=batchLockPause();
-  res.json({twoStage,lockPause:{...lockPause,note:batchLockPauseNote(lockPause)},batches,openBatchStatuses,openBatch:openBatch&&!openBatch.restricted?{...openBatch,stage:twoStage?batchStage(openBatch):(openBatch.closed_at?'closed':'open')}:openBatch,actor:{login:req.batchActor.login,mis:req.batchActor.mis,pm:req.batchActor.pm,canCreate:req.batchActor.canCreate,admin:req.batchActor.admin}});
+  const lockPause=batchStagesFreeInfo();
+  res.json({twoStage,lockPause,batches,openBatchStatuses,openBatch:openBatch&&!openBatch.restricted?{...openBatch,stage:twoStage?batchStage(openBatch):(openBatch.closed_at?'closed':'open')}:openBatch,actor:{login:req.batchActor.login,mis:req.batchActor.mis,pm:req.batchActor.pm,canCreate:req.batchActor.canCreate,admin:req.batchActor.admin}});
  }));
  app.get('/api/vlb-batches/approvals',...protect,handle(async(req,res)=>{
   const rows=(await pool.query('SELECT r.*,b.name,b.site,b.book_date::text AS report_date,b.shift,b.closed_at,b.closure_revision AS current_revision FROM mis_vlb_reopen_requests r JOIN mis_vlb_batches b ON b.id=r.batch_id WHERE b.archived_at IS NULL AND b.book_date>=$$2026-11-01$$ AND r.withdrawn_at IS NULL ORDER BY r.requested_at DESC')).rows;
@@ -245,7 +248,9 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   const previousShift=await previousShiftBlock(pool,selection);
   const records=await eligible(pool,selection);
   const sequence=Number((await pool.query('SELECT COALESCE(MAX(sequence),0)+1 AS n FROM mis_vlb_batches WHERE site=$1 AND book_date=$2 AND shift=$3',[selection.site,selection.date,selection.shift])).rows[0].n);
-  res.json({selection,records,name:existingBatch?.name||vlbBatchName(selection,sequence),existingBatch,...blocker,previousShift});
+  // MIS at most 10 days ahead of HR (shared/batch-hr-gate.mjs): the days a new batch still waits for.
+  const hrGate=existingBatch?null:await hrGateState(pool,selection);
+  res.json({selection,records,name:existingBatch?.name||vlbBatchName(selection,sequence),existingBatch,...blocker,previousShift,hrGate:hrGate?.waiting.length?hrGate:null});
  }));
  app.get('/api/vlb-batches/:id/card-counts',...protect,editRoute(async(req,res)=>{
   const batch=await visible(pool,req.params.id,req);
@@ -279,6 +284,8 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    if(creationBlocker)fail(creationBlocker);
    const previousShift=await previousShiftBlock(client,selection);
    if(previousShift)fail(previousShift.message);
+   const hrGate=await hrGateState(client,selection);
+   if(hrGate.waiting.length)fail(hrGate.message,423);
    if(!twoStageEnabled()&&!req.batchActor.admin&&(await client.query('SELECT id FROM mis_vlb_batches WHERE (lower(COALESCE(creator_login,created_by))=$1 OR lower(amendment_by)=$1) AND book_date>=$$2026-11-01$$ AND closed_at IS NULL AND archived_at IS NULL',[user])).rows.length)fail('Close the previous batch before creating a new batch.');
    const workOrderId=String(req.body.workOrderId||'');
    if(workOrderId){
@@ -303,6 +310,15 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    return details(client,batch,req);
   },{site:selection.site,bookDate:selection.date,shift:selection.shift});res.status(repeated?200:201).json(result);
  }));
+ // The OTP of Mohit Chadda / Manish Chadda that lets the days HR has not verified pass for new batches of the site.
+ app.post('/api/vlb-batches/hr-gate/otp',...protect,handle(async(req,res)=>{
+  if(!req.batchActor.canCreate)fail('Only an authorized MIS user can create a batch.',403);
+  const selection=vlbBatchSelection(req.body);requireLogBookSite(req.logBookScope,selection.site);
+  res.json(await requestHrGateOtp(pool,{site:selection.site,date:selection.date,reason:req.body.reason,login:req.batchActor.login,name:req.session?.name,deliver:approvalOtp.deliver||null}));
+ }));
+ app.post('/api/vlb-batches/hr-gate/otp/verify',...protect,handle(async(req,res)=>{
+  res.json(await verifyHrGateOtp(pool,{id:req.body.id,otp:req.body.otp,login:req.batchActor.login,siteAllowed:site=>siteAllowed(req.logBookScope,site)}));
+ }));
  app.post('/api/vlb-batches/:id/close',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
   if(!mayClose(batch,req.batchActor))fail(twoStageEnabled()?'Only the active batch owner or an MIS administrator can close this batch.':'Only the active batch owner can close this batch.',403);
   if(batch.closed_at)return;
@@ -317,6 +333,12 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled()});
   await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});
  });tellHr();res.json(await actionAnswer(req));}));
+ // Owner, 7 Dec 2026 (Sl. No. 7): which card of a vehicle was first and which second in this shift (shared/shift-card-order.mjs).
+ app.post('/api/vlb-batches/:id/card-order',...protect,handle(async(req,res)=>{await batchTransaction(req,async(client,batch)=>{
+  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before marking the order of its cards.',409);
+  if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin&&!req.batchActor.mis)fail('Only the batch owner, an MIS user or an MIS administrator marks the order of the cards.',403);
+  await markShiftCardOrder(client,batch,req.body||{},req.batchActor.login);
+ });res.json(await actionAnswer(req));}));
  app.post('/api/vlb-batches/:id/lock-vlb',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
   if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin)fail('Only the active batch owner can lock VLB for this batch.',403);
   await lockVlb(client,batch,req.batchActor.login,{pulseRows});

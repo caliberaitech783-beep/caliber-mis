@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // A change HR Pulse makes to trip card attendance is made here, with an OTP (owner, 27 Nov 2026).
 // Rules: shared/hr-attendance-change.mjs. HR Pulse calls these with the user's Pulse HR grant (requireHrAttendance):
 //   POST /api/integrations/hr/attendance/change         {site,date,shift,employeeId,mark,reason,start?,end?} → the OTP goes to RHR;
@@ -16,11 +17,11 @@ import {HR_PRESENT_KIND,HR_PRESENT_REASON,HR_TIME_MARKS,HR_CHANGE_FROM,marksOfTr
 import {ATTENDANCE_LOCKED_SQLSTATE,approversFor,siteKey,siteLabel,siteRegion} from '../../shared/attendance-approval.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
-import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
+import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames,correctionScheme} from '../../shared/roster-correction.mjs';
+import {moneyRupees} from '../../shared/decision-money.mjs';
 import {SHEET_CHANGE_MAX,SHEET_CHANGE_REASON_MIN,SHEET_CHANGE_SOURCE,SHEET_CHANGE_KINDS,sheetLineOps,sheetOpLines,sheetPresentRemarks,sheetChangeOtpText,sheetChangeMoney} from '../../shared/site-sheet-otp-change.mjs';
 import {sheetResultRecord,sheetResultFileName,sheetResultCaption} from '../../shared/site-sheet-change-result.mjs';
 import {hpcRate,monthDaysOf} from '../../shared/salary-calc.mjs';
-import {salaryRole} from '../../shared/salary-approval.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {sanctionResultLogins,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
@@ -154,20 +155,46 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const label=siteLabel(change.site),rhr=toPresent?[...CORRECTION_OTP_LOGINS]:approversFor(await approvers(),label,3),otpFrom=toPresent?CORRECTION_OTP_NAME:'RHR',minutes=toPresent?CORRECTION_OTP_MINUTES:OTP_TTL_MINUTES;
   if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.');
   // A request still waiting for its OTP on the same track (present / absent, or times) is replaced by this one.
-  const waiting=(await pool.query(`SELECT id,requested_at FROM mis_hr_attendance_changes WHERE ${DUTY} AND status='sent' AND mark=ANY($5::text[]) ORDER BY requested_at DESC LIMIT 1`,[...dutyArgs(change),marksOfTrack(change.mark)])).rows[0];
+  const waiting=(await activeBookReader(pool).query(`SELECT id,requested_at FROM mis_hr_attendance_changes WHERE ${DUTY} AND status='sent' AND mark=ANY($5::text[]) ORDER BY requested_at DESC LIMIT 1`,[...dutyArgs(change),marksOfTrack(change.mark)])).rows[0];
   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${otpFrom} less than a minute ago. Wait before asking again.`);
   const id=randomUUID(),otp=generateOtp(),by=lower(actor)||'hr-pulse',requestedName=clean(actorName,80)||by;
   const message=hrChangeOtpMessage({site:label,region:siteRegion(label),date:change.date,shift:change.shift,employeeId:person.employeeId,employeeName:person.name,mark:change.mark,start:change.start,end:change.end,requestedBy:requestedName,reason:change.reason,otp,minutes});
-  const delivery=await deliverOtp({logins:rhr,message,otp,eventKey:'hr-attendance-change-otp:'+id});
+  // What the change costs, for the one who gives the OTP and for HR Pulse's screen (owner, 7 Dec 2026: the person who decides
+  // must see the tentative profit or loss): one day at the person's own per-day rate. Duty times change no pay.
+  const side=toPresent?'loss':change.mark==='absent'||(change.mark==='card'&&state.live?.mark==='present')?'profit':'';
+  const pay=side?await dayPay(change.person,change.date.slice(0,7)):null;
+  const money=pay?`${correctionScheme(pay.scheme)}${pay.rate?` · Tentative ${side} to the company if passed: ${moneyRupees(pay.rate)} for 1 day (PF, OT and ex-gratia not counted)`:' · no salary line, so no amount'}`:'';
+  const delivery=await deliverOtp({logins:rhr,message:money?message+String.fromCharCode(10,10)+money:message,otp,eventKey:'hr-attendance-change-otp:'+id});
   if(!delivery?.sentTo?.length)throw fail(409,((toPresent?CORRECTION_OTP_NAME+' have':'RHR of '+label+' has')+' no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
   if(waiting)await pool.query("UPDATE mis_hr_attendance_changes SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
   const saved=(await pool.query(`INSERT INTO mis_hr_attendance_changes(id,site_key,site,book_date,shift,person,employee_id,employee_name,employee_record,mark,reason,requested_by,requested_name,sent_to,channels,otp_hash,expires_at,requested_at,start_time,end_time)
    VALUES($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *,book_date::text AS date`,
    [id,change.siteKey,label,change.date,change.shift,change.person,person.employeeId,person.name,person.record,change.mark,change.reason,by,requestedName,delivery.sentTo,delivery.channels||[],hashOtp(id,otp),toPresent?correctionExpiresAt(now()):otpExpiresAt(now()),iso(),change.start||null,change.end||null])).rows[0];
-  return publicChange(saved);
+  return {...publicChange(saved),...(pay?{money:{side,scheme:correctionScheme(pay.scheme),rate:pay.rate}}:{})};
+ }
+ // The person's scheme and per-day rate of the month, from the salary master; null when it cannot be read.
+ async function dayPay(number,month){
+  try{
+   if(!await hasTable(pool,'mis_salary_master'))return null;
+   const row=(await pool.query('SELECT scheme,skill,fixed_salary AS fixed FROM mis_salary_master WHERE employee_number=$1',[String(number)])).rows[0];
+   if(!row)return {scheme:'',rate:0};
+   const days=monthDaysOf(month),rate=row.scheme==='HPC'?Number(hpcRate(row.skill,month))||0:days?Number(row.fixed)/days:0;
+   return {scheme:row.scheme,rate:rate>0?Math.round(rate*100)/100:0};
+  }catch(error){return null;}
  }
 
  // The OTP entered in HR Pulse. Right: the change is made in Pulse-II; wrong: counted, five at most.
+ // Cancel a waiting request (owner, 7 Dec 2026): the OTP stops working at once. Nothing was changed before the OTP, so nothing is undone.
+ async function cancel({id,scope=null}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const row=(await pool.query('SELECT *,book_date::text AS date FROM mis_hr_attendance_changes WHERE id=$1',[id])).rows[0];
+  if(!row)throw fail(404,'This OTP request was not found.');
+  if(!siteAllowed(scope,row.site))throw fail(403,'This site is outside your assigned access.');
+  const gone=(await pool.query("UPDATE mis_hr_attendance_changes SET status='cancelled' WHERE id=$1 AND status='sent' RETURNING id",[id])).rows[0];
+  if(!gone)throw fail(409,'This request is no longer waiting: it was used, replaced or cancelled already.');
+  return {...publicChange(row),status:'cancelled',cancelled:true};
+ }
  async function verify({id,otp,scope=null,actor}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
@@ -322,14 +349,13 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   return out;
  }
  const monthsOf=(from,to)=>{const out=[];for(let m=from.slice(0,7);m<=to.slice(0,7)&&out.length<24;){out.push(m);const [y,mo]=m.split('-').map(Number);m=mo===12?`${y+1}-01`:`${y}-${String(mo+1).padStart(2,'0')}`;}return out;};
- // The rates for the screen: only for a login that may see the site's salary (Office HR, RHR, Director, MIS administrator).
+ // The rates for the screen: for every login that may open the site (owner, 7 Dec 2026: "everybody will see the loss or profit
+ // on their screen ... the person who is taking the decision should know"). Until then only a login that saw the site's salary.
  async function sheetRates({site,ids,from,to,scope=null,session=null}){
   const place=clean(site,120);
   if(!siteKey(place)||!realDate(from)||!realDate(to)||to<from)throw fail(400,'Choose the site and the dates.');
   if(!siteAllowed(scope,place))throw fail(403,'This site is outside your assigned access.');
   if(!Array.isArray(ids)||ids.length>SHEET_MAX_PEOPLE)throw fail(400,`Ask for up to ${SHEET_MAX_PEOPLE} employees at a time.`);
-  const role=salaryRole(await approvers(),lower(session?.login||session?.name),siteLabel(place),isMisAdministrator(session));
-  if(!role.view)return {allowed:false,rates:{}};
   await ensure();
   return {allowed:true,rates:await dayRates(pool,ids.map(id=>personToken(id)),monthsOf(from,to))};
  }
@@ -438,12 +464,10 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const duty=i=>[rows[i].person,rows[i].date,rows[i].shift].join('|'),sides=new Map();
   changes.forEach((change,i)=>{if(change.kind==='away')sides.set(duty(i),(sides.get(duty(i))||new Set()).add(change.where));});
   const listed=changes.map((change,i)=>change.kind==='away'?{...change,paired:sides.get(duty(i)).size===2}:change);
-  const role=salaryRole(await approvers(),lower(session?.login||session?.name),siteLabel(place),isMisAdministrator(session));
-  if(!role.view)return {money:false,changes:listed};
   const rates=await dayRates(pool,rows.map(r=>r.person),[...new Set(rows.map(r=>r.date.slice(0,7)))]);
   return {money:true,changes:listed.map((change,i)=>({...change,rate:rates[rows[i].person]?.[change.date.slice(0,7)]||0}))};
  }
- return {sheetRequest,sheetVerify,sheetList,sheetRates,request,verify,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
+ return {sheetRequest,sheetVerify,sheetList,sheetRates,request,verify,cancel,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
 }
 
 // requireHr: the Pulse HR grant check (requireHrAttendance()); it sets req.logBookScope and req.securitySession.
@@ -461,6 +485,13 @@ export function registerHrAttendanceChange(app,{changes,requireHr}){
   req.audit={eventType:'Approval',module:'Attendance from HR Pulse',action:'Attendance changed from HR Pulse with OTP',targetType:'Duty',targetReference:clean(req.body?.id,60),details:{hrUser:who.actor}};
   const done=await changes.verify({id:req.body?.id,otp:req.body?.otp,scope:req.logBookScope,actor:who.actor});
   req.audit.targetReference=clean([done.site,done.date,done.shift,done.employeeId].join(' '),160);req.audit.details={...req.audit.details,mark:done.mark,reason:done.reason,otpFrom:done.sentTo};
+  res.json(done);
+ }));
+ app.post('/api/integrations/hr/attendance/change/cancel',requireHr,wrap(async(req,res)=>{
+  const who=actorOf(req);
+  req.audit={eventType:'Approval',module:'Attendance from HR Pulse',action:'Cancel a waiting attendance change OTP request',targetType:'Duty',targetReference:clean(req.body?.id,60),details:{hrUser:who.actor}};
+  const done=await changes.cancel({id:req.body?.id,scope:req.logBookScope});
+  req.audit.targetReference=clean([done.site,done.date,done.shift,done.employeeId].join(' '),160);req.audit.details={...req.audit.details,mark:done.mark,reason:done.reason};
   res.json(done);
  }));
  app.get('/api/integrations/hr/attendance/changes',requireHr,wrap(async(req,res)=>{

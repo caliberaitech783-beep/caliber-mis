@@ -59,11 +59,11 @@ test('two cards under one dummy ID are different drivers, except for the second 
 
 test('a dummy ID may drive several vehicles in one shift without the driver HMR limit; the vehicle limit stays',async()=>{
  const others=[{id:1,book_no:'VLB-1',site:'Jayant OC',asset_id:2,data:{bookShiftCode:'S1',openingHmr:0,closingHmr:8}},{id:2,book_no:'VLB-2',site:'Jayant OC',asset_id:3,data:{bookShiftCode:'S1',openingHmr:0,closingHmr:8}}];
- const client={query:async sql=>({rows:/asset_id,data FROM mis_log_books/.test(sql)?others:[]})};
+ const client={query:async sql=>({rows:/asset_id,data FROM/.test(sql)?others:[]})};
  const data={assetId:1,location:'Jayant OC',bookDate:'2026-11-15',bookShiftCode:'S1',shiftHours:8,employeeId:77,openingHmr:0,closingHmr:8};
  await assert.rejects(()=>assertCombinedShiftMeters(client,'vehicle',{...data,caliberId:'CMPL3228'}),error=>error.details?.code==='driver_shift_hmr_limit');
  await assertCombinedShiftMeters(client,'vehicle',{...data,caliberId:'CMLL8856'});
- const sameVehicle={query:async sql=>({rows:/asset_id,data FROM mis_log_books/.test(sql)?[]:[{id:3,book_no:'VLB-3',site:'Jayant OC',data:{bookShiftCode:'S1',openingHmr:0,closingHmr:8}}]})};
+ const sameVehicle={query:async sql=>({rows:/asset_id,data FROM/.test(sql)?[]:[{id:3,book_no:'VLB-3',site:'Jayant OC',data:{bookShiftCode:'S1',openingHmr:0,closingHmr:8}}]})};
  await assert.rejects(()=>assertCombinedShiftMeters(sameVehicle,'vehicle',{...data,caliberId:'CMLL8856'}),error=>error.details?.code==='shift_hmr_limit');
 });
 

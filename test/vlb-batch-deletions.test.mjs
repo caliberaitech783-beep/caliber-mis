@@ -76,6 +76,12 @@ test('whole batch deletion retains images for 240 hours, releases scope, and res
  h.failSend();assert.equal((await h.send(restore.data)).status,503);h.failSend(false);
  assert.equal((await h.send(restore.data)).status,200);
  assert.equal((await h.send(restore.data)).data.alreadySent,true);
+ // Send the OTP again: once a minute, a new OTP, and the earlier one stops working.
+ const again=p=>h.call('vlb-batch-deletions/'+p.id+'/otp','POST',{approval:p.approval,deleteReplacement:true,again:true}),firstOtp=h.otp();
+ assert.equal((await again(restore.data)).status,429,'not within a minute');assert.equal(h.otp(),firstOtp);
+ await h.db.query("UPDATE mis_vlb_batch_deletions SET otp_requested_at=otp_requested_at-INTERVAL '2 minutes' WHERE id=$1",[restore.data.id]);
+ const resent=await again(restore.data);assert.equal(resent.status,200,JSON.stringify(resent.data));assert.equal(resent.data.again,true);assert.notEqual(resent.data.alreadySent,true);
+ assert.equal((await h.confirm(restore.data,{otp:firstOtp})).status,h.otp()===firstOtp?200:400,'the earlier OTP no longer works');
  assert.equal((await h.confirm(restore.data,{otp:'000000'})).status,400);
 
  // Force a restoration failure after replacement deletion: the whole transaction must roll back.
@@ -144,7 +150,7 @@ test('a deleted batch can be permanently deleted at once and never restored',asy
  assert.equal((await h.preview(old,'purge')).status,409);
  await h.recovery.cleanupExpired();
  assert.deepEqual(h.removed,['vehicle/'+card.scanId]);
- assert.equal((await h.call('vlb-batch-deletions')).data.batches.find(b=>b.id===old.id).can_restore,false);
+ assert.equal((await h.call('vlb-batch-deletions')).data.batches.some(b=>b.id===old.id),false,'purged batches and their counts leave the recovery list');
 });
 
 test('all deleted batches can be permanently deleted with one approval',async t=>{
@@ -161,7 +167,7 @@ test('all deleted batches can be permanently deleted with one approval',async t=
  for(const id of [a.id,b.id])assert.deepEqual((await h.db.query('SELECT data FROM mis_log_books WHERE id=$1',[id])).rows[0].data,{permanentlyDeleted:true});
  assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[live.id])).rows[0].deleted_at,null);
  assert.equal((await h.db.query('SELECT deleted_at FROM mis_vlb_batches WHERE id=$1',[kept.id])).rows[0].deleted_at,null);
- assert.equal((await h.preview({id:'all'},'purge-all')).status,409,'nothing left to erase');
+ assert.equal((await h.preview({id:'all'},'purge-all')).status,409,'nothing left to erase'); assert.deepEqual((await h.call('vlb-batch-deletions')).data.batches,[]);
 });
 
 test('an active batch and its cards can be permanently deleted in one approved step',async t=>{
@@ -267,4 +273,17 @@ test('PostgreSQL serializes concurrent restores and consumes one approval only',
  const attempts=await Promise.all([h.confirm(p),h.confirm(p)]);assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);
  assert.equal((await h.db.query('SELECT count(*)::int AS n FROM mis_vlb_batches WHERE deleted_at IS NULL')).rows[0].n,1);
  assert.equal((await h.db.query('SELECT count(*)::int AS n FROM mis_scan_cards')).rows[0].n,1);
+});
+
+test('manual LMV entries follow batch deletion, restoration and permanent erase without touching another shift or scanned LMV',async t=>{
+ const h=await setup(t),b=await h.create();await h.add(b,{scan:false});
+ const add=async(label,shift,scanned=false)=>(await h.db.query("INSERT INTO mis_log_books(book_no,book_type,site,book_date,data,created_by) VALUES($1,'lmv',$2,$3,$4,'alice') RETURNING *",[label,b.site,b.report_date,JSON.stringify({location:b.site,bookDate:b.report_date,bookShiftCode:shift,manualEntry:!scanned,...(scanned?{scanCardId:randomUUID()}:{}),door:'L1'})])).rows[0];
+ const manual=await add('LMV manual','S1'),other=await add('other shift','S2'),scan=await add('LMV scan','S1',true);
+ const preview=await h.preview(b);assert.equal(preview.status,200,JSON.stringify(preview.data));assert.ok(preview.data.manifest.target.records.some(r=>String(r.id)===String(manual.id)),'exact preview includes manual LMV');
+ await h.execute(b);
+ assert.ok((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[manual.id])).rows[0].deleted_at);
+ for(const row of [other,scan])assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[row.id])).rows[0].deleted_at,null);
+ await h.execute(b,'restore');assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[manual.id])).rows[0].deleted_at,null);
+ await h.execute(b,'erase');assert.deepEqual((await h.db.query('SELECT data FROM mis_log_books WHERE id=$1',[manual.id])).rows[0].data,{permanentlyDeleted:true});
+ for(const row of [other,scan])assert.equal((await h.db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[row.id])).rows[0].deleted_at,null);
 });

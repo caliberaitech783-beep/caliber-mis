@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {siteChoices} from '../../shared/report-filter-options.mjs';
 import {reconcileFleet,shiftForDate,validFleetDate,fleetShift,fleetAssetKind,fleetAssetAtShift,assetIdentity,IDLE_REASONS} from '../rules/fleet-reconciliation.mjs';
 import {attachTransferHistory} from '../../shared/equipment-transfer-history.mjs';
@@ -58,7 +59,7 @@ export function registerFleetReconciliation(app,{pool,protect,ensureBooks,pulseM
    if(!Array.isArray(breakdowns))throw Error('Invalid feed');
    const readAt=copy?mirrorReadAt(copy):Date.now();breakdownsReadAt=readAt?new Date(readAt).toISOString():null;
   }catch{throw Object.assign(Error('Pulse breakdown data is unavailable. Reconnect Pulse and retry; missing breakdown data is not treated as zero.'),{status:503});}
-  const books=(await pool.query('SELECT id,book_no,book_type,asset_id,site,data FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND book_type=ANY($2::text[])',[s.date,s.kinds])).rows.filter(b=>siteAllowed(req.logBookScope,b.site)&&(b.book_type==='lmv'||!s.lmvIds.has(String(b.asset_id||b.data?.assetId))));
+  const books=(await activeBookReader(pool).query('SELECT id,book_no,book_type,asset_id,site,data FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND book_type=ANY($2::text[])',[s.date,s.kinds])).rows.filter(b=>siteAllowed(req.logBookScope,b.site)&&(b.book_type==='lmv'||!s.lmvIds.has(String(b.asset_id||b.data?.assetId))));
   const reasons=(await pool.query('SELECT asset_key,reason,remarks,updated_at,updated_by FROM mis_fleet_idle_reasons WHERE site_key=$1 AND book_date=$2::date AND shift=$3',[canonicalSiteName(s.site),s.date,s.shift])).rows;
   const result=reconcileFleet({...s,assets:s.assets.filter(a=>s.kinds.includes(fleetAssetKind(a))),books,breakdowns,reasons});
   const sync=pulseMasterSync.status?.();

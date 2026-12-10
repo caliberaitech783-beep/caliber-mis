@@ -318,8 +318,10 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
   if(now_.signature!==entry.signature)return {...listed({...now_,sr:entry.sr}),outcome:'skipped',reason:RERUN_CHANGED};
   if(now_.action!=='rerun')return {...listed({...now_,sr:entry.sr}),outcome:'skipped',reason:now_.reason};
   const at=iso(),replace=now_.schemes.filter(s=>s.action==='replace'),keep=now_.schemes.filter(s=>s.action==='keep'),written={};
-  let tookBack=false,lockedAt=null,outcome=null;
+  let tookBack=false,lockedAt=null,outcome=null;const claimed={};
   try{
+   // HR Pulse's increment arrears the new sheets pay are taken first, as a save does (paid once).
+   for(const s of replace)if(salary.claimArrears)claimed[s.scheme]=await salary.claimArrears({site:r.site,month,scheme:s.scheme,sheet:sheets[s.scheme]});
    await transaction(async client=>{
     // The key Office HR's save takes: no save of this site and month in between.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['salary-run:'+r.siteKey+':'+month]);
@@ -357,9 +359,13 @@ export function createSalaryRerun({pool,roster,salary,approval,bank=null,hrLoans
      [id,JSON.stringify([...results,outcome]),JSON.stringify(progress),iso()]);
    });
   }catch(error){
+   // The arrears taken for sheets not written are freed again (the live sheets keep theirs).
+   for(const [scheme,ids] of Object.entries(claimed))await salary.releaseArrears?.({site:r.site,siteKey:r.siteKey,month,scheme,ids});
    if(error?.skip)return {...listed({...now_,sr:entry.sr}),outcome:'skipped',reason:error.message};
    throw error;
   }
+  // Each new sheet keeps only the arrear lines it pays.
+  for(const [scheme,ids] of Object.entries(claimed))await salary.settleArrears?.({site:r.site,month,scheme,ids});
   // HR Pulse is told of the loan recoveries taken back only once they are committed.
   if(tookBack)hrLoans?.kick?.();
   return outcome;

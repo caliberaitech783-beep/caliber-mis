@@ -39,7 +39,7 @@ function batchPersonValue(p={},key){
 // HMR hours is keyed 'hmrHours', not 'hours': the shared table sorts any 'hours' column high to low by default
 // (duration-sort.mjs), which put a person's duties out of date order on live (17 Nov 2026).
 const HMR=['hmrHours','HMR hours',r=>shown(r.hours)];
-const DUTY_COLUMNS=[['date','Date',r=>shortDate(r.date)],['shift','Shift',r=>shiftName(r.shift)],['logBook','Log book'],['doors','Door / equipment'],['equipment','Equipment'],HMR,['trips','Trips'],['km','KM'],['flagLabel','Colour / reason'],['books','Saved cards']];
+const DUTY_COLUMNS=[['date','Date',r=>shortDate(r.date)],['shift','Shift',r=>shiftName(r.shift)],['logBook','Log book'],['doors','Door / equipment'],['equipment','Equipment'],HMR,['trips','Trips'],['km','KM'],['flagLabel','Colour / reason'],['remarks','Remark'],['books','Saved cards']];
 // A person's duties at the site in these dates: month-wise Step 4 and batch-wise Step 5 (owner, 16 Nov 2026: in line).
 const personDuties=({ReportSection,step,person,site,query})=><ReportSection quickSort key={'ar-person-'+query+'-'+site.siteKey+'-'+person.employeeKey} title={'Step '+step+' · '+person.caliberCode+' · '+person.employeeName+' · duties at '+site.site} category="attendance-person"
  description={[person.category,person.duties+(person.duties===1?' duty':' duties'),person.present+' days present',person.phPaid?person.phPaid+' PH paid ('+person.payable+' days with PH)':'',person.absent+' absent',person.attendance+' attendance'].filter(Boolean).join(' · ')}

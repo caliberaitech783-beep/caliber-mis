@@ -7,7 +7,6 @@ import './automation-centre.css';
 
 const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people'];
 const stamp=value=>value?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)).replace(/\//g,'-').replace(',',''):'';
-const day=value=>value?stamp(value).slice(0,10):'';
 const number=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-IN');
 // The Telegram channel of a line: its name and posts, or the button to create one (16 Nov 2026).
 const ChannelLine=({row,onOpen})=>{
@@ -111,7 +110,7 @@ export default function AutomationCentre({session,onOpenPage}){
      <SortableHeader label="Email" sortKey="sentEmail" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Total to date" sortKey="sent" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Counted from" sortKey="countedFrom" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Last sent" sortKey="lastSentAt" sort={sentSort} onSort={changeSentSort} filterIcon={false}/></tr></thead>
     <tbody>{sortRows(rows,sentSort,automationValue,false).map(row=><tr key={row.code}><td>{row.number}</td><td><span className="automation-code">{row.code}</span> <b>{row.name}</b>{row.countNote&&<small>{row.countNote}</small>}</td>
      <td className="automation-number">{number(row.sentTelegram)}</td><td className="automation-number">{number(row.sentWhatsApp)}</td><td className="automation-number">{number(row.sentEmail)}</td>
-     <td className="automation-number"><b>{number(row.sent)}</b></td><td>{day(row.countedFrom)}</td><td>{stamp(row.lastSentAt)}</td></tr>)}</tbody>
+     <td className="automation-number"><b>{number(row.sent)}</b></td><td>{stamp(row.countedFrom)}</td><td>{stamp(row.lastSentAt)}</td></tr>)}</tbody>
      <tfoot><tr className="automation-total-row"><td></td><td><b>Total</b></td><td className="automation-number">{number(totals.sentTelegram)}</td><td className="automation-number">{number(totals.sentWhatsApp)}</td><td className="automation-number">{number(totals.sentEmail)}</td><td className="automation-number"><b>{number(totals.sentToDate)}</b></td><td></td><td></td></tr></tfoot>
    </ActionsTable></div>
    <p className="automation-note">Pulse-II Telegram messages are counted from the first message ever sent. WhatsApp and Pulse Telegram messages are counted from the day shown, because the older delivery history had already been cleared before this page was made; from now on every day is kept.</p></>}

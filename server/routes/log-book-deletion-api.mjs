@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {vlbBatchSelection,vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {randomUUID} from 'node:crypto';
@@ -82,7 +83,7 @@ export function registerLogBookDeletion(app,{pool,protect,ensureBooks,imageStora
   const sites=await permittedSites(req);
   if(req.query.site!==undefined||req.query.date!==undefined||req.query.shift!==undefined){
    const scope=vlbBatchSelection(req.query);
-   const {rows}=await pool.query(`SELECT id,book_no,book_type,site,data,revision,created_at FROM mis_log_books
+   const {rows}=await activeBookReader(pool).query(`SELECT id,book_no,book_type,site,data,revision,created_at FROM mis_log_books
     WHERE deleted_at IS NULL AND book_type='equipment' AND book_date=$1
       AND ($2::bigint IS NULL OR id<$2::bigint)
       AND ($3::text[] IS NULL OR site=ANY($3::text[]))
@@ -90,7 +91,7 @@ export function registerLogBookDeletion(app,{pool,protect,ensureBooks,imageStora
    const matches=rows.filter(row=>canonicalSiteName(row.site)===scope.site&&vlbRecordShift(row.data)===scope.shift);
    return res.set('Cache-Control','no-store').json({records:matches.slice(0,500),nextCursor:matches.length>500?String(matches[499].id):null});
   }
-  const rows=(await pool.query('SELECT id,book_no,book_type,data,revision,created_at FROM mis_log_books WHERE deleted_at IS NULL AND ($1::bigint IS NULL OR id<$1::bigint) AND ($2::bigint IS NULL OR id=$2::bigint) AND ($3::text[] IS NULL OR site=ANY($3::text[])) ORDER BY id DESC LIMIT 101',[before||null,id||null,sites])).rows;
+  const rows=(await activeBookReader(pool).query('SELECT id,book_no,book_type,data,revision,created_at FROM mis_log_books WHERE deleted_at IS NULL AND ($1::bigint IS NULL OR id<$1::bigint) AND ($2::bigint IS NULL OR id=$2::bigint) AND ($3::text[] IS NULL OR site=ANY($3::text[])) ORDER BY id DESC LIMIT 101',[before||null,id||null,sites])).rows;
   res.set('Cache-Control','no-store').json({records:rows.slice(0,100),nextCursor:rows.length>100?String(rows[99].id):null});
  }));
  app.get('/api/log-book-deletions/pending',...protect,wrap(async(req,res)=>{

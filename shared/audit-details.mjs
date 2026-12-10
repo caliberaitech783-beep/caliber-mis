@@ -80,9 +80,12 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
  // The people of the equipment list mismatch can be typed as mobile numbers: only how many is kept (people).
  'Automation Centre': rule(['enabled', 'intervalHours', 'popup', 'telegram', 'whatsapp', 'people', 'batch', 'sent', 'verdict', 'channel'],
   {never: ['logins'], labels: {enabled: 'Switched on', intervalHours: 'Every (hours)', popup: 'Pop-up', telegram: 'Telegram', whatsapp: 'WhatsApp', sent: 'Sent', channel: 'Telegram channel'}}),
+ // A saved card corrected from its paper (server/routes/vlb-card-correction.mjs): which book, why, the source checked,
+ // and each field with the value before and after (readings, trip times, machine numbers, trips).
+ 'Card correction': rule(['book', 'site', 'date', 'reason', 'source', 'changes', 'field', 'before', 'after']),
  'Caliber ID re-check': rule(['driver', 'name', 'site', 'date', 'formA', 'formANames', 'from', 'fromName', 'to', 'toName', 'correction', 'applied', 'refused', 'cards', 'bookNo'],
   {labels: {driver: 'Driver', formA: 'Form A no.', formANames: 'Names on Form A', fromName: 'From (name)', toName: 'To (name)', correction: 'Correction no.', applied: 'Applied', refused: 'Refused', cards: 'Cards'}}),
- 'Employee master': rule(['reason', 'sent', 'from', 'to', 'fromDate', 'sentTo', 'channels', 'card', 'batchId', 'cardId', 'door', 'cardNo', 'book',
+ 'Employee master': rule(['reason', 'sent', 'from', 'to', 'fromDate', 'date', 'mode', 'siteChanged', 'sentTo', 'channels', 'card', 'batchId', 'cardId', 'door', 'cardNo', 'book',
   'approvedBy', 'requestedBy', 'alreadyThere', 'designation', 'site', 'kind', 'aFormConfirmed', 'aForm', 'own', 'boxNames', 'bookDate', 'added',
   'lines', 'updated', 'siteChanged', 'notListed', 'left', 'linesLeftOut', 'peopleLeftAsTheyAre', 'name', 'same', 'stopped', 'summary', 'people',
   'unchanged', 'removed', 'moved', 'held'],
@@ -101,7 +104,10 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
   {labels: {madeAbsent: 'Made Absent', waitingForOtp: 'Waiting for the OTP', name: 'Holiday', payableDays: 'Payable days', otDays: 'OT days',
    cardOt: 'OT days on the trip cards', total: 'People on the list', pdfSentTo: 'Result PDF sent to', reference: 'Request no.'}}),
  // The reason of a leave can name an illness: never kept. The reason a leave was removed, and of a rule change, is kept.
+ 'Machine Roster': rule(['to', 'from', 'reason', 'machines'], {labels: {to: 'Moved to', from: 'Moved from', machines: 'Machines'}}),
  'Leave Master': rule(['employee', 'days', 'reason', 'sentTo', 'channels', 'directors'], {actions: {'Add a leave': {never: ['reason']}}}),
+ // What was printed or saved (shared/print-download-log.mjs): the file's name and what the screen said of it.
+ 'Prints and downloads': rule(['file', 'output'], {labels: {file: 'File', output: 'What'}}),
  'Production release': rule(['actor', 'recipient', 'requestedBy', 'computer', 'runUrl', 'prNumber', 'prTitle', 'changes', 'brief', 'by', 'status', 'told'],
   {never: ['ip'], labels: {actor: 'Started by', recipient: 'Sent to', computer: 'Computer', runUrl: 'Run', prNumber: 'Pull request no.', prTitle: 'Pull request',
    changes: 'What changed', brief: 'In short', by: 'Approved by', told: 'People told'}}),
@@ -117,6 +123,7 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
    labels: {lines: 'Lines saved', replaced: 'Replaced', rows: 'Rows read', problems: 'Problems', deletedRows: 'Rows deleted', currentEntries: 'Entries now',
     preservedAdvances: 'Entries with an advance kept'}}),
  'Salary re-run': rule(['sites', 'reason', 'sentTo', 'channels', 'status']),
+ 'Shift Chart (All Machines)': rule(['again', 'machines', 'model']),
  'Site Sheet vs Trip Card': rule(['reason', 'checks', 'ranBy', 'otpFrom', 'sentTo', 'file', 'counts', ...SITE_SHEET_COUNTS, 'line', 'remark', 'request', 'undo', 'undone',
   'decidedBy', 'description', 'askedBy', 'lines', 'made', 'back', 'question', 'proposed', 'listRows', 'row', 'employeeId', 'present', 'absent', 'takenBack'],
   {labels: {checks: 'Checks', ranBy: 'Run by', file: 'File', counts: 'Counts', line: 'Line', request: 'Request no.', undo: 'Decision to undo', undone: 'Decision undone',

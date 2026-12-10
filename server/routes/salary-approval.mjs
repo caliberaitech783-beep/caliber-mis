@@ -295,6 +295,18 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   return otpOut(saved);
  }
  // The OTP entered by the one who asked, or by a Director it was sent to. Wrong: counted, five at most.
+ // Cancel a waiting OTP request (owner, 7 Dec 2026): by the person who asked or a Director it was sent to; the OTP stops working at once.
+ // The hold, the sheet and the trail of what was done stay as they are: nothing was changed before the OTP.
+ async function cancelOtp({id,user}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const by=actor(user),row=(await pool.query('SELECT * FROM mis_salary_otps WHERE id=$1',[id])).rows[0];
+  if(!row)throw fail(404,'This OTP request was not found.');
+  if(by.login!==row.requested_by&&!(row.sent_to||[]).includes(by.login))throw fail(403,'Only the person who asked, or a Director it was sent to, can cancel this OTP request.');
+  const gone=(await pool.query("UPDATE mis_salary_otps SET status='cancelled' WHERE id=$1 AND status='sent' RETURNING id",[id])).rows[0];
+  if(!gone)throw fail(409,'This request is no longer waiting: it was used, replaced or cancelled already.');
+  return {...otpOut(row),site:row.site,month:row.month,calcNo:row.calc_no,cancelled:true};
+ }
  async function verifyOtp({id,otp,user}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
@@ -422,7 +434,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  // HR Pulse › Payroll Management › LPC Salary (owner, 7 Dec 2026: "HPC & non_HPC ko LPC me convert karne ke liye tab do"):
  // the saved sheet of a site, month and scheme, line by line, read only. No bank details, no holds, nothing changed.
  const LPC_FIELDS=['employeeId','number','name','designation','schemeLabel','scheme','skill','rate','monthDays','payableDays','perDay','fixedSalary','earning','unitDays','basicDays','basic','otherAllowance',
-  'monthlyOtherIncome','earnedOtherIncome','otherIncome','arrear','gross','pfWage','pfFixed','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay'];
+  'monthlyOtherIncome','earnedOtherIncome','otherIncome','arrear','gross','pfWage','pfFixed','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','otDays','phWorkedDays','phPaidDays','totalDays','exGratia','toPay'];
  async function lpcSheet({site,month,scheme}){
   const at=place(site,month,scheme);
   await ensure();
@@ -473,7 +485,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  const noteRerun=(client,run,{by,at,remark='',details={},kept=false})=>note(client,run,{action:kept?'re-run-kept':'re-run',role:'Re-run OTP',by,at,remark,details});
  // Every live hold of a site and month, whatever the scheme: the re-run stops a site where a held person would move scheme.
  const liveHoldsFor=async(db,{siteKey,month})=>(await db.query('SELECT scheme,employee_number,employee_name FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND ended_at IS NULL ORDER BY id',[siteKey,month])).rows;
- return {ensure,takeBackForRerun,noteRerun,liveHoldsFor,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events,lpcSheet};
+ return {ensure,takeBackForRerun,noteRerun,liveHoldsFor,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,cancelOtp,approvedFor,ledger,releaseByHold,sheets,events,lpcSheet};
 }
 
 export function registerSalaryApproval(app,{approval,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -512,6 +524,11 @@ export function registerSalaryApproval(app,{approval,requireSession,isAdministra
   const body=req.body||{},request=await approval.requestOtp({...sheet(req),purpose:body.purpose,number:body.number,reason:body.reason});
   audit(req,request.purpose==='release'?'Ask a Director for the OTP to release a held salary':request.purpose==='ledger'?'Ask a Director for the OTP to release a held salary from the hold salary ledger':'Ask a Director for the OTP to open the approved salary sheet',`${clean(body.calcNo,20)} ${clean(body.site,80)} ${clean(body.month,7)}`,{employee:request.name,reason:request.reason,sentTo:request.sentTo,channels:request.channels});
   res.status(201).json({request});
+ }));
+ app.post('/api/salary/review/otp/cancel',requireSession,wrap(async(req,res)=>{
+  const result=await approval.cancelOtp({id:req.body?.id,user:user(req)});
+  audit(req,result.purpose==='reopen'?'Cancel the OTP request to open the approved salary sheet':'Cancel the OTP request to release a held salary',`${result.calcNo} ${result.site} ${result.month}`,{employee:result.name,reason:result.reason});
+  res.json(result);
  }));
  app.post('/api/salary/review/otp/verify',requireSession,wrap(async(req,res)=>{
   const result=await approval.verifyOtp({id:req.body?.id,otp:req.body?.otp,user:user(req)});

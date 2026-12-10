@@ -24,10 +24,10 @@ const APPROVERS=[
  {level:2,scope:'*',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:3,scope:'NCL',login:'rhr.ncl'},{level:4,scope:'*',login:'director.one'},
 ];
 
-test('the window runs from 1 Nov to 30 Nov 2026 unless the setting moves it',()=>{
- assert.equal(approvalUntil({}),'2026-11-30');
+test('the window runs from 1 Nov to 31 Dec 2026 unless the setting moves it',()=>{
+ assert.equal(approvalUntil({}),'2026-12-31');
  assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'2026-11-25'}),'2026-11-25');
- assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'soon'}),'2026-11-30');
+ assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'soon'}),'2026-12-31');
  assert.deepEqual(APPROVAL_LEVELS.map(l=>l.label),['Site HR','Office HR','RHR','Directors']);
 });
 

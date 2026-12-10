@@ -24,7 +24,7 @@ import WorkOrderJobSelect from './src/work-order-job-select.jsx';
 import LogBookForm from './src/log-book-form.jsx';
 import {SavedLogBookDetails} from './src/saved-log-books.jsx';
 import {compactLogBookLabel,tripSerialNumber} from './shared/log-book-labels.mjs';
-import {tripEquipmentRequired} from './shared/trip-card-rules.mjs';
+import {tripEquipmentRequired,tripRunGap} from './shared/trip-card-rules.mjs';
 import {tripCardForRow} from './shared/trip-entry.mjs';
 import {activeResponseRecoveryIssues} from './shared/scan-response-recovery.mjs';
 const params=new URLSearchParams(location.search),mode=params.get('mode')||'scan';
@@ -47,7 +47,7 @@ function ScanFixture(){
  return <div className={'scan-page scan-review-page'+(mode==='full-correction'?'':' scan-review-compact')} style={{height:'auto',display:'block',padding:0}}><div className="scan-workspace" style={{display:'block',height:'auto',width:'100%'}}><div className="scan-selected-card" style={{display:'block'}}><section className="scan-draft-sheet" style={{height:'auto',position:'static',transform:'none',width:'100%'}}><fieldset id="scan-entry-fields"><div className="scan-fields scan-card-fields"><div className="scan-review-doc-meta"><strong>Book NO</strong><span>{record.book_no}</span></div><label><span>Doc type</span><input readOnly value="VLB"/></label>{fields.map(([key,label,type])=><label key={key} data-field={key}><span>{compactLogBookLabel(label)}</span>{["number","date"].includes(type)?<input readOnly type={type} value={record.data[key]??""}/>:<SmartSelect showOverflowValue aria-label={label} value="selected" onChange={()=>{}}><option value="selected">{key==="assetId"?"V792 · Volvo":key==="workOrderId"?"CMLL/SASTI/2026/WORK-ORDER-123456789":record.data[key]||label}</option></SmartSelect>}</label>)}</div><div className="scan-trips">${timeEntryMarkup}{draft.trips.map((r,i)=>(${tripMarkup}))}</div></fieldset></section></div></div></div>;
 }
 const manual=mode.startsWith('manual-');
-createRoot(document.getElementById('fixture')).render(<div className="app erp-shell" style={{display:'block',minHeight:0}}><main className="mobile-workspace" style={{padding:0,margin:0}}>{manual?<LogBookForm kind={mode==='manual-elb'?'equipment':'vehicle'} session={{token:'fixture',user:{location:'Sasti OC'}}} initialRecord={record}/>:mode==='saved'?<SavedLogBookDetails record={record} kind="vehicle"/>:<ScanFixture/>}</main></div>);
+createRoot(document.getElementById('fixture')).render(<div className="app erp-shell" style={{display:'block',minHeight:0}}><main className="mobile-workspace" style={{padding:0,margin:0}}>{manual?<LogBookForm kind={mode.startsWith('manual-elb')?'equipment':'vehicle'} session={{token:'fixture',user:{location:'Sasti OC'}}} initialRecord={mode==='manual-elb-new'?undefined:record}/>:mode==='saved'?<SavedLogBookDetails record={record} kind="vehicle"/>:<ScanFixture/>}</main></div>);
 `;
 const bundle=await build({stdin:{contents:fixture,loader:'jsx',resolveDir:process.cwd(),sourcefile:'logbook-layout-fixture.jsx'},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
 // Builds retain older hashed assets for open tabs/rollback. Match the current
@@ -76,17 +76,33 @@ const browser=await chromium.launch({headless:true});
 mkdirSync('layout-checks',{recursive:true});
 const findings=[];
 try{
- for(const width of [320,390,640,840,900,1024,1280])for(const mode of ['scan','recovery','correction','recovery-correction','filtered-correction','full-correction','untimed','untimed-correction','manual-vlb','manual-elb','saved']){
+ for(const width of [320,390,640,840,900,1024,1280])for(const mode of ['scan','recovery','correction','recovery-correction','filtered-correction','full-correction','untimed','untimed-correction','manual-vlb','manual-elb','manual-elb-new','saved']){
   const page=await browser.newPage({viewport:{width,height:1000},locale:'en-IN'});
   const errors=[];page.on('pageerror',error=>{errors.push(error.message);console.error(width,mode,error.message)});
   await page.goto('http://127.0.0.1:'+server.address().port+'/?mode='+mode);
   await page.waitForSelector(mode.startsWith('manual')?'#logbook-entry-form':mode==='saved'?'.saved-logbook-values':'#scan-entry-fields',{state:'attached'});
-  if(mode.startsWith('manual'))await page.waitForFunction(()=>document.querySelector('.logbook-book-number')?.textContent.includes('/030'));
+  if(mode.startsWith('manual')&&mode!=='manual-elb-new')await page.waitForFunction(()=>document.querySelector('.logbook-book-number')?.textContent.includes('/030'));
   await page.evaluate(()=>document.fonts.ready);
   const result=await page.evaluate(({mode,width})=>{
    const visible=e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0;
    const round=v=>Math.round(v*100)/100;
    const issues=[];
+   if(mode.startsWith('manual-elb')){
+    const second=document.querySelector('[aria-label="Second operator Employee ID or Caliber ID lookup"]');
+    if(!second||!visible(second))issues.push('Second operator lookup is missing');
+    const handover=document.querySelector('[aria-label="Handover to"]');
+    if(!handover||!visible(handover))issues.push('Next-shift handover selector is missing');
+    const section=document.querySelector('.logbook-job-details');
+    const wrap=section.querySelector('.logbook-table-wrap');
+    if(wrap.scrollWidth>wrap.clientWidth+2)issues.push('Job-type-only table must fit without horizontal scrolling');
+    const headings=[...section.querySelectorAll('th')].map(node=>node.textContent.trim());
+    if(JSON.stringify(headings)!==JSON.stringify(['Job type']))issues.push('Job details must contain only Job type');
+    if(section.querySelector('input:not([role="combobox"]):not([type="hidden"])')||section.querySelector('output'))issues.push('Removed job fields or totals are still shown');
+   }
+   if(mode==='manual-elb-new')for(const button of document.querySelectorAll('.logbook-header-actions button')){
+    const style=getComputedStyle(button);
+    if(button.getBoundingClientRect().height<36||parseFloat(style.fontSize)<13)issues.push('Small ELB toolbar button '+button.textContent);
+   }
    // Main's desktop-only one-page VLB form deliberately uses 10px/12px text.
    // Scan review, mobile manual entry and ELB retain the existing larger floors.
    const compactManualVlb=mode==='manual-vlb'&&width>=1000;

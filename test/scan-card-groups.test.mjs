@@ -103,3 +103,10 @@ test('direct correction queue waits for validation and excludes matched and reje
  assert.deepEqual(rows.filter(row=>matchesCardGroup(row,'actionable','vehicle')).map(row=>row.id),['warning','door']);
  assert.equal(reviewGroupSummary(rows,'vehicle').pending,1);
 });
+test('a corrected card stays under Needs attention until Save is pressed, then is All okay once saved',()=>{
+ const pending={correctionPending:{by:'reviewer',at:'2026-12-07T10:00:00.000Z'}};
+ const corrected=card('corrected',{raw_fields:pending});
+ assert.equal(cardReviewGroup(corrected,'vehicle'),'brown');assert.equal(matchesCardGroup(corrected,'actionable','vehicle'),true);
+ assert.equal(cardReviewGroup(card('untouched'),'vehicle'),'orange');
+ assert.equal(cardReviewGroup(card('saved',{status:'posted',raw_fields:pending}),'vehicle'),'orange');
+});

@@ -13,6 +13,7 @@ import {istTime} from '../shared/attendance-approval.mjs';
 import SalaryTracker from './salary-tracker.jsx';
 import DaySteps from './payroll-day-steps.jsx';
 import ExceptionsPanel from './payroll-exceptions.jsx';
+import OtRosterDifference from './ot-roster-difference.jsx';
 import MoreSteps,{PersonDays,MORE_LISTS} from './payroll-more-steps.jsx';
 import './caliber-recheck.css';
 import './attendance-masters.css';
@@ -145,7 +146,10 @@ function SalaryStatus({session,fetcher,ReportSection,month,active}){
 // and on its Refresh button; never by itself, and nothing while another Sr No is on screen.
 // Sr 3 is the exceptions of the month, site-wise (src/payroll-exceptions.jsx): read as Sr 2 is, never by itself.
 const TrackerPanel=({session,fetcher,ReportSection,month,active})=><SalaryTracker session={session} fetcher={fetcher} ReportSection={ReportSection} month={month} active={active} embedded/>;
-const PANEL_VIEWS={1:SalaryStatus,2:TrackerPanel,3:ExceptionsPanel};
+// Sr 4 (owner, 9 Dec 2026): Trip Card OT vs Final Roster, the same screen as Reports › Manpower & OT, on the page's month
+// and the sites whose salary the login may see (/api/payroll-dashboard/ot-difference). It reads only when Check is pressed.
+const OtDifferencePanel=({session,ReportSection,month})=><OtRosterDifference session={session} ReportSection={ReportSection} month={month} api="/api/payroll-dashboard/ot-difference"/>;
+const PANEL_VIEWS={1:SalaryStatus,2:TrackerPanel,3:ExceptionsPanel,4:OtDifferencePanel};
 
 export default function PayrollDashboard({session,fetcher=fetch,ReportSection,initialSr=PAYROLL_PANELS[0].sr,today=istToday()}){
  const months=useMemo(()=>monthChoices(today),[today]);

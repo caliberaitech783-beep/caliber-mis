@@ -1,3 +1,4 @@
+import {activeBookReader} from './shared/active-log-books.mjs';
 import {registerLmvImport} from './server/routes/lmv-import.mjs';
 import {reportLane} from './server/services/report-lane.mjs';
 import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,otDayCards} from './server/services/attendance-answer-cache.mjs';
@@ -8,6 +9,7 @@ import {registerClientErrorReports} from './server/routes/client-error-report.mj
 import {scanDuplicateFlags} from './server/services/scan-duplicates.mjs';
 import {environmentLabelFromEnv} from './shared/environment-label.mjs';
 import {isMisAdministrator,requireMisAdministrator} from './shared/mis-admin-access.mjs';
+import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkDownload,reportLinkFileName,reportLinkId,reportLinkKind,reportLinkPage,reportLinkRefusal} from './shared/report-link.mjs';
 import {registerMisTelegram} from './server/routes/mis-telegram.mjs';
 import {registerReleaseNotice,RELEASE_NOTICE_PURPOSE} from './server/routes/release-notice.mjs';
 import {registerVehicleTransferExpress} from './server/routes/vehicle-transfer-express.mjs';
@@ -46,6 +48,8 @@ import {registerMisSharedSignIn} from './server/routes/mis-shared-signin.mjs';
 import {sharedMisDashboardIdentity} from './server/rules/mis-dashboard-identity.mjs';
 import {registerMasterSync} from './server/routes/master-sync.mjs';
 import {createHrEmployeeSync} from './server/services/hr-employee-sync.mjs';
+import {createHrDeputationWatch} from './server/services/hr-deputations.mjs';
+import {isOneDayOtpHead} from './shared/hr-deputations.mjs';
 import {createHrEmployeeMinuteCopy} from './server/services/hr-employee-minute-copy.mjs';
 import {createDriveSpaceAlert} from './server/services/drive-space-alert.mjs';
 import {createExchangeFilingWatch,EXCHANGE_FILING_LOGINS} from './server/services/exchange-filing-watch.mjs';
@@ -64,6 +68,7 @@ import {registerAFormMaster} from './server/routes/a-form-master.mjs';
 import {registerErpEmployees} from './server/routes/erp-employee-source.mjs';
 import {registerEmployeeSiteMoves} from './server/routes/employee-site-move.mjs';
 import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
+import {registerCategoryTransfer} from './server/routes/category-transfer.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
 import {createPayLists,registerPayLists} from './server/routes/pay-lists.mjs';
@@ -79,6 +84,7 @@ import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
 import {createSalaryNotices} from './server/routes/salary-notices.mjs';
 import {createSalaryHrLoans} from './server/routes/salary-hr-loans.mjs';
+import {createSalaryHrIncrements} from './server/routes/salary-hr-increments.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -141,6 +147,7 @@ import {createSessionStore} from './server/services/auth-session.mjs';
 import {repairLegacySessionDefaults} from './server/rules/auth-session-schema.mjs';
 import {initializeLoginHistory,registerLoginHistoryRoutes,registerSignInLocationRoute} from './server/routes/user-login-history.mjs';
 import {registerTabUsageRoutes} from './server/routes/tab-usage.mjs';
+import {registerPrintDownloadLog} from './server/routes/print-download-log.mjs';
 import {createSignInLocationGuard} from './server/rules/sign-in-location.mjs';
 import {parseIndiaRequestDateTime} from './shared/request-time.mjs';
 import {REQUEST_TIMELINE_FIELDS,parseRequestTimelineTimestamp,requestExpectedCompletionValue,validateRequestTimelineChange,buildRequestTimelineChanges,requestTimelineEvents,requestTimelineDurations} from './shared/request-timeline.mjs';
@@ -2114,6 +2121,8 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     // Keep a small section ceiling so a print request cannot become unbounded.
     const maxReportSections=6;
     const title=String(req.body?.title||'Caliber Pulse report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber Pulse report';
+    // The "Generate report" line of the Audit Trail names the report (7 Dec 2026); it had no name.
+    req.audit={targetType:'Report',targetReference:title.slice(0,160)};
     let reportCharacters=0;
     const pageSize=String(req.body?.pageSize||'').trim().toUpperCase()==='A4'?'A4':'A3';
     // Text size chosen in Smart Print (6 Dec 2026): normal, big or extra; anything else is normal.
@@ -2161,17 +2170,48 @@ app.get('/api/reports/director/timing',requireSuper,(_req,res)=>{
   res.json({level:'Director',schedule:'Daily 07:00:00 PM IST',nextSlotKey:window.slotKey,nextWindowEnd:window.end.toISOString(),reportCount:13});
 });
 
-app.get(['/reports/published/:id','/r/:id'],async(req,res,next)=>{
+// Report links ask for the sign-in (owner, 7 Dec 2026: "SIGN-IN"; shared/report-link.mjs). Until that day this address
+// handed the stored file to whoever held the link, with no session and no line in the Audit Trail. Now the address a
+// message carries hands out nothing and reads no stored report: it only opens the app at /?report=<code>. The app asks
+// for the Pulse-II sign-in as for every page and then asks for the file at /api/reports/links/<code>/download below.
+// Links sent before that day take the same way, so they ask for the sign-in too.
+app.get(['/reports/published/:id','/r/:id'],(req,res)=>{
+  const id=reportLinkId(req.params.id);
+  if(!id)return res.status(404).send('Report not found');
+  res.set('Cache-Control','no-store');
+  res.redirect(302,reportLinkPage(id));
+});
+
+// The one address that hands out a stored report file. requireSession: no session, no file. Then who may open which file
+// (mayOpenReportLink): the Audit Trail and User Activity workbooks only an MIS administrator, the fleet and ticket reports
+// a login with the Reports menu. The bytes are read only after that, and never cached. Every opening and every refused
+// try is a line in the Audit Trail (who, which file, the outcome); nothing of the file's content is kept there.
+// The MIS login list lets every signed-in MIS login ask here and this handler is the one place that decides, so that a
+// refused try is written with the login's name and the file's name. Do not move the rule into the list.
+// Nothing stored is changed here: a link past its days is refused, its file stays as it is.
+app.get('/api/reports/links/:id/download',requireSession,async(req,res,next)=>{
   try{
-    const id=String(req.params.id||'').trim();
-    if(!/^[a-z0-9-]{6,36}$/i.test(id))return res.status(404).send('Report not found');
-    const {rows}=await pool.query(`SELECT filename,content_type,file_data FROM published_reports
-      WHERE (id::text=$1 OR short_code=$1) AND expires_at>NOW()`,[id]);
-    if(!rows.length)return res.status(404).send('Report expired or not found');
-    res.set('Cache-Control','private, max-age=3600');
-    res.set('Content-Type',rows[0].content_type);
-    res.set('Content-Disposition',`inline; filename="${String(rows[0].filename).replace(/"/g,'')}"`);
-    res.send(rows[0].file_data);
+    const id=reportLinkId(req.params.id);
+    // Only this address exactly as it is written. The server matches an address whatever its letter case, and with a
+    // slash at its end, but the Audit Trail and the cookie session know only /api/ as written: a file opened by another
+    // spelling (/API/reports/…) would leave no line. Another spelling is not this address: nothing is opened by it.
+    if(!id||req.path!==reportLinkDownload(id))return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    const {rows}=await pool.query(`SELECT p.id::text AS id,p.filename,p.content_type AS "contentType",p.expires_at>NOW() AS live,
+        COALESCE(p.short_code,'')<>'' AND EXISTS(SELECT 1 FROM audit_log_export_runs r WHERE r.audit_report_short_code=p.short_code OR r.user_activity_report_short_code=p.short_code) AS "auditExport"
+      FROM published_reports p WHERE p.id::text=$1 OR p.short_code=$1 ORDER BY p.created_at DESC LIMIT 1`,[id]);
+    const file=rows[0];
+    if(!file)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    const filename=reportLinkFileName(file.filename),kind=reportLinkKind(file.filename,{auditExport:file.auditExport===true});
+    req.audit={eventType:'Report',module:'Report links',action:'Open a report link',targetType:'Report file',targetReference:filename,changedFields:[]};
+    if(!mayOpenReportLink(req.session,kind))return res.status(403).json({error:reportLinkRefusal(kind)});
+    if(file.live!==true)return res.status(410).json({error:REPORT_LINK_WORDS.expired});
+    const stored=await pool.query(`SELECT file_data FROM published_reports WHERE id::text=$1`,[file.id]);
+    if(!stored.rows.length)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    res.set('Cache-Control','private, no-store');
+    res.set('X-Content-Type-Options','nosniff');
+    res.set('Content-Type',file.contentType||'application/octet-stream');
+    res.set('Content-Disposition',`attachment; filename="${filename}"`);
+    res.send(stored.rows[0].file_data);
   }catch(error){next(error)}
 });
 
@@ -3135,6 +3175,8 @@ registerLoginHistoryRoutes(app,{pool,requireSuper:requireSession,requireAdminist
 registerSignInLocationRoute(app,{pool,requireSession});
 // Tab Usage (owner, 6 Dec 2026): how many times each tab is opened a day; the report is for MIS administrators.
 registerTabUsageRoutes(app,{pool,requireSession,requireAdministrator:requireMisAdministrator});
+// Prints and downloads in the Audit Trail (owner, 7 Dec 2026: "Yes, record them").
+registerPrintDownloadLog(app,{requireSession});
 registerOemEmailAdmin(app,{pool,requireSuper,requireAdministrator,loadData:loadOemEmailData,scheduledJobsEnabled});
 app.get('/api/user-sessions',requireSession,requireUserSessionView,async(req,res,next)=>{
   try{
@@ -4292,7 +4334,7 @@ async function cdirDirectory(){
   const masters=await cdirMasterRecords();
   if(!masters[CDIR_MASTERS.site].length&&!masters[CDIR_MASTERS.employee].length)
     return JSON.parse(await fs.readFile(path.join(root,'public','cd','directory-data.json'),'utf8'));
-  return cdirDirectoryFromMasters(masters,{generated:`${formatDisplayDate(new Date())} (live from Masters)`});
+  return cdirDirectoryFromMasters(masters,{generated:`${formatDisplayDateTime(new Date())} (live from Masters)`});
 }
 
 registerCdirEmployeeEdit(app,{pool,requireSession,loadMasters:cdirMasterRecords,auditChangedFields,loadViewer:currentUserRecord});
@@ -5230,6 +5272,12 @@ async function vehicleTransferPmLogins(client,site){
   return [...new Set(logins)];
 }
 
+// The MIS head's logins, for the one-date OTP at a card (owner, 9 Dec 2026; shared/hr-deputations.mjs ONE_DAY_OTP_HEAD).
+async function oneDayOtpHeadLogins(client){
+  const {rows}=await client.query(`SELECT record_data FROM master_records WHERE master_name='Users & employees'`);
+  return [...new Set(rows.map(row=>row.record_data||{}).filter(isOneDayOtpHead).map(user=>String(user.login).trim().toLowerCase()))];
+}
+
 async function vehicleTransferMisLogins(client,site){
   const {rows}=await client.query(`SELECT record_data FROM master_records WHERE master_name='Users & employees'`);
   const logins=[];
@@ -5938,7 +5986,9 @@ async function sendRequestEventReports(){
   return {skipped:true,reason:'Individual events use alerts; reports are consolidated at scheduled times.'};
 }
 
-app.post('/api/reports/director/send-test',requireSuper,async(req,res,next)=>{
+// The Director report bundle stores report files of every site and answers with their links, so only an MIS administrator
+// starts it (owner, 7 Dec 2026, with "SIGN-IN"). Until that day any login with the Reports menu could, by a hand-made request.
+app.post('/api/reports/director/send-test',requireSuper,requireMisAdministrator,async(req,res,next)=>{
   try{
     const recipientPhone=String(req.body?.recipientPhone||'').trim();
     const recipientName=String(req.body?.recipientName||'Director test recipient').trim()||'Director test recipient';
@@ -5950,7 +6000,7 @@ app.post('/api/reports/director/send-test',requireSuper,async(req,res,next)=>{
   }catch(error){next(error)}
 });
 
-app.post('/api/reports/director/send-email-test',requireSuper,async(req,res,next)=>{
+app.post('/api/reports/director/send-email-test',requireSuper,requireMisAdministrator,async(req,res,next)=>{
   try{
     const recipientEmail=String(req.body?.recipientEmail||'').trim();
     const now=req.body?.now?new Date(req.body.now):new Date();
@@ -8080,7 +8130,7 @@ app.get('/api/mis-ticket-sites',requireSession,async(req,res,next)=>{
  try{const scope=await logBookScope(req.session);let sites=scope.sites;if(sites===null){const {rows}=await pool.query("SELECT DISTINCT site FROM mis_log_books WHERE book_date>=$$2026-11-01$$ AND deleted_at IS NULL UNION SELECT record_data->>'site' AS site FROM master_records WHERE master_name='Equipment master'");sites=[...new Set(rows.map(row=>displaySiteName(row.site)).filter(Boolean))];if(!sites.length)sites=['Not assigned'];}res.set('Cache-Control','no-store').json({sites:sites.length?sites.map(displaySiteName):['Not assigned']});}catch(error){next(error)}
 });
 app.get('/api/mis-admin/status',requireSession,requireMisAdministrator,async(req,res,next)=>{
- try{const {rows}=await pool.query(`SELECT current_database() AS database,NOW() AS checked_at,(SELECT count(*)::int FROM mis_log_books WHERE book_type='vehicle' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS vlb,(SELECT count(*)::int FROM mis_log_books WHERE book_type='equipment' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS elb,(SELECT count(*)::int FROM mis_scan_cards c WHERE ${operationalScanSql('c')}) AS scans`);res.set('Cache-Control','no-store').json({...rows[0],connected:true,hotScanStorage:Boolean(scanImageStorage),scanBackupUrl:'/?page=scan-backup'});}catch(error){next(error)}
+ try{const {rows}=await activeBookReader(pool).query(`SELECT current_database() AS database,NOW() AS checked_at,(SELECT count(*)::int FROM mis_log_books WHERE book_type='vehicle' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS vlb,(SELECT count(*)::int FROM mis_log_books WHERE book_type='equipment' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS elb,(SELECT count(*)::int FROM mis_scan_cards c WHERE ${operationalScanSql('c')}) AS scans`);res.set('Cache-Control','no-store').json({...rows[0],connected:true,hotScanStorage:Boolean(scanImageStorage),scanBackupUrl:'/?page=scan-backup'});}catch(error){next(error)}
 });
 app.post('/api/mis-admin/backup',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{const {filePath,...result}=await createStoredBackup({triggerType:'MIS manual backup',actor:req.session});req.audit={eventType:'Administration',module:'MIS Full Backup',action:'Create database recovery backup',targetReference:result.fileName};res.status(201).json(result);}catch(error){next(error)}
@@ -8201,6 +8251,10 @@ const expressOtpDeps={pool,requireSession,accessContext:vehicleTransferAccessCon
 // Project Manager of the site the worker is leaving, by the same delivery as a vehicle transfer.
 // The re-check of saved cards against Employee Master and the one correction run (owner, 22 Nov 2026).
 registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope});
+// Category transfer (owner, 7 Dec 2026): a machine in the wrong book is moved in the MIS after an OTP. Nothing goes to Pulse.
+registerCategoryTransfer(app,{pool,requireSession,getSiteScope:logBookScope,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),
+ whatsapp:{async send(to,otp){const result=await sendMetaWhatsAppTemplate({to,templateKey:'passwordResetOtp',purpose:'pmApprovalOtp',parameters:[otp]});return Boolean(result?.sent??result?.messageId??result);}},
+ audit:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Machine Roster',action,targetType:'Equipment',targetReference:reference,details};}});
 // VTC Master and OD Master (owner, 28 Nov 2026): their days are present in attendance (shared/attendance-masters.mjs).
 // The day writer runs even while scheduled jobs are off (production runs with them off, 28 Nov 2026): it only adds the
 // arrived days of saved records and skips a day already written, so a running VTC reaches the muster every day.
@@ -8234,7 +8288,8 @@ salaryNotices.start();
 // HR Pulse's loans and salary advances in Salary Processing (owner, 1 Dec 2026): the month's dues come from HR Pulse, and what the
 // Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). Started once HR's connection exists below.
 const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:()=>hrEmployeeSync.configured(),loanDues:month=>hrEmployeeSync.loanDues(month),sendLoanRecoveries:body=>hrEmployeeSync.sendLoanRecoveries(body)}});
-const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,payLists});
+const salaryHrIncrements=createSalaryHrIncrements({hr:{configured:()=>hrEmployeeSync.configured(),incrementArrears:month=>hrEmployeeSync.incrementArrears(month)}});
+const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,payLists});
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
@@ -8260,7 +8315,7 @@ const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.a
 registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
-registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),afterMove:()=>hrSiteMoveOutbox?.flush()});
+registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),headLogins:oneDayOtpHeadLogins,afterMove:()=>hrSiteMoveOutbox?.flush()});
 registerVehicleTransferExpress(app,{...expressOtpDeps,auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action,targetType:'Vehicle transfer',targetReference:reference,changedFields:details?.changedFields||[],details};},
   notify:async(client,transfer)=>{const recipients=await vehicleTransferPmLogins(client,transfer.destination);await addTicketNotificationsBestEffort(client,recipients,transfer.transferNo,`Express transfer ${transfer.transferNo}: ${transfer.equipment} joined ${transfer.destination} from ${transfer.source} with source-site PM OTP approval.`,null,{whatsapp:false});}});
 // Written-machine aliases (card "L21" = Pulse DEMO21-00179) learned once in scan review and applied to every later card.
@@ -8303,7 +8358,7 @@ const driveSpaceTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(
 const driveSpaceAlert=createDriveSpaceAlert({pool,live:isLiveSlot(),
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await driveSpaceTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
 scheduleBackgroundStart(()=>driveSpaceAlert.start(),120000);
-// Caliber's stock exchange filings (A33, Mr Mohit Chadda 10 Dec 2026): the live server reads NSE's public announcements feed every
+// Caliber's stock exchange filings (A34, Mr Mohit Chadda 10 Dec 2026): the live server reads NSE's public announcements feed every
 // 5 minutes and tells him each new filing of the company once. Nobody reached (Telegram not connected, or the line switched OFF):
 // the filing is tried again at the next check while the exchange still lists it.
 const exchangeFilingWatch=createExchangeFilingWatch({pool,live:isLiveSlot(),
@@ -8361,6 +8416,9 @@ const erpMasters=registerErpMasters(app,{pool,config:savedOracleConfig,requireSe
 // Employee Master is copied from HR Pulse every minute (owner, 23 Nov 2026; server/services/hr-employee-minute-copy.mjs).
 // When it stops, holds a change or cannot copy, the release approvers (the owner's logins and Mr Mohit Chadda) are told on Telegram.
 const hrEmployeeSync=createHrEmployeeSync({pool});
+// Working at another site (HR Pulse, owner 8 Dec 2026): the entries in force, read every minute for the card checks and the roster.
+const hrDeputationWatch=createHrDeputationWatch({hr:hrEmployeeSync});
+scheduleBackgroundStart(()=>hrDeputationWatch.start(),15000);
 salaryHrLoans.start();
 const hrEmployeeCopyTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 const hrEmployeeCopy=createHrEmployeeMinuteCopy({pool,hr:hrEmployeeSync,live:isLiveSlot(),

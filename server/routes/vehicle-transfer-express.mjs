@@ -4,6 +4,7 @@ import {displaySiteName,normalizeOperationalSiteFields,reportScopeIncludesSite} 
 import {VEHICLE_TRANSFER_STATUS,vehicleTransferStatus,vehicleTransferValidationError,transferMatchesEquipment,applyAcceptedVehicleTransfer,vehicleTransferAuditDetails} from '../../shared/vehicle-transfer-workflow.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,otpFail,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
+import {indiaCalendarDateKey} from '../../shared/date-time-format.mjs';
 
 const text=value=>String(value??'').trim();
 const PENDING=[VEHICLE_TRANSFER_STATUS.SOURCE_APPROVAL,VEHICLE_TRANSFER_STATUS.MIS_VERIFICATION,VEHICLE_TRANSFER_STATUS.DESTINATION_ACCEPTANCE];
@@ -77,7 +78,7 @@ export function registerVehicleTransferExpress(app,{pool,requireSession,accessCo
     if(canonicalSiteName(pending.record_data.destination)!==canonicalSiteName(destination))otpFail(`Transfer ${pending.record_data.transferNo} for this asset is already in progress to ${pending.record_data.destination}. Complete or cancel it first.`,409);
     transferId=pending.id;record=pending.record_data;
    }else{
-    record=normalizeOperationalSiteFields({transferNo:`VT-${Date.now()}-${randomUUID().slice(0,4).toUpperCase()}`,transferDate:batch?.report_date||new Date().toISOString().slice(0,10),source,destination,equipmentMasterId:equipmentRow.id,
+    record=normalizeOperationalSiteFields({transferNo:`VT-${Date.now()}-${randomUUID().slice(0,4).toUpperCase()}`,transferDate:batch?.report_date||indiaCalendarDateKey(new Date()),source,destination,equipmentMasterId:equipmentRow.id,
      equipment:equipment.door||equipment.reg||equipment.equipmentName||equipment.itemName||equipmentDoorNumber(equipment)||'',door:equipment.door||'',reg:equipment.reg||'',modelNo:equipment.modelNo||equipment.model||'',manufacturerSerialNo:equipment.manufacturerSerialNo||'',chassisNo:equipment.chassisNo||equipment.chassis||'',
      driver:'',dieselQty:'',kmr:'',hmr:'',remarks:`Express transfer requested from VLB/ELB batch ${batch?.name||''}`.trim(),status:VEHICLE_TRANSFER_STATUS.SOURCE_APPROVAL,expressOtp:true,expressBatchId:batch?.id||null,
      submittedBy:req.session.name||req.session.login||'MIS',submittedLogin:login(req),submittedAt:new Date().toISOString()});

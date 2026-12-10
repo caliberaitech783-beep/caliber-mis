@@ -1,5 +1,5 @@
 // Mr Mohit Chadda, 10 Dec 2026: the company's filings on the stock exchange are told on Telegram, each once
-// (Automation line A33). The feed below is made up in the shape NSE publishes.
+// (Automation line A34). The feed below is made up in the shape NSE publishes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
@@ -130,9 +130,9 @@ test('a long text is cut, and the key of a filing without a document is its comp
  assert.equal(filingEventKey('a'),filingEventKey('a'));
 });
 
-test('A33 is on the Automation Centre, with a switch, a channel and Mr Mohit Chadda as the reader',()=>{
+test('A34 is on the Automation Centre, with a switch, a channel and Mr Mohit Chadda as the reader',()=>{
  const entry=AUTOMATIONS.find(row=>row.key==='exchange-filing');
- assert.deepEqual([entry.code,entry.category],['A33','Company']);
+ assert.deepEqual([entry.code,entry.category],['A34','Company']);
  assert.equal(AUTOMATIONS.at(-1),entry,'new lines go at the end');
  assert.equal(CHANNEL_AUTOMATION_KEYS.has('exchange-filing'),true);
  assert.deepEqual([...EXCHANGE_FILING_LOGINS],['mohitchadda']);

@@ -1,4 +1,4 @@
-// Caliber's stock exchange filings on Telegram (Automation line A33, Mr Mohit Chadda, 10 Dec 2026):
+// Caliber's stock exchange filings on Telegram (Automation line A34, Mr Mohit Chadda, 10 Dec 2026):
 // "I have not received this notification for Caliber ... Why this circular was not received on my Telegram?
 //  Yes, build it and send alerts to my Telegram."
 // The letter in question was the company's own intimation of analyst / investor meetings, filed on 5 Dec 2026.
@@ -21,7 +21,7 @@ export const EXCHANGE_FILING_COMPANY='Caliber Mining and Logistics Limited';
 export const EXCHANGE_FILING_SYMBOL='CMLL';
 export const EXCHANGE_FILING_STATE_KEY='exchange_filing_watch';
 export const EXCHANGE_FILING_CHECK_MINUTES=5;
-// Who is told: Mr Mohit Chadda's own login. A Telegram channel linked to line A33 gets each filing as well.
+// Who is told: Mr Mohit Chadda's own login. A Telegram channel linked to line A34 gets each filing as well.
 export const EXCHANGE_FILING_LOGINS=Object.freeze(['mohitchadda']);
 const FETCH_TIMEOUT_MS=20_000;
 const MAX_FEED_BYTES=5_000_000;

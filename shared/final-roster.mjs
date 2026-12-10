@@ -144,6 +144,11 @@ const repeatsOf=duties=>{const work=(duties||[]).filter(dutyShowsWork);return wo
 const cardBackedPresence=line=>Array.isArray(line?.logBooks)&&line.logBooks.length>0||Boolean(text(line?.books));
 const hrPresentEntry=line=>text(line?.reason)==='Marked present in HR Pulse';
 const validWorkPresence=line=>cardBackedPresence(line)||hrPresentEntry(line);
+// Whether a presence line makes its person a driver or operator (Roster 1). A standalone "Present — 0 trips" does not
+// (owner, 7 Dec 2026: CMPL6219, a Parking Helper of Jayant OC, stayed Driver / Operator with A on all of November because
+// of one such entry on 21 Nov, which the day itself already ignores). VTC Training, OD, a card-backed presence and HR's
+// OTP present still do. A person who is not in the Employee Master is still judged by his lines, as before.
+export const presenceMakesDriver=line=>line?.flag===TRAINING_FLAG||line?.flag===OD_FLAG||validWorkPresence(line);
 const employeeRef=line=>text(line?.caliberCode||line?.employeeId||line?.employeeKey);
 const sourceOf=line=>{
  const book=text(line?.logBook)||(Array.isArray(line?.logBooks)?line.logBooks.map(text).filter(Boolean).join(' + '):'')||text(line?.source)||'Card';
@@ -439,14 +444,48 @@ export function creditHolidays(marks,days,before=null,joinedOn='',joinedFrom=JOI
 // The No-PH list on the roster (owner, 6 Dec 2026, on 20 people of Sasti OB: "I need this users PH not to be calculate.
 // if any of this user does not comes, it should treat as absent and if user works on ph day it should treat as present
 // single day wage", then "make the roster show A instead of PH for them"). Salary already paid them so (salaryLine noPh);
-// the roster now shows it: a holiday not worked (PH, PH-P) is A, a holiday worked (PH-W) is P, one day, no PH day.
-// A holiday inside paid leave stays PL (holidayInLeave, hard rule of 5 Dec 2026). Applied after creditHolidays.
-const NO_PH_MARK=Object.freeze({'PH':'A','PH-P':'A','PH-W':'P'});
+// the roster now shows it: a holiday worked (PH-W) is P, one day, no PH day.
+// Changed by the owner, 8 Dec 2026, on CMPL12587 of Dudhichua East OC (on the list, P on 8 and 10 Nov, A on the PH of
+// 9 Nov): "in staff category ph is already defined in salary", "only if user is absent on [before and after the] ph day it
+// should consider absent ... if user is absent on 8th and 10th than ph day will be A"; asked, he chose the No-PH list only
+// and the PH paid as a normal salary day. So a holiday not worked that creditHolidays pays (PH-P: present the day before or
+// after) stays PH-P and is one day of the salary (in the working days, gross and PF; never ex-gratia: salaryLine noPh); a
+// holiday absent on both sides is A as for everyone (unpaidHolidayAsAbsent). A PH still open (a day around it not decided)
+// stays PH until it is decided. A holiday inside paid leave stays PL (holidayInLeave, hard rule of 5 Dec 2026).
+// Applied after creditHolidays.
+// Physically present around the PH (owner, 8 Dec 2026, No-PH list only: "it should be A bec' he not present physically",
+// asked, he kept OD as present): for a person on the No-PH list a PH not worked is paid (PH-P, a salary day) only when the
+// day before or after is P, HD, PH worked or OD. Paid leave on one side and anything else on the other (A, LWP, …) is A.
+// Paid leave on both sides ("it should count PL if his PL balance is there or else A") is a PL day taken from the balance,
+// as a PH inside one leave is (holidayInLeave); with no balance it is A. A side not decided yet keeps the PH open (PH).
+// Everyone not on the list keeps creditHolidays as it is (paid leave counts as present, 3 Dec 2026).
+// leaveFor(date,aroundDate) → {mark:'L'|'A',why,beyond?} or null (A): decides the PH from the leave of the day before.
+const PHYSICAL=new Set(['P','HD','PH-W','OD']);
+export function noPhPresence(marks,days,before=null,leaveFor=()=>null){
+ const out={...marks};
+ const neighbour=(index,step)=>{for(let i=index+step;i>=0&&i<days.length;i+=step){const day=marks[days[i]];if(!holidayNotWorked(day))return {date:days[i],day};}return step<0&&before?.day?before:null;};
+ days.forEach((date,index)=>{
+  const day=marks[date];if(day?.mark!=='PH-P')return;
+  const sides=[neighbour(index,-1),neighbour(index,1)],markOf=n=>n?.day?.mark;
+  if(sides.some(n=>PHYSICAL.has(markOf(n))))return;
+  const open=n=>Boolean(n)&&(!markOf(n)||isOpenMark(markOf(n)));
+  if(sides.some(open)){out[date]={...day,mark:'PH',note:`${text(day.note)} · No-PH list: paid only when present on a day around it; a day around it is not decided yet`};return;}
+  if(sides.every(n=>markOf(n)==='L')){
+   const decided=leaveFor(date,sides[0].date);
+   if(decided?.mark==='L'){out[date]={...day,mark:'L',holidayInLeave:true,phMark:'PH',note:`${text(day.note)} · No-PH list: paid leave on both sides, the holiday is a PL day · ${decided.why}`};return;}
+   out[date]={...day,mark:'A',phMark:'PH',...(decided?.beyond?{plBeyond:true}:{}),note:`${text(day.note)} · No-PH list: paid leave on both sides but ${decided?decided.why:'the leave is not paid PL'}: A`};return;
+  }
+  out[date]={...day,mark:'A',phMark:'PH',note:`${text(day.note)} · No-PH list: not physically present on the day before or after (paid leave is not presence for the holiday): A`};
+ });
+ return out;
+}
+const NO_PH_MARK=Object.freeze({'PH-W':'P'});
 export function noPhDays(marks){
  const out={};
  for(const [date,day] of Object.entries(marks||{})){
   const mark=NO_PH_MARK[day?.mark];
-  out[date]=mark?{...day,mark,noPh:true,phMark:day.mark,note:`${text(day.note)} · on the site's No-PH list: ${mark==='A'?'holiday not worked is A':'holiday worked is P, one day'}`}:day;
+  out[date]=mark?{...day,mark,noPh:true,phMark:day.mark,note:`${text(day.note)} · on the site's No-PH list: holiday worked is P, one day`}
+   :day?.mark==='PH-P'?{...day,noPh:true,note:`${text(day.note)} · on the site's No-PH list: paid as a normal salary day, no ex-gratia`}:day;
  }
  return out;
 }
@@ -525,6 +564,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const presenceOf=group(presence.filter(inMonth),p=>{const n=lineNumber(p);return n&&n+'|'+p.date;});
  const onCard=new Map();
  for(const line of [...duties,...presence].filter(inMonth)){const n=lineNumber(line);if(n&&!onCard.has(n))onCard.set(n,line);}
+ const drives=new Set([...duties,...presence.filter(presenceMakesDriver)].filter(inMonth).map(lineNumber).filter(Boolean));
  const punchOf=new Map(punches.map(p=>[lineNumber(p)+'|'+p.date,p]));
  // In and Out of a day HR Pulse locked as A (machineDays' lockedWorked): read only by the OB staff rule below.
  const lockedPunchOf=new Map(lockedPunches.map(p=>[lineNumber(p)+'|'+p.date,p]));
@@ -545,7 +585,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const everyone=[...new Set([...master.keys(),...onCard.keys()])].filter(number=>!retiredEmployeeId({employeeId:'CMPL'+number}));
  const rows=everyone.map(number=>{
   const person=master.get(number),line=onCard.get(number);
-  const category=line||isDriverOrOperator(person?.designation)?DRIVER:STAFF;
+  const category=drives.has(number)||isDriverOrOperator(person?.designation)||!person&&line?DRIVER:STAFF;
   const marks={};let otDays=0,gateMinutes=0,gateCut=0,plTaken=0;
   // Other staff, in a month the PL balance rule is on: plBalanceAccount with their PL balance in HR Pulse, or with 0 when
   // they have none (every paid leave day A). When HR Pulse's feed could not be read (plBalancesRead false) nobody's balance
@@ -616,12 +656,22 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
   Object.assign(marks,unpaidHolidayAsAbsent(creditHolidays(marks,days,monthBefore.get(number)||null,joining.date,joining.label)));
   // noPh: the employee numbers on the site's No-PH list (noPhDays).
   const onNoPh=noPh instanceof Set&&noPh.has(number);
-  if(onNoPh)Object.assign(marks,noPhDays(marks));
+  if(onNoPh){
+   Object.assign(marks,noPhPresence(marks,days,monthBefore.get(number)||null,(date,around)=>{
+    const leave=leaveOf(number,around);
+    if(leave)return holidayInLeave(leave,account);
+    if(!account)return null;
+    const decided=account.decide('hr:final');
+    return decided.mark==='L'?{mark:'L',why:decided.why}:{mark:'A',beyond:true,why:`no PL balance left for the holiday: A, not paid · ${decided.why}`};
+   }));
+   Object.assign(marks,noPhDays(marks));
+  }
   const counts=countMarks(marks),entered=category===STAFF&&STAFF_OT_PAID?otOf.get(number):null;
   if(entered)otDays=Number(entered.days)||0;
   return {number,employeeId:employeeIdOf(number),name:text(person?.name)||text(line?.employeeName),designation:text(person?.designation)||text(line?.category),category,
    listed:Boolean(person),days:marks,counts,payableDays:Math.max(0,round2(payableDays(counts)-gateCut)),gatePassMinutes:gateMinutes,gatePassCut:gateCut,otDays,phWorkedDays:counts['PH-W']||0,openIssues:openIssues(counts),
-   ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0,counts['PH-P']||0),
+   // On the No-PH list a PH-P is a normal salary day: it stays in the working days, not in the PH day column.
+   ...dayTotals(Math.max(0,round2(payableDays(counts)-gateCut)),counts['PH-W']||0,onNoPh?0:counts['PH-P']||0),
    ...(account?{leave:account.closing()}:{}),
    joinedOn:joining.date,joinedFrom:joining.from,
    ...(onNoPh?{noPh:true}:{}),
@@ -639,7 +689,7 @@ export function rosterSummary(rows,{pendingDates=[],month,today}={}){
  return {drivers:drivers.length,staff:staff.length,people:rows.length,
   present:count(rows,'P'),phWorked:count(rows,'PH-W'),phPaid:count(rows,'PH-P'),od:count(rows,'OD'),paidLeave:count(rows,'L'),unpaidLeave:count(rows,'LWP'),halfDays:count(rows,'HD'),holidays:count(rows,'PH'),vtc:count(rows,'VTC'),absent:count(rows,'A'),
   missPunch:count(staff,'MP'),pendingDays:pendingDates.length,
-  payableDays:sum(rows,r=>r.payableDays),...dayTotals(sum(rows,r=>r.payableDays),count(rows,'PH-W'),count(rows,'PH-P')),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
+  payableDays:sum(rows,r=>r.payableDays),...dayTotals(sum(rows,r=>r.payableDays),count(rows,'PH-W'),sum(rows,r=>r.noPh?0:r.counts['PH-P'])),gatePassCut:sum(rows,r=>r.gatePassCut),otDays:sum(rows,r=>r.otDays),
   // What stops each roster from being marked final.
   roster1Open:pendingDates.length,roster2Open:count(staff,'MP'),monthEnded:month&&today?monthEnded(month,today):false};
 }

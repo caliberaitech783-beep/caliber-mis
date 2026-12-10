@@ -1,3 +1,4 @@
+import {cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
@@ -20,7 +21,7 @@ import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 
 async function compile(file,scope,names){
- scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,SmartSearchReport:()=>null,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:()=>null,DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
+ scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport:()=>null,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:()=>null,DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
@@ -166,7 +167,7 @@ test('opened batch search and shared export controls use only its saved snapshot
  const slots=[];let cursor=0;
  const useState=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return [slots[index],value=>slots[index]=typeof value==='function'?value(slots[index]):value]};
  const ReportSection=()=>null;
- const {VlbBatchReport,vlbBatchColumns}=await compile('vlb-batch-report.jsx',{React,useState,vlbRecordEntryType,vlbRecordSource,vlbRecordTrips,displaySiteName,meterCorrectionReport},['VlbBatchReport','vlbBatchColumns']);
+ const {VlbBatchReport,vlbBatchColumns}=await compile('vlb-batch-report.jsx',{React,useState,vlbRecordEntryType,vlbRecordSource,vlbRecordTrips,displaySiteName,meterCorrectionReport,cardOperatorsLabel},['VlbBatchReport','vlbBatchColumns']);
  const records=[{id:1,book_no:'VLB_M/29TH-OCT26/S1/001',data:{door:'V07',totalTrips:2,totalWorkingHmr:0}},{id:2,book_no:'VLB_S/29TH-OCT26/S1/001',data:{door:'V12',scanCardId:'scan',scanEntrySource:'scan',totalTrips:3}},{id:3,book_no:'VLB_S/29TH-OCT26/S1/002',data:{door:'V14',scanCardId:'upload',scanEntrySource:'upload',trips:[{tripCount:4}]}}];
  const batch={id:'saved',name:'CMLL/SASTI OC/29TH -OCT-26/S1/B01',site:'Sasti OC',report_date:'2026-10-29',shift:'S1',records};
  const render=()=>{cursor=0;const tree=VlbBatchReport({batch,ReportSection});return {tree,report:nodes(tree,n=>n.type===ReportSection)[0]}};
@@ -251,7 +252,8 @@ test('Create Batch edits VLB and ELB from the selected row and respects their lo
  const lmv={id:7,book_no:'LMV-7',revision:1,data:{openingKmr:5}};
  slots[5]={...batch,stage:'lmv_open',lmvRecords:[lmv]};
  assert.ok(button(report(render()).rowAction(lmv),'Edit LMV-7'));
- assert.equal(button(report(render()).rowAction(lmv),'Delete LMV-7'),undefined,'LMV cards are deleted from the LMV Log Book');
+ await button(report(render()).rowAction(lmv),'Delete LMV-7').props.onClick();
+ assert.deepEqual(deletions[2],['/api/log-books/lmv/7','DELETE',{revision:1}],'LMV deletion uses confirmation without OTP');
  report(render()).renderField(lmv,'Opening KMR',5).props.onClick();
  editor=nodes(report(render()).rowEditor(lmv,8),node=>node.type===Editor)[0];
  assert.equal(editor.props.kind,'lmv');
@@ -275,7 +277,7 @@ test('Saved ELB cards get the VLB Smart Search, and sort by any heading with num
  const slots=[];let cursor=0;
  const useState=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return [slots[index],value=>slots[index]=typeof value==='function'?value(slots[index]):value]};
  const ReportSection=()=>null;
- const {ElbSavedCardsReport,elbSavedCardColumns}=await compile('vlb-batch-report.jsx',{React,useState,vlbRecordEntryType,vlbRecordSource,vlbRecordTrips,displaySiteName,meterCorrectionReport},['ElbSavedCardsReport','elbSavedCardColumns']);
+ const {ElbSavedCardsReport,elbSavedCardColumns}=await compile('vlb-batch-report.jsx',{React,useState,vlbRecordEntryType,vlbRecordSource,vlbRecordTrips,displaySiteName,meterCorrectionReport,cardOperatorsLabel},['ElbSavedCardsReport','elbSavedCardColumns']);
  const card=(id,book,door,operator,opening,closing,jobCardNo)=>({id,book_no:book,data:{door,employeeName:operator,openingHmr:opening,closingHmr:closing,jobCardNo}});
  const elbRecords=[
   card(1,'CAL/ELB/18-11-26/103','LPC5 - 21031','RAJ KUMAR RAM','17222.8','17227.8',''),
@@ -317,7 +319,7 @@ test('Saved ELB cards get the VLB Smart Search, and sort by any heading with num
 
 test('Saved DLB cards use the shared smart report with complete HMR, drill and breakdown details',async()=>{
  const ReportSection=()=>null;
- const {DlbSavedCardsReport,dlbSavedCardColumns}=await compile('vlb-batch-report.jsx',{React,useState:initial=>[initial,()=>{}],vlbRecordEntryType,vlbRecordSource,vlbRecordTrips,displaySiteName,meterCorrectionReport},['DlbSavedCardsReport','dlbSavedCardColumns']);
+ const {DlbSavedCardsReport,dlbSavedCardColumns}=await compile('vlb-batch-report.jsx',{React,useState:initial=>[initial,()=>{}],vlbRecordEntryType,vlbRecordSource,vlbRecordTrips,displaySiteName,meterCorrectionReport,cardOperatorsLabel},['DlbSavedCardsReport','dlbSavedCardColumns']);
  const record={id:7,book_no:'CAL/DLB/24-11-26/005',data:{rigNo:'LDM12',operatorName:'VEERBHAN SINGH',caliberId:'CMPL1',shiftName:'Shift B',drillCardNo:'DC-1',compressorOpening:10,compressorClosing:12,compressorRunning:2,machineOpening:20,machineClosing:23,machineRunning:3,jobs:[{jobType:'Clay Area',holes:4,holeLength:6,totalMetrage:24,holesPerHour:2,metersPerHour:12}],breakdowns:[{detail:'Hose',startTime:'10:00',endTime:'10:30',actionTaken:'Replaced'}]}};
  const report=DlbSavedCardsReport({batch:{name:'B01',site:'Jayant OC',report_date:'2026-11-24',shift:'S2',dlbRecords:[record]},ReportSection,onView:()=>{},rowAction:()=>null,rowEditor:()=>null}).props;
  assert.equal(report.title,'Saved DLB cards · B01');assert.equal(report.smartPrintAction,true);assert.equal(report.rows[0],record);assert.ok(report.headingControl);

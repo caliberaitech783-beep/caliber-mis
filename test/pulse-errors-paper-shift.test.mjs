@@ -42,3 +42,32 @@ test('a real shift continuation on the same card number stays allowed, and the a
  const sameShiftOnly=await findContentDuplicate(db({siblingDraft:{doorText:'V137',aFormNo:'1724',...meters}}),'vehicle',card,batchC,{bookDate:'2026-11-15',door:'V137',number:'1724',sameShiftOnly:true});
  assert.equal(sameShiftOnly,null);
 });
+
+// 9 Dec 2026, Jayant door 220, 1 Dec, Form 2943: Shift A ticked, Shift B ticked and scratched out, read as Shift B.
+test('trip times that fit only the entry shift keep a paper with a second shift mark',async()=>{
+ const {paperShiftWindow,tripTimesProveEntryShift,paperShiftKeptNote}=await import('../server/rules/scan-paper-shift.mjs');
+ const {shiftWindowFor}=await import('../shared/trip-exception-rules.mjs');
+ const master=[{site:'Jayant OC',shiftCode:'I',startTime:'05:00',endTime:'12:00',status:'Active'},{site:'Jayant OC',shiftCode:'II',startTime:'12:00',endTime:'21:00',status:'Active'}];
+ const jayant=shift=>paperShiftWindow(shift,shiftWindowFor(master,'Jayant OC',shift,'2026-12-01'));
+ assert.deepEqual(jayant('I'),{start:300,minutes:420});
+ const card=[{unloadingTime:'5:07'},{loadingTime:'5:37',unloadingTime:'5:57'},{loadingTime:'8:57',unloadingTime:'9:15'},{loadingTime:'11:21',unloadingTime:'11:39'}];
+ assert.equal(tripTimesProveEntryShift(card,jayant('I'),jayant('II')),true,'05:07 to 11:39 is Shift A at Jayant, never Shift B');
+ // The case the stop was made for: a Shift B paper in a Shift C entry is still stopped.
+ const std=shift=>paperShiftWindow(shift,null);
+ const shiftB=[{loadingTime:'1:10',unloadingTime:'1:30'},{loadingTime:'4:40',unloadingTime:'5:05'},{loadingTime:'8:20',unloadingTime:'8:50'}];
+ assert.equal(tripTimesProveEntryShift(shiftB,std('III'),std('II')),false);
+ assert.equal(tripTimesProveEntryShift(shiftB.map(r=>({loadingTime:'1'+(Number(r.loadingTime[0])+2)+r.loadingTime.slice(1),unloadingTime:r.unloadingTime})),std('III'),std('II')),false,'24-hour times of Shift B too');
+ // Times that fit both shifts on the 12-hour clock, too few times, and no times prove nothing.
+ assert.equal(tripTimesProveEntryShift([{loadingTime:'5:30',unloadingTime:'6:00'},{loadingTime:'7:30',unloadingTime:'8:30'}],std('I'),std('II')),false);
+ assert.equal(tripTimesProveEntryShift([{loadingTime:'11:21',unloadingTime:'11:39'}],std('I'),std('II')),false);
+ assert.equal(tripTimesProveEntryShift([],std('I'),std('II')),false);
+ assert.equal(tripTimesProveEntryShift(card,null,std('II')),false,'a Day or Night entry with no hours proves nothing');
+ assert.match(paperShiftKeptNote('II','I'),/also carries a Shift B mark, but its trip times fit only Shift A/);
+});
+
+test('the note of a paper kept by its trip times does not stop the save',async()=>{
+ const {blockingScanWarnings}=await import('../shared/scan-auto-save.mjs');
+ const {paperShiftKeptNote}=await import('../server/rules/scan-paper-shift.mjs');
+ assert.deepEqual(blockingScanWarnings([paperShiftKeptNote('II','I'),'Batch values applied. Card shows Shift: II; batch I.']),[]);
+ assert.deepEqual(blockingScanWarnings(['Opening HMR differs.']),['Opening HMR differs.']);
+});

@@ -137,6 +137,8 @@ export function auditRouteDetails(method = "", path = "") {
   if (route.includes("admin-locks")) return { module: "Authentication", eventType: "Security", action: verb === "GET" ? "View administrator locks" : "Unlock administrator accounts" };
   if (route.startsWith("/api/user-sessions")) return { module: "User sessions", eventType: "Security", action: verb === "DELETE" ? "Force close session" : "View user sessions" };
   if (route.startsWith("/api/user-activity")) return { module: "User activity", eventType: "Activity", action: "Record user activity" };
+  // Prints and downloads (owner, 7 Dec 2026: "Yes, record them"; shared/print-download-log.mjs). The route names its own line.
+  if (route === "/api/print-download-log") return { module: "Prints and downloads", eventType: "Report", action: "Print or download" };
   if (route.startsWith("/api/backups")) {
     const action = verb === "DELETE" && !route.includes("/pc-keys") ? "Delete backup"
       : route.endsWith("/settings") ? (verb === "GET" ? "View backup schedule" : "Update backup schedule")
@@ -151,6 +153,10 @@ export function auditRouteDetails(method = "", path = "") {
     return {module:"Backup",eventType:"Administration",action};
   }
   if (route.startsWith("/api/oracle")) return { module: "Oracle synchronization", eventType: "Integration", action: verb === "GET" ? "View Oracle data" : "Synchronize master data" };
+  // A report Pulse-II sent as a link, opened or refused (owner, 7 Dec 2026: "SIGN-IN"; shared/report-link.mjs).
+  // Whatever the letter case after /api/: a try by another spelling of the address opens nothing, and is written as a
+  // refused try and not dropped as an Activity event.
+  if (/^\/api\/reports\/links\//i.test(route)) return { module: "Report links", eventType: "Report", action: "Open a report link" };
   if (route.startsWith("/api/exports")) return { module: "Reports", eventType: "Report", action: "Generate report" };
   if (route.startsWith("/api/reports")) return { module: "Reports", eventType: "Report", action: verb === "GET" ? "View report data" : "Generate or send report" };
   const segment = decodeURIComponent(route.split("/")[2] || "Application").replace(/[-_]+/g, " ");

@@ -5,7 +5,8 @@
 //                holiday worked is paid as the day worked, with no ex-gratia. The same as Site Staff (salaryLine, phPaid false).
 //   mess-exempt  "Mess exemption": the people of a site who pay no mess in salary. Sanctioned by the OTP of Mohit Chadda / Manish Chadda.
 // A list is uploaded as an Excel of Employee ID and Name and is the site's WHOLE list: who is new is added, who is not in
-// the file is removed. Nothing changes until the OTP is entered; every OTP is valid 60 minutes.
+// the file is removed. One person is taken off with the Delete button beside their row (7 Dec 2026), which asks for the
+// same OTP for the same list without them. Nothing changes until the OTP is entered; every OTP is valid 60 minutes.
 // Server: server/routes/pay-lists.mjs. Applied in the salary sheet: server/routes/salary.mjs → salaryLine.
 import {PH_OTP_NAME,PH_OTP_MINUTES} from './ph-master.mjs';
 import {otpPeopleNames} from './roster-correction.mjs';
@@ -55,11 +56,11 @@ export function payListChange(now=[],next=[]){
 const OTP_LINES=20;
 const named=(people,sign)=>{const shown=people.slice(0,OTP_LINES),more=people.length-shown.length;return [...shown.map(p=>`${sign} CMPL${p.number} ${text(p.name)}`.trim()),...(more>0?[`… and ${more} more`]:[])];};
 // The OTP message: the list, the site, how many people it adds and removes, and who they are.
-export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=0,otp}){
+export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=0,otp,money='',again=false}){
  const list=PAY_LISTS[kind];
  return [`Pulse-II ${list.label}`,`${site} · ${total} ${total===1?'person':'people'} after this change`,`For these people ${list.effect}.`,`Asked by: ${requestedBy}`,'',
-  `Added: ${added.length}`,...named(added,'+'),`Removed: ${removed.length}`,...named(removed,'−'),'',
-  `OTP: ${otp}`,`Valid ${PAY_LIST_OTP_MINUTES} minutes, single use. Give it only if the list above is right.`].join('\n');
+  `Added: ${added.length}`,...named(added,'+'),`Removed: ${removed.length}`,...named(removed,'−'),...(money?['',money]:[]),'',
+  ...(again?['OTP SENT AGAIN: the earlier OTP of this request no longer works.']:[]),`OTP: ${otp}`,`Valid ${PAY_LIST_OTP_MINUTES} minutes, single use. Give it only if the list above is right.`].join('\n');
 }
 
 // A PDF for every list OTP that passes (owner, 5 Dec 2026, after the Mess exemption list of Majri OC was sanctioned: "also

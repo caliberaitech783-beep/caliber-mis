@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // HR Pulse's saved trip card days, kept in step with Pulse-II (owner, 28 Nov 2026).
 // "either re-read by itself, or any change made by MIS department, then upon update by them should auto update the hr
 //  saved days also", then: "now build the MIS push and nightly check also".
@@ -164,8 +165,8 @@ export function createHrAttendanceDayWatch({pool,hr,feedDays,ensureBooks=async()
  let schema=null,running=false,timer=null,first=null,last={};
  const ensure=()=>schema??=pool.query(SETTINGS_SCHEMA).then(()=>pool.query(HR_DAY_WATCH_SCHEMA)).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
- const readState=async()=>{await ensure();return (await pool.query(READ_SQL,[HR_DAY_WATCH_STATE_KEY])).rows[0]?.setting_value||{};};
- const saveState=async patch=>{const state={...await readState(),...patch};await pool.query(SAVE_SQL,[HR_DAY_WATCH_STATE_KEY,JSON.stringify(state)]);last=state;return state;};
+ const readState=async()=>{await ensure();return (await activeBookReader(pool).query(READ_SQL,[HR_DAY_WATCH_STATE_KEY])).rows[0]?.setting_value||{};};
+ const saveState=async patch=>{const state={...await readState(),...patch};await activeBookReader(pool).query(SAVE_SQL,[HR_DAY_WATCH_STATE_KEY,JSON.stringify(state)]);last=state;return state;};
  const tell=async(key,message)=>{try{await alert(message,key);}catch{/* an alert that cannot be sent never stops the watch */}};
  const range=()=>{const to=istDate(now()),from=addDays(to,-HR_DAY_WATCH_DAYS);return {from:from<HR_CHANGE_FROM?HR_CHANGE_FROM:from,to};};
 

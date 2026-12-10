@@ -18,6 +18,7 @@
 // shared/site-sheet-otp-change.mjs with the same OTP; it is not a fix of the sheet.
 // Server: server/routes/site-sheet-checks.mjs (fixes, fixes/back, give-id). Screen: src/site-sheet-summary.jsx.
 import {employeeNumber} from './hr-employee-master.mjs';
+import {formatDisplayDateTime} from './date-time-format.mjs';
 import {CORRECTION_KINDS,dmy,markKind} from './attendance-sheet-check.mjs';
 
 export const FIX_KINDS=['name','hr','id','add'];
@@ -182,5 +183,5 @@ export function fixesSheet(result,fixes){
  return {name:'Sheet corrections',title,plainSerial:true,
   headerRows:[title,'"Pulse-II correct": the sheet is read with the corrected name or line; the site\'s own file is not changed. "Sheet correct": the name is to be corrected in HR Pulse Employee Master; it then reaches Pulse-II by itself.'],
   columns:['Line','What','Correction','By','When'].map(label=>({label})),
-  rows:list.map(([key,fix])=>[fixRowLabel(key),({name:'Name: Pulse-II correct',hr:'Name: Sheet correct (for HR Pulse)',id:'EMP. ID given (OTP)',add:'Not in sheet: Pulse-II correct'})[key.split('|')[0]],fixWords(key,{...fix,by:''}),text(fix.by),text(fix.at).replace('T',' ').slice(0,16)])};
+  rows:list.map(([key,fix])=>[fixRowLabel(key),({name:'Name: Pulse-II correct',hr:'Name: Sheet correct (for HR Pulse)',id:'EMP. ID given (OTP)',add:'Not in sheet: Pulse-II correct'})[key.split('|')[0]],fixWords(key,{...fix,by:''}),text(fix.by),formatDisplayDateTime(fix.at,'')])};
 }

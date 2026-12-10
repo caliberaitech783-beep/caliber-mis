@@ -1,7 +1,9 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {manpowerFilters,buildManpowerReport,attendanceWindows,MANPOWER_VIEWS,lockedSiteDays,nextReportDate,otHistoryWindows,otHistorySummary,otYearWindows,otDriverTally,OT_HISTORY_DAYS,ATTENDANCE_WINDOW_DAYS,clockMark} from '../rules/manpower-report.mjs';
+import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {createKeptPieces} from '../services/report-kept.mjs';
 import {codeVersion} from '../services/report-rules-version.mjs';
 import {reportPrebuildEnabled} from '../services/report-pieces.mjs';
@@ -29,19 +31,38 @@ export const MANPOWER_RULES=codeVersion({follow:[new URL('../services/report-bui
 const todayIst=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 // Slim read for OT look-backs: only the card fields that decide a duty, from all three log books.
 // withBatches adds each card's batches (for the Source batches column and the batch filter).
+const REPORT_BATCH_LINKS=`(SELECT batch_id,logbook_id FROM mis_vlb_batch_entries UNION SELECT batch_id,logbook_id FROM mis_elb_batch_entries)`;
 const CARD_BATCHES=`COALESCE((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'closed_at',b.closed_at))
-     FROM mis_vlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id
+     FROM ${REPORT_BATCH_LINKS} e JOIN mis_vlb_batches b ON b.id=e.batch_id
      WHERE e.logbook_id=l.id AND b.archived_at IS NULL AND b.deleted_at IS NULL),'[]'::jsonb)`;
+// Batch deletion marks the VLB cards deleted. ELB cards can still be saved under that deleted parent.
+const REPORT_CARD_VISIBLE=`l.deleted_at IS NULL AND NOT EXISTS (
+ SELECT 1 FROM mis_elb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id
+ WHERE l.book_type='equipment' AND e.logbook_id=l.id AND b.deleted_at IS NOT NULL)`;
+// Older LMV saves resolve their parent by site, duty date and shift, without storing a parent ID.
+// Use the batch's lifetime so cards saved for a later replacement at the same scope stay visible.
+export async function deletedLmvReportCards(client,{contextFrom,contextTo},sites){
+ const {rows}=await client.query(`SELECT DISTINCT l.id::text,l.book_date::text AS date,l.site,
+  l.data->>'batchId' AS parent_id,l.data->>'bookShiftCode' AS "bookShiftCode",l.data->>'cardShift' AS "cardShift",
+  l.data->>'shiftName' AS "shiftName",b.site AS batch_site,b.shift AS batch_shift
+  FROM mis_vlb_batches b JOIN mis_log_books l ON l.book_date=b.book_date
+  WHERE b.deleted_at IS NOT NULL AND b.book_date BETWEEN $1 AND $2
+   AND l.book_type='lmv' AND l.deleted_at IS NULL AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
+   AND CASE WHEN NULLIF(l.data->>'batchId','') IS NOT NULL THEN b.id::text=l.data->>'batchId'
+            ELSE l.created_at BETWEEN b.created_at AND b.deleted_at END
+  ORDER BY date,id`,[contextFrom,contextTo,sites]);
+ return rows.filter(row=>row.parent_id||(canonicalSiteName(row.site)===canonicalSiteName(row.batch_site)&&vlbRecordShift(row)===row.batch_shift));
+}
 export async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{withBatches=false,asText=false,tooLarge='Earlier duty history is too large to read for this selection. Open one site and try again.'}={}){
  const sql=`SELECT l.id${asText?'::text AS id':''},l.book_no,l.book_type,l.book_date::text${asText?' AS book_date':''},l.site,l.asset_id${asText?'::text AS asset_id':''},
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($4::text[])) AS data,
   ${withBatches?CARD_BATCHES:"'[]'::jsonb"} AS batches
-  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
+  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
   AND l.book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
   ORDER BY l.book_date,l.id LIMIT 50001`;
  // Keep large card JSON opaque on the HTTP thread. Parsing and stringifying
  // tens of thousands of trip grids here stalled every request during reports.
- const {rows}=await client.query(asText?`SELECT count(*)::int AS card_count,COALESCE(json_agg(c ORDER BY c.book_date,c.id::bigint),'[]'::json)::text AS cards_json FROM (${sql}) c`:sql,[range.contextFrom,range.contextTo,sites,fields]);
+ const {rows}=await activeBookReader(client).query(asText?`SELECT count(*)::int AS card_count,COALESCE(json_agg(c ORDER BY c.book_date,c.id::bigint),'[]'::json)::text AS cards_json FROM (${sql}) c`:sql,[range.contextFrom,range.contextTo,sites,fields]);
  if((asText?rows[0].card_count:rows.length)>50000)throw Object.assign(new Error(tooLarge),{status:400});
  return asText?rows[0].cards_json:rows;
 }
@@ -94,7 +115,7 @@ const MASTER_LINES=`COALESCE(json_agg(record_data||jsonb_build_object('id',id::t
 // Employee lines also name their list (sourceMaster), as in reportMasters: the report rules let Employee Master decide an ambiguous ID.
 const EMPLOYEE_LINES=`COALESCE(json_agg(record_data||jsonb_build_object('id',id::text,'sourceMaster',master_name) ORDER BY id) FILTER (WHERE master_name=ANY($1::text[])),'[]'::json)`;
 export async function reportMastersText(client){
- const {rows:[row]}=await client.query(`SELECT json_build_object('assets',${MASTER_LINES.replace('$1','$2')},'employees',${EMPLOYEE_LINES.replace('$1','$3')},'shifts',${MASTER_LINES.replace('$1','$4')})::text AS masters
+ const {rows:[row]}=await activeBookReader(client).query(`SELECT json_build_object('assets',${MASTER_LINES.replace('$1','$2')},'employees',${EMPLOYEE_LINES.replace('$1','$3')},'shifts',${MASTER_LINES.replace('$1','$4')})::text AS masters
   FROM master_records WHERE master_name=ANY($1::text[])`,[MASTER_NAMES,['Equipment master'],MASTER_NAMES.slice(2),['Shift Master']]);
  const shifts=(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master' ORDER BY id")).rows.map(r=>({...r.record_data,id:String(r.id)}));
  return {shifts,mastersJson:row?.masters||'{"assets":[],"employees":[],"shifts":[]}'};
@@ -153,12 +174,12 @@ export function createKeptMasters({read=reportMastersText,narrow=true}={}){
  let held=null;
  const stats={marks:0,sameKey:0,reads:0,lastChange:null};
  const keep=async client=>{
-  const row=(await client.query(MASTERS_MARK_SQL,[MASTER_NAMES])).rows[0];
+  const row=(await activeBookReader(client).query(MASTERS_MARK_SQL,[MASTER_NAMES])).rows[0];
   // No mark (a database that does not answer the question): read every time, as before.
   const mark=row&&typeof row.mark==='string'&&row.mark?row.n+':'+row.mark:'';
   if(mark&&held?.mark===mark)return {...held.value,kept:true,changed:[]};
   if(mark)stats.marks++;
-  const hashes=mark&&narrow?listHashes((await client.query(MASTERS_KEY_SQL,[MASTER_NAMES])).rows,Number(row.n)>0):null;
+  const hashes=mark&&narrow?listHashes((await activeBookReader(client).query(MASTERS_KEY_SQL,[MASTER_NAMES])).rows,Number(row.n)>0):null;
   const hashKey=hashes?fingerprint('masters',Object.entries(hashes).sort(([a],[b])=>a<b?-1:a>b?1:0)):null;
   if(hashKey&&held?.hashKey===hashKey){stats.sameKey++;held.mark=mark;return {...held.value,kept:true,changed:[]};}
   const {shifts,mastersJson}=await read(client),value={shifts,mastersJson,mastersKey:hashKey??fingerprint(mastersJson),
@@ -197,8 +218,8 @@ export function createKeptMasters({read=reportMastersText,narrow=true}={}){
 export const OT_DATE_KEEP_MS=3*60*60_000;
 export const CARD_BATCH_MARKS_SQL=`SELECT l.site,l.book_date::text AS date,
  md5(string_agg(e.logbook_id::text||':'||b.id::text||':'||COALESCE(b.closed_at::text,'')||':'||md5(COALESCE(b.name::text,'')),',' ORDER BY e.logbook_id,b.id)) AS mark
- FROM mis_log_books l JOIN mis_vlb_batch_entries e ON e.logbook_id=l.id JOIN mis_vlb_batches b ON b.id=e.batch_id
- WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$ AND l.book_date BETWEEN $1 AND $2
+ FROM mis_log_books l JOIN ${REPORT_BATCH_LINKS} e ON e.logbook_id=l.id JOIN mis_vlb_batches b ON b.id=e.batch_id
+ WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01' AND l.book_date BETWEEN $1 AND $2
  AND ($3::text[] IS NULL OR l.site=ANY($3::text[])) AND b.archived_at IS NULL AND b.deleted_at IS NULL
  GROUP BY l.site,l.book_date`;
 // The weeks of an OT read: whole weeks up to the day before keepBefore (those can be kept), then the days from keepBefore.
@@ -208,7 +229,7 @@ export const OT_DAY_CARDS_SQL=`SELECT c.site,c.book_date AS date,count(*)::int A
  SELECT l.id::text AS id,l.book_no,l.book_type,l.book_date::text AS book_date,l.site,l.asset_id::text AS asset_id,
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($5::text[])) AS data,
   ${CARD_BATCHES} AS batches
-  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
+  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
   AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
  ) c GROUP BY c.site,c.book_date`;
 const gzipAsync=promisify(gzip);
@@ -225,7 +246,7 @@ export async function otWeekCards(client,days,{store,marks,fields=ATTENDANCE_CAR
  for(const day of days){const kept=store.get(keyOf(day));if(kept)pieces.set(day,kept);else missing.push(day);}
  if(missing.length){
   const dates=missing.map(d=>d.date).sort();
-  const {rows}=await client.query(OT_DAY_CARDS_SQL,[missing.map(d=>d.site),missing.map(d=>d.date),dates[0],dates.at(-1),fields]);
+  const {rows}=await activeBookReader(client).query(OT_DAY_CARDS_SQL,[missing.map(d=>d.site),missing.map(d=>d.date),dates[0],dates.at(-1),fields]);
   if(rows.reduce((n,r)=>n+r.n,0)>50000)throw Object.assign(new Error(tooLarge),{status:400});
   const read=new Map(rows.map(r=>[r.site+'\u0000'+r.date,r.cards]));
   await Promise.all(missing.map(async day=>{const packed=await gzipAsync(read.get(day.site+'\u0000'+day.date)||'[]',{level:1});store.set(keyOf(day),packed,keepMs,{slot:otDaySlot(day,fields),date:day.date,sites:[day.site]});pieces.set(day,packed);}));
@@ -361,13 +382,11 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    client=await pool.connect();
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
    let sites=await filterLogBookSites(client,req.logBookScope);
-   if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
-   const {rows}=await client.query(`SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,
+   if(filters.site){if(sites===null)sites=(await activeBookReader(client).query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
+   const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,
     l.data-'manualAttachments' AS data,
-    COALESCE((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'closed_at',b.closed_at))
-     FROM mis_vlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id
-     WHERE e.logbook_id=l.id AND b.archived_at IS NULL AND b.deleted_at IS NULL),'[]'::jsonb) AS batches
-    FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
+    ${CARD_BATCHES} AS batches
+    FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
     AND l.book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
     ORDER BY l.book_date,l.id LIMIT 50001`,[filters.contextFrom,filters.contextTo,sites]);
    if(rows.length>50000)throw Object.assign(new Error('This range contains too many saved cards. Select a shorter date range.'),{status:400});
@@ -419,7 +438,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
    const now=clock();
    let sites=await filterLogBookSites(client,req.logBookScope);
-   if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
+   if(filters.site){if(sites===null)sites=(await activeBookReader(client).query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
    const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
     FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
@@ -430,11 +449,13 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    watch.mark('masters');
    const hrAbsent=(await readHrAbsences(client,{from:filters.contextFrom,to:filters.contextTo})).filter(c=>siteAllowed(req.logBookScope,c.siteKey));
    // Each week is given the batches of its own dates and the day on either side (it lists only its own dates' batches).
-   const batches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
+   const batches=(await activeBookReader(client).query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.contextFrom,filters.contextTo])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
    watch.mark('batches');
    const signed=Boolean(otDates||otDays),signatures=signed?await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches):new Map();
-   const marks=new Map(signed?(await client.query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
+   const marks=new Map(signed?(await activeBookReader(client).query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
+   const hiddenLmv=forSteps?await deletedLmvReportCards(client,filters,sites):[];
+   const hiddenIdsNear=near=>[...new Set(hiddenLmv.filter(row=>near(row.date)).map(row=>row.id))];
    watch.mark('signatures');
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites??null};
    const dates=[];for(let date=filters.from;date<=filters.to;date=nextReportDate(date))dates.push(date);
@@ -447,6 +468,11 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
       days:signedDays.filter(d=>near(d.date)).map(d=>[d.site,d.date,d.signature,marks.get(d.site+'\u0000'+d.date)||'']),clock:clockMark(shifts,[date],now)};
      plan.key=otDateKey({scopeSites:scope.sites,sites,range,...parts});
      plan.slot=fingerprint('manpower-ot-slot',sortedSites(scope.sites),sortedSites(sites),range);plan.parts=otKeyParts(parts);
+     const hiddenIds=hiddenIdsNear(near);
+     if(hiddenIds.length){
+      plan.key=fingerprint(plan.key,hiddenIds);
+      plan.slot=fingerprint(plan.slot,'hide-deleted-lmv-duties');
+     }
     }
     return plan;
    });
@@ -467,6 +493,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    for(const run of runs){
     const range=manpowerFilters({...filters,from:run[0].date,to:run.at(-1).date}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
     const input={scope,attendance:present.filter(r=>r.date>=range.from&&r.date<=range.to),mastersJson,batches:batches.filter(b=>near(b.report_date)),filters:range,hrChanges:hrAbsent.filter(c=>near(c.date)),days:run.map(plan=>plan.date),now};
+    input.hiddenLmvIds=hiddenIdsNear(near);
     // The run's cards: with the day store, only the site-days that changed since they were last read; else one read.
     if(otDays){
      const days=signedDays.filter(d=>near(d.date)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.site<b.site?-1:a.site>b.site?1:0);
@@ -525,7 +552,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
    const now=clock();
    let sites=await filterLogBookSites(client,req.logBookScope);
-   if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
+   if(filters.site){if(sites===null)sites=(await activeBookReader(client).query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[filters.contextFrom,filters.contextTo])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
    const {rows:attendance}=await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
     FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
     ORDER BY book_date,site,shift,employee_id LIMIT 50001`,
@@ -537,7 +564,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.from,filters.to])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites??null};
    const signedDays=keptView?[...(await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,[])).values()]:[];
-   const marks=new Map(keptView?(await client.query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
+   const marks=new Map(keptView?(await activeBookReader(client).query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
    const batchSites=[...new Set(batches.map(b=>String(b.site??'')))].sort();
    const plans=attendanceWindows(filters.from,filters.to).map(window=>{
     const range=manpowerFilters({...filters,...window}),near=value=>value>=range.contextFrom&&value<=range.contextTo;
@@ -617,7 +644,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    watch.mark('entries');
    const {shifts,mastersJson,mastersKey,peopleKey,restKey,kept:mastersKept}=await keptMasters(client);
    watch.mark('masters');
-   const batches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
+   const batches=(await activeBookReader(client).query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[filters.contextFrom,filters.contextTo])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites};
    // What HR Pulse marked absent with an OTP; a change makes a new key, so no kept week or answer outlives it.
@@ -688,7 +715,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
       const entries=(await client.query(`SELECT book_date::text AS date,site,shift,employee_id,asset_id,reason,remarks,recorded_by
        FROM mis_shift_attendance WHERE book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[]))
        ORDER BY book_date,site,shift,employee_id LIMIT 50001`,[wider.from,wider.to,req.logBookScope.sites])).rows;
-      const wideBatches=(await client.query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
+      const wideBatches=(await activeBookReader(client).query(`SELECT ${ATTENDANCE_BATCH_COLUMNS} FROM mis_vlb_batches
        WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1 AND $2`,[wider.contextFrom,wider.contextTo])).rows.filter(b=>siteAllowed(req.logBookScope,b.site));
       const wideNames=[...new Set(wideBatches.map(b=>b.site))];
       if(entries.length<=50000&&wideNames.length===siteNames.length&&wideNames.every(name=>siteNames.includes(name))){
@@ -924,7 +951,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    client=await pool.connect();
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
    let sites=await filterLogBookSites(client,req.logBookScope);
-   if(filters.site){if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[period.historyFrom,filters.from])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
+   if(filters.site){if(sites===null)sites=(await activeBookReader(client).query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[period.historyFrom,filters.from])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
    const masters=await reportMasters(client),events=[];
    for(const window of windows){
     const range=manpowerFilters({...window,site:filters.site}),rows=await slimCards(client,range,sites);
@@ -953,7 +980,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    try{
    client=await pool.connect();
    let sites=await filterLogBookSites(client,req.logBookScope);
-   if(sites===null)sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[period.yearFrom,period.yearTo])).rows.map(r=>r.site);
+   if(sites===null)sites=(await activeBookReader(client).query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[period.yearFrom,period.yearTo])).rows.map(r=>r.site);
    sites=sites.filter(name=>canonicalSiteName(name)===canonicalSiteName(site));
    const masters=await reportMasters(client),events=[],duties=[];
    for(const window of windows){

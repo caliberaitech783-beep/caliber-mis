@@ -1,0 +1,25 @@
+/* Shift Chart (All Machines) (owner, 9 Dec 2026): the AI commentary block of Step 3. Its own light card, like the shift
+   time-line under it, so that it reads the same by day and by night. The strips and tables use the Loading (Chart) styles. */
+.sc-commentary{margin-top:14px;padding:14px 16px;border:1px solid #d9cdf0;border-left:5px solid #6d3fc4;border-radius:10px;background:#faf7ff;color:#1c1530;color-scheme:light}
+.sc-commentary h3{margin:0;color:#2b1a57}
+.sc-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sc-again{margin-left:auto}
+.sc-summary{margin:10px 0 0;font-size:15px;line-height:1.55}
+.sc-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:12px}
+.sc-named{border:1px solid #e6def5;border-radius:8px;background:#fff;padding:10px 12px}
+.sc-named h4,.sc-actions h4{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+.sc-named-red h4{color:#b91c1c}
+.sc-named-green h4{color:#15803d}
+.sc-named ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.sc-named li{display:grid;grid-template-columns:auto auto 1fr;gap:8px;align-items:start;font-size:14px;line-height:1.45}
+.sc-named li b{white-space:nowrap}
+.sc-common{margin:12px 0 0;padding:8px 10px;border-radius:8px;background:#fff7e6;border:1px solid #f1d9a6;font-size:14px}
+.sc-actions{margin-top:12px}
+.sc-actions ul{margin:0;padding-left:20px;font-size:14px;line-height:1.5}
+.sc-foot{margin:12px 0 0;font-size:12px;color:#5b5470}
+.sc-none{margin:8px 0 0;color:#5b5470;font-size:14px}
+.sc-wait{margin:10px 0 0;font-weight:700;color:#4c2a99}
+.sc-error{margin:10px 0 0;color:#b91c1c;font-weight:700}
+.sc-sr-none{background:#8a8498}
+.sc-card-picked{outline:2px solid #6d3fc4;outline-offset:2px;border-radius:6px}
+@media print{.sc-again{display:none}}

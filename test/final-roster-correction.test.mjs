@@ -6,7 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {createFinalRoster} from '../server/routes/final-roster.mjs';
 import {buildRoster} from '../shared/final-roster.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
-import {CORRECTION_REASONS,CORRECTION_OTP_LOGINS,CORRECTION_OTP_MINUTES,correctionRefusal,correctedDay,correctionTarget,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText} from '../shared/roster-correction.mjs';
+import {CORRECTION_REASONS,CORRECTION_OTP_LOGINS,CORRECTION_OTP_MINUTES,correctionRefusal,correctedDay,correctionTarget,correctionNeedsOtp,correctionExpiresAt,correctionOtpText,correctionBatchOtpText,correctionLoss,correctionLossWords} from '../shared/roster-correction.mjs';
 
 const TO_A=CORRECTION_REASONS.A[0],TO_P=CORRECTION_REASONS.P[0],REMARK='Verified by the Shift In-charge on the day';
 
@@ -35,7 +35,7 @@ test('the rule: six reasons each way, P or HD to A, A to P, OTP only for A to P 
 });
 
 const vlb=(date,number,name)=>({caliberCode:'CMPL'+number,employeeName:name,date,shift:'S1',site:'Majri OC',siteKey:'majri ob',logBooks:['VLB'],logBook:'VLB',trips:9,hours:8});
-const fixture=async({deliver=true,paid={reason:''},sendPdf=null,approvers=[{level:4,scope:'*',login:'director.one'}]}={})=>{
+const fixture=async({deliver=true,net={down:false},paid={reason:''},sendPdf=null,approvers=[{level:4,scope:'*',login:'director.one'}]}={})=>{
  const db=new PGlite();
  await db.exec(`CREATE TABLE mis_attendance_days(site_key TEXT NOT NULL,book_date DATE NOT NULL,site TEXT,level SMALLINT NOT NULL DEFAULT 1,status TEXT,PRIMARY KEY(site_key,book_date));
   CREATE TABLE mis_attendance_masters(id BIGSERIAL PRIMARY KEY,kind TEXT,site TEXT,caliber_code TEXT,book_kind TEXT,from_date DATE,to_date DATE,deleted_at TIMESTAMPTZ);
@@ -50,7 +50,7 @@ const fixture=async({deliver=true,paid={reason:''},sendPdf=null,approvers=[{leve
   readPunches:async()=>({days:[{caliberCode:'2602',date:'2026-11-10',inTime:'09:00',outTime:'18:00',site:'Majri OC',source:'machine'}],machine:{asked:true,connected:true,error:''},imported:{asked:true,lines:0}}),
   hrFinal:async()=>({attendance:[]}),hrLeaveOd:async()=>({leaves:[],ods:[]}),
   approvers:async()=>approvers,sendPdf,
-  deliverOtp:deliver?async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};}:async()=>({sentTo:[],failures:['Not connected.']})});
+  deliverOtp:deliver?async request=>{if(net.down)return {sentTo:[],failures:['Not connected.']};otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};}:async()=>({sentTo:[],failures:['Not connected.']})});
  return {db,roster,clock,otps,hr:{login:'hr.one',name:'HR One'}};
 };
 const refused=(promise,status,pattern)=>assert.rejects(promise,error=>{assert.equal(error.status,status,error.message);if(pattern)assert.match(error.message,pattern);return true;});
@@ -200,7 +200,8 @@ test('the result of an Absent to Present OTP goes as one PDF to the OTP people, 
  t.after(()=>db.close());
  const item=(date,to,number='8812')=>({date,number,to,reason:to==='A'?TO_A:TO_P,remark:REMARK});
  const mixed=await roster.correctMany({site:'Majri OC',items:[item('2026-11-11','A'),item('2026-11-12','P'),item('2026-11-13','P','2602')],...hr});
- assert.equal(pdfs.length,0,'Present to Absent and asking send nothing');
+ assert.deepEqual([pdfs.length,pdfs[0].logins,pdfs[0].eventKey],[1,['mohitchadda','manishchadda'],`final-roster-correction-request:${mixed.waiting.id}:1`],'asking sends the list to read to the OTP people only (7 Dec 2026)');
+ pdfs.length=0;
  const done=await roster.verifyCorrection({id:mixed.waiting.id,otp:otps[0].otp,login:'mohitchadda'});
  const to=['mohitchadda','manishchadda','rohitkarade','majri.office','rhr.wcl'];
  assert.deepEqual([done.corrections.length,done.resultSentTo,pdfs.length,pdfs[0].logins,pdfs[0].eventKey],[2,to,1,to,'roster-correction-result:'+mixed.waiting.id]);
@@ -228,4 +229,93 @@ test('a fix that stood at the lock and is undone after it is a waiting change, n
  await roster.verifyCorrection({id:ask.correction.id,otp:otps.at(-1).otp,...hr});
  const waiting=await roster.waitingForRerun({site:'Majri OC',month:'2026-11'});
  assert.deepEqual(waiting.map(w=>[w.what,w.takenBack]).sort(),[['Absent made Present',false],['Present made Absent (taken back)',false]]);
+});
+
+// Owner, 7 Dec 2026, on the OTP box of 32 days at Jayant OC: "in the bracket of the name ... it should show the category it
+// is, whether it is a HPC payment, non-HPC payment, and what is the loss to the organization if we are passing this ... you
+// have not given the option to resend the OTP ... also attach a pdf with this to read."
+test('the OTP of an Absent to Present request names each scheme and the tentative loss, goes with a PDF, can be sent again and cancelled',async t=>{
+ const pdfs=[],net={down:false};
+ const {db,roster,clock,otps,hr}=await fixture({net,sendPdf:async request=>{pdfs.push(request);return request.logins;}});
+ t.after(()=>db.close());
+ await db.exec(`CREATE TABLE mis_salary_master(employee_number TEXT PRIMARY KEY,scheme TEXT,skill TEXT,fixed_salary NUMERIC);
+  INSERT INTO mis_salary_master VALUES('8812','HPC','A',0),('2602','FIX','',30000);`);
+ const item=(date,number='8812')=>({date,number,to:'P',reason:TO_P,remark:REMARK});
+ const asked=await roster.correctMany({site:'Majri OC',items:[item('2026-11-12'),item('2026-11-13'),item('2026-11-14','2602')],...hr});
+ // The message: the scheme in brackets after each name, the loss, and the PDF to read.
+ assert.match(otps[0].message,/1\. 12-11-2026 · CMPL8812 Ramesh Driver \(HPC\)[\s\S]*3\. 14-11-2026 · CMPL2602 Anita Wankhede \(Non-HPC\)/);
+ assert.match(otps[0].message,/Tentative loss to the company if passed: ₹3,682 for 3 days \(HPC 2 days ₹2,682, Non-HPC 1 day ₹1,000\)\nOne day at the person's own per-day rate\.[^\n]*\nThe full list, person by person with the scheme and the loss, is in the PDF sent with this message\./);
+ assert.deepEqual([pdfs.length,pdfs[0].logins,pdfs[0].buffer.subarray(0,5).toString(),pdfs[0].filename,asked.waiting.pdfSentTo,asked.waiting.by],[1,['mohitchadda','manishchadda'],'%PDF-','Absent-to-Present-request-Majri-OC-3-days.pdf',['mohitchadda','manishchadda'],'HR One']);
+ assert.match(pdfs[0].caption,/waiting for the OTP\n3 days, asked by HR One\nTentative loss to the company if passed: ₹3,682 for 3 days/);
+ assert.equal(pdfs[0].caption.includes(otps[0].otp),false,'the PDF and its caption hold no OTP');
+// The screen: the scheme and the rupees for every login of the site (owner, 7 Dec 2026: everybody sees the loss).
+ const numbers=['8812','2602','CMPL77'];
+ assert.deepEqual(await roster.correctionPay({site:'Majri OC',month:'2026-11',numbers,session:{login:'hr.one'}}),{allowed:true,schemes:{8812:'HPC',2602:'FIX',77:''},rates:{8812:1341,2602:1000}});
+ assert.deepEqual(await roster.correctionPay({site:'Majri OC',month:'2026-11',numbers,session:{login:'director.one'}}),{allowed:true,schemes:{8812:'HPC',2602:'FIX',77:''},rates:{8812:1341,2602:1000}});
+ // Send the OTP again: once a minute, by the person who asked (or Mohit / Manish Chadda); the earlier OTP stops working.
+ await refused(roster.resendCorrection({id:asked.waiting.id,...hr}),429,/less than a minute ago/);
+ clock.now+=61000;
+ await refused(roster.resendCorrection({id:asked.waiting.id,login:'hr.two'}),403,/Only the person who asked, or Mohit Chadda/);
+ net.down=true;
+ await refused(roster.resendCorrection({id:asked.waiting.id,...hr}),409,/could not be sent again[\s\S]*the earlier OTP still works/);
+ net.down=false;
+ clock.now+=40*60000;
+ const again=await roster.resendCorrection({id:asked.waiting.items[1].id,...hr});
+ assert.deepEqual([otps.length,again.waiting.id,again.waiting.count,again.waiting.sentTo,new Date(again.waiting.expiresAt).toISOString(),pdfs.length],[2,asked.waiting.id,3,['mohitchadda','manishchadda'],new Date(clock.now+60*60000).toISOString(),2]);
+ assert.match(otps[1].message,/OTP SENT AGAIN: the earlier OTP of this request no longer works\.[\s\S]*CMPL8812 Ramesh Driver \(HPC\)[\s\S]*Tentative loss/);
+ assert.notEqual(otps[1].eventKey,otps[0].eventKey,'every OTP is its own message');
+ assert.notEqual(pdfs[1].eventKey,pdfs[0].eventKey);
+ if(otps[0].otp!==otps[1].otp)await refused(roster.verifyCorrection({id:asked.waiting.id,otp:otps[0].otp,...hr}),400,/Wrong OTP/);
+ clock.now+=45*60000;
+ const done=await roster.verifyCorrection({id:asked.waiting.id,otp:otps[1].otp,...hr});
+ assert.deepEqual([done.corrections.length,(await markOf(roster,'8812','2026-11-12')).mark,(await markOf(roster,'2602','2026-11-14')).mark],[3,'P','P'],'60 minutes run from the OTP sent again');
+ await refused(roster.resendCorrection({id:asked.waiting.id,...hr}),409,/no longer waiting/);
+ // Cancel a waiting request: its OTP stops working and nothing changes.
+ clock.now+=2*60000;
+ const second=await roster.correctMany({site:'Majri OC',items:[item('2026-11-15'),item('2026-11-16')],...hr});
+ await refused(roster.cancelCorrection({id:second.waiting.id,login:'hr.two'}),403);
+ const cancelled=await roster.cancelCorrection({id:second.waiting.id,...hr});
+ assert.deepEqual([cancelled.cancelled,cancelled.site,(await roster.siteRoster({site:'Majri OC',month:'2026-11'})).correctionRequests.length],[2,'Majri OC',0]);
+ await refused(roster.verifyCorrection({id:second.waiting.id,otp:otps.at(-1).otp,...hr}),400,/cancelled/);
+ assert.equal((await markOf(roster,'8812','2026-11-15')).mark,'A');
+ // One day asked alone: the same, without a PDF.
+ clock.now+=2*60000;
+ const one=await roster.correct({site:'Majri OC',date:'2026-11-15',number:'8812',to:'P',reason:TO_P,remark:REMARK,...hr});
+ assert.match(otps.at(-1).message,/CMPL8812 Ramesh Driver \(HPC\)[\s\S]*Tentative loss to the company if passed: ₹1,341 for 1 day/);
+ clock.now+=61000;
+ const oneAgain=await roster.resendCorrection({id:one.correction.id,...hr});
+ assert.deepEqual([oneAgain.waiting.count,(await roster.verifyCorrection({id:one.correction.id,otp:otps.at(-1).otp,...hr})).done],[1,true]);
+ for(const path of ['/api/final-roster/correction/resend','/api/final-roster/correction/cancel','/api/final-roster/correction/pay'])
+  assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misAccess:['Employee master'],misMobileAccess:[]}},{path,method:'POST'}),true,path);
+});
+
+test('a person with no salary line is named "Scheme not set" and is not counted in the loss',()=>{
+ const money=correctionLoss([{number:'1'},{number:'1'},{number:'9'}],{1:{scheme:'SITE',rate:900}});
+ assert.deepEqual(money,{days:3,loss:1800,unknown:1,schemes:[{label:'Site Staff',days:2,loss:1800},{label:'Scheme not set',days:1,loss:0}]});
+ assert.equal(correctionLossWords(money),'Tentative loss to the company if passed: ₹1,800 for 3 days (Site Staff 2 days ₹1,800, Scheme not set 1 day ₹0) · 1 day with no salary line, not counted');
+ assert.equal(correctionBatchOtpText({site:'S',requestedBy:'R',otp:'1',present:[{date:'2026-11-01',employee:'CMPL1 A',reason:TO_P,remark:REMARK}]}).includes('Tentative'),false,'a message asked without the money is as before');
+});
+
+// The bug of 7 Dec 2026: the OTP was taken (the days were Present) but the box stayed until the roster had been read again.
+test('the screen: one OTP box, gone at once when the OTP is taken or the request cancelled, with send again and the result beside it',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const ui=readFileSync(new URL('../src/final-roster.jsx',import.meta.url),'utf8');
+ assert.equal(ui.includes('asked||batches[0]'),false,'the box is not drawn from the roster read alone');
+ assert.ok(ui.includes('setGone(now=>[...now,waiting.id]);setDone({text:message,reread:true});onChanged(message);'),'many people: the request leaves before the roster is read again');
+ assert.match(ui,/filter\(b=>!gone\.includes\(b\.id\)\)/);
+ assert.equal(ui.split('<CorrectionOtpBox ').length-1,2,'one person and many people use the same box');
+ for(const words of ['Send the OTP again','Cancel this request','/api/final-roster/correction/pay','fr-otp-done','The roster is being read again now','correctionLossWords(money)'])assert.ok(ui.includes(words),words);
+});
+
+test('the other OTP boxes leave at once too: PH Master, salary hold release, trip exception time',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const read=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
+ const roster=read('final-roster.jsx'),salary=read('salary-approval.jsx'),trip=read('trip-exception-time.jsx');
+ assert.ok(roster.includes('setSettled(now=>[...now,w.id]);setOtps(now=>({...now,[w.id]:\'\'}));setSaid(message);setSaidReread(true);onChanged(message);'),'PH Master: the request leaves before the page is read again');
+ assert.ok(roster.includes('const open=waiting.filter(w=>!settled.includes(w.id)).map(w=>fresh[w.id]||w);'));
+ assert.ok(roster.includes('{open.map(w=><form key={w.id} className="fr-ph-otp"'));
+ assert.ok(salary.includes('setReleased({number:chosen.number,text});again(\'\');'),'salary hold: the result stands where the box was');
+ assert.ok(salary.includes('{held&&!wasReleased&&!(held.mine&&can.hold)&&can.release&&'));
+ assert.ok(trip.includes('setPassed({id:waiting.id,by:done.approved?.approverName||\'\'});void Promise.resolve(onApproved(done.approved))'),'trip exception: the box does not wait for the page');
+ assert.equal(trip.includes('await onApproved(done.approved)'),false);
 });

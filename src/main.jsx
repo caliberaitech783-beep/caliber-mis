@@ -42,6 +42,8 @@ import { requestStatusLabel, requestStatusSortRank } from "./request-status.mjs"
 import { openSmartPrint, printFitScale, printFont, printFontScale, printPageSize, setSmartPrintExporter, setSmartPrintPrinterSource, smartPrintReportParts } from "./smart-print.mjs";
 import { saveOutcomeMessage } from "./save-as.mjs";
 import { downloadBlob } from "./download-history.mjs";
+import { expectDownload, notePrint, setOutputLog, watchOutputs } from "./print-download-log.mjs";
+import { OUTPUT_LOG_PATH } from "../shared/print-download-log.mjs";
 import DownloadHistoryButton from "./download-history.jsx";
 import { registerSmartPrintMenu } from "./table-smart-print.jsx";
 import { registerActionsTable } from "./actions-table.jsx";
@@ -96,6 +98,8 @@ import { closedTimeAfterStartedColumns, ensureJobReferenceVisibleKeys } from "./
 import UserProfile from "./user-profile.jsx";
 import TelegramGate from "./telegram-gate.jsx";
 import ApproverTelegramNotice from "./approver-telegram-notice.jsx";
+import ReportLinkOpener from "./report-link.jsx";
+import { keepReportLink } from "./report-link.mjs";
 import DiagnosticsPage from "./diagnostics-page.jsx";
 import SpeedTestPage from "./speed-test-page.jsx";
 import {menuCatalogue,usageTarget,usageKey} from "../shared/tab-usage.mjs";
@@ -436,6 +440,9 @@ import { useSignInLocationGate, SignInLocationScreen } from "./sign-in-location-
 
 const vehicles = [];
 const breakdowns = [];
+// A report link (/?report=<code>; owner, 7 Dec 2026: "SIGN-IN") opens only for a signed-in login. Its code leaves the
+// address here, before anything else reads or changes the address, and is kept in this tab through the sign-in.
+keepReportLink();
 const storedSession = (() => {
   try {
     return JSON.parse(
@@ -448,6 +455,9 @@ const storedSession = (() => {
   }
 })();
 let authToken = storedSession?.token || "";
+// An MIS login (every login Pulse-II's own sign-in page starts) is refused two addresses of the older Pulse screen, so the
+// screen does not ask them for it: the activity note below and /api/me/profile (7 Dec 2026).
+let currentMisLogin = storedSession?.permissions?.separateMisCredentials === true;
 let currentEmployeeName = storedSession?.name || "";
 // Browser failures reach the server log; see client-error-report.mjs.
 configureClientErrorReporting({ getToken: () => authToken });
@@ -484,12 +494,28 @@ const clientDeviceId = (() => {
 })();
 const clearStoredSession = () => {
   authToken = "";
+  currentMisLogin = false;
   currentEmployeeName = "";
   localStorage.removeItem("nerveCenterSession");
   sessionStorage.removeItem("nerveCenterSession");
 };
+// The page on screen: it names the Audit Trail line of a print of the page itself (Ctrl+P, a form's own Print).
+let pageOnScreen = "";
+// A print or a download of a report goes to the Audit Trail (owner, 7 Dec 2026: "Yes, record them";
+// src/print-download-log.mjs): a print at once, a download when its file is handed to the browser, with the report's
+// title and what the screen says of it. Any other download is seen at its hand-over, by its file's name.
+const recordReportOutput = ({action = "", targetReference = "", reason = ""} = {}) => {
+  if (action === "Print report") notePrint({title: targetReference, what: reason});
+  else if (action === "Download Excel report") expectDownload({file: exportFileName(targetReference, "xlsx"), title: targetReference, what: reason});
+  else if (action === "Download PDF report") expectDownload({file: exportFileName(targetReference, "pdf"), title: targetReference, what: reason});
+};
+// The server keeps no line of the page note for any login: an "Activity" event is dropped before it is written
+// (auditEventHidden in server.mjs). For an MIS login the request was only refused, once at every page opened;
+// a tab's opening is counted by /api/tab-usage instead.
 const recordUserActivity = ({module = "Application", action = "Use application", targetReference = "", reason = ""} = {}) => {
-  if (!authToken) return;
+  if (module === "Navigation") pageOnScreen = targetReference;
+  if (module === "Reports") { recordReportOutput({action, targetReference, reason}); return; }
+  if (!authToken || currentMisLogin) return;
   void fetch("/api/user-activity", {
     method: "POST",
     keepalive: true,
@@ -497,6 +523,15 @@ const recordUserActivity = ({module = "Application", action = "Use application",
     body: JSON.stringify({module, action, targetReference, reason}),
   }).catch(() => {});
 };
+// Every login, MIS or not, tells the server what it printed or saved; signed out, nothing is sent.
+setOutputLog({
+  sender: (body) => {
+    if (!authToken) return;
+    void fetch(OUTPUT_LOG_PATH, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json", Authorization: `Bearer ${authToken}`}, body: JSON.stringify(body)}).catch(() => {});
+  },
+  pageName: () => pageOnScreen,
+});
+if (typeof window !== "undefined") watchOutputs(window);
 // An authenticated 401 means this specific token is no longer valid (for
 // example after a password change), so return to sign-in instead of surfacing
 // it as an unrelated save error. Ordinary UI deployments preserve sessions.
@@ -766,6 +801,7 @@ function Login({ onLogin, theme, toggleTheme }) {
   }, []);
   const saveSession = (data) => {
     authToken = data.token;
+    currentMisLogin = data.permissions?.separateMisCredentials === true;
     currentEmployeeName = data.name;
     const session = JSON.stringify({
       token: data.token,
@@ -3447,9 +3483,8 @@ function FilterableHeader({
   width = 0,
   onResize = null,
   className = "",
-  // One click on any heading sorts it: low to high, high to low, then the opening order
-  // (owner, 30 Nov 2026; Step tables since 19 Nov). The filter opens from its own small icon.
-  // quickSort: a Step table, which has no filter, so no icon either.
+  // Every data heading opens its filter and sort menu (owner, 8 Dec 2026).
+  // Accept legacy flags while keeping the same menu on Step and duration columns.
   quickSort = false,
   labelText = "",
 }) {
@@ -3495,8 +3530,8 @@ function FilterableHeader({
     // Date columns open only From / To pickers that filter the column by day.
     dateColumn = looksLikeDateColumn(values),
     dateRange = parseDateRange(filterValue) || { from: "", to: "" },
-    // A time-taken or date-sort column only sorted in its menu, so it has no filter to open.
-    hasFilter = !quickSort && !durationSortOnly && !dateSortOnly && Boolean(onFilterChange),
+    // Step, date and duration columns use the same heading menu.
+    hasFilter = Boolean(onFilterChange),
     headingName = labelText || (typeof label === "string" ? label : sortKey);
   useEffect(() => {
     if (!open) setValueSearch("");
@@ -3523,29 +3558,24 @@ function FilterableHeader({
       window.removeEventListener("scroll", positionPopover, true);
     };
   }, [open]);
+  useEffect(()=>{
+    if(!open)return undefined;
+    const close=event=>{if(event.key==='Escape'){onToggle(sortKey);triggerRef.current?.focus();}};
+    document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);
+  },[open,onToggle,sortKey]);
   return (
     <th className={`column-filter-header ${open ? "open" : ""} ${hasFilter ? "has-filter" : ""} ${wrapHeader ? "report-wrap-header" : ""} ${fitHeader ? "report-fit-header" : ""} ${width ? "column-resized" : ""} ${className}`} style={columnWidthStyle(width)} aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
       <button
-        className={`sort-header ${active ? "active" : ""} ${filterValue ? "filtered" : ""}`}
-        onClick={(event) => { event.stopPropagation(); onSort(sortKey); }}
-        type="button"
-        title={`Sort by ${headingName}`}
-      >
-        <span>{headingLines ? <>{headingLines[0]}<br />{headingLines[1]}</> : label}</span><Icon aria-hidden="true" />
-      </button>
-      {hasFilter && <button
         ref={triggerRef}
-        className={`column-filter-trigger ${filterValue ? "filtered" : ""}`}
-        onClick={(event) => { event.stopPropagation(); onToggle(sortKey); }}
+        className={`sort-header ${active ? "active" : ""} ${filterValue ? "filtered" : ""}`}
+        onClick={(event) => { event.stopPropagation(); if(hasFilter)onToggle(sortKey);else onSort(sortKey); }}
         type="button"
-        title={`Filter ${headingName}`}
-        aria-label={`Filter ${headingName}`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
+        title={`${hasFilter ? "Filter and sort" : "Sort by"} ${headingName}`}
+        aria-haspopup={hasFilter ? "dialog" : undefined}
+        aria-expanded={hasFilter ? open : undefined}
       >
-        <ListFilter aria-hidden="true" />
-        {filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
-      </button>}
+        <span>{headingLines ? <>{headingLines[0]}<br />{headingLines[1]}</> : label}</span><Icon aria-hidden="true" />{filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
+      </button>
       {onResize && <span className={`column-resize-handle ${resizing ? "dragging" : ""}`} role="separator" aria-orientation="vertical" aria-label={`Change the width of ${typeof label === "string" ? label : "this column"}`} title="Drag to make this column wider or narrower. Double-click to fit it again." tabIndex={0} onPointerDown={startResize} onDoubleClick={(event) => { event.stopPropagation(); onResize(null); }} onClick={(event) => event.stopPropagation()} onKeyDown={nudgeWidth} />}
       {open && hasFilter && createPortal(
         <div className="column-filter-popover column-filter-popover-portal" style={popoverPosition} role="dialog" aria-label={`${label} filter`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={() => onToggle(sortKey)}  aria-label="Close window">× Close</button></div>
@@ -3555,14 +3585,16 @@ function FilterableHeader({
               <X aria-hidden="true" />
             </button>
           </div>
-          {dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
-            <label><span>From</span><DateInput autoFocus value={dateRange.from} max={dateRange.to || undefined} onChange={(event) => onFilterChange(encodeDateRange(event.target.value, dateRange.to))} /></label>
-            <label><span>To</span><DateInput value={dateRange.to} min={dateRange.from || undefined} onChange={(event) => onFilterChange(encodeDateRange(dateRange.from, event.target.value))} /></label>
-          </div> : <><div className="column-filter-sort" aria-label={`Sort ${label}`}>
+          <div className="column-filter-sort" aria-label={`Sort ${label}`}>
             <button type="button" className={active && sort.direction === "asc" ? "active" : ""} onClick={() => onSort(sortKey, "asc")} title="Sort ascending"><ArrowUp /></button>
             <button type="button" className={active && sort.direction === "desc" ? "active" : ""} onClick={() => onSort(sortKey, "desc")} title="Sort descending"><ArrowDown /></button>
             <button type="button" onClick={() => onFilterChange("")} title="Clear this filter"><X /></button>
           </div>
+
+          {dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
+            <label><span>From</span><DateInput autoFocus value={dateRange.from} max={dateRange.to || undefined} onChange={(event) => onFilterChange(encodeDateRange(event.target.value, dateRange.to))} /></label>
+            <label><span>To</span><DateInput value={dateRange.to} min={dateRange.from || undefined} onChange={(event) => onFilterChange(encodeDateRange(dateRange.from, event.target.value))} /></label>
+          </div> : <>
           <label className="column-filter-search">
             <Search aria-hidden="true" />
             <input data-smart-search autoFocus value={valueSearch} onChange={(event) => setValueSearch(event.target.value)} placeholder="Filter..." />
@@ -11436,6 +11468,7 @@ function Normal({ logout, requests, requestsLoaded = true, requestsError = "", r
     return()=>{stop();loader.cancel();dashboardLoader.current=null;};
   },[session?.token,needsDedicatedDashboardFeed,section]);
   useEffect(() => {
+    if (session?.permissions?.separateMisCredentials) return undefined;
     let active = true;
     fetch("/api/me/profile", {headers: {Authorization: `Bearer ${session?.token || authToken}`}})
       .then((response) => (response.ok ? response.json() : Promise.reject()))
@@ -11627,6 +11660,8 @@ const AppBackgroundServices = React.memo(function AppBackgroundServices({ sessio
     <TicketResolutionNotices key={token} token={token} />
     <EquipmentMismatchNotice key={'equipment-mismatch-'+token} session={session} onOpen={()=>window.location.assign('/?page=equipment-deployment')} />
     <ApproverTelegramNotice key={'approver-telegram-'+token} session={session} />
+    {/* A report Pulse-II sent as a link is asked for only here, with the signed-in session (owner, 7 Dec 2026: "SIGN-IN"). */}
+    <ReportLinkOpener key={'report-link-'+token} session={session} />
     {!session?.permissions?.separateMisCredentials&&<RemoteAssistanceAgent session={session} />}
   </>;
 }, (previous, next) => previous.session === next.session);
@@ -11681,7 +11716,7 @@ function App() {
   },[canOpenHr]);
   useEffect(()=>{
     const receive=event=>{const value=event.detail;if(!value?.token)return;
-      authToken=value.token;currentEmployeeName=value.name;
+      authToken=value.token;currentMisLogin=value.permissions?.separateMisCredentials===true;currentEmployeeName=value.name;
       localStorage.setItem('nerveCenterSession',JSON.stringify(value));sessionStorage.removeItem('nerveCenterSession');
       const loginUrl=new URL(window.location.href);loginUrl.searchParams.delete('login');window.history.replaceState(null,'',loginUrl.pathname+loginUrl.search+loginUrl.hash);
       setSharedSignedOut(false);setActive(LOGIN_LANDING_PAGE);setSession(value);
@@ -11721,7 +11756,8 @@ function App() {
   const [profileLocation, setProfileLocation] = useState("");
   const [profileDesignationKey, setProfileDesignationKey] = useState("");
   useEffect(() => {
-    if (!session?.token) return undefined;
+    // The address is refused to an MIS login, and nothing its screen draws uses the answer (7 Dec 2026).
+    if (!session?.token || session?.permissions?.separateMisCredentials) return undefined;
     let activeRequest = true;
     fetch("/api/me/profile", {headers: {Authorization: `Bearer ${session.token}`}})
       .then((response) => response.ok ? response.json() : Promise.reject())

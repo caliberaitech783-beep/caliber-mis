@@ -8,6 +8,7 @@ const historyColumns=[['window','Scan dates'],['verified','Cards verified'],['by
 export const backupJobValue=(job={},key)=>key==='window'?(job.window_start?Date.parse(job.window_start):null):key==='verified'?Number(job.verified||0):key==='bytes'?Number(job.bytes||0):key==='status'?(job.status==='complete'?'Verified '+(job.completed_at||''):'Incomplete'):key==='destination'?job.destination:'';
 const headers=session=>({Authorization:`Bearer ${session.token}`});
 const date=value=>value?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'}).format(new Date(value)):'—';
+const stamp=value=>value?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)):'—';
 const size=bytes=>(Number(bytes||0)/1024**3).toFixed(2)+' GiB';
 async function request(session,url,body){
  const response=await fetch(url,{method:body?'POST':'GET',headers:{...headers(session),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -41,6 +42,6 @@ export default function ScanCardBackup({session}){
   </div>}
   {busy&&progress&&<p role="status">Verified {progress.count.toLocaleString()} cards · {size(progress.bytes)}. Keep this page open.</p>}
   {result&&<p role="status">Backup verified: {result.count.toLocaleString()} cards · {size(result.bytes)} · {result.folder}</p>}
-  <h2>Backup history</h2><div className="scan-backup-history"><ActionsTable exportTitle="Scanned Card Backup · Backup history" printTitle="Scanned Card Backup · Backup history" preserveColumnOrder><thead><tr>{historyColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={historySort} onSort={changeHistorySort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(state?.jobs||[],historySort,backupJobValue,false).map(job=><tr key={job.id}><td>{date(job.window_start)} – {date(new Date(new Date(job.window_end).getTime()-1))}</td><td>{job.verified} / {job.cards}</td><td>{size(job.bytes)}</td><td>{job.status==='complete'?'Verified · '+date(job.completed_at):'Incomplete · retry available'}</td><td>{job.destination||'Choose folder when backing up'}</td></tr>)}</tbody></ActionsTable></div>
+  <h2>Backup history</h2><div className="scan-backup-history"><ActionsTable exportTitle="Scanned Card Backup · Backup history" printTitle="Scanned Card Backup · Backup history" preserveColumnOrder><thead><tr>{historyColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={historySort} onSort={changeHistorySort} filterIcon={false}/>)}</tr></thead><tbody>{sortRows(state?.jobs||[],historySort,backupJobValue,false).map(job=><tr key={job.id}><td>{date(job.window_start)} – {date(new Date(new Date(job.window_end).getTime()-1))}</td><td>{job.verified} / {job.cards}</td><td>{size(job.bytes)}</td><td>{job.status==='complete'?'Verified · '+stamp(job.completed_at):'Incomplete · retry available'}</td><td>{job.destination||'Choose folder when backing up'}</td></tr>)}</tbody></ActionsTable></div>
  </section>;
 }

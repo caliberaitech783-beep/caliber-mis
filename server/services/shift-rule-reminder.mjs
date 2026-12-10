@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // December VLB / ELB cards still on Day, Night or 12 Hrs, on Telegram, once on 10 December 2026 (Automation line A31).
 // Owner, 3 Dec 2026, asked what to do with the December VLB and ELB cards already saved as Day / Night or 12 Hrs when
 // the strict shift rule came in (shared/duty-shift.mjs: VLB and ELB are Shift A, B or C of 8 hours from duty date
@@ -75,7 +76,7 @@ export function createShiftRuleReminder({pool,now=()=>Date.now(),alert=async()=>
    await ensure();
    const state=(await pool.query(READ_SQL,[SHIFT_REMINDER_STATE_KEY])).rows[0]?.setting_value||{};
    if(state.toldAt){last=state;return {skipped:'told'};}
-   const pending=pendingShiftCards((await pool.query(SHIFT_REMINDER_CARDS_SQL,[NEW_RULES_FROM_BOOK_DATE])).rows);
+   const pending=pendingShiftCards((await activeBookReader(pool).query(SHIFT_REMINDER_CARDS_SQL,[NEW_RULES_FROM_BOOK_DATE])).rows);
    const told={toldAt:at,cards:pending.cards,batches:pending.batches,sites:pending.sites};
    if(!(await pool.query(CLAIM_SQL,[SHIFT_REMINDER_STATE_KEY,JSON.stringify(told)])).rows.length)return {skipped:'told'};
    // A message that could not be handed over frees the claim, so the next check tells.

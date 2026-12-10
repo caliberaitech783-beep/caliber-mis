@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {decodeScanJson} from '../rules/scan-text-storage.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
@@ -180,7 +181,7 @@ const LIVE_ENTRY=`NOT(COALESCE(b.expected_context,'{}'::jsonb) ?| ARRAY['deleted
 export function createScanBatchReporter({pool,telegram,recipients=()=>ownerTelegramLogins(pool),now=()=>Date.now(),log=console}){
  let ready=null,running=false;
  const ensure=()=>ready||=pool.query(SCAN_BATCH_REPORT_SCHEMA).catch(error=>{ready=null;throw error;});
- const cardsOf=async ids=>(await pool.query(`SELECT c.batch_id,c.status,c.created_at,c.raw_fields,c.draft FROM mis_scan_cards c
+ const cardsOf=async ids=>(await activeBookReader(pool).query(`SELECT c.batch_id,c.status,c.created_at,c.raw_fields,c.draft FROM mis_scan_cards c
   WHERE c.batch_id=ANY($1::uuid[]) AND ${CARD_FILTER('c')} ORDER BY c.ordinal`,[ids])).rows;
  const claim=async(subject,stage)=>(await pool.query('INSERT INTO mis_scan_batch_reports(subject,stage) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING subject',[subject,stage])).rows.length>0;
  const deliver=async(key,message,photo)=>{let sent=0;for(const login of await recipients()){try{if(await telegram.send(login,message,`scan-batch-report:${key}:${login}`,{html:true,photo}))sent++;}catch(error){log.error?.('Scan batch report not sent:',error?.message||error);}}return sent;};
@@ -188,7 +189,7 @@ export function createScanBatchReporter({pool,telegram,recipients=()=>ownerTeleg
  const BATCH_COLUMNS='v.id,v.name,v.site,v.book_date::text AS book_date,v.shift,v.closed_at,COALESCE(v.creator_login,v.created_by) AS creator';
  // The scan entries (sub batches) of a VLB batch's site, date and shift, with their cards.
  async function subBatches(batch){
-  const candidates=(await pool.query(`SELECT b.id,b.name,b.kind,b.expected_context,b.created_at FROM mis_scan_batches b
+  const candidates=(await activeBookReader(pool).query(`SELECT b.id,b.name,b.kind,b.expected_context,b.created_at FROM mis_scan_batches b
    WHERE b.expected_context->>'bookDate'=$1 AND ${LIVE_ENTRY} ORDER BY b.created_at`,[batch.book_date])).rows;
   const site=canonicalSiteName(batch.site);
   const entries=candidates.filter(b=>canonicalSiteName(b.expected_context?.location)===site&&vlbRecordShift(b.expected_context||{})===batch.shift);
@@ -201,7 +202,7 @@ export function createScanBatchReporter({pool,telegram,recipients=()=>ownerTeleg
   return deliver(key,batchClosedMessage(batch,withFacts),{card,caption:batchReportCaption(card)});};
 
  async function reportClosedBatches(){
-  const {rows}=await pool.query(`SELECT ${BATCH_COLUMNS} FROM mis_vlb_batches v,mis_scan_batch_report_start s
+  const {rows}=await activeBookReader(pool).query(`SELECT ${BATCH_COLUMNS} FROM mis_vlb_batches v,mis_scan_batch_report_start s
    WHERE v.closed_at IS NOT NULL AND v.closed_at>=s.started_at AND v.closed_at>NOW()-make_interval(days=>${LOOKBACK_DAYS})
    AND v.deleted_at IS NULL AND v.archived_at IS NULL
    AND NOT EXISTS(SELECT 1 FROM mis_scan_batch_reports r WHERE r.subject=v.id::text AND r.stage='closed')
@@ -220,7 +221,7 @@ export function createScanBatchReporter({pool,telegram,recipients=()=>ownerTeleg
  // recorded as reported, so it never stops or repeats the real message of a batch.
  async function sendSample(){
   await ensure();
-  const {rows}=await pool.query(`SELECT ${BATCH_COLUMNS} FROM mis_vlb_batches v
+  const {rows}=await activeBookReader(pool).query(`SELECT ${BATCH_COLUMNS} FROM mis_vlb_batches v
    WHERE v.closed_at IS NOT NULL AND v.deleted_at IS NULL AND v.archived_at IS NULL ORDER BY v.closed_at DESC LIMIT 15`);
   for(const batch of rows){
    const withFacts=await subBatches(batch);

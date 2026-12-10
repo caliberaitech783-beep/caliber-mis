@@ -76,9 +76,9 @@ export function holidayMonthsNear(date){
 }
 
 // The OTP message: it names the holiday, every site and its date, so the OTP is given knowing what it sanctions.
-export function holidayOtpText({action,name,items=[],requestedBy,reason='',otp}){
+export function holidayOtpText({action,name,items=[],requestedBy,reason='',otp,money='',again=false}){
  const remove=action==='remove',count=items.length;
  return ['Pulse-II PH Master',remove?'Remove a public holiday':`New public holiday · ${count} site${count===1?'':'s'}`,`Holiday: ${name}`,`Asked by: ${requestedBy}`,'',
-  ...items.map((item,index)=>`${index+1}. ${holidayScopeLabel(item.scope)} · ${dmy(item.date)}${item.second?` · SECOND holiday there${item.also?', besides '+item.also:''}`:''}`),...(reason?['',`Reason: ${reason}`]:[]),'',
-  `OTP: ${otp}`,`Valid ${PH_OTP_MINUTES} minutes, single use. ${remove?'This OTP removes the holiday above from the calendar.':`This ONE OTP sanctions the holiday for ${count===1?'the site':`all ${count} sites`} above. Give it only if every site and date is right.`}`].join('\n');
+  ...items.map((item,index)=>`${index+1}. ${holidayScopeLabel(item.scope)} · ${dmy(item.date)}${item.second?` · SECOND holiday there${item.also?', besides '+item.also:''}`:''}`),...(reason?['',`Reason: ${reason}`]:[]),...(money?['',money]:[]),'',
+  ...(again?['OTP SENT AGAIN: the earlier OTP of this request no longer works.']:[]),`OTP: ${otp}`,`Valid ${PH_OTP_MINUTES} minutes, single use. ${remove?'This OTP removes the holiday above from the calendar.':`This ONE OTP sanctions the holiday for ${count===1?'the site':`all ${count} sites`} above. Give it only if every site and date is right.`}`].join('\n');
 }

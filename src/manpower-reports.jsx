@@ -10,6 +10,7 @@ import AttendanceRegister from './attendance-register.jsx';
 import {AttendanceSheetMismatch} from './hr-sheet-biometric.jsx';
 import SiteSheetTripCard from './site-sheet-trip-card.jsx';
 import TripCardBioPunch from './trip-card-biopunch.jsx';
+import OtRosterDifference from './ot-roster-difference.jsx';
 import MisHrOtReport from './mis-hr-ot-report.jsx';
 import {downloadOtDayFile} from './ot-day-sheets.mjs';
 import {otDutyUnits,otShiftCode,otShiftWord,otShiftText,otPayStatus,otUnitsLine} from './ot-duty-units.mjs';
@@ -22,7 +23,7 @@ import {useOtSteps} from './ot-steps-browser.mjs';
 
 const views=[['manpower','Manpower by Category'],['manpower-reconciliation','Manpower by Category Reconciliation'],['employee','Shift Performance'],['attendance','Shift Attendance Equipment Wise'],['ot','OT & Multiple Duties'],['attendance-batch','Attendance Batch-wise'],['attendance-month','Attendance Month-wise'],['attendance-site-sheet','Site Sheet vs Trip Card'],['attendance-sheet','Attendance Sheet Mismatch'],['attendance-trip-bio','Trip Card vs Bio-punch']];
 // MIS-HR OT Report (owner, 28 Nov 2026): two tabs, Payroll (locked days) and Live (every saved card).
-views.push(['ot-payroll','MIS-HR OT Report (Payroll)'],['ot-live','MIS-HR OT Report (Live)']);
+views.push(['ot-payroll','MIS-HR OT Report (Payroll)'],['ot-live','MIS-HR OT Report (Live)'],['ot-roster-diff','Trip Card OT vs Final Roster']);
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const columns=entries=>entries.map(([key,label])=>({key,label:compactLogBookLabel(label),value:r=>r[key]??'—'}));
 const context=[['date','Duty date'],['site','Site'],['shift','Shift']];
@@ -744,7 +745,9 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  // Attendance Sheet Mismatch (src/attendance-sheet-check.jsx) takes its dates from the uploaded sheet and reads for itself.
  // Two upload tabs that read no saved report: Attendance Sheet Mismatch and Site Sheet vs Trip Card (owner, 23 Nov 2026).
  // Trip Card vs Bio-punch (owner, 24 Nov 2026) reads for itself too.
- const siteSheet=reportId==='attendance-site-sheet',tripBio=reportId==='attendance-trip-bio',sheetCheck=reportId==='attendance-sheet'||siteSheet||tripBio;
+ // Trip Card OT vs Final Roster (owner, 9 Dec 2026; src/ot-roster-difference.jsx) reads for itself, a month and a site at a time.
+ const otRoster=reportId==='ot-roster-diff';
+ const siteSheet=reportId==='attendance-site-sheet',tripBio=reportId==='attendance-trip-bio',sheetCheck=reportId==='attendance-sheet'||siteSheet||tripBio||otRoster;
  // OT & Multiple Duties reads its reading here once (view=ot&parts=steps: the joined answer with only what its steps read)
  // and works every step out in the browser (useOtSteps below; owner, 6 Dec 2026: the old way, so no press waits for the
  // server). From 4 to 6 Dec 2026 it read nothing here and asked the server for the steps of every press.
@@ -835,9 +838,9 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  const selectors=<><label>From<input type="date" min={OPERATIONAL_START} value={filters.from} onChange={e=>set('from',e.target.value)}/></label><label>To<input type="date" min={OPERATIONAL_START} value={filters.to} onChange={e=>set('to',e.target.value)}/></label>{choice('site','Site',(choices.sites||[]).filter(isSiteName))}{choice('shift','Shift',(choices.shifts||[]).map(code=>({value:code,label:shiftName(code)})).sort((x,y)=>compareShiftLabels(x.label,y.label)))}{choice('batch','Saved batch',choices.batches)}{choice('employee','Employee',choices.employees)}{choice('asset','Door / equipment',choices.assets)}<button type="button" onClick={()=>{const date=today();setFilters(f=>({...f,from:date,to:date}));}}>Today</button><button type="button" onClick={()=>setFilters(f=>({...f,site:'',shift:'',batch:'',employee:'',asset:''}))}>Clear selections</button></>;
  // Attendance Sheet Mismatch: the same heading and tabs, then its own upload; no date or site selectors of this page.
  if(sheetCheck)return <section className="mp-reports" aria-label="Manpower and OT reports">
-  <header className="mp-heading"><div><small>REPORTS / MANPOWER & OT</small><h1>{title}</h1><p>{tripBio?"Trip cards against the biometric punches Pulse-II holds: OK cards counted, only the ones that need attention listed; the summary comes back as an Excel.":siteSheet?"The site's own attendance Excel against Pulse-II trip cards, one log book at a time (VLB, ELB, LMV), date by shift, both ways; the corrections needed come back as an Excel.":"HR's attendance Excel against the biometric, or trip cards against the biometric; the mismatches come back as an Excel."}</p></div></header>
+  <header className="mp-heading"><div><small>REPORTS / MANPOWER & OT</small><h1>{title}</h1><p>{otRoster?'OT days the trip cards give against the OT days the Final Attendance Roster gives, with the reason for every difference.':tripBio?"Trip cards against the biometric punches Pulse-II holds: OK cards counted, only the ones that need attention listed; the summary comes back as an Excel.":siteSheet?"The site's own attendance Excel against Pulse-II trip cards, one log book at a time (VLB, ELB, LMV), date by shift, both ways; the corrections needed come back as an Excel.":"HR's attendance Excel against the biometric, or trip cards against the biometric; the mismatches come back as an Excel."}</p></div></header>
   <nav className="mp-tabs" aria-label="Manpower report views">{views.map(([id,label])=><button key={id} type="button" aria-current={reportId===id?'page':undefined} onClick={()=>onSelect(id)}>{label}</button>)}</nav>
-  {tripBio?<TripCardBioPunch session={session} ReportSection={ReportSection}/>:siteSheet?<SiteSheetTripCard session={session} ReportSection={ReportSection}/>:<AttendanceSheetMismatch session={session} ReportSection={ReportSection}/>}
+  {otRoster?<OtRosterDifference session={session} ReportSection={ReportSection}/>:tripBio?<TripCardBioPunch session={session} ReportSection={ReportSection}/>:siteSheet?<SiteSheetTripCard session={session} ReportSection={ReportSection}/>:<AttendanceSheetMismatch session={session} ReportSection={ReportSection}/>}
  </section>;
  // On the dashboard the heading and the selectors share one row; the list for the MIS team and the rules stay on the Reports page.
  return <section className="mp-reports" aria-label="Manpower and OT reports">

@@ -33,7 +33,7 @@ const lastBy=(day,level)=>[...day.trail].reverse().find(t=>t.level===level&&t.ac
 export default function AttendanceApproval({session,ReportSection}){
  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [site,setSite]=useState(''),[date,setDate]=useState(''),[detail,setDetail]=useState(null),[reason,setReason]=useState(''),[acting,setActing]=useState(false);
- const [selectedDates,setSelectedDates]=useState([]);
+ const [selectedDates,setSelectedDates]=useState([]),[reopened,setReopened]=useState('');
  const run=useRef(0);
  const headers={Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'};
  const load=async()=>{
@@ -150,7 +150,7 @@ export default function AttendanceApproval({session,ReportSection}){
    description="One line per site: its days at each level. Press a line or a figure for its days."
    rows={sites.length&&total?[...sites,total]:[]} columns={siteColumns} rowKey={r=>r.key} isTotalRow={r=>Boolean(r.total)}
    rowClassName={r=>(r.total?'tt-total':'')+(site&&r.key===site?' report-row-picked':'')}
-   onRowClick={r=>{if(!r.total){setSite(r.key);setDate('');setSelectedDates([]);}}} emptyMessage={busy?'Reading the batches…':'No day of your sites is in attendance approval. An administrator sets the approvers below.'}/>
+   onRowClick={r=>{if(!r.total){setSite(r.key);setDate('');setSelectedDates([]);setReopened('');}}} emptyMessage={busy?'Reading the batches…':'No day of your sites is in attendance approval. An administrator sets the approvers below.'}/>
   {/* The buttons and the no-batch dates go under Step 2, not inside it: ReportSection draws its children in place of its
       table, so "Approve all" used to hide the day list whenever a day was waiting for the login (found 30 Nov 2026). */}
   {site&&<ReportSection key={'aa-days-'+site} reportKey="Attendance approval days" title={`Step 2 · ${siteName} · Days`} category="attendance-approval-days" dataReady={!busy} recordDateFilter={false}
@@ -159,8 +159,10 @@ export default function AttendanceApproval({session,ReportSection}){
    onRowClick={d=>setDate(d.date)} emptyMessage="No day of this site has a batch or a no-work mark yet."/>}
   {site&&selectedFrozen.length>0&&<div className="cr-embedded" aria-label="Selected attendance dates OTP">
    <p className="cr-note"><strong>{selectedFrozen.length} selected frozen date{selectedFrozen.length===1?'':'s'}</strong>: {selectedFrozen.map(displayDate).join(', ')}. One Director OTP will reopen exactly these dates.</p>
-   <AttendanceUnlock key={'unlock-selected-'+site+selectedFrozen.join('-')} session={session} site={siteName} dates={selectedFrozen} onUnlocked={async()=>{setSelectedDates([]);await load();}}/>
+   <AttendanceUnlock key={'unlock-selected-'+site+selectedFrozen.join('-')} session={session} site={siteName} dates={selectedFrozen} onUnlocked={async()=>{setReopened(`${selectedFrozen.length} date${selectedFrozen.length===1?' is':'s are'} reopened: ${selectedFrozen.map(displayDate).join(', ')}. Reopen the batches, correct them and close them again; the dates then go through Site HR, Office HR, RHR and Directors again.`);setSelectedDates([]);await load();}}/>
   </div>}
+  {/* The OTP was taken: the dates are no longer selected, so the result is written where the box was. */}
+  {site&&selectedFrozen.length===0&&reopened&&<p className="am-notice" role="status"><strong>{reopened}</strong></p>}
   {site&&siteDays.some(d=>d.mine&&d.status==='waiting')&&<div className="cr-actions"><button type="button" disabled={acting} onClick={()=>void approveAllMine()}>Approve all {siteDays.filter(d=>d.mine&&d.status==='waiting').length} day(s) waiting for me</button></div>}
   {site&&siteNoBatch.length>0&&<NoBatchDates key={'nb-'+site} site={siteName} dates={siteNoBatch} headers={headers} busy={acting}
    onMarked={async text=>{setError('');setNotice(text);await load();}} onError={setError}/>}
@@ -253,7 +255,9 @@ function Approvers({headers,onSaved}){
  const changeApproverSort=key=>{const next=nextSort(approverSort,key);setApproverSort(next);setApproverOrder(orderBy(rows,next));};
  const removeLine=i=>{setRows(list=>list.filter((_,k)=>k!==i));setApproverOrder(order=>order&&order.filter(k=>k!==i).map(k=>k>i?k-1:k));};
  const placed=approverOrder?[...approverOrder.filter(i=>i<rows.length),...rows.map((_,i)=>i).filter(i=>!approverOrder.includes(i))]:rows.map((_,i)=>i);
- const listed=placed.map(index=>({...rows[index],index}));
+ // Register all source values and filter the view without reordering a line being edited.
+ const matching=new Set(sortRows(rows.map((r,index)=>({...r,index})),approverSort,approverValue,false).map(r=>r.index));
+ const listed=placed.filter(index=>matching.has(index)).map(index=>({...rows[index],index}));
  return <details className="cr-embedded" open={state.admin&&!rows.length}>
   <summary>Who approves ({rows.length} {rows.length===1?'line':'lines'}){state.admin?'':' · read only'}</summary>
   <p className="cr-note">Site HR and Office HR are usually set per site, RHR per region (WCL or NCL), Directors for All sites. Any one login of a level can approve. A login gets the Telegram messages only after it has connected Telegram (Telegram Integration page).</p>

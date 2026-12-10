@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {siteChoices} from '../../shared/report-filter-options.mjs';
 import {fleetCapacitySeed,fleetPopulationReports} from '../../shared/fleet-population.mjs';
 import {buildProductionReport,productionFilters,productionShifts,validateCapacity,assetCapacityPair,capacityKey,pairKey} from '../../shared/production-report.mjs';
@@ -67,7 +68,7 @@ export function registerProductionReports(app,{pool,protect,ensureBooks}){
  });
  app.get('/api/capacity-master',...protect,admin,async(req,res,next)=>{
   try{await ensure();const rows=await masterRows(pool),locations=capacityRegionLocations(rows),pairs=new Map();for(const a of capacityAssets(rows)){const p=assetCapacityPair(a),assetLocation=String(a.currentLocation||a.site||a.siteName||a.location||'').trim(),location=locations.find(site=>canonicalSiteName(site)===canonicalSiteName(assetLocation));if(location&&p.make&&p.model&&!/^\d+$/.test(p.make)){const k=canonicalSiteName(location)+'|'+pairKey(p);if(!pairs.has(k))pairs.set(k,{...p,location,vehicles:0});pairs.get(k).vehicles++;}}
-   res.set('Cache-Control','private, no-store').json({locations,pairs:[...pairs.values()].sort((a,b)=>(a.location+' '+a.make+' '+a.model).localeCompare(b.location+' '+b.make+' '+b.model)),versions:(await pool.query(`SELECT ${versionSelect} FROM mis_capacity_versions ORDER BY location_key,job_type_key,make_key,model_key,effective_from DESC`)).rows});
+   res.set('Cache-Control','private, no-store').json({locations,pairs:[...pairs.values()].sort((a,b)=>(a.location+' '+a.make+' '+a.model).localeCompare(b.location+' '+b.make+' '+b.model)),versions:(await activeBookReader(pool).query(`SELECT ${versionSelect} FROM mis_capacity_versions ORDER BY location_key,job_type_key,make_key,model_key,effective_from DESC`)).rows});
   }catch(e){next(e);}
  });
  app.post('/api/capacity-master',...protect,admin,async(req,res,next)=>{
@@ -94,15 +95,15 @@ export function registerProductionReports(app,{pool,protect,ensureBooks}){
  app.get('/api/reports/production',...protect,async(req,res,next)=>{
   let client;try{
    const filters=productionFilters(req.query);requireLogBookSite(req.logBookScope,filters.site);await ensure();client=await pool.connect();await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-   const sites=(await client.query('SELECT DISTINCT site FROM mis_log_books WHERE book_date>=$$2026-11-01$$ UNION SELECT DISTINCT site FROM mis_vlb_batches WHERE book_date>=$$2026-11-01$$')).rows.map(r=>r.site).filter(s=>siteAllowed(req.logBookScope,s)&&canonicalSiteName(s)===canonicalSiteName(filters.site));
-   const records=(await client.query(`SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,l.revision,l.data-'manualAttachments' AS data,
+   const sites=(await activeBookReader(client).query('SELECT DISTINCT site FROM mis_log_books WHERE book_date>=$$2026-11-01$$ UNION SELECT DISTINCT site FROM mis_vlb_batches WHERE book_date>=$$2026-11-01$$')).rows.map(r=>r.site).filter(s=>siteAllowed(req.logBookScope,s)&&canonicalSiteName(s)===canonicalSiteName(filters.site));
+   const records=(await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.book_date::text,l.site,l.asset_id,l.revision,l.data-'manualAttachments' AS data,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'site',b.site,'report_date',b.book_date::text,'shift',b.shift,'closed_at',b.closed_at,'snapshotRevision',e.snapshot->>'revision')) FROM mis_vlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=l.id AND b.deleted_at IS NULL AND b.archived_at IS NULL),'[]'::jsonb) AS batches
     FROM mis_log_books l WHERE l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$ AND l.site=ANY($1::text[])
     AND (l.book_date=$2 OR l.book_type='vehicle' AND EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(l.data->'trips','[]'::jsonb)) t WHERE (COALESCE(t->>'loadingTime','')='')<>(COALESCE(t->>'unloadingTime','')='')))
     ORDER BY l.book_date,l.id LIMIT 50001`,[sites,filters.date])).rows;
    if(records.length>50000)throw invalid('Too many cards or unresolved handovers for one report. Review the outstanding trip links first.');
    const masters=await masterRows(client),batches=(await client.query('SELECT id,name,site,book_date::text AS report_date,shift,closed_at,closure_revision FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND site=ANY($1::text[]) AND book_date=$2',[sites,filters.date])).rows;
-   const capacities=(await client.query(`SELECT ${versionSelect} FROM mis_capacity_versions WHERE effective_from<=$1`,[filters.date])).rows;
+   const capacities=(await activeBookReader(client).query(`SELECT ${versionSelect} FROM mis_capacity_versions WHERE effective_from<=$1`,[filters.date])).rows;
    const linked=linkVlbTripHandovers(records.filter(r=>r.book_type==='vehicle'));
    const report=buildProductionReport({filters,records:[...linked,...records.filter(r=>r.book_type==='equipment')],assets:await withEquipmentAliases(client,masterList(masters,'Equipment master')),shifts:masterList(masters,'Shift Master'),batches,capacities});
    await client.query('COMMIT');res.set('Cache-Control','private, no-store').json({...report,generatedAt:new Date().toISOString()});

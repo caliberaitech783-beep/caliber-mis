@@ -34,14 +34,21 @@ export function cardOperatorsLabel(data={}){
  return [first,(second.name||second.caliberId||'Second operator')+' (second operator)'].filter(Boolean).join(' + ');
 }
 
+// The Caliber ID column beside that Operator column: both IDs, in the same order.
+export function cardCaliberIdsLabel(data={}){
+ const second=secondOperatorOf(data);
+ if(!second)return data?.caliberId;
+ return [text(data?.caliberId),second.caliberId||second.id].filter(Boolean).join(' + ');
+}
+
 // The saved card's values of an old second operator (Saved ELB values); [] for a card of one person.
 export function secondOperatorFields(data={}){
  const second=secondOperatorOf(data);
  if(!second)return [];
  const each=hours(second.firstHours)&&hours(second.secondHours)?'First operator '+hours(second.firstHours)+' h · Second operator '+hours(second.secondHours)+' h':'';
  return [
-  ['Second operator (old entry)',[second.name,second.caliberId].filter(Boolean).join(' · ')],
-  ['Handover HMR',second.handoverHmr],
+  [data.operatorSplit.mode==='shared'?'Second operator':'Second operator (old entry)',[second.name,second.caliberId].filter(Boolean).join(' · ')],
+  ...(data.operatorSplit.mode==='shared'?[['Shared card hours',data.operatorSplit.totalHours]]:[['Handover HMR',second.handoverHmr]]),
   ['Hours each',each],
  ];
 }

@@ -192,6 +192,19 @@ test('refused: nothing to mark absent, an unknown or twice-listed person, anothe
  await assert.rejects(ask({mark:'absent'}),refused(409,/No RHR is set for Sasti OC/));
 });
 
+// Owner, 7 Dec 2026: a waiting request can be cancelled; its OTP stops working at once.
+test('a waiting request is cancelled: the OTP no longer works, nothing changes, and a new one can be asked at once',async()=>{
+ const {db,changes,otps,all,ask}=await fixture();
+ const asked=await ask({mark:'absent'});
+ await assert.rejects(changes.cancel({id:asked.id,scope:{sites:['majri ob']}}),refused(403,/outside your assigned access/));
+ const gone=await changes.cancel({id:asked.id,scope:all});
+ assert.equal(gone.cancelled,true);assert.equal(gone.status,'cancelled');
+ await assert.rejects(changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'}),refused(400,/cancelled/));
+ await assert.rejects(changes.cancel({id:asked.id,scope:all}),refused(409,/no longer waiting/));
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM mis_hr_attendance_changes WHERE status='used'")).rows[0].n,0);
+ assert.ok((await ask({mark:'absent'})).id,'a new request is not held back by the cancelled one');
+});
+
 // Owner, 29 Nov 2026: frozen from Site HR's approval on; only a Director reopens it.
 test('a day frozen by attendance approval is not changed, before or after the OTP',async()=>{
  const {db,pool,changes,otps,all,ask}=await fixture();
@@ -212,7 +225,7 @@ test('the OTP message names the change and what it does',()=>{
 test('the routes are HR Pulse\'s, the table is made with the log books, and every attendance read takes the changes',()=>{
  const server=source('server.mjs'),routes=source('server/routes/hr-attendance-change.mjs'),reports=source('server/routes/manpower-report-api.mjs');
  assert.match(server,/registerHrAttendanceChange\(app,\{requireHr:requireHrAttendance\(\)/);
- for(const path of ["app.post('/api/integrations/hr/attendance/change',requireHr","app.post('/api/integrations/hr/attendance/change/verify',requireHr","app.get('/api/integrations/hr/attendance/changes',requireHr"])assert.ok(routes.includes(path),path);
+ for(const path of ["app.post('/api/integrations/hr/attendance/change',requireHr","app.post('/api/integrations/hr/attendance/change/verify',requireHr","app.post('/api/integrations/hr/attendance/change/cancel',requireHr","app.get('/api/integrations/hr/attendance/changes',requireHr"])assert.ok(routes.includes(path),path);
  assert.match(source('server/routes/log-book.mjs'),/SHIFT_ATTENDANCE_SCHEMA\+HR_ATTENDANCE_CHANGE_SCHEMA/);
  assert.equal(reports.split('readHrAbsences(client,').length-1,5,'the full report, the weekly reads, the OT read, the attendance read and the dates the HR feed builds ahead');
  // 29 Nov 2026: OT is kept date by date; a change of a date or of the day beside it makes a new key for that date.
@@ -337,4 +350,18 @@ test('the result of an HR Pulse Absent to Present OTP goes as a PDF to the OTP p
  const absent=await ask({mark:'absent',employeeId:'101',shift:'S1'});
  await changes.verify({id:absent.id,otp:otps.at(-1).otp,scope:all,actor:'meena.hr'});
  assert.equal(pdfs.length,1);
+});
+
+// Owner, 7 Dec 2026: "the person who is taking the decision should know": the scheme and the tentative profit or loss of the
+// day go in the OTP message and back to HR Pulse's screen.
+test('a change asked from HR Pulse says the scheme and the tentative profit or loss of the day',async()=>{
+ const first=await fixture();
+ assert.equal('money' in await first.ask({mark:'absent'}),false,'no salary master on this server: no figure, never ₹0');
+ await first.db.close();
+ const {db,otps,ask}=await fixture();
+ await db.exec("CREATE TABLE mis_salary_master(employee_number TEXT PRIMARY KEY,scheme TEXT,skill TEXT,fixed_salary NUMERIC);INSERT INTO mis_salary_master VALUES('101','HPC','A',0);");
+ const asked=await ask({mark:'absent'});
+ assert.deepEqual(asked.money,{side:'profit',scheme:'HPC',rate:1341});
+ assert.match(otps.at(-1).message,/HPC · Tentative profit to the company if passed: ₹1,341 for 1 day/);
+ await db.close();
 });

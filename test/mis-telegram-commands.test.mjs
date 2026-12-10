@@ -64,7 +64,7 @@ test('MIS bot commands: menu, welcome, help, status, stop with confirmation',asy
   let replies=await say('/start '+link);
   assert.match(replies[0].text,/account is connected/);assert.match(replies[0].text,/\/help/);
   replies=await say('/start');assert.match(replies[0].text,/Welcome back.*PERSON/s);
-  replies=await say('/status');assert.match(replies[0].text,/connected to Pulse-II:\n• PERSON \(since \d{2}-\d{2}-\d{4}\)/);
+  replies=await say('/status');assert.match(replies[0].text,/connected to Pulse-II:\n• PERSON \(since \d{2}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [AP]M\)/);
   replies=await say('/help@CaliberMisTestBot');assert.equal(replies[0].text,MIS_BOT_HELP);
  });
 

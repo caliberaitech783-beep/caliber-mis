@@ -5,6 +5,7 @@ import {BANDS,BAND_LABELS,IDLE_LIMIT,RED_AFTER,WAIT_LIMIT,STATES,TONE_LABELS,mac
 import {EVERY,canDraw,stripOrder,loadingMatcher,loadingView,cardRowsOf} from '../shared/loading-machine-steps.mjs';
 import {stepKind,agreedLevel,sameStep} from './timing-steps-client.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
+import {notePrint} from './print-download-log.mjs';
 import {RequestTimelineContent} from './request-timeline.jsx';
 import BdHoursReport from './bd-hours-report.jsx';
 import './trip-timing-report.css';
@@ -125,7 +126,8 @@ export function pieceText(p){
 // Wide enough for its text: a share of the strip (single view of one shift, many shifts one under the other).
 const roomy=(t,from,to,share)=>(to-from)/(t.hi-t.lo)>=share;
 const bdLength=m=>m>=120?Math.floor(m/60)+' h '+String(Math.round(m%60)).padStart(2,'0')+' min':Math.round(m)+' min';
-function Strip({entry,label,single,onPick,onOpen,picked=false}){
+// Exported for Shift Chart (All Machines), which draws the same strip (src/shift-chart-report.jsx).
+export function Strip({entry,label,single,onPick,onOpen,picked=false}){
  const t=shiftTimeline(entry);
  const [chosen,setChosen]=useState('');
  // The tags are placed by the real width of the strip on this screen: about 7.4 px a letter and 16 px of padding and edge,
@@ -175,7 +177,7 @@ function Strip({entry,label,single,onPick,onOpen,picked=false}){
   </div>
  </div>;
 }
-const Legend=()=><p className="lm-tl-legend"><span><i className="lm-part-green"/>Green · first {IDLE_LIMIT} min after a loading</span><span><i className="lm-part-orange"/>Orange · from the {IDLE_LIMIT}th minute</span><span><i className="lm-part-red"/>Red · from the {RED_AFTER}th minute, till the next loading</span><span><i className="lm-part-bd"/>Black · breakdown in Pulse, not idle</span><span><i className="lm-tl-rest"/>Before the first or after the last loading</span></p>;
+export const Legend=()=><p className="lm-tl-legend"><span><i className="lm-part-green"/>Green · first {IDLE_LIMIT} min after a loading</span><span><i className="lm-part-orange"/>Orange · from the {IDLE_LIMIT}th minute</span><span><i className="lm-part-red"/>Red · from the {RED_AFTER}th minute, till the next loading</span><span><i className="lm-part-bd"/>Black · breakdown in Pulse, not idle</span><span><i className="lm-tl-rest"/>Before the first or after the last loading</span></p>;
 // The Sr. No. of a line: 1 to 5 red, 6 to 10 orange, 11 onwards green (owner, 17 Nov 2026), as in every report table.
 export const srTone=n=>n<=5?'red':n<=10?'orange':'green';
 // Prints a copy of the charts on A3 landscape, three machines a page, so the screen and its scroll stay as they are.
@@ -200,7 +202,7 @@ export function printMachineCharts(node,title){
  const loaded=sheets.filter(el=>el.tagName==='LINK').map(el=>new Promise(done=>{el.addEventListener('load',done,{once:true});el.addEventListener('error',done,{once:true});}));
  const remove=()=>frame.remove();
  win.addEventListener('afterprint',remove,{once:true});
- Promise.race([Promise.all(loaded),new Promise(done=>setTimeout(done,2500))]).then(()=>setTimeout(()=>{win.focus();win.print();setTimeout(remove,120000);},200));
+ Promise.race([Promise.all(loaded),new Promise(done=>setTimeout(done,2500))]).then(()=>setTimeout(()=>{win.focus();notePrint({title,what:'browser print window'});win.print();setTimeout(remove,120000);},200));
 }
 // Owner, 17 Nov 2026 (photo 1): the shift time-line of every machine of Step 4, one under the other in the order of the
 // list, each under a line with its Sr. No. (coloured), door, machine, operator, hours worked and total idle. Only one shift

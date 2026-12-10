@@ -10,6 +10,7 @@ const SKIPPED=new Set(['server/rules/audit-trail.mjs','shared/audit-details.mjs'
 // A route file whose audit helper is handed over by server.mjs (the helper there names the module).
 // The file calls it as helper(req,{action,reference,details}).
 export const WIRED_HELPERS=Object.freeze([
+ {file:'server/routes/category-transfer.mjs',helper:'audit',module:'Machine Roster',register:'registerCategoryTransfer'},
  {file:'server/routes/equipment-master-otp.mjs',helper:'audit',module:'Equipment master',register:'registerEquipmentMasterOtp'},
  {file:'shared/equipment-aliases.mjs',helper:'audit',module:'Equipment master',register:'registerEquipmentAliases'},
  {file:'server/routes/equipment-create-express.mjs',helper:'auditEvent',module:'Equipment master',register:'registerEquipmentCreateExpress'},

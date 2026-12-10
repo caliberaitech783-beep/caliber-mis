@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {operationalScanSql} from '../../shared/operational-start.mjs';
 import {randomUUID} from 'node:crypto';
 // Keep interactive uploads ahead of automatic repair work and share workers
@@ -51,7 +52,7 @@ export async function requestScanBatch(pool,batchId){
 }
 // batchIds limits the claim to one lane's batches; null claims from any batch.
 export async function claimNextScanCard(pool,{batchIds=null,owner=processLeaseOwner}={}){
- return pool.query(`WITH active_counts AS (
+ return activeBookReader(pool).query(`WITH active_counts AS (
   SELECT batch_id,count(*) AS n FROM mis_scan_cards WHERE status='reading' GROUP BY batch_id
  ), picked AS (
   SELECT c.id,c.batch_id FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id
@@ -74,7 +75,7 @@ export async function claimNextScanCard(pool,{batchIds=null,owner=processLeaseOw
 }
 // Batches that have cards waiting, with their site, for lane assignment.
 export async function queuedScanBatches(pool){
- return (await pool.query(`SELECT b.id AS batch_id,b.expected_context->>'location' AS location
+ return (await activeBookReader(pool).query(`SELECT b.id AS batch_id,b.expected_context->>'location' AS location
  FROM mis_scan_batches b WHERE EXISTS(SELECT 1 FROM mis_scan_cards c WHERE c.batch_id=b.id AND c.status='queued' AND ${operationalScanSql('c')})`)).rows;
 }
 // Keep the hold on every card this process is still reading. With `ids`, only
@@ -124,5 +125,5 @@ export async function beatScanEngine(pool,{owner=processLeaseOwner,siteLane=null
 export async function removeScanEngine(pool,owner=processLeaseOwner){return pool.query('DELETE FROM mis_scan_engines WHERE owner=$1',[owner]);}
 export async function pruneScanEngines(pool){return pool.query(`DELETE FROM mis_scan_engines WHERE beat_at<NOW()-INTERVAL '1 day'`);}
 export async function liveScanEngines(pool){
- return (await pool.query(`SELECT owner,site_lane,excluded_lanes,version,key_source,started_at,beat_at,reading,read_total FROM mis_scan_engines WHERE beat_at>NOW()-make_interval(secs=>${ENGINE_LIVE_SECONDS}) ORDER BY site_lane NULLS LAST,owner`)).rows;
+ return (await activeBookReader(pool).query(`SELECT owner,site_lane,excluded_lanes,version,key_source,started_at,beat_at,reading,read_total FROM mis_scan_engines WHERE beat_at>NOW()-make_interval(secs=>${ENGINE_LIVE_SECONDS}) ORDER BY site_lane NULLS LAST,owner`)).rows;
 }

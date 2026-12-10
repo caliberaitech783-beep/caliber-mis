@@ -73,7 +73,7 @@ test('one message per closed batch: full batch name, sub batches with auto-clear
 
 test('one message per closed batch, sent once, only after the feature started',async t=>{
  const db=new PGlite();t.after(()=>db.close());
- await db.exec(`CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_date DATE);
+ await db.exec(`CREATE TABLE mis_log_books(id BIGINT PRIMARY KEY,book_date DATE,deleted_at TIMESTAMPTZ,data JSONB DEFAULT '{}',book_type TEXT,site TEXT,created_at TIMESTAMPTZ);
   CREATE TABLE mis_scan_batches(id UUID PRIMARY KEY,kind TEXT,name TEXT,created_at TIMESTAMPTZ DEFAULT NOW(),expected_context JSONB);
   CREATE TABLE mis_scan_cards(id UUID PRIMARY KEY,batch_id UUID,ordinal INT,status TEXT,created_at TIMESTAMPTZ DEFAULT NOW(),raw_fields JSONB DEFAULT '{}',draft JSONB DEFAULT '{}',
    logbook_id BIGINT,duplicate_of UUID,review_note TEXT NOT NULL DEFAULT '');

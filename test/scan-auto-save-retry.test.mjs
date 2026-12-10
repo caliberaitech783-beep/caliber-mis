@@ -76,5 +76,5 @@ test('the scanning screen waits out a busy server instead of listing the card as
 
 test('the server answers a replayed automatic save with the existing book',()=>{
  const route=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
- assert.match(route,/if\(card\.status==='posted'\)\{record=\(await c\.query\('SELECT id,book_no,data FROM mis_log_books WHERE id=\$1 AND deleted_at IS NULL'/);
+ assert.match(route,/if\(card\.status==='posted'\)\{record=\(await (?:c|activeBookReader\(c\))\.query\('SELECT id,book_no,data FROM mis_log_books WHERE id=\$1 AND deleted_at IS NULL'/);
 });

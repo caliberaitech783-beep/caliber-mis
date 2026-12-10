@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Log book pieces (owner, 3 Dec 2026): the saved VLB and ELB cards Trip Timing & Gap and Loading (Chart) read, one piece
 // per site and book date, built at 4 a.m. (server/services/report-prebuild.mjs) and kept in mis_report_pieces.
 //
@@ -33,7 +34,7 @@ const DAYS_SQL=`SELECT id,book_no,book_type,data - $3::text[] AS data,site,book_
 const fingerprint=value=>LOGBOOK_PIECE_FORM+'|'+value;
 
 export async function logbookDaySignatures(client,{from,to}){
- const {rows}=await client.query(SIGNATURES_SQL,[from,to]);
+ const {rows}=await activeBookReader(client).query(SIGNATURES_SQL,[from,to]);
  return new Map(rows.map(r=>[pieceKey(r.site,r.date),{site:r.site,date:r.date,fingerprint:fingerprint(r.mark)}]));
 }
 
@@ -41,7 +42,7 @@ export async function logbookDaySignatures(client,{from,to}){
 async function readDays(client,days){
  const wanted=new Set(days.map(d=>pieceKey(d.site,d.date)));
  const dates=[...new Set(days.map(d=>d.date))],sites=[...new Set(days.map(d=>d.site))];
- const {rows}=await client.query(DAYS_SQL,[dates,sites,TIMING_UNUSED_CARD_FIELDS]);
+ const {rows}=await activeBookReader(client).query(DAYS_SQL,[dates,sites,TIMING_UNUSED_CARD_FIELDS]);
  const found=new Map();
  for(const {site,date,mark:value,...row} of rows){
   const key=pieceKey(site,date);if(!wanted.has(key))continue;
@@ -62,7 +63,7 @@ const DAY_TEXTS_SQL=`SELECT site,book_date::text AS date,${mark(' OVER w')} AS m
 async function readDayTexts(client,days){
  const wanted=new Set(days.map(d=>pieceKey(d.site,d.date)));
  const dates=[...new Set(days.map(d=>d.date))],sites=[...new Set(days.map(d=>d.site))];
- const {rows}=await client.query(DAY_TEXTS_SQL,[dates,sites,TIMING_UNUSED_CARD_FIELDS]);
+ const {rows}=await activeBookReader(client).query(DAY_TEXTS_SQL,[dates,sites,TIMING_UNUSED_CARD_FIELDS]);
  const found=new Map();
  for(const {site,date,mark:value,row} of rows){
   const key=pieceKey(site,date);if(!wanted.has(key))continue;
@@ -84,7 +85,7 @@ export async function buildLogbookPieces(client,days){
 export async function readLogbookRows(client,{from,to},{useStore=reportPrebuildEnabled(),store=true}={}){
  const started=performance.now();
  const done=(rows,stored,built)=>({rows,stats:{stored,built,ms:Math.round(performance.now()-started)}});
- if(!useStore)return done((await client.query(LIVE_SQL,[from,to,TIMING_UNUSED_CARD_FIELDS])).rows,0,0);
+ if(!useStore)return done((await activeBookReader(client).query(LIVE_SQL,[from,to,TIMING_UNUSED_CARD_FIELDS])).rows,0,0);
  const signatures=await logbookDaySignatures(client,{from,to});
  const pieces=signatures.size?await readPieces(client,{family:LOGBOOK_FAMILY,from,to}):new Map();
  const parts=[],stale=[];
@@ -131,11 +132,11 @@ const dayFrom=(date,days)=>new Date(Date.parse(date+'T00:00:00Z')+days*86400000)
 export async function readingMarks(client,{from,to,scope={sites:null}}){
  const mine=list=>list.filter(r=>siteAllowed(scope,r.site));
  const signatures=await logbookDaySignatures(client,{from,to});
- const edges=(await client.query(EDGE_SQL,[[dayFrom(from,-1),dayFrom(to,1)]])).rows;
- const masters=(await client.query(MASTERS_SQL,[['Equipment master','Shift Master']])).rows[0]?.mark||'';
+ const edges=(await activeBookReader(client).query(EDGE_SQL,[[dayFrom(from,-1),dayFrom(to,1)]])).rows;
+ const masters=(await activeBookReader(client).query(MASTERS_SQL,[['Equipment master','Shift Master']])).rows[0]?.mark||'';
  const staged=(await client.query("SELECT to_regclass('mis_vlb_batch_fleet') AS fleet")).rows[0]?.fleet;
- const batches=staged?(await client.query(perSite(BATCHES_SQL),[from,to])).rows:[];
- const fleet=staged?(await client.query(perSite(FLEET_SQL),[from,to])).rows:[];
+ const batches=staged?(await activeBookReader(client).query(perSite(BATCHES_SQL),[from,to])).rows:[];
+ const fleet=staged?(await activeBookReader(client).query(perSite(FLEET_SQL),[from,to])).rows:[];
  return {pieces:mine([...signatures.values()]).map(d=>d.site+'|'+d.date+'|'+d.fingerprint).sort(),
   edges:mine(edges).map(r=>r.site+'|'+r.date+'|'+r.mark).sort(),
   batches:mine(batches).map(r=>r.site+'|'+r.mark).sort(),fleet:mine(fleet).map(r=>r.site+'|'+r.mark).sort(),masters};
@@ -158,8 +159,8 @@ export async function timingReading(client,{from,to,scope,login},deps={}){
   const {assets,shifts}=await deps.readMasters(scope);
   // Loading Equipment-wise Report: the stage of every batch in the dates, and the site machines of those batches with no saved ELB.
   const staged=(await client.query("SELECT to_regclass('mis_vlb_batch_fleet') AS fleet")).rows[0]?.fleet;
-  const batches=staged?(await client.query(BATCHES_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
-  const fleet=staged?(await client.query(FLEET_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+  const batches=staged?(await activeBookReader(client).query(BATCHES_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+  const fleet=staged?(await activeBookReader(client).query(FLEET_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
   return {records,assets,shifts,batches,fleet,stats};
  });
  // Loading Equipment-wise Report: the breakdowns in Pulse now, for each person apart (Pulse reads are per sign-in and
@@ -181,8 +182,8 @@ export async function timingDayList(client,{from,to,scope={sites:null}},deps){
  const partners=await readPartnerTexts(client,{from,to,permittedSites:await deps.filterSites(scope)});
  const {assets,shifts}=await deps.readMasters(scope);
  const staged=(await client.query("SELECT to_regclass('mis_vlb_batch_fleet') AS fleet")).rows[0]?.fleet;
- const batches=staged?(await client.query(BATCHES_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
- const fleet=staged?(await client.query(FLEET_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+ const batches=staged?(await activeBookReader(client).query(BATCHES_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
+ const fleet=staged?(await activeBookReader(client).query(FLEET_SQL,[from,to])).rows.filter(r=>siteAllowed(scope,r.site)):[];
  return {days,partners,assets,shifts,batches,fleet,stats:{listMs:Math.round(performance.now()-started)}};
 }
 
@@ -222,10 +223,10 @@ const CANDIDATES_SQL=`SELECT data->>'location' AS location,data->>'door' AS door
 const PARTNERS_SQL=`SELECT COALESCE(json_agg(json_build_object('id',id::text,'book_no',book_no,'book_type',book_type,'data',data - $3::text[]) ORDER BY id)::text,'[]') AS partners
  FROM mis_log_books WHERE id=ANY($1::bigint[]) AND book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($2::text[] IS NULL OR site=ANY($2::text[]))`;
 async function readPartnerTexts(client,{from,to,permittedSites}){
- const doors=(await client.query(OPEN_DOORS_SQL,[from,to])).rows;
+ const doors=(await activeBookReader(client).query(OPEN_DOORS_SQL,[from,to])).rows;
  if(!doors.length)return '[]';
  const keys=new Set(doors.map(row=>handoverDoorKey(row)));
- const ids=(await client.query(CANDIDATES_SQL,[permittedSites])).rows.filter(row=>keys.has(handoverDoorKey(row))).flatMap(row=>row.ids);
+ const ids=(await activeBookReader(client).query(CANDIDATES_SQL,[permittedSites])).rows.filter(row=>keys.has(handoverDoorKey(row))).flatMap(row=>row.ids);
  if(!ids.length)return '[]';
- return (await client.query(PARTNERS_SQL,[ids,permittedSites,TIMING_UNUSED_CARD_FIELDS])).rows[0]?.partners||'[]';
+ return (await activeBookReader(client).query(PARTNERS_SQL,[ids,permittedSites,TIMING_UNUSED_CARD_FIELDS])).rows[0]?.partners||'[]';
 }

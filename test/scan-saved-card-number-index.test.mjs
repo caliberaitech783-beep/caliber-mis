@@ -72,7 +72,7 @@ test('the saved-record duplicate question compares the plain key column through 
  assert.deepEqual(laps,['duplicate-image','duplicate-batches','duplicate-cards','duplicate-saved']);
  const found=await checks.content(card,{bookDate:'2026-11-14',door:'D7',number:'7712'});
  assert.equal(found?.kind,'logbook');
- const saved=sql.find(text=>text.includes('FROM mis_log_books l LEFT JOIN mis_scan_cards oc'));
+ const saved=sql.find(text=>text.includes('LEFT JOIN mis_scan_cards oc'));
  // Under the production row policy only plain comparisons (=, = ANY on a column) can search an index.
  assert.match(saved,/l\.card_number_key=ANY\(\$3::text\[\]\)/);
  assert.doesNotMatch(saved.split(' WHERE ').pop(),/regexp_replace|book_date\+0/);
@@ -85,7 +85,7 @@ test('the saved-record duplicate question compares the plain key column through 
  const other={...card,id:randomUUID(),draft:{aFormNo:'77/12',bookDate:'2026-11-14',door:'D7'}};
  const again=await findContentDuplicate({query:(text,params)=>{single.push(text);return db.query(text,params);}},'vehicle',other,batch,{bookDate:'2026-11-14',door:'D7',number:'7712'});
  assert.equal(again?.kind,'logbook');
- assert.ok(single.some(text=>/FROM mis_log_books l WHERE .*l\.card_number_key=\$3/.test(text)),single.join('\n'));
+ assert.ok(single.some(text=>/\) l WHERE .*l\.card_number_key=\$3/.test(text)),single.join('\n'));
 });
 
 test('a server that cannot take the build lock leaves the other build alone',async()=>{

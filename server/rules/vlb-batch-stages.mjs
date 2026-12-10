@@ -1,3 +1,5 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {dashboardActiveBooks as activeBatchBooks} from './dashboard-active-books.mjs';
 import {assignmentWindows,logBookAssignment} from '../../shared/log-book-transfers.mjs';
 import {transferForAsset} from '../../shared/equipment-transfer-history.mjs';
 import {idleShiftHours} from '../../shared/breakdown-hours-source.mjs';
@@ -19,9 +21,10 @@ import {pendingTransferFor} from '../routes/vehicle-transfer-express.mjs';
 
 import {readBatchStageWait} from './vlb-batch-queue.mjs';
 import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
-import {batchLocksPaused} from '../../shared/batch-lock-pause.mjs';
+import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {batchFleetCoverage} from '../../shared/batch-fleet-coverage.mjs';
 import {coverageStop,coverageBlockers} from '../../shared/batch-coverage-stop.mjs';
+import {shiftCardGroups,shiftCardOrderStops,shiftCardOrderFrom,orderBlockers,orderIssue} from '../../shared/shift-card-order.mjs';
 import {machineRosterShown} from '../../shared/batch-roster-show.mjs';
 import {readBatchMachineAnswers} from './batch-machine-answers.mjs';
 import {shiftWindow} from '../../shared/pulse-shift-status.mjs';
@@ -29,6 +32,7 @@ import {mirrorReadAt} from '../services/pulse-breakdown-mirror.mjs';
 import {ACTIVE_VLB_ENTRY_FROM,ACTIVE_VLB_ENTRY_FILTER} from './vlb-card-counts.mjs';
 import {readWaitingScans,vlbLockScanBlocker,lmvLockScanBlocker,closeScanBlocker} from './vlb-waiting-scans.mjs';
 import {isDrillMachine} from '../../shared/drill-log-book.mjs';
+import {misBook} from '../../shared/equipment-kind.mjs';
 import {batchDrillPeriods} from '../../shared/drill-batch-shift.mjs';
 const batchWaitingScans=(client,batch)=>readWaitingScans(client,{site:batch.site,date:batch.report_date,shift:batch.shift});
 
@@ -54,27 +58,34 @@ export async function batchVlbRecords(client,batch){
  return (await client.query('SELECT snapshot FROM mis_vlb_batch_entries WHERE batch_id=$1 ORDER BY logbook_id',[batch.id])).rows.map(r=>r.snapshot);
 }
 export async function batchElbRecords(client,batch){
- const {rows}=await client.query(`SELECT l.id,l.book_no,l.book_type,l.site,l.book_date::text,l.asset_id,l.data,l.revision,l.created_by,l.created_at FROM mis_elb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id WHERE e.batch_id=$1 AND l.deleted_at IS NULL ORDER BY l.id`,[batch.id]);
+ const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.site,l.book_date::text,l.asset_id,l.data,l.revision,l.created_by,l.created_at FROM mis_elb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id WHERE e.batch_id=$1 AND l.deleted_at IS NULL ORDER BY l.id`,[batch.id]);
  return rows;
 }
 export async function fleetRows(client,batch){
- const {rows}=await client.query(`SELECT f.*,f.asset_id::text AS "assetId",f.equipment_name AS "equipmentName",f.equipment_group AS "equipmentGroup",f.source_cards AS "sourceCards",f.shift_status AS "shiftStatus",
+ const {rows}=await activeBookReader(client).query(`SELECT f.*,f.asset_id::text AS "assetId",f.equipment_name AS "equipmentName",f.equipment_group AS "equipmentGroup",f.source_cards AS "sourceCards",f.shift_status AS "shiftStatus",
   l.book_no,l.data AS logbook,l.revision AS logbook_revision FROM mis_vlb_batch_fleet f LEFT JOIN mis_log_books l ON l.id=f.logbook_id AND l.deleted_at IS NULL WHERE f.batch_id=$1 ORDER BY f.trips DESC,f.door`,[batch.id]);
  return rows.map(row=>({...row,trips:elbTripCount(row),tripExempt:isLdmDrill(row),source_cards:row.sourceCards,saved_at:row.logbook_id&&!row.book_no?null:row.saved_at}));
 }
+// A batch's ELB list is stored at Lock VLB. A machine that has left the ELB book since (a drill, 9 Dec 2026, or a
+// transfer on Machine Roster) takes no ELB and no answer, so an open batch drops its line unless an ELB is saved on it.
+export function elbFleetRows(rows,assets,batch){
+ if(batch.closed_at)return rows;
+ const gone=new Set(assets.filter(asset=>!['','equipment'].includes(misBook(asset))).map(asset=>String(asset.id)));
+ return rows.filter(row=>(row.logbook_id&&row.book_no)||!gone.has(String(row.assetId)));
+}
 // The batch's saved LMV cards: LMV cards of its site, date and shift.
 export async function batchLmvRecords(client,batch){
- const {rows}=await client.query("SELECT id,book_no,book_type,data,revision FROM mis_log_books WHERE book_type='lmv' AND book_date=$1 AND deleted_at IS NULL ORDER BY id",[batch.report_date]);
+ const {rows}=await activeBookReader(client).query(`SELECT id,book_no,book_type,data,revision FROM mis_log_books WHERE book_type='lmv' AND book_date=$1 AND deleted_at IS NULL ORDER BY id`,[batch.report_date]);
  return rows.filter(record=>canonicalSiteName(record.data?.location)===canonicalSiteName(batch.site)&&vlbRecordScope(record.data).shift===batch.shift);
 }
 export async function batchDlbRecords(client,batch){
- const {rows}=await client.query(`SELECT l.id,l.book_no,l.book_type,l.data,l.revision,l.created_at,l.updated_at
+ const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.data,l.revision,l.created_at,l.updated_at
   FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id
   WHERE e.batch_id=$1 AND l.deleted_at IS NULL ORDER BY l.id`,[batch.id]);
  return rows;
 }
 async function activeVlbCards(client,batch){
- return (await client.query(`SELECT l.id,l.book_no,l.asset_id,l.data FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER}`,[batch.id])).rows;
+ return (await activeBookReader(client).query(`SELECT l.id,l.book_no,l.asset_id,l.data FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER}`,[batch.id])).rows;
 }
 // Every machine of the site and its answer for the shift (owner, 25 Nov 2026: shared/batch-fleet-coverage.mjs), with
 // whether the batch is stopped until all are answered (shared/batch-coverage-stop.mjs).
@@ -84,7 +95,7 @@ export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords
  assets??=await equipmentAssets(client);
  vlbRecords??=await activeVlbCards(client,batch);
  lmvRecords??=await batchLmvRecords(client,batch);
- fleet??=batchStage(batch)==='vlb_open'?[]:await fleetRows(client,batch);
+ fleet??=batchStage(batch)==='vlb_open'?[]:elbFleetRows(await fleetRows(client,batch),assets,batch);
  elbRecords??=await batchElbRecords(client,batch);
  let pulse={error:pulseRows?.error?String(pulseRows.error.message||pulseRows.error):'Pulse-1 was not read for this page.'};
  if(Array.isArray(pulseRows?.rows)){
@@ -124,6 +135,7 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
    fleet=await fleetRows(client,batch);
   }
  }
+ fleet=elbFleetRows(fleet,assets,batch);
  const report=stage==='vlb_open'?null:machineReportRows(fleet,elb);
  const shiftSummaries=new Map([...(report?.loaders||[]),...(report?.others||[])].map(row=>[row.assetId,row]));
  for(const row of fleet)row.shiftSummary=shiftSummaries.get(row.assetId);
@@ -145,13 +157,16 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  // Every machine of the site needs an answer; from the stop date (shared/batch-coverage-stop.mjs) it stops Lock VLB,
  // Lock LMV and Close batch, before that it only warns.
  // The panel is shown from 27 Nov 2026 (shared/batch-roster-show.mjs); before that it is read only when the stop applies.
+ const cardOrder=shiftCardGroups(vlb.filter(record=>record?.book_type!=='lmv'&&record?.data?.docType!=='LMV')),cardOrderStops=shiftCardOrderStops(batch.report_date);
  const rosterShown=machineRosterShown();
  const coverage=rosterShown||coverageStop(batch).active?await machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,fleet,elbRecords:elb,pulseRows}):null;
  const fleetCoverage=rosterShown?coverage:null,stop=coverage?.stop;
  return {twoStage:true,stage,stageWait:await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:await batchDrillShifts(client,batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
   lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:snapshot.unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],
   lmvLockBlockers:stage==='lmv_open'?[...(lmvWaiting?[lmvWaiting]:[]),...coverageBlockers(coverage,['lmv'],stop)]:[],
-  closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop)]:[],machineReport:report,statuses:FLEET_STATUSES};
+  closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop),...(cardOrderStops?orderBlockers(cardOrder):[])]:[],
+  // Owner, 7 Dec 2026 (Sl. No. 7): the vehicles with two cards in this shift, for the user to mark first and second.
+  shiftCardOrder:{groups:cardOrder,stops:cardOrderStops,from:shiftCardOrderFrom()},machineReport:report,statuses:FLEET_STATUSES};
 }
 function duplicateElb(records){
  const byAsset=new Map(),duplicates=new Set();
@@ -228,6 +243,27 @@ export async function unlockVlb(client,batch,actor,{reason='',approvedBy=null,vi
  return opened;
 }
 
+// Owner, 7 Dec 2026 (Sl. No. 7): the user marks which card of a vehicle was first and which second in this shift.
+// input: {assetId, cards:[{id, revision}]} in the order first, second, ... Every card of the vehicle in the batch takes
+// one number; the cards' own values are not changed, only shiftCardOrder is written on each, with who and when.
+export async function markShiftCardOrder(client,batch,input,actor){
+ const assetId=text(input?.assetId),cards=Array.isArray(input?.cards)?input.cards:[],ids=cards.map(card=>String(card?.id??''));
+ const group=shiftCardGroups(await batchVlbRecords(client,batch)).find(item=>item.assetId===assetId);
+ const issue=orderIssue(group,ids);if(issue)fail(issue,400);
+ const at=new Date().toISOString(),done=[];
+ for(const [index,card] of cards.entries()){
+  const row=(await activeBookReader(client).query("SELECT id,book_no,data,revision FROM mis_log_books WHERE id=$1 AND book_type='vehicle' AND deleted_at IS NULL FOR UPDATE",[ids[index]])).rows[0];
+  if(!row)fail('A card of this vehicle is no longer saved. Reload the batch and mark the order again.',409);
+  if(Number(card.revision)!==Number(row.revision))fail(row.book_no+' changed since the batch was opened. Reload the batch and mark the order again.',409);
+  const next={...row.data,shiftCardOrder:{position:index+1,of:ids.length,by:actor,at}};
+  const saved=(await client.query('UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[JSON.stringify(next),row.id])).rows[0];
+  await client.query('UPDATE mis_vlb_batch_entries SET snapshot=$2::jsonb WHERE logbook_id=$1',[row.id,JSON.stringify(saved)]);
+  done.push({logbookId:String(row.id),bookNo:row.book_no,position:index+1});
+ }
+ await auditVlbBatch(client,batch,actor,'card_order_marked',{assetId,door:group.door,cards:done});
+ return done;
+}
+
 export async function assertCloseAllowed(client,batch,{assets,pulseRows}={}){
  if(!twoStageEnabled())return;
  if(batchStage(batch)!=='elb_open')fail('Lock VLB, LMV and DLB before closing the batch.',409);
@@ -277,8 +313,9 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  if(additional&&!row.logbook_id)fail('Save the first ELB card before adding a relief operator.',409);
  if(row.logbook_id&&!additional){
   if(!ops.allowEditSaved)fail('Only an MIS user or MIS administrator can edit a saved ELB.',403);
-  const prior=(await client.query('SELECT revision FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[row.logbook_id])).rows[0];
+  const prior=(await activeBookReader(client).query('SELECT revision,data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[row.logbook_id])).rows[0];
   if(!prior)fail('This ELB is unavailable. Reload the batch.',409);
+  if(input.handoverToEmployeeId===undefined)input={...input,handoverToEmployeeId:prior.data?.handoverToEmployeeId};
   if(Number(input.revision)!==Number(prior.revision))fail('This ELB changed. Reload the batch before editing.',409);
  }
  // Shift and Shift Hrs are mandatory on every manual ELB (owner, 24 Nov 2026; shared/duty-shift.mjs): the user picks the
@@ -288,7 +325,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  // The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs): from duty date 1 Dec 2026 an ELB is the batch's
  // Shift A, B or C on 8 Hrs; the machine's saved card keeps the 12 Hrs it already holds too.
  const savedCard=row.logbook_id&&newRulesApplyOn(batch.report_date)
-  ?(await client.query("SELECT data->>'manualShift' AS manual_shift,data->>'shiftHours' AS shift_hours FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[row.logbook_id])).rows[0]:null;
+  ?(await activeBookReader(client).query("SELECT data->>'manualShift' AS manual_shift,data->>'shiftHours' AS shift_hours FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[row.logbook_id])).rows[0]:null;
  const savedManualShift=text(savedCard?.manual_shift),savedShift=savedCard?{manualShift:savedManualShift,shiftHours:Number(savedCard.shift_hours)}:undefined;
  const shiftIssue=manualEntryShiftIssue({choice:text(input.manualShift),shiftHours:input.shiftHours,flexibleHours:isJayantSite({site:batch.site}),batchShift:batch.shift,bookDate:batch.report_date,saved:savedManualShift,savedHours:savedCard?.shift_hours??null});
  if(shiftIssue)throw Object.assign(new Error(shiftIssue),{status:400,fields:{manualShift:shiftIssue}});
@@ -298,10 +335,12 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
   if(input.entryMode!=='working-only')fail('Two operators can share a shift only in ELB Manual working entry.',400);
   // One person, one ELB card (owner, 4 Dec 2026; shared/one-elb-card-per-person.mjs): only an old card that already holds
   // this second operator keeps him; a new second operator takes a relief card of his own.
-  const savedSplit=row.logbook_id&&!additional?(await client.query("SELECT data->'operatorSplit' AS split FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[row.logbook_id])).rows[0]?.split:null;
+  const savedSplit=row.logbook_id&&!additional?(await activeBookReader(client).query("SELECT data->'operatorSplit' AS split FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[row.logbook_id])).rows[0]?.split:null;
   const splitIssue=secondOperatorEntryIssue({secondOperatorId:input.secondOperatorId,handoverHmr:input.handoverHmr,additionalCard:additional,saved:savedSplit});
   if(splitIssue)fail(splitIssue,400);
-  operatorSplit=splitEquipmentOperatorHmr(input);
+  operatorSplit=savedSplit?.mode==='shared'
+   ? {mode:'shared',secondOperatorId:Number(input.secondOperatorId),totalHours:Math.round((Number(input.closingHmr)-Number(input.openingHmr))*1000)/1000}
+   : splitEquipmentOperatorHmr(input);
   if(operatorSplit.error)fail(operatorSplit.error,400);
  }
  const shiftHours=input.shiftHours!==undefined&&input.shiftHours!==''?manualShiftHours({...input,location:batch.site,bookShiftCode:batch.shift}):null;
@@ -328,10 +367,12 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  const nonWorking=NON_WORKING_STATUSES.includes(status);
  const opening=num(input.openingHmr),closing=num(input.closingHmr);
  const body={bookDate:batch.report_date,bookDateSource:'batch',location:displaySiteName(batch.site),assetId:String(assetId),employeeId:nonWorking&&!text(input.employeeId)?null:text(input.employeeId),shiftId:shift.id,shiftHours:hours,manualShift:input.manualShift,
-  workOrderId:batch.work_order_id,jobDetails:input.jobDetails,openingHmr:opening??(nonWorking?0:''),closingHmr:closing??(nonWorking?(opening??0):''),jobCardNo:text(input.jobCardNo),remark:text(input.remark),timeMode:'without',
+  workOrderId:batch.work_order_id,handoverToEmployeeId:input.handoverToEmployeeId,jobDetails:input.jobDetails,openingHmr:opening??(nonWorking?0:''),closingHmr:closing??(nonWorking?(opening??0):''),jobCardNo:text(input.jobCardNo),remark:text(input.remark),timeMode:'without',
   manualBreakdownHours:(status==='breakdown'&&!pulse?input.manualBreakdownHours:breakdownHours)??'',shiftStatus:status,statusReason:text(input.statusReason),breakdownDetails:Array.isArray(input.breakdownDetails)?input.breakdownDetails:undefined,
-  idleHoursEntered:num(input.idleHours),batchId:batch.id,fleetTrips:elbTripCount(row),bookShiftCode:batch.shift};
- const data=await ops.resolve(client,'equipment',body,{...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift,savedShift});
+  idleHoursEntered:num(input.idleHours),meterGapReasons:input.meterGapReasons,batchId:batch.id,fleetTrips:elbTripCount(row),bookShiftCode:batch.shift};
+ // The saved card this entry saves again (also a relief card sent twice): its reading is not compared with itself.
+ const gapRecordId=additional?(input.requestKey?(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL',[input.requestKey])).rows[0]?.id??null:null):row.logbook_id||null;
+ const data=await ops.resolve(client,'equipment',body,{...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift,savedShift,gapRecordId});
  Object.assign(data,{shiftStatus:status,statusReason:body.statusReason,fleetTrips:elbTripCount(row),batchId:batch.id,bookShiftCode:batch.shift,entrySource:'batch-fleet'});
  if(workingHours!==null)data.totalWorkingHmr=workingHours;
  if(pulse){
@@ -342,7 +383,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  if(nonWorking){data.availabilityHours=0;data.runningHours=0;data.idleHours=idleShiftHours(data.scheduledHours??hours,0,data.breakdownHours);}
  if(additional){
   const cards=(await batchElbRecords(client,batch)).filter(record=>String(record.asset_id)===String(assetId));
-  const retry=input.requestKey&&(await client.query('SELECT id FROM mis_log_books WHERE request_key=$1',[input.requestKey])).rows[0];
+  const retry=input.requestKey&&(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE request_key=$1',[input.requestKey])).rows[0];
   if(retry){
    const prior=cards.find(card=>String(card.id)===String(retry.id));
    if(prior)return prior;
