@@ -20,6 +20,7 @@ import TableSmartPrint from './table-smart-print.jsx';
 import MasterImportPreview from './master-import-preview.jsx';
 import {defaultImportSelection,selectedImportRecords,UPDATE_IMPORT_LABELS} from './master-import-preview.mjs';
 import {MASTER_GROUPS,MASTER_STATES,masterTiles,masterGroups,masterGroupTotal,filterMaster} from '../shared/salary-master-drill.mjs';
+import {loadSalarySheet} from './salary-sheet-source.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
@@ -206,7 +207,7 @@ function Arrears({ask,site,month,number,onChanged}){
 function EmployeeSalary({ask,site,month,scheme,onChanged}){
  const [sheet,setSheet]=useState(null),[pick,setPick]=useState(''),[query,setQuery]=useState(''),[payDate,setPayDate]=useState(today()),[reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const label=schemeName(scheme);
- const calculate=async()=>{setBusy(true);setError('');try{setSheet(await ask(`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`));}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const calculate=async()=>{setBusy(true);setError('');try{setSheet(await loadSalarySheet(ask,`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`));}catch(e){setError(e.message);}finally{setBusy(false);}};
  useEffect(()=>{void calculate();},[]);
  if(error&&!sheet)return <p className="cr-error" role="alert">{error}</p>;
  if(!sheet)return <p className="cr-progress" role="status">Working out the salary of {site.site}…</p>;
@@ -266,7 +267,7 @@ function EmployeeSalary({ask,site,month,scheme,onChanged}){
 // saved before the split by scheme (ALL) keeps the HPC sheet, Non-HPC sheet and combined report of that calculation.
 function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
  const [sheet,setSheet]=useState(null),[pick,setView]=useState('HPC'),[payDate,setPayDate]=useState(today()),[busy,setBusy]=useState(false),[error,setError]=useState('');
- useEffect(()=>{let live=true;ask(`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live)setSheet(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
+ useEffect(()=>{let live=true;loadSalarySheet(ask,`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live)setSheet(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
  if(error&&!sheet)return <p className="cr-error" role="alert">{error}</p>;
  if(!sheet)return <p className="cr-progress" role="status">Working out the {schemeName(scheme)} salary of {site.site}…</p>;
  const view=scheme==='ALL'?pick:scheme,label=schemeName(scheme);
@@ -309,6 +310,7 @@ function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
    <span className={'fr-state '+(sheet.locked?'fr-locked':'fr-open')}>{sheet.locked?'From the locked roster':'Preview: roster not locked'}</span>
    {sheet.saved&&<span className="fr-state fr-locked">Saved as {sheet.saved.calcNo} · {sheet.saved.savedBy} · {stamp(sheet.saved.savedAt)} · {sheet.saved.stage}</span>}
   </div>
+  {sheet.sheetSource==='saved'&&<p className="am-notice" role="status">Showing authoritative saved salary sheet {sheet.sheetVersion}. Every laptop, print and export uses these same saved employees and totals.</p>}
   {sheet.problems.length>0&&<ReportSection key="sp-problems" reportKey="Salary master missing" title={`${scheme==='ALL'?'':label+' · '}People with payable days and no usable salary master (${sheet.problems.length})`} category="salary-problems" recordDateFilter={false}
    description="Complete the missing details for the employees listed below, then open the sheet again." rows={sheet.problems} columns={problemColumns} rowKey={r=>r.number} emptyMessage=""/>}
   {sheet.noScheme?.length>0&&<p className="cr-refused">{sheet.noScheme.length} {sheet.noScheme.length===1?'person has':'people have'} payable days and no salary scheme, so {sheet.noScheme.length===1?'is':'are'} not on this sheet: {people(sheet.noScheme)}. Give them a scheme under "Scheme not set".</p>}
