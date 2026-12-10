@@ -177,11 +177,17 @@ export const FIXED_TDS=Object.freeze({
  '19310':3900,  // JAINENDRA SINGH, MANAGER, Gouri Pouni
  '14119':23907, // ASHISH KUMAR THAKUR, GENERAL MANAGER (Maintenance), CMPL Nagpur
  '8445':39650,  // NIKHIL KAMALKISHOR KARWA, CHIEF FINANCIAL OFFICER, CMPL Nagpur
- '5028':3900    // CMPL5028 (owner, 8 Dec 2026)
+ '5028':3900,   // CMPL5028 (owner, 8 Dec 2026)
+ '19935':0      // LALIT PRAJAPATI, new joining: no TDS up to March 2027 (owner, 10 Dec 2026; FIXED_TDS_UNTIL)
 });
+// The last month of a fixed TDS that ends (owner, 10 Dec 2026, on CMPL19935 Lalit Prajapati: "his tds should not be deduct
+// till march 2027 because he is a new joining"). After it the year-to-date rule applies again. A number not here has no end.
+export const FIXED_TDS_UNTIL=Object.freeze({'19935':'2027-03'});
 export const fixedTds=(month,number)=>{
  if(!(String(month||'')>=FIXED_TDS_FROM)) return null;
- const amount=FIXED_TDS[employeeNumber(number)];return amount===undefined?null:amount;
+ const key=employeeNumber(number),amount=FIXED_TDS[key];
+ if(amount===undefined||(FIXED_TDS_UNTIL[key]&&String(month)>FIXED_TDS_UNTIL[key])) return null;
+ return amount;
 };
 // number: the employee number, only to find a fixed TDS (FIXED_TDS).
 // wageSkill: for Non-HPC and Site Staff, the skill category HR Pulse holds for the person (its salary-details feed), used
