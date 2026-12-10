@@ -8,6 +8,7 @@ import './log-book-readability.css';
 import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious,useGapReasons} from './previous-readings.jsx';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 import {resolveTripEquipment,validateTripEquipment} from '../shared/trip-equipment-validation.mjs';
+import {loadingMachines} from '../shared/equipment-kind.mjs';
 import {vlbEntryFields,sameVlbEntryContext,withLmvEntrySite} from './vlb-entry-context.mjs';
 import WorkOrderJobSelect from './work-order-job-select.jsx';
 import ManualLogBookDetails from './manual-log-book-details.jsx';
@@ -200,7 +201,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
  const transferNote=transferPeriodLabel(asset,form,selectedShift);
 
  const datedAssets=(options?.assets||[]).map(asset=>assetForSiteOnDate(asset,form.location,form.bookDate));
- const tripEquipmentOptions=datedAssets.filter(asset=>asset.kind==='equipment'&&form.location&&canonicalSiteName(asset.site)===canonicalSiteName(form.location));
+ const tripEquipmentOptions=loadingMachines(datedAssets).filter(asset=>form.location&&canonicalSiteName(asset.site)===canonicalSiteName(form.location));
  const tripEquipmentValues=new Set(tripEquipmentOptions.map(asset=>machineLabel(asset.door||asset.name)));
  const equipmentValidation=vehicle?validateTripEquipment({...form,trips:noTrips?[]:form.trips.filter(row=>!isEmptyTripPlaceholder(row))},datedAssets):{draft:form,issues:{}};
  const replacedKmr=vehicle&&kmrMeterReplaced(form,kind);

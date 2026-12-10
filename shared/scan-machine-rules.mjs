@@ -1,4 +1,4 @@
-import {assetBookKind} from './equipment-kind.mjs';
+import {assetBookKind,loadingMachines} from './equipment-kind.mjs';
 import {resolveTripEquipment} from './trip-equipment-validation.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {equipmentDoorNumber} from './equipment-door.mjs';
@@ -125,7 +125,7 @@ export const resolvedMachineName=row=>text(row.door||row.doorNo||equipmentDoorNu
 export function siteEquipmentOptions(assets=[],site=''){
  const selectedSite=canonicalSiteName(site);
  if(!selectedSite)return [];
- return assets.filter(row=>!row.sourceMissing&&assetBookKind(row)==='equipment'&&canonicalSiteName(row.currentLocation||row.site||row.location)===selectedSite);
+ return loadingMachines(assets).filter(row=>!row.sourceMissing&&canonicalSiteName(row.currentLocation||row.site||row.location)===selectedSite);
 }
 // Keep manual selections separate from OCR-derived names and summary inference.
 export function selectTripEquipment(row={},equipmentId='',assets=[],site=''){
@@ -158,10 +158,12 @@ export function tripEquipmentSelectionValue(row={},assets=[],site='',version=2){
  return match.error?'':match.equipmentId;
 }
 export function scannedEquipmentName(value,assets=[],site=''){
+ assets=loadingMachines(assets);
  const result=matchCardMachine(assets,value,site,'equipment');
  return result.match?resolvedMachineName(result.match):text(value);
 }
 export function normalizeScanEquipmentRows(input={},assets=[]){
+ assets=loadingMachines(assets);
  if(input.machineNotationRuleVersion!==1){const summary=combineMachineSummary(input.scanMachineSummary);return summary.length===(input.scanMachineSummary||[]).length?input:{...input,scanMachineSummary:summary};}
  const normalize=rows=>(rows||[]).map(row=>scannedTripEquipmentRow(row,assets,input.location,input.tripBodyRuleVersion||1));
  return {...input,trips:normalize(input.trips),scanMachineSummary:combineMachineSummary(normalize(input.scanMachineSummary))};
@@ -199,6 +201,7 @@ function hourGluedCandidate(row,assets,site,version){
  return found.size===1?[...found.values()][0]:null;
 }
 export function correctHourGluedMachines(input={},assets=[]){
+ assets=loadingMachines(assets);
  if(input.machineNotationRuleVersion!==1||!text(input.location)||!Array.isArray(input.trips)||input.timeMode==='without')return input;
  const site=input.location,version=input.tripBodyRuleVersion||1;
  const candidates=input.trips.map(row=>hourGluedCandidate(row,assets,site,version));
@@ -225,6 +228,7 @@ export function correctHourGluedMachines(input={},assets=[]){
 // the corrected machine for a row put back by the loading-hour rule, else the text as read.
 export const tripRowWrittenMachine=row=>row?.equipmentSource==='master-selection'?'':row?.equipmentNotation?.hourGlued?text(row.equipmentName):text(row?.equipmentNotation?.original||row?.equipmentName);
 export function scannedTripEquipmentRow(row={},assets=[],site='',version=2){
+ assets=loadingMachines(assets);
  const value=text(row.equipmentName),prior=row.equipmentNotation;
  const locationMatch=resolveTripEquipment(row,assets,site);
  if(row.equipmentSource==='master-selection'){
@@ -248,6 +252,7 @@ export function tripBodyEquipmentReference(value,version=2){
  return machine?.hasNumber?machine.code==='H'?'Hydra'+machine.number:machine.canonical:text(value);
 }
 export function scanEquipmentMatchIssues(input={},assets=[]){
+ assets=loadingMachines(assets);
  if(input.machineNotationRuleVersion!==1)return {};
  input=normalizeScanEquipmentRows(input,assets);
  const issues={};

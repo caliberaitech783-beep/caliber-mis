@@ -13,7 +13,7 @@ import {registerFleetReconciliation} from './fleet-reconciliation-api.mjs';
 import {withEquipmentAliases,aliasOtpEnabled} from '../../shared/equipment-aliases.mjs';
 import {recordMeterCorrection} from '../../shared/scan-meter-history.mjs';
 import {requireOperationalDate,operationalScanSql} from '../../shared/operational-start.mjs';
-import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
+import {assetBookKind,bookCategoryIssue,isLmv,isLoadingMachine,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
 import {reportPrebuild} from '../services/report-prebuild.mjs';
@@ -575,7 +575,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // The masters both Operations readings use, inside the caller's sites.
  async function readOperationsMasters(scope){
      const masters=(await pool.query("SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])",[['Equipment master','Shift Master']])).rows;
-     const assets=masters.filter(r=>r.master_name==='Equipment master').map(({id,record_data:r})=>({id:String(id),door:equipmentDoorNumber(r),site:text(r.currentLocation||r.site||r.location),kind:assetBookKind(r),group:text(r.group||r.equipmentGroup),name:text(r.equipmentName||r.equipment||r.name),chassis:text(r.chassisNo||r.chassis)}));
+     const assets=masters.filter(r=>r.master_name==='Equipment master').map(({id,record_data:r})=>({id:String(id),door:equipmentDoorNumber(r),site:text(r.currentLocation||r.site||r.location),kind:assetBookKind(r),...(isLmv(r)&&isLoadingMachine(r)?{loading:true}:{}),group:text(r.group||r.equipmentGroup),name:text(r.equipmentName||r.equipment||r.name),chassis:text(r.chassisNo||r.chassis)}));
      const shifts=masters.filter(r=>r.master_name==='Shift Master').map(({id,record_data:r})=>({id:String(id),name:text(r.shiftName||r.name||r.shift),site:text(r.site||r.siteName),shiftCode:text(r.shiftCode)}));
      return {assets:assets.filter(r=>siteAllowed(scope,r.site)),shifts:shifts.filter(r=>siteAllowed(scope,r.site))};
  }

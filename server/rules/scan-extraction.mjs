@@ -6,6 +6,7 @@ import {resolveTripGrid} from '../services/trip-row-vision.mjs';
 import {matchScannedSite,hasDchLocation,tripCardLocation} from '../../shared/scan-site-match.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {assetBookKind} from '../routes/log-book.mjs';
+import {loadingMachines} from '../../shared/equipment-kind.mjs';
 import {formatScannedDoor} from '../../shared/scan-door-text.mjs';
 import {normalizeScannedEmployeeCode} from '../../shared/scan-employee-code.mjs';
 import {CARD_SHIFTS,normalizeCardShift,markedShiftEvidence,matchingWorkOrders,selectedMasterShift,tripClockForShift,latestWorkOrder} from '../../shared/trip-card-rules.mjs';
@@ -63,7 +64,7 @@ export function matchScanDraft(draft,raw,kind,masters){
 
 // Trip rows as read: first put back a machine number that swallowed its loading hour, then match every row to the master.
 export const readTripMachines=(draft,masters)=>{const equipment=scanEquipmentMasters(masters);return normalizeScanEquipmentRows(correctHourGluedMachines(draft,equipment),equipment);};
-export const scanEquipmentMasters=masters=>masters.filter(r=>r.master_name==='Equipment master'&&assetBookKind(r.record_data)==='equipment').map(r=>({...r.record_data,id:String(r.id),kind:'equipment',site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||''}));
+export const scanEquipmentMasters=masters=>loadingMachines(masters.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||''}))).map(r=>({...r,kind:'equipment'}));
 export function extractScanResult(result,kind,masters,{lmv=false}={}){
  const extracted=extractCard(result.text,kind,masters,result,{lmv}),data=result.extraction||result.hybrid;
  if(result.firstScanReadRecovery)extracted.raw.firstScanReadRecovery=result.firstScanReadRecovery;
