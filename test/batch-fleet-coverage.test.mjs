@@ -11,6 +11,7 @@ import {registerVlbBatches} from '../server/routes/vlb-batches.mjs';
 import {LOG_BOOK_SCHEMA} from '../server/routes/log-book.mjs';
 import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {batchFleetCoverage,siteRoster,assetCoverageKind,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator,IDLE_REASONS,HAND_ANSWERS,rosterCode} from '../shared/batch-fleet-coverage.mjs';
+import {elbFleetRows} from '../server/rules/vlb-batch-stages.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,readBatchMachineAnswers,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../server/rules/batch-machine-answers.mjs';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -333,4 +334,18 @@ test('Clear answer runs behind the deletion guard of the server',async t=>{
   const stopped=await call(route,method);
   assert.equal(stopped.status,403,method+' '+route);assert.equal(stopped.data.code,'DELETION_APPROVAL_REQUIRED',method+' '+route);
  }
+});
+
+// Owner, 10 Dec 2026, Dhoptala 1 Dec Shift A: LDM4, LDM15 and LDM26 stayed NA in ELB because the batch's ELB list was
+// stored before drills left ELB, and no answer could be saved for them.
+test('an open batch drops from its stored ELB list a machine that has left the ELB book, unless an ELB is saved on it',()=>{
+ const drill=asset(201,'LDM4 - 0586','Equipment'),saved=asset(202,'LDM15-23388','Equipment'),excavator=asset(203,'EX-1','Equipment');
+ const all=[drill,saved,excavator];
+ const stored=[{assetId:'201',door:'LDM4 - 0586',logbook_id:null},{assetId:'202',door:'LDM15-23388',logbook_id:7,book_no:'ELB/1',saved_at:'2026-12-01',shift_status:'working'},{assetId:'203',door:'EX-1',logbook_id:null}];
+ assert.deepEqual(elbFleetRows(stored,all,{closed_at:null}).map(row=>row.door),['LDM15-23388','EX-1']);
+ assert.equal(elbFleetRows(stored,all,{closed_at:new Date()}).length,3,'a closed batch is left as it was');
+ const coverage=batchFleetCoverage({assets:all,site:'Sasti OC',elbFleet:elbFleetRows(stored,all,{})});
+ assert.deepEqual(coverage.books.elb.missing.map(row=>row.door),['EX-1']);
+ const source=read('server/rules/vlb-batch-stages.mjs');
+ assert.equal(source.split('elbFleetRows(').length-1,3,'the batch page and the coverage both use it');
 });
