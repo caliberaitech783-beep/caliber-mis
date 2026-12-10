@@ -32,13 +32,13 @@ export const MIN_SHIFTS=5,LIST_SIZE=200,SHIFT_GRACE=45,MIN_COMPARED=3,MIN_POSSIB
 export const MARK_BANDS=[{key:'m90',label:'90 and above',from:90},{key:'m75',label:'75 to 89',from:75},{key:'m60',label:'60 to 74',from:60},{key:'m0',label:'Below 60',from:0}];
 export const TYPE_LABELS={trips:'Judged on trips',loading:'Judged on loadings',hours:'Judged on hours'};
 // What the 100 marks are made of, by the kind of category: `trips` a vehicle whose cards carry trips, `loading` a machine
-// that loads tippers, `hours` every other machine and vehicle.
+// that loads tippers, `hours` every other machine and vehicle. `short` is the column heading of the part in the lists.
 export const PARTS={
- trips:[{key:'trips',label:'Trips against the best of the same shift',outOf:40},{key:'loaded',label:'Loading to unloading within '+DELAY_LIMIT+' minutes',outOf:25},
-  {key:'empty',label:'Unloading to next loading within '+DELAY_LIMIT+' minutes',outOf:15},{key:'time',label:'Shift started and finished on time',outOf:20}],
- loading:[{key:'steady',label:'Loadings without an idle stop above '+IDLE_LIMIT+' minutes',outOf:35},{key:'waiting',label:'No tipper kept waiting',outOf:30},
-  {key:'hours',label:'Hours worked of the hours available',outOf:15},{key:'time',label:'Shift started and finished on time',outOf:20}],
- hours:[{key:'hours',label:'Hours worked of the hours available',outOf:50},{key:'worked',label:'Available shifts worked',outOf:30},{key:'attendance',label:'Attendance',outOf:20}]};
+ trips:[{key:'trips',short:'Trips',label:'Trips against the best of the same shift',outOf:40},{key:'loaded',short:'Loading to unloading',label:'Loading to unloading within '+DELAY_LIMIT+' minutes',outOf:25},
+  {key:'empty',short:'Unloading to loading',label:'Unloading to next loading within '+DELAY_LIMIT+' minutes',outOf:15},{key:'time',short:'On time',label:'Shift started and finished on time',outOf:20}],
+ loading:[{key:'steady',short:'Steady loading',label:'Loadings without an idle stop above '+IDLE_LIMIT+' minutes',outOf:35},{key:'waiting',short:'No tipper waiting',label:'No tipper kept waiting',outOf:30},
+  {key:'hours',short:'Hours worked',label:'Hours worked of the hours available',outOf:15},{key:'time',short:'On time',label:'Shift started and finished on time',outOf:20}],
+ hours:[{key:'hours',short:'Hours worked',label:'Hours worked of the hours available',outOf:50},{key:'worked',short:'Shifts worked',label:'Available shifts worked',outOf:30},{key:'attendance',short:'Attendance',label:'Attendance',outOf:20}]};
 
 const text=v=>String(v??'').trim();
 const num=v=>v===null||v===undefined||text(v)===''||!Number.isFinite(Number(v))?null:Number(v);
@@ -243,7 +243,7 @@ export function performers(records,{assets=[],pulseBreakdowns=null,tripException
   hours:p=>{const mine=duty.get(p.key)?.size||0;return {
    hours:hoursPart(p),
    worked:p.availableShifts?{value:p.workedShifts/p.availableShifts,text:`${p.workedShifts} of ${p.availableShifts} available shifts worked`}:{value:null,text:'Not judged: no shift with a meter reading on an available machine'},
-   attendance:{value:Math.min(1,mine/expected),text:`${mine} duty days of ${expected} (six days a week of ${days} dates)`}};}};
+   attendance:{value:Math.min(1,mine/expected),text:`${mine} duty days against ${expected} expected (six days a week of ${days} dates)`}};}};
  const out=[...people.values()].map(p=>{
   const results=judge[p.type](p);let possible=0,earned=0;
   const parts=PARTS[p.type].map(part=>{const {value,text:said}=results[part.key];if(value!==null){possible+=part.outOf;earned+=part.outOf*value;}return {...part,value,earned:value===null?null:round2(part.outOf*value),text:said};});

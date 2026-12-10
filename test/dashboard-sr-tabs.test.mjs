@@ -39,10 +39,10 @@ async function dashboard({sr=1,opened=[1],data=cards,ReportSection=()=>null,sess
 
 const SR1='Completed in 6, 12 and 24 hours · Batch Status & Turnaround';
 
-test('the panels are Sr 1 to Sr 6 as the owner set them on 18 Nov 2026 and Sr 7 Shift Chart (9 Dec 2026), with All at the end',async()=>{
+test('the panels are Sr 1 to Sr 6 as the owner set them on 18 Nov 2026 Sr 7 Shift Chart (9 Dec 2026) and Sr 9 Performers (10 Dec 2026), with All at the end',async()=>{
  const view=await dashboard();
- assert.deepEqual(view.api.DASHBOARD_PANELS.map(panel=>[panel.sr,panel.name]),[[1,SR1],[2,'Trip Timing & Gap'],[3,'OT & Multiple Duties'],[4,'Loading Equipment-wise (Chart)'],[5,'Attendance Month-wise'],[6,'Attendance Shift-wise'],[7,'Shift Chart (All Machines) · AI commentary']]);
- assert.deepEqual(view.tabs,[['Sr 1 '+SR1,true],['Sr 2 Trip Timing & Gap',false],['Sr 3 OT & Multiple Duties',false],['Sr 4 Loading Equipment-wise (Chart)',false],['Sr 5 Attendance Month-wise',false],['Sr 6 Attendance Shift-wise',false],['Sr 7 Shift Chart (All Machines) · AI commentary',false],['All Every Sr No',false]]);
+ assert.deepEqual(view.api.DASHBOARD_PANELS.map(panel=>[panel.sr,panel.name]),[[1,SR1],[2,'Trip Timing & Gap'],[3,'OT & Multiple Duties'],[4,'Loading Equipment-wise (Chart)'],[5,'Attendance Month-wise'],[6,'Attendance Shift-wise'],[7,'Shift Chart (All Machines) · AI commentary'],[9,'Performers · Marks out of 100']]);
+ assert.deepEqual(view.tabs,[['Sr 1 '+SR1,true],['Sr 2 Trip Timing & Gap',false],['Sr 3 OT & Multiple Duties',false],['Sr 4 Loading Equipment-wise (Chart)',false],['Sr 5 Attendance Month-wise',false],['Sr 6 Attendance Shift-wise',false],['Sr 7 Shift Chart (All Machines) · AI commentary',false],['Sr 9 Performers · Marks out of 100',false],['All Every Sr No',false]]);
  assert.match(view.html,/<nav class="lb-sr-tabs" role="tablist" aria-label="Dashboard reports by Sr No" data-print-hide="">/,'the strip itself is left off a print');
  assert.ok(view.html.indexOf('class="lb-kpis"')<view.html.indexOf('class="lb-sr-tabs"'),'the five cards stay above the strip');
  assert.match(view.html,/Total ELB cards[\s\S]*Total LMV entries/,'the LMV total is immediately beside the ELB total');
@@ -59,8 +59,8 @@ test('the dashboard opens on Sr 1: the last 24 hours with Batch Status & Turnaro
  assert.equal(view.calls.recent.active,true,'and its figures are read');
  assert.equal(view.panel(1),'shown');assert.ok(view.has('batch'));assert.equal(view.paused(),'false','Working now reads while Sr 1 is on screen');
  assert.ok(view.html.indexOf('data-stub="recent"')<view.html.indexOf('data-stub="batch"'),'Batch Status sits under the last 24 hours');
- for(const number of [2,3,4,5,6,7])assert.equal(view.panel(number),'absent','Sr '+number+' is not on the page');
- for(const [name,report] of [['operations','timing'],['manpower','ot'],['operations','loading'],['manpower','attendance-month'],['manpower','attendance'],['operations','shift-chart']])assert.ok(!view.has(name,report),name+' '+report+' is not started');
+ for(const number of [2,3,4,5,6,7,9])assert.equal(view.panel(number),'absent','Sr '+number+' is not on the page');
+ for(const [name,report] of [['operations','timing'],['manpower','ot'],['operations','loading'],['manpower','attendance-month'],['manpower','attendance'],['operations','shift-chart'],['operations','marks']])assert.ok(!view.has(name,report),name+' '+report+' is not started');
  const screen=read('log-book-dashboard.jsx');
  assert.match(screen,/initialSr=1\}\)\{/,'Sr 1 unless a caller asks for another');
  assert.match(screen,/const \[sr,setSr\]=useState\(initialSr\),\[opened,setOpened\]=useState\(\(\)=>\[initialSr===ALL_PANELS\?DASHBOARD_PANELS\[0\]\.sr:initialSr\]\);/);
@@ -104,8 +104,8 @@ test('the dashboard opens on yesterday and the ten days before it, never before 
 
 test('every Sr No opens on the top dates, and one on screen takes new top dates at once',async()=>{
  const top='2026-11-01|2026-11-14';
- let view=await dashboard({sr:'all',opened:[1,2,3,4,5,6,7]});
- for(const [name,report] of [['batch',''],['operations','timing'],['manpower','ot'],['operations','loading'],['manpower','attendance-month'],['manpower','attendance'],['operations','shift-chart']])
+ let view=await dashboard({sr:'all',opened:[1,2,3,4,5,6,7,9]});
+ for(const [name,report] of [['batch',''],['operations','timing'],['manpower','ot'],['operations','loading'],['manpower','attendance-month'],['manpower','attendance'],['operations','shift-chart'],['operations','marks']])
   assert.ok(view.html.includes('data-stub="'+name+'" data-report="'+report+'" data-paused="'+(name==='batch'?'false':'')+'" data-dates="'+top+'"'),name+' '+report+' has the top dates');
  // A Sr No hidden behind another tab keeps the dates it was read for; the one on screen has the new top dates.
  view=await dashboard({sr:3,opened:[1,2,3],kept:{1:{from:'2026-11-05',to:'2026-11-10'},2:{from:'2026-11-05',to:'2026-11-10'},3:{from:'2026-11-05',to:'2026-11-10'}}});
@@ -121,7 +121,7 @@ test('every Sr No opens on the top dates, and one on screen takes new top dates 
  assert.deepEqual(panelDates(kept,2,1,dates),old,'Sr 1 behind the tab keeps its dates');
  assert.deepEqual(panelDates(kept,1,1,dates),dates,'and takes the new ones when its tab is opened again');
  assert.deepEqual(panelDates({},2,4,dates),dates,'a Sr No opened for the first time takes the top dates');
- assert.deepEqual(followTopDates({},'all',dates),{1:dates,2:dates,3:dates,4:dates,5:dates,6:dates,7:dates},'with All every Sr No follows');
+ assert.deepEqual(followTopDates({},'all',dates),{1:dates,2:dates,3:dates,4:dates,5:dates,6:dates,7:dates,9:dates},'with All every Sr No follows');
  assert.equal(datesKey(dates),'dates-2026-11-22-2026-12-02');
  assert.notEqual(datesKey(dates),datesKey(old),'a report starts again when its dates change');
  const screen=read('log-book-dashboard.jsx');
@@ -137,20 +137,20 @@ test('every Sr No opens on the top dates, and one on screen takes new top dates 
 });
 
 test('All puts every Sr No on the page, opened one after another',async()=>{
- const view=await dashboard({sr:'all',opened:[1,2,3,4,5,6,7]}),{nextPanelToOpen,panelShown,ALL_PANELS,PANEL_OPEN_WAIT_MS}=view.api;
+ const view=await dashboard({sr:'all',opened:[1,2,3,4,5,6,7,9]}),{nextPanelToOpen,panelShown,ALL_PANELS,PANEL_OPEN_WAIT_MS}=view.api;
  assert.equal(ALL_PANELS,'all');
  assert.deepEqual(view.tabs.filter(tab=>tab[1]).map(tab=>tab[0]),['All Every Sr No']);
- for(const number of [1,2,3,4,5,6,7])assert.equal(view.panel(number),'shown');
+ for(const number of [1,2,3,4,5,6,7,9])assert.equal(view.panel(number),'shown');
  assert.ok(view.has('recent'));
  assert.equal(view.paused(),'false');assert.equal(view.calls.recent.active,true);
- const order=['data-stub="recent"','data-stub="recheck"','data-stub="batch"','data-report="timing"','data-report="ot"','data-report="loading"','data-report="attendance-month"','data-report="attendance"','data-report="shift-chart"'].map(mark=>view.html.indexOf(mark));
+ const order=['data-stub="recent"','data-stub="recheck"','data-stub="batch"','data-report="timing"','data-report="ot"','data-report="loading"','data-report="attendance-month"','data-report="attendance"','data-report="shift-chart"','data-report="marks"'].map(mark=>view.html.indexOf(mark));
  assert.ok(order.every(at=>at>=0),'every report is on the page');
  assert.deepEqual(order,[...order].sort((a,b)=>a-b),'in the order of their Sr Nos');
  // Just after All is chosen from Sr 1 only Sr 1 is open; the others follow one at a time.
  const justChosen=await dashboard({sr:'all',opened:[1]});
- for(const number of [2,3,4,5,6,7])assert.equal(justChosen.panel(number),'absent');
+ for(const number of [2,3,4,5,6,7,9])assert.equal(justChosen.panel(number),'absent');
  const opened=[1];for(let next=nextPanelToOpen('all',opened);next!==null;next=nextPanelToOpen('all',opened))opened.push(next);
- assert.deepEqual(opened,[1,2,3,4,5,6,7]);
+ assert.deepEqual(opened,[1,2,3,4,5,6,7,9],'there is no Sr 8: Sr 9 is the number the owner gave');
  assert.equal(nextPanelToOpen('all',[1,4]),2,'the lowest Sr No not yet open');
  assert.equal(nextPanelToOpen(2,[1,2]),null,'a single Sr No opens nothing else');
  assert.ok(panelShown('all',5)&&panelShown(5,5)&&!panelShown(4,5));
@@ -175,7 +175,7 @@ test('a print or PDF holds the cards and the Sr No on screen, and says so',async
  view=await dashboard({sr:4,opened:[1,4]});
  assert.match(view.html,/title="The cards and Sr 4 \(Loading Equipment-wise \(Chart\)\) as an A3 PDF file\./);
  assert.match(view.html,/data-print-subtitle="Saved log book cards"/,'the sheet of the cards does not promise the shifts when Sr 1 is not on it');
- view=await dashboard({sr:'all',opened:[1,2,3,4,5,6,7]});
+ view=await dashboard({sr:'all',opened:[1,2,3,4,5,6,7,9]});
  assert.match(view.html,/title="The cards and every Sr No as an A3 PDF file"/);
  const screen=read('log-book-dashboard.jsx'),css=read('log-book-dashboard.css');
  assert.match(screen,/data-print-pages="\.lb-dashboard, \.lb-reports > \.lb-sr:not\(\[hidden\]\) > \*"/,'a Sr No hidden behind another tab gets no sheet');

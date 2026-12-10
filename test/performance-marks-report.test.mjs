@@ -163,7 +163,7 @@ test('a machine not in use is not cut; attendance is duty days against six days 
  assert.match(part(one,'hours').text,/30 of 48 hours/);
  near(part(one,'worked').value,5/6);
  // Seven duty days in ten dates, of which nine are working days.
- near(part(one,'attendance').value,7/9);assert.match(part(one,'attendance').text,/7 duty days of 9/);
+ near(part(one,'attendance').value,7/9);assert.match(part(one,'attendance').text,/7 duty days against 9 expected/);
 });
 
 test('a breakdown in Pulse is not charged to the tipper driver',()=>{

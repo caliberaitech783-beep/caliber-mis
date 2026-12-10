@@ -94,7 +94,7 @@ test('the shared reading is kept for the lane\'s short window only',async t=>{
 
 test('the screens ask for the log books only for Trip Timing and Loading Equipment-wise, each kind of reading held apart',async()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
- assert.match(source,/const OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading','shift-chart'\]\);/);
+ assert.match(source,/const OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading','shift-chart','marks'\]\);/);
  // 6 Dec 2026: a step report within a month of dates downloads the step reading, a kind of its own, held apart too.
  assert.match(source,/const parts=OPERATIONS_LOGBOOKS_ONLY\.has\(id\)\?'logbooks':here\?\(id==='scans'\?STEP_PARTS_CARDS:STEP_PARTS\):'';/);
  assert.match(source,/operationsData\(filters\.from,filters\.to,session\.token,reload>0,parts\)/);

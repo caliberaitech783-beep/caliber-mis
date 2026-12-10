@@ -194,7 +194,7 @@ test('the bytes of the reading are written in the step thread and handed over; w
 });
 
 // ── The screen ────────────────────────────────────────────────────────────────────────────────────────────────────
-const ReportSection=()=>null,SavedReportSteps=()=>null,DayLogbookView=()=>null,TripTimingReport=()=>null,LoadingMachineReport=()=>null,ShiftChartReport=()=>null;
+const ReportSection=()=>null,SavedReportSteps=()=>null,DayLogbookView=()=>null,TripTimingReport=()=>null,LoadingMachineReport=()=>null,ShiftChartReport=()=>null,PerformanceMarksReport=()=>null;
 const CLOSED_STEPS={site:'',slot:null,category:null};
 const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);};visit(tree);return found;};
 const source=readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
@@ -208,7 +208,7 @@ async function screen(initial,answers){
  const useRef=init=>{const i=refAt++;if(!refs[i])refs[i]={current:init};return refs[i];};
  const useEffect=(effect,deps)=>{const i=effectAt++,before=ran[i];if(before&&deps&&before.length===deps.length&&deps.every((value,k)=>Object.is(value,before[k])))return;ran[i]=deps||null;cleanups[i]?.();cleanups[i]=effect()||null;};
  const fetchImpl=(url,{headers}={})=>{asked.push(String(url));assert.equal(headers.Authorization,'Bearer test');const body=answers(String(url));return Promise.resolve({ok:true,status:200,json:async()=>body});};
- const environment={...operations,...loadClock,...filterOptions,SmartSelect:'select',TripTimingReport,LoadingMachineReport,ShiftChartReport,SavedReportSteps,DayLogbookView,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,
+ const environment={...operations,...loadClock,...filterOptions,SmartSelect:'select',TripTimingReport,LoadingMachineReport,ShiftChartReport,PerformanceMarksReport,SavedReportSteps,DayLogbookView,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,
   useTimingSteps:()=>({view:null,answered:null,current:false,busy:false,error:'',options:null,totals:null,rows:null,stats:null,startedAt:0,loadMs:0}),servedLoadText:()=>'',stepKind:()=>'',canAskTripException:()=>false,
   encodeDateRange,parseDateRange,monthStartDate:date=>date.slice(0,8)+'01',shiftDisplayName,useCallback:fn=>fn,useRef,useEffect,useMemo:fn=>fn(),useState,fetch:fetchImpl};
  const render=new Function(...Object.keys(environment),code+';return SavedOperationReports')(...Object.values(environment));
