@@ -1,4 +1,4 @@
-# Performers · Marks out of 100 (Dashboard Sr 9)
+# Performers · Marks out of 100 (Dashboard Sr 10)
 
 Date: 10 December 2026
 
@@ -18,7 +18,7 @@ The Shift Chart ranks loading machines of one shift by idle time only. He wants 
 - The steps: site, from date to date, every equipment category, then the top 200 good and the top 200 bad performers of the category pressed.
 - Every category is covered, not only loading machines.
 - Volvo Tippers and Scania Tippers are one category: "Volvo and Scania Tippers".
-- It is Sr No 9 of the MIS Dashboard.
+- A place on the MIS Dashboard. He said Sr No 9; it went in as Sr 10, because Drivers from Other Sites (which he also asked for as number 9) reached main first the same evening and holds Sr 9.
 
 ## What is the build's call (he saw these in the sample, he did not rule on each)
 
@@ -56,7 +56,7 @@ He was asked what the marks will be used for and did not answer. Research (repor
 - `shared/performance-marks-report.mjs`: pure rules. It reuses `tripEntries` and `withExceptionTime` (Trip Timing), `machineShifts` (Loading Chart) and `exceptionPeriods` (Shift Chart).
 - `src/performance-marks-report.jsx`: the screen, every table a `ReportSection`, steps one under the other.
 - Report id `marks` in the Operations reports list (Trips & Productivity), worked out in the browser only, like Shift Chart.
-- `DASHBOARD_PANELS` gets `{sr:9}`. There is no Sr 8 today; the owner named 9.
+- `DASHBOARD_PANELS` gets `{sr:10}`, after `{sr:9}` Drivers from Other Sites. There is no Sr 8.
 
 ## Tests
 

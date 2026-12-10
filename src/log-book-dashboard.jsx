@@ -22,6 +22,9 @@ const OperationsReports=lazy(()=>import('./operations-reports.jsx'));
 // this in serial number one dashboard ... second in line"). It stands second in Sr 1: under the last 6, 12 and 24 hours,
 // above Batch Status & Turnaround. It loads after the cards and reads one day at a time.
 const CaliberRecheck=lazy(()=>import('./caliber-recheck.jsx'));
+// Sr 9 · Drivers from Other Sites (owner, 10 Dec 2026): which site took how many drivers of other sites, their names and
+// the site each came from. Its own small reading, started the first time its tab is opened.
+const OtherSiteDrivers=lazy(()=>import('./other-site-drivers.jsx'));
 // Who is shown it: the logins the server lets read the re-check (misRequestAllowed in shared/mis-application-access.mjs).
 // A login with its own MIS pages needs the Caliber ID Re-check page among them; the other dashboard logins are administrators.
 export const recheckAllowed=session=>!session?.permissions?.separateMisCredentials||misPageAllowed(session,'Caliber ID Re-check');
@@ -84,7 +87,7 @@ function SitesDialog({rows,applied,setSelection,choose}){
 // hidden, not removed, while another Sr No is shown, so its figures and the step reached in it stay.
 // 18 Nov 2026 (owner): the site comparison is gone, Batch Status & Turnaround sits in Sr 1 under the last 24 hours,
 // the loading report is named "(Chart)", and the two attendance reports have their own Sr Nos; numbered again 1 to 6.
-export const DASHBOARD_PANELS=[{sr:1,name:'Completed in 6, 12 and 24 hours · Batch Status & Turnaround'},{sr:2,name:'Trip Timing & Gap'},{sr:3,name:'OT & Multiple Duties'},{sr:4,name:'Loading Equipment-wise (Chart)'},{sr:5,name:'Attendance Month-wise'},{sr:6,name:'Attendance Shift-wise'},{sr:7,name:'Shift Chart (All Machines) · AI commentary'},{sr:9,name:'Performers · Marks out of 100'}];
+export const DASHBOARD_PANELS=[{sr:1,name:'Completed in 6, 12 and 24 hours · Batch Status & Turnaround'},{sr:2,name:'Trip Timing & Gap'},{sr:3,name:'OT & Multiple Duties'},{sr:4,name:'Loading Equipment-wise (Chart)'},{sr:5,name:'Attendance Month-wise'},{sr:6,name:'Attendance Shift-wise'},{sr:7,name:'Shift Chart (All Machines) · AI commentary'},{sr:9,name:'Drivers from Other Sites'},{sr:10,name:'Performers · Marks out of 100'}];
 // All: every Sr No on one page, as the dashboard was before, for a look at everything or a print of the whole dashboard.
 export const ALL_PANELS='all';
 export const panelShown=(chosen,sr)=>chosen===ALL_PANELS||chosen===sr;
@@ -142,7 +145,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  const smartPrint=()=>{
   setPrintError('');
   openSmartPrint({title:printTitle,snapshot:sr===ALL_PANELS
-    ?'The complete dashboard prints as it looks on screen: the cards, the last 6, 12 and 24 hours, the Caliber ID re-check, Batch Status & Turnaround, Trip Timing & Gap, OT & Multiple Duties, the Loading Equipment-wise Report (Chart), Attendance Month-wise and Attendance Shift-wise, over as many pages as it needs. Wait until every report has finished reading. Choose the paper (A3 suits it best) and the printer next.'
+    ?'The complete dashboard prints as it looks on screen: the cards, the last 6, 12 and 24 hours, the Caliber ID re-check, Batch Status & Turnaround, Trip Timing & Gap, OT & Multiple Duties, the Loading Equipment-wise Report (Chart), Attendance Month-wise, Attendance Shift-wise, the Shift Chart (All Machines) and Drivers from Other Sites, over as many pages as it needs. Wait until every report has finished reading. Choose the paper (A3 suits it best) and the printer next.'
     :'The cards and '+printedPanel+' print as they look on screen. For the complete dashboard, choose All in the Sr No strip first. Choose the paper (A3 suits it best) and the printer next.',
    onPrint:({pageSize,printOptions})=>{
     const dashboard=printTarget();
@@ -184,7 +187,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  </section>
   {/* Below the cards and the Sr No strip: the rest of Sr 1 under the last 24 hours (the Caliber ID re-check, then
       Batch Status & Turnaround), Sr 2 Trip Timing & Gap, Sr 3 OT & Multiple Duties, Sr 4 the Loading Equipment-wise Report (Chart), Sr 5 Attendance
-      Month-wise, Sr 6 Attendance Shift-wise, Sr 7 Shift Chart (All Machines) and Sr 9 Performers · Marks out of 100. Each report keeps its own dates. A report is put on the page the first time
+      Month-wise, Sr 6 Attendance Shift-wise, Sr 7 Shift Chart (All Machines), Sr 9 Drivers from Other Sites and Sr 10 Performers · Marks out of 100. Each report keeps its own dates. A report is put on the page the first time
       its Sr No is opened. */}
   <div className="lb-reports" aria-label="Reports on the dashboard">
    {ReportSection&&<SrPanel sr={1} chosen={sr} opened={opened}>
@@ -197,8 +200,11 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
    {ReportSection&&<SrPanel sr={6} chosen={sr} opened={opened}><ManpowerReports key={datesKey(datesOf(6))} session={session} reportId="attendance" ReportSection={ReportSection} embedded initialFrom={datesOf(6).from} initialTo={datesOf(6).to}/></SrPanel>}
    {/* Sr 7 (owner, 9 Dec 2026: "add one serial number to the dashboard"): every loading machine of one shift together, worst to best, with the AI commentary. */}
    {ReportSection&&<SrPanel sr={7} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading the Shift Chart (All Machines)…</p>}><OperationsReports key={datesKey(datesOf(7))} session={session} reportId="shift-chart" ReportSection={ReportSection} initialFrom={datesOf(7).from} initialTo={datesOf(7).to}/></Suspense></SrPanel>}
-   {/* Sr 9 (owner, 10 Dec 2026: "make this sr no 9 on the mis dashboard"): site, dates, every equipment category, then the top 200 good and the
-       top 200 bad performers of a category with marks out of 100. There is no Sr 8: the number is the one he gave. */}
-   {ReportSection&&<SrPanel sr={9} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Performers · Marks out of 100…</p>}><OperationsReports key={datesKey(datesOf(9))} session={session} reportId="marks" ReportSection={ReportSection} initialFrom={datesOf(9).from} initialTo={datesOf(9).to}/></Suspense></SrPanel>}
+   {/* Sr 9 (owner, 10 Dec 2026: "I want serial number 9 report on dashboard"; he named the number, Sr 8 is not in use): the drivers and operators of other sites who worked at a site, and where each came from. */}
+   {ReportSection&&<SrPanel sr={9} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Drivers from Other Sites…</p>}><OtherSiteDrivers key={datesKey(datesOf(9))} session={session} fetcher={fetcher} ReportSection={ReportSection} initialFrom={datesOf(9).from} initialTo={datesOf(9).to}/></Suspense></SrPanel>}
+   {/* Sr 10 (owner, 10 Dec 2026: "make this sr no 9 on the mis dashboard"): site, dates, every equipment category, then the top 200 good and the
+       top 200 bad performers of a category with marks out of 100. He named number 9 for this report too; Drivers from Other Sites reached main
+       first that evening and holds Sr 9, so this report took the next free number. Renumber only on his word. */}
+   {ReportSection&&<SrPanel sr={10} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Performers · Marks out of 100…</p>}><OperationsReports key={datesKey(datesOf(10))} session={session} reportId="marks" ReportSection={ReportSection} initialFrom={datesOf(10).from} initialTo={datesOf(10).to}/></Suspense></SrPanel>}
   </div></div>
 }

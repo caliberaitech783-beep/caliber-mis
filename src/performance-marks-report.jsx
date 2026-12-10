@@ -8,7 +8,7 @@ import './performance-marks-report.css';
 
 // Performers · Marks out of 100 (owner, 10 Dec 2026: "1) select site 2) from date to date 3) then show category ... we need
 // to cover all in ours like dozer and grader all 4) then upon clicking any category then top 200 good and top 200 bad
-// perfomers in each category"; Dashboard Sr 9). Step 1 the sites, Step 2 the dates, Step 3 every equipment category of the
+// perfomers in each category"; Dashboard Sr 10). Step 1 the sites, Step 2 the dates, Step 3 every equipment category of the
 // site, Step 4 the good and the bad performers of the category pressed, Step 5 how one person's marks were judged.
 // It reads the same download as Loading Equipment-wise Report (Chart) and asks the server nothing more; the marks are
 // worked out by rule in shared/performance-marks-report.mjs.

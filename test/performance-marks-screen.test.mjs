@@ -130,14 +130,14 @@ test('no column of the report is taken for a time column, and the marks sort as 
  assert.equal(marksText(100),'100.0');assert.equal(marksText(77.8),'77.8');assert.equal(marksText(null),'—');
 });
 
-test('the report is wired into Reports and is Sr 9 of the Dashboard',()=>{
+test('the report is wired into Reports and is Sr 10 of the Dashboard, after Sr 9 Drivers from Other Sites',()=>{
  const reports=read('../src/operations-reports.jsx'),dashboard=read('../src/log-book-dashboard.jsx');
  assert.match(reports,/import PerformanceMarksReport from '\.\/performance-marks-report\.jsx';/);
  assert.match(reports,/id==='marks'\?<PerformanceMarksReport /);
  assert.match(reports,/OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading','shift-chart','marks'\]\)/);
  assert.match(reports,/BROWSER_ONLY=new Set\(\['shift-chart','marks'\]\)/);
- assert.match(dashboard,/\{sr:9,name:'Performers · Marks out of 100'\}/);
- assert.match(dashboard,/<SrPanel sr=\{9\} chosen=\{sr\} opened=\{opened\}>[\s\S]{0,200}reportId="marks"/);
+ assert.match(dashboard,/\{sr:9,name:'Drivers from Other Sites'\},\{sr:10,name:'Performers · Marks out of 100'\}\]/);
+ assert.match(dashboard,/<SrPanel sr=\{10\} chosen=\{sr\} opened=\{opened\}>[\s\S]{0,200}reportId="marks"/);
 });
 
 test('a card the rules cannot read does not take the page down: the screen says so in a line',async()=>{
