@@ -202,7 +202,7 @@ test('from 1 December an LMV card takes only the shift its batch allows, and VLB
 test('ELB shares VLB keyboard flow and controls while retaining equipment fields',()=>withFrames(flush=>{
  const app=harness(),tree=app.render('equipment');
  const fields=all(tree,node=>node.props.label&&node.props.children);
- const labels=['Book date','Equipment','Wo.Cont.','Employee ID / Caliber ID','Shift','Shift Hrs','Job Card no.','Opening HMR','Closing HMR','Remark'];
+ const labels=['Book date','Equipment','Wo.Cont.','Employee ID / Caliber ID','Shift','Opening HMR','Closing HMR','Shift Hrs','Job Card no.','Remark'];
  const ordered=fields.filter(node=>labels.includes(node.props.label));
  assert.deepEqual(ordered.map(node=>node.props.label),labels);
  assert.equal(fields.find(node=>node.props.label==='Location').props.children.props.readOnly,true);
