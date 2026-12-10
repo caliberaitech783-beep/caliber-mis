@@ -599,8 +599,8 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    lap('card-rows');
    const duplicates=await listDuplicateCards(db,batch.id);
    lap('duplicate-list');
-   const cards=[],deletedCards=[],validationClient=scanValidationClient(db);
    for(const row of rows)decodeScanRow(row);
+   const cards=[],deletedCards=[],validationClient=scanValidationClient(db,{assetIds:rows.map(row=>row.draft?.assetId)});
    const removed=row=>row.raw_fields?.manualDeletion||row.review_note.startsWith('Card deleted manually by user');
    const checked=row=>['review','approved','error'].includes(row.status);
    const fillable=row=>batch.kind==='vehicle'&&row.status==='review'&&!row.checked_at;
