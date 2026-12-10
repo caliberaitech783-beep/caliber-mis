@@ -204,7 +204,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
    {ReportSection&&<SrPanel sr={9} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Drivers from Other Sites…</p>}><OtherSiteDrivers key={datesKey(datesOf(9))} session={session} fetcher={fetcher} ReportSection={ReportSection} initialFrom={datesOf(9).from} initialTo={datesOf(9).to}/></Suspense></SrPanel>}
    {/* Sr 10 (owner, 10 Dec 2026: "make this sr no 9 on the mis dashboard"): site, dates, every equipment category, then the top 200 good and the
        top 200 bad performers of a category with marks out of 100. He named number 9 for this report too; Drivers from Other Sites reached main
-       first that evening and holds Sr 9, so this report took the next free number. Renumber only on his word. */}
+       first that evening and holds Sr 9, so this report took the next free number, and he ruled "keep it sr 10". Renumber only on his word. */}
    {ReportSection&&<SrPanel sr={10} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Performers · Marks out of 100…</p>}><OperationsReports key={datesKey(datesOf(10))} session={session} reportId="marks" ReportSection={ReportSection} initialFrom={datesOf(10).from} initialTo={datesOf(10).to}/></Suspense></SrPanel>}
   </div></div>
 }
