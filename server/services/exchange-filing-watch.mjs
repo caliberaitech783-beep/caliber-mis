@@ -87,6 +87,11 @@ export function filingMessage(item){
  ].filter(Boolean).join('\n');
 }
 
+// The company's letter of 5 Dec 2026 (schedule of analyst / investor meetings), as the sample of line A34.
+export const EXCHANGE_FILING_SAMPLE=Object.freeze({company:EXCHANGE_FILING_COMPANY,subject:'Analysts/Institutional Investor Meet/Con. Call Updates',
+ details:'Caliber Mining and Logistics Limited has informed the Exchange about Schedule of meet',published:'05-Dec-2026 17:59:00',
+ link:'https://www.nseindia.com/companies-listing/corporate-filings-announcements'});
+
 // The exchange's feed, read as an ordinary named client. Anything but a 200 with a feed in it is an error.
 export async function readFilingFeed({url=EXCHANGE_FILING_FEED,fetchImpl=globalThis.fetch,timeoutMs=FETCH_TIMEOUT_MS}={}){
  const response=await fetchImpl(url,{headers:{'User-Agent':'CaliberPulse-FilingWatch/1.0',Accept:'application/rss+xml, application/xml, text/xml'},signal:AbortSignal.timeout(timeoutMs),redirect:'follow'});
@@ -128,8 +133,16 @@ export function createExchangeFilingWatch({pool,read=()=>readFilingFeed(),now=()
    return {ok:false,error:'failed'};
   }finally{running=false;}
  }
+
+ // "Send sample to Telegram" on line A34: the letter of 5 Dec 2026 that started this, marked as a sample, to the same people
+ // as a real filing. It claims nothing, so a real filing is never held back by it.
+ async function sendSample(){
+  const key=`exchange-filing:sample:${new Date(now()).toISOString()}`;
+  try{await alert('SAMPLE, not a new filing. This is how a filing of the company is told.\n\n'+filingMessage(EXCHANGE_FILING_SAMPLE),key,EXCHANGE_FILING_SAMPLE);return {sent:true,subject:EXCHANGE_FILING_SAMPLE.subject};}
+  catch{return {sent:false,subject:EXCHANGE_FILING_SAMPLE.subject};}
+ }
  return {
-  tick,
+  tick,sendSample,
   status:()=>({running:Boolean(live),live:Boolean(live),checkMinutes:EXCHANGE_FILING_CHECK_MINUTES,company:EXCHANGE_FILING_COMPANY,symbol:EXCHANGE_FILING_SYMBOL,last}),
   start(){
    if(!live||timer)return;

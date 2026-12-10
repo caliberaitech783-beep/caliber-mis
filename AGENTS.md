@@ -1608,4 +1608,5 @@ Mr Mohit Chadda, 10 December 2026, with a picture of the company's letter of 5 D
 - **Who is told.** `EXCHANGE_FILING_LOGINS` (`mohitchadda`), through the Pulse-II Telegram outbox, so the login must have Telegram connected. A channel linked to A34 gets each filing too. Add a login only on his or the owner's word.
 - **Once only.** A filing is claimed by its row in `mis_exchange_filings` before it is told. When nobody was reached (Telegram not connected, the line OFF, the send failed) the claim is given back and the next check tries again while the exchange still lists the filing.
 - **Limits.** The feed holds the current day only, so a filing made while the live server was down all day is not told. A feed that cannot be read tells nothing; the Automation Centre line then says the last read failed.
+- **Send sample to Telegram** on line A34 ("Send me a test alert on Telegram", 10 Dec 2026): an MIS administrator sends the 5 Dec 2026 letter, marked SAMPLE, to the same people (`POST /api/automation-centre/exchange-filing/sample`). It claims nothing and follows the A34 switch.
 - `test/exchange-filing-watch.test.mjs` checks it with a made-up feed.

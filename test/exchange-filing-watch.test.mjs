@@ -2,6 +2,7 @@
 // (Automation line A34). The feed below is made up in the shape NSE publishes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {createExchangeFilingWatch,parseFilingFeed,isCaliberFiling,filingMessage,filingKey,filingEventKey,readFilingFeed,
  EXCHANGE_FILING_STATE_KEY,EXCHANGE_FILING_LOGINS,EXCHANGE_FILING_FEED} from '../server/services/exchange-filing-watch.mjs';
@@ -100,6 +101,22 @@ test('a feed that cannot be read tells nothing and is shown as failed; the next 
   f.xml=feed(MEET);
   assert.equal((await f.watch.tick()).told,1);
   assert.equal(f.watch.status().last.latest.subject,'Analysts/Institutional Investor Meet/Con. Call Updates');
+ }finally{await f.db.close();}
+});
+
+test('a sample is the 5 Dec letter marked as a sample, and holds back no real filing',async()=>{
+ const f=await fixture();
+ try{
+  assert.deepEqual(await f.watch.sendSample(),{sent:true,subject:'Analysts/Institutional Investor Meet/Con. Call Updates'});
+  assert.match(f.alerts[0].message,/^SAMPLE, not a new filing\. This is how a filing of the company is told\.\n\n📢 New stock exchange filing: Caliber Mining and Logistics Limited\nSubject: Analysts/);
+  assert.match(f.alerts[0].message,/On NSE: 5 Dec 2026, 17:59 IST\nDocument: https:\/\/www\.nseindia\.com\//);
+  assert.equal(f.alerts[0].key,'exchange-filing:sample:2026-12-05T12:30:00.000Z');
+  assert.equal(automationForEventKey(f.alerts[0].key+':mohitchadda'),'exchange-filing','the A34 switch stops a sample too');
+  f.xml=feed(MEET);assert.equal((await f.watch.tick()).told,1,'the real filing is still told');
+  f.fail=true;assert.deepEqual(await f.watch.sendSample(),{sent:false,subject:'Analysts/Institutional Investor Meet/Con. Call Updates'});
+  const page=readFileSync(new URL('../src/automation-centre.jsx',import.meta.url),'utf8'),routes=readFileSync(new URL('../server/routes/automation-centre.mjs',import.meta.url),'utf8');
+  assert.match(page,/row\.key==='exchange-filing'&&<button[^>]*onClick=\{\(\)=>void sendFilingSample\(row\)\}>Send sample to Telegram<\/button>/);
+  assert.match(routes,/app\.post\('\/api\/automation-centre\/exchange-filing\/sample',\.\.\.guard,/,'administrators only');
  }finally{await f.db.close();}
 });
 
