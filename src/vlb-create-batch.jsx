@@ -114,13 +114,13 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  const listLoad=useRef(null);
  useEffect(()=>{const controller=new AbortController();let pending=false,again=false,failed=false;
   const load=()=>{if(pending){again=true;return}pending=true;
-   return read('/api/vlb-batches',{signal:controller.signal}).then(data=>{if(controller.signal.aborted)return;setBatches(data.batches);setOpenBatchStatuses(data.openBatchStatuses||[]);setOpenBatch(data.openBatch);setTwoStageList(Boolean(data.twoStage));setActor(data.actor);setBatchStatusReady(true);if(failed){failed=false;setError('')}}).catch(e=>{if(!controller.signal.aborted){failed=true;setBatchStatusReady(false);setError(e.message)}}).finally(()=>{pending=false;if(again&&!controller.signal.aborted){again=false;void load()}});
+   return read(entryMode?'/api/vlb-batches?view=entry-picker':'/api/vlb-batches',{signal:controller.signal}).then(data=>{if(controller.signal.aborted)return;setBatches(data.batches);setOpenBatchStatuses(data.openBatchStatuses||[]);setOpenBatch(data.openBatch);setTwoStageList(Boolean(data.twoStage));setActor(data.actor);setBatchStatusReady(true);if(failed){failed=false;setError('')}}).catch(e=>{if(!controller.signal.aborted){failed=true;setBatchStatusReady(false);setError(e.message)}}).finally(()=>{pending=false;if(again&&!controller.signal.aborted){again=false;void load()}});
   };
   listLoad.current=load;
   // A board left open in a background tab stops asking; it catches up when shown again.
   void load();const timer=setInterval(()=>{if(!entryMode&&document.visibilityState!=='hidden')void load()},15000);
   return()=>{controller.abort();clearInterval(timer);if(listLoad.current===load)listLoad.current=null};
- },[session.token]);
+ },[session.token,entryMode]);
  useEffect(()=>{if(refresh)void listLoad.current?.()},[refresh]);
  // A report entry action already chose a batch. Restore its site only after
  // both authorized lists arrive, then let the normal picker fetch its details.

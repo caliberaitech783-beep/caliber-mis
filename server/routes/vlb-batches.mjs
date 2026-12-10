@@ -216,7 +216,19 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    FROM mis_vlb_batches b WHERE b.archived_at IS NULL AND b.book_date>=$$2026-11-01$$
    ORDER BY (b.closed_at IS NULL) DESC,b.created_at DESC,b.id DESC
   `)).rows));
-  const visibleIds=rows.filter(b=>siteAllowed(req.logBookScope,b.site)).map(b=>b.id);
+  const visibleRows=rows.filter(b=>siteAllowed(req.logBookScope,b.site));
+  const twoStage=twoStageEnabled();
+  const waits=twoStage&&!batchLocksPaused()&&!multiDayBatches()?batchStageWaits([...rows].reverse()):new Map();
+  const lockPaused=twoStage&&batchLocksPaused();
+  const entryStage=b=>twoStage?batchStage(b):(b.closed_at?'closed':'open');
+  if(req.query.view==='entry-picker'){
+   return res.json({batches:visibleRows.map(b=>({
+    id:b.id,name:b.name,site:b.site,report_date:b.report_date,shift:b.shift,
+    closed_at:b.closed_at,deleted_at:b.deleted_at,lmv_locked_at:b.lmv_locked_at,
+    stageWait:waits.get(b.id)||'',twoStage,lockPaused,stage:entryStage(b)
+   }))});
+  }
+  const visibleIds=visibleRows.map(b=>b.id);
   let scopedReads=countsByRows.get(rows);
   if(!scopedReads){scopedReads=new Map();countsByRows.set(rows,scopedReads);}
   const countKey=JSON.stringify(visibleIds);
@@ -226,9 +238,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    sharedCounts=createSharedRead({ttlMs:listCacheMs});scopedReads.set(countKey,sharedCounts);
   }
   const counts=new Map((await sharedCounts(()=>withoutRowSecurityRequest(()=>readVlbBatchListCounts(pool,visibleIds)))).map(row=>[row.id,{entry_count:row.entry_count,elb_entry_count:row.elb_entry_count}]));
-  const twoStage=twoStageEnabled();
-  const waits=twoStage&&!batchLocksPaused()&&!multiDayBatches()?batchStageWaits([...rows].reverse()):new Map();
-  const batches=rows.filter(b=>siteAllowed(req.logBookScope,b.site)).map(b=>({...b,...counts.get(b.id),created_by:creator(b),stageWait:waits.get(b.id)||'',twoStage,lockPaused:twoStage&&batchLocksPaused(),canClose:!waits.has(b.id)&&canClose(b,req.batchActor,twoStage),stage:twoStage?batchStage(b):(b.closed_at?'closed':'open')}));
+  const batches=visibleRows.map(b=>({...b,...counts.get(b.id),created_by:creator(b),stageWait:waits.get(b.id)||'',twoStage,lockPaused,canClose:!waits.has(b.id)&&canClose(b,req.batchActor,twoStage),stage:entryStage(b)}));
   const openBatchStatuses=req.batchActor.mis?rows.filter(b=>!b.closed_at).map(b=>({
    site:b.site,date:b.report_date,shift:b.shift,stage:twoStage?batchStage(b):'vlb_open'
   })):undefined;
