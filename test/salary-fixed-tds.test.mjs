@@ -9,7 +9,7 @@ const line=(month,number)=>salaryLine({month,master,roster:{payableDays:30},numb
 const SHEET={CMPL18114:3120,CMPL7855:1820,CMPL19310:3900,CMPL14119:23907,CMPL8445:39650,CMPL5028:3900};
 
 test('the six people of the owner\'s sheet pay their fixed TDS every month from November 2026', () => {
- assert.equal(Object.keys(FIXED_TDS).length,6);
+ assert.equal(Object.keys(FIXED_TDS).length,7);
  for(const [code,amount] of Object.entries(SHEET)) for(const month of ['2026-11','2026-12','2027-01','2027-03','2027-04']){
   const l=line(month,code);
   assert.equal(l.tds,amount,`${code} ${month}`);
@@ -32,4 +32,17 @@ test('another person and the months before November 2026 keep the year-to-date r
  assert.equal(fixedTds('2026-10','CMPL8445'),null);
  assert.equal(fixedTds('2026-11',''),null);
  assert.equal(fixedTds('','CMPL7855'),null);
+});
+
+test('CMPL19935 Lalit Prajapati, a new joining: no TDS from November 2026 to March 2027, then the rule again', () => {
+ for(const month of ['2026-11','2026-12','2027-01','2027-02','2027-03']) for(const number of ['CMPL19935','CMLL19935','19935']){
+  const l=line(month,number);
+  assert.equal(l.tds,0,number+' '+month);
+  assert.equal(l.tdsFixed,true);
+ }
+ assert.ok(line('2026-12','CMPL9999').tds>0,'the same salary pays TDS by the rule');
+ assert.equal(fixedTds('2027-04','CMPL19935'),null);
+ assert.equal(line('2027-04','CMPL19935').tds,line('2027-04','CMPL9999').tds);
+ assert.equal(fixedTds('2026-10','CMPL19935'),null);
+ assert.equal(fixedTds('2027-04','CMPL8445'),39650,'the others have no end month');
 });
