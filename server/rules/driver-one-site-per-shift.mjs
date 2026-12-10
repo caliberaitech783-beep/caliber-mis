@@ -16,11 +16,24 @@ import {activeBookReader} from '../../shared/active-log-books.mjs';
 //   Day card at East beside a Shift A trip card at West was let through, because "Day" is not "Shift A" by name.
 // - One person whatever the prefix (CMPL19759 = CMLL19759 = 19759) and whatever master line the card holds: the cards
 //   are matched by the employee number too, never only by the whole code.
+//
+// 10 Dec 2026 (owner, "it is for the 4th time": MANJESH KUMAR · CMPL12752 on LMV card 188 at Dudhichua East and on card
+// 189 at Dudhichua West, 1 Dec, Day, with this rule live). The cause, checked on live for these two cards (card 188
+// followed the one-date OTP asked by an East-only login, card 189 is in a West batch entered by a West-only login): the
+// live database keeps a site wall on mis_log_books (server/services/row-security.mjs), so a query made for a login
+// returns the cards of that login's sites only. This rule looks for a card of ANOTHER site, and it asked as the login
+// that was saving. A login of one site was therefore always answered "no card"; only an all-sites login was ever
+// refused, and the rule's tests ran on a database without the wall, so they passed.
+// The read below is made as the server (withoutRowSecurityRequest), on the same connection and inside the save's own
+// transaction; the next query of the request puts the login's wall back by itself. Nothing of the other site's card
+// leaves the server except what the refusal says: its number, site, date, shift and the person's own name and code.
+// Never read this rule's cards as the login again; test/driver-one-site-per-shift.test.mjs checks it with the wall on.
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
 import {cardDutyShift} from '../../shared/duty-shift.mjs';
 import {isDummyEmployeeId} from '../../shared/dummy-employee-ids.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
+import {withoutRowSecurityRequest} from '../services/row-security.mjs';
 
 const text=value=>String(value??'').trim();
 const people=data=>[[text(data?.employeeId),text(data?.caliberId).toUpperCase()],[text(data?.operatorSplit?.secondOperatorId),text(data?.operatorSplit?.secondOperatorCaliberId).toUpperCase()]].filter(([id,code])=>id||code);
@@ -52,7 +65,7 @@ export async function otherSiteSameShift(client,data,recordId=null){
  const who=people(data);
  if(!site||!duty.code||duty.conflict||!who.length||!text(data?.bookDate))return null;
  const ids=who.map(([id])=>id).filter(Boolean),codes=who.map(([,code])=>code).filter(Boolean),numbers=[...new Set(codes.map(employeeNumber).filter(Boolean))];
- const {rows}=await activeBookReader(client).query(OTHER_CARDS_SQL,[text(data.bookDate).slice(0,10),recordId==null||recordId===''?null:String(recordId),ids,codes,numbers]);
+ const {rows}=await withoutRowSecurityRequest(()=>activeBookReader(client).query(OTHER_CARDS_SQL,[text(data.bookDate).slice(0,10),recordId==null||recordId===''?null:String(recordId),ids,codes,numbers]));
  for(const row of rows){
   const other=row.data||{},otherSite=canonicalSiteName(other.location),otherDuty=cardDutyShift(other);
   if(!otherSite||otherSite===site||otherDuty.conflict||!otherDuty.code||batchShift(otherDuty.code)!==batchShift(duty.code))continue;
