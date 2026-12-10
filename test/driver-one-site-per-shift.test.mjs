@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {otherSiteSameShift,otherSiteSameShiftMessage} from '../server/rules/driver-one-site-per-shift.mjs';
+import {rowSecurityPool,rowSecurityContext,initializeRowSecurity} from '../server/services/row-security.mjs';
 
 const EAST='Dudhichua East OC',WEST='Dudhichua OC';
 async function db(){
@@ -99,6 +100,69 @@ test('one person whatever the prefix or the master line: CMPL19759, CMLL19759 an
  const b=await db();
  await b.save('equipment',{...WEST_CARD,employeeId:'1',caliberId:'CMPL1',operatorSplit:{secondOperatorId:'77',secondOperatorCaliberId:'CMLL19759'}});
  assert.ok(await otherSiteSameShift(b.client,{...EAST_CARD,employeeId:'9120'}),'as the second operator, by number');
+});
+
+// Owner, 10 Dec 2026 ("it is for the 4th time"): MANJESH KUMAR · CMPL12752 saved on LMV card CAL/LMV/01-12-26/188 at
+// Dudhichua East and on card CAL/LMV/01-12-26/189 at Dudhichua (West), both 1 Dec 2026, Day. The rule above was live.
+// The live database keeps a site wall on the saved cards (server/services/row-security.mjs): a query made for a login
+// returns the cards of that login's sites only. The rule asked "is he on a card of another site?" as the login that was
+// saving, so a login of one site was always answered "no". Only an all-sites login was ever refused. The tests above run
+// on a database without the wall, which is why they passed while the sites kept saving both cards.
+async function walledDb(t){
+ const pg=new PGlite();t.after(()=>pg.close());
+ await pg.exec(`CREATE ROLE mis_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+ GRANT CREATE,USAGE ON SCHEMA public TO mis_app;GRANT CREATE ON DATABASE postgres TO mis_app;
+ SET ROLE mis_app;CREATE TABLE mis_log_books(id BIGSERIAL PRIMARY KEY,site TEXT NOT NULL,book_no TEXT,book_type TEXT,book_date DATE,data JSONB,deleted_at TIMESTAMPTZ);`);
+ const native={query:(...args)=>pg.query(...args),connect:async()=>({query:(...args)=>pg.query(...args),release(){}})};
+ await initializeRowSecurity(native,{enabled:true});
+ const pool=rowSecurityPool(native,{enabled:true,resolveScope:async req=>req.scope});
+ // One HTTP request of a login whose sites are `sites` (null: every site), as rowSecurityContext runs it on the server.
+ const as=(sites,task)=>new Promise((resolve,reject)=>rowSecurityContext({securitySession:{login:'site-mis'},scope:{sites}},null,()=>Promise.resolve().then(task).then(resolve,reject)));
+ const save=(sites,type,bookNo,data)=>as(sites,()=>pool.query('INSERT INTO mis_log_books(site,book_no,book_type,book_date,data) VALUES($1,$2,$3,$4,$5::jsonb)',[data.location,bookNo,type,data.bookDate,JSON.stringify(data)]));
+ return {pool,as,save};
+}
+const MANJESH={bookDate:'2026-12-01',employeeId:'30117',caliberId:'CMPL12752',employeeName:'MANJESH KUMAR',manualShift:'day',shiftName:'Day',shiftHours:12};
+const CARD_188={...MANJESH,location:'dudhichua east ob',bookShiftCode:'S1'},CARD_189={...MANJESH,location:'dudhichua ob'};
+const EAST_LOGIN=['dudhichua east ob'],WEST_LOGIN=['dudhichua ob'];
+
+test('cards 188 and 189 of 10 Dec 2026: a login of one site is refused the driver already on a card of the other site',async t=>{
+ const {pool,as,save}=await walledDb(t);
+ await save(EAST_LOGIN,'lmv','CAL/LMV/01-12-26/188',CARD_188);
+ // The wall is really on: the West login cannot read East's card by itself.
+ assert.equal((await as(WEST_LOGIN,()=>pool.query('SELECT id FROM mis_log_books'))).rows.length,0);
+ // The save of card 189, as the server makes it: one connection, one transaction, the West login.
+ const found=await as(WEST_LOGIN,async()=>{
+  const client=await pool.connect();
+  try{await client.query('BEGIN');const hit=await otherSiteSameShift(client,CARD_189);await client.query('COMMIT');return hit;}finally{client.release();}
+ });
+ assert.ok(found,'the West login must be told about the East card');
+ assert.equal(found.bookNo,'CAL/LMV/01-12-26/188');
+ assert.equal(found.site,'Dudhichua East OC');
+ assert.match(otherSiteSameShiftMessage(found,CARD_189),/MANJESH KUMAR · CMPL12752 is already on card CAL\/LMV\/01-12-26\/188 at Dudhichua East OC on 01-12-2026, Day\./);
+});
+
+test('the other way round, and the wall stays up for everything else the login reads',async t=>{
+ const {pool,as,save}=await walledDb(t);
+ await save(WEST_LOGIN,'lmv','CAL/LMV/01-12-26/189',{...CARD_189,bookShiftCode:'S1'});
+ const result=await as(EAST_LOGIN,async()=>{
+  const client=await pool.connect();
+  try{
+   await client.query('BEGIN');
+   const hit=await otherSiteSameShift(client,CARD_188);
+   // After the check the same connection is the East login again: it still cannot read or write West's cards.
+   const seen=(await client.query('SELECT id FROM mis_log_books')).rows.length;
+   await client.query('SAVEPOINT own_site_only');
+   const refused=await client.query('INSERT INTO mis_log_books(site,book_no,book_type,book_date,data) VALUES($1,$2,$3,$4,$5::jsonb)',['Dudhichua OC','X','lmv','2026-12-01','{}']).then(()=>false,error=>error.code==='42501');
+   await client.query('ROLLBACK TO SAVEPOINT own_site_only');
+   await client.query('COMMIT');return {hit,seen,refused};
+  }finally{client.release();}
+ });
+ assert.ok(result.hit,'the East login must be told about the West card');
+ assert.equal(result.hit.bookNo,'CAL/LMV/01-12-26/189');
+ assert.equal(result.seen,0,'East still reads none of West\'s cards');
+ assert.equal(result.refused,true,'East still cannot write a West card');
+ // Night at the other site on the same date is another shift: allowed, as before (OT).
+ assert.equal(await as(EAST_LOGIN,async()=>{const client=await pool.connect();try{return await otherSiteSameShift(client,{...CARD_188,manualShift:'night',shiftName:'Night',bookShiftCode:'S3'});}finally{client.release();}}),null);
 });
 
 test('every card save runs the rule (resolveLogBookData)',()=>{

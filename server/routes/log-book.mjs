@@ -63,7 +63,7 @@ import {assertSingleVlbCardPerShift} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tripSourceFields,tagSheetTrips,joinSheetTrips} from '../../shared/trip-card-sheet.mjs';
 import {newRulesApply,newRulesApplyOn} from '../../shared/duty-date-rules.mjs';
 import {dayNightEntryIssue,strictShiftIssue,lmvBatchDuty} from '../../shared/duty-shift.mjs';
-import {otherSiteSameShift,otherSiteSameShiftMessage} from '../rules/driver-one-site-per-shift.mjs';
+import {otherSiteSameShift,otherSiteSameShiftMessage,assertOneSitePerShift} from '../rules/driver-one-site-per-shift.mjs';
 import {twoStageEnabled,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {assertLmvBatchWrite,assertElbBatchWrite,syncElbBatchRecord} from '../rules/vlb-batch-stages.mjs';
 import {VLB_CARD_COUNTER_SCHEMA,allocateVlbCardNumber} from '../../shared/vlb-card-number.mjs';
@@ -691,6 +691,10 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    if(!drillShiftEntryAllowed(shift,batch.shift,data.shiftPeriod))fail('Select the shift belonging to this batch.',409);
    const siteShifts=(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)}));
    const periodIssue=drillBatchShiftIssue(data.shiftPeriod,batch.shift,{shifts:siteShifts,site:batch.site,date:batch.report_date});if(periodIssue)fail(periodIssue,409);
+   // One person, one site per date and shift (server/rules/driver-one-site-per-shift.mjs), for the drill operator too:
+   // the shift is the batch's, or Day / Night when the Shift Master entry is named so. (The edit below cannot change
+   // the operator, the shift, the date or the site, so it does not ask again.)
+   await assertOneSitePerShift(client,{...data,bookShiftCode:batch.shift});
    const prior=(await activeBookReader(client).query("SELECT id,book_no,book_type,data,revision,created_at,updated_at,created_by FROM mis_log_books WHERE request_key=$1",[data.requestKey])).rows[0];
    if(prior){if(prior.created_by!==(req.session.login||req.session.name)||prior.book_type!=='dlb')fail('Save reference already used.',409);await client.query('COMMIT');client.release();client=null;return res.json(prior);}
    // A card left behind by a deleted batch (batch deletion retires VLB cards only) is not a duplicate.
