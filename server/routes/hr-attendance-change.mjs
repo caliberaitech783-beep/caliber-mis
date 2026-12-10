@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // A change HR Pulse makes to trip card attendance is made here, with an OTP (owner, 27 Nov 2026).
 // Rules: shared/hr-attendance-change.mjs. HR Pulse calls these with the user's Pulse HR grant (requireHrAttendance):
 //   POST /api/integrations/hr/attendance/change         {site,date,shift,employeeId,mark,reason,start?,end?} → the OTP goes to RHR;
@@ -154,7 +155,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const label=siteLabel(change.site),rhr=toPresent?[...CORRECTION_OTP_LOGINS]:approversFor(await approvers(),label,3),otpFrom=toPresent?CORRECTION_OTP_NAME:'RHR',minutes=toPresent?CORRECTION_OTP_MINUTES:OTP_TTL_MINUTES;
   if(!rhr.length)throw fail(409,'No RHR is set for '+label+' on Masters › Attendance Approval (Trip Cards), so the OTP cannot be sent.');
   // A request still waiting for its OTP on the same track (present / absent, or times) is replaced by this one.
-  const waiting=(await pool.query(`SELECT id,requested_at FROM mis_hr_attendance_changes WHERE ${DUTY} AND status='sent' AND mark=ANY($5::text[]) ORDER BY requested_at DESC LIMIT 1`,[...dutyArgs(change),marksOfTrack(change.mark)])).rows[0];
+  const waiting=(await activeBookReader(pool).query(`SELECT id,requested_at FROM mis_hr_attendance_changes WHERE ${DUTY} AND status='sent' AND mark=ANY($5::text[]) ORDER BY requested_at DESC LIMIT 1`,[...dutyArgs(change),marksOfTrack(change.mark)])).rows[0];
   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${otpFrom} less than a minute ago. Wait before asking again.`);
   const id=randomUUID(),otp=generateOtp(),by=lower(actor)||'hr-pulse',requestedName=clean(actorName,80)||by;
   const message=hrChangeOtpMessage({site:label,region:siteRegion(label),date:change.date,shift:change.shift,employeeId:person.employeeId,employeeName:person.name,mark:change.mark,start:change.start,end:change.end,requestedBy:requestedName,reason:change.reason,otp,minutes});

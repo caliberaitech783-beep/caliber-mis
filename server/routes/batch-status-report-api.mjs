@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
@@ -12,7 +13,7 @@ const BATCH_COLUMNS=`b.id,b.name,b.site,b.book_date::text AS date,b.shift,b.stag
 const shiftMaster=async client=>(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master' ORDER BY id")).rows.map(r=>({...r.record_data,id:String(r.id)}));
 // LMV log books are kept by site, date and shift, not by batch. Only what the report needs is read.
 async function lmvBooks(client,from,to){
- const {rows}=await client.query(`SELECT book_no,site,book_date::text AS date,created_at AS at,created_by AS by,
+ const {rows}=await activeBookReader(client).query(`SELECT book_no,site,book_date::text AS date,created_at AS at,created_by AS by,
   jsonb_build_object('location',data->'location','bookShiftCode',data->'bookShiftCode','cardShift',data->'cardShift','shiftName',data->'shiftName') AS data
   FROM mis_log_books WHERE book_type='lmv' AND deleted_at IS NULL AND book_date BETWEEN $1 AND $2 ORDER BY id LIMIT 50001`,[from,to]);
  if(rows.length>50000)throw Object.assign(new Error('This range contains too many LMV log books. Select a shorter date range.'),{status:400});
@@ -36,7 +37,7 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
    // A site is counted from the date of its first batch, so a site that started later is not shown as behind before that.
    const siteStarts=(await client.query(`SELECT site,min(book_date)::text AS "firstDate" FROM mis_vlb_batches
     WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date>=$1 AND book_date<=$2 GROUP BY site`,[OPERATIONAL_START,filters.to])).rows.filter(allowed);
-   const batches=(await client.query(`SELECT ${BATCH_COLUMNS},
+   const batches=(await activeBookReader(client).query(`SELECT ${BATCH_COLUMNS},
     (SELECT count(*)::int FROM mis_vlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=b.id) AS cards,
     (SELECT count(*)::int FROM mis_vlb_batch_fleet f WHERE f.batch_id=b.id) AS machines_total,
     (SELECT count(*)::int FROM mis_vlb_batch_fleet f JOIN mis_log_books l ON l.id=f.logbook_id AND l.deleted_at IS NULL WHERE f.batch_id=b.id) AS machines_saved
@@ -47,7 +48,7 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
    const shifts=await shiftMaster(client);
    // The DLB log books of these batches, as the batch route reads them for one batch.
    const dlbBooks=batches.length&&(await client.query("SELECT to_regclass('mis_dlb_batch_entries') IS NOT NULL AS ready")).rows[0]?.ready
-    ?(await client.query('SELECT e.batch_id,l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=ANY($1::uuid[]) ORDER BY l.id',[batches.map(b=>b.id)])).rows:[];
+    ?(await activeBookReader(client).query('SELECT e.batch_id,l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=ANY($1::uuid[]) ORDER BY l.id',[batches.map(b=>b.id)])).rows:[];
    await client.query('COMMIT');
    // The connection goes back to the pool before the report is put together.
    client.release();client=null;
@@ -78,7 +79,7 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
     WHERE a.occurred_at>=$1 AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.book_date>=$2
     ORDER BY a.occurred_at DESC LIMIT 20000`,[since,earliest])).rows.filter(allowed);
    // LMV log books are saved outside the batch history; each is matched to its batch by site, date and shift.
-   const lmv=(await client.query(`SELECT created_by AS actor,created_at AS at,site,book_date::text AS date,
+   const lmv=(await activeBookReader(client).query(`SELECT created_by AS actor,created_at AS at,site,book_date::text AS date,
     jsonb_build_object('location',data->'location','bookShiftCode',data->'bookShiftCode','cardShift',data->'cardShift','shiftName',data->'shiftName') AS data
     FROM mis_log_books WHERE book_type='lmv' AND deleted_at IS NULL AND book_date>=$2 AND created_at>=$1 ORDER BY created_at DESC LIMIT 5000`,[since,earliest])).rows
     .map(r=>({actor:r.actor,action:'lmv_saved',at:r.at,site:r.data.location||r.site,date:r.date,shift:vlbRecordShift(r.data)})).filter(allowed);
@@ -120,15 +121,15 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return res.status(400).json({error:'Open a batch from the list.'});
    await ensureBooks();client=await pool.connect();
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-   const batch=(await client.query(`SELECT ${BATCH_COLUMNS} FROM mis_vlb_batches b WHERE b.id=$1 AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.book_date>=$2`,[id,OPERATIONAL_START])).rows[0];
+   const batch=(await activeBookReader(client).query(`SELECT ${BATCH_COLUMNS} FROM mis_vlb_batches b WHERE b.id=$1 AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.book_date>=$2`,[id,OPERATIONAL_START])).rows[0];
    if(!batch){await client.query('ROLLBACK');return res.status(404).json({error:'This batch is no longer in the batch list.'});}
    requireLogBookSite(req.logBookScope,batch.site);
-   const events=(await client.query(`SELECT action,actor,occurred_at AS at,
+   const events=(await activeBookReader(client).query(`SELECT action,actor,occurred_at AS at,
     COALESCE(NULLIF(concat_ws(' · ',NULLIF(detail->'after'->>'book_no',''),NULLIF(detail->'after'->'data'->>'door','')),''),NULLIF(detail->>'bookNo',''),NULLIF(detail->>'door',''),'') AS item
     FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY occurred_at,id LIMIT ${DETAIL_EVENT_LIMIT}`,[id])).rows;
    const books=(await lmvBooks(client,batch.date,batch.date)).filter(b=>canonicalSiteName(b.site)===canonicalSiteName(batch.site)&&b.shift===batch.shift);
    // DLB log books of this batch (owner's brief, 1 Dec 2026, error 5): their saves are DLB work.
-   const dlb=(await client.query("SELECT to_regclass('mis_dlb_batch_entries') IS NOT NULL AS ready")).rows[0]?.ready?(await client.query(`SELECT l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=$1 ORDER BY l.id LIMIT ${DETAIL_DLB_LIMIT}`,[id])).rows:[];
+   const dlb=(await client.query("SELECT to_regclass('mis_dlb_batch_entries') IS NOT NULL AS ready")).rows[0]?.ready?(await activeBookReader(client).query(`SELECT l.book_no,l.created_at AS at,l.created_by AS by FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id AND l.deleted_at IS NULL WHERE e.batch_id=$1 ORDER BY l.id LIMIT ${DETAIL_DLB_LIMIT}`,[id])).rows:[];
    const detail=buildBatchDetail({batch,shifts:await shiftMaster(client),events,lmvBooks:books,dlbBooks:dlb,now:now()});
    await client.query('COMMIT');
    res.set('Cache-Control','private, no-store').json({...detail,asOf:new Date(now()).toISOString()});

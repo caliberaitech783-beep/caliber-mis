@@ -54,8 +54,8 @@ test('fillScanTripEstimates still asks the shared query and the entry read answe
  const asked=[];
  const draft={assetId:11,location:'Sasti OC',bookDate:'2026-11-15',cardShift:'I',trips:[{equipmentName:'',loadingTime:'08:00',unloadingTime:''}]};
  await fillScanTripEstimates({query:(sql,args)=>{asked.push(sql);return db.query(sql,args);}},draft);
- assert.deepEqual(asked,[PREVIOUS_SHIFT_RECORDS_SQL]);
+ assert.equal(asked.filter(sql=>sql.includes('AS present')).length,1);assert.equal(asked.filter(sql=>sql.includes('ORDER BY id DESC')).length,1);assert.match(asked.at(-1),/permanentlyDeleted/);
  const source=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
- assert.match(source,/previousShiftRecords=previousShiftRecordReader\(\(sql,args\)=>validationClient\.query\(sql,args\),toFill\.map\(row=>row\.draft\?\.assetId\)\)/);
+ assert.match(source,/previousShiftRecords=previousShiftRecordReader\(\(sql,args\)=>activeBookReader\(validationClient\)\.query\(sql,args\),toFill\.map\(row=>row\.draft\?\.assetId\)\)/);
  assert.match(source,/records:\(\{sql,args\}\)=>lap\.measureFill\('previous-shift-lookup',async\(\)=>\(\{rows:await previousShiftRecords\(sql,args\)\}\)\)/);
 });

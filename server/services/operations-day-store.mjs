@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Stored closed days for the Operations reports (owner, 18 Nov 2026: "the batches which are closed … pre-buffer it, so it
 // will not take time … if a batch is recreated or modified … again it should buffer … every day morning 4 a.m.").
 //
@@ -65,7 +66,7 @@ function batchSignatures(batches){
 }
 // The live signature of every site-day with saved VLB/ELB cards (card site as written) in the dates.
 export async function operationsDaySignatures(client,{from,to},batches,sites=null){
- const {rows}=await client.query(`SELECT site,book_date::text AS date,count(*)::int AS n,sum(id)::text AS ids,sum(revision)::text AS revs
+ const {rows}=await activeBookReader(client).query(`SELECT site,book_date::text AS date,count(*)::int AS n,sum(id)::text AS ids,sum(revision)::text AS revs
   FROM mis_log_books WHERE book_type IN ('vehicle','equipment','lmv','dlb') AND deleted_at IS NULL AND book_date>=$$2026-11-01$$
   AND book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[])) GROUP BY site,book_date`,[from,to,sites]);
  const ofBatches=batchSignatures(batches),out=new Map();
@@ -77,7 +78,7 @@ export async function operationsDaySignatures(client,{from,to},batches,sites=nul
 async function readDayRows(client,days,{asText=false}={}){
  if(!days.length)return [];
  const dates=days.map(d=>d.date).sort();
- const {rows}=await client.query(`SELECT l.id,l.book_no,l.book_type,
+ const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($5::text[]))${asText?'::text':''} AS data
   FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv','dlb') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
   AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
@@ -92,7 +93,7 @@ export const OPERATIONS_BATCHES_SQL=`SELECT id,site,book_date::text AS report_da
 // cards held the server's main thread for 2.3 s, so a worker thread does it): the stored days that still match, each
 // a JSON array of step records, and the cards of the other days read live, each with its data as JSON text.
 export async function operationsDayTexts(client,{from,to},{useStore=true}={}){
- const batches=(await client.query(OPERATIONS_BATCHES_SQL,[from,to])).rows;
+ const batches=(await activeBookReader(client).query(OPERATIONS_BATCHES_SQL,[from,to])).rows;
  const signatures=await operationsDaySignatures(client,{from,to},batches);
  const fresh=new Map();
  if(useStore&&signatures.size){
@@ -130,8 +131,8 @@ export function operationsDayStoreSweep({pool,ensure=async()=>{},days=45,perPass
    const {date:to,minutes}=istNow(now());
    const nightly=all||(minutes>=NIGHTLY_MINUTES&&nightlyDone!==to);
    const earliest=nextReportDate(to,-days),from=earliest<OPERATIONAL_START?OPERATIONAL_START:earliest;
-   const shifts=(await client.query(SHIFT_MASTER_SQL)).rows.map(r=>({...r.record_data,id:String(r.id)}));
-   const batches=(await client.query(OPERATIONS_BATCHES_SQL,[from,to])).rows;
+   const shifts=(await activeBookReader(client).query(SHIFT_MASTER_SQL)).rows.map(r=>({...r.record_data,id:String(r.id)}));
+   const batches=(await activeBookReader(client).query(OPERATIONS_BATCHES_SQL,[from,to])).rows;
    const lockedDays=lockedSiteDays(shifts,batches);
    const signatures=await operationsDaySignatures(client,{from,to},batches);
    const stored=new Map((await client.query('SELECT site,book_date::text AS date,signature FROM mis_operations_day_records WHERE book_date BETWEEN $1 AND $2',[from,to])).rows.map(r=>[dayKey(r.site,r.date),r.signature]));
@@ -141,7 +142,7 @@ export function operationsDayStoreSweep({pool,ensure=async()=>{},days=45,perPass
    for(const day of stale){
     try{
      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-     const dayBatches=(await client.query(OPERATIONS_BATCHES_SQL,[day.date,day.date])).rows;
+     const dayBatches=(await activeBookReader(client).query(OPERATIONS_BATCHES_SQL,[day.date,day.date])).rows;
      if(!lockedSiteDays(shifts,dayBatches).has(siteDay(day.site,day.date))){await client.query('ROLLBACK');continue;}
      const current=(await operationsDaySignatures(client,{from:day.date,to:day.date},dayBatches,[day.site])).get(dayKey(day.site,day.date));
      if(!current){await client.query('ROLLBACK');continue;}

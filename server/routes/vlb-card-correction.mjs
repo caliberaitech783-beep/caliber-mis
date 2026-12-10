@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // One-card correction in a closed batch (owner, 1 Dec 2026, R7; "MIS will do the change", no OTP).
 //   POST /api/log-books/card-corrections  {logbookId, revision, changes:[{field, value}], reason, evidence, requestKey}
 // A closed batch must not trap a missed reading forever, so an MIS user may correct named fields of ONE saved log book
@@ -245,7 +246,7 @@ async function cardBatch(client,row){
  const table=BATCH_LINKS[row.book_type];
  if(table){
   if(row.book_type!=='vehicle'&&!await tableReady(client,table))return null;
-  const entry=(await client.query(`SELECT batch_id FROM ${table} WHERE logbook_id=$1`,[row.id])).rows[0];
+  const entry=(await activeBookReader(client).query(`SELECT batch_id FROM ${table} WHERE logbook_id=$1`,[row.id])).rows[0];
   return entry?{id:entry.batch_id,table}:null;
  }
  if(!await tableReady(client,'mis_vlb_batches'))return null;
@@ -268,11 +269,11 @@ export function registerCardCorrection(app,{pool,protect}){
    const found=new Map();
    if(!requestCorrectionReviewAllowed(bookDate))return res.set('Cache-Control','private, no-store').json({cards:[]});
    const columns="id,book_no,book_type,site,book_date::text AS book_date,data-'manualAttachments' AS data,revision";
-   if(books.length)for(const row of (await pool.query(`SELECT ${columns} FROM mis_log_books WHERE book_no=ANY($1::text[]) AND deleted_at IS NULL ORDER BY book_date DESC,id DESC`,[books])).rows)found.set(String(row.id),{...row,named:true});
+   if(books.length)for(const row of (await activeBookReader(pool).query(`SELECT ${columns} FROM mis_log_books WHERE book_no=ANY($1::text[]) AND deleted_at IS NULL ORDER BY book_date DESC,id DESC`,[books])).rows)found.set(String(row.id),{...row,named:true});
    if(/^[1-9]\d{0,17}$/.test(assetId)&&/^\d{4}-\d{2}-\d{2}$/.test(bookDate)){
-    const earlier=previousReadings({kind,bookDate,shift:clean(req.query.shift,20)},(await pool.query(PREVIOUS_READINGS_SQL,[kind,assetId,bookDate,null])).rows).cards.map(card=>card.id);
+    const earlier=previousReadings({kind,bookDate,shift:clean(req.query.shift,20)},(await activeBookReader(pool).query(PREVIOUS_READINGS_SQL,[kind,assetId,bookDate,null])).rows).cards.map(card=>card.id);
     if(earlier.length){
-     const rows=(await pool.query(`SELECT ${columns} FROM mis_log_books WHERE id=ANY($1::bigint[]) AND deleted_at IS NULL`,[earlier])).rows;
+     const rows=(await activeBookReader(pool).query(`SELECT ${columns} FROM mis_log_books WHERE id=ANY($1::bigint[]) AND deleted_at IS NULL`,[earlier])).rows;
      for(const id of earlier){const row=rows.find(item=>String(item.id)===id);if(row&&!found.has(id))found.set(id,{...row,named:false});}
     }
    }
@@ -308,7 +309,7 @@ export function registerCardCorrection(app,{pool,protect}){
     }
     if(!requestCorrectionReviewAllowed(reviewDate))fail('Request correction is available for current cards dated 2 December 2026 onward.');
    }
-   const row=(await client.query("SELECT id,book_no,book_type,site,data,revision FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",[id])).rows[0];
+   const row=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,data,revision FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",[id])).rows[0];
    if(!row||!CORRECTION_METERS[row.book_type])fail('That saved log book card was not found.',404);
    const kind=row.book_type;
    requireLogBookSite(req.logBookScope,row.site);

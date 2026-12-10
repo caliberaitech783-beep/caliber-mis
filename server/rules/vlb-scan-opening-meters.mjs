@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {validTripTime} from '../../shared/vlb-trip-handover.mjs';
 import {CARD_SHIFTS,normalizeCardShift,VLB_SHIFT_KMR_LIMIT} from '../../shared/trip-card-rules.mjs';
@@ -29,7 +30,7 @@ const METER_COLUMNS=`to_char(book_date,'YYYY-MM-DD') AS date, data->>'bookShiftC
     data->>'masterShiftStart' AS "masterShiftStart"`;
 // Saved Trip Cards of one vehicle on the card date and on its latest earlier date.
 export async function readVlbOpeningMeterRows(client,assetId,date,sites){
- return (await client.query(`
+ return (await activeBookReader(client).query(`
    SELECT ${METER_COLUMNS}
    FROM mis_log_books
    WHERE book_type='vehicle' AND deleted_at IS NULL AND asset_id=$1
@@ -46,7 +47,7 @@ export async function preloadVlbOpeningMeterRows(client,assetIds,date,sites){
  const ids=[...new Set(assetIds.map(String))].filter(id=>/^[1-9]\d{0,17}$/.test(id));
  const byAsset=new Map(ids.map(id=>[id,[]]));
  if(!ids.length||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return new Map();
- const {rows}=await client.query(`
+ const {rows}=await activeBookReader(client).query(`
    SELECT l.asset_id::text AS asset_id, ${METER_COLUMNS}
    FROM mis_log_books l
    WHERE l.book_type='vehicle' AND l.deleted_at IS NULL AND l.asset_id=ANY($1::bigint[])
@@ -101,7 +102,10 @@ export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={}
    .sort((a,b)=>b.row.date.localeCompare(a.row.date)||b.rank-a.rank||b.lastTrip-a.lastTrip)[0]?.row;
   const filled=candidates.filter(field=>fits(field,previous?.[field]));
   for(const field of filled)next[field]=values[field]=previous[field];
-  for(const field of carried)if(reading(previous?.[field])&&String(previous[field])!==String(next[field])&&fits(field,previous[field]))next[field]=values[field]=previous[field];
+  for(const field of carried){
+   if(fits(field,previous?.[field]))next[field]=values[field]=previous[field];
+   else{next[field]=reading(extraction[field])?extraction[field]:'';delete values[field];}
+  }
   for(const key of ['meterReviewFields','extractionReviewFields']){
    if(filled.length&&Array.isArray(next[key]))next[key]=next[key].filter(field=>!filled.includes(field));
   }

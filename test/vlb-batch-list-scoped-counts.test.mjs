@@ -8,7 +8,7 @@ import {registerVlbBatches} from '../server/routes/vlb-batches.mjs';
 
 test('scoped list counts retain the original active VLB/ELB predicates without changing snapshots',async t=>{
  const db=new PGlite();t.after(()=>db.close());
- await db.exec('CREATE TABLE mis_log_books(id INT,book_type TEXT,book_date DATE,deleted_at TIMESTAMPTZ); CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id INT); CREATE TABLE mis_elb_batch_entries(batch_id UUID,logbook_id INT)');
+ await db.exec('CREATE TABLE mis_log_books(id INT,book_type TEXT,book_date DATE,deleted_at TIMESTAMPTZ,data JSONB); CREATE TABLE mis_vlb_batch_entries(batch_id UUID,logbook_id INT); CREATE TABLE mis_elb_batch_entries(batch_id UUID,logbook_id INT)');
  const ids=[randomUUID(),randomUUID(),randomUUID()];
  for(const [id,type,date,deleted] of [[1,'vehicle','2026-11-02',null],[2,'vehicle','2026-11-02','2026-11-03'],[3,'equipment','2026-11-02',null],[4,'vehicle','2026-10-31',null],[5,'equipment','2026-11-02',null],[6,'equipment','2026-11-02','2026-11-03'],[7,'vehicle','2026-11-02',null]])await db.query('INSERT INTO mis_log_books VALUES($1,$2,$3,$4)',[id,type,date,deleted]);
  for(const id of [1,2,3,4])await db.query('INSERT INTO mis_vlb_batch_entries VALUES($1,$2)',[ids[0],id]);

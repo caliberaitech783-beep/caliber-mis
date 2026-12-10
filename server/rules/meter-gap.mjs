@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // The difference from the previous card and its reason, at save (shared/meter-gap.mjs; owner, 7 Dec 2026, Sl. No. 12).
 // VLB: the meter continuity check (vlb-meter-continuity.mjs) lets a difference up to the limit pass with a reason;
 // above the limit it is refused as before (correct the cards, or the meter fault OTP).
@@ -22,7 +23,7 @@ export async function readGapReasonList(client){
 
 // Judges the card's openings and answers the lines to keep on it (data.meterGaps). Throws when a reason is missing.
 export async function openingGapRecords(client,kind,data,input,{recordId=null}={}){
- const saved=recordId?(await client.query('SELECT data->\'meterGaps\' AS gaps FROM mis_log_books WHERE id=$1',[recordId])).rows[0]?.gaps:null;
+ const saved=recordId?(await activeBookReader(client).query('SELECT data->\'meterGaps\' AS gaps FROM mis_log_books WHERE id=$1',[recordId])).rows[0]?.gaps:null;
  const kept=savedGapReasons(saved),reasons={...kept,...cleanGapReasons(input?.meterGapReasons)};
  // A reason the card already holds stays valid after the list is edited.
  const list=[...await readGapReasonList(client),...Object.values(kept).map(entry=>entry.reason)];
@@ -30,7 +31,7 @@ export async function openingGapRecords(client,kind,data,input,{recordId=null}={
  if(recordId)return Array.isArray(saved)?saved:[];
  if(!data?.assetId||String(data.bookDate||'')<GAP_BOOKS_FROM)return [];
  if(kind==='equipment'&&data.shiftStatus&&data.shiftStatus!=='working')return [];
- const {rows}=await client.query(PREVIOUS_READINGS_SQL,[kind,data.assetId,data.bookDate,null]);
+ const {rows}=await activeBookReader(client).query(PREVIOUS_READINGS_SQL,[kind,data.assetId,data.bookDate,null]);
  const waived=waivedMeters(data);
  const gaps=openingGaps(kind,data,previousReadings({kind,bookDate:data.bookDate,shift:readingShift(data),cardNumber:readingCardNumber(data,kind),assetId:data.assetId},rows).previous).filter(gap=>!waived.has(gap.meter));
  const issues=gaps.map(gap=>gapReasonIssue(gap,reasons[gap.meter],list)).filter(Boolean);

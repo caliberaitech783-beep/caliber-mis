@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {dashboardActiveBooks as activeBatchBooks} from '../rules/dashboard-active-books.mjs';
 import {validShiftHours,isJayantSecondShift,isJayantSite} from '../../shared/site-shift-hours.mjs';
 import {sendJsonInChunks} from '../services/chunked-json.mjs';
@@ -11,7 +12,7 @@ import {registerLogBookDashboard} from './log-book-dashboard.mjs';
 import {registerFleetReconciliation} from './fleet-reconciliation-api.mjs';
 import {withEquipmentAliases,aliasOtpEnabled} from '../../shared/equipment-aliases.mjs';
 import {recordMeterCorrection} from '../../shared/scan-meter-history.mjs';
-import {requireOperationalDate} from '../../shared/operational-start.mjs';
+import {requireOperationalDate,operationalScanSql} from '../../shared/operational-start.mjs';
 import {assetBookKind,bookCategoryIssue,isLmv,isNoTripVehicle,NO_TRIP_VEHICLE_MESSAGE} from '../../shared/equipment-kind.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA,attendanceDayStoreSweep} from '../services/attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA,operationsDayStoreSweep} from '../services/operations-day-store.mjs';
@@ -219,7 +220,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  let recordId=editedId;
  // A meter fault approval is read from its verified record, never from the browser (owner, 1 Dec 2026, R2).
  {const {meterFaultApproval:_ignored,...rest}=input;input={...rest,meterFaultApproval:await attachMeterFaultApproval(client,{...input,bookKind:kind})};}
- if(!recordId&&requestKey)recordId=(await client.query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL LIMIT 1',[requestKey])).rows[0]?.id??null;
+ if(!recordId&&requestKey)recordId=(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL LIMIT 1',[requestKey])).rows[0]?.id??null;
  // knownAssets already carry their transfer history and aliases (readSaveEquipment in the scan routes).
  const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
  let resolved={...input};if(!resolved.workOrderId){const rows=(await client.query('SELECT id,record_data FROM master_records WHERE master_name=ANY($1::text[])',[woNames])).rows.map(r=>({...r.record_data,id:String(r.id)}));const latest=latestWorkOrder(rows,resolved.location,resolved.bookDate||systemBookDate());if(latest)resolved.workOrderId=latest.id;}input=resolved;
@@ -234,7 +235,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  const selectedAsset=historicalAssets.find(asset=>String(asset.id)===String(input.assetId));
  // Day / Night on a VLB or ELB from duty date 1 Dec 2026 stands only on a card already saved with it (shared/duty-shift.mjs).
  if(savedManualShift===undefined&&recordId&&manualEntry&&dayNightEntryIssue({kind,bookDate:input.bookDate||systemBookDate(),choice:input.manualShift}))
-  savedManualShift=(await client.query("SELECT data->>'manualShift' AS manual_shift FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[recordId])).rows[0]?.manual_shift;
+  savedManualShift=(await activeBookReader(client).query("SELECT data->>'manualShift' AS manual_shift FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL",[recordId])).rows[0]?.manual_shift;
  // The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs): VLB and ELB shifts are 8 hours from duty date
  // 1 Dec 2026. A scanned card takes its batch's shift already (shared/scan-batch-context.mjs); "12" read from the paper
  // as its hours is taken as the shift's 8 in the same way, so the reader never stops a scanned card on it. Jayant keeps
@@ -317,7 +318,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  {
   const judge=saved=>strictShiftIssue({kind,bookDate:data.bookDate,data,saved,flexibleHours:isJayantSite(data)});
   let strict=judge(savedShift);
-  if(strict&&!savedShift&&recordId)strict=judge((await client.query('SELECT data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL',[recordId])).rows[0]?.data??null);
+  if(strict&&!savedShift&&recordId)strict=judge((await activeBookReader(client).query('SELECT data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL',[recordId])).rows[0]?.data??null);
   if(strict)fail(strict);
  }
  // One person, one site per date and duty shift (owner, 9 Dec 2026; server/rules/driver-one-site-per-shift.mjs).
@@ -363,7 +364,7 @@ export async function insertLogBook(client,kind,data,requestKey,createdBy,batchO
        else if(kind==='equipment')meterBatch=await assertElbBatchWrite(client,data,{adding:true});
        else if(kind==='lmv'){const batch=await assertLmvBatchWrite(client,data);if(batch)data.batchId=batch.id;}
        await assertCombinedShiftMeters(client,kind,data,null,meterBatch);
-       const id=(await client.query("SELECT nextval(pg_get_serial_sequence('mis_log_books','id')) AS id")).rows[0].id;
+       const id=(await activeBookReader(client).query("SELECT nextval(pg_get_serial_sequence('mis_log_books','id')) AS id")).rows[0].id;
        const bookNo=kind==='vehicle'?await allocateVlbCardNumber(client,data):formatBookNumber(kind,data.bookDate,(await client.query('INSERT INTO mis_log_book_counters(book_type,book_date,last_number) VALUES($1,$2,1) ON CONFLICT(book_type,book_date) DO UPDATE SET last_number=mis_log_book_counters.last_number+1 RETURNING last_number',[kind,data.bookDate])).rows[0].last_number);
        const result=await client.query('INSERT INTO mis_log_books(id,book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[id,bookNo,kind,data.bookDate,data.location,data.assetId,JSON.stringify(data),requestKey,createdBy]);
  await enqueueTripVerification(client,result.rows[0]);
@@ -379,7 +380,7 @@ export async function insertLogBook(client,kind,data,requestKey,createdBy,batchO
 const sheetMeter=(values,pick)=>{const numbers=values.filter(value=>value!==null&&value!==undefined&&value!=='').map(Number).filter(Number.isFinite);return numbers.length?pick(...numbers):null;};
 const summaryKey=value=>text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
 export async function joinVlbCardSheet(client,target,sheetData,{actor='',applyHours=null}={}){
- const row=(await client.query("SELECT id,book_no,data,revision FROM mis_log_books WHERE id=$1 AND book_type='vehicle' AND deleted_at IS NULL FOR UPDATE",[target.id])).rows[0];
+ const row=(await activeBookReader(client).query("SELECT id,book_no,data,revision FROM mis_log_books WHERE id=$1 AND book_type='vehicle' AND deleted_at IS NULL FOR UPDATE",[target.id])).rows[0];
  if(!row)throw Object.assign(new Error('Saved card '+target.bookNo+' is no longer available. Reload this batch.'),{status:409});
  const saved=row.data||{},sheet=target.sheet,label=formatTripCardSheet(sheet);
  if((saved.timeMode||'with')!==(sheetData.timeMode||'with'))throw Object.assign(new Error(`Sheet ${label} was read ${sheetData.timeMode==='without'?'without':'with'} trip times but ${row.book_no} was saved ${saved.timeMode==='without'?'without':'with'} them. Use the same With time / Without time choice on both sheets.`),{status:409});
@@ -535,7 +536,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      const body=await lane.run(reportKey('operations',req,{withScans}),async()=>{
      // The database leaves out the card fields this reading drops anyway (scan and entry details, copied breakdowns),
      // so neither Postgres nor this server moves and parses them: they were most of each card's bytes.
-     const sourceRecords=(await pool.query("SELECT id,book_no,book_type,data - $3::text[] AS data FROM mis_log_books WHERE deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 AND book_type IN ('vehicle','equipment') ORDER BY book_date,id",[from,to,OPERATIONS_UNUSED_CARD_FIELDS])).rows;
+     const sourceRecords=(await activeBookReader(pool).query("SELECT id,book_no,book_type,data - $3::text[] AS data FROM mis_log_books WHERE deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND book_date BETWEEN $1 AND $2 AND book_type IN ('vehicle','equipment') ORDER BY book_date,id",[from,to,OPERATIONS_UNUSED_CARD_FIELDS])).rows;
      const visibleRecords=sourceRecords.filter(r=>siteAllowed(req.logBookScope,r.data.location));
      const vehicleRecords=visibleRecords.filter(r=>r.book_type==='vehicle');
      // The full reading keeps only each trip row's counts, which come from the card's own rows: it skips the second
@@ -580,7 +581,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // The scanned cards of the dates (Scan Review & Reconciliation), inside the caller's sites.
  async function readOperationsScanCards({from,to},scope){
      const exists=(await pool.query("SELECT to_regclass('mis_scan_cards') AS cards,to_regclass('mis_scan_batches') AS batches")).rows[0];
-     const scanRows=exists?.cards&&exists?.batches?(await pool.query("SELECT c.id,c.filename,c.status,c.draft,c.error,c.logbook_id,l.book_no,b.kind,to_char(c.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS scanned_date,to_jsonb(b)->'expected_context'->>'cardShift' AS card_shift FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE COALESCE(to_jsonb(b)->'expected_context'->>'logBookKind','')<>'lmv' AND (c.draft->>'bookDate' BETWEEN $1 AND $2 OR to_char(c.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') BETWEEN $1 AND $2 OR c.draft ? '__caliberUtf8JsonV1') ORDER BY c.created_at,c.ordinal",[from,to])).rows:[];
+     const scanRows=exists?.cards&&exists?.batches?(await activeBookReader(pool).query(`SELECT c.id,c.filename,c.status,c.draft,c.error,c.logbook_id,l.book_no,b.kind,to_char(c.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS scanned_date,to_jsonb(b)->'expected_context'->>'cardShift' AS card_shift FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND COALESCE(to_jsonb(b)->'expected_context'->>'logBookKind','')<>'lmv' AND (c.draft->>'bookDate' BETWEEN $1 AND $2 OR to_char(c.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') BETWEEN $1 AND $2 OR c.draft ? '__caliberUtf8JsonV1') ORDER BY c.created_at,c.ordinal`,[from,to])).rows:[];
      const cards=scanCardsForOperations(scanRows.map(decodeScanRow).filter(c=>{const date=c.draft?.bookDate||c.scanned_date;return date>=from&&date<=to&&siteAllowed(scope,c.draft?.location);}));
      return {cards,scanConnected:Boolean(exists?.cards&&exists?.batches)};
  }
@@ -655,7 +656,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   try{
    await ensure();
    const permittedSites=await filterLogBookSites(pool,req.logBookScope);
-   const {rows}=await pool.query(`SELECT id,book_no,book_type,data,revision,created_at,updated_at FROM mis_log_books WHERE deleted_at IS NULL AND book_type='dlb' AND ($1::text[] IS NULL OR site=ANY($1::text[])) ORDER BY id DESC LIMIT 100`,[permittedSites]);
+   const {rows}=await activeBookReader(pool).query(`SELECT id,book_no,book_type,data,revision,created_at,updated_at FROM mis_log_books WHERE deleted_at IS NULL AND book_type='dlb' AND ($1::text[] IS NULL OR site=ANY($1::text[])) ORDER BY id DESC LIMIT 100`,[permittedSites]);
    res.set('Cache-Control','no-store').json({records:rows});
   }catch(error){next(error)}
  });
@@ -689,10 +690,10 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    if(!drillShiftEntryAllowed(shift,batch.shift,data.shiftPeriod))fail('Select the shift belonging to this batch.',409);
    const siteShifts=(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)}));
    const periodIssue=drillBatchShiftIssue(data.shiftPeriod,batch.shift,{shifts:siteShifts,site:batch.site,date:batch.report_date});if(periodIssue)fail(periodIssue,409);
-   const prior=(await client.query("SELECT id,book_no,book_type,data,revision,created_at,updated_at,created_by FROM mis_log_books WHERE request_key=$1",[data.requestKey])).rows[0];
+   const prior=(await activeBookReader(client).query("SELECT id,book_no,book_type,data,revision,created_at,updated_at,created_by FROM mis_log_books WHERE request_key=$1",[data.requestKey])).rows[0];
    if(prior){if(prior.created_by!==(req.session.login||req.session.name)||prior.book_type!=='dlb')fail('Save reference already used.',409);await client.query('COMMIT');client.release();client=null;return res.json(prior);}
    // A card left behind by a deleted batch (batch deletion retires VLB cards only) is not a duplicate.
-   const duplicate=(await client.query("SELECT l.book_no FROM mis_log_books l WHERE l.book_type='dlb' AND l.deleted_at IS NULL AND l.book_date=$1 AND l.site=$2 AND l.asset_id=$3 AND (l.data->>'shiftPeriod'=$4 OR l.data->>'shiftId'=$5) AND NOT EXISTS(SELECT 1 FROM mis_dlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=l.id AND b.deleted_at IS NOT NULL) LIMIT 1",[data.bookDate,data.location,data.assetId,data.shiftPeriod,String(data.shiftId)])).rows[0];
+   const duplicate=(await activeBookReader(client).query("SELECT l.book_no FROM mis_log_books l WHERE l.book_type='dlb' AND l.deleted_at IS NULL AND l.book_date=$1 AND l.site=$2 AND l.asset_id=$3 AND (l.data->>'shiftPeriod'=$4 OR l.data->>'shiftId'=$5) AND NOT EXISTS(SELECT 1 FROM mis_dlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=l.id AND b.deleted_at IS NOT NULL) LIMIT 1",[data.bookDate,data.location,data.assetId,data.shiftPeriod,String(data.shiftId)])).rows[0];
    if(duplicate)fail(`A Drill Log Book already exists for this rig, date and drill shift: ${duplicate.book_no}.`,409);
    await keepOpeningGaps(client,'dlb',data,req.body,{});
    const counter=(await client.query("INSERT INTO mis_log_book_counters(book_type,book_date,last_number) VALUES('dlb',$1,1) ON CONFLICT(book_type,book_date) DO UPDATE SET last_number=mis_log_book_counters.last_number+1 RETURNING last_number",[data.bookDate])).rows[0].last_number;
@@ -708,7 +709,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    await ensure();if(!/^\d+$/.test(req.params.id))fail('Invalid Drill Log Book.',400);
    const approval=await attachMeterFaultApproval(pool,{...(req.body||{}),bookKind:'dlb'});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
    client=await pool.connect();await client.query('BEGIN');await lockVlbBatchWrites(client);
-   const record=(await client.query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
+   const record=(await activeBookReader(client).query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
    if(!record)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,record.site);
    if(Number(req.body?.revision)!==Number(record.revision))fail('This Drill Log Book changed. Reload it before saving.',409);
    const batch=(await client.query("SELECT b.* FROM mis_dlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=$1 AND b.archived_at IS NULL AND b.deleted_at IS NULL FOR UPDATE OF b",[record.id])).rows[0];
@@ -728,7 +729,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    await ensure();if(!/^\d+$/.test(req.params.id))fail('Invalid Drill Log Book.',400);
    const actor=await vlbBatchActor(pool,req.session);if(!isMisAdministrator(req.session)&&!actor.mis)fail('Only an MIS administrator can delete DLB entries.',403);
    client=await pool.connect();await client.query('BEGIN');await lockVlbBatchWrites(client);
-   const record=(await client.query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
+   const record=(await activeBookReader(client).query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
    if(!record)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,record.site);
    const batch=(await client.query("SELECT b.* FROM mis_dlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=$1 FOR UPDATE OF b",[record.id])).rows[0];
    if(!batch||batch.closed_at||batch.stage!=='dlb_open'&&!batchStagesFree())fail(batchStagesFree()?'This batch is closed. Reopen it before deleting DLB entries.':'DLB entries can be deleted only while DLB is open.',409);
@@ -744,7 +745,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      if(req.query.saveReference!==undefined){
       const reference=String(req.query.saveReference);
       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference))return res.status(400).json({error:'Invalid save reference.'});
-      const record=(await pool.query(`SELECT id,book_no,book_type,data,revision,created_at,updated_at FROM mis_log_books WHERE ${req.params.kind==='lmv'?await activeBatchBooks(pool):'TRUE'} AND request_key=$1 AND created_by=$2 AND book_type=$3 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$`,[reference,req.session.login||req.session.name,req.params.kind])).rows[0];
+      const record=(await activeBookReader(pool).query(`SELECT id,book_no,book_type,data,revision,created_at,updated_at FROM mis_log_books WHERE request_key=$1 AND created_by=$2 AND book_type=$3 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$`,[reference,req.session.login||req.session.name,req.params.kind])).rows[0];
       const visible=record&&siteAllowed(req.logBookScope,record.data?.location);
       if(visible&&Array.isArray(record.data?.manualAttachments))record.data={...record.data,manualAttachments:record.data.manualAttachments.map(({data,...file})=>file)};
       return res.set('Cache-Control','no-store').json({saveReference:reference,records:visible?[req.params.kind==='vehicle'?linkVlbTripHandovers([record])[0]:record]:[],nextCursor:null});
@@ -756,13 +757,13 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      const filters=savedLogBookFilters(req.query);
      if(filters.location)requireLogBookSite(req.logBookScope,filters.location);
      const permittedSites=await filterLogBookSites(pool,filters.location?{sites:[canonicalSiteName(filters.location)]}:req.logBookScope);
-     const {rows}=await pool.query(`SELECT id,book_no,book_type,CASE WHEN jsonb_typeof(data->'manualAttachments')='array' THEN jsonb_set(data,'{manualAttachments}',(SELECT COALESCE(jsonb_agg(file-'data'),'[]'::jsonb) FROM jsonb_array_elements(data->'manualAttachments') file)) ELSE data END AS data,created_at,updated_at,revision FROM mis_log_books WHERE deleted_at IS NULL AND ${req.params.kind==='lmv'?await activeBatchBooks(pool):'TRUE'} AND book_date>=$$2026-11-01$$ AND book_type=$1 AND ($2::bigint IS NULL OR id<$2::bigint) AND ($3::text[] IS NULL OR site=ANY($3::text[])) AND ($4::text IS NULL OR book_no ILIKE $4 OR data->>'door' ILIKE $4 OR data->>'employeeName' ILIKE $4 OR data->>'caliberId' ILIKE $4 OR data->>'aFormNo' ILIKE $4 OR data->>'jobCardNo' ILIKE $4 OR site ILIKE $4) AND ($5::date IS NULL OR book_date>=$5::date) AND ($6::date IS NULL OR book_date<=$6::date) AND ($7::bigint IS NULL OR asset_id=$7::bigint) ORDER BY id ${first?'ASC':'DESC'} LIMIT ${first||last?'1':'101'}`,[req.params.kind,before||null,permittedSites,filters.search,filters.from,filters.to,assetId||null]);
+     const {rows}=await activeBookReader(pool).query(`SELECT id,book_no,book_type,CASE WHEN jsonb_typeof(data->'manualAttachments')='array' THEN jsonb_set(data,'{manualAttachments}',(SELECT COALESCE(jsonb_agg(file-'data'),'[]'::jsonb) FROM jsonb_array_elements(data->'manualAttachments') file)) ELSE data END AS data,created_at,updated_at,revision FROM mis_log_books WHERE deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND book_type=$1 AND ($2::bigint IS NULL OR id<$2::bigint) AND ($3::text[] IS NULL OR site=ANY($3::text[])) AND ($4::text IS NULL OR book_no ILIKE $4 OR data->>'door' ILIKE $4 OR data->>'employeeName' ILIKE $4 OR data->>'caliberId' ILIKE $4 OR data->>'aFormNo' ILIKE $4 OR data->>'jobCardNo' ILIKE $4 OR site ILIKE $4) AND ($5::date IS NULL OR book_date>=$5::date) AND ($6::date IS NULL OR book_date<=$6::date) AND ($7::bigint IS NULL OR asset_id=$7::bigint) ORDER BY id ${first?'ASC':'DESC'} LIMIT ${first||last?'1':'101'}`,[req.params.kind,before||null,permittedSites,filters.search,filters.from,filters.to,assetId||null]);
      const more=rows.length>100;const records=req.params.kind==='vehicle'?await withVlbTripHandovers(pool,rows.slice(0,100),permittedSites):rows.slice(0,100);res.set('Cache-Control','no-store').json({records,nextCursor:more?String(rows[99].id):null});
    }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}
  });
  app.get('/api/log-books/:kind/:id/manual-attachments',...protect,async(req,res,next)=>{
   try{await ensure();if(!['vehicle','equipment','lmv'].includes(req.params.kind)||!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid log book.'});
-   const record=(await pool.query('SELECT site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
+   const record=(await activeBookReader(pool).query('SELECT site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
    if(!record||!siteAllowed(req.logBookScope,record.site))return res.status(404).json({error:'Log book unavailable.'});
    res.set('Cache-Control','no-store').json({attachments:record.data.manualAttachments||[]});
   }catch(error){next(error)}
@@ -773,7 +774,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  app.get('/api/log-books/:kind/:id/source-pages',...protect,async(req,res,next)=>{
    try{
      await ensure();if(!['vehicle','equipment','lmv'].includes(req.params.kind)||!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid saved log book.'});
-     const record=(await pool.query('SELECT id,site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
+     const record=(await activeBookReader(pool).query('SELECT id,site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
      if(!record||!siteAllowed(req.logBookScope,record.site))return res.status(404).json({error:'Saved scan is unavailable.'});
      const pages=savedCardPages(record.data);
      const posted=pages.length?new Set((await pool.query('SELECT id::text AS id FROM mis_scan_cards WHERE id=ANY($1::uuid[]) AND logbook_id=$2',[pages.map(row=>row.scanCardId),record.id])).rows.map(row=>row.id)):new Set();
@@ -783,7 +784,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  app.get('/api/log-books/:kind/:id/source-image',...protect,async(req,res,next)=>{
    try{
      await ensure();if(!['vehicle','equipment','lmv'].includes(req.params.kind)||!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid saved log book.'});
-     const record=(await pool.query('SELECT id,site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
+     const record=(await activeBookReader(pool).query('SELECT id,site,data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,req.params.kind])).rows[0];
      if(!record||!siteAllowed(req.logBookScope,record.site))return res.status(404).json({error:'Saved scan is unavailable.'});
      if(!/^[a-f0-9-]{36}$/i.test(record.data.scanCardId||''))return res.status(404).json({error:'This record has no source scan.'});
      // ?page=N is the card's Nth page in page order (savedCardPages); without it, page 1. A page is served only
@@ -823,7 +824,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      // The site, date and shift scope is locked before the record row, the same order the
      // batch routes use, so a batch action and a card edit never wait on each other.
      await lockVlbBatchScope(client,vlbRecordScope(data));
-     if(updating){const prior=await client.query('SELECT site FROM mis_log_books WHERE id=$1 AND book_type=$2 AND book_date>=$$2026-11-01$$ FOR UPDATE',[req.params.id,kind]);if(prior.rows[0])requireLogBookSite(req.logBookScope,prior.rows[0].site);}
+     if(updating){const prior=await activeBookReader(client).query('SELECT site FROM mis_log_books WHERE id=$1 AND book_type=$2 AND book_date>=$$2026-11-01$$ FOR UPDATE',[req.params.id,kind]);if(prior.rows[0])requireLogBookSite(req.logBookScope,prior.rows[0].site);}
      mark('batch_lock');
      await applyBreakdownHours(data,{readHours:lockedReadHours(input=>readHours({...input,client}),prefetched),actor});
      mark('breakdown_hours');
@@ -832,7 +833,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      let result;
      let meterBatch=null;
      if(updating){
-       const prior=(await client.query('SELECT data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,kind])).rows[0]?.data;if(req.query?.siteBatchEdit==='1'){
+       const prior=(await activeBookReader(client).query('SELECT data FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$',[req.params.id,kind])).rows[0]?.data;if(!prior)fail('This log book changed or is unavailable. Reload it before saving.',409);if(req.query?.siteBatchEdit==='1'){
          const batch=(await client.query('SELECT id,site,book_date::text AS day,shift FROM mis_vlb_batches WHERE id::text=$1 AND archived_at IS NULL AND closed_at IS NULL AND deleted_at IS NULL',[req.query.batchId||''])).rows[0];
          if(!batch||!prior||!siteAllowed(req.logBookScope,batch.site))fail('Open site batch unavailable.',403);
          const scope=vlbBatchScope({site:batch.site,bookDate:batch.day,shift:batch.shift});
@@ -848,8 +849,6 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,req.session.login||req.session.name,req.params.id);await assertSingleVlbCardPerShift(client,data,{recordId:req.params.id,batch,actor:req.session.login||req.session.name});}
        else if(kind==='lmv'){
          if(twoStageEnabled()&&prior&&vlbBatchScope(vlbRecordScope(prior))!==vlbBatchScope(vlbRecordScope(data)))fail('An existing LMV must stay in its original batch.',409);
-         const visible=await client.query(`SELECT id FROM mis_log_books WHERE id=$1 AND ${await activeBatchBooks(client)}`,[req.params.id]);
-         if(!visible.rows.length)fail('This LMV entry belongs to a deleted batch and is no longer active.',409);
          const batch=await assertLmvBatchWrite(client,data);
          if(batch&&prior?.batchId&&String(prior.batchId)!==String(batch.id))fail('An existing LMV must stay in its original batch.',409);
          if(batch)data.batchId=batch.id;
@@ -870,7 +869,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        result=await client.query('UPDATE mis_log_books SET book_date=$1,site=$2,asset_id=$3,data=$4::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$5 AND book_type=$6 AND revision=$7 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[data.bookDate,data.location,data.assetId,JSON.stringify(data),req.params.id,kind,revision]);
        if(!result.rowCount)throw Object.assign(new Error('This log book changed or is unavailable. Reload it before saving.'),{status:409});
      }else{
-       const previous=(await client.query('SELECT id,book_no,book_type,data,revision,created_at,updated_at,created_by FROM mis_log_books WHERE request_key=$1 AND book_date>=$$2026-11-01$$',[requestKey])).rows[0];
+       const previous=(await activeBookReader(client).query('SELECT id,book_no,book_type,data,revision,created_at,updated_at,created_by FROM mis_log_books WHERE request_key=$1 AND book_date>=$$2026-11-01$$',[requestKey])).rows[0];
        if(previous){requireLogBookSite(req.logBookScope,previous.data.location);if(previous.created_by!==(req.session.login||req.session.name)||previous.book_type!==kind)throw Object.assign(new Error('Save reference already used.'),{status:409});await client.query('COMMIT');client.release();client=null;return res.json(kind==='vehicle'?await savedCardAnswer(req,previous):previous);}
        if(kind==='vehicle')data.duplicateReason=text(req.body.duplicateReason);
        result={rows:[await insertLogBook(client,kind,data,requestKey,req.session.login||req.session.name)]};
@@ -907,7 +906,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      await client.query('BEGIN');
      await client.query('SELECT pg_advisory_xact_lock(709224102)');
      await lockVlbBatchWrites(client);
-     const record=(await client.query('SELECT * FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ FOR UPDATE',[id,kind])).rows[0];
+     const record=(await activeBookReader(client).query('SELECT * FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ FOR UPDATE',[id,kind])).rows[0];
      if(!record)fail('Log book is unavailable.',404);
      requireLogBookSite(req.logBookScope,record.site);
      const actor=req.session.login||req.session.name;

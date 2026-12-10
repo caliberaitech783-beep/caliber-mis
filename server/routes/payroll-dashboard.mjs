@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Payroll Dashboard (owner, 2 Dec 2026): a page of its own, Sr No wise. Sr 1 · Salary status, site-wise is the table
 // of his photo read live: one line per site with the days locked and waiting, the roster, the salary sheets and the
 // salary master's counts (shared/payroll-dashboard.mjs).
@@ -52,7 +53,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
  }
  // The rows of a read; none when the table is not made yet (a payroll screen nobody has opened on this server).
  const rowsOf=async(sql,params=[])=>{
-  try{return (await pool.query(sql,params)).rows;}
+  try{return (await activeBookReader(pool).query(sql,params)).rows;}
   catch(error){if(error?.code==='42P01'||/relation .* does not exist/i.test(String(error?.message)))return null;throw error;}
  };
  // The site's dates the attendance register holds ("siteKey|date"), by the register's own rule (lockedSiteDays: every

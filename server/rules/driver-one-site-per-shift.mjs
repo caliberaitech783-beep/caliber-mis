@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // One person, one site per shift (owner, 9 Dec 2026, trial of "Working here on this date only": "The driver is getting
 // saved in both ... DCH WEST and DCH EAST in same shift of 1st November shift A").
 //
@@ -51,7 +52,7 @@ export async function otherSiteSameShift(client,data,recordId=null){
  const who=people(data);
  if(!site||!duty.code||duty.conflict||!who.length||!text(data?.bookDate))return null;
  const ids=who.map(([id])=>id).filter(Boolean),codes=who.map(([,code])=>code).filter(Boolean),numbers=[...new Set(codes.map(employeeNumber).filter(Boolean))];
- const {rows}=await client.query(OTHER_CARDS_SQL,[text(data.bookDate).slice(0,10),recordId==null||recordId===''?null:String(recordId),ids,codes,numbers]);
+ const {rows}=await activeBookReader(client).query(OTHER_CARDS_SQL,[text(data.bookDate).slice(0,10),recordId==null||recordId===''?null:String(recordId),ids,codes,numbers]);
  for(const row of rows){
   const other=row.data||{},otherSite=canonicalSiteName(other.location),otherDuty=cardDutyShift(other);
   if(!otherSite||otherSite===site||otherDuty.conflict||!otherDuty.code||batchShift(otherDuty.code)!==batchShift(duty.code))continue;

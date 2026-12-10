@@ -33,7 +33,7 @@ test('upload progress reads stay constant-size in database work and cannot mark 
  for(let n=1;n<=40;n++)await add(n);
  calls.length=0;
  const response=await fetch(url+'?progress=1');assert.equal(response.status,200);
- const progress=await response.json(),lightweightCalls=calls.length;
+ const progress=await response.json(),lightweightCalls=calls.filter(sql=>!sql.includes('AS present')).length;
  assert.equal(progress.cards.length,40);
  assert.ok(progress.cards.every(card=>card.checks===null&&!canAutoSaveScanCard(card,'equipment')));
  assert.ok(!calls.some(sql=>sql.includes('UPDATE mis_scan_cards')||sql.includes('FROM master_records')));
