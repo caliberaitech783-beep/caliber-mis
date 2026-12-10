@@ -183,6 +183,14 @@ export const AUTOMATIONS=[
   trigger:'At once, on request',people:'Dhruv and Mohit',format:'6-digit code with the site, date and stop times',controlledIn:'This page',
   telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['trip-exception-otp']},
   why:context=>[misBotWhy(context)],offWarning:CODE_WARNING},
+ // Mr Mohit Chadda, 10 Dec 2026: the company's own exchange filings (the 5 Dec intimation of investor meetings reached nobody on Telegram).
+ {code:'A33',key:'exchange-filing',channel:true,name:'Caliber stock exchange filing (NSE)',category:'Company',
+  rule:'Each new filing of Caliber Mining and Logistics Limited (NSE: CMLL) on the exchange is told once, with its subject, the exchange\'s time and the link to the document.',
+  trigger:context=>{const last=context.exchangeFilings?.last;return 'NSE\'s public announcements feed is read every 5 minutes on the live server'+(last?.checkedAt?(last.ok?`; last read found ${last.items} filings of all companies, ${last.ours} of Caliber`:`; the last read failed (${last.error||'no answer'})`):'')+(last?.latest?.subject?`; last told: ${last.latest.subject} (${last.latest.published})`:'')+'.';},
+  people:'Mr Mohit Chadda (login mohitchadda, Telegram connected); a linked channel also gets each filing',
+  format:'Telegram text: company, subject, what the exchange says of it, its time on NSE, link to the document',controlledIn:'This page; live server only',
+  telegram:context=>state(context.exchangeFilings?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['exchange-filing']},
+  why:context=>[need(context.exchangeFilings?.running,'this is not the live server'),misBotWhy(context),need(context.exchangeFilings?.last?.ok!==false,'the server could not read the NSE feed at the last check')]},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 
