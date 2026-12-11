@@ -36,32 +36,32 @@ async function site(t){
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB);'+LOG_BOOK_SCHEMA);
  const masters=[
-  ['Equipment master',{category:'Vehicle',door:'V1',currentLocation:'Sasti OC',equipmentName:'Tipper'}],
-  ['Equipment master',{category:'LMV',door:'L1',currentLocation:'Sasti OC',equipmentName:'Pickup'}],
-  ['Users & employees',{login:'alice',employee:'Alice',employeeId:'CM-1',userRoles:'MIS User',status:'active',site:'Sasti OC'}],
-  ['Users & employees',{login:'bob',employee:'Bob',employeeId:'CM-2',userRoles:'MIS User',status:'active',site:'Sasti OC'}],
-  ['Shift Master',{site:'Sasti OC',shiftName:'Shift A',shiftCode:'I',startTime:'05:00:00',endTime:'13:00:00'}],
-  ['Shift Master',{site:'Sasti OC',shiftName:'Shift B',shiftCode:'II',startTime:'13:00:00',endTime:'21:00:00'}],
-  ['Equipment master',{category:'Equipment',door:'VPC-019',equipmentName:'VPC 019',group:'Excavator',currentLocation:'Sasti OC'}],
-  ['Equipment master',{category:'Equipment',door:'D1',equipmentName:'Dozer D1',group:'Dozer',currentLocation:'Sasti OC'}],
-  ['Equipment master',{category:'Equipment',equipmentGroup:'DRILL',door:'DR-01',equipmentName:'D75K',currentLocation:'Sasti OC'}],
+  ['Equipment master',{category:'Vehicle',door:'V1',currentLocation:'Majri OC',equipmentName:'Tipper'}],
+  ['Equipment master',{category:'LMV',door:'L1',currentLocation:'Majri OC',equipmentName:'Pickup'}],
+  ['Users & employees',{login:'alice',employee:'Alice',employeeId:'CM-1',userRoles:'MIS User',status:'active',site:'Majri OC'}],
+  ['Users & employees',{login:'bob',employee:'Bob',employeeId:'CM-2',userRoles:'MIS User',status:'active',site:'Majri OC'}],
+  ['Shift Master',{site:'Majri OC',shiftName:'Shift A',shiftCode:'I',startTime:'05:00:00',endTime:'13:00:00'}],
+  ['Shift Master',{site:'Majri OC',shiftName:'Shift B',shiftCode:'II',startTime:'13:00:00',endTime:'21:00:00'}],
+  ['Equipment master',{category:'Equipment',door:'VPC-019',equipmentName:'VPC 019',group:'Excavator',currentLocation:'Majri OC'}],
+  ['Equipment master',{category:'Equipment',door:'D1',equipmentName:'Dozer D1',group:'Dozer',currentLocation:'Majri OC'}],
+  ['Equipment master',{category:'Equipment',equipmentGroup:'DRILL',door:'DR-01',equipmentName:'D75K',currentLocation:'Majri OC'}],
  ];
  const ids={};for(const [name,data] of masters){const {rows}=await db.query('INSERT INTO master_records(master_name,record_data) VALUES($1,$2) RETURNING id',[name,JSON.stringify(data)]);ids[data.door||data.login||data.shiftName]=String(rows[0].id);}
  const query=(sql,args)=>sql.includes('pg_advisory_xact_lock')?Promise.resolve({rows:[]}):!args&&sql.includes(';')?db.exec(sql):db.query(sql,args);
  const pool={query,connect:async()=>({query,release(){}})};
  const app=express();app.use(express.json({limit:'5mb'}));
- const requireSession=(req,res,next)=>{if(!req.headers.authorization)return res.status(401).json({error:'Sign in'});req.session={login:req.headers.authorization,role:'super',site:req.headers.authorization==='bob'?'Sasti OC':undefined,permissions:{adminLevel:req.headers.authorization==='alice'?'Admin':''}};next()};
+ const requireSession=(req,res,next)=>{if(!req.headers.authorization)return res.status(401).json({error:'Sign in'});req.session={login:req.headers.authorization,role:'super',site:req.headers.authorization==='bob'?'Majri OC':undefined,permissions:{adminLevel:req.headers.authorization==='alice'?'Admin':''}};next()};
  registerLogBooks(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),pulseMasterSync:{status:()=>({connected:false}),readBreakdownRequests:async()=>[]}});
  app.use((error,req,res,next)=>res.status(500).json({error:error.message}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.on('listening',resolve));t.after(()=>{server.closeAllConnections();server.close()});
  const base=`http://127.0.0.1:${server.address().port}`;
  const call=async(route,method='GET',body,auth='alice')=>{const r=await fetch(base+route,{method,headers:{Authorization:auth,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()}};
  const date='2026-12-18';
- const card=(door,trips)=>({bookDate:date,location:'Sasti OC',assetId:ids[door],employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips,requestKey:randomUUID()});
- const elb=(door,hmr=[1,3])=>({bookDate:date,location:'Sasti OC',assetId:ids[door],employeeId:ids.bob,shiftId:ids['Shift A'],shiftHours:8,openingHmr:hmr[0],closingHmr:hmr[1],requestKey:randomUUID()});
+ const card=(door,trips)=>({bookDate:date,location:'Majri OC',assetId:ids[door],employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips,requestKey:randomUUID()});
+ const elb=(door,hmr=[1,3])=>({bookDate:date,location:'Majri OC',assetId:ids[door],employeeId:ids.bob,shiftId:ids['Shift A'],shiftHours:8,openingHmr:hmr[0],closingHmr:hmr[1],requestKey:randomUUID()});
  const lmv=()=>({...card('L1',[]),shiftId:'',manualShift:'day',shiftHours:12,manualEntry:true});
- const dlb=batchId=>({batchId,bookDate:date,location:'Sasti OC',assetId:ids['DR-01'],employeeId:ids.alice,shiftId:ids['Shift A'],shiftPeriod:'day',compressorOpening:1000,compressorClosing:1010,machineOpening:1200,machineClosing:1212,jobRows:fixedDrillJobs().map((row,index)=>index?row:{...row,holes:70,holeLength:6}),breakdowns:[],requestKey:randomUUID()});
- return {db,ids,call,card,elb,lmv,dlb,selection:{site:'Sasti OC',date,shift:'S1'}};
+ const dlb=batchId=>({batchId,bookDate:date,location:'Majri OC',assetId:ids['DR-01'],employeeId:ids.alice,shiftId:ids['Shift A'],shiftPeriod:'day',compressorOpening:1000,compressorClosing:1010,machineOpening:1200,machineClosing:1212,jobRows:fixedDrillJobs().map((row,index)=>index?row:{...row,holes:70,holeLength:6}),breakdowns:[],requestKey:randomUUID()});
+ return {db,ids,call,card,elb,lmv,dlb,selection:{site:'Majri OC',date,shift:'S1'}};
 }
 
 test('in one open batch VLB, LMV, DLB and ELB cards are saved by different users in any order, and Close batch locks the stages itself',async t=>{
