@@ -28,3 +28,14 @@ test('the panel offers no button that would copy the wrong saved reading',()=>{
  assert.ok(view.includes('{!match&&!jump&&!disabled&&<button'));
  assert.ok(view.includes('||jump?null:readingSuggestion('));
 });
+
+test('saving does not fill or change the opening of a meter under a fault approval',async()=>{
+ const {fillVlbScanOpeningMeters}=await import('../server/rules/vlb-scan-opening-meters.mjs');
+ const draft={assetId:'7',bookDate:'2026-12-01',cardShift:'II',location:'Jayant OC',openingKmr:'',closingKmr:'',openingHmr:'',closingHmr:'2964',trips:[],meterFaultApprovalId:'x',meterFaultMeters:['Kmr']};
+ const readRows=async()=>[{date:'2026-12-01',bookShiftCode:'S1',openingKmr:99279.2,openingHmr:2956,trips:null}];
+ const saved=await fillVlbScanOpeningMeters(null,draft,{context:draft,readRows});
+ assert.equal(saved.openingKmr,'','the approved meter stays as the approver saw it');
+ assert.equal(saved.openingHmr,2956,'a working meter is still filled');
+ const without=await fillVlbScanOpeningMeters(null,{...draft,meterFaultApprovalId:''},{context:draft,readRows});
+ assert.equal(without.openingKmr,99279.2);
+});
