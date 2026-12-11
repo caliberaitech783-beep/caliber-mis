@@ -1,6 +1,7 @@
 import {canonicalSiteName} from './site-location.mjs';
 
 const clean=value=>String(value??'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+const currentSite=asset=>asset.transferCurrentSite||asset.currentLocation||asset.site||asset.location||'';
 const date=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))?String(value):'';
 
 // Confirmed operational history (20 Nov 2026): these two Jayant machines were
@@ -14,7 +15,7 @@ const confirmedSiteOnDate=(asset,site,bookDate)=>{
  const machine=String(asset.door||asset.doorNo||'').trim().toUpperCase().match(/\b(VPC\s*0?(?:52|53))\b/)?.[1]?.replace(/\s+/g,'');
  if(!machine)return null;
  const rule=confirmedSiteHistory.find(item=>item.doors.has(machine));
- const current=canonicalSiteName(asset.currentLocation||asset.site||asset.location);
+ const current=canonicalSiteName(currentSite(asset));
  if(!rule||current!==canonicalSiteName('Dudhichua OB')||!date(bookDate)||bookDate>rule.through)return null;
  return canonicalSiteName(site)===canonicalSiteName(rule.site);
 };
@@ -35,7 +36,7 @@ const PENDING=new Set(['Awaiting source approval','Awaiting destination MIS veri
 // Master at the source site while the machine already works at the destination. Such a transfer
 // lets its destination enter log books from the transfer date on; the source keeps its own dates.
 export function pendingTransfers(asset={},transfers=[]){
- const current=canonicalSiteName(asset.currentLocation||asset.site||asset.location);
+ const current=canonicalSiteName(currentSite(asset));
  if(!current)return [];
  return transfers.filter(t=>transferForAsset(t,asset)&&PENDING.has(String(t.status||'').trim())&&date(t.transferDate)
   &&canonicalSiteName(t.source)===current&&canonicalSiteName(t.destination)&&canonicalSiteName(t.destination)!==current);
@@ -48,7 +49,7 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
  if(!target||!day)return false;
  const confirmed=confirmedSiteOnDate(asset,site,day);
  if(confirmed!==null)return confirmed;
- let current=canonicalSiteName(asset.currentLocation||asset.site||asset.location);
+ let current=canonicalSiteName(currentSite(asset));
  if(!current)return false;
  if(pendingTransfers(asset,transfers).some(t=>canonicalSiteName(t.destination)===target&&day>=t.transferDate))return true;
  const history=transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination))
@@ -64,8 +65,11 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
 }
 
 export function assetForSiteOnDate(asset,site,bookDate){
- if(!assetAtSiteOnDate(asset,asset.transferHistory||[],site,bookDate))return asset;
- return {...asset,site,currentLocation:site,location:site};
+ const masterSite=currentSite(asset);
+ const eligible=assetAtSiteOnDate(asset,asset.transferHistory||[],site,bookDate);
+ const location=eligible?site:canonicalSiteName(masterSite)===canonicalSiteName(site)?'Unassigned':masterSite;
+ // Retain the original master assignment so applying the date projection twice is safe.
+ return {...asset,transferCurrentSite:masterSite,site:location,currentLocation:location,location};
 }
 
 export function attachTransferHistory(assets=[],transfers=[]){

@@ -90,3 +90,11 @@ test('a pending transfer lets the destination enter log books from the transfer 
  assert.equal(logBookAssignment(windows,'Gauri Pauni','2026-11-12','10:00',8),null);
  assert.throws(()=>logBookAssignment(windows,'Gauri Pauni','2026-11-11','06:00',8),/not assigned to this site/);
 });
+
+test('dated asset projection is safe when manual and scan selectors apply it twice',()=>{
+ const record={...asset,site:asset.currentLocation,transferHistory:[transfer]};
+ const first=assetForSiteOnDate(record,'Majari','2026-11-12');
+ assert.equal(assetForSiteOnDate(first,'Majari','2026-11-12').site,'Majari');
+ assert.equal(assetForSiteOnDate(record,'Gauri Pauni','2026-11-11').site,'Unassigned');
+ assert.equal(assetForSiteOnDate(assetForSiteOnDate(record,'Gauri Pauni','2026-11-11'),'Gauri Pauni','2026-11-12').site,'Gauri Pauni');
+});

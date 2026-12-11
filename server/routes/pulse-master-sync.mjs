@@ -129,6 +129,7 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
  // actors never share. An entry holds the last rows with their time and the request in flight.
  const sharedBreakdownReads=new Map();
  const fleetReadsInFlight=new Map(),fleetSnapshots=new Map();
+ const transferReads=new Map();
  let token='',username='',lastSuccess=null,lastAttempt=null,error='',counts={},busy=false,started=false,timer;
  let lmvLastSuccess=null,lmvError='';
  let regionLastSuccess=null,regionError='';
@@ -183,7 +184,7 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
    }
    if(!token&&!sharedSignIn?.status().connected)throw new Error('Sign in to Pulse II to connect Pulse automatically.');
    busy=true;lastAttempt=new Date().toISOString();
-   try{let snapshot;if(!token&&sharedSignIn)snapshot=validatePulseSnapshot(await sharedSignIn.request('masters',{},actor));else{try{snapshot=await fetchMasters(token)}catch(e){if(e.code!=='PULSE_AUTH_EXPIRED'||!credentialStore)throw e;await reconnect();snapshot=await fetchMasters(token)}}counts={...counts,...await applyPulseSnapshot(pool,snapshot,master?[master]:PULSE_MASTER_NAMES)};fleetSnapshots.clear();await afterSnapshot();lastSuccess=new Date().toISOString();error='';return {...status(),busy:false};}
+   try{let snapshot;if(!token&&sharedSignIn)snapshot=validatePulseSnapshot(await sharedSignIn.request('masters',{},actor));else{try{snapshot=await fetchMasters(token)}catch(e){if(e.code!=='PULSE_AUTH_EXPIRED'||!credentialStore)throw e;await reconnect();snapshot=await fetchMasters(token)}}counts={...counts,...await applyPulseSnapshot(pool,snapshot,master?[master]:PULSE_MASTER_NAMES)};fleetSnapshots.clear();transferReads.clear();await afterSnapshot();lastSuccess=new Date().toISOString();error='';return {...status(),busy:false};}
    catch(cause){error=cause.message;throw cause;}finally{busy=false;}
  };
  const refresh=async()=>{
@@ -194,6 +195,29 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
  };
  const service={
    status,
+   // Read-only: Pulse transfers are not part of the local hourly master copy.
+   async readTransferHistory(){
+     const key=token||'shared',cached=transferReads.get(key);
+     if(cached&&(cached.pending||now()-cached.at<30000))return structuredClone(await (cached.pending||cached.rows));
+     const pending=(async()=>{
+     const snapshot=token
+       ?await authorizedRequest('/api/masters?names=Vehicle%20transfers')
+       :await sharedSignIn?.request('masters',{},null,{menu:'Pulse Master Sync'});
+     const transfers=snapshot?.['Vehicle transfers'];
+     if(!Array.isArray(transfers))throw Object.assign(new Error('Pulse transfer history is unavailable. Refresh after the connection is restored.'),{status:503});
+     const {rows}=await pool.query("SELECT source_id,local_id FROM pulse_master_links WHERE master_name='Equipment master'");
+     const localBySource=new Map(rows.map(row=>[String(row.source_id),String(row.local_id)]));
+     // Pulse and MIS master IDs are different namespaces. Never use a Pulse ID as a local one.
+     return transfers.flatMap(t=>{
+       const localId=localBySource.get(String(t.equipmentMasterId||''));
+       if(t.equipmentMasterId&&!localId)return [];
+       return [{...t,...(localId?{equipmentMasterId:localId}:{})}];
+     });
+     })();
+     transferReads.set(key,{pending});
+     try{const rows=await pending;transferReads.set(key,{rows,at:now()});return structuredClone(rows);}
+     catch(error){transferReads.delete(key);throw error;}
+   },
    async readEquipmentMasters(actor,site,{fresh=false}={}){
      // Simultaneous reads share one request, and a snapshot answers later reads for a short
      // window, so saving at scanning speed does not read the whole fleet from Pulse once per

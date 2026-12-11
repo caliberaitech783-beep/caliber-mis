@@ -1,3 +1,4 @@
+import {readEntryTransfers} from '../services/log-book-transfer-history.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {dashboardActiveBooks as activeBatchBooks} from '../rules/dashboard-active-books.mjs';
 import {validShiftHours,isJayantSecondShift,isJayantSite} from '../../shared/site-shift-hours.mjs';
@@ -215,7 +216,7 @@ const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r
 // savedManualShift: the Day / Night choice of the saved card this save belongs to, when the caller has read it (the ELB
 // Manual machine entry: the machine's saved card, also for its relief card). Otherwise it is read from the edited card.
 // savedShift: the shift labels and Shift Hrs of that saved card, for the strict shift rule (shared/duty-shift.mjs).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null}={}){
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,transfers:knownTransfers=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null}={}){
  requireOperationalDate(input.bookDate||systemBookDate());
  // A retried save (the same save reference) is judged as the card it already saved, never against itself (owner, 1 Dec
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
@@ -224,7 +225,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  {const {meterFaultApproval:_ignored,...rest}=input;input={...rest,meterFaultApproval:await attachMeterFaultApproval(client,{...input,bookKind:kind})};}
  if(!recordId&&requestKey)recordId=(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL LIMIT 1',[requestKey])).rows[0]?.id??null;
  // knownAssets already carry their transfer history and aliases (readSaveEquipment in the scan routes).
- const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
+ const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),knownTransfers||(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
  let resolved={...input};if(!resolved.workOrderId){const rows=(await client.query('SELECT id,record_data FROM master_records WHERE master_name=ANY($1::text[])',[woNames])).rows.map(r=>({...r.record_data,id:String(r.id)}));const latest=latestWorkOrder(rows,resolved.location,resolved.bookDate||systemBookDate());if(latest)resolved.workOrderId=latest.id;}input=resolved;
  if(kind==='vehicle'||kind==='lmv'){
  const assets=(knownAssets||await withEquipmentAliases(client,historicalAssets)).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));
@@ -602,7 +603,8 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        if(row.master_name==='Region master')regionSites.push(...displaySiteSelection(r.sites));
      }
      const allowed=site=>siteAllowed(req.logBookScope,site);
-     const historyAssets=attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data));
+     const entryTransfers=batchPicker?[]:await readEntryTransfers(pool,pulseMasterSync,rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data));
+     const historyAssets=attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),entryTransfers);
      const historyById=new Map(historyAssets.map(asset=>[asset.id,asset.transferHistory]));
      for(const asset of assets)asset.transferHistory=(historyById.get(asset.id)||[]).map(t=>({equipmentMasterId:asset.id,source:t.source,destination:t.destination,transferDate:t.transferDate,transferTime:t.transferTime,transferEffectiveAt:t.transferEffectiveAt,sourceApprovedAt:t.sourceApprovedAt,destinationAcceptedAt:t.destinationAcceptedAt,status:t.status}));
      const sites=displaySiteSelection(regionSites).filter(allowed).sort();
@@ -826,8 +828,9 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      // Pulse is read before any lock, so the remote call never runs while other users queue.
      mark('prepare');
      const actor=req.session.login||req.session.name,prefetched=await prefetchBreakdownRows(readBreakdownRows,actor);mark('breakdown_feed');
+     const entryTransfers=await readEntryTransfers(pool,pulseMasterSync);
      client=await pool.connect();mark('connection');await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock_shared(709224102)');mark('transaction_lock');
-     const data=await resolveLogBookData(client,kind,req.body,{enforceEmployeeSite:true,manualEntry:true,recordId:updating?req.params.id:null,requestKey:updating?null:requestKey});
+     const data=await resolveLogBookData(client,kind,req.body,{enforceEmployeeSite:true,manualEntry:true,transfers:entryTransfers,recordId:updating?req.params.id:null,requestKey:updating?null:requestKey});
      mark('validation');
      // The site, date and shift scope is locked before the record row, the same order the
      // batch routes use, so a batch action and a card edit never wait on each other.
