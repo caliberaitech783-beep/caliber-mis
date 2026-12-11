@@ -186,10 +186,10 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
  // A live saved line takes the person's current account from the salary master. This covers both a late account and an
  // account corrected after the sheet was saved. Only a complete master account is copied; no salary figure moves and an
- // approved sheet is never touched.
+ // approved sheet may take these bank fields too, without reopening it or moving any salary or approval figure.
  // run: a live mis_salary_runs row with its lines. → the row with synchronized bank fields, which are saved.
  async function fillRunBanks(run,db=pool){
-  if(!run||run.status==='approved'||!(run.lines||[]).length)return run;
+  if(!run||!(run.lines||[]).length)return run;
   const banks=await masterBanks(run.lines.map(line=>line.number),db),at_=iso();
   let filled=0;
   const lines=run.lines.map(line=>{
@@ -200,7 +200,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    return {...line,accountNo:bank.accountNo,ifsc:bank.ifsc,bankName:bank.bankName,bankProblem:'',bankFilledAt:at_};
   });
   if(!filled)return run;
-  await db.query("UPDATE mis_salary_runs SET lines=$2::jsonb WHERE id=$1 AND replaced_at IS NULL AND status<>'approved'",[run.id,JSON.stringify(lines)]);
+  await db.query('UPDATE mis_salary_runs SET lines=$2::jsonb WHERE id=$1 AND replaced_at IS NULL',[run.id,JSON.stringify(lines)]);
   return {...run,lines};
  }
  const masterBank=async(number,db=pool)=>(await masterBanks([number],db)).get(String(number))||null;

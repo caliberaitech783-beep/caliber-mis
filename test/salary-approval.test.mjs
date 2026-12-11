@@ -163,6 +163,7 @@ test('a bank account that reaches the master after the sheet was saved is put on
  const line=async()=>(await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='2602');
  assert.deepEqual([(await line()).accountNo,(await line()).ifsc],['','']);
  const before=await line();
+ const beforeFirst=(await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='8812');
  // The account arrives; another employee's older saved account is replaced by the current salary-master account too.
  await salary.masterSave({site:'Majri OC',lines:[MASTER[1],{...MASTER[0],accountNo:'99999999999'}],user:who.office});
  const after=await line();
@@ -172,6 +173,10 @@ test('a bank account that reaches the master after the sheet was saved is put on
  await approval.pass({...at,calcNo,user:who.rhr});
  const approved=await approval.approve({...at,calcNo,user:who.d1});
  assert.equal(approved.autoHeld,0,'nobody is held for no bank details');
+ await salary.masterSave({site:'Majri OC',lines:[{...MASTER[0],bankName:'State Bank of India',accountNo:'11111111111',ifsc:'SBIN0099999'}],user:who.office});
+ const afterApproval=(await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='8812');
+ assert.deepEqual([afterApproval.bankName,afterApproval.accountNo,afterApproval.ifsc],['State Bank of India','11111111111','SBIN0099999'],'approved salary takes only the current master bank fields without reopening');
+ assert.deepEqual([afterApproval.toPay,afterApproval.net,afterApproval.gross],[beforeFirst.toPay,beforeFirst.net,beforeFirst.gross],'approved salary figures stay fixed');
 });
 
 test('the approval itself reads the master for a line saved without a bank account',async t=>{
