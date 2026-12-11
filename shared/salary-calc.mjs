@@ -141,6 +141,47 @@ export function readMasterSheet(rows){
  return {lines:problems.length?[]:lines,goodLines:lines,problems,count:lines.length+problems.length};
 }
 
+// A bank-only workbook updates no salary rule or amount. A normal file has EMP ID, BANK, ACCOUNT NO and IFSC
+// headings. The older bank workbook used by HR has no headings and two layouts; in that form the prefixed employee
+// ID and IFSC identify the row, and the account number is the closest usable value to the IFSC.
+export function checkBankLine(row={}){
+ const number=employeeNumber(row.employeeId??row.number),bankName=text(row.bankName).replace(/\s+/g,' ').slice(0,80);
+ const accountNo=text(row.accountNo).replace(/[\s']/g,''),ifsc=text(row.ifsc).toUpperCase().replace(/\s+/g,'');
+ if(!number)return {error:'No usable Employee ID. Write the CMPL number.'};
+ if(!bankName)return {error:'Bank name is empty.'};
+ if(!/^[0-9A-Z]{6,20}$/i.test(accountNo))return {error:'Account no. must be 6 to 20 letters or digits.'};
+ if(!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc))return {error:'IFSC must be 11 characters, like SBIN0010455.'};
+ return {number,bankName,accountNo,ifsc};
+}
+export function readBankSheet(rows){
+ const sheet=Array.isArray(rows)?rows:[],columnsOf=row=>{const cells=(Array.isArray(row)?row:[]).map(heading),at={};for(const field of ['employeeId','bankName','accountNo','ifsc']){const index=cells.findIndex(cell=>HEADINGS[field].includes(cell));if(index>=0)at[field]=index;}return at;};
+ const headerAt=sheet.slice(0,15).findIndex(row=>{const at=columnsOf(row);return at.employeeId!==undefined&&at.accountNo!==undefined&&at.ifsc!==undefined;});
+ const candidates=[];
+ if(headerAt>=0){
+  const at=columnsOf(sheet[headerAt]);
+  sheet.slice(headerAt+1).forEach((row,index)=>{if(!Array.isArray(row)||row.every(value=>text(value)===''))return;candidates.push({line:headerAt+index+2,employeeId:row[at.employeeId],bankName:at.bankName===undefined?'':row[at.bankName],accountNo:row[at.accountNo],ifsc:row[at.ifsc]});});
+ }else sheet.forEach((row,index)=>{
+  if(!Array.isArray(row))return;
+  const idAt=row.findIndex(value=>/^CM(?:PL|LL)0*\d+$/i.test(text(value).replace(/[- ]/g,''))),ifscAt=row.findIndex(value=>/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(text(value).replace(/\s+/g,'')));
+  if(idAt<0&&ifscAt<0)return;
+  const accountAt=row.map((value,at)=>({at,value:text(value).replace(/[\s']/g,'')})).filter(x=>x.at!==idAt&&x.at!==ifscAt&&/^[0-9A-Z]{6,20}$/i.test(x.value)&&/\d/.test(x.value)).sort((a,b)=>Math.abs(a.at-ifscAt)-Math.abs(b.at-ifscAt)||a.at-b.at)[0]?.at??-1;
+  const bankAt=row.map((value,at)=>({at,value:text(value)})).filter(x=>x.at!==idAt&&x.at!==ifscAt&&x.at!==accountAt&&/(bank|sbi|union|hdfc|icici|axis|canara|baroda|uco|indian|pnb)/i.test(x.value)).sort((a,b)=>Math.abs(a.at-accountAt)-Math.abs(b.at-accountAt))[0]?.at??-1;
+  candidates.push({line:index+1,employeeId:idAt<0?'':row[idAt],bankName:bankAt<0?'':row[bankAt],accountNo:accountAt<0?'':row[accountAt],ifsc:ifscAt<0?'':row[ifscAt]});
+ });
+ const goodLines=[],problems=[],seen=new Map();
+ for(const raw of candidates){
+  const checked=checkBankLine(raw),employeeId=text(raw.employeeId)||'(blank)';
+  if(checked.error){problems.push({line:raw.line,employeeId,problem:checked.error});continue;}
+  const old=seen.get(checked.number);
+  if(old){
+   if(old.bankName.toUpperCase()!==checked.bankName.toUpperCase()||old.accountNo.toUpperCase()!==checked.accountNo.toUpperCase()||old.ifsc!==checked.ifsc)problems.push({line:raw.line,employeeId:'CMPL'+checked.number,problem:`Conflicts with line ${old.line}. Keep one bank record for the employee.`});
+   continue;
+  }
+  const line={...checked,line:raw.line,employeeId:'CMPL'+checked.number};seen.set(checked.number,line);goodLines.push(line);
+ }
+ return {lines:problems.length?[]:goodLines,goodLines,problems,count:goodLines.length+problems.length};
+}
+
 // ---- One employee's salary for a month ----
 // master: the person's salary master line; roster: {payableDays, otDays, phWorkedDays} from the locked roster;
 // adjust: {otherIncome, otherDeduction, salaryAdvance, loanAdvance} entered for the month;

@@ -9,7 +9,7 @@
 // Scheme not set lists the people with no scheme, to give them one. PF and TDS stay one report for the location.
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {SCHEMES,SCHEME_LABEL,RUN_SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,salaryHeads,readMasterSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
+import {SCHEMES,SCHEME_LABEL,RUN_SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,salaryHeads,readMasterSheet,readBankSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import {monthLabel,OT_PAID} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
@@ -317,12 +317,14 @@ function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
 // Designation Salary Rule (owner, 30 Nov 2026): one scheme and category per designation, for every site. The salary
 // master builds each person's line from it (or from the person's own HR Pulse joining record) by itself.
 const IMPORT_PREVIEW_FIELDS=[['employeeId','Emp. ID'],['name','Name'],['scheme','Scheme'],['skill','Skill'],['fixedSalary','Fixed salary'],['ptState','PT state'],['bankName','Bank'],['ifsc','IFSC']];
+const BANK_IMPORT_FIELDS=[['employeeId','Emp. ID'],['name','Employee name'],['bankName','Bank name'],['accountNo','Account no.'],['ifsc','IFSC']];
 // data: the location's salary master list, read once by the page; only the chosen scheme's people are listed here
 // (Scheme not set: the people with no scheme, to give them one).
 function Master({ask,site,scheme,data,ReportSection,onChanged}){
- const [picked,setPicked]=useState(''),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[problems,setProblems]=useState([]),file=useRef(null);
+ const [picked,setPicked]=useState(''),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[problems,setProblems]=useState([]),file=useRef(null),bankFile=useRef(null);
  // Import preview: every Excel line as New / Will update / Problem; only the ticked lines are saved.
  const [importing,setImporting]=useState(null),[importSelected,setImportSelected]=useState(()=>new Set());
+ const [bankImporting,setBankImporting]=useState(null),[bankSelected,setBankSelected]=useState(()=>new Set());
  const everyone=data?.people||[],people=ofScheme(everyone,scheme),label=schemeName(scheme);
  const m=key=>r=>r.master?.[key]??'';
  // Dropdowns on every line (owner, 30 Nov 2026): picks[number] holds what Office HR chose; nothing is saved until "Save".
@@ -371,6 +373,27 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
    setImporting({name:chosen.name,preview});setImportSelected(defaultImportSelection(preview,{tickExisting:true}));
   }catch(e){setError(e.message||'This file could not be read as an Excel workbook.');}finally{setBusy(false);}
  };
+ const importBankFile=async event=>{
+  const chosen=event.target.files?.[0];event.target.value='';if(!chosen)return;
+  setBusy(true);setError('');setProblems([]);
+  try{
+   const {default:readXlsxFile}=await import('read-excel-file');
+   const sheet=readBankSheet((await readXlsxFile(chosen)).map(row=>row.map(cell=>cell===null||cell===undefined?'':cell)));
+   if(!sheet.count){setError('The Excel has no employee bank detail line.');return;}
+   const here=new Map(everyone.map(person=>[String(person.number),person]));
+   const preview=[...sheet.goodLines.map(line=>{const person=here.get(String(line.number)),record={...line,name:person?.name||''};
+     return !person?{row:line.line,record,status:'problem',reason:`Not a person of ${site.site} in Employee Master`}
+      :!person.master?{row:line.line,record,status:'problem',reason:'Set this employee’s salary master first; the bank import changes bank details only'}
+      :{row:line.line,record,status:'existing',reason:'Only bank name, account number and IFSC will update'};}),
+    ...sheet.problems.map(problem=>({row:problem.line,record:{employeeId:problem.employeeId},status:'problem',reason:problem.problem}))].sort((a,b)=>a.row-b.row);
+   setBankImporting({name:chosen.name,preview});setBankSelected(defaultImportSelection(preview,{tickExisting:true}));
+  }catch(e){setError(e.message||'This file could not be read as an Excel workbook.');}finally{setBusy(false);}
+ };
+ const saveBankImport=async lines=>{
+  setBusy(true);setError('');setProblems([]);
+  try{const saved=await ask('/api/salary/master/bank',{method:'POST',body:JSON.stringify({site:site.site,lines})});setBankImporting(null);onChanged(`Bank details imported for ${site.site}: ${saved.changed} employees updated${saved.unchanged?`, ${saved.unchanged} already matched`:''}. Salary Processing will use these details employee-wise.`);}
+  catch(e){setError(e.message);setProblems(e.problems||[]);}finally{setBusy(false);}
+ };
  const set=key=>event=>{const value=event.target.value;setForm({...form,[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})});};
  const chosen=people.find(p=>p.number===picked);
  // Drill-down (owner, 1 Dec 2026): tiles → a group → one figure → the people → one person's line. shared/salary-master-drill.mjs.
@@ -398,6 +421,14 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
    {data.origins&&<> Built from masters: <strong>{data.origins.rule}</strong> by designation rule, <strong>{data.origins.hr}</strong> from HR Pulse (Employee Master category or joining form) · <strong>{data.origins.manual}</strong> entered by HR.</>}</p>}
   {data?.hrWarning&&<p className="cr-error" role="status">{data.hrWarning}</p>}
   {data&&data.hrConnected===false&&<p className="am-note">HR Pulse is not connected here, so salary and bank details cannot be filled from Employee Master.</p>}
+  {site.role.prepare&&<details className="am-form">
+   <summary>Import employee bank details from Excel</summary>
+   <p className="am-note">Employee ID matches the employee. Only Bank name, Account no. and IFSC are updated; employee name is fetched from Employee Master. Salary scheme, rate, attendance, earnings and deductions are not changed. The next Salary Processing calculation uses the updated details.</p>
+   <div className="am-actions"><input ref={bankFile} type="file" accept=".xlsx" hidden onChange={importBankFile}/><button type="button" disabled={busy} onClick={()=>bankFile.current?.click()}>{busy?'Reading…':'Choose the bank Excel file'}</button></div>
+  </details>}
+  {bankImporting&&(()=>{const lines=selectedImportRecords(bankImporting.preview,bankSelected);return <div className="am-form"><h3>Bank import preview · {bankImporting.name}</h3><p className="am-note">Check the employee-wise preview. Only ticked valid lines are saved, and only the three bank fields change.</p>
+   <MasterImportPreview name={`Bank details · ${site.site}`} rowLabel="Excel line" fields={BANK_IMPORT_FIELDS} preview={bankImporting.preview} selected={bankSelected} onSelectedChange={setBankSelected} labels={UPDATE_IMPORT_LABELS}/>
+   <div className="am-actions"><button type="button" disabled={busy||!lines.length} onClick={()=>void saveBankImport(lines)}>{busy?'Saving…':`Update bank details of ${lines.length} employee${lines.length===1?'':'s'}`}</button><button type="button" disabled={busy} onClick={()=>setBankImporting(null)}>Cancel</button></div></div>;})()}
   {site.role.prepare&&<details className="am-form">
    <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
    <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. Employee ID and Scheme are needed; Skill is needed only for HPC, and Fixed Salary only for Non-HPC. A file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
