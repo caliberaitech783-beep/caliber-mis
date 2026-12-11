@@ -15,7 +15,7 @@ export async function applySchemaMigration(pool,sql,repairs=[],{key='schema_fing
     const exists=(await client.query("SELECT to_regclass('app_metadata') AS name")).rows[0]?.name;
     const installed=exists?(await client.query('SELECT value FROM app_metadata WHERE key=$1',[key])).rows[0]?.value:null;
     if(installed===fingerprint){await client.query('COMMIT');return {skipped:true,fingerprint};}
-    if(!exists)await client.query('CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+    if(!exists&&key!=='schema_fingerprint')await client.query('CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
     for(const statement of statements)await client.query(statement);
     for(const repair of repairs)await repair(client);
     await client.query(`INSERT INTO app_metadata(key,value,updated_at) VALUES ($1,$2,NOW())
