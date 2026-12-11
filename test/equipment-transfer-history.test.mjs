@@ -75,18 +75,32 @@ test('a pending transfer lets the destination enter log books from the transfer 
   assert.equal(assetAtSiteOnDate(atSource,[pending],'Gauri Pauni','2026-11-12'),true,status);
   assert.equal(assetAtSiteOnDate(atSource,[pending],'Gauri Pauni','2026-11-14'),true,status);
   assert.equal(assetAtSiteOnDate(atSource,[pending],'Gauri Pauni','2026-11-11'),false,status);
-  assert.equal(assetAtSiteOnDate(atSource,[pending],'Majari','2026-11-14'),true,status);
+  assert.equal(assetAtSiteOnDate(atSource,[pending],'Majari','2026-11-14'),false,status);
   assert.equal(assetForSiteOnDate({...atSource,transferHistory:[pending]},'Gauri Pauni','2026-11-13').currentLocation,'Gauri Pauni');
  }
  // A pending transfer from another site, a cancelled one or another machine's is not evidence.
  assert.equal(assetAtSiteOnDate({...atSource,currentLocation:'Other'},[{...transfer,status:'Awaiting destination PM acceptance'}],'Gauri Pauni','2026-11-13'),false);
  assert.equal(assetAtSiteOnDate(atSource,[{...transfer,status:'Cancelled'}],'Gauri Pauni','2026-11-13'),false);
  assert.equal(assetAtSiteOnDate(atSource,[{...transfer,equipmentMasterId:'99',status:'Awaiting destination PM acceptance'}],'Gauri Pauni','2026-11-13'),false);
- // Pending destination eligibility also follows the book date; the source stays open while approvals wait.
+ // Pending eligibility follows the book date at both sites, even while approvals wait.
  const history=[{equipmentMasterId:'42',source:'Gauri Pauni',destination:'Majari',transferDate:'2026-11-01',transferTime:'06:00',status:'Completed'},{...transfer,transferTime:'14:00',status:'Awaiting destination PM acceptance'}];
  const windows=assignmentWindows(atSource,history);
  assert.equal(logBookAssignment(windows,'Gauri Pauni','2026-11-13','06:00',8),null);
- assert.equal(logBookAssignment(windows,'Majari','2026-11-13','06:00',8),null);
+ assert.throws(()=>logBookAssignment(windows,'Majari','2026-11-13','06:00',8),/not assigned/);
  assert.equal(logBookAssignment(windows,'Gauri Pauni','2026-11-12','10:00',8),null);
  assert.throws(()=>logBookAssignment(windows,'Gauri Pauni','2026-11-11','06:00',8),/not assigned to this site/);
+});
+
+test('dated asset projection is safe when manual and scan selectors apply it twice',()=>{
+ const record={...asset,site:asset.currentLocation,transferHistory:[transfer]};
+ const first=assetForSiteOnDate(record,'Majari','2026-11-12');
+ assert.equal(assetForSiteOnDate(first,'Majari','2026-11-12').site,'Majari');
+ assert.equal(assetForSiteOnDate(record,'Gauri Pauni','2026-11-11').site,'Unassigned');
+ assert.equal(assetForSiteOnDate(assetForSiteOnDate(record,'Gauri Pauni','2026-11-11'),'Gauri Pauni','2026-11-12').site,'Gauri Pauni');
+});
+
+test('an incomplete review draft keeps master matches until an entry date is selected',()=>{
+ const record={...asset,site:asset.currentLocation,transferHistory:[transfer]};
+ assert.equal(assetForSiteOnDate(record,'Gauri Pauni',''),record);
+ assert.equal(assetForSiteOnDate(record,'','2026-11-12'),record);
 });

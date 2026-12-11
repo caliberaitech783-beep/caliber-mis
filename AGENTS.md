@@ -2,6 +2,8 @@
 
 Source entries remain allowed from the start of the transfer month through the transfer date, inclusive. Destination entries start on the transfer date itself. Both sites may enter that date; eligibility follows the book date, not the transfer time, approval time or save time. This supersedes the earlier exact-time split for log-book entries. Existing valid historical assignments remain available. Shared assignment validation applies the same calendar rule to manual and scanned cards without shortening overnight shifts. Regression coverage: test/transfer-entry-dates.test.mjs and test/log-book-transfers.test.mjs.
 
+The manual vehicle selector also follows these dates. Options read Pulse transfer history through the existing administrator master bridge, translate Pulse equipment IDs with pulse_master_links, and combine it with local history without importing or updating production records. Ineligible dated assets must be marked Unassigned rather than falling back to their current site. Manual save validation reads the same history before opening its transaction. E51 regression: test/door-combobox.test.mjs and test/log-book-transfer-history-read.test.mjs.
+
 # Trip Card OT vs Final Roster (9 December 2026)
 
 Asked on 9 December 2026, on the month-wise register of Majri OC (P1+2, PD+1 days): "i need the report -- in differance between final attendence roaster and trip card OT which is not given and marked as differance"; asked how the trip card side counts, he chose "every duty".

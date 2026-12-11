@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPulseMasterSync} from '../server/routes/pulse-master-sync.mjs';
+import {readEntryTransfers} from '../server/services/log-book-transfer-history.mjs';
+
+test('Pulse transfer history translates source IDs read-only and replaces stale local transfer numbers',async()=>{
+ const move={id:800,equipmentMasterId:'700',transferNo:'VT-E51',source:'Gauri Pauni OC (2nd)',destination:'Sasti OC',transferDate:'2026-12-10',status:'Completed'};
+ const calls=[];
+ const pool={query:async sql=>{assert.match(sql,/^SELECT source_id,local_id/);calls.push(sql);return {rows:[{source_id:'700',local_id:51}]};}};
+ const sharedSignIn={status:()=>({connected:true}),request:async(action,payload,actor,options)=>{assert.equal(action,'masters');assert.equal(options.menu,'Pulse Master Sync');return {'Vehicle transfers':[move,{...move,equipmentMasterId:'999',transferNo:'unmapped'}]};}};
+ const service=createPulseMasterSync({pool,sharedSignIn});
+ const history=await readEntryTransfers(pool,service,[{...move,equipmentMasterId:'51',status:'Awaiting source approval'},{transferNo:'local-only'}]);
+ assert.equal(history.length,2);
+ assert.equal(history.find(t=>t.transferNo==='VT-E51').equipmentMasterId,'51');
+ assert.equal(history.find(t=>t.transferNo==='VT-E51').status,'Completed');
+ assert.equal(calls.length,1);
+});
+
+test('missing remote history fails clearly instead of presenting current-site eligibility as historical',async()=>{
+ const service=createPulseMasterSync({pool:{},sharedSignIn:{status:()=>({connected:true}),request:async()=>({'Equipment master':[]})}});
+ await assert.rejects(service.readTransferHistory(),/transfer history is unavailable/);
+ assert.deepEqual(await readEntryTransfers({},null,[{transferNo:'local'}]),[{transferNo:'local'}]);
+});
