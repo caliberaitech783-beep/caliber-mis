@@ -39,7 +39,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  const rigs=useMemo(()=>(options?.assets||[]).filter(row=>isDrillMachine(row)&&sameSite(row)),[options,form.location]);
  const employees=useMemo(()=>logBookEmployees(options?.employees,form.location,form.bookDate),[options,form.location,form.bookDate]);
  const shifts=useMemo(()=>(options?.shifts||[]).filter(sameSite),[options,form.location]);
- const drillPeriods=useMemo(()=>drillShiftsOf(batch,options?.shifts),[batch,options]);
+ const drillPeriods=useMemo(()=>initialRecord?[initialRecord.data?.shiftPeriod].filter(Boolean):drillShiftsOf(batch,options?.shifts),[batch,options,initialRecord]);
  const workOrders=useMemo(()=>matchingWorkOrders(options?.workOrders||[],form.location,form.bookDate),[options,form.location,form.bookDate]);
  const approvedFaults=new Set(form.meterFaultMeters||form.meterFaultApproval?.meters||[]),compressorRunning=approvedFaults.has('CompressorHmr')?null:delta(form.compressorOpening,form.compressorClosing),machineRunning=approvedFaults.has('MachineHmr')?null:delta(form.machineOpening,form.machineClosing);
  // A new Drill Log Book opens at its rig's previous closing readings (shared/previous-readings.mjs).
