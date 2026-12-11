@@ -14,6 +14,7 @@ import {activeBookReader} from './active-log-books.mjs';
 // missing and the next card would read as a mismatch.
 // Keep this shared browser/server module independent of server-only report and OTP code.
 const SHIFT_ORDER=Object.freeze({S1:1,S2:2,S3:3,D:4,N:5});
+import {isJayantSite} from './site-shift-hours.mjs';
 import {bookShiftCode} from './trip-card-rules.mjs';
 import {waivedMeters} from './meter-fault.mjs';
 import {SUGGEST_RUN_LIMIT} from './reading-suggestion.mjs';
@@ -32,15 +33,15 @@ export const PREVIOUS_READINGS_SQL=`SELECT id,book_no,book_date::text AS book_da
   AND ($4::bigint IS NULL OR id<>$4) ORDER BY book_date DESC,id DESC LIMIT 400`;
 
 const number=value=>value===null||value===undefined||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
-export const readingShift=(data={})=>bookShiftCode(data.bookShiftCode)||bookShiftCode(data.cardShift)||bookShiftCode(data.manualShift)||bookShiftCode(data.shiftName)||bookShiftCode(data.shiftPeriod);
+export const readingShift=(data={},kind)=>((kind==='dlb'&&isJayantSite(data))?bookShiftCode(data.shiftPeriod):'')||bookShiftCode(data.bookShiftCode)||bookShiftCode(data.cardShift)||bookShiftCode(data.manualShift)||bookShiftCode(data.shiftName)||bookShiftCode(data.shiftPeriod);
 const rank=shift=>SHIFT_ORDER[shift]||0;
 
 export const readingCardNumber=(data={},kind='vehicle')=>String(data.cardNumber||data.scanCardNumber||(kind==='equipment'?data.jobCardNo:kind==='dlb'?data.drillCardNo:data.aFormNo)||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 // Re-scans and additional sheets of one printed card are not meter neighbours.
 // Card numbers can be reused on another duty date/shift or another machine.
 export function sameReadingCard(a={},b={},kind='vehicle'){
- const number=readingCardNumber(a,kind),shift=readingShift(a);
- return Boolean(number&&number===readingCardNumber(b,kind)&&a.bookDate&&a.bookDate===b.bookDate&&shift&&shift===readingShift(b)
+ const number=readingCardNumber(a,kind),shift=readingShift(a,kind);
+ return Boolean(number&&number===readingCardNumber(b,kind)&&a.bookDate&&a.bookDate===b.bookDate&&shift&&shift===readingShift(b,kind)
   &&(!a.assetId||!b.assetId||String(a.assetId)===String(b.assetId)));
 }
 
@@ -66,7 +67,7 @@ export function previousReadings({kind,bookDate,shift,cardNumber='',assetId},car
  const own=rank(bookShiftCode(shift));
  const current={bookDate,bookShiftCode:shift,cardNumber,assetId};
  const listed=cards.filter(card=>!sameReadingCard(current,{...card.data,bookDate:card.book_date||card.data?.bookDate},kind)).map(card=>{
-  const data=card.data||{},code=readingShift(data);
+  const data=card.data||{},code=readingShift({...data,location:data.location||card.site},kind);
   const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,knownClosing(kind,data,meter,closing)]]));
   const unknown=meters.filter(([meter,,,closing])=>readings[closing]===null&&faultMeter(kind,data,meter)).map(([,,opening])=>opening);
   return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0,unknown};
