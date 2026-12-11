@@ -6,12 +6,17 @@ import {activeBookReader} from './active-log-books.mjs';
 // The previous card is found by the order of the work (date, then shift), never by save time, and the machine is
 // followed across sites: a meter does not restart when the machine moves. A card of the same date and shift (a relief
 // card saved earlier) counts as previous; among cards of one date and shift the highest closing is the latest, because
-// a meter only runs forward. DLB openings instead require a strictly earlier operational shift. A reading that says nothing about the meter is skipped: a blank, the 0 of an ELB card of
-// a machine that did not work, and a meter under an approved meter fault.
+// a meter only runs forward. DLB openings instead require a strictly earlier operational shift. A reading that says nothing about the meter is skipped: a blank and the 0 of an ELB card of
+// a machine that did not work.
+// A VLB or LMV card with an approved meter fault (11 Dec 2026): its closing is still the previous closing when it is
+// written on the card and runs forward from that card's opening. When it is not, the meter's last reading is unknown: an
+// older card's closing is not offered in its place (answered as `unknown` with the card), because the shift between is
+// missing and the next card would read as a mismatch.
 // Keep this shared browser/server module independent of server-only report and OTP code.
 const SHIFT_ORDER=Object.freeze({S1:1,S2:2,S3:3,D:4,N:5});
 import {bookShiftCode} from './trip-card-rules.mjs';
 import {waivedMeters} from './meter-fault.mjs';
+import {SUGGEST_RUN_LIMIT} from './reading-suggestion.mjs';
 
 // [meter, label, opening field, closing field]; the first meter of a kind orders cards of one date and shift.
 export const READING_METERS=Object.freeze({
@@ -39,11 +44,17 @@ export function sameReadingCard(a={},b={},kind='vehicle'){
   &&(!a.assetId||!b.assetId||String(a.assetId)===String(b.assetId)));
 }
 
-function usable(kind,data,meter,field){
+const faultMeter=(kind,data,meter)=>(kind==='vehicle'||kind==='lmv')&&waivedMeters(data).has(meter);
+// The closing a card leaves for the next one, or null when the card says nothing about the meter. The save check
+// (server/rules/vlb-meter-continuity.mjs) reads the same, so the screen and the save always compare with one figure.
+export function knownClosing(kind,data,meter,field){
  const value=number(data[field]);
  if(value===null||value<0)return null;
  if(kind==='equipment'&&value===0&&data.shiftStatus&&data.shiftStatus!=='working')return null;
- if((kind==='vehicle'||kind==='lmv')&&waivedMeters(data).has(meter))return null;
+ if(faultMeter(kind,data,meter)){
+  const opening=number(data[field.replace('closing','opening')]);
+  if(value===0||(opening!==null&&(value<opening||value-opening>SUGGEST_RUN_LIMIT[meter])))return null;
+ }
  return value;
 }
 
@@ -56,18 +67,22 @@ export function previousReadings({kind,bookDate,shift,cardNumber='',assetId},car
  const current={bookDate,bookShiftCode:shift,cardNumber,assetId};
  const listed=cards.filter(card=>!sameReadingCard(current,{...card.data,bookDate:card.book_date||card.data?.bookDate},kind)).map(card=>{
   const data=card.data||{},code=readingShift(data);
-  const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,usable(kind,data,meter,closing)]]));
-  return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0};
+  const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,knownClosing(kind,data,meter,closing)]]));
+  const unknown=meters.filter(([meter,,,closing])=>readings[closing]===null&&faultMeter(kind,data,meter)).map(([,,opening])=>opening);
+  return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0,unknown};
  }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&(kind==='dlb'?card.rank<own:card.rank<=own))));
  const lead=meters[0][3];
  // Cards of one date and shift marked first and second by the user (shared/shift-card-order.mjs) follow that order.
  listed.sort((a,b)=>b.date.localeCompare(a.date)||b.rank-a.rank||(a.position&&b.position?b.position-a.position:0)||(b.readings[lead]??-1)-(a.readings[lead]??-1)||Number(b.id)-Number(a.id));
- const previous={};
+ const previous={},unknown={};
  for(const [, ,opening,closing] of meters){
-  const card=listed.find(item=>item.readings[closing]!==null);
-  if(card)previous[opening]={value:card.readings[closing],bookNo:card.bookNo,date:card.date,shift:card.shift,site:card.site};
+  const card=listed.find(item=>item.readings[closing]!==null||item.unknown.includes(opening));
+  if(!card)continue;
+  const from={bookNo:card.bookNo,date:card.date,shift:card.shift,site:card.site};
+  if(card.readings[closing]===null)unknown[opening]=from;
+  else previous[opening]={value:card.readings[closing],...from};
  }
- return {cards:listed.slice(0,limit).map(({rank:_,position:__,...card})=>card),previous};
+ return {cards:listed.slice(0,limit).map(({rank:_,position:__,unknown:___,...card})=>card),previous,...(Object.keys(unknown).length?{unknown}:{})};
 }
 
 // Readings agree when they are the same to 3 decimals (100 and 100.0 agree).

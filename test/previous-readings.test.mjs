@@ -145,3 +145,31 @@ test('a scan opening carried from a deleted previous card is cleared, while a ty
  assert.deepEqual(refreshed.openingMeterCarryover.values,{});
  assert.equal((await fill({...first,openingKmr:'106'})).openingKmr,'106');
 });
+
+// Owner, 11 Dec 2026: "2nd shift previous hmr and kmr not showing in the 3rd shift opening". The Shift II card was
+// saved under a meter fault approval, so its written closings were dropped and Shift III was compared with Shift I.
+const faulted=data=>({...data,meterFaultApproval:{id:'9',verifiedAt:'2026-12-01T10:00:00Z',meters:['Hmr','Kmr']}});
+const shiftOne=()=>card('2026-12-01',{bookShiftCode:'S1',openingKmr:21097.6,closingKmr:21180.4,openingHmr:19800.15,closingHmr:19806.8});
+const shiftThree={kind:'vehicle',bookDate:'2026-12-01',shift:'S3'};
+
+test('a closing written on a card under a meter fault approval is the previous closing',()=>{
+ const two=card('2026-12-01',faulted({bookShiftCode:'S2',openingKmr:211056.4,closingKmr:211180.4,openingHmr:19806.8,closingHmr:19814.8}));
+ const answer=previousReadings(shiftThree,[shiftOne(),two]);
+ assert.equal(answer.previous.openingKmr.value,211180.4);
+ assert.equal(answer.previous.openingHmr.value,19814.8);
+ assert.equal(answer.previous.openingHmr.bookNo,two.book_no);
+ assert.equal(answer.unknown,undefined);
+});
+
+test('with no usable closing on that card, an older closing is not offered in its place',()=>{
+ for(const closing of [{},{closingKmr:0,closingHmr:0},{closingKmr:21,closingHmr:19.8}]){
+  const two=card('2026-12-01',faulted({bookShiftCode:'S2',openingKmr:211056.4,openingHmr:19806.8,...closing}));
+  const answer=previousReadings(shiftThree,[shiftOne(),two]);
+  assert.deepEqual(answer.previous,{});
+  assert.equal(answer.unknown.openingKmr.bookNo,two.book_no);
+  assert.equal(answer.unknown.openingHmr.shift,'S2');
+ }
+ // A blank reading with no approval is still passed over.
+ const blankTwo=card('2026-12-01',{bookShiftCode:'S2'});
+ assert.equal(previousReadings(shiftThree,[shiftOne(),blankTwo]).previous.openingHmr.value,19806.8);
+});
