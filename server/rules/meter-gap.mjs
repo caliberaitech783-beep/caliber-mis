@@ -33,7 +33,7 @@ export async function openingGapRecords(client,kind,data,input,{recordId=null}={
  if(kind==='equipment'&&data.shiftStatus&&data.shiftStatus!=='working')return [];
  const {rows}=await activeBookReader(client).query(PREVIOUS_READINGS_SQL,[kind,data.assetId,data.bookDate,null]);
  const waived=waivedMeters(data);
- const gaps=openingGaps(kind,data,previousReadings({kind,bookDate:data.bookDate,shift:readingShift(data),cardNumber:readingCardNumber(data,kind),assetId:data.assetId},rows).previous).filter(gap=>!waived.has(gap.meter));
+ const gaps=openingGaps(kind,data,previousReadings({kind,bookDate:data.bookDate,shift:readingShift(data,kind),cardNumber:readingCardNumber(data,kind),assetId:data.assetId},rows).previous).filter(gap=>!waived.has(gap.meter));
  const issues=gaps.map(gap=>gapReasonIssue(gap,reasons[gap.meter],list)).filter(Boolean);
  if(issues.length)fail(issues.join(' ')+' Choose it under Previous readings, or correct the opening reading if it was typed wrong.');
  return gaps.map(gap=>gapRecord(gap,reasons[gap.meter]));
