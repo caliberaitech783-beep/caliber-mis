@@ -1,3 +1,7 @@
+# Transfer entry dates (11 December 2026)
+
+Source entries remain allowed from the start of the transfer month through the transfer date, inclusive. Destination entries start on the transfer date itself. Both sites may enter that date; eligibility follows the book date, not the transfer time, approval time or save time. This supersedes the earlier exact-time split for log-book entries. Existing valid historical assignments remain available. Shared assignment validation applies the same calendar rule to manual and scanned cards without shortening overnight shifts. Regression coverage: test/transfer-entry-dates.test.mjs and test/log-book-transfers.test.mjs.
+
 # Trip Card OT vs Final Roster (9 December 2026)
 
 Asked on 9 December 2026, on the month-wise register of Majri OC (P1+2, PD+1 days): "i need the report -- in differance between final attendence roaster and trip card OT which is not given and marked as differance"; asked how the trip card side counts, he chose "every duty".

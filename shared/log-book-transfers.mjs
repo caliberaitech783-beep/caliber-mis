@@ -7,36 +7,23 @@ const hours=3600000;
 export const localTimestamp=value=>new Date(value+19800000).toISOString().slice(0,19);
 const clockTime=value=>/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value||'');
 
+// Entry eligibility follows the book date, independent of transfer/approval times.
 export function assignmentWindows(asset,transfers){
- const moves=transfers.filter(transfer=>transferForAsset(transfer,asset)&&(!transfer.status||transfer.status==="Completed")).flatMap(transfer=>{
-  const {source,destination,transferDate,transferTime,sourceApprovedAt,destinationAcceptedAt,transferEffectiveAt}=transfer;
-  const date=indiaDateTimeEpoch(transferDate);
-  if(!canonicalSiteName(source)||!canonicalSiteName(destination)||canonicalSiteName(source)===canonicalSiteName(destination)||!Number.isFinite(date))return [];
-  // Owner, 16 Nov 2026: the source site enters up to the transfer time, the destination from it.
-  // With no transfer time, the moment the transfer was completed (destination acceptance) on the
-  // transfer date is the cutoff, then the source approval. Date-only imports stay unknown.
-  const sameDay=value=>{const at=indiaDateTimeEpoch(value);return at>=date&&at<date+day?Math.floor(at/1000)*1000:null;};
-  const effective=indiaDateTimeEpoch(transferEffectiveAt);
-  const exact=Number.isFinite(effective)?Math.floor(effective/1000)*1000
-   :clockTime(transferTime)?indiaDateTimeEpoch(transferDate+'T'+transferTime)
-   :sameDay(destinationAcceptedAt)??sameDay(sourceApprovedAt);
-  return [{source,destination,start:exact??date,end:exact??date+day}];
- }).sort((a,b)=>a.start-b.start||a.end-b.end);
- if(!moves.some(move=>move.start===move.end))return [];
+ const moves=transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')).flatMap(t=>{
+  const at=indiaDateTimeEpoch(t.transferDate);
+  return canonicalSiteName(t.source)&&canonicalSiteName(t.destination)&&canonicalSiteName(t.source)!==canonicalSiteName(t.destination)&&Number.isFinite(at)
+   ?[{source:t.source,destination:t.destination,at}]:[];
+ }).sort((a,b)=>a.at-b.at);
  const windows=[];
- let start=null,unknownStart=false;
+ let start=null;
  for(const move of moves){
-  if(start===null||start<move.start)windows.push({site:move.source,start,end:move.start,unknownStart,unknownEnd:move.start!==move.end});
-  start=Math.max(start??move.end,move.end);
-  unknownStart=move.start!==move.end;
+  windows.push({site:move.source,start,end:move.at+day,dateOnly:true});
+  start=move.at;
  }
- windows.push({site:moves.at(-1).destination,start,end:null,unknownStart});
- // A pending transfer opens its destination from the transfer time (or date); the source, still
- // the Vehicle Master site, stays open until the transfer completes.
- for(const transfer of pendingTransfers(asset,transfers)){
-  const effective=indiaDateTimeEpoch(transfer.transferEffectiveAt);
-  const exact=Number.isFinite(effective)?Math.floor(effective/1000)*1000:clockTime(transfer.transferTime)?indiaDateTimeEpoch(transfer.transferDate+'T'+transfer.transferTime):null;
-  windows.push({site:transfer.destination,start:exact??indiaDateTimeEpoch(transfer.transferDate),end:null,unknownStart:exact===null});
+ if(moves.length)windows.push({site:moves.at(-1).destination,start,end:null,dateOnly:true});
+ for(const t of pendingTransfers(asset,transfers)){
+  if(!moves.length)windows.push({site:t.source,start:null,end:null,dateOnly:true});
+  windows.push({site:t.destination,start:indiaDateTimeEpoch(t.transferDate),end:null,dateOnly:true});
  }
  return windows;
 }
@@ -53,6 +40,10 @@ function bookShiftInterval(bookDate,shiftStart,shiftHours){
 export function logBookAssignment(windows,location,bookDate,shiftStart,shiftHours){
  if(!windows.length)return null;
  const dayStart=indiaDateTimeEpoch(bookDate);
+ if(windows.every(window=>window.dateOnly)){
+  if(windows.some(window=>canonicalSiteName(window.site)===canonicalSiteName(location)&&(window.start===null||window.start<=dayStart)&&(window.end===null||dayStart<window.end)))return null;
+  throw Object.assign(new Error('This asset was not assigned to this site on the selected entry date. The source may enter through the transfer date; the destination from that date onward.'),{status:400});
+ }
  const {start,end}=bookShiftInterval(bookDate,shiftStart,shiftHours);
  const eligible=windows.filter(window=>canonicalSiteName(window.site)===canonicalSiteName(location));
  const fail=message=>{throw Object.assign(new Error(message),{status:400})};
