@@ -15,7 +15,7 @@ const same=(a,b)=>!blank(a)&&!blank(b)&&Number.isFinite(Number(a))&&Math.round(N
 const shown=value=>blank(value)?'—':String(Number(Number(value).toFixed(3)));
 const day=date=>/^\d{4}-\d{2}-\d{2}$/.test(String(date))?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(0,4):String(date||'');
 const cardName=card=>[day(card.date),SHIFT_LABEL[card.shift]].filter(Boolean).join(' · ');
-const EMPTY={loading:false,error:'',cards:[],previous:{},openTrip:null,key:''};
+const EMPTY={loading:false,error:'',cards:[],previous:{},unknown:{},openTrip:null,key:''};
 
 // Reads the previous cards of one machine before a date and shift. `enabled` false (a saved card, no machine yet)
 // reads nothing.
@@ -32,7 +32,7 @@ export function usePreviousReadings({token,kind,assetId,bookDate,shift,location,
   setResult(current=>current.key===key?{...current,loading:true}:{...EMPTY,loading:true});
   fetch('/api/log-book-previous-readings?'+query,{signal,cache:'no-store',headers:{Authorization:'Bearer '+token}})
    .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||'Could not read the previous readings.');return body;})
-   .then(body=>{if(!controller.signal.aborted)setResult({loading:false,error:'',cards:body.cards||[],previous:body.previous||{},openTrip:body.openTrip||null,key});})
+   .then(body=>{if(!controller.signal.aborted)setResult({loading:false,error:'',cards:body.cards||[],previous:body.previous||{},unknown:body.unknown||{},openTrip:body.openTrip||null,key});})
    .catch(error=>{if(!controller.signal.aborted)setResult({...EMPTY,error:error.message});});
   return()=>controller.abort();
  },[key,token,refresh,retryAttempt,retryOnTimeout]);
@@ -122,7 +122,8 @@ export default function PreviousReadings({result,meters,values,onUse,door,disabl
   </table></div>
   <ul className="previous-readings-compare">{meters.map(meter=>{
    const previous=result.previous[meter.opening],own=values[meter.opening];
-   if(!previous)return <li key={meter.opening}><strong>Opening {meter.label}</strong><span>No previous closing is saved.</span></li>;
+   const lost=result.unknown?.[meter.opening];
+   if(!previous)return <li key={meter.opening}><strong>Opening {meter.label}</strong><span>{lost?lost.bookNo+' ('+cardName(lost)+') was saved under a meter fault approval with no usable closing '+meter.label+': there is nothing to compare with. Take the reading from this card.':'No previous closing is saved.'}</span></li>;
    const match=same(own,previous.value);
    // Sl. No. 3: the same digits meet the previous closing once the decimal point is moved or a lost leading digit is put back.
    const jump=match||blank(own)?null:savedReadingJump({meter:meter.opening.slice(7),opening:own,cards:result.cards});
