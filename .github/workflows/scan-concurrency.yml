@@ -1,0 +1,51 @@
+name: Set and monitor OCR concurrency
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: caliber-mis-scan-engine-release
+  cancel-in-progress: false
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      ENGINE_APP: ${{ vars.SCAN_ENGINE_APP }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_248B6AEDDDF04A74B67402B5BD0DC3EB }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_6B5963E6143745DD89CD80664168F76E }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_6D6C9CBBB0A24F138D5B5B2F35480688 }}
+      - name: Record plan and apply the approved setting only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ENGINE_APP"
+          plan="$(az webapp show -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query serverFarmId -o tsv)"
+          echo "PLAN_ID=$plan" >> "$GITHUB_ENV"
+          az appservice plan show --ids "$plan" --query '{tier:sku.tier,size:sku.name,instances:sku.capacity}' -o json
+          az webapp config appsettings list -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query "[?name=='MIS_SCAN_LANE_CONCURRENCY'].{name:name,value:value}" -o json
+          az webapp config appsettings set -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --settings MIS_SCAN_LANE_CONCURRENCY=10 --only-show-errors --output none
+          az webapp config appsettings list -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query "[?name=='MIS_SCAN_LANE_CONCURRENCY'].{name:name,value:value}" -o json
+      - name: Monitor engines for five minutes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in {1..10}; do
+            date -u
+            if curl --fail --silent --max-time 20 "https://${ENGINE_APP}.azurewebsites.net/health" -o /tmp/engine-health.json; then
+              node -e "const h=require('/tmp/engine-health.json');console.log(JSON.stringify({status:h.status,commit:h.commit,engines:h.engines?.map(e=>({site:e.site,running:e.running,restarts:e.restarts,reading:e.reading,readTotal:e.readTotal,startedAt:e.startedAt}))}));if(process.argv[1]==='10'&&(h.status!=='ok'||h.engines?.length!==8||h.engines.some(e=>!e.running)))process.exit(1)" "$attempt"
+            elif [[ "$attempt" == 10 ]]; then exit 1; fi
+            if [[ "$attempt" != 10 ]]; then sleep 30; fi
+          done
+          az monitor metrics list --resource "$PLAN_ID" --metric CpuPercentage MemoryPercentage --interval PT1M --aggregation Average Maximum --offset 10m --query 'value[].{metric:name.value,series:timeseries[].data}' -o json
+      - name: Read queue and actual runtime configuration
+        env:
+          SCAN_ENGINE_APP: ${{ vars.SCAN_ENGINE_APP }}
+        run: node scripts/probe-scan-engine-startup.mjs
