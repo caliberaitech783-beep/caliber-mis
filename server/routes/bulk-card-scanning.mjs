@@ -1,3 +1,4 @@
+import {scanFleetForEntryDate} from '../../shared/scan-fleet-date.mjs';
 import {applySchemaMigration} from '../services/schema-migration.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {createSaveArchive} from '../services/scan-save-archive.mjs';
@@ -215,7 +216,7 @@ export async function checkScanCard(client,kind,card,input=card.draft,{enforceEm
 
  return {errors,warnings,data,number};
 }
-export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,requireSession,requireAdministrator,getGroqConfig,readHours,readBreakdownRows=null,sendCardDeletionOtp=request=>sendDeletionOtp({pool,...request}),readPulseFleet=null,refreshPulseFleet=null,archiveSavedBatch=null,archiveTarget=null,imageStorage=null,localDrafts=false,scanConcurrency=geminiEnabled(process.env)?DEFAULT_GEMINI_WORKERS:1,getSiteScope=async()=>({sites:null}),fingerprintBackfill=!process.env.NODE_TEST_CONTEXT,
+export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,requireSession,requireAdministrator,getGroqConfig,readHours,readBreakdownRows=null,sendCardDeletionOtp=request=>sendDeletionOtp({pool,...request}),readPulseFleet=null,readTransferHistory=null,refreshPulseFleet=null,archiveSavedBatch=null,archiveTarget=null,imageStorage=null,localDrafts=false,scanConcurrency=geminiEnabled(process.env)?DEFAULT_GEMINI_WORKERS:1,getSiteScope=async()=>({sites:null}),fingerprintBackfill=!process.env.NODE_TEST_CONTEXT,
  readLane=createReportLane({slots:scanReadSlots(process.env),cacheMs:0}),entryReadSteps=createEntryReadSteps(),filterLogBookSites=sharedLogBookSites(pool),
  progressLane=createReportLane({slots:scanProgressSlots(process.env),cacheMs:SCAN_PROGRESS_SHARE_MS}),
  // Tells the administrators when the reading account stops reading (no credit, key refused, quota).
@@ -295,6 +296,26 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   res.set('Cache-Control','no-store').type('pdf').attachment((report.vehicle?'VLB':'ELB')+'-batch-'+report.batchId+'.pdf').send(pdf);
  }));
  const fleetChecks=createScanFleetQueue({concurrency:2,onError:error=>console.error('Fleet review unavailable:',error.message)});
+ async function checkFleet(draft,raw,actor,{fresh=false,readFleet=readPulseFleet,lmv=false}={}){
+  const fleet=lmv
+   ?(await readScanMasters(pool,['Equipment master'])).rows.filter(row=>isLmv(row.record_data)||assetBookKind(row.record_data)==='equipment').map(row=>({...row.record_data,id:row.id,...(isLmv(row.record_data)?{category:'Vehicle'}:{})}))
+   :await readFleet(actor,draft.location,{fresh});
+  const rows=(await readScanMasters(pool,['Equipment master','Vehicle transfers'])).rows;
+  const local=rows.filter(row=>row.master_name==='Vehicle transfers').map(row=>row.record_data);
+  const transfers=readTransferHistory?await readTransferHistory(local):local;
+  const assets=attachTransferHistory(rows.filter(row=>row.master_name==='Equipment master').map(row=>({...row.record_data,id:String(row.id)})),transfers);
+  const equipment=assets.find(row=>row.id===String(draft.assetId));
+  return scanFleetIssues(scanFleetForEntryDate(fleet,assets,draft),draft,raw,equipment?.door||equipment?.doorNo||'');
+ }
+ // Diagnostic reads use exactly the scan gate, without touching drafts, review metadata or card status.
+ app.get('/api/scan-batches/equipment-assignment-check',...protect,wrap(async(req,res)=>{
+  const draft={location:String(req.query.location||'').trim(),bookDate:String(req.query.bookDate||''),doorText:String(req.query.doorText||'').trim()};
+  if(!draft.location||draft.location.length>200||!draft.doorText||draft.doorText.length>200||!/^\d{4}-\d{2}-\d{2}$/.test(draft.bookDate))fail('Enter a site, book date and door number.',400);
+  requireLogBookSite(req.logBookScope,draft.location);
+  if(!readPulseFleet)fail('Pulse fleet verification is not configured.',503);
+  const issues=await checkFleet(draft,{},req.session.login||req.session.name,{fresh:true});
+  res.set('Cache-Control','no-store').json({...draft,eligible:issues.length===0,issues});
+ }));
  // fresh makes the fleet read go to Pulse now instead of reusing a recent snapshot (recheck).
  async function enforceFleet(card,draft=card.draft,raw=card.raw_fields,actor,{fresh=false,readFleet=readPulseFleet}={}){
   if(!readPulseFleet||['posted','rejected','queued','reading'].includes(card.status)||card.raw_fields?.fleetRejection)return null;
@@ -302,11 +323,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   // The batch site is the card's site: the fleet check always runs against it.
   draft={...draft,location:expected?.location||draft.location,bookDate:expected?.bookDate||draft.bookDate};
   const signature=scanFleetSignature(draft);let issues=[],error='';
-  try{const fleet=expected?.logBookKind==='lmv'
-    ?(await readScanMasters(pool,['Equipment master'])).rows
-      .filter(row=>isLmv(row.record_data)||assetBookKind(row.record_data)==='equipment')
-      .map(row=>({...row.record_data,id:row.id,...(isLmv(row.record_data)?{category:'Vehicle'}:{})}))
-    :await readFleet(actor,draft.location,{fresh});const rows=(await readScanMasters(pool,['Equipment master','Vehicle transfers'])).rows;const assets=attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data));const equipment=assets.find(r=>r.id===String(draft.assetId));const byDoor=new Map();for(const asset of assets){const key=fleetDoorKey(asset.door||asset.doorNo||'','vehicle');if(key)byDoor.set(key,[...(byDoor.get(key)||[]),asset]);}const projected=fleet.map(row=>{const key=fleetDoorKey(row.door||row.doorNo||row.equipmentDoorNo||'', 'vehicle');const matches=(byDoor.get(key)||[]).map(asset=>assetForSiteOnDate(asset,draft.location,draft.bookDate)).filter(asset=>canonicalSiteName(asset.currentLocation||asset.site||asset.location)===canonicalSiteName(draft.location));if(matches.length!==1)return row;return {...row,currentLocation:draft.location,location:draft.location,site:draft.location};});issues=scanFleetIssues(projected,draft,raw,equipment?.door||equipment?.doorNo||'');}catch(e){error=e.message;}
+  try{issues=await checkFleet(draft,raw,actor,{fresh,readFleet,lmv:expected?.logBookKind==='lmv'});}catch(e){error=e.message;}
   const prior=raw?.fleetReview;
   const review={signature,issues,error,actor:String(actor||''),...(error==='Your Pulse account is not authorised to sync all four masters.'?{equipmentReadDenied:true}:{}),checkedAt:new Date().toISOString(),decision:issues.length&&prior?.signature===signature&&prior.decision==='transfer-pending'?'transfer-pending':'unresolved'};
   await pool.query("UPDATE mis_scan_cards SET raw_fields=raw_fields||jsonb_build_object('fleetReview',$2::jsonb) WHERE id=$1 AND revision=$3 AND status IN('review','approved','error')",[card.id,JSON.stringify(encodeScanJson(review)),card.revision]);
@@ -444,7 +461,8 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  // An entry read passes its own connection (no transaction there) so it does not take a second one.
  const readSaveEquipment=async(client=pool)=>{
   const rows=(await readScanMasters(client,['Equipment master','Vehicle transfers'])).rows;
-  const transfers=rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data);
+  const local=rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data);
+  const transfers=readTransferHistory?await readTransferHistory(local):local;
   const attach=await equipmentAliasAttacher(client);
   return {attach,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),transfers))};
  };

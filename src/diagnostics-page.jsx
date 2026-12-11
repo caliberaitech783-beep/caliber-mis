@@ -1,3 +1,4 @@
+import ScanEquipmentDateCheck from './scan-equipment-date-check.jsx';
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleOff, Database, Gauge, HardDrive, Mail, MessageCircle, RefreshCw, Send, Server, Stethoscope, XCircle, Cable } from "lucide-react";
 import ActionsTable from "./actions-table.jsx";
@@ -54,6 +55,7 @@ export default function DiagnosticsPage({ token }) {
         <RefreshCw className={running ? "spin" : ""} aria-hidden="true" />{running ? "Checking…" : "Run checks again"}
       </button>
     </header>
+    <ScanEquipmentDateCheck token={token} />
     {error && <div className="diagnostics-error" role="alert"><XCircle aria-hidden="true" />{error}</div>}
     {report && <>
       <div className={`diagnostics-overall ${report.overall}`} role="status">
