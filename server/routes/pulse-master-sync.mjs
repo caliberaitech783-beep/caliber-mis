@@ -200,9 +200,13 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
      const key=token||'shared',cached=transferReads.get(key);
      if(cached&&(cached.pending||now()-cached.at<30000))return structuredClone(await (cached.pending||cached.rows));
      const pending=(async()=>{
-     const snapshot=token
+     let snapshot=token
        ?await authorizedRequest('/api/masters?names=Vehicle%20transfers')
        :await sharedSignIn?.request('masters',{},null,{menu:'Pulse Master Sync'});
+     // A legacy service login may read the fleet but not the transfer master. Its HTTP 200 response
+     // omits that group; use the separately authorized MIS master bridge, without changing permissions.
+     if(token&&!Array.isArray(snapshot?.['Vehicle transfers'])&&sharedSignIn)
+       snapshot=await sharedSignIn.request('masters',{},null,{menu:'Pulse Master Sync'});
      const transfers=snapshot?.['Vehicle transfers'];
      if(!Array.isArray(transfers))throw Object.assign(new Error('Pulse transfer history is unavailable. Refresh after the connection is restored.'),{status:503});
      const {rows}=await pool.query("SELECT source_id,local_id FROM pulse_master_links WHERE master_name='Equipment master'");
