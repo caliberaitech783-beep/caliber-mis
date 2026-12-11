@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,arrearMonth,monthsBetween,readMasterSheet,readBankSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
-import {createSalary,registerSalary} from '../server/routes/salary.mjs';
+import {createSalary,registerSalary,SALARY_SCHEMA} from '../server/routes/salary.mjs';
 import express from 'express';
 import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -210,12 +210,32 @@ test('bank import changes only employee name and the three bank fields',async t=
  const before=(await db.query("SELECT * FROM mis_salary_master WHERE employee_number='8812'")).rows[0];
  assert.deepEqual(await salary.bankSave({site:'Majri OC',lines:[{employeeId:'CMPL8812',bankName:'Axis Bank',accountNo:'001234567890',ifsc:'UTIB0000123'}],user:office}),{site:'Majri OC',saved:1,changed:1,unchanged:0});
  const after=(await db.query("SELECT * FROM mis_salary_master WHERE employee_number='8812'")).rows[0];
- const allowed=new Set(['employee_name','bank_name','account_no','ifsc','updated_by','updated_name','updated_at']);
+ const allowed=new Set(['employee_name','bank_name','account_no','ifsc','bank_imported','updated_by','updated_name','updated_at']);
  for(const key of Object.keys(before))if(!allowed.has(key))assert.deepEqual(after[key],before[key],key);
  assert.deepEqual([after.bank_name,after.account_no,after.ifsc],['Axis Bank','001234567890','UTIB0000123']);
  assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office})).lines.find(line=>line.number==='8812').accountNo,'001234567890');
  const log=(await db.query("SELECT source,after->>'accountNo' AS account FROM mis_salary_master_log WHERE employee_number='8812' ORDER BY id DESC LIMIT 1")).rows[0];
  assert.deepEqual(log,{source:'bank import',account:'001234567890'});
+});
+
+test('imported bank details stay when HR Pulse holds other ones, and an earlier import is put back',async t=>{
+ const hrBank={bankName:'HR Bank',accountNo:'111111111111',ifsc:'SBIN0000001'};
+ let hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C',...hrBank},{number:'2602',scheme:'HPC',skill:'B',...hrBank}]};
+ const {db,salary,clock,office}=await fixture({hrDetails:async()=>hrAnswer});t.after(()=>db.close());
+ const master=async n=>(await salary.masterList({site:'Majri OC',user:office})).people.find(p=>p.number===n).master;
+ assert.deepEqual([(await master('8812')).origin,(await master('8812')).accountNo],['hr','111111111111']);
+ await salary.bankSave({site:'Majri OC',lines:[{employeeId:'CMPL8812',bankName:'Axis Bank',accountNo:'001234567890',ifsc:'UTIB0000123'}],user:office});
+ const imported=['Axis Bank','001234567890','UTIB0000123'],held=async n=>{const m=await master(n);return [m.bankName,m.accountNo,m.ifsc];};
+ // HR Pulse is read again and changes the rest of the line: the line follows, the imported bank stays.
+ hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'D',...hrBank},{number:'2602',scheme:'HPC',skill:'B',...hrBank}]};clock.now+=11*60_000;
+ assert.deepEqual(await held('8812'),imported);
+ assert.equal((await master('8812')).skill,'D');
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office})).lines.find(l=>l.number==='8812').accountNo,'001234567890');
+ assert.deepEqual(await held('2602'),['HR Bank','111111111111','SBIN0000001'],'a line nothing was imported for follows HR Pulse');
+ // An import saved before the mark existed, already replaced by HR Pulse's details.
+ await db.query("UPDATE mis_salary_master SET bank_imported=FALSE,bank_name='HR Bank',account_no='111111111111',ifsc='SBIN0000001' WHERE employee_number='8812'");
+ await db.exec(SALARY_SCHEMA);
+ assert.deepEqual(await held('8812'),imported);
 });
 
 test('salary master by dropdown: scheme, category and PT state picked on the line; the rest of the line is kept',()=>{

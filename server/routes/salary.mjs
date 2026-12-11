@@ -56,6 +56,11 @@ export const SALARY_SCHEMA=`
  CREATE INDEX IF NOT EXISTS mis_salary_runs_month ON mis_salary_runs(month) WHERE replaced_at IS NULL;
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual';
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS monthly_other_income NUMERIC(12,2) NOT NULL DEFAULT 0;
+ ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS bank_imported BOOLEAN NOT NULL DEFAULT FALSE;
+ -- Bank details imported before the line was marked: put them back where HR Pulse's replaced them, and mark the line.
+ UPDATE mis_salary_master m SET bank_imported=TRUE,bank_name=l.after->>'bankName',account_no=l.after->>'accountNo',ifsc=l.after->>'ifsc'
+  FROM (SELECT DISTINCT ON (employee_number) employee_number,after FROM mis_salary_master_log WHERE source='bank import' ORDER BY employee_number,id DESC) l
+  WHERE m.employee_number=l.employee_number AND NOT m.bank_imported AND m.origin<>'manual';
  CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX','SITE')),
   skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme IN ('FIX','SITE') AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  ALTER TABLE mis_salary_master DROP CONSTRAINT IF EXISTS mis_salary_master_skill_check;
@@ -81,7 +86,7 @@ const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' '
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),monthlyOtherIncome:Number(row.monthly_other_income)||0,ptState:row.pt_state,messUnit:row.mess_unit,messAmount:Number(row.mess_amount),
- pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
+ pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',...(row.bank_imported?{bankImported:true}:{}),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
 // The counts of a salary master list: one rule for its screen and for the Payroll Dashboard, so the two cannot differ.
 const masterTally=lines=>({schemes:Object.fromEntries([...SCHEMES,'NONE'].map(scheme=>[scheme,lines.filter(line=>line.scheme===scheme).length])),missing:lines.filter(line=>line.problem).length,noBank:lines.filter(line=>!line.problem&&line.bankProblem).length});
 const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at});
@@ -245,8 +250,10 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
      await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,origin,updated_by,updated_name,updated_at,monthly_other_income)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17,$18)
       ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,
-       mess_unit=EXCLUDED.mess_unit,mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,bank_name=EXCLUDED.bank_name,account_no=EXCLUDED.account_no,
-       ifsc=EXCLUDED.ifsc,origin=EXCLUDED.origin,monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at
+       mess_unit=EXCLUDED.mess_unit,mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,
+       bank_name=CASE WHEN mis_salary_master.bank_imported THEN mis_salary_master.bank_name ELSE EXCLUDED.bank_name END,
+       account_no=CASE WHEN mis_salary_master.bank_imported THEN mis_salary_master.account_no ELSE EXCLUDED.account_no END,
+       ifsc=CASE WHEN mis_salary_master.bank_imported THEN mis_salary_master.ifsc ELSE EXCLUDED.ifsc END,origin=EXCLUDED.origin,monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at
       WHERE mis_salary_master.origin<>'manual'`,
       [number,name||'',line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4||'',line.origin,at_,line.monthlyOtherIncome||0]);
     }
@@ -404,7 +411,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
     if(!old)throw fail(409,`CMPL${line.number} no longer has a salary master line. Nothing was saved.`);
     const different=old.bankName!==line.bankName||old.accountNo!==line.accountNo||old.ifsc!==line.ifsc;
     if(different)changed++;
-    await client.query('UPDATE mis_salary_master SET employee_name=$2,bank_name=$3,account_no=$4,ifsc=$5,updated_by=$6,updated_name=$7,updated_at=$8 WHERE employee_number=$1',[line.number,people.get(line.number).name,line.bankName,line.accountNo,line.ifsc,who,label,at_]);
+    await client.query('UPDATE mis_salary_master SET employee_name=$2,bank_name=$3,account_no=$4,ifsc=$5,bank_imported=TRUE,updated_by=$6,updated_name=$7,updated_at=$8 WHERE employee_number=$1',[line.number,people.get(line.number).name,line.bankName,line.accountNo,line.ifsc,who,label,at_]);
     const {updatedBy,updatedAt,...was}=old,after={...was,bankName:line.bankName,accountNo:line.accountNo,ifsc:line.ifsc};
     await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',[line.number,JSON.stringify(was),JSON.stringify(after),'bank import',who,label,at_]);
    }
