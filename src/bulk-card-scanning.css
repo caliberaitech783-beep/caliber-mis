@@ -471,3 +471,6 @@
 .scan-review-page .scan-draft-heading>.scan-review-heading-row>button{grid-column:4}
 .scan-review-page .scan-draft-heading>.scan-review-heading-row>button.scan-request-correction-button{grid-column:3}
 @media(max-width:1100px){.scan-review-page .scan-draft-heading>.scan-review-heading-row>button.scan-request-correction-button{padding:5px 7px}}
+
+/* A refused save is said beside Save, not only at the top of the page. */
+.scan-page .scan-draft-sheet .scan-entry-footer .scan-save-refusal{flex:1 0 100%;max-height:22dvh;overflow:auto}
