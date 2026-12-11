@@ -117,7 +117,7 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
  // total is rupees here: never kept.
  'Salary bank file': rule(['kind', 'employees', 'downloads', 'saved', 'added', 'removed'],
   {never: ['total', 'expectedTotal'], labels: {kind: 'File', downloads: 'Downloads', saved: 'Finance lines saved'}}),
- 'Salary processing': rule(['lines', 'saved', 'removed', 'employee', 'date', 'remark', 'rows', 'problems', 'reason', 'from', 'to', 'employees', 'replaced',
+ 'Salary processing': rule(['lines', 'changed', 'saved', 'removed', 'employee', 'date', 'remark', 'rows', 'problems', 'reason', 'from', 'to', 'employees', 'replaced',
   'deletedRows', 'currentEntries', 'preservedAdvances', 'scheme'],
   {never: ['otherIncome', 'otherDeduction', 'salaryAdvance', 'loanAdvance', 'amount', 'gross', 'toPay'],
    labels: {lines: 'Lines saved', replaced: 'Replaced', rows: 'Rows read', problems: 'Problems', deletedRows: 'Rows deleted', currentEntries: 'Entries now',

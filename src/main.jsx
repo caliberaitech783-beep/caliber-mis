@@ -5,12 +5,8 @@ import {browserSessionRequestInit} from './browser-session-transport.mjs';
 import './popup-close.css';
 import SmartSelect from './smart-select.jsx';
 import {isMisAdministrator,MIS_ADMIN_PAGES} from '../shared/mis-admin-access.mjs';
-import MisAdministration from './mis-admin.jsx';
-import MisTelegram from './mis-telegram.jsx';
 import {EquipmentMismatchNotice} from './equipment-pulse-mismatch.jsx';
 const AutomationCentre=React.lazy(()=>import('./automation-centre.jsx'));
-import LogBookDeletion from './log-book-deletion.jsx';
-import ScanCardBackup from './scan-card-backup.jsx';
 import SiteUpdateNotice from './site-update-notice.jsx';
 import EnvironmentBanner from './environment-banner.jsx';
 import {FleetPopulationReport} from './fleet-population.jsx';
@@ -25,7 +21,6 @@ import LogBookModeChoice from './log-book-mode-choice.jsx';
 import VlbBatchApprovals from './vlb-batch-approvals.jsx';
 import {rememberVlbEntryBatch} from './vlb-entry-context.mjs';
 import {requestedMisPage,misPageUrl} from './mis-navigation.mjs';
-import ErpMasters from './erp-masters.jsx';
 import {reportPortalTarget,sameReportView} from './report-portal-target.mjs';
 import BdmsAssistant from './bdms-assistant.jsx';
 import {TENDER_PERMISSION_OPTIONS,TENDER_ALL_PERMISSIONS,normalizedTenderSelection} from '../shared/tender-permissions.mjs';
@@ -67,7 +62,6 @@ import { recordCountLine, withSerialColumn, SERIAL_COLUMN_KEY, SERIAL_COLUMN_LAB
 import { XLSX_PAGE_SETUP, xlsxCellText, xlsxColumnWidth, xlsxFooter, xlsxHeadingHeight, xlsxHeadingText, xlsxNumericColumns, xlsxPlainNumber, xlsxTableRows } from "../shared/xlsx-layout.mjs";
 import {canForceCloseUserSessions,canMessageUsers,canViewUserSessions,isSessionViewOnlyUser} from "../shared/user-session-access.mjs";
 import {canViewBdAgeingReport} from "../shared/bd-ageing-report.mjs";
-import BdAgeingReport from "./bd-ageing-report.jsx";
 import { notificationParts, notificationSiteOptions, filterNotificationsBySite, notificationCategory, notificationCategoryOptions, filterNotificationsByCategory } from "./lib/notification-text.mjs";
 import { createNotificationTracker } from "./notification-alerts.mjs";
 import React, { useState, useRef, useEffect, useMemo, useDeferredValue } from "react";
@@ -100,12 +94,10 @@ import TelegramGate from "./telegram-gate.jsx";
 import ApproverTelegramNotice from "./approver-telegram-notice.jsx";
 import ReportLinkOpener from "./report-link.jsx";
 import { keepReportLink } from "./report-link.mjs";
-import DiagnosticsPage from "./diagnostics-page.jsx";
 import SpeedTestPage from "./speed-test-page.jsx";
 import {menuCatalogue,usageTarget,usageKey} from "../shared/tab-usage.mjs";
 import {trackInnerTabs} from "./tab-usage-inner.mjs";
 import { PurgeDataPage, RetentionRulesPage } from "./data-housekeeping-page.jsx";
-import StorageManagementPage from "./storage-management-page.jsx";
 import TicketResolutionNotices from "./ticket-resolution-notices.jsx";
 import ReturnedCorrectionGate from "./returned-correction-gate.jsx";
 import { PulseIcon, SearchScanIcon, BellRingIcon, DoorExitIcon } from "./motion-icons.jsx";
@@ -121,8 +113,6 @@ import OemBreakdownChart from "./oem-breakdown-chart.jsx";
 import OemBreakdownDetails from "./oem-breakdown-details.jsx";
 import DashboardFilterBar from "./dashboard-filter-bar.jsx";
 import ErpSidebar from "./erp-sidebar.jsx";
-import PulseMasterSync from "./pulse-master-sync.jsx";
-import PendingInPulse from "./pulse-pending.jsx";
 import { oemFiltersForSelection, oemRowsForLocation, groupOemRecordsBySite, oemDetailReportRows } from "./oem-dashboard-filters.mjs";
 import { buildOemBreakdownRows, buildOemBreakdownChart, createOemBreakdownSelection, oemLabel } from "./oem-breakdown-model.mjs";
 import { filterOemDelayedRows } from "./oem-delay-filter.mjs";
@@ -270,6 +260,17 @@ const RecoveryGuide=createLazyFeature(()=>import("./recovery-guide.jsx"),undefin
 const HelpTraining=createLazyFeature(()=>import("./help-training.jsx"),undefined,{compact:true,silent:true});
 const DashboardRecordBrowser=createLazyFeature(()=>import("./dashboard-record-browser.jsx"),undefined,{loadingLabel:"Loading records…"});
 const InfoPulseContent=createLazyFeature(()=>import("./info-pulse-content.jsx"),undefined,{loadingLabel:"Loading Info Pulse…"});
+
+const MisAdministration=createLazyFeature(()=>import("./mis-admin.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const MisTelegram=createLazyFeature(()=>import("./mis-telegram.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const LogBookDeletion=createLazyFeature(()=>import("./log-book-deletion.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const ScanCardBackup=createLazyFeature(()=>import("./scan-card-backup.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const ErpMasters=createLazyFeature(()=>import("./erp-masters.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const BdAgeingReport=createLazyFeature(()=>import("./bd-ageing-report.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const DiagnosticsPage=createLazyFeature(()=>import("./diagnostics-page.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const StorageManagementPage=createLazyFeature(()=>import("./storage-management-page.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const PulseMasterSync=createLazyFeature(()=>import("./pulse-master-sync.jsx"),undefined,{loadingLabel:"Loading screen…"});
+const PendingInPulse=createLazyFeature(()=>import("./pulse-pending.jsx"),undefined,{loadingLabel:"Loading screen…"});
 
 const navigationFeaturePreloads = new Map([
   ["Backup", BackupAdministration],
@@ -7271,7 +7272,6 @@ function SessionMessageInbox({session}) {
     };
     // Two requests (four database queries) per tick on every signed-in screen: 15 s
     // keeps the database free for entry work; a message still shows within that.
-    void load();
     const stopPolling=startVisiblePoll(load,15000);
     return()=>{controller.abort();stopPolling();};
   },[session?.token]);
