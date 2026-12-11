@@ -431,6 +431,7 @@ export function hrMess(h){
  if(unit==='none')return {messUnit:'none',messAmount:0};
  return amount>0&&amount<=100000?{messUnit:unit,messAmount:amount}:null;
 }
+// Bank details imported from Excel (existing.bankImported) are never replaced by HR Pulse's.
 export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={}){
  const h=hr||{},bank=h.accountNo&&h.ifsc?{bankName:text(h.bankName),accountNo:text(h.accountNo),ifsc:text(h.ifsc)}:null,mess=hrMess(h);
  if(existing&&(existing.origin||'manual')==='manual'){
@@ -456,7 +457,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
  const pay={scheme,skill,fixedSalary,origin:hrScheme||hrSkill?'hr':'rule'};
  const old=existing||{};
  return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState&&old.ptState!=='None'?old.ptState:ptState,...(mess||{messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0}),
-  pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...(bank||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
+  pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...((!old.bankImported&&bank)||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
   aadhaarLast4:old.aadhaarLast4||''};
 }
 // What stops a person's salary from being worked out, or '' when the master line is complete enough to pay.
