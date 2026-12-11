@@ -216,7 +216,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    FROM mis_vlb_batches b WHERE b.archived_at IS NULL AND b.book_date>=$$2026-11-01$$
    ORDER BY (b.closed_at IS NULL) DESC,b.created_at DESC,b.id DESC
   `)).rows));
-  const visibleRows=rows.filter(b=>siteAllowed(req.logBookScope,b.site));
+  const visibleRows=rows.filter(b=>siteAllowed(req.logBookScope,b.site)).filter(b=>req.query.list==='open'?!b.closed_at:req.query.list==='closed'?Boolean(b.closed_at):true);
   const twoStage=twoStageEnabled();
   const waits=twoStage&&!batchLocksPaused()&&!multiDayBatches()?batchStageWaits([...rows].reverse()):new Map();
   const lockPaused=twoStage&&batchLocksPaused();
@@ -228,7 +228,10 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
     stageWait:waits.get(b.id)||'',twoStage,lockPaused,stage:entryStage(b)
    }))});
   }
+  const open=rows.find(b=>!b.closed_at&&(isOwner(b,req.batchActor)||batchLogin(creator(b))===req.batchActor.login));
   const visibleIds=visibleRows.map(b=>b.id);
+  // Keep the owner's open-batch notice accurate while viewing closed batches.
+  if(open&&siteAllowed(req.logBookScope,open.site)&&!visibleIds.includes(open.id))visibleIds.push(open.id);
   let scopedReads=countsByRows.get(rows);
   if(!scopedReads){scopedReads=new Map();countsByRows.set(rows,scopedReads);}
   const countKey=JSON.stringify(visibleIds);
@@ -242,7 +245,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   const openBatchStatuses=req.batchActor.mis?rows.filter(b=>!b.closed_at).map(b=>({
    site:b.site,date:b.report_date,shift:b.shift,stage:twoStage?batchStage(b):'vlb_open'
   })):undefined;
-  const open=rows.find(b=>!b.closed_at&&(isOwner(b,req.batchActor)||batchLogin(creator(b))===req.batchActor.login));
+
   const openBatch=open?(siteAllowed(req.logBookScope,open.site)?{...open,...counts.get(open.id),created_by:creator(open),stageWait:waits.get(open.id)||'',canClose:!waits.has(open.id)&&canClose(open,req.batchActor,twoStage)}:{id:open.id,restricted:true}):null;
   const lockPause=batchStagesFreeInfo();
   res.json({twoStage,lockPause,batches,openBatchStatuses,openBatch:openBatch&&!openBatch.restricted?{...openBatch,stage:twoStage?batchStage(openBatch):(openBatch.closed_at?'closed':'open')}:openBatch,actor:{login:req.batchActor.login,mis:req.batchActor.mis,pm:req.batchActor.pm,canCreate:req.batchActor.canCreate,admin:req.batchActor.admin}});

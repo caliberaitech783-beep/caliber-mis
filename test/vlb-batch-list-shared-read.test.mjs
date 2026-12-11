@@ -63,9 +63,9 @@ test('the batch list uses the shared read, cleared by every batch action, and hi
 
 test('a 10 s refresh never cancels a batch list read in flight, and entry pickers skip the details and preview',()=>{
  const board=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
- // Changing the session or entry mode switches the list source; refreshes reuse it.
- assert.match(board,/read\(entryMode\?'\/api\/vlb-batches\?view=entry-picker':'\/api\/vlb-batches'/);
- assert.match(board,/clearInterval\(timer\);if\(listLoad\.current===load\)listLoad\.current=null\};\r?\n \},\[session\.token,entryMode\]\);/);
+ // Session, entry mode or tab switches the list source; refreshes reuse it.
+ assert.match(board,/read\(entryMode\?'\/api\/vlb-batches\?view=entry-picker':'\/api\/vlb-batches\?list='/);
+ assert.match(board,/clearInterval\(timer\);if\(listLoad\.current===load\)listLoad\.current=null\};\r?\n \},\[session\.token,entryMode,batchTab\]\);/);
  assert.match(board,/useEffect\(\(\)=>\{if\(refresh\)void listLoad\.current\?\.\(\)\},\[refresh\]\)/);
  assert.match(board,/if\(pending\)\{again=true;return\}pending=true;/);
  assert.match(board,/if\(!viewed\?\.id\|\|entryMode\)return;const controller/);
