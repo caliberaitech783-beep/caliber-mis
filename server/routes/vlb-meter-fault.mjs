@@ -50,6 +50,14 @@ export async function meterFaultApprovers(client,site,{pmLogins}={}){
  return {approvers,unmapped};
 }
 
+// Which readings differ from the ones the approver saw, so the user knows what to look at (11 Dec 2026).
+const READING_LABELS={openingHmr:'Opening HMR',closingHmr:'Closing HMR',openingKmr:'Opening KMR',closingKmr:'Closing KMR',compressorOpening:'Opening compressor HMR',compressorClosing:'Closing compressor HMR',machineOpening:'Opening machine HMR',machineClosing:'Closing machine HMR'};
+function changedReadings(row,input){
+ const changed=Object.entries(row.readings||{}).filter(([key,value])=>READING_LABELS[key]&&reading(input?.[key])!==value)
+  .map(([key,value])=>`${READING_LABELS[key]} was ${value||'blank'}, now ${reading(input?.[key])||'blank'}`);
+ return changed.length?` ${changed.join('; ')}.`:'';
+}
+
 // The verified approval for a card being saved, as kept on the card (meterFaultApproval), or null. Throws when the
 // card names an approval that is not verified, has lapsed, or no longer matches the card.
 export async function attachMeterFaultApproval(client,input,{now=()=>Date.now()}={}){
@@ -64,7 +72,7 @@ export async function attachMeterFaultApproval(client,input,{now=()=>Date.now()}
   if(age>LMV_METER_FAULT_APPROVAL_DAYS*86400000)fail('The LMV meter fault approval has completed its 30 days. Ask for a new approval.');
  }else{
   if(age>METER_FAULT_APPROVAL_HOURS*3600000)fail('The meter fault approval on this card has lapsed ('+METER_FAULT_APPROVAL_HOURS+' hours). Ask for a new approval.');
-  if(meterFaultFingerprint(input,row.meters)!==row.fingerprint)fail('The meter fault approval no longer matches this card: its vehicle, date, shift or meter readings changed after approval. Ask for a new approval.');
+  if(meterFaultFingerprint(input,row.meters)!==row.fingerprint)fail('The meter fault approval no longer matches this card: its vehicle, date, shift or meter readings changed after approval.'+changedReadings(row,input)+' Press Remove beside the approval. Ask for a new approval only if a meter really does not work.');
  }
  return {id:row.id,meters:row.meters,reason:row.reason,requestedBy:row.requested_by,approvedBy:row.verified_by||row.approver_login,approverName:row.approver_name||'',approverGroup:row.approver_group||'',verifiedAt:new Date(row.verified_at).toISOString(),...(lmv?{validUntil:new Date(new Date(row.verified_at).getTime()+LMV_METER_FAULT_APPROVAL_DAYS*86400000).toISOString(),reusableForLmvDoor:true}:{})};
 }

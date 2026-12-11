@@ -19,3 +19,5 @@
 .previous-readings-unloading small{display:block;margin-top:6px}
 
 .previous-readings-suggestion{font-weight:600;color:#7c2d12}
+.previous-readings-jump{flex-basis:100%;color:#7a3e00;background:#fffbeb;border:1px solid #f59e0b;border-radius:6px;padding:.45rem .6rem;font-weight:600}
+.previous-readings-compare li.previous-readings-mismatch .previous-readings-jump[role=alert]{color:#7a3e00}
