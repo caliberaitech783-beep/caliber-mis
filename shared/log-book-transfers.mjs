@@ -1,6 +1,6 @@
 import {canonicalSiteName} from './site-location.mjs';
 import {indiaDateTimeEpoch} from './report-date-range.mjs';
-import {transferForAsset,pendingTransfers} from './equipment-transfer-history.mjs';
+import {transferForAsset,pendingTransfers,unrecordedReturn} from './equipment-transfer-history.mjs';
 
 const day=86400000;
 const hours=3600000;
@@ -21,6 +21,9 @@ export function entryAssignmentWindows(asset,transfers){
   start=move.at;
  }
  if(moves.length)windows.push({site:moves.at(-1).destination,start,end:null,dateOnly:true});
+ // The Vehicle Master holds it at a site no transfer brought it to: that site enters from the last transfer.
+ const gap=moves.length?unrecordedReturn(asset,transfers):null;
+ if(gap)windows.push({site:gap.current,start:indiaDateTimeEpoch(gap.transferDate),end:null,dateOnly:true});
  for(const t of pendingTransfers(asset,transfers).sort((a,b)=>a.transferDate.localeCompare(b.transferDate)).slice(0,1)){
   const cutoff=indiaDateTimeEpoch(t.transferDate)+day;
   if(!moves.length)windows.push({site:t.source,start:null,end:cutoff,dateOnly:true});

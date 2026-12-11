@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {assetForSiteOnDate} from '../shared/equipment-transfer-history.mjs';
 import {entryAssignmentWindows as assignmentWindows,logBookAssignment,transferPeriodLabel} from '../shared/log-book-transfers.mjs';
 const asset={id:'1',currentLocation:'Sasti'};
 const move={equipmentMasterId:'1',source:'Majari',destination:'Sasti',transferDate:'2026-12-10',status:'Completed'};
@@ -18,4 +19,18 @@ test('later and return transfers retain inclusive dates without reopening a site
  for(const site of ['Majari','Sasti'])for(const date of ['2026-12-10','2026-12-20'])assert.equal(logBookAssignment(windows,site,date,'21:00',8),null);
  assert.throws(()=>logBookAssignment(windows,'Majari','2026-12-15','06:00',8),/not assigned/);
  assert.throws(()=>logBookAssignment(windows,'Sasti','2026-12-21','06:00',8),/not assigned/);
+});
+
+test('a machine the master holds where no transfer brought it back is never hidden everywhere',()=>{
+ // VPC82, 11 Dec 2026: 12 Nov Dudhichua to Jayant, 13 Nov back to Dudhichua, master says Jayant.
+ const history=[{...move,source:'Dudhichua OC',destination:'Jayant OC',transferDate:'2026-11-12'},{...move,source:'Jayant OC',destination:'Dudhichua OC',transferDate:'2026-11-13'}];
+ const machine={...asset,currentLocation:'Jayant OC',transferHistory:history};
+ for(const date of ['2026-11-13','2026-12-11'])for(const site of ['Jayant OC','Dudhichua OC']){
+  assert.equal(assetForSiteOnDate(machine,site,date).location,site,site+' '+date);
+  assert.equal(logBookAssignment(assignmentWindows(machine,history),site,date,'06:00',8),null);
+ }
+ assert.equal(assetForSiteOnDate(assetForSiteOnDate(machine,'Jayant OC','2026-12-11'),'Jayant OC','2026-12-11').location,'Jayant OC');
+ assert.equal(assetForSiteOnDate(machine,'Jayant OC','2026-11-11').location,'Unassigned');
+ assert.equal(assetForSiteOnDate(machine,'Sasti OC','2026-12-11').location,'Jayant OC');
+ assert.throws(()=>logBookAssignment(assignmentWindows(machine,history),'Sasti OC','2026-12-11','06:00',8),/not assigned/);
 });
