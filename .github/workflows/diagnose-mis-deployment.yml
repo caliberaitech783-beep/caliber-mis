@@ -41,7 +41,7 @@ jobs:
         run: node scripts/probe-ui-delta.mjs
       # Read-only: the last deployments, the deployment lock and the running processes of both slots.
       - name: Read why a slot refuses a new deployment
-        if: always() && inputs.target != 'outbound'
+        if: false
         env:
           MIS_STAGING_SLOT: ${{ vars.MIS_STAGING_SLOT || 'staging' }}
           PROBE_APP: ${{ inputs.target == 'scan-engine' && vars.SCAN_ENGINE_APP || '' }}
