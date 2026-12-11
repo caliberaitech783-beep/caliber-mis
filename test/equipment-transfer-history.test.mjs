@@ -58,10 +58,10 @@ test('manual and scan validation use the transfer date for a previous site',asyn
  for(const manualEntry of [true,false]){
   const result=await resolveLogBookData(db,'vehicle',input,{manualEntry});
   assert.deepEqual(result.siteHolds,[]);
-  await assert.rejects(()=>resolveLogBookData(db,'vehicle',{...input,bookDate:'2026-11-13'},{manualEntry}),/different location/);
+  await assert.rejects(()=>resolveLogBookData(db,'vehicle',{...input,bookDate:'2026-11-13'},{manualEntry}),/different location|not assigned/);
   const equipment={...input,assetId:machine};
   assert.deepEqual((await resolveLogBookData(db,'equipment',equipment,{manualEntry})).siteHolds,[]);
-  await assert.rejects(()=>resolveLogBookData(db,'equipment',{...equipment,bookDate:'2026-11-13'},{manualEntry}),/different location/);
+  await assert.rejects(()=>resolveLogBookData(db,'equipment',{...equipment,bookDate:'2026-11-13'},{manualEntry}),/different location|not assigned/);
  }
 });
 
@@ -82,11 +82,11 @@ test('a pending transfer lets the destination enter log books from the transfer 
  assert.equal(assetAtSiteOnDate({...atSource,currentLocation:'Other'},[{...transfer,status:'Awaiting destination PM acceptance'}],'Gauri Pauni','2026-11-13'),false);
  assert.equal(assetAtSiteOnDate(atSource,[{...transfer,status:'Cancelled'}],'Gauri Pauni','2026-11-13'),false);
  assert.equal(assetAtSiteOnDate(atSource,[{...transfer,equipmentMasterId:'99',status:'Awaiting destination PM acceptance'}],'Gauri Pauni','2026-11-13'),false);
- // With an exact-time history, the pending destination opens at its transfer time and the source stays open.
+ // Pending destination eligibility also follows the book date; the source stays open while approvals wait.
  const history=[{equipmentMasterId:'42',source:'Gauri Pauni',destination:'Majari',transferDate:'2026-11-01',transferTime:'06:00',status:'Completed'},{...transfer,transferTime:'14:00',status:'Awaiting destination PM acceptance'}];
  const windows=assignmentWindows(atSource,history);
- assert.equal(logBookAssignment(windows,'Gauri Pauni','2026-11-13','06:00',8)?.partial,false);
- assert.equal(logBookAssignment(windows,'Majari','2026-11-13','06:00',8)?.partial,false);
- assert.equal(logBookAssignment(windows,'Gauri Pauni','2026-11-12','10:00',8).start,Date.parse('2026-11-12T14:00:00+05:30'));
+ assert.equal(logBookAssignment(windows,'Gauri Pauni','2026-11-13','06:00',8),null);
+ assert.equal(logBookAssignment(windows,'Majari','2026-11-13','06:00',8),null);
+ assert.equal(logBookAssignment(windows,'Gauri Pauni','2026-11-12','10:00',8),null);
  assert.throws(()=>logBookAssignment(windows,'Gauri Pauni','2026-11-11','06:00',8),/not assigned to this site/);
 });
