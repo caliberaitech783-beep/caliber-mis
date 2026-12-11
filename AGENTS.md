@@ -1,3 +1,7 @@
+# Pulse transfer history never blanks or blocks entry (11 December 2026)
+
+The log book options request and the manual save read vehicle transfer history from Pulse. On 11 Dec 2026 that read was refused ("not authorised to read the requested masters"), the whole request failed and driver, door, shift, equipment and job type showed blank on the scan and manual screens. Both now use the stored transfers when the read fails or takes over 6 seconds (`allowLocalFallback` in `server/services/log-book-transfer-history.mjs`); the owner's team chose this for saving too. A vehicle moved very recently can be judged by its old site until Pulse-II holds the transfer. `test/log-book-transfer-history-read.test.mjs` checks it.
+
 # Transfer entry dates (11 December 2026)
 
 Source entries remain allowed from the start of the transfer month through the transfer date, inclusive. Destination entries start on the transfer date itself. Both sites may enter that date; eligibility follows the book date, not the transfer time, approval time or save time. This supersedes the earlier exact-time split for log-book entries. Existing valid historical assignments remain available. Shared assignment validation applies the same calendar rule to manual and scanned cards without shortening overnight shifts. Regression coverage: test/transfer-entry-dates.test.mjs and test/log-book-transfers.test.mjs.

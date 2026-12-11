@@ -829,7 +829,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      // Pulse is read before any lock, so the remote call never runs while other users queue.
      mark('prepare');
      const actor=req.session.login||req.session.name,prefetched=await prefetchBreakdownRows(readBreakdownRows,actor);mark('breakdown_feed');
-     const entryTransfers=await readEntryTransfers(pool,pulseMasterSync);
+     const entryTransfers=await readEntryTransfers(pool,pulseMasterSync,undefined,{allowLocalFallback:true});
      client=await pool.connect();mark('connection');await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock_shared(709224102)');mark('transaction_lock');
      const data=await resolveLogBookData(client,kind,req.body,{enforceEmployeeSite:true,manualEntry:true,transfers:entryTransfers,recordId:updating?req.params.id:null,requestKey:updating?null:requestKey});
      mark('validation');
