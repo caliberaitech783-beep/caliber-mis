@@ -21,3 +21,10 @@ test('missing remote history fails clearly instead of presenting current-site el
  await assert.rejects(service.readTransferHistory(),/transfer history is unavailable/);
  assert.deepEqual(await readEntryTransfers({},null,[{transferNo:'local'}]),[{transferNo:'local'}]);
 });
+
+test('BD hours can use stored transfers when Pulse omits transfer history',async()=>{
+ const local=[{transferNo:'local',status:'Completed'}];
+ const service=createPulseMasterSync({pool:{},sharedSignIn:{status:()=>({connected:true}),request:async()=>({'Equipment master':[]})}});
+ await assert.rejects(readEntryTransfers({},service,local),/transfer history is unavailable/);
+ assert.deepEqual(await readEntryTransfers({},service,local,{allowLocalFallback:true}),local);
+});
