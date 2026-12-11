@@ -225,7 +225,7 @@ export function createPerformanceMonitor({
         let stats = routes.get(key);
         if (!stats) {
           if (routes.size >= MAX_ROUTES) return durationMs;
-          stats = {route: key, count: 0, totalMs: 0, maxMs: 0, slow: 0, errors: 0, samples: []};
+          stats = {route: key, count: 0, totalMs: 0, maxMs: 0, slow: 0, errors: 0, samples: [], times: []};
           routes.set(key, stats);
         }
         stats.count += 1;
@@ -233,7 +233,8 @@ export function createPerformanceMonitor({
         stats.maxMs = Math.max(stats.maxMs, durationMs);
         if (status >= 500) stats.errors += 1;
         stats.samples.push(durationMs);
-        if (stats.samples.length > ROUTE_SAMPLES) stats.samples.shift();
+        stats.times.push(now());
+        if (stats.samples.length > ROUTE_SAMPLES) { stats.samples.shift(); stats.times.shift(); }
         const bucket = minuteBucket();
         bucket.requests += 1;
         totals.requests += 1;
@@ -251,6 +252,19 @@ export function createPerformanceMonitor({
       const id = nextId++;
       activeJobs.set(id, {name: String(name || 'Background job'), startedAt: now()});
       try { return await jobContext.run(String(name || 'Background job'), task); } finally { activeJobs.delete(id); finished('job', String(name || 'Background job')); }
+    },
+
+    /** One route's finished requests since `since` (ms), from its last ROUTE_SAMPLES requests: the speed alarm reads this. */
+    routeWindow(route, since) {
+      const stats = routes.get(route);
+      const recent = stats ? stats.samples.filter((_, index) => stats.times[index] >= since) : [];
+      return {
+        route,
+        count: recent.length,
+        averageMs: recent.length ? round(recent.reduce((total, value) => total + value, 0) / recent.length) : 0,
+        p95Ms: recent.length ? round(percentile(recent, 0.95)) : 0,
+        maxMs: recent.length ? round(Math.max(...recent)) : 0,
+      };
     },
 
     snapshot() {
