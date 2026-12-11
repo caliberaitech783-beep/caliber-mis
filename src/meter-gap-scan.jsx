@@ -16,6 +16,6 @@ export default function ScanMeterGap({token,kind,draft,update,disabled=false}){
  // Sl. No. 8: the previous card's open trip asks for its unloading time here when the scanned card does not begin with it.
  const unloading=kind==='vehicle'?{value:draft?.manualUnloadingTime,onChange:value=>update('manualUnloadingTime',value),trips:draft?.trips,timeMode:draft?.timeMode}:null;
  if(result.error)return <section aria-label="Previous readings"><p role="alert">Previous readings could not be loaded. Retry to check the opening meter gap.</p><button type="button" disabled={disabled} onClick={()=>setRetryAttempt(attempt=>attempt+1)}>Retry previous readings</button></section>;
- if(!draft||!METERS[kind]||!result.key||(!openingGaps(kind,draft,result.previous).length&&!needsManualUnloading(result,unloading)))return null;
+ if(!draft||!METERS[kind]||!result.key||(!openingGaps(kind,draft,result.previous).length&&!Object.keys(result.unknown||{}).length&&!needsManualUnloading(result,unloading)))return null;
  return <PreviousReadings result={result} meters={METERS[kind]} values={draft} onUse={update} disabled={disabled} gap={{kind,reasons:list.reasons,value:draft.meterGapReasons,onChange:value=>update('meterGapReasons',value)}} unloading={unloading}/>;
 }

@@ -15,7 +15,7 @@ import {activeBookReader} from '../../shared/active-log-books.mjs';
 // neighbour too, ordered by its first trip time; a later sheet of the same printed card is the same card, not a
 // neighbour. The vehicle is locked while its card is judged and saved, so two saves at once cannot both pass.
 import {markedOrder} from '../../shared/shift-card-order.mjs';
-import {sameReadingCard} from '../../shared/previous-readings.mjs';
+import {sameReadingCard,knownClosing} from '../../shared/previous-readings.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {SHIFT_ORDER} from '../../shared/meter-continuity-report.mjs';
 import {newRulesApply} from '../../shared/duty-date-rules.mjs';
@@ -81,7 +81,7 @@ export function meterContinuityIssues(data,{previous,next},{waived=new Set(),rea
  for(const [meter,label,allowed,unit] of meters){
   if(waived.has(meter))continue;
   const opening=number(data['opening'+meter]),closing=number(data['closing'+meter]);
-  const before=previous?number(previous.data['closing'+meter]):null,after=next?number(next.data['opening'+meter]):null;
+  const before=previous?knownClosing('vehicle',previous.data,meter,'closing'+meter):null,after=next?number(next.data['opening'+meter]):null;
   const over=(a,b)=>Math.abs(units(a)-units(b))>units(allowed);
   if(opening!==null&&before!==null&&over(opening,before)){
    const difference=(units(opening)-units(before))/1000,overLimit=Math.abs(units(difference))>units(gapLimit(meter));

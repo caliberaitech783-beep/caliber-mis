@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {CorrectionCard} from './request-corrections.jsx';
+import {createLazyFeature} from './lazy-feature.jsx';
 import {startVisiblePoll} from './visible-poll.mjs';
 import './returned-correction-gate.css';
+const CorrectionCard=createLazyFeature(()=>import('./request-corrections.jsx'),module=>module.CorrectionCard,{loadingLabel:'Loading correction…'});
 
 function EvidenceDialog({title,close,children}){
   return <section className="returned-correction-evidence" role="dialog" aria-label={title}><header className="mis-popup-close-header"><h3>{title}</h3><button type="button" onClick={close} className="mis-popup-close">× Close</button></header>{children}</section>;
@@ -24,7 +25,6 @@ export default function ReturnedCorrectionGate({token}){
       return pending;
     };
     reload.current=async()=>{if(pending)await pending;return load();};
-    void load();
     const stop=startVisiblePoll(load,30000);
     return ()=>{active=false;stop();reload.current=async()=>{};};
   },[token]);

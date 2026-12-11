@@ -9,8 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,arrearMonth,monthsBetween,readMasterSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
-import {createSalary,registerSalary} from '../server/routes/salary.mjs';
+import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,arrearMonth,monthsBetween,readMasterSheet,readBankSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {createSalary,registerSalary,SALARY_SCHEMA} from '../server/routes/salary.mjs';
 import express from 'express';
 import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -185,6 +185,57 @@ test('a salary master line is checked; an Excel with one bad line saves nothing'
  assert.match(checkAdjustment({otherDeduction:500}).error,/remark/);
  assert.match(checkAdjustment({otherIncome:-5,remark:'x y z'}).error,/whole rupees/);
  assert.deepEqual(checkAdjustment({}),{otherIncome:0,otherDeduction:0,salaryAdvance:0,loanAdvance:0,remark:''});
+});
+
+test('bank-only Excel accepts the HR workbook layouts, joins by employee ID and refuses conflicting duplicates',()=>{
+ const rows=[[],[],[1,'CMLL20748','','','BANTU BIYAR','UBIN0539171','391702010111784','45638361481','','UNION BANK OF INDIA'],
+  [2,'CMPL16752','','','GUDDU YADAV','SBIN0003767','45714369610','110158644260','','STATE BANK OF INDIA'],
+  ['', 'CMPL20759','UNION BANK OF INDIA','650302010006425','UBIN0565032'],
+  ['', 'CMPL20748','UNION BANK OF INDIA','391702010111784','UBIN0539171']];
+ const sheet=readBankSheet(rows);
+ assert.deepEqual(sheet.goodLines.map(line=>[line.number,line.accountNo,line.ifsc,line.bankName]),[
+  ['20748','391702010111784','UBIN0539171','UNION BANK OF INDIA'],
+  ['16752','45714369610','SBIN0003767','STATE BANK OF INDIA'],
+  ['20759','650302010006425','UBIN0565032','UNION BANK OF INDIA']]);
+ assert.equal(sheet.problems.length,0,'an identical duplicate is one employee-wise update');
+ const headed=readBankSheet([['Employee ID','Bank Name','Account Number','IFSC Code'],['CMPL42','Axis Bank',"'001234567890",'UTIB0000123']]);
+ assert.deepEqual(headed.lines[0],{number:'42',bankName:'Axis Bank',accountNo:'001234567890',ifsc:'UTIB0000123',line:2,employeeId:'CMPL42'});
+ const conflict=readBankSheet([['Employee ID','Bank','Account No.','IFSC'],['CMPL42','Axis Bank','001234567890','UTIB0000123'],['CMPL42','Axis Bank','999999999999','UTIB0000123']]);
+ assert.deepEqual([conflict.lines.length,conflict.problems.length],[0,1]);
+});
+
+test('bank import changes only employee name and the three bank fields',async t=>{
+ const {db,salary,office}=await fixture();t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:MASTER,user:office});
+ const before=(await db.query("SELECT * FROM mis_salary_master WHERE employee_number='8812'")).rows[0];
+ assert.deepEqual(await salary.bankSave({site:'Majri OC',lines:[{employeeId:'CMPL8812',bankName:'Axis Bank',accountNo:'001234567890',ifsc:'UTIB0000123'}],user:office}),{site:'Majri OC',saved:1,changed:1,unchanged:0});
+ const after=(await db.query("SELECT * FROM mis_salary_master WHERE employee_number='8812'")).rows[0];
+ const allowed=new Set(['employee_name','bank_name','account_no','ifsc','bank_imported','updated_by','updated_name','updated_at']);
+ for(const key of Object.keys(before))if(!allowed.has(key))assert.deepEqual(after[key],before[key],key);
+ assert.deepEqual([after.bank_name,after.account_no,after.ifsc],['Axis Bank','001234567890','UTIB0000123']);
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office})).lines.find(line=>line.number==='8812').accountNo,'001234567890');
+ const log=(await db.query("SELECT source,after->>'accountNo' AS account FROM mis_salary_master_log WHERE employee_number='8812' ORDER BY id DESC LIMIT 1")).rows[0];
+ assert.deepEqual(log,{source:'bank import',account:'001234567890'});
+});
+
+test('imported bank details stay when HR Pulse holds other ones, and an earlier import is put back',async t=>{
+ const hrBank={bankName:'HR Bank',accountNo:'111111111111',ifsc:'SBIN0000001'};
+ let hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C',...hrBank},{number:'2602',scheme:'HPC',skill:'B',...hrBank}]};
+ const {db,salary,clock,office}=await fixture({hrDetails:async()=>hrAnswer});t.after(()=>db.close());
+ const master=async n=>(await salary.masterList({site:'Majri OC',user:office})).people.find(p=>p.number===n).master;
+ assert.deepEqual([(await master('8812')).origin,(await master('8812')).accountNo],['hr','111111111111']);
+ await salary.bankSave({site:'Majri OC',lines:[{employeeId:'CMPL8812',bankName:'Axis Bank',accountNo:'001234567890',ifsc:'UTIB0000123'}],user:office});
+ const imported=['Axis Bank','001234567890','UTIB0000123'],held=async n=>{const m=await master(n);return [m.bankName,m.accountNo,m.ifsc];};
+ // HR Pulse is read again and changes the rest of the line: the line follows, the imported bank stays.
+ hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'D',...hrBank},{number:'2602',scheme:'HPC',skill:'B',...hrBank}]};clock.now+=11*60_000;
+ assert.deepEqual(await held('8812'),imported);
+ assert.equal((await master('8812')).skill,'D');
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office})).lines.find(l=>l.number==='8812').accountNo,'001234567890');
+ assert.deepEqual(await held('2602'),['HR Bank','111111111111','SBIN0000001'],'a line nothing was imported for follows HR Pulse');
+ // An import saved before the mark existed, already replaced by HR Pulse's details.
+ await db.query("UPDATE mis_salary_master SET bank_imported=FALSE,bank_name='HR Bank',account_no='111111111111',ifsc='SBIN0000001' WHERE employee_number='8812'");
+ await db.exec(SALARY_SCHEMA);
+ assert.deepEqual(await held('8812'),imported);
 });
 
 test('salary master by dropdown: scheme, category and PT state picked on the line; the rest of the line is kept',()=>{
@@ -398,18 +449,18 @@ test('Salary Processing: every login may open the page, the routes check the rol
  assert.equal(misPageAllowed(login(['Reports']),'Other Income & Deductions','desktop'),true);
  const allowed=(method,path)=>misRequestAllowed(login(['Reports']),{method,path});
  for(const path of ['/api/salary','/api/salary/master','/api/salary/adjustments','/api/salary/calculate','/api/salary/run','/api/salary/statutory'])assert.equal(allowed('GET',path),true,path);
- for(const path of ['/api/salary/master','/api/salary/adjustments','/api/salary/save'])assert.equal(allowed('POST',path),true,path);
+ for(const path of ['/api/salary/master','/api/salary/master/bank','/api/salary/adjustments','/api/salary/save'])assert.equal(allowed('POST',path),true,path);
  assert.equal(allowed('POST','/api/salary/calculate'),false);
  assert.equal(allowed('DELETE','/api/salary/master'),false);
  const routes={},add=method=>(path,...steps)=>{routes[method+' '+path]=steps;};
  const requireSession=()=>{},seen=[];
  registerSalary({get:add('GET'),post:add('POST')},{requireSession,isAdministrator:session=>session.login==='mis.admin',
   salary:{masterClassification:async(site,numbers)=>{seen.push({site,numbers});return [{number:'42',scheme:'FIX',skill:'B'}];},
-   calculate:async input=>{seen.push(input);return {lines:[]};},masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
+   calculate:async input=>{seen.push(input);return {lines:[]};},bankSave:async()=>({site:'Majri OC',saved:1,changed:1,unchanged:0}),masterSave:async()=>{throw Object.assign(new Error('2 lines have a problem. Nothing was saved.'),{status:400,problems:[{line:3,employeeId:'CMPL1',problem:'x'}]});}}});
  const classification='GET /api/integrations/hr/salary-classification';
  const classificationSteps=routes[classification];
  delete routes[classification];
- assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/other-adjustments','POST /api/salary/other-adjustments/bulk','POST /api/salary/other-adjustments/delete','POST /api/salary/other-adjustments/delete-site','POST /api/salary/rules','POST /api/salary/save']);
+ assert.deepEqual(Object.keys(routes).sort(),['GET /api/salary','GET /api/salary/adjustments','GET /api/salary/arrears','GET /api/salary/calculate','GET /api/salary/master','GET /api/salary/readiness','GET /api/salary/rules','GET /api/salary/run','GET /api/salary/statutory','POST /api/salary/adjustments','POST /api/salary/arrears','POST /api/salary/delete','POST /api/salary/master','POST /api/salary/master/bank','POST /api/salary/other-adjustments','POST /api/salary/other-adjustments/bulk','POST /api/salary/other-adjustments/delete','POST /api/salary/other-adjustments/delete-site','POST /api/salary/rules','POST /api/salary/save']);
  for(const steps of Object.values(routes))assert.equal(steps[0],requireSession);
  // Every salary route the page calls passes the MIS menu check (30 Nov 2026: rules, arrears and delete had been left off).
  for(const key of Object.keys(routes)){const [method,path]=key.split(' ');assert.equal(allowed(method,path),true,key);}
@@ -532,6 +583,7 @@ test('the salary master prompts only for missing employee details; Excel is opti
  assert.match(page,/!r.master\?\.skill/);
  assert.match(page,/key:'origin',label:'From'/);
  assert.match(page,/<summary>Import the salary master from Excel \(optional/);
+ assert.match(page,/<summary>Import employee bank details from Excel<\/summary>/);
  assert.match(source('server/services/hr-employee-sync.mjs'),/salaryDetails:\(\)=>read\('salary-details'\)/);
 });
 

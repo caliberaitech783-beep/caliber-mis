@@ -1640,3 +1640,11 @@ Owner, 10 December 2026: "can we give them nos out of 100", then the steps "1) s
   - Ranked with 5 shifts or more in the dates (half the days when fewer than 10 dates) and at least 50 of the 100 marks judged; the others are listed under "Not ranked" with the reason. With fewer than 400 ranked people the two lists are cut at the middle so nobody is in both.
 - **Drill machines and LMV are not in it yet.** The download (`parts=logbooks`, the ready site-day pieces) carries VLB and ELB cards only, so a category whose machines are entered in DLB or LMV does not show. The rules already take `dlb` and `lmv` records; what is missing is a download that carries them with the hours fields. The notes on the screen say so.
 - **Not built:** the "Change" in rank against earlier dates shown in his sample (it needs a second download), tonnes, fuel, haul distance (a longer haul is not allowed for), ranking across sites. The marks were not tried on real figures before release.
+
+# Previous readings after a card under a meter fault approval (11 December 2026)
+
+Owner: "2nd shift previous hmr and kmr not showing in the 3rd shift opening. Fix this type of issues permanently." This replaces "skipped: a meter under an approved meter fault" of 7 Dec.
+
+- The closing written on a VLB / LMV card under a meter fault approval is the previous closing when it runs forward from that card's opening (24 hours, 250 km; not 0).
+- When it is not, the previous closing is unknown: no older card's closing is offered, filled or compared; the panel names the card and says so (`unknown` in the answer).
+- The VLB save check reads the same function (`knownClosing` in `shared/previous-readings.mjs`), so the screen and the save compare with one figure. `test/previous-readings.test.mjs` checks it.

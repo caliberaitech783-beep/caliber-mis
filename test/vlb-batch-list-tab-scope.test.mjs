@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import {randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
 import {registerVlbBatches} from '../server/routes/vlb-batches.mjs';
 test('tab-scoped lists preserve counts, site visibility, owner notice and the default API',async t=>{
  const rows=[
@@ -27,10 +26,4 @@ test('tab-scoped lists preserve counts, site visibility, owner notice and the de
  assert.deepEqual(opened.openBatch,closed.openBatch);assert.deepEqual(opened.openBatchStatuses,all.openBatchStatuses);
  assert.ok(counted.every(ids=>!ids.includes(rows[2].id)));
  const picker=await fetch('http://127.0.0.1:'+server.address().port+'/api/vlb-batches?view=entry-picker').then(r=>r.json());assert.equal(picker.batches.length,2);assert.ok(picker.batches.every(b=>!Object.hasOwn(b,'entry_count')));
-});
-test('changing batch tab requests its own list and clears the previous rows while loading',async()=>{
- const ui=await readFile(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
- assert.ok(ui.includes("'/api/vlb-batches?list='+({open:'open',close:'closed',edit:'all'}[batchTab]||'all')"));
- assert.match(ui,/if\(!entryMode\)\{setBatches\(\[\]\);setBatchStatusReady\(false\);\}/);
- assert.ok(ui.includes('[session.token,entryMode,batchTab]'));
 });

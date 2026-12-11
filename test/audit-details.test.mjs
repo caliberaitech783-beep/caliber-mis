@@ -343,3 +343,8 @@ test('the real writer: a salary master change refused or saved keeps the site in
   for(const secret of ['33917','ABCDE1234F','100123456789','012345678901','SBIN0001234'])assert.ok(!JSON.stringify(line).includes(secret),`${secret} is not in the Audit Trail`);
  }
 });
+
+
+test('the bank import audit keeps numeric row counts and excludes bank details',()=>{
+ assert.deepEqual(auditDetailsRecord({lines:3,changed:2,accountNo:'123456789012',bankName:'Bank',ifsc:'TEST0001234'},{module:'Salary processing',action:'Import employee bank details'}),{lines:3,changed:2});
+});

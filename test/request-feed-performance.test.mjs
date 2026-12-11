@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {createFeedCache} from '../server/rules/request-feed-cache.mjs';
 
 const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -84,4 +85,26 @@ test('a click never waits for WhatsApp delivery to Meta', () => {
 
   const firstTrip = server.slice(server.indexOf('async function notifyProductionFirstTripPending('), server.indexOf("app.get('/api/tickets',"));
   assert.match(firstTrip, /setImmediate\(\(\)=>\{\s*sendWhatsAppNotifications\(pool,recipients,request\.ref,message,null,\{site:request\.site,purpose:'requestClosed'\}\)/);
+});
+
+
+test('telemetry preserves shared reads while business writes invalidate before and after completion',async()=>{
+ const requestFeedCache=createFeedCache();let middleware;
+ const start=server.indexOf('const requestFeedCache=createFeedCache(');
+ const body=server.slice(server.indexOf('app.use(',start),server.indexOf('const port=Number(',start));
+ runInNewContext(body,{app:{use:handler=>{middleware=handler;}},requestFeedCache});
+ let reads=0;const load=()=>++reads;
+ await requestFeedCache.read(load);
+ for(const path of ['/api/session-heartbeat','/api/user-activity']){
+  let nextCalls=0;
+  middleware({method:'POST',path},{on:()=>assert.fail('telemetry must not attach invalidation')},()=>nextCalls++);
+  assert.equal(nextCalls,1);assert.equal(await requestFeedCache.read(load),1);
+ }
+ for(const [method,path] of [['PATCH','/api/requests/REQ-1'],['POST','/api/user-activity/other'],['PUT','/api/session-heartbeat']]){
+  let finish;
+  middleware({method,path},{on:(event,handler)=>{assert.equal(event,'finish');finish=handler;}},()=>{});
+  const before=reads;assert.equal(await requestFeedCache.read(load),before+1);
+  finish();assert.equal(await requestFeedCache.read(load),before+2);
+ }
+ const before=reads;await requestFeedCache.read(load,'changed-database-revision');assert.equal(reads,before+1);
 });

@@ -136,7 +136,7 @@ export function misRequestAllowed(session,req){
  if(route==='/api/attendance-approval/unlock'||route==='/api/attendance-approval/unlock/verify')return req.method==='POST';
  // Salary processing: the routes themselves check that the login is the site's Office HR, RHR, Director or an MIS administrator.
  if(['/api/salary','/api/salary/calculate','/api/salary/readiness','/api/salary/run','/api/salary/statutory'].includes(route))return read;
- if(route==='/api/salary/master'||route==='/api/salary/adjustments')return read||req.method==='POST';
+ if(route==='/api/salary/master'||route==='/api/salary/master/bank'||route==='/api/salary/adjustments')return read||req.method==='POST';
  if(['/api/salary/other-adjustments','/api/salary/other-adjustments/bulk','/api/salary/other-adjustments/delete','/api/salary/other-adjustments/delete-site'].includes(route))return req.method==='POST';
  if(route==='/api/salary/save')return req.method==='POST';
  // 30 Nov 2026: the owner's MIS login got "This MIS menu is not assigned to your login" on the Designation Salary Rule

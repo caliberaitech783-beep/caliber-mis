@@ -37,6 +37,14 @@ const bindings = { SmartSelect: "select", BreakdownReasonHistory: ({reason}) => 
   ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Eye, EyeOff, ListFilter, RotateCcw, Search };
 const load = (file, extra = {}) => {
   const values = { ...bindings, ...extra };
+  if (file === "oem-breakdown-details") {
+    // The production screen now declares its lazy browser locally. Resolve it
+    // synchronously to the real browser here so grouping/export tests still
+    // render the complete table rather than a Suspense fallback.
+    const browser = values.DashboardRecordBrowser;
+    delete values.DashboardRecordBrowser;
+    values.createLazyFeature = () => browser;
+  }
   values.useColumnPreferences = (table, columns) => values.useState(() => columns.map(column => column.key));
   return new Function(...Object.keys(values), compiled[file])(...Object.values(values));
 };
