@@ -1,36 +1,14 @@
 import {execFileSync} from 'node:child_process';
-import {tailLines} from './slot-configuration-compare.mjs';
+const app=process.env.SCAN_ENGINE_APP;
+if(!app||!/^[a-z0-9-]+$/.test(app))throw Error('Engine app unavailable');
+const az=args=>execFileSync('az',args,{encoding:'utf8',timeout:45000,stdio:['ignore','pipe','pipe']}).trim();
+const hosts=JSON.parse(az(['webapp','show','-g','coalmine-fleet-maintenance-rg','-n',app,'--query','enabledHostNames','-o','json']));
+const scm=hosts.find(host=>/^[a-z0-9-]+\.scm\.(?:[a-z0-9-]+\.)?azurewebsites\.net$/.test(host));
+if(!scm)throw Error('SCM host unavailable');
+const token=az(['account','get-access-token','--resource','https://management.azure.com/','--query','accessToken','-o','tsv']);
+const code="\n(async()=>{\n const root='/home/site/wwwroot',{createRequire}=require('module'),{pathToFileURL}=require('url');\n const req=createRequire(root+'/package.json'),pg=req('pg');\n const {misDatabaseConfig}=await import(pathToFileURL(root+'/server/rules/mis-database-config.mjs').href);\n const db=new pg.Client({...misDatabaseConfig(),connectionTimeoutMillis:10000,application_name:'read-only-ocr-timing-check'});\n const percentile=(a,p)=>{a=a.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?Math.round(a[Math.min(a.length-1,Math.floor((a.length-1)*p))]):null};\n try{\n  await db.connect();await db.query('BEGIN READ ONLY');await db.query(\"SET LOCAL statement_timeout='15000ms'\");\n  console.log(JSON.stringify({readerConfiguration:{model:process.env.MIS_GEMINI_MODEL||'default',recheckModel:process.env.MIS_GEMINI_RECHECK_MODEL||'default',workers:process.env.MIS_SCAN_LANE_CONCURRENCY||'default',intervalMs:process.env.MIS_GEMINI_MIN_INTERVAL_MS||'default'}}));\n  const engines=(await db.query(\"SELECT site_lane,version,reading,read_total,extract(epoch from(now()-beat_at))::int AS heartbeat_age_seconds FROM mis_scan_engines WHERE beat_at>now()-interval '10 minutes' ORDER BY site_lane\")).rows;\n  console.log(JSON.stringify({engines}));\n  const queue=(await db.query(\"SELECT coalesce(b.expected_context->>'location','unknown') AS site,c.status,count(*)::int AS cards,extract(epoch from(now()-min(c.created_at)))::int AS oldest_seconds,min(c.raw_fields->'scanProgress'->>'stage') AS stage FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id WHERE c.status IN('queued','reading') AND c.duplicate_of IS NULL AND c.created_at>now()-interval '3 days' GROUP BY 1,2 ORDER BY 1,2\")).rows;\n  console.log(JSON.stringify({queue}));\n  const rows=(await db.query(\"SELECT coalesce(b.expected_context->>'location','unknown') AS site,c.raw_fields->'scanTiming' AS timing,c.raw_fields->'gemini'->>'model' AS model,c.raw_fields->'gemini'->>'totalElapsedMs' AS gemini_ms,c.raw_fields->'firstScanFieldRecovery'->>'retried' AS rechecked FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id WHERE c.created_at>now()-interval '2 days' AND c.raw_fields ? 'scanTiming' ORDER BY c.created_at DESC LIMIT 2000\")).rows;\n  const groups=new Map();\n  for(const row of rows){const key=row.site+'|'+(row.model||'unknown'),g=groups.get(key)||{site:row.site,model:row.model,count:0,values:{}};g.count++;for(const field of ['queuedMs','firstReadMs','recheckMs','finishMs','totalMs']){if(row.timing?.[field]!==null&&row.timing?.[field]!==undefined)(g.values[field]??=[]).push(Number(row.timing[field]));}groups.set(key,g);}\n  console.log(JSON.stringify({recentTiming:[...groups.values()].map(g=>({site:g.site,model:g.model,cards:g.count,timing:Object.fromEntries(Object.entries(g.values).map(([k,v])=>[k,{medianMs:percentile(v,.5),p95Ms:percentile(v,.95)}]))}))}));\n  await db.query('ROLLBACK');\n }finally{await db.end().catch(()=>{});}\n})().catch(e=>{console.log(JSON.stringify({diagnosticError:e.code||e.name}));process.exitCode=1});\n";
+const response=await fetch('https://'+scm+'/api/command',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({command:"node -e \"eval(Buffer.from('"+Buffer.from(code).toString('base64')+"','base64').toString())\"",dir:'/home/site/wwwroot'}),redirect:'error',signal:AbortSignal.timeout(90000)});
+if(!response.ok)throw Error('Read-only diagnostic HTTP '+response.status);
+const result=await response.json();console.log(result.Output||'No diagnostic output');console.log(JSON.stringify({exitCode:result.ExitCode}));
+if(result.ExitCode)process.exitCode=1;
 
-const app = process.env.SCAN_ENGINE_APP;
-if (!app || !/^[a-z0-9-]+$/.test(app)) throw Error('Scan engine app name is unavailable.');
-const where = ['-g', 'coalmine-fleet-maintenance-rg', '-n', app];
-const az = args => execFileSync('az', args, {
-  encoding: 'utf8', timeout: 45000, stdio: ['ignore', 'pipe', 'pipe']
-}).trim();
-const config = JSON.parse(az(['webapp', 'config', 'show', ...where, '--query',
-  '{runtime:linuxFxVersion,engineEntry:appCommandLine==`"node server/scan-engine.mjs"`,health:healthCheckPath}', '-o', 'json']));
-console.log(config);
-const hosts = JSON.parse(az(['webapp', 'show', ...where, '--query', 'enabledHostNames', '-o', 'json']));
-const scm = hosts.find(host => /^[a-z0-9-]+\.scm\.(?:[a-z0-9-]+\.)?azurewebsites\.net$/.test(host));
-if (!scm) throw Error('Scan engine SCM host is unavailable.');
-const token = az(['account', 'get-access-token', '--resource', 'https://management.azure.com/', '--query', 'accessToken', '-o', 'tsv']);
-async function get(route) {
-  const response = await fetch('https://' + scm + route, {
-    headers: {Authorization: 'Bearer ' + token},
-    redirect: 'error', signal: AbortSignal.timeout(20000)
-  });
-  if (!response.ok) throw Error('SCM returned HTTP ' + response.status + ' for ' + route);
-  return response;
-}
-const files = (await (await get('/api/vfs/LogFiles/')).json())
-  .filter(file => /docker\.log$/i.test(file.name) && !/_scm_/.test(file.name))
-  .sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
-for (const file of [files.find(item => /_default_docker/.test(item.name)), files.find(item => !/_default_docker/.test(item.name))].filter(Boolean)) {
-  console.log(file.name);
-  if (file.size > 8 * 1024 * 1024) continue;
-  const lines = tailLines(await (await get('/api/vfs/LogFiles/' + encodeURIComponent(file.name))).text(), 80, 240);
-  for (const line of lines) {
-    if (/oryx|node_modules|ERR_MODULE|cannot find|container|extract|startup|listening|crash|failed/i.test(line)
-      && !/secret|token|key|password|connection string|postgres:|postgresql:/i.test(line)) console.log(line);
-  }
-}
