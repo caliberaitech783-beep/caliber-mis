@@ -4,12 +4,14 @@
 // the Shift I batch, Night (18:00) in the Shift II batch. A batch in which no drill shift starts needs no DLB card, so
 // Lock DLB passes it straight on. A site that runs 12-hour Day / Night batches takes the drill shift of the same name.
 //
-// Start times come from the site's Shift Master: a Day / Night entry gives the drill start, else Day starts with
+// Jayant drill duties run noon to midnight and midnight to noon. Elsewhere start times come from the site's
+// Shift Master: a Day / Night entry gives the drill start, else Day starts with
 // Shift I and Night 12 hours after Day. The 8-hour windows are the site's Shift I / II / III entries, else the
 // standard 05:00 / 13:00 / 21:00.
 import {canonicalSiteName} from './site-location.mjs';
 import {bookShiftCode,CARD_SHIFTS} from './trip-card-rules.mjs';
 import {DRILL_SHIFT_PERIODS} from './drill-log-book.mjs';
+import {isJayantSite} from './site-shift-hours.mjs';
 
 const DAY=1440;
 const text=value=>String(value??'').trim();
@@ -36,6 +38,7 @@ function siteShifts(shifts=[],site,date){
 
 // Where each 12-hour drill shift of the site starts, in minutes after midnight.
 export function drillShiftStarts(shifts=[],site,date){
+ if(isJayantSite({site}))return {day:720,night:0};
  const own=siteShifts(shifts,site,date);
  const shiftOne=own.get('S1')?.start??minutes(DEFAULT_STARTS.S1);
  const day=own.get('D')?.start??shiftOne;
@@ -44,8 +47,11 @@ export function drillShiftStarts(shifts=[],site,date){
 }
 
 // The 8-hour batch shift (S1 / S2 / S3) running at a minute of the day.
-function eightHourShiftAt(minute,own){
- const windows=['S1','S2','S3'].map(code=>{const row=own.get(code);return {code,start:row?.start??minutes(DEFAULT_STARTS[code]),length:row?.length||480};});
+function eightHourShiftAt(minute,own,site){
+ const windows=['S1','S2','S3'].map(code=>{
+  const row=own.get(code),jayantSecond=code==='S2'&&isJayantSite({site});
+  return {code,start:row?.start??(jayantSecond?720:minutes(DEFAULT_STARTS[code])),length:row?.length||(jayantSecond?540:480)};
+ });
  const offset=row=>(minute-row.start+DAY)%DAY;
  const inside=windows.filter(row=>offset(row)<row.length);
  return (inside.length?inside:windows).sort((a,b)=>offset(a)-offset(b))[0].code;
@@ -55,7 +61,7 @@ function eightHourShiftAt(minute,own){
 export function drillPeriodBatchShift(period,{shifts=[],site,date}={}){
  if(!DRILL_SHIFT_PERIODS.some(row=>row.id===period))return '';
  const starts=drillShiftStarts(shifts,site,date);
- return eightHourShiftAt(starts[period],siteShifts(shifts,site,date));
+ return eightHourShiftAt(starts[period],siteShifts(shifts,site,date),site);
 }
 
 // The drill shifts whose cards go in a batch: the Day / Night shift of the same name for a 12-hour batch, else
