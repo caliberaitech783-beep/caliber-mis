@@ -31,7 +31,7 @@ import {monthRange} from '../../shared/attendance-masters.mjs';
 import {validMonth,monthLabel,salaryLines,OT_PAID} from '../../shared/final-roster.mjs';
 import {readAFormPeople} from '../services/a-form-people-index.mjs';
 import {hrSiteKey,requireHrAttendance} from './hr-attendance-access.mjs';
-import {checkMasterLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
+import {checkMasterLine,checkBankLine,masterProblem,bankProblem,checkAdjustment,salaryLine,salaryTotals,financialYear,pfLine,pfSummary,ecrText,tdsLine,calcNumber,SCHEME_LABEL,
  designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween,SCHEMES,RUN_SCHEME_LABEL,runScheme,personScheme,schemeReadiness} from '../../shared/salary-calc.mjs';
 import {withHrLoans,typedAdvanceRefusal,HR_LOANS_LABEL} from '../../shared/salary-hr-loans.mjs';
 import {withHrIncrementArrear,HR_INCREMENTS_LABEL} from '../../shared/salary-hr-increments.mjs';
@@ -375,6 +375,41 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    }
   });
   return {site:at.site,saved:checked.length,added,changed:checked.length-added};
+ }
+
+ // Bank-only import: Employee ID chooses an existing salary master line. No salary scheme, rate, deduction or
+ // calculation field is accepted from this route, so importing a bank workbook cannot alter payroll figures.
+ async function bankSave({site,lines,user}){
+  const at=place(site);
+  await allow(user,at.site,'prepare');
+  if(!Array.isArray(lines)||!lines.length)throw fail(400,'No bank detail line to save.');
+  if(lines.length>IMPORT_MAX_LINES)throw fail(400,`Save up to ${IMPORT_MAX_LINES.toLocaleString('en-IN')} lines at a time.`);
+  await ensure();
+  const people=await sitePeople(at.siteKey),checked=[],problems=[],seen=new Set();
+  lines.forEach((raw,index)=>{
+   const line=checkBankLine(raw),where=Number(raw?.line)||index+1,id=line.number?'CMPL'+line.number:clean(raw?.employeeId,30)||'(blank)';
+   if(line.error)return problems.push({line:where,employeeId:id,problem:line.error});
+   if(seen.has(line.number))return problems.push({line:where,employeeId:id,problem:'This employee is on two lines. Keep one.'});
+   if(!people.has(line.number))return problems.push({line:where,employeeId:id,problem:`Not an employee of ${at.site} in Employee Master.`});
+   seen.add(line.number);checked.push({...line,line:where});
+  });
+  const before=await readMasters(pool,checked.map(line=>line.number));
+  for(const line of checked)if(!before.has(line.number))problems.push({line:line.line,employeeId:'CMPL'+line.number,problem:'Set this employee’s salary master first; the bank import changes bank details only.'});
+  if(problems.length)throw Object.assign(fail(400,`${problems.length} line${problems.length===1?' has':'s have'} a problem. Nothing was saved.`),{problems:problems.slice(0,200)});
+  const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();let changed=0;
+  await transaction(async client=>{
+   const locked=await readMasters(client,checked.map(line=>line.number));
+   for(const line of checked){
+    const old=locked.get(line.number);
+    if(!old)throw fail(409,`CMPL${line.number} no longer has a salary master line. Nothing was saved.`);
+    const different=old.bankName!==line.bankName||old.accountNo!==line.accountNo||old.ifsc!==line.ifsc;
+    if(different)changed++;
+    await client.query('UPDATE mis_salary_master SET employee_name=$2,bank_name=$3,account_no=$4,ifsc=$5,updated_by=$6,updated_name=$7,updated_at=$8 WHERE employee_number=$1',[line.number,people.get(line.number).name,line.bankName,line.accountNo,line.ifsc,who,label,at_]);
+    const {updatedBy,updatedAt,...was}=old,after={...was,bankName:line.bankName,accountNo:line.accountNo,ifsc:line.ifsc};
+    await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',[line.number,JSON.stringify(was),JSON.stringify(after),'bank import',who,label,at_]);
+   }
+  });
+  return {site:at.site,saved:checked.length,changed,unchanged:checked.length-changed};
  }
 
  // ---- Other income and deductions of the month ----
@@ -775,7 +810,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const note=await settleArrears({site:at.site,month,scheme,ids:[]});
   return note?{...done,hrIncrementsNote:note}:done;
  }
- return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,claimArrears,settleArrears,releaseArrears,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,bankSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,claimArrears,settleArrears,releaseArrears,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -795,6 +830,11 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
  app.post('/api/salary/master',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.masterSave({site:body.site,lines:body.lines,source:body.source,user:user(req)});
   audit(req,body.source==='import'?'Import the salary master':'Change a salary master line',result.site,{lines:result.saved});
+  res.json(result);
+ }));
+ app.post('/api/salary/master/bank',requireSession,wrap(async(req,res)=>{
+  const body=req.body||{},result=await salary.bankSave({site:body.site,lines:body.lines,user:user(req)});
+  audit(req,'Import employee bank details',result.site,{lines:result.saved,changed:result.changed});
   res.json(result);
  }));
  app.get('/api/salary/rules',requireSession,wrap(async(req,res)=>{res.json(await salary.rules({site:req.query.site||'',user:user(req)}));}));
