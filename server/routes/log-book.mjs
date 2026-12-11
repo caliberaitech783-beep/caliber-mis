@@ -86,7 +86,7 @@ import {hrDeputations,withDeputations,dayWorksOf} from '../../shared/hr-deputati
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {activeWorkOrders,workOrderJobTypes,WORK_ORDER_MASTERS,meterRuleIssues,shiftMeterIssues,kmrMeterReplaced,hmrMeterReplaced,normalizeCardShift,CARD_SHIFTS,formatBookNumber,bookShiftCode,matchingWorkOrders,machineLabel,machineSummary,machineDiscrepancies,systemBookDate,latestWorkOrder,interTripGap,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
-import {assignmentWindows,logBookAssignment,applyTransferPortion} from '../../shared/log-book-transfers.mjs';
+import {entryAssignmentWindows as assignmentWindows,logBookAssignment,applyTransferPortion} from '../../shared/log-book-transfers.mjs';
 import {summarizePulseHours} from '../rules/log-book-hours.mjs';
 import {randomUUID} from 'node:crypto';
 import {readSaveHandoverAnswer} from '../../shared/log-book-save-deadline.mjs';

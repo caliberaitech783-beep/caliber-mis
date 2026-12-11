@@ -68,7 +68,7 @@ test('manual and scan validation use the transfer date for a previous site',asyn
 // 16 Nov 2026: a transfer waits about three days for approvals; the destination's pending log books
 // must not fail with "must belong to this location" meanwhile.
 test('a pending transfer lets the destination enter log books from the transfer date',async()=>{
- const {assignmentWindows,logBookAssignment}=await import('../shared/log-book-transfers.mjs');
+ const {entryAssignmentWindows:assignmentWindows,logBookAssignment}=await import('../shared/log-book-transfers.mjs');
  const atSource={id:'42',door:'VPC 52',currentLocation:'Majari'};
  for(const status of ['Awaiting source approval','Awaiting destination MIS verification','Awaiting destination PM acceptance']){
   const pending={...transfer,status};

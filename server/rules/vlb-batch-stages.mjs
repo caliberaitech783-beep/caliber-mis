@@ -1,7 +1,7 @@
 import {normalizedSiteSql,siteSqlSpellings} from '../../shared/site-location-sql.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {dashboardActiveBooks as activeBatchBooks} from './dashboard-active-books.mjs';
-import {assignmentWindows,logBookAssignment} from '../../shared/log-book-transfers.mjs';
+import {entryAssignmentWindows as assignmentWindows,logBookAssignment} from '../../shared/log-book-transfers.mjs';
 import {transferForAsset} from '../../shared/equipment-transfer-history.mjs';
 import {idleShiftHours} from '../../shared/breakdown-hours-source.mjs';
 import {validShiftHours,isJayantSite} from '../../shared/site-shift-hours.mjs';

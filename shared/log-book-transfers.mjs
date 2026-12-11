@@ -8,7 +8,7 @@ export const localTimestamp=value=>new Date(value+19800000).toISOString().slice(
 const clockTime=value=>/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value||'');
 
 // Entry eligibility follows the book date, independent of transfer/approval times.
-export function assignmentWindows(asset,transfers){
+export function entryAssignmentWindows(asset,transfers){
  const moves=transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')).flatMap(t=>{
   const at=indiaDateTimeEpoch(t.transferDate);
   return canonicalSiteName(t.source)&&canonicalSiteName(t.destination)&&canonicalSiteName(t.source)!==canonicalSiteName(t.destination)&&Number.isFinite(at)
@@ -24,6 +24,41 @@ export function assignmentWindows(asset,transfers){
  for(const t of pendingTransfers(asset,transfers)){
   if(!moves.length)windows.push({site:t.source,start:null,end:null,dateOnly:true});
   windows.push({site:t.destination,start:indiaDateTimeEpoch(t.transferDate),end:null,dateOnly:true});
+ }
+ return windows;
+}
+
+// Physical fleet reconciliation retains its exact transfer boundaries.
+export function assignmentWindows(asset,transfers){
+ const moves=transfers.filter(transfer=>transferForAsset(transfer,asset)&&(!transfer.status||transfer.status==="Completed")).flatMap(transfer=>{
+  const {source,destination,transferDate,transferTime,sourceApprovedAt,destinationAcceptedAt,transferEffectiveAt}=transfer;
+  const date=indiaDateTimeEpoch(transferDate);
+  if(!canonicalSiteName(source)||!canonicalSiteName(destination)||canonicalSiteName(source)===canonicalSiteName(destination)||!Number.isFinite(date))return [];
+  // Owner, 16 Nov 2026: the source site enters up to the transfer time, the destination from it.
+  // With no transfer time, the moment the transfer was completed (destination acceptance) on the
+  // transfer date is the cutoff, then the source approval. Date-only imports stay unknown.
+  const sameDay=value=>{const at=indiaDateTimeEpoch(value);return at>=date&&at<date+day?Math.floor(at/1000)*1000:null;};
+  const effective=indiaDateTimeEpoch(transferEffectiveAt);
+  const exact=Number.isFinite(effective)?Math.floor(effective/1000)*1000
+   :clockTime(transferTime)?indiaDateTimeEpoch(transferDate+'T'+transferTime)
+   :sameDay(destinationAcceptedAt)??sameDay(sourceApprovedAt);
+  return [{source,destination,start:exact??date,end:exact??date+day}];
+ }).sort((a,b)=>a.start-b.start||a.end-b.end);
+ if(!moves.some(move=>move.start===move.end))return [];
+ const windows=[];
+ let start=null,unknownStart=false;
+ for(const move of moves){
+  if(start===null||start<move.start)windows.push({site:move.source,start,end:move.start,unknownStart,unknownEnd:move.start!==move.end});
+  start=Math.max(start??move.end,move.end);
+  unknownStart=move.start!==move.end;
+ }
+ windows.push({site:moves.at(-1).destination,start,end:null,unknownStart});
+ // A pending transfer opens its destination from the transfer time (or date); the source, still
+ // the Vehicle Master site, stays open until the transfer completes.
+ for(const transfer of pendingTransfers(asset,transfers)){
+  const effective=indiaDateTimeEpoch(transfer.transferEffectiveAt);
+  const exact=Number.isFinite(effective)?Math.floor(effective/1000)*1000:clockTime(transfer.transferTime)?indiaDateTimeEpoch(transfer.transferDate+'T'+transfer.transferTime):null;
+  windows.push({site:transfer.destination,start:exact??indiaDateTimeEpoch(transfer.transferDate),end:null,unknownStart:exact===null});
  }
  return windows;
 }
@@ -89,7 +124,7 @@ export function applyTransferPortion(data,portion){
 
 export function transferPeriodLabel(asset,draft,shift){
  if(!asset?.transferHistory?.length||!draft.bookDate||!draft.location)return '';
- const windows=assignmentWindows(asset,asset.transferHistory);
+ const windows=entryAssignmentWindows(asset,asset.transferHistory);
  try{
   const portion=logBookAssignment(windows,draft.location,draft.bookDate,shift?.startTime||shift?.start,draft.shiftHours);
   if(!portion?.partial)return '';

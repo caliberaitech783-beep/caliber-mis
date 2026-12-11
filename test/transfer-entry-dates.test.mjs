@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignmentWindows,logBookAssignment,transferPeriodLabel} from '../shared/log-book-transfers.mjs';
+import {entryAssignmentWindows as assignmentWindows,logBookAssignment,transferPeriodLabel} from '../shared/log-book-transfers.mjs';
 const asset={id:'1',currentLocation:'Sasti'};
 const move={equipmentMasterId:'1',source:'Majari',destination:'Sasti',transferDate:'2026-12-10',status:'Completed'};
 test('entry dates include the entire transfer day regardless of time or approvals',()=>{
