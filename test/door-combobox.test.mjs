@@ -49,8 +49,11 @@ test('E51 selector uses entry date at both sites despite later approval',async()
  const records=[{id:'51',door:'E51- MH34BZ5365',kind:'vehicle',site:'Sasti OC',transferHistory:[{equipmentMasterId:'51',source:'Gauri Pauni OC (2nd)',destination:'Sasti OC',transferDate:'2026-12-10',status:'Completed',sourceApprovedAt:'2026-12-11T10:00:00+05:30',destinationAcceptedAt:'2026-12-11T11:20:28+05:30'}]}];
  const find=(node,predicate)=>!React.isValidElement(node)?[]:[...(predicate(node)?[node]:[]),...React.Children.toArray(node.props.children).flatMap(child=>find(child,predicate))];
  const offered=(location,bookDate)=>{state.length=0;const render=()=>{cursor=0;return Component({records,kind:'vehicle',location,bookDate,value:'',onSelect(){}})};find(render(),n=>n.type==='input')[0].props.onFocus();return find(render(),n=>n.props.role==='option').map(n=>n.props.children.props.children);};
+ for(const status of ['Completed','Awaiting source approval','Awaiting destination MIS verification','Awaiting destination PM acceptance']){
+ records[0].site=status==='Completed'?'Sasti OC':'Gauri Pauni OC (2nd)';records[0].transferHistory[0].status=status;
  for(let d=1;d<=10;d++)assert.deepEqual(offered('Gauri Pauni OC (2nd)','2026-12-'+String(d).padStart(2,'0')),['E51- MH34BZ5365']);
  assert.deepEqual(offered('Gauri Pauni OC (2nd)','2026-12-11'),[]);
  assert.deepEqual(offered('Sasti OC','2026-12-09'),[]);
  for(const date of ['2026-12-10','2026-12-11','2027-01-01'])assert.deepEqual(offered('Sasti OC',date),['E51- MH34BZ5365']);
+ }
 });

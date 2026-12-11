@@ -21,8 +21,10 @@ export function entryAssignmentWindows(asset,transfers){
   start=move.at;
  }
  if(moves.length)windows.push({site:moves.at(-1).destination,start,end:null,dateOnly:true});
- for(const t of pendingTransfers(asset,transfers)){
-  if(!moves.length)windows.push({site:t.source,start:null,end:null,dateOnly:true});
+ for(const t of pendingTransfers(asset,transfers).sort((a,b)=>a.transferDate.localeCompare(b.transferDate)).slice(0,1)){
+  const cutoff=indiaDateTimeEpoch(t.transferDate)+day;
+  if(!moves.length)windows.push({site:t.source,start:null,end:cutoff,dateOnly:true});
+  for(const window of windows)if(canonicalSiteName(window.site)===canonicalSiteName(t.source)&&(window.end===null||window.end>cutoff))window.end=cutoff;
   windows.push({site:t.destination,start:indiaDateTimeEpoch(t.transferDate),end:null,dateOnly:true});
  }
  return windows;

@@ -34,7 +34,7 @@ const PENDING=new Set(['Awaiting source approval','Awaiting destination MIS veri
 
 // A transfer waiting for its approvals (often about three days, 16 Nov 2026) leaves the Vehicle
 // Master at the source site while the machine already works at the destination. Such a transfer
-// lets its destination enter log books from the transfer date on; the source keeps its own dates.
+// lets its destination enter from the transfer date; the source ends on that date too.
 export function pendingTransfers(asset={},transfers=[]){
  const current=canonicalSiteName(currentSite(asset));
  if(!current)return [];
@@ -51,7 +51,8 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
  if(confirmed!==null)return confirmed;
  let current=canonicalSiteName(currentSite(asset));
  if(!current)return false;
- if(pendingTransfers(asset,transfers).some(t=>canonicalSiteName(t.destination)===target&&day>=t.transferDate))return true;
+ const pending=pendingTransfers(asset,transfers).sort((a,b)=>a.transferDate.localeCompare(b.transferDate))[0];
+ if(pending&&day>=pending.transferDate)return target===canonicalSiteName(pending.destination)||(day===pending.transferDate&&target===current);
  const history=transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination))
   .sort((a,b)=>b.transferDate.localeCompare(a.transferDate));
  for(const transfer of history){
