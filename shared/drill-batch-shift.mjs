@@ -4,7 +4,7 @@
 // the Shift I batch, Night (18:00) in the Shift II batch. A batch in which no drill shift starts needs no DLB card, so
 // Lock DLB passes it straight on. A site that runs 12-hour Day / Night batches takes the drill shift of the same name.
 //
-// Jayant records both 12-hour drill periods in Shift II. Elsewhere start times come from the site's
+// Jayant and Sasti record both 12-hour drill periods in Shift II. Elsewhere start times come from the site's
 // Shift Master: a Day / Night entry gives the drill start, else Day starts with
 // Shift I and Night 12 hours after Day. The 8-hour windows are the site's Shift I / II / III entries, else the
 // standard 05:00 / 13:00 / 21:00.
@@ -12,6 +12,9 @@ import {canonicalSiteName} from './site-location.mjs';
 import {bookShiftCode,CARD_SHIFTS} from './trip-card-rules.mjs';
 import {DRILL_SHIFT_PERIODS} from './drill-log-book.mjs';
 import {isJayantSite} from './site-shift-hours.mjs';
+
+export const drillUsesShiftB=site=>['jayant ob','sasti ob'].includes(canonicalSiteName(site));
+export const DRILL_SHIFT_B_GUIDANCE='Open Shift II (B) for the same site and date to enter Day or Night DLB.';
 
 const DAY=1440;
 const text=value=>String(value??'').trim();
@@ -57,7 +60,7 @@ function eightHourShiftAt(minute,own){
 // The batch shift a drill shift's card belongs to.
 export function drillPeriodBatchShift(period,{shifts=[],site,date}={}){
  if(!DRILL_SHIFT_PERIODS.some(row=>row.id===period))return '';
- if(isJayantSite({site}))return 'S2';
+ if(drillUsesShiftB(site))return 'S2';
  const starts=drillShiftStarts(shifts,site,date);
  return eightHourShiftAt(starts[period],siteShifts(shifts,site,date));
 }
@@ -66,7 +69,7 @@ export function drillPeriodBatchShift(period,{shifts=[],site,date}={}){
 // every drill shift that starts inside the batch's 8-hour shift. Empty: the batch needs no DLB card.
 export function batchDrillPeriods(batchShift,{shifts=[],site,date}={}){
  const code=bookShiftCode(batchShift);
- if(isJayantSite({site}))return code==='S2'?DRILL_SHIFT_PERIODS.map(row=>row.id):[];
+ if(drillUsesShiftB(site))return code==='S2'?DRILL_SHIFT_PERIODS.map(row=>row.id):[];
  if(code==='D')return ['day'];
  if(code==='N')return ['night'];
  if(!['S1','S2','S3'].includes(code))return [];
@@ -77,7 +80,7 @@ export function batchDrillPeriods(batchShift,{shifts=[],site,date}={}){
 export function drillBatchShiftIssue(period,batchShift,context={}){
  const periods=batchDrillPeriods(batchShift,context);
  if(periods.includes(period))return '';
- if(isJayantSite({site:context.site}))return 'Jayant Day and Night Drill Log Books go in the Shift II (Shift B) batch for this date.';
+ if(drillUsesShiftB(context.site))return DRILL_SHIFT_B_GUIDANCE;
  const code=bookShiftCode(batchShift),starts=drillShiftStarts(context.shifts,context.site,context.date);
  const home=['D','N'].includes(code)?(period==='day'?'D':'N'):drillPeriodBatchShift(period,context);
  const here=BATCH_SHIFT_LABELS[code]||batchShift;

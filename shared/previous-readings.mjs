@@ -14,7 +14,7 @@ import {activeBookReader} from './active-log-books.mjs';
 // missing and the next card would read as a mismatch.
 // Keep this shared browser/server module independent of server-only report and OTP code.
 const SHIFT_ORDER=Object.freeze({S1:1,S2:2,S3:3,D:4,N:5});
-import {isJayantSite} from './site-shift-hours.mjs';
+import {drillUsesShiftB} from './drill-batch-shift.mjs';
 import {bookShiftCode} from './trip-card-rules.mjs';
 import {waivedMeters} from './meter-fault.mjs';
 import {SUGGEST_RUN_LIMIT} from './reading-suggestion.mjs';
@@ -33,7 +33,7 @@ export const PREVIOUS_READINGS_SQL=`SELECT id,book_no,book_date::text AS book_da
   AND ($4::bigint IS NULL OR id<>$4) ORDER BY book_date DESC,id DESC LIMIT 400`;
 
 const number=value=>value===null||value===undefined||String(value).trim()===''||!Number.isFinite(Number(value))?null:Number(value);
-export const readingShift=(data={},kind)=>((kind==='dlb'&&isJayantSite(data))?bookShiftCode(data.shiftPeriod):'')||bookShiftCode(data.bookShiftCode)||bookShiftCode(data.cardShift)||bookShiftCode(data.manualShift)||bookShiftCode(data.shiftName)||bookShiftCode(data.shiftPeriod);
+export const readingShift=(data={},kind)=>((kind==='dlb'&&drillUsesShiftB(data.location||data.site))?bookShiftCode(data.shiftPeriod):'')||bookShiftCode(data.bookShiftCode)||bookShiftCode(data.cardShift)||bookShiftCode(data.manualShift)||bookShiftCode(data.shiftName)||bookShiftCode(data.shiftPeriod);
 const rank=shift=>SHIFT_ORDER[shift]||0;
 
 export const readingCardNumber=(data={},kind='vehicle')=>String(data.cardNumber||data.scanCardNumber||(kind==='equipment'?data.jobCardNo:kind==='dlb'?data.drillCardNo:data.aFormNo)||'').toUpperCase().replace(/[^A-Z0-9]/g,'');

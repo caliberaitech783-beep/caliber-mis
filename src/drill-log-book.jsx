@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {Plus,Save,Trash2} from 'lucide-react';
 import SmartSelect from './smart-select.jsx';
-import {isJayantSite} from '../shared/site-shift-hours.mjs';
+
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {logBookEmployees} from '../shared/log-book-employees.mjs';
 import {matchingWorkOrders} from '../shared/trip-card-rules.mjs';
@@ -11,7 +11,7 @@ import ScanRequestCorrection from './scan-request-correction.jsx';
 import {openingGaps} from '../shared/meter-gap.mjs';
 import {requestCorrectionReviewAllowed} from '../shared/request-correction.mjs';
 import {DRILL_SHIFT_PERIODS,blankDrillBreakdown,drillJobMetrics,fixedDrillJobs,isDrillMachine} from '../shared/drill-log-book.mjs';
-import {BATCH_SHIFT_LABELS,batchDrillPeriods,drillPeriodLabel} from '../shared/drill-batch-shift.mjs';
+import {BATCH_SHIFT_LABELS,DRILL_SHIFT_B_GUIDANCE,batchDrillPeriods,drillPeriodLabel,drillUsesShiftB} from '../shared/drill-batch-shift.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import ActionsTable from './actions-table.jsx';
 import MeterFaultApproval from './meter-fault-approval.jsx';
@@ -48,7 +48,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  // Request correction (shared/request-correction.mjs): offered only while this card has an issue, an opening that does
  // not continue from the rig's previous card. It opens that saved card for correction; the readings are read again after.
  const [correcting,setCorrecting]=useState(false),[corrected,setCorrected]=useState('');
- const previousReadings=usePreviousReadings({token:session.token,kind:'dlb',assetId:form.assetId,bookDate:form.bookDate,location:form.location,shift:(isJayantSite(form)&&bookShiftCode(form.shiftPeriod))||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftCode)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftName)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.name)||bookShiftCode(batch?.shift)||bookShiftCode(form.shiftPeriod),enabled:!initialRecord&&!loading&&!correcting});
+ const previousReadings=usePreviousReadings({token:session.token,kind:'dlb',assetId:form.assetId,bookDate:form.bookDate,location:form.location,shift:(drillUsesShiftB(form.location)&&bookShiftCode(form.shiftPeriod))||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftCode)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.shiftName)||bookShiftCode(shifts.find(row=>String(row.id)===String(form.shiftId))?.name)||bookShiftCode(batch?.shift)||bookShiftCode(form.shiftPeriod),enabled:!initialRecord&&!loading&&!correcting});
  useOpeningFromPrevious(previousReadings,form,(key,value)=>setForm(current=>({...current,[key]:value})),readingMeters.map(meter=>meter.opening));
  const gapReasons=useGapReasons(session.token);
  const jobMetrics=form.jobRows.map(row=>drillJobMetrics(row,compressorRunning));
@@ -62,7 +62,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  return <section className="dlb-page">
   <header className="dlb-title"><div><h1>{initialRecord?'Edit DLB · '+initialRecord.book_no:'Drill Log Book'}</h1><p>{batch?`${batch.name} · DLB open`:'DLB manual entry'} · only drill machines assigned to the selected site are available.</p></div><div>{onExit&&<button type="button" onClick={onExit}>{inlineEdit?'Cancel edit':'Back to batch'}</button>}<strong>Caliber Pulse-II · MIS Workspace</strong></div></header>
   {error&&<p className="dlb-message error" role="alert">{error}</p>}{notice&&<p className="dlb-message success" role="status">{notice}</p>}
-  {batch&&!loading&&!drillPeriods.length&&<p className="dlb-message" role="status">No 12-hour drill shift is assigned to this {BATCH_SHIFT_LABELS[batch.shift]||batch.shift} batch, so it needs no Drill Log Book. Go back to the batch and press Lock DLB.</p>}
+  {batch&&!loading&&!drillPeriods.length&&<p className="dlb-message" role="status">No 12-hour drill shift is assigned to this {BATCH_SHIFT_LABELS[batch.shift]||batch.shift} batch, so it needs no Drill Log Book. {drillUsesShiftB(batch.site)?DRILL_SHIFT_B_GUIDANCE:'Go back to the batch and press Lock DLB.'}</p>}
   <form onSubmit={submit}>
    <div className="dlb-fields">
     <Field label="Location"><input readOnly value={form.location}/></Field>
@@ -72,7 +72,7 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
     <Field label="WO / Contract"><SmartSelect searchable disabled={Boolean(initialRecord)} value={form.workOrderId} onChange={e=>update('workOrderId',e.target.value)}><option value="">Select Work Order</option>{workOrders.map(row=><option key={row.id} value={row.id}>{row.number}</option>)}</SmartSelect></Field>
     <Field label="Employee ID / Caliber ID"><SmartSelect searchable showOverflowValue name="employeeId" aria-label="Employee ID / Caliber ID" required disabled={Boolean(initialRecord)||saving||!form.location} value={form.employeeId} onChange={e=>update('employeeId',e.target.value)}><option value="">Select driver or operator at this location</option>{employees.map(row=><option key={row.id} value={row.id}>{row.lookupLabel}</option>)}</SmartSelect></Field>
     <Field label="Shift"><SmartSelect searchable required disabled={Boolean(initialRecord)} value={form.shiftId} onChange={e=>update('shiftId',e.target.value)}><option value="">Select batch shift</option>{shifts.filter(row=>[row.shiftCode,row.shiftName,row.name].some(value=>bookShiftCode(value)===batch?.shift)).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</SmartSelect></Field>
-    <Field label="Shift Hrs"><select required disabled={Boolean(initialRecord)} value={form.shiftPeriod} onChange={e=>update('shiftPeriod',e.target.value)}>{!drillPeriods.length&&<option value="">No drill shift in this batch</option>}{DRILL_SHIFT_PERIODS.filter(row=>drillPeriods.includes(row.id)).map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select><small>{drillPeriods.length?`${drillPeriods.map(drillPeriodLabel).join(' and ')} · 12-hour DLB entry`:'Open the batch assigned to the drill shift'}</small></Field>
+    <Field label="Shift Hrs"><select required disabled={Boolean(initialRecord)} value={form.shiftPeriod} onChange={e=>update('shiftPeriod',e.target.value)}>{!drillPeriods.length&&<option value="">No drill shift in this batch</option>}{DRILL_SHIFT_PERIODS.filter(row=>drillPeriods.includes(row.id)).map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select><small>{drillPeriods.length?`${drillPeriods.map(drillPeriodLabel).join(' and ')} · 12-hour DLB entry`:drillUsesShiftB(batch?.site)?'Available in Shift II (B)':'Open the batch assigned to the drill shift'}</small></Field>
     <Field label="Drill card NO"><input value={form.drillCardNo} onChange={e=>update('drillCardNo',e.target.value)}/></Field>
    </div>
    <h2>Detail - HMR readings</h2>
