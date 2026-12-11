@@ -55,7 +55,7 @@ test('one OTP from the site PM approves the named meter; the save reads the veri
  const client={query:(q,a)=>db.query(q,a)};
  const approval=await attachMeterFaultApproval(client,{...card,meterFaultApprovalId:asked.data.id});
  assert.deepEqual(waivedMeters({meterFaultApproval:approval}),new Set(['Hmr']));
- await assert.rejects(attachMeterFaultApproval(client,{...card,closingHmr:19675,meterFaultApprovalId:asked.data.id}),/no longer matches this card/);
+ await assert.rejects(attachMeterFaultApproval(client,{...card,closingHmr:19675,meterFaultApprovalId:asked.data.id}),/no longer matches this card.*Closing HMR was .+, now 19675.*Press Remove/);
  await assert.rejects(attachMeterFaultApproval(client,{...card,assetId:'119',meterFaultApprovalId:asked.data.id}),/no longer matches this card/);
  assert.equal(await attachMeterFaultApproval(client,card),null);
 });

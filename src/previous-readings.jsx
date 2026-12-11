@@ -5,6 +5,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import './previous-readings.css';
 import {isUnloadingOnlyTrip} from '../shared/trip-card-rules.mjs';
 import {readingSuggestion} from '../shared/reading-suggestion.mjs';
+import {savedReadingJump} from '../shared/reading-jump.mjs';
 import {openingFills} from '../shared/opening-fill.mjs';
 import {openingGaps,shownGap,gapLimit,gapTolerance,OTHER_REASON,DEFAULT_GAP_REASONS,GAP_REMARK_MIN} from '../shared/meter-gap.mjs';
 
@@ -124,14 +125,16 @@ export default function PreviousReadings({result,meters,values,onUse,door,disabl
    if(!previous)return <li key={meter.opening}><strong>Opening {meter.label}</strong><span>No previous closing is saved.</span></li>;
    const match=same(own,previous.value);
    // Sl. No. 3: the same digits meet the previous closing once the decimal point is moved or a lost leading digit is put back.
-   const read=match||blank(own)?null:readingSuggestion({meter:meter.opening.slice(7),opening:own,closing:values[meter.closing],previousClosing:previous.value});
+   const jump=match||blank(own)?null:savedReadingJump({meter:meter.opening.slice(7),opening:own,cards:result.cards});
+   const read=match||blank(own)||jump?null:readingSuggestion({meter:meter.opening.slice(7),opening:own,closing:values[meter.closing],previousClosing:previous.value});
    return <li key={meter.opening} className={blank(own)?undefined:match?'previous-readings-match':'previous-readings-mismatch'}>
     <strong>Opening {meter.label}</strong><span>On this card: {shown(own)}</span><span>Previous closing: {shown(previous.value)} ({previous.bookNo})</span>
     {blank(own)?<span>Not entered</span>:match?<span>Matches</span>:<span role="alert">Does not match</span>}
-    {gap&&!blank(own)&&!match&&(gaps.find(line=>line.field===meter.opening)?<GapReason line={gaps.find(line=>line.field===meter.opening)} gap={gap} disabled={disabled}/>:<span>Within {gapTolerance('Kmr')} km: no reason needed</span>)}
+    {jump&&<span className="previous-readings-jump" role="alert">The saved cards may be wrong, not this one: {jump.card.bookNo} opened at {shown(jump.to)} although {jump.before.bookNo} closed at {shown(jump.from)}, and this card continues from the earlier figures. Check the paper of {jump.card.bookNo} and the cards saved after it, and correct them first, oldest first.</span>}
+    {gap&&!blank(own)&&!match&&!jump&&(gaps.find(line=>line.field===meter.opening)?<GapReason line={gaps.find(line=>line.field===meter.opening)} gap={gap} disabled={disabled}/>:<span>Within {gapTolerance('Kmr')} km: no reason needed</span>)}
     {read&&<span className="previous-readings-suggestion" role="status">Possibly read wrongly from the card: with {read.how}, the opening is {read.opening}{read.closing?' and the closing '+read.closing:''}. Check the card.</span>}
     {read&&!disabled&&<button type="button" onClick={()=>{onUse(meter.opening,read.opening);if(read.closing)onUse(meter.closing,read.closing);}}>Use {read.opening}{read.closing?' and '+read.closing:''} (as on the card)</button>}
-    {!match&&!disabled&&<button type="button" onClick={()=>onUse(meter.opening,String(previous.value))}>Use {shown(previous.value)} as opening</button>}
+    {!match&&!jump&&!disabled&&<button type="button" onClick={()=>onUse(meter.opening,String(previous.value))}>Use {shown(previous.value)} as opening</button>}
    </li>;
   })}</ul></>}
  </section>;
