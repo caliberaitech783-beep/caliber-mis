@@ -1,0 +1,3 @@
+/* Pulse-II page shown inside HR Pulse (hr-embed.mjs): the page alone, full width, no Pulse-II sidebar or top bar. */
+.app.erp-shell.hr-pulse-embed>main.content{margin:0!important;width:100%!important}
+.app.erp-shell.hr-pulse-embed .body{padding:12px!important}

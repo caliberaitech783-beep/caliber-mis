@@ -25,6 +25,9 @@ import LogBookModeChoice from './log-book-mode-choice.jsx';
 import VlbBatchApprovals from './vlb-batch-approvals.jsx';
 import {rememberVlbEntryBatch} from './vlb-entry-context.mjs';
 import {requestedMisPage,misPageUrl} from './mis-navigation.mjs';
+import {inHrPulse,hrPulsePage,hrPulseAllows} from './hr-embed.mjs';
+import './hr-embed.css';
+const hrPulseEmbed=inHrPulse();
 import ErpMasters from './erp-masters.jsx';
 import {reportPortalTarget,sameReportView} from './report-portal-target.mjs';
 import BdmsAssistant from './bdms-assistant.jsx';
@@ -11912,6 +11915,7 @@ function App() {
   } : null;
   const selectMenu = (name) => {
     if (name === "Report Setting") name = "Reports";
+    if (!hrPulseAllows(name,hrPulseEmbed)) return;
     if (adminOnlyPages.has(name) && !isAdministrator && !(name==='User Sessions'&&canViewUserSessions(session))) return;
     if ((session?.role === "super"||["HR User","HR Manager"].includes(session?.assignedRole)) && !canOpenAdminPage(name)) return;
     window.history.replaceState(null,"",misPageUrl(window.location.href,name));
@@ -12361,12 +12365,14 @@ function App() {
         {globalVehicleHistoryDialog}
       </RequestShiftProvider>
     );
+  // Inside HR Pulse (hr-embed.mjs) the roster and salary pages are shown alone, without Pulse-II's sidebar and top bar.
+  const hrPulseBare=hrPulseEmbed&&hrPulsePage(active);
   return (
-    <RequestShiftProvider token={session.token} requests={requests}><div className={`app erp-shell${sidebarClosed||sidebarAuto?" sidebar-hidden":""}`}>
-      {sidebarAuto&&!sidebarPeek&&<div className="erp-sidebar-edge" aria-hidden="true" onMouseEnter={()=>setSidebarPeek(true)}/>}
+    <RequestShiftProvider token={session.token} requests={requests}><div className={`app erp-shell${sidebarClosed||sidebarAuto?" sidebar-hidden":""}${hrPulseBare?" hr-pulse-embed":""}`}>
+      {!hrPulseBare&&sidebarAuto&&!sidebarPeek&&<div className="erp-sidebar-edge" aria-hidden="true" onMouseEnter={()=>setSidebarPeek(true)}/>}
 
 
-      <ErpSidebar
+      {!hrPulseBare&&<ErpSidebar
         hidden={sidebarClosed}
         autoHide={sidebarAuto}
         onAutoHide={()=>changeSidebarAuto(!sidebarAuto)}
@@ -12392,9 +12398,9 @@ function App() {
         session={session}
         profileLocation={profileLocation}
         activeReportCategory={activeReportCategory}
-      />
+      />}
       <main className="content">
-        <div className="top" ref={topBarRef}>
+        {!hrPulseBare&&<div className="top" ref={topBarRef}>
           <button id="erp-sidebar-toggle" type="button" className="erp-sidebar-toggle" aria-label={sidebarClosed?"Show sidebar":"Hide sidebar"} aria-expanded={!sidebarClosed} aria-controls="admin-primary-navigation" title={sidebarClosed?"Show menu":"Hide menu"} onClick={()=>sidebarAuto?setSidebarPeek(!sidebarPeek):changeSidebarHidden(!sidebarHidden)}><Menu/><span>{sidebarClosed?"Show menu":"Hide menu"}</span></button>
           <button type="button" className="menubtn" aria-label={menu ? "Close navigation menu" : "Open navigation menu"} aria-expanded={menu} aria-controls="admin-primary-navigation" onClick={() => {if(sidebarAuto)setSidebarPeek(true);else if(sidebarHidden){setSidebarHidden(false);try{localStorage.setItem("caliberSidebarHidden","false");}catch{}}setMenu(!menu);}}>
             <Menu />
@@ -12425,7 +12431,7 @@ function App() {
             <DownloadHistoryButton session={session} />
             <NotificationBell session={session} onOpenEntry={(target) => selectMenu(target?.kind === "cdir-deletion" ? "Record Deletion Approvals" : target?.kind === "employee-transfer" ? "Employee Transfer" : target?.kind === "ticket" ? "Tickets" : target?.kind === "transfer" ? "Vehicle transfers" : adminPermissions.adminLevel === "Manager" ? "Dashboard" : "Breakdown master")} />
           </div>
-        </div>
+        </div>}
         <div className="body">
           <React.Fragment key={`page-open-${pageOpenCount}`}>{adminPageContent}</React.Fragment>
         </div>
