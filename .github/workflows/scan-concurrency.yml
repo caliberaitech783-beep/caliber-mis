@@ -27,11 +27,14 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$ENGINE_APP"
-          plan="$(az webapp show -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query serverFarmId -o tsv)"
+          plan="$(az webapp show -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query appServicePlanId -o tsv)"
           echo "PLAN_ID=$plan" >> "$GITHUB_ENV"
-          az appservice plan show --ids "$plan" --query '{tier:sku.tier,size:sku.name,instances:sku.capacity}' -o json
+          az resource show --ids "$plan" --query '{tier:sku.tier,size:sku.name,instances:sku.capacity}' -o json
           az webapp config appsettings list -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query "[?name=='MIS_SCAN_LANE_CONCURRENCY'].{name:name,value:value}" -o json
-          az webapp config appsettings set -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --settings MIS_SCAN_LANE_CONCURRENCY=10 --only-show-errors --output none
+          current="$(az webapp config appsettings list -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query "[?name=='MIS_SCAN_LANE_CONCURRENCY'].value | [0]" -o tsv)"
+          if [[ "$current" != 10 ]]; then
+            az webapp config appsettings set -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --settings MIS_SCAN_LANE_CONCURRENCY=10 --only-show-errors --output none
+          fi
           az webapp config appsettings list -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query "[?name=='MIS_SCAN_LANE_CONCURRENCY'].{name:name,value:value}" -o json
       - name: Monitor engines for five minutes
         shell: bash
@@ -46,6 +49,7 @@ jobs:
           done
           az monitor metrics list --resource "$PLAN_ID" --metric CpuPercentage MemoryPercentage --interval PT1M --aggregation Average Maximum --offset 10m --query 'value[].{metric:name.value,series:timeseries[].data}' -o json
       - name: Read queue and actual runtime configuration
+        if: always()
         env:
           SCAN_ENGINE_APP: ${{ vars.SCAN_ENGINE_APP }}
         run: node scripts/probe-scan-engine-startup.mjs
