@@ -73,7 +73,9 @@ async function visible(client,id,req){
  if(!batch||!siteAllowed(req.logBookScope,batch.site))fail('Batch is unavailable.',404);
  return batch;
 }
-async function details(client,batch,req){
+// kept: the page is being read outside a transaction (readBatchPage), so the Equipment master may come from the
+// copy kept per master-data revision. A page built inside an action's transaction reads the master there.
+async function details(client,batch,req,{kept=false}={}){
  // The card's revision is read from the card itself, not from the stored snapshot. A change that
  // does not pass through the card form (Pulse BD hours repair, 18 Nov 2026) raised the card's
  // revision and left the snapshot's behind, so every later save from the batch was refused with
@@ -93,7 +95,7 @@ async function details(client,batch,req){
  // An open batch never freezes by itself (owner, 19 Nov 2026): a batch reopened under the
  // retired PM-approval pause stays open until it is closed.
  const trialExpired=false;
- const assets=twoStageEnabled()?await equipmentAssets(client):undefined;
+ const assets=twoStageEnabled()?await equipmentAssets(client,{kept}):undefined;
  const lmvRecords=await batchLmvRecords(client,batch);
  const pulseRows=await req.readCoveragePulse?.();
  const stageInfo=await stageDetails(client,batch,{assets,vlbCards:records,lmvRecords,pulseRows,tripCardRecords:records.filter(record=>siteAllowed(req.logBookScope,record.site||record.data?.location))});
@@ -191,7 +193,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   return transaction(async client=>fn(client,await visible(client,req.params.id,req)),scope);
  };
  // The batch as its page reads it, on one pooled connection outside any transaction.
- const readBatchPage=async(req,build=details)=>{const db=await pool.connect();try{return await build(db,await visible(db,req.params.id,req),req);}finally{db.release();}};
+ const readBatchPage=async(req,build=details)=>{const db=await pool.connect();try{return await build(db,await visible(db,req.params.id,req),req,{kept:true});}finally{db.release();}};
  // What a batch action answers with: the batch page, read after the action's commit. Until
  // 23 Nov 2026 the answer was built inside the action's transaction, so Lock VLB, Lock LMV, Close,
  // reopen and a machine entry kept the site, date and shift lock (Unlock VLB: the lock of every

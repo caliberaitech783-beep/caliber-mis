@@ -12,6 +12,7 @@ import {manualEntryShiftIssue} from '../../shared/duty-shift.mjs';
 import {newRulesApplyOn} from '../../shared/duty-date-rules.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {withEquipmentAliases} from '../../shared/equipment-aliases.mjs';
+import {createMasterCache} from '../services/scan-master-cache.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
 import {bookShiftCode} from '../../shared/trip-card-rules.mjs';
 import {splitEquipmentOperatorHmr} from '../../shared/surface-miner-hmr.mjs';
@@ -49,8 +50,14 @@ async function requireStageTurn(client,batch){
 const text=value=>String(value??'').trim();
 const num=value=>{if(value===''||value===undefined||value===null)return null;const n=Number(value);return Number.isFinite(n)?n:null};
 
-export async function equipmentAssets(client){
- const {rows}=await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'");
+// The batch page asks for the whole Equipment master on every refresh, and an open board refreshes every 10 s.
+// With `kept` the list is read once per master-data revision (server/services/scan-master-cache.mjs): one small
+// revision query tells whether the copy in memory is current, and any change to a master makes the next read
+// reload it. Only the page read passes `kept`; the locks and saves read the master inside their own transaction.
+const readBatchPageMasters=createMasterCache();
+export const batchPageMasterStats=()=>readBatchPageMasters.stats();
+export async function equipmentAssets(client,{kept=false}={}){
+ const {rows}=kept&&process.env.MIS_BATCH_PAGE_KEPT_MASTERS!=='false'?await readBatchPageMasters(client,['Equipment master']):await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'");
  return withEquipmentAliases(client,rows.map(r=>({...r.record_data,id:String(r.id)})));
 }
 async function shiftMasterFor(client,site,shiftCode){
