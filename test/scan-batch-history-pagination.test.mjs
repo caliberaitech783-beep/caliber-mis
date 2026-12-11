@@ -6,7 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 test('scanner can find a selected batch entry behind newer dates and a full same-date page',async()=>{
  const route=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
  const sql=route.match(/Invalid batch history date[^\n]+(?:pool|activeBookReader\(pool\))\.query\(`([^`]+)`/)[1]
-  .replace("${operationalScanSql('c')}",'TRUE');
+  .replace("${operationalScanSql('c')}",'TRUE').replace('${ENTRY_LIST_FILTER}',()=>route.match(/const ENTRY_LIST_FILTER=`([^`]+)`/)[1]);
  const ui=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
  const load=new Function('api','vlbBatch','lmv','kind','sameVlbEntryContext','scanEntryHeading','setBatches',
   'return '+ui.slice(ui.indexOf('const list=async()=>')+11,ui.indexOf(';setBatches(rows);return rows}')+';setBatches(rows);return rows}'.length));
@@ -22,7 +22,7 @@ test('scanner can find a selected batch entry behind newer dates and a full same
   const api=async path=>{
    const params=new URL(path,'https://example.test').searchParams;
    calls.push(Object.fromEntries(params));
-   const {rows}=await db.query(sql,[['vehicle'],null,Number(params.get('offset')),false,params.get('bookDate')]);
+   const {rows}=await db.query(sql,[['vehicle'],false,params.get('bookDate'),null,Number(params.get('offset'))]);
    return {batches:rows.map(row=>({...row,trip_total:0})),nextOffset:rows.length===100?100:null};
   };
   const entries=await load(api,{report_date:'2026-11-03'},false,'vehicle',(_,context)=>context.cardShift==='S3',
