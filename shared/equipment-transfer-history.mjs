@@ -66,6 +66,7 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
 }
 
 export function assetForSiteOnDate(asset,site,bookDate){
+ if(!date(bookDate)||!canonicalSiteName(site))return asset;
  const masterSite=currentSite(asset);
  const eligible=assetAtSiteOnDate(asset,asset.transferHistory||[],site,bookDate);
  const location=eligible?site:canonicalSiteName(masterSite)===canonicalSiteName(site)?'Unassigned':masterSite;

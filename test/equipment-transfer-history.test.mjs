@@ -98,3 +98,9 @@ test('dated asset projection is safe when manual and scan selectors apply it twi
  assert.equal(assetForSiteOnDate(record,'Gauri Pauni','2026-11-11').site,'Unassigned');
  assert.equal(assetForSiteOnDate(assetForSiteOnDate(record,'Gauri Pauni','2026-11-11'),'Gauri Pauni','2026-11-12').site,'Gauri Pauni');
 });
+
+test('an incomplete review draft keeps master matches until an entry date is selected',()=>{
+ const record={...asset,site:asset.currentLocation,transferHistory:[transfer]};
+ assert.equal(assetForSiteOnDate(record,'Gauri Pauni',''),record);
+ assert.equal(assetForSiteOnDate(record,'','2026-11-12'),record);
+});
