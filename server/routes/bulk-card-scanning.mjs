@@ -63,7 +63,7 @@ import {ignoreScanLoadingWithoutEquipment,CARD_SHIFTS,machineDiscrepancies,bookS
 import {randomUUID,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {sendDeletionOtp} from '../services/deletion-whatsapp.mjs';
 import {deletionPhone} from '../rules/deletion-otp-routing.mjs';
-import {resolveLogBookData,insertLogBook,joinVlbCardSheet} from './log-book.mjs';
+import {resolveLogBookData,insertLogBook,joinVlbCardSheet,employeeCode} from './log-book.mjs';
 import {paperShiftMismatch,paperShiftWindow,tripTimesProveEntryShift,paperShiftKeptNote} from '../rules/scan-paper-shift.mjs';
 import {shiftWindowFor} from '../../shared/trip-exception-rules.mjs';
 import {findVlbSheetTarget} from '../rules/vlb-duplicate-card.mjs';
@@ -601,7 +601,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    const duplicates=await listDuplicateCards(db,batch.id);
    lap('duplicate-list');
    for(const row of rows)decodeScanRow(row);
-   const cards=[],deletedCards=[],validationClient=scanValidationClient(db,{assetIds:rows.map(row=>row.draft?.assetId)});
+   const cards=[],deletedCards=[],validationClient=scanValidationClient(db,{assetIds:rows.map(row=>row.draft?.assetId),preview:process.env.MIS_SCAN_GROUPED_READS==='false'?null:{cards:()=>rows.map(row=>row.draft),employeeCode}});
    const removed=row=>row.raw_fields?.manualDeletion||row.review_note.startsWith('Card deleted manually by user');
    const checked=row=>['review','approved','error'].includes(row.status);
    const fillable=row=>batch.kind==='vehicle'&&row.status==='review'&&!row.checked_at;
