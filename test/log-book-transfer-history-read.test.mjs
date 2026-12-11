@@ -42,3 +42,11 @@ test('the log book options list never fails because Pulse transfer history canno
  const route=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
  assert.match(route,/batchPicker\?\[\]:await readEntryTransfers\(pool,pulseMasterSync,[^\n]*\{allowLocalFallback:true\}\);/);
 });
+
+test('manual save uses stored transfers when Pulse refuses the transfer read',async()=>{
+ const local=[{transferNo:'local',status:'Completed'}];
+ const refused={status:()=>({connected:true}),readTransferHistory:async()=>{throw Object.assign(new Error('Your Pulse account is not authorised to read the requested masters.'),{status:403});}};
+ assert.deepEqual(await readEntryTransfers({},refused,local,{allowLocalFallback:true}),local);
+ const route=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
+ assert.match(route,/const entryTransfers=await readEntryTransfers\(pool,pulseMasterSync,undefined,\{allowLocalFallback:true\}\);/);
+});

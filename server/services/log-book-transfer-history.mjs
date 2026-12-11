@@ -1,6 +1,6 @@
 // The remote read does not import, approve or update any production record.
 export const ENTRY_TRANSFER_WAIT_MS=6000;
-// A list may be shown from the stored transfers, so it never waits long for Pulse. A save does not pass allowLocalFallback.
+// Owner, 11 Dec 2026: the lists and the manual save use the stored transfers when Pulse refuses or is slow.
 const within=(read,ms)=>{let timer;return Promise.race([read,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Pulse transfer history took too long.')),ms);})]).finally(()=>clearTimeout(timer));};
 export async function readEntryTransfers(client,pulseMasterSync,localTransfers,{allowLocalFallback=false,waitMs=ENTRY_TRANSFER_WAIT_MS}={}){
  const local=localTransfers??(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data);
