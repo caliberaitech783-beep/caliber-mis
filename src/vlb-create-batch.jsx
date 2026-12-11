@@ -1,3 +1,4 @@
+import {DRILL_SHIFT_B_GUIDANCE,drillUsesShiftB} from '../shared/drill-batch-shift.mjs';
 import VlbBatchDeletion,{DeletedVlbBatches} from './vlb-batch-deletion.jsx';
 import ShiftCardOrder from './shift-card-order.jsx';
 import BatchHrGate from './batch-hr-gate.jsx';
@@ -341,7 +342,7 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
      {viewed.canUnlockVlb&&<button type="button" disabled={busy} onClick={unlockVlb}>Unlock VLB</button>}
     </div>}
     {stage==='dlb_open'&&<div className="vlb-batch-actions">
-     {Array.isArray(viewed.dlbShifts)&&<p className="vlb-stage-note" role="status">{viewed.dlbShifts.length?`Drill shift of this batch: ${viewed.dlbShifts.map(period=>period==='day'?'Day':'Night').join(' and ')} (12 Hrs). Its Drill Log Book goes here.`:'No 12-hour drill shift is assigned to this batch, so it takes no Drill Log Book.'}</p>}
+     {Array.isArray(viewed.dlbShifts)&&<p className="vlb-stage-note" role="status">{viewed.dlbShifts.length?`Drill shift of this batch: ${viewed.dlbShifts.map(period=>period==='day'?'Day':'Night').join(' and ')} (12 Hrs). Its Drill Log Book goes here.`:drillUsesShiftB(viewed.site)?DRILL_SHIFT_B_GUIDANCE:'No 12-hour drill shift is assigned to this batch, so it takes no Drill Log Book.'}</p>}
      {onDlbEntry&&(!Array.isArray(viewed.dlbShifts)||viewed.dlbShifts.length>0)&&<button type="button" onClick={()=>onDlbEntry(viewed)}>Add Drill Log Book entry</button>}
      <button type="button" className="vlb-approval-primary" disabled={busy||detailLoading||!viewed.canLockDlb} onClick={()=>lockStage('dlb')}>Lock DLB</button>
      {!lockPaused&&<button type="button" disabled>ELB entry · Lock DLB first</button>}
