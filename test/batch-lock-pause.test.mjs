@@ -131,7 +131,7 @@ test('the batch page shows the pause and opens entry in every stage while it run
  const page=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
  assert.match(page,/lockPaused&&!viewed\.closed_at&&viewed\.lockPause\?\.note/);
  assert.match(page,/Close batch \(locks VLB, LMV and DLB\)/);
- assert.match(page,/const lmvList=lmvOpen&&!lockPaused;/);
+ assert.match(page,/const lmvList=lmvOpen&&!lockPaused&&!lmvExcluded;/);
  const route=readFileSync(new URL('../server/routes/vlb-batches.mjs',import.meta.url),'utf8');
  assert.match(route,/if\(twoStageEnabled\(\)&&batchLocksPaused\(\)\)\{\r?\n   if\(batchStage\(batch\)==='vlb_open'\)batch=await lockVlb/);
 });

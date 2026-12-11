@@ -161,7 +161,7 @@ function cardAnswers(records){
 // VLB, ELB and LMV machines, [{book,assetId,status,reason,breakdownHours,...}].
 // pulse: Pulse-II's copy of Pulse's breakdown list and the batch's shift, {rows,window,now,readAt,error}; without it the
 // page says Pulse-1 could not be read and machines are answered by card or by hand only.
-export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],elbFleet=[],elbRecords=[],answers=[],pulse=null}={}){
+export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],elbFleet=[],elbRecords=[],answers=[],pulse=null,includeLmv=true}={}){
  const index=new Map(assets.map(asset=>[String(asset.id),asset]));
  const roster=siteRoster(assets,site);
  const savedFor=book=>new Map(answers.filter(one=>one.book===book).map(one=>[String(one.assetId),one]));
@@ -185,7 +185,7 @@ export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],e
  const books={
   vlb:bookCoverage(COVERAGE_BOOKS[0],roster.vehicle,cardAnswers(vlbRecords),index,savedFor('vlb'),pulseFor(roster.vehicle)),
   elb:bookCoverage(COVERAGE_BOOKS[1],elbRoster,elbAnswers,index,savedFor('elb'),pulseFor(elbRoster)),
-  lmv:bookCoverage(COVERAGE_BOOKS[2],roster.lmv,cardAnswers(lmvRecords),index,savedFor('lmv'),pulseFor(roster.lmv)),
+  ...(includeLmv?{lmv:bookCoverage(COVERAGE_BOOKS[2],roster.lmv,cardAnswers(lmvRecords),index,savedFor('lmv'),pulseFor(roster.lmv))}:{}),
  };
  const warnings=Object.values(books).filter(book=>!book.complete).map(coverageWarning);
  return {mode:'warning',books,complete:!warnings.length,warnings,idleReasons:HAND_ANSWERS,rosterCodes:ROSTER_CODES,answerLabels:ANSWER_LABELS,pulseRead};

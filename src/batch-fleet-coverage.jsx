@@ -71,6 +71,7 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
  if(!coverage||!ReportSection)return null;
  const reasons=coverage.idleReasons||{},labels=coverage.answerLabels||{};
  const books=['vlb','elb','lmv'].map(key=>coverage.books?.[key]).filter(Boolean);
+ const bookLabels=books.map(book=>book.label).join(', ').replace(/, ([^,]+)$/, ' and $1');
  const editable=Boolean(session&&batch&&!batch.closed_at);
  const openBook=(book,view)=>setOpened(now=>{const next={...now};if(next[book]===view)delete next[book];else next[book]=view;return next;});
  const figure=view=>row=>{
@@ -119,10 +120,10 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
  ];
  return <section className="batch-fleet-coverage" aria-label="Machine roster">
   <p className={'logbook-message'+(coverage.complete?'':coverage.mode==='stop'?' batch-coverage-stop':' batch-coverage-warning')} role={coverage.complete?'status':coverage.mode==='stop'?'alert':'status'}>
-   {coverage.complete?'Every VLB, ELB and LMV machine of this site has an answer for this shift (T, BD or ID).':coverageStopNote(coverage.stop)+' '+coverage.warnings.join(' ')}
+   {coverage.complete?'Every '+bookLabels+' machine of this site has an answer for this shift (T, BD or ID).':coverageStopNote(coverage.stop)+' '+coverage.warnings.join(' ')}
   </p>
   {pulseRead&&<p className={'logbook-message'+(pulseRead.ok?'':' batch-coverage-warning')} role="status">
-   {pulseRead.ok?'Breakdown, maintenance and idle are read from Pulse-1 (pulse.cmll.in) for every VLB, ELB and LMV machine'+(time(pulseRead.readAt)?', copy of '+time(pulseRead.readAt):'')+'.':'Pulse-1 could not be read just now ('+pulseRead.error+'): machines in breakdown or idle there are not counted until it is read again.'}
+   {pulseRead.ok?'Breakdown, maintenance and idle are read from Pulse-1 (pulse.cmll.in) for every '+bookLabels+' machine'+(time(pulseRead.readAt)?', copy of '+time(pulseRead.readAt):'')+'.':'Pulse-1 could not be read just now ('+pulseRead.error+'): machines in breakdown or idle there are not counted until it is read again.'}
   </p>}
   <ReportSection key="coverage-books" title={'Step 1 · Machine roster · '+(batch?.name||'')} category="batch-fleet-coverage" rows={books} columns={columns} rowKey={row=>row.book}
    rowClassName={row=>opened[row.book]?'report-row-picked':''} onRowClick={row=>openBook(row.book,opened[row.book]?opened[row.book]:'all')} showSearch={false} recordDateFilter={false} emptyMessage="No machines in the Equipment Master for this site."/>

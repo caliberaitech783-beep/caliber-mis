@@ -4,6 +4,8 @@
 // machine wins over it (shared/batch-fleet-coverage.mjs); nothing here writes a card.
 import {ANSWER_BOOKS,IDLE_REASONS,HAND_ANSWERS,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator} from '../../shared/batch-fleet-coverage.mjs';
 
+import {lmvExcludedFromBatch,LMV_NOT_IN_SHIFT_B} from '../../shared/duty-shift.mjs';
+
 export const BATCH_MACHINE_ANSWER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_batch_machine_answers(
   batch_id UUID NOT NULL REFERENCES mis_vlb_batches(id) ON DELETE CASCADE,asset_id BIGINT NOT NULL,book TEXT NOT NULL CHECK(book IN ('vlb','elb','lmv')),
@@ -31,6 +33,7 @@ export async function readBatchMachineAnswers(client,batch){
 
 async function checkMachine(client,batch,assetId,book){
  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before changing a machine answer.',409);
+ if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
  if(!ANSWER_BOOKS.includes(book))fail('Only a VLB, ELB or LMV machine takes an answer here.',400);
  const asset=(await client.query("SELECT record_data FROM master_records WHERE master_name='Equipment master' AND id=$1",[assetId])).rows[0]?.record_data;
  const issue=answerMachineIssue(asset,{site:batch.site,book});
@@ -70,6 +73,7 @@ export async function saveIdleAnswer(client,batch,assetId,input={},actor){
 export async function saveBulkAnswers(client,batch,input={},actor){
  const book=text(input.book),status=text(input.status),reason=text(input.reason),ids=bulkAssetIds(input.assetIds);
  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before changing a machine answer.',409);
+ if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
  const {rows}=await client.query("SELECT id::text AS id,record_data FROM master_records WHERE master_name='Equipment master' AND id=ANY($1::bigint[])",[ids]);
  const found=new Map(rows.map(row=>[row.id,row.record_data]));
  const refused=ids.map(id=>({id,asset:found.get(id),issue:answerMachineIssue(found.get(id),{site:batch.site,book})})).filter(one=>one.issue);

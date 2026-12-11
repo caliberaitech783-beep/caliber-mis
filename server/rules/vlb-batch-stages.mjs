@@ -24,6 +24,7 @@ import {readBatchStageWait} from './vlb-batch-queue.mjs';
 import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
 import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {batchFleetCoverage} from '../../shared/batch-fleet-coverage.mjs';
+import {lmvExcludedFromBatch} from '../../shared/duty-shift.mjs';
 import {coverageStop,coverageBlockers} from '../../shared/batch-coverage-stop.mjs';
 import {shiftCardGroups,shiftCardOrderStops,shiftCardOrderFrom,orderBlockers,orderIssue} from '../../shared/shift-card-order.mjs';
 import {machineRosterShown} from '../../shared/batch-roster-show.mjs';
@@ -35,7 +36,10 @@ import {readWaitingScans,vlbLockScanBlocker,lmvLockScanBlocker,closeScanBlocker}
 import {isDrillMachine} from '../../shared/drill-log-book.mjs';
 import {misBook} from '../../shared/equipment-kind.mjs';
 import {batchDrillPeriods} from '../../shared/drill-batch-shift.mjs';
-const batchWaitingScans=(client,batch)=>readWaitingScans(client,{site:batch.site,date:batch.report_date,shift:batch.shift});
+async function batchWaitingScans(client,batch){
+ const scans=await readWaitingScans(client,{site:batch.site,date:batch.report_date,shift:batch.shift});
+ return lmvExcludedFromBatch(batch)?scans.filter(scan=>scan.book!=='lmv'):scans;
+}
 
 const fail=batchFail;
 async function requireStageTurn(client,batch){
@@ -95,7 +99,8 @@ async function activeVlbCards(client,batch){
 export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords,fleet,elbRecords,pulseRows}={}){
  assets??=await equipmentAssets(client);
  vlbRecords??=await activeVlbCards(client,batch);
- lmvRecords??=await batchLmvRecords(client,batch);
+ const includeLmv=!lmvExcludedFromBatch(batch);
+ lmvRecords??=includeLmv?await batchLmvRecords(client,batch):[];
  fleet??=batchStage(batch)==='vlb_open'?[]:elbFleetRows(await fleetRows(client,batch),assets,batch);
  elbRecords??=await batchElbRecords(client,batch);
  let pulse={error:pulseRows?.error?String(pulseRows.error.message||pulseRows.error):'Pulse-1 was not read for this page.'};
@@ -104,7 +109,7 @@ export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords
   let hours=null;try{hours=shift?fleetShiftHours(shift):null;}catch{hours=null;}
   pulse={rows:pulseRows.rows,window:shift&&hours?shiftWindow(batch.report_date,shift.startTime||shift.start,hours):null,readAt:mirrorReadAt(pulseRows.rows)};
  }
- const coverage=batchFleetCoverage({assets,site:batch.site,vlbRecords,lmvRecords,elbFleet:fleet,elbRecords,answers:await readBatchMachineAnswers(client,batch),pulse});
+ const coverage=batchFleetCoverage({assets,site:batch.site,vlbRecords,lmvRecords,elbFleet:fleet,elbRecords,includeLmv,answers:await readBatchMachineAnswers(client,batch),pulse});
  const stop=coverageStop(batch);
  return {...coverage,mode:stop.active?'stop':'warning',stop};
 }

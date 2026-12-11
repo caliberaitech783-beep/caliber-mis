@@ -11,7 +11,7 @@ import {registerVlbBatches} from '../server/routes/vlb-batches.mjs';
 import {LOG_BOOK_SCHEMA} from '../server/routes/log-book.mjs';
 import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {batchFleetCoverage,siteRoster,assetCoverageKind,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator,IDLE_REASONS,HAND_ANSWERS,rosterCode} from '../shared/batch-fleet-coverage.mjs';
-import {elbFleetRows} from '../server/rules/vlb-batch-stages.mjs';
+import {elbFleetRows,machineCoverage} from '../server/rules/vlb-batch-stages.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,readBatchMachineAnswers,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../server/rules/batch-machine-answers.mjs';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -348,4 +348,20 @@ test('an open batch drops from its stored ELB list a machine that has left the E
  assert.deepEqual(coverage.books.elb.missing.map(row=>row.door),['EX-1']);
  const source=read('server/rules/vlb-batch-stages.mjs');
  assert.equal(source.split('elbFleetRows(').length-1,3,'the batch page and the coverage both use it');
+});
+
+test('Shift B skips LMV roster and reason writes from December onward',async()=>{
+ const client={query:async()=>{throw new Error('Unexpected database query');}};
+ const batch={site:'Sasti OC',report_date:'2026-12-01',shift:'S2'};
+ const options={assets,vlbRecords:[],fleet:[],elbRecords:[],lmvRecords:[]};
+ const coverage=await machineCoverage({query:async()=>({rows:[]})},batch,options);
+ assert.deepEqual(Object.keys(coverage.books),['vlb','elb']);
+ assert.ok(coverage.warnings.every(warning=>!warning.startsWith('LMV')));
+ for(const other of [{...batch,shift:'S1'},{...batch,shift:'S3'},{...batch,report_date:'2026-11-30'}]){
+  const coverage=await machineCoverage({query:async()=>({rows:[]})},other,options);
+  assert.equal(coverage.books.lmv.total,2);
+ }
+ const answer={book:'lmv',status:'idle',reason:'No operator',assetIds:['6']};
+ await assert.rejects(saveIdleAnswer(client,batch,'6',answer,'tester'),{status:409});
+ await assert.rejects(saveBulkAnswers(client,batch,answer,'tester'),{status:409});
 });

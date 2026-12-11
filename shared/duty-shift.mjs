@@ -69,6 +69,7 @@ const cardBatchShift=(data={})=>bookShiftCode(data.bookShiftCode)||bookShiftCode
 const dayNightLabels=(data={})=>[...new Set([data.manualShift,data.bookShiftCode,data.cardShift,data.shiftName].map(bookShiftCode).filter(code=>TWELVE_HOUR_CODES.includes(code)))];
 // The LMV shift a batch takes: 'day' (Shift A or Day batch), 'night' (Shift C or Night batch), '' (Shift B: none).
 export const lmvBatchDuty=batchShift=>({S1:'day',D:'day',S3:'night',N:'night'})[bookShiftCode(batchShift)]||'';
+export const lmvExcludedFromBatch=({report_date,book_date,shift}={})=>newRulesApplyOn(report_date||book_date)&&bookShiftCode(shift)==='S2';
 export function strictShiftIssue({kind,bookDate,data={},saved=null,flexibleHours=false}={}){
  if(!newRulesApplyOn(bookDate))return '';
  if(kind==='vehicle'||kind==='equipment'){
@@ -80,7 +81,7 @@ export function strictShiftIssue({kind,bookDate,data={},saved=null,flexibleHours
  if(kind!=='lmv')return '';
  const duty=cardDutyShift(data),batch=cardBatchShift(data);
  if(saved&&!duty.conflict&&cardDutyShift(saved).code===duty.code&&cardBatchShift(saved)===batch)return '';
- if(batch==='S2')return LMV_NOT_IN_SHIFT_B;
+ if(lmvExcludedFromBatch({book_date:bookDate,shift:batch}))return LMV_NOT_IN_SHIFT_B;
  const need=lmvBatchDuty(batch);
  if(!need)return LMV_DAY_OR_NIGHT;
  if(duty.code===(need==='day'?'D':'N'))return '';
