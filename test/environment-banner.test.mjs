@@ -38,7 +38,7 @@ test('the server reports the label read-only on /api/app-version and /api/health
   assert.match(server,/status:'ok',database:'connected',databaseTime:result\.rows\[0\]\.database_time,commit:deploymentSha,scheduledJobsEnabled,environmentLabel,/);
   assert.match(server,/\{status:'degraded',database:'disconnected',error:databaseError,environmentLabel\}/);
   const uses=server.split('\n').filter(line=>/\benvironmentLabel\b/.test(line));
-  assert.equal(uses.length,4,'read once, reported in three responses, nothing else:\n'+uses.join('\n'));
+  assert.equal(uses.length,5,'read once, reported in four responses, nothing else:\n'+uses.join('\n'));
   // Only shared/environment-label.mjs reads the setting, so no other runtime code can branch on it (comments may name it).
   const reads=/\benv\??\.MIS_ENVIRONMENT_LABEL|\[\s*['"]MIS_ENVIRONMENT_LABEL['"]\s*\]|getenv\(\s*['"]MIS_ENVIRONMENT_LABEL/;
   const readers=[];

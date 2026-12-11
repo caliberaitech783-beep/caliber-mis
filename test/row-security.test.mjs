@@ -53,6 +53,9 @@ test('the request scope is set once per connection, reset for trusted callers an
  const request=(scope,task)=>new Promise((resolve,reject)=>rowSecurityContext({securitySession:{login:'user'},scope},null,()=>Promise.resolve().then(task).then(resolve,reject)));
  const statements=async task=>{sent.length=0;const result=await task();return {result,statements:[...sent]};};
  const isScope=text=>/set_config\('mis\.request_scope'/.test(text);
+ const migrationSent=[];const restartNative={query:native.query,connect:async()=>({query:(...args)=>{migrationSent.push(args[0]);return db.query(...args);},release(){}})};
+ await initializeRowSecurity(restartNative,{enabled:true});
+ assert.equal(migrationSent.some(sql=>/CREATE|ALTER|DROP/.test(sql)),false,'an unchanged restart keeps the installed policies without taking table DDL locks');
  let run=await statements(()=>request({sites:['sasti ob']},()=>pool.query('SELECT site FROM mis_log_books ORDER BY id')));
  assert.equal(run.result.rows.length,2);assert.equal(run.statements.filter(isScope).length,1,'first query on a connection sets the scope');
  assert.equal(run.statements.length,2,'no BEGIN or COMMIT around a single query');

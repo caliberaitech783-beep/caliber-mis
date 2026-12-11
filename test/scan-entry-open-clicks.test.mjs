@@ -18,7 +18,7 @@ function screen(){
   reads.push({id,cancel,answer(){if(activeRef.current===id){state.batch={id};resolve(['card of '+id])}else resolve()},fail:reject});
   cancel.addEventListener('abort',()=>reject(Object.assign(Error('aborted'),{name:'AbortError'})));
  });
- const names={busy:false,kind:'vehicle',reviewPage:false,navigateReview(){},activeRef,openRef,beginEntryOpen,endEntryOpen,scanEntryOpenError,load,list:async()=>[],
+ const names={loadedEntry:{current:''},busy:false,kind:'vehicle',reviewPage:false,navigateReview(){},activeRef,openRef,beginEntryOpen,endEntryOpen,scanEntryOpenError,load,list:async()=>[],
   setOpeningEntry:set('opening'),setBatch:set('batch'),setCards:set('cards'),setError:set('error'),setNotice(){},setRefreshNotice(){},setDuplicates(){},setSelected(){},setGroupFilter(){},setArchiveResult(){},setResults(){},selectedRevision:{current:null},
   URL,window:{location:{href:'https://x.test/?page=vlb'},history:{replaceState(){}}}};
  const selectBatch=new Function(...Object.keys(names),line+';return selectBatch;')(...Object.values(names));

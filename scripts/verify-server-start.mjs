@@ -2,8 +2,8 @@ import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 // Import the real server in an isolated process. No production credentials or
-// database are used: this checks module loading, built UI and HTTP startup.
-export function verifyServerStart({root=process.cwd(),entry='server.mjs',timeoutMs=20000}={}){
+// database are used. HTTP is ready only after database initialization succeeds.
+export function verifyServerStart({root=process.cwd(),entry='server.mjs',timeoutMs=120000}={}){
  const database=process.env.RELEASE_CHECK_DATABASE_URL||'postgres://release_check:release_check@127.0.0.1:9/caliber_mis';
  const target=new URL(database);
  if(!['127.0.0.1','localhost'].includes(target.hostname)||target.pathname!=='/caliber_mis')throw Error('Startup checks require an isolated local caliber_mis database.');

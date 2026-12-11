@@ -1,3 +1,4 @@
+import {applySchemaMigration} from '../services/schema-migration.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {createSaveArchive} from '../services/scan-save-archive.mjs';
 import {scanHistoryCsv} from '../services/scan-history-csv.mjs';
@@ -950,7 +951,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  async function waitForSchema(){for(;;){const r=await pool.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name='mis_scan_cards' AND column_name IN('read_lease_owner','read_lease_until')");if(r.rows[0].n===2&&(await pool.query("SELECT to_regclass('mis_scan_engines') AS t")).rows[0].t)return;console.log('Scan engine waiting for Pulse-II to add the scan lease columns.');await new Promise(r=>setTimeout(r,10000));if(stopped)return;}}
  return {async start(){
   if(role==='engine'){await waitForSchema();if(stopped)return;await pruneScanEngines(pool);}
-  else{await pool.query(SCAN_SCHEMA);if(geminiEnabled(process.env)&&!localDrafts)await recoverMissingEquipmentNumbers(pool);}
+  else{await applySchemaMigration(pool,SCAN_SCHEMA,[],{key:'schema_fingerprint:scan'});if(geminiEnabled(process.env)&&!localDrafts)await recoverMissingEquipmentNumbers(pool);}
   // Only cards whose reader stopped go back to the queue; a card another
   // process (an engine, or the other deployment slot) is reading stays with it.
   await requeueExpiredReads(pool);

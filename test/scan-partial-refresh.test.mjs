@@ -49,7 +49,7 @@ function harness(server){
  const line=source.split('\n').find(line=>line.startsWith(' const load=async(id,fresh=true,'));
  assert.ok(line,'load found');
  const paths=[],noop=()=>{},state={rows:[],requests:[],notice:'refresh delayed',gate:undefined,now:1_000_000,uploading:false};
- const scope={kind:'vehicle',lmv:false,vlbBatch:null,scanRefreshRequestOptions,scanProgressChanged,scanProgressChangedIds,mergeScanCardRefresh,mergeScanProgressStages,scanProgressActive,SCAN_PARTIAL_REFRESH_MAX,SCAN_FULL_REFRESH_MAX_MS,SCAN_ENTRY_OPEN_TIMEOUT_MS,SCAN_PROGRESS_READ_TIMEOUT_MS,chooseScanCard,
+ const scope={loadedEntry:{current:'batch'},setError:()=>{},kind:'vehicle',lmv:false,vlbBatch:null,scanRefreshRequestOptions,scanProgressChanged,scanProgressChangedIds,mergeScanCardRefresh,mergeScanProgressStages,scanProgressActive,SCAN_PARTIAL_REFRESH_MAX,SCAN_FULL_REFRESH_MAX_MS,SCAN_ENTRY_OPEN_TIMEOUT_MS,SCAN_PROGRESS_READ_TIMEOUT_MS,chooseScanCard,
   cardsView:{get current(){return {source:state.rows}}},batchLoads:{current:new Map()},partialSince:{current:0},uploadingRef:{get current(){return state.uploading}},activeRef:{current:'batch'},dirtyRef:{current:false},
   Date:{now:()=>state.now},window:{location:{search:''}},
   api:async (path,options)=>{state.requests.push(options);paths.push(path.replace('/api/scan-batches/batch',''));const query=path.split('?')[1]||'',cards=server();
@@ -58,8 +58,22 @@ function harness(server){
    return {batch:{id:'batch'},cards,contextGate:{partial:false},duplicates:[]};},
   setConnectionError:noop,setRefreshNotice:notice=>state.notice=notice,setBatch:noop,setContextGate:gate=>state.gate=gate,setStorage:noop,setReader:noop,setDuplicates:noop,setCards:fn=>state.rows=fn(state.rows),setSelected:noop};
  const load=new Function(...Object.keys(scope),line.trim()+';return load;')(...Object.values(scope));
- return {load,paths,state,partialSince:scope.partialSince};
+ return {load,paths,state,partialSince:scope.partialSince,loadedEntry:scope.loadedEntry};
 }
+
+test('after a failed first open a background retry reads full card details before using progress',async()=>{
+ let attempts=0;const card=full(A,'review',2,{checks:{errors:['Check door'],warnings:[]}});
+ const view=harness(()=>{if(++attempts===1)throw Object.assign(Error('Database is starting'),{status:503});return [card];});
+ view.loadedEntry.current='';
+ await assert.rejects(view.load('batch'),e=>e.status===503);
+ assert.equal(view.loadedEntry.current,'');
+ await view.load('batch',false);
+ assert.deepEqual(view.paths,['','']);
+ assert.deepEqual(view.state.rows[0].checks,{errors:['Check door'],warnings:[]});
+ assert.equal(view.loadedEntry.current,'batch');
+ await view.load('batch',false);
+ assert.equal(view.paths.at(-1),'?progress=1');
+});
 
 test('while cards are being read, each poll reads only the cards that changed',async()=>{
  let cards=[full(A,'review',2),full(B,'reading',5),full(C,'queued',1)];

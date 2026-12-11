@@ -80,3 +80,47 @@ test('real PostgreSQL concurrent slot starts run one migration', {skip:!process.
     await pool.end();
   }
 });
+
+test('scan, log book and security fingerprints are independent and restart without DDL',async t=>{
+ const db=new PGlite();t.after(()=>db.close());const sent=[];
+ const client={query:async(sql,args)=>{sent.push(sql);return db.query(sql,args);},release(){}};
+ const pool={connect:async()=>client};
+ for(const name of ['log_books','row_security','scan']){
+  const sql=[`CREATE TABLE ${name}_fixture(id int PRIMARY KEY)`,`INSERT INTO ${name}_fixture VALUES(1)`];
+  assert.equal((await applySchemaMigration(pool,sql,[],{key:'schema_fingerprint:'+name})).skipped,false);
+ }
+ const before=sent.length;
+ for(const name of ['log_books','row_security','scan']){
+  const sql=[`CREATE TABLE ${name}_fixture(id int PRIMARY KEY)`,`INSERT INTO ${name}_fixture VALUES(1)`];
+  assert.equal((await applySchemaMigration(pool,sql,[],{key:'schema_fingerprint:'+name})).skipped,true);
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM ${name}_fixture`)).rows[0].n,1);
+ }
+ assert.equal(sent.slice(before).some(sql=>/CREATE|ALTER|DROP|INSERT/.test(sql)),false);
+ const installed=(await db.query("SELECT value FROM app_metadata WHERE key='schema_fingerprint:scan'")).rows[0].value;
+ await assert.rejects(applySchemaMigration(pool,['ALTER TABLE scan_fixture ADD COLUMN transient text','SELECT missing FROM scan_fixture'],[],{key:'schema_fingerprint:scan'}));
+ assert.equal((await db.query("SELECT value FROM app_metadata WHERE key='schema_fingerprint:scan'")).rows[0].value,installed);
+ assert.equal((await db.query("SELECT column_name FROM information_schema.columns WHERE table_name='scan_fixture' AND column_name='transient'")).rows.length,0);
+});
+
+const localDatabase=process.env.AUTH_SESSION_TEST_DATABASE_URL||process.env.DELETION_TEST_DATABASE_URL;
+test('real PostgreSQL: module starts serialize, skip live table locks and roll back busy schema changes',{skip:!localDatabase},async()=>{
+ const target=new URL(localDatabase);
+ assert.ok(['127.0.0.1','localhost'].includes(target.hostname),'this regression requires a disposable local database');
+ const pool=new pg.Pool({connectionString:localDatabase,ssl:false,max:4});
+ const namespace='startup_'+randomUUID().replaceAll('-','');let reader;
+ try{
+  await pool.query(`CREATE SCHEMA ${namespace}`);
+  const scoped={connect:async()=>{const client=await pool.connect();await client.query(`SET search_path TO ${namespace}`);return client;}};
+  const sql='CREATE TABLE scan_fixture(id int PRIMARY KEY)',options={key:'schema_fingerprint:scan'};
+  const results=await Promise.all([applySchemaMigration(scoped,sql,[],options),applySchemaMigration(scoped,sql,[],options)]);
+  assert.deepEqual(results.map(r=>r.skipped).sort(),[false,true]);
+  reader=await scoped.connect();await reader.query('BEGIN');await reader.query('SELECT * FROM scan_fixture');
+  assert.equal((await applySchemaMigration(scoped,sql,[],options)).skipped,true);
+  await assert.rejects(applySchemaMigration(scoped,sql.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS')+'; ALTER TABLE scan_fixture ADD COLUMN blocked text',[],options),e=>e.code==='55P03');
+  await reader.query('ROLLBACK');reader.release();reader=null;
+  assert.equal((await applySchemaMigration(scoped,sql,[],options)).skipped,true,'a failed change preserves the installed fingerprint');
+ }finally{
+  if(reader){await reader.query('ROLLBACK');reader.release();}
+  await pool.query(`DROP SCHEMA IF EXISTS ${namespace} CASCADE`);await pool.end();
+ }
+});

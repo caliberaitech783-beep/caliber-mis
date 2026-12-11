@@ -1,5 +1,6 @@
 import {readEntryTransfers} from '../services/log-book-transfer-history.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {applySchemaMigration} from '../services/schema-migration.mjs';
 import {dashboardActiveBooks as activeBatchBooks} from '../rules/dashboard-active-books.mjs';
 import {validShiftHours,isJayantSecondShift,isJayantSite} from '../../shared/site-shift-hours.mjs';
 import {sendJsonInChunks} from '../services/chunked-json.mjs';
@@ -456,7 +457,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   try{return await readSaveHandoverAnswer(async()=>(await withVlbTripHandovers(pool,[record],await filterLogBookSites(pool,req.logBookScope)))[0]);}
   catch(error){console.warn('[log-book] '+record.book_no+' is saved; answered without handover links:',error?.message||error);return linkVlbTripHandovers([record])[0]||record;}
  };
- const ensure=()=>ready??=(pool.query(LOG_BOOK_SCHEMA+SHIFT_ATTENDANCE_SCHEMA+HR_ATTENDANCE_CHANGE_SCHEMA+ATTENDANCE_DAY_STORE_SCHEMA+OPERATIONS_DAY_STORE_SCHEMA+REPORT_PIECES_SCHEMA+REPORT_KEPT_SCHEMA).catch(error=>{ready=null;throw error}));
+ const ensure=()=>ready??=(applySchemaMigration(pool,LOG_BOOK_SCHEMA+SHIFT_ATTENDANCE_SCHEMA+HR_ATTENDANCE_CHANGE_SCHEMA+ATTENDANCE_DAY_STORE_SCHEMA+OPERATIONS_DAY_STORE_SCHEMA+REPORT_PIECES_SCHEMA+REPORT_KEPT_SCHEMA,[],{key:'schema_fingerprint:log_books'}).catch(error=>{ready=null;throw error}));
  const protect=[requireSession,requireAdministrator,async(req,res,next)=>{try{req.logBookScope=await getSiteScope(req.session);next()}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}}];
  registerLogBookDashboard(app,{pool,protect,ensureBooks:ensure});
  // Dashboard Sr 9: drivers and operators of other sites who worked here (owner, 10 Dec 2026).

@@ -410,6 +410,7 @@ pool.on('error',error=>console.error('PostgreSQL pool connection error (will rec
 process.on('unhandledRejection',(reason)=>console.error('Unhandled promise rejection (kept the server running).',auditSafeError(typeof reason==='string'?{message:reason}:reason)));
 const sessionStore=createSessionStore(pool);
 let databaseReady=false;
+let databaseInitialized=false;
 let scanBlobReady=null;
 let cdirRosterRevision=null;
 let databaseError='Database initialization is pending.';
@@ -3766,6 +3767,7 @@ const prebuildStats=()=>{try{return logBooks.reportPrebuild.stats();}catch{retur
 // The OT step reading (Stage 2b, ot-steps-api.mjs): readings held, the step thread, joins asked and failed.
 const otStepsStats=()=>{try{return logBooks.otSteps.stats();}catch{return null;}};
 app.get('/api/health',async(_req,res)=>{
+  if(!databaseInitialized)return res.set('Retry-After','5').status(503).json({status:'starting',database:'initializing',transient:true,error:'The server is preparing scan entries. Please retry in a moment.',environmentLabel});
   try{
     const result=await pool.query('SELECT NOW() AS database_time');
     databaseReady=true;
@@ -9146,7 +9148,14 @@ app.use((error,req,res,next)=>{
 // with a message that tells the user what to do next.
 app.use(serverErrorHandler());
 
-app.listen(port,process.env.LISTEN_HOST||'0.0.0.0',()=>console.log(`CALIBER ERP listening on port ${port}`));
+// Azure's default warmup accepts any HTTP answer, including an error page.
+// Bind only after schema, site security and scan services are ready, so a new
+// container cannot take live requests during initialization or a retry.
+let httpServer;
+function startHttpServer(){
+  if(httpServer||shuttingDown)return;
+  httpServer=app.listen(port,process.env.LISTEN_HOST||'0.0.0.0',()=>console.log(`CALIBER ERP listening on port ${port}`));
+}
 // Azure sends SIGTERM before restarting or swapping this app. Stop taking new
 // scan cards, let the cards being read finish (up to 45 s), hand back any that
 // did not, then exit, so a deploy neither loses nor re-reads a card.
@@ -9205,8 +9214,6 @@ async function initializeDatabase(){
     await accountSecurity.initialize();
     await misTelegram.initialize();misTelegram.start();
     await misLoginHandoff.initialize();
-    databaseReady=true;
-    databaseError='';
     await pulseMasterSync.start();
     // From HR Pulse: Employee Transfer every hour, and every minute a new transfer and the changes of Employee Master.
     if(process.env.HR_SYNC_SCHEDULE!=='0')masterSync.start();
@@ -9250,7 +9257,11 @@ async function initializeDatabase(){
         reason:`Owner request 22-09-2026. Before: Audit Trail ${result.before.auditDays}, WhatsApp ${result.before.whatsappDays}, notifications ${result.before.notificationDays} days (0 = off).`});
     }).catch(error=>console.error('Applying the requested log clean-up settings failed.',error));
     await appendBackendProcessAudit({module:'Cloud deployment',action:'Start application runtime',targetReference:deploymentSha||'Unknown commit',reason:`Database migration completed; scheduled jobs ${scheduledJobsEnabled?'enabled':'disabled'}.`});
+    databaseInitialized=true;
+    databaseReady=true;
+    databaseError='';
     console.log('Database initialization completed.');
+    startHttpServer();
     if(scheduledJobsEnabled){
       const startupJobs=[
         ()=>runAuditedBackendProcess({module:'Application performance',action:'Measure request history removed from polling feed'},()=>measureRequestHistoryPayload(pool)).catch(error=>console.error('Request history measurement failed.',error.message)),

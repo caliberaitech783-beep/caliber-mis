@@ -52,7 +52,7 @@ test('upload API returns and lists the generated name rather than the source fil
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE mis_log_books(id BIGSERIAL PRIMARY KEY,book_type TEXT,book_date DATE,asset_id BIGINT,data JSONB,deleted_at TIMESTAMPTZ);');
  const query=(sql,args)=>sql.includes('pg_advisory_xact_lock')?Promise.resolve({rows:[]}):!args&&sql.includes(';')?db.exec(sql):db.query(sql,args);
- const pool={query};
+ const pool={query,connect:async()=>({query,release(){}})};
  const app=express();app.use(express.json());
  const requireSession=(req,res,next)=>{req.session={login:'nitinkumar'};req.logBookScope={sites:null};req.allowedSiteBatches=null;next()};
  const service=registerBulkCardScanning(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),localDrafts:true,ocr:{close(){}}});
