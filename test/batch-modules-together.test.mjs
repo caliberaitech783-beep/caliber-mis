@@ -135,7 +135,7 @@ test('with the setting off the stage order is back: ELB and DLB wait for the loc
 test('the batch page offers LMV, DLB and Close in every open stage and says the modules are worked together',()=>{
  const page=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
  assert.match(page,/lockPaused&&\['vlb_open','lmv_open','dlb_open','elb_open'\]\.includes\(stage\)/);
- assert.match(page,/\{!lmvOpen&&onLmvManual&&<button/);
+ assert.match(page,/\{!lmvExcluded&&!lmvOpen&&onLmvManual&&<button/);
  assert.match(page,/\{stage!=='dlb_open'&&onDlbEntry&&Array\.isArray\(viewed\.dlbShifts\)&&viewed\.dlbShifts\.length>0&&<button/);
  assert.match(page,/const dlbLocked=viewed\?\.closed_at\|\|\(stage!=='dlb_open'&&!lockPaused\)/);
  assert.match(page,/lockPaused&&!viewed\.closed_at&&viewed\.lockPause\?\.note/);

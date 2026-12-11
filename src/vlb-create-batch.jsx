@@ -25,6 +25,8 @@ import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
 import './log-book-form.css';
 import './vlb-create-batch.css';
 
+import {lmvExcludedFromBatch} from '../shared/duty-shift.mjs';
+
 export default function VlbCreateBatch({session,onExit,ReportSection,onManual,onScan,onLmvManual,onLmvScan,onDlbEntry,onApprovals,onSelected,entryMode,entryKind='vehicle',onElbEntry,onEquipmentElb,canDeleteManualElb}){
  const [options,setOptions]=useState(null),[selection,setSelection]=useState({site:'',date:systemBookDate(),shift:''});
  const [preview,setPreview]=useState(null),[batches,setBatches]=useState([]),[openBatch,setOpenBatch]=useState(null),[viewed,setViewed]=useState(null);
@@ -246,7 +248,8 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  const records=viewed?.records||preview?.records||[],manual=records.filter(r=>vlbRecordSource(r)==='VLB Manual').length;
  const lmvOpen=stage==='lmv_open'&&!viewed?.stageWait;
  // The main list shows the LMV cards while LMV is open; while locking is paused it keeps the VLB cards and the LMV cards are listed below.
- const lmvList=lmvOpen&&!lockPaused;
+ const lmvExcluded=lmvExcludedFromBatch(viewed||{});
+ const lmvList=lmvOpen&&!lockPaused&&!lmvExcluded;
  const entryCounts=(lmvList?viewed.lmvRecords||[]:records).reduce((counts,record)=>({...counts,[vlbRecordEntryType(record)]:counts[vlbRecordEntryType(record)]+1}),{manual:0,scan:0,upload:0});
  const contracts=activeWorkOrders(options?.workOrders||[],selection.site,selection.date);
  const shifts=options?availableShifts(options,selection):[];
@@ -323,17 +326,17 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
    {viewed&&twoStage&&<div className="vlb-two-stage">
     {viewed.fleetCoverage&&<BatchFleetCoverage key={viewed.id} coverage={viewed.fleetCoverage} ReportSection={ReportSection} batch={viewed} session={session} onChanged={()=>setRefresh(n=>n+1)}/>}
     {lockPaused&&['vlb_open','lmv_open','dlb_open','elb_open'].includes(stage)&&<div className="vlb-batch-actions" role="group" aria-label="Entry while locking is off">
-     {!lmvOpen&&onLmvManual&&<button type="button" onClick={()=>onLmvManual(viewed)}>Add LMV manually</button>}
-     {!lmvOpen&&onLmvScan&&<button type="button" onClick={()=>onLmvScan(viewed)}>Scan or upload LMV PDF</button>}
+     {!lmvExcluded&&!lmvOpen&&onLmvManual&&<button type="button" onClick={()=>onLmvManual(viewed)}>Add LMV manually</button>}
+     {!lmvExcluded&&!lmvOpen&&onLmvScan&&<button type="button" onClick={()=>onLmvScan(viewed)}>Scan or upload LMV PDF</button>}
      {stage!=='dlb_open'&&onDlbEntry&&Array.isArray(viewed.dlbShifts)&&viewed.dlbShifts.length>0&&<button type="button" onClick={()=>onDlbEntry(viewed)}>Add Drill Log Book entry</button>}
      {stage!=='elb_open'&&<button type="button" className="vlb-approval-primary" disabled={busy||detailLoading||!viewed.canClose} onClick={()=>close(viewed)}>Close batch (locks VLB, LMV and DLB)</button>}
     </div>}
     <ShiftCardOrder order={viewed.shiftCardOrder} disabled={busy||detailLoading||Boolean(viewed.closed_at)} onSave={markCardOrder}/>
     {stage==='vlb_open'&&<><div className="vlb-batch-actions"><button type="button" className="vlb-approval-primary" disabled={busy||detailLoading||!viewed.canLockVlb} onClick={()=>lockStage('vlb')}>Lock VLB</button><button type="button" disabled={busy} onClick={()=>setNewEquipment(v=>!v)}>{newEquipment?'Hide new equipment form':'Create new equipment'}</button></div>{(()=>{const shown=(viewed.lockBlockers||[]).filter(text=>text!==viewed.waitingScanMessage);return shown.length>0&&<p className="logbook-message" role="status">Lock VLB is blocked: {shown.join(' ')}</p>})()}</>}
     {lmvOpen&&<div className="vlb-batch-actions">
-     {onLmvManual&&<button type="button" onClick={()=>onLmvManual(viewed)}>Add LMV manually</button>}
-     {onLmvScan&&<button type="button" onClick={()=>onLmvScan(viewed)}>Scan or upload LMV PDF</button>}
-     <button type="button" className="vlb-approval-primary" disabled={busy||detailLoading||!viewed.canLockLmv} onClick={()=>lockStage('lmv')}>Lock LMV</button>
+     {!lmvExcluded&&onLmvManual&&<button type="button" onClick={()=>onLmvManual(viewed)}>Add LMV manually</button>}
+     {!lmvExcluded&&onLmvScan&&<button type="button" onClick={()=>onLmvScan(viewed)}>Scan or upload LMV PDF</button>}
+     <button type="button" className="vlb-approval-primary" disabled={busy||detailLoading||!viewed.canLockLmv} onClick={()=>lockStage('lmv')}>{lmvExcluded?'Continue to DLB':'Lock LMV'}</button>
      {!lockPaused&&<button type="button" disabled>DLB entry · Lock LMV first</button>}
      {viewed.canUnlockVlb&&<button type="button" disabled={busy} onClick={unlockVlb}>Unlock VLB</button>}
     </div>}
@@ -455,7 +458,7 @@ export function openVlbEntryBatches(batches,site,kind='vehicle'){
   // While locking is paused (shared/batch-lock-pause.mjs) every open batch takes VLB, LMV and ELB cards.
   if(batch.twoStage===true&&batch.lockPaused&&!batch.closed_at)return true;
   if(kind==='vehicle')return !batch.closed_at&&(batch.twoStage!==true||batch.stage==='vlb_open');
-  if(kind==='lmv')return !batch.closed_at&&(batch.twoStage!==true||batch.stage==='lmv_open');
+  if(kind==='lmv')return !lmvExcludedFromBatch(batch)&&!batch.closed_at&&(batch.twoStage!==true||batch.stage==='lmv_open');
   return batch.twoStage!==true||batch.stage==='elb_open'||(batch.closed_at&&!batch.lmv_locked_at);
  });
 }

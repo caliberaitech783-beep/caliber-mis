@@ -1,3 +1,4 @@
+import {lmvExcludedFromBatch} from '../shared/duty-shift.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -37,7 +38,7 @@ test('manual and scan entry keep the site and batch popup on one row and auto-fe
  const source=fs.readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
  const compiled=source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function');
  const {code}=await transformWithOxc(compiled,'vlb-create-batch.jsx',{jsx:{runtime:'classic'}});
- const openVlbEntryBatches=new Function('React','canonicalSiteName',code+';return openVlbEntryBatches')(React,(await import('../shared/site-location.mjs')).canonicalSiteName);
+ const openVlbEntryBatches=new Function('React','canonicalSiteName','lmvExcludedFromBatch',code+';return openVlbEntryBatches')(React,(await import('../shared/site-location.mjs')).canonicalSiteName,lmvExcludedFromBatch);
  const open={id:'open',site:'Jayant OB',closed_at:null},closed={id:'closed',site:'Jayant OC',closed_at:'2026-12-31T10:00:00Z'},other={id:'other',site:'Sasti OC',closed_at:null};
  assert.deepEqual(openVlbEntryBatches([closed,other,open],'Jayant OC','vehicle').map(batch=>batch.id),['open']);
  assert.deepEqual(openVlbEntryBatches([closed,other,open],'Jayant OC','equipment').map(batch=>batch.id),['closed','open']);
@@ -47,6 +48,7 @@ test('manual and scan entry keep the site and batch popup on one row and auto-fe
  const elbOpen={...vlbOpen,id:'elb',stage:'elb_open'};
  const lmvBatches=openVlbEntryBatches([closed,other,vlbOpen,lmvOpen,elbOpen],'Jayant OC','lmv');
  assert.deepEqual(lmvBatches.map(batch=>batch.id),['lmv']);
+ assert.deepEqual(openVlbEntryBatches([{...lmvOpen,report_date:'2026-12-01',shift:'S2'}],'Jayant OC','lmv'),[]);
  const preferred=new Function('React','canonicalSiteName',code+';return preferredVlbEntryBatch')(React,(await import('../shared/site-location.mjs')).canonicalSiteName);
  assert.equal(preferred(lmvBatches,vlbOpen.id),lmvOpen);
  assert.deepEqual(openVlbEntryBatches([{...lmvOpen,stageWait:'Lock LMV in the previous batch first.'}],'Jayant OC','lmv'),[]);
