@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createPulseMasterSync} from '../server/routes/pulse-master-sync.mjs';
 import {readEntryTransfers} from '../server/services/log-book-transfer-history.mjs';
 
@@ -27,4 +28,17 @@ test('BD hours can use stored transfers when Pulse omits transfer history',async
  const service=createPulseMasterSync({pool:{},sharedSignIn:{status:()=>({connected:true}),request:async()=>({'Equipment master':[]})}});
  await assert.rejects(readEntryTransfers({},service,local),/transfer history is unavailable/);
  assert.deepEqual(await readEntryTransfers({},service,local,{allowLocalFallback:true}),local);
+});
+
+test('entry lists use stored transfers when Pulse is slow, so drivers and equipment still load',async()=>{
+ const local=[{transferNo:'local',status:'Completed'}];
+ const hung={status:()=>({connected:true}),readTransferHistory:()=>new Promise(()=>{})};
+ const alive=setTimeout(()=>{},1000);
+ assert.deepEqual(await readEntryTransfers({},hung,local,{allowLocalFallback:true,waitMs:20}),local);
+ clearTimeout(alive);
+});
+
+test('the log book options list never fails because Pulse transfer history cannot be read',()=>{
+ const route=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
+ assert.match(route,/batchPicker\?\[\]:await readEntryTransfers\(pool,pulseMasterSync,[^\n]*\{allowLocalFallback:true\}\);/);
 });

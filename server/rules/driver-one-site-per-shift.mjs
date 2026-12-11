@@ -45,7 +45,10 @@ const BATCH_SHIFT={D:'S1',N:'S3'};
 const batchShift=code=>BATCH_SHIFT[code]||code;
 // The employee number of a code as SQL: spaces, slashes and dashes out, then the CMPL / CMLL prefix and leading zeros.
 const numberSql=field=>`regexp_replace(regexp_replace(upper(coalesce(${field},'')),'[[:space:]/-]','','g'),'^(CMPL|CMLL)?0*','')`;
-const OTHER_CARDS_SQL=`SELECT id,book_no,book_type,data FROM mis_log_books
+// The scan entry preview asks this once for all its cards (server/rules/scan-validation-cache.mjs): it reads the columns
+// below beside each row and applies the same six comparisons per card, so they are written once, here.
+export const OTHER_CARD_PEOPLE_COLUMNS=`data->>'employeeId' AS __e1,upper(data->>'caliberId') AS __c1,data->'operatorSplit'->>'secondOperatorId' AS __e2,upper(data->'operatorSplit'->>'secondOperatorCaliberId') AS __c2,${numberSql("data->>'caliberId'")} AS __n1,${numberSql("data->'operatorSplit'->>'secondOperatorCaliberId'")} AS __n2`;
+export const OTHER_CARDS_SQL=`SELECT id,book_no,book_type,data FROM mis_log_books
  WHERE deleted_at IS NULL AND book_date=$1::date AND ($2::bigint IS NULL OR id<>$2::bigint)
   AND (data->>'employeeId'=ANY($3::text[]) OR upper(data->>'caliberId')=ANY($4::text[])
    OR data->'operatorSplit'->>'secondOperatorId'=ANY($3::text[]) OR upper(data->'operatorSplit'->>'secondOperatorCaliberId')=ANY($4::text[])
@@ -64,6 +67,7 @@ function samePerson(data,other){
 // transaction ends, and the second one reads only after the first has finished. It never waits inside the database (no
 // deadlock with the batch locks): it asks, and asks again for about three seconds, then tells the user to save again.
 // A shared dummy ID is on many cards at once and is never held.
+export const PERSON_HOLD_SQL='SELECT pg_try_advisory_xact_lock(hashtext($1)) AS held';
 export const PERSON_BUSY='This driver / operator is being saved on another card at this moment. Save this card again.';
 const HOLD_TRIES=25,HOLD_PAUSE_MS=120;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -72,7 +76,7 @@ async function holdPeople(client,data,shift){
  const keys=[...new Set(people(data).filter(([,code])=>!isDummyEmployeeId(code,{date})).map(([id,code])=>employeeNumber(code)||(code?'code:'+code:'id:'+id)))].sort();
  for(const key of keys){
   for(let attempt=1;;attempt++){
-   const result=await client.query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS held',[`one-site-per-shift|${key}|${date}|${shift}`]);
+   const result=await client.query(PERSON_HOLD_SQL,[`one-site-per-shift|${key}|${date}|${shift}`]);
    if(result?.rows?.[0]?.held!==false)break;
    if(attempt>=HOLD_TRIES)throw Object.assign(new Error(PERSON_BUSY),{status:409});
    await pause(HOLD_PAUSE_MS);

@@ -604,7 +604,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        if(row.master_name==='Region master')regionSites.push(...displaySiteSelection(r.sites));
      }
      const allowed=site=>siteAllowed(req.logBookScope,site);
-     const entryTransfers=batchPicker?[]:await readEntryTransfers(pool,pulseMasterSync,rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data));
+     const entryTransfers=batchPicker?[]:await readEntryTransfers(pool,pulseMasterSync,rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data),{allowLocalFallback:true});
      const historyAssets=attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),entryTransfers);
      const historyById=new Map(historyAssets.map(asset=>[asset.id,asset.transferHistory]));
      for(const asset of assets)asset.transferHistory=(historyById.get(asset.id)||[]).map(t=>({equipmentMasterId:asset.id,source:t.source,destination:t.destination,transferDate:t.transferDate,transferTime:t.transferTime,transferEffectiveAt:t.transferEffectiveAt,sourceApprovedAt:t.sourceApprovedAt,destinationAcceptedAt:t.destinationAcceptedAt,status:t.status}));
