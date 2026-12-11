@@ -44,8 +44,11 @@ export const SCAN_PROGRESS_READ_TIMEOUT_MS = 20000;
 // Validation reads have the same cost whether started by a click or a poll.
 // Each HTTP request gets its own budget; a slow progress read must not consume
 // the time available to fill and validate the changed cards.
-export function scanRefreshRequestOptions(details = false) {
-  return {signal: AbortSignal.timeout(details ? SCAN_ENTRY_OPEN_TIMEOUT_MS : SCAN_PROGRESS_READ_TIMEOUT_MS)};
+// `cancel` gives the read up early (the user opened another entry). A browser
+// without AbortSignal.any keeps only the time limit.
+export function scanRefreshRequestOptions(details = false, cancel = null) {
+  const limit = AbortSignal.timeout(details ? SCAN_ENTRY_OPEN_TIMEOUT_MS : SCAN_PROGRESS_READ_TIMEOUT_MS);
+  return {signal: cancel && AbortSignal.any ? AbortSignal.any([limit, cancel]) : limit};
 }
 
 export function scanProgressRetryDelay(failures = 0) {
