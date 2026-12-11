@@ -184,18 +184,18 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const masters=await readMasters(db,[...new Set((numbers||[]).map(String))]);
   return new Map([...masters].map(([number,master])=>[number,{accountNo:master.accountNo,ifsc:master.ifsc,bankName:master.bankName}]));
  }
- // A line saved before the person's account reached the salary master takes it from there (late joiners, Sasti OC,
- // 11 Dec 2026: the master had the account, the saved sheet did not, and a re-run kept the sheet because no figure
- // changed). Only a line with neither account no. nor IFSC; no figure moves; an approved sheet is never touched.
- // run: a live mis_salary_runs row with its lines. → the row with the filled lines, which are saved.
+ // A live saved line takes the person's current account from the salary master. This covers both a late account and an
+ // account corrected after the sheet was saved. Only a complete master account is copied; no salary figure moves and an
+ // approved sheet is never touched.
+ // run: a live mis_salary_runs row with its lines. → the row with synchronized bank fields, which are saved.
  async function fillRunBanks(run,db=pool){
-  const blank=line=>!line.accountNo&&!line.ifsc;
-  if(!run||run.status==='approved'||!(run.lines||[]).some(blank))return run;
-  const banks=await masterBanks(run.lines.filter(blank).map(line=>line.number),db),at_=iso();
+  if(!run||run.status==='approved'||!(run.lines||[]).length)return run;
+  const banks=await masterBanks(run.lines.map(line=>line.number),db),at_=iso();
   let filled=0;
   const lines=run.lines.map(line=>{
-   const bank=blank(line)?banks.get(String(line.number)):null;
+   const bank=banks.get(String(line.number));
    if(!bank?.accountNo||!bank?.ifsc)return line;
+   if(line.accountNo===bank.accountNo&&line.ifsc===bank.ifsc&&line.bankName===bank.bankName)return line;
    filled++;
    return {...line,accountNo:bank.accountNo,ifsc:bank.ifsc,bankName:bank.bankName,bankProblem:'',bankFilledAt:at_};
   });

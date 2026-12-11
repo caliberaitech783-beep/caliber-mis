@@ -163,12 +163,12 @@ test('a bank account that reaches the master after the sheet was saved is put on
  const line=async()=>(await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='2602');
  assert.deepEqual([(await line()).accountNo,(await line()).ifsc],['','']);
  const before=await line();
- // The account arrives; an account already on a sheet line is not replaced by a later one.
+ // The account arrives; another employee's older saved account is replaced by the current salary-master account too.
  await salary.masterSave({site:'Majri OC',lines:[MASTER[1],{...MASTER[0],accountNo:'99999999999'}],user:who.office});
  const after=await line();
  assert.deepEqual([after.bankName,after.accountNo,after.ifsc,after.bankProblem],['Axis Bank','921010045518812','UTIB0001720','']);
  assert.deepEqual([after.toPay,after.net,after.gross],[before.toPay,before.net,before.gross],'no figure moves');
- assert.equal((await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='8812').accountNo,'38200114567');
+ assert.equal((await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='8812').accountNo,'99999999999');
  await approval.pass({...at,calcNo,user:who.rhr});
  const approved=await approval.approve({...at,calcNo,user:who.d1});
  assert.equal(approved.autoHeld,0,'nobody is held for no bank details');
