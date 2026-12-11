@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
 import {gzipSync} from 'node:zlib';
-const app=process.env.SCAN_ENGINE_APP;
+const app='caliber-mis-783';
 if(!app||!/^[a-z0-9-]+$/.test(app))throw Error('Engine app unavailable');
 const az=args=>execFileSync('az',args,{encoding:'utf8',timeout:45000,stdio:['ignore','pipe','pipe']}).trim();
 const hosts=JSON.parse(az(['webapp','show','-g','coalmine-fleet-maintenance-rg','-n',app,'--query','enabledHostNames','-o','json']));
