@@ -41,7 +41,7 @@ import {applyBreakdownHours,prefetchBreakdownRows,createBreakdownRowsPrefetchCac
 import {withVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {SCAN_IMAGE_TYPES,scanImageDimensions,scanImageMime} from '../rules/scan-image-format.mjs';
 import {scanBlobKey} from '../services/scan-blob-storage.mjs';
-import {allowedScanBatches,requireLogBookSite,scanDeletionAllowed} from '../../shared/log-book-access.mjs';
+import {allowedScanBatches,requireLogBookSite,scanDeletionAllowed,siteAllowed} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {fillVlbScanOpeningMeters,readVlbOpeningMeterRows,preloadVlbOpeningMeterRows} from '../rules/vlb-scan-opening-meters.mjs';
@@ -256,7 +256,9 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    const batch=deletionRequest?(await pool.query('SELECT expected_context FROM mis_scan_batches WHERE id=$1',[batchId])).rows[0]:null;
    if(!deletionRequest||!scanDeletionAllowed(req.logBookScope,batch))return res.status(403).json({error:'This scan batch is not assigned to your site or region.'});
   }
- }else req.allowedSiteBatches=await allowedScanBatches(pool,req.logBookScope,req.session.login||req.session.name);
+ // Every entry the login may see is worked out from the whole card table. Only the history download still needs
+ // that; the entry list checks just the entries it is about to show (pickSiteEntries below).
+ }else if(/^\/api\/scan-history\.csv\/?$/i.test(req.path))req.allowedSiteBatches=await allowedScanBatches(pool,req.logBookScope,req.session.login||req.session.name);
  if(req.body?.draft?.location&&req.body.action!=='reject')requireLogBookSite(req.logBookScope,req.body.draft.location);
  next();
  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}}];
@@ -414,7 +416,25 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    await c.query("UPDATE mis_scan_cards SET raw_fields=raw_fields||jsonb_build_object('fleetReview',$2::jsonb),status=$3,review_note=$4,revision=revision+1 WHERE id=$1",[card.id,JSON.stringify(encodeScanJson(next)),rejected?'rejected':'review',rejected?'Rejected by user: equipment not present at selected site':'Awaiting completion of existing equipment transfer in Pulse']);await c.query('COMMIT');res.json({review:next,rejected,pulseUrl:'https://pulse.cmll.in/'});
   }catch(error){await c.query('ROLLBACK');throw error}finally{c.release()}
  }));
- app.get('/api/scan-batches',...protect,wrap(async(req,res)=>{const offset=Number(req.query.offset||0);if(!Number.isSafeInteger(offset)||offset<0)fail('Invalid batch history offset.');const bookDate=req.query.bookDate??null;if(bookDate!==null&&(typeof bookDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(bookDate)))fail('Invalid batch history date.');const {rows}=await activeBookReader(pool).query(`SELECT b.*,count(c.id) FILTER(WHERE c.review_note<>'Removed from batch: wrong date, site or shift' AND c.review_note NOT LIKE 'Card deleted manually by user%' AND c.duplicate_of IS NULL)::int AS cards,count(c.id) FILTER(WHERE c.duplicate_of IS NOT NULL)::int AS duplicates,count(c.id) FILTER(WHERE c.status='approved')::int AS approved,count(c.id) FILTER(WHERE c.status='posted' AND c.review_note NOT LIKE 'Card deleted manually by user%')::int AS posted FROM mis_scan_batches b LEFT JOIN mis_scan_cards c ON c.batch_id=b.id AND ${operationalScanSql('c')} WHERE COALESCE(NULLIF(b.expected_context->>'bookDate',''),to_char(b.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD'))>=$$2026-11-01$$ AND NOT(COALESCE(b.expected_context,'{}'::jsonb) ?| ARRAY['deletedVlbBatch','deletedScanEntry']) AND b.kind=ANY($1::text[]) AND (COALESCE(b.expected_context->>'logBookKind','')='lmv')=$4 AND ($2::uuid[] IS NULL OR b.id=ANY($2::uuid[])) AND ($5::text IS NULL OR b.expected_context->>'bookDate'=$5) GROUP BY b.id ORDER BY b.created_at DESC,b.id DESC LIMIT 100 OFFSET $3`,[req.misAllowedScanKinds||['vehicle','equipment'],req.allowedSiteBatches,offset,req.query.logBookKind==='lmv',bookDate]);const tripTotals=await scanEntryTripTotals(pool,rows.map(b=>b.id));res.set('Cache-Control','no-store').json({batches:rows.map(b=>({...b,trip_total:tripTotals.get(b.id)??0})),nextOffset:rows.length===100?offset+rows.length:null});}));
+ // The entry list. Its cost must not grow with the card table (test/scan-entry-list-cost.test.mjs): the 100 entries
+ // of the page are chosen from the entry table alone, and cards are read for those entries only.
+ const ENTRY_LIST_FILTER=`COALESCE(NULLIF(b.expected_context->>'bookDate',''),to_char(b.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD'))>=$$2026-11-01$$ AND NOT(COALESCE(b.expected_context,'{}'::jsonb) ?| ARRAY['deletedVlbBatch','deletedScanEntry']) AND b.kind=ANY($1::text[]) AND (COALESCE(b.expected_context->>'logBookKind','')='lmv')=$2 AND ($3::text IS NULL OR b.expected_context->>'bookDate'=$3)`;
+ // A site login sees the entries allowedScanBatches allows. It is asked about the newest entries first, a group at
+ // a time, until the page is full, instead of about every entry ever scanned. Same entries, same order.
+ const pickSiteEntries=async(req,filterArgs,offset)=>{
+  const need=offset+100,found=[],login=req.session.login||req.session.name;
+  for(let from=0;found.length<need;from+=1000){
+   const {rows}=await pool.query(`SELECT b.id,b.expected_context->>'location' AS location FROM mis_scan_batches b WHERE ${ENTRY_LIST_FILTER} ORDER BY b.created_at DESC,b.id DESC LIMIT 1000 OFFSET $4`,[...filterArgs,from]);
+   const open=rows.filter(row=>!row.location||siteAllowed(req.logBookScope,row.location)).map(row=>row.id);
+   for(let i=0;i<open.length&&found.length<need;i+=150){
+    const part=open.slice(i,i+150),allowed=new Set(await allowedScanBatches(pool,req.logBookScope,login,part));
+    for(const id of part)if(allowed.has(id))found.push(id);
+   }
+   if(rows.length<1000)break;
+  }
+  return found.slice(offset,offset+100);
+ };
+ app.get('/api/scan-batches',...protect,wrap(async(req,res)=>{const offset=Number(req.query.offset||0);if(!Number.isSafeInteger(offset)||offset<0)fail('Invalid batch history offset.');const bookDate=req.query.bookDate??null;if(bookDate!==null&&(typeof bookDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(bookDate)))fail('Invalid batch history date.');const filterArgs=[req.misAllowedScanKinds||['vehicle','equipment'],req.query.logBookKind==='lmv',bookDate],picked=req.logBookScope.sites===null?null:await pickSiteEntries(req,filterArgs,offset);const {rows}=picked&&!picked.length?{rows:[]}:await activeBookReader(pool).query(`SELECT b.*,k.cards,k.duplicates,k.approved,k.posted FROM (SELECT b.* FROM mis_scan_batches b WHERE ${ENTRY_LIST_FILTER} AND ($4::uuid[] IS NULL OR b.id=ANY($4::uuid[])) ORDER BY b.created_at DESC,b.id DESC LIMIT 100 OFFSET $5) b CROSS JOIN LATERAL (SELECT count(c.id) FILTER(WHERE c.review_note<>'Removed from batch: wrong date, site or shift' AND c.review_note NOT LIKE 'Card deleted manually by user%' AND c.duplicate_of IS NULL)::int AS cards,count(c.id) FILTER(WHERE c.duplicate_of IS NOT NULL)::int AS duplicates,count(c.id) FILTER(WHERE c.status='approved')::int AS approved,count(c.id) FILTER(WHERE c.status='posted' AND c.review_note NOT LIKE 'Card deleted manually by user%')::int AS posted FROM mis_scan_cards c WHERE c.batch_id=b.id AND ${operationalScanSql('c')}) k ORDER BY b.created_at DESC,b.id DESC`,[...filterArgs,picked,picked?0:offset]);const tripTotals=await scanEntryTripTotals(pool,rows.map(b=>b.id));res.set('Cache-Control','no-store').json({batches:rows.map(b=>({...b,trip_total:tripTotals.get(b.id)??0})),nextOffset:rows.length===100?offset+rows.length:null});}));
  app.get('/api/scan-history.csv',...protect,wrap(async(req,res)=>{
   const {from,to,bookKind}=req.query;
   const kind={vlb:'vehicle',lmv:'vehicle',elb:'equipment'}[bookKind];
