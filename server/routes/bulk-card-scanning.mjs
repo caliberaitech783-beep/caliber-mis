@@ -273,9 +273,10 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  const requireCardDate=(card,batch)=>requireOperationalDate(batch.expected_context?.bookDate||card.draft?.bookDate||new Date(card.created_at).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}));
  // image:false leaves the scan bytes (up to 12 MB on cards stored before blob storage) in the database:
  // a save, a check or a fleet review reads every other column and never the image.
- const getCard=async(client,id,lock=false,{image=true}={})=>{
+ // batch: the card's scan entry when the caller has just read it on this connection, so it is not read twice.
+ const getCard=async(client,id,lock=false,{image=true,batch=null}={})=>{
   const row=await readCard(client,id,lock,image?'*':CARD_COLUMNS_WITHOUT_IMAGE);
-  requireCardDate(row,await getBatch(client,row.batch_id));
+  requireCardDate(row,batch&&String(batch.id)===String(row.batch_id)?batch:await getBatch(client,row.batch_id));
   if(row.logbook_id&&!(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE id=$1',[row.logbook_id])).rows.length)fail('Card not found or deleted.',404);
   return row;
  };
@@ -866,7 +867,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const actor=req.session.login||req.session.name,[,prefetched,issueMasters,masters]=await Promise.all([requireFleet(initial,initial.draft,actor),prefetchAutoSaveBreakdownRows(actor),readScanIssueMasters(),readSaveEquipment()]);const c=await pool.connect();let batch,record;
   try{
    await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock_shared(709224102)');await c.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))',[initial.batch_id]);
-   batch=await getBatch(c,initial.batch_id);const card=await getCard(c,initial.id,true,{image:false});
+   batch=await getBatch(c,initial.batch_id);const card=await getCard(c,initial.id,true,{image:false,batch});
    if(card.status==='posted'){record=(await activeBookReader(c).query('SELECT id,book_no,data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL',[card.logbook_id])).rows[0];if(!record)fail('The saved log book is unavailable. Reload this batch.',409);}
    else{
     await requireContextReady(c,batch,{individualCard:true});

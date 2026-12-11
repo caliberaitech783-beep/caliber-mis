@@ -419,13 +419,13 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  return record;
 }
 
-export async function lockLmv(client,batch,actor,{pulseRows}={}){
+export async function lockLmv(client,batch,actor,{assets,pulseRows}={}){
  if(!twoStageEnabled()||batchStage(batch)!=='lmv_open')fail('LMV must be open before it can be locked.',409);
  await requireStageTurn(client,batch);
  const waiting=lmvLockScanBlocker(await batchWaitingScans(client,batch));
  if(waiting)fail(waiting,409);
  // From the stop date every LMV machine of the site needs an answer first (shared/batch-coverage-stop.mjs).
- if(coverageStop(batch).active){const coverage=await machineCoverage(client,batch,{pulseRows});const blockers=coverageBlockers(coverage,['lmv'],coverage.stop);if(blockers.length)fail(blockers.join(' '),409);}
+ if(coverageStop(batch).active){const coverage=await machineCoverage(client,batch,{assets,pulseRows});const blockers=coverageBlockers(coverage,['lmv'],coverage.stop);if(blockers.length)fail(blockers.join(' '),409);}
  const locked=(await client.query("UPDATE mis_vlb_batches SET stage='dlb_open',lmv_locked_at=NOW(),dlb_locked_at=NULL WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
  await auditVlbBatch(client,batch,actor,'lmv_locked');
  return locked;
@@ -437,10 +437,10 @@ export async function batchDrillShifts(client,batch){
  return batchDrillPeriods(batch.shift,{shifts:rows.map(row=>({...row.record_data,id:String(row.id)})),site:batch.site,date:batch.report_date});
 }
 
-export async function lockDlb(client,batch,actor){
+export async function lockDlb(client,batch,actor,{assets}={}){
  if(!twoStageEnabled()||batchStage(batch)!=='dlb_open')fail('DLB must be open before it can be locked.',409);
  await requireStageTurn(client,batch);
- const assets=await equipmentAssets(client);
+ assets??=await equipmentAssets(client);
  const drills=assets.filter(asset=>isDrillMachine(asset)&&canonicalSiteName(asset.currentLocation||asset.site||asset.location)===canonicalSiteName(batch.site));
  const saved=await batchDlbRecords(client,batch);
  // DLB is optional (main, 27 Nov 2026); the audit names the drill shifts whose cards go in this batch (shared/drill-batch-shift.mjs).

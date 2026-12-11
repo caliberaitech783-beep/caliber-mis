@@ -338,12 +338,17 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   if(!mayClose(batch,req.batchActor))fail(twoStageEnabled()?'Only the active batch owner or an MIS administrator can close this batch.':'Only the active batch owner can close this batch.',403);
   if(batch.closed_at)return;
   // While locking is paused Close batch does Lock VLB and Lock LMV first, with their own checks.
+  // One Close runs up to four steps (Lock VLB, Lock LMV, Lock DLB, the close check) and each read the whole
+  // Equipment master again while the batch lock was held. It is read once here, inside the same transaction,
+  // and each step gets its own copy of the list.
+  const master=twoStageEnabled()?await equipmentAssets(client):undefined;
+  const assets=()=>master?.map(asset=>({...asset}));
   if(twoStageEnabled()&&batchLocksPaused()){
-   if(batchStage(batch)==='vlb_open')batch=await lockVlb(client,batch,req.batchActor.login,{pulseRows});
-   if(batchStage(batch)==='lmv_open')batch=await lockLmv(client,batch,req.batchActor.login,{pulseRows});
-   if(batchStage(batch)==='dlb_open')batch=await lockDlb(client,batch,req.batchActor.login);
+   if(batchStage(batch)==='vlb_open')batch=await lockVlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows});
+   if(batchStage(batch)==='lmv_open')batch=await lockLmv(client,batch,req.batchActor.login,{assets:assets(),pulseRows});
+   if(batchStage(batch)==='dlb_open')batch=await lockDlb(client,batch,req.batchActor.login,{assets:assets()});
   }
-  await assertCloseAllowed(client,batch,{pulseRows});
+  await assertCloseAllowed(client,batch,{assets:assets(),pulseRows});
   const closed=(await client.query("UPDATE mis_vlb_batches SET closed_at=NOW(),amendment_by=NULL,closure_revision=closure_revision+1,stage='closed' WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
   await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled()});
   await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});
