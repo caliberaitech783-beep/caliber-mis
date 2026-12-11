@@ -24,6 +24,19 @@ test('ambiguous door numbers do not attach another asset’s history',()=>{
  assert.equal(history[0].transferHistory.length,0);
  assert.equal(history[1].transferHistory.length,0);
 });
+test('a move made in Pulse is read from the vehicle record when there is no transfer row',()=>{
+ const moved={id:'1990',door:'E51- MH34BZ5365',location:'Gauri Pauni OC (2nd)',currentLocation:'Sasti OC',lastTransferNo:'VT-1796884081802-49F0',lastTransferDate:'2026-12-10'};
+ const [{transferHistory}]=attachTransferHistory([moved],[]);
+ assert.equal(assetAtSiteOnDate(moved,transferHistory,'Gauri Pauni OC (2nd)','2026-12-02'),true);
+ assert.equal(assetAtSiteOnDate(moved,transferHistory,'Gauri Pauni OC (2nd)','2026-12-10'),true);
+ assert.equal(assetAtSiteOnDate(moved,transferHistory,'Gauri Pauni OC (2nd)','2026-12-11'),false);
+ assert.equal(assetAtSiteOnDate(moved,transferHistory,'Sasti OC','2026-12-10'),true);
+ assert.equal(assetAtSiteOnDate(moved,transferHistory,'Sasti OC','2026-12-09'),false);
+ const row={equipmentMasterId:'1990',source:'Majri OC',destination:'Sasti OC',transferDate:'2026-12-05',status:'Completed'};
+ assert.deepEqual(attachTransferHistory([moved],[row])[0].transferHistory,[row]);
+ for(const other of [{...moved,lastTransferNo:'123'},{...moved,lastTransferDate:''},{...moved,location:'Sasti OC'}])
+  assert.equal(attachTransferHistory([other],[])[0].transferHistory.length,0);
+});
 test('dated options include the prior site through the transfer date',()=>{
  const record={...asset,site:asset.currentLocation,transferHistory:[transfer]};
  assert.equal(assetForSiteOnDate(record,'Majari','2026-11-12').site,'Majari');

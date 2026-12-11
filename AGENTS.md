@@ -1,3 +1,7 @@
+# A vehicle moved in Pulse is read from its own record (11 December 2026)
+
+E51 moved from Gauri Pauni to Sasti on 10 Dec and its 2 Dec card was refused at Gauri Pauni: live held no transfer row for it, only the Equipment master record (`location`, `currentLocation`, `lastTransferNo`, `lastTransferDate`). With no Vehicle transfers row of its own, `attachTransferHistory` (`shared/equipment-transfer-history.mjs`) now takes that record as one completed transfer (VT- numbers only), so the entry dates of the transfer rule below apply. A vehicle moved twice keeps only its first site there. `test/equipment-transfer-history.test.mjs` checks it.
+
 # Transfer entry dates (11 December 2026)
 
 Source entries remain allowed from the start of the transfer month through the transfer date, inclusive. Destination entries start on the transfer date itself. Both sites may enter that date; eligibility follows the book date, not the transfer time, approval time or save time. This supersedes the earlier exact-time split for log-book entries. Existing valid historical assignments remain available. Shared assignment validation applies the same calendar rule to manual and scanned cards without shortening overnight shifts. Regression coverage: test/transfer-entry-dates.test.mjs and test/log-book-transfers.test.mjs.

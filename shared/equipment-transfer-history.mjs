@@ -19,6 +19,17 @@ const confirmedSiteOnDate=(asset,site,bookDate)=>{
  return canonicalSiteName(site)===canonicalSiteName(rule.site);
 };
 
+// A vehicle moved in Pulse reaches Pulse-II as its Equipment master record only: the new current
+// location and the last transfer's number and date, with no row in Vehicle transfers (11 Dec 2026,
+// E51 moved Gauri Pauni to Sasti on 10 Dec, its 2 Dec card refused at Gauri Pauni). With no transfer
+// row of its own, that record is the history. `location` is the site it came from.
+function transferFromRecord(asset={}){
+ const source=asset.location,destination=asset.currentLocation,transferDate=date(asset.lastTransferDate);
+ if(!/^VT-/.test(String(asset.lastTransferNo||''))||!transferDate)return null;
+ if(!canonicalSiteName(source)||!canonicalSiteName(destination)||canonicalSiteName(source)===canonicalSiteName(destination))return null;
+ return {equipmentMasterId:String(asset.id),transferNo:asset.lastTransferNo,source,destination,transferDate,status:'Completed'};
+}
+
 // Prefer stable identifiers. A name is deliberately not enough to associate a transfer.
 export function transferForAsset(transfer={},asset={}){
  const transferId=String(transfer.equipmentMasterId||''),assetId=String(asset.id||'');
@@ -78,5 +89,8 @@ export function attachTransferHistory(assets=[],transfers=[]){
   const matches=id?(ids.get(id)||[]):oracle&&oracles.has(oracle)?oracles.get(oracle):[...new Set([transfer.equipment,transfer.door].map(clean).filter(Boolean).flatMap(key=>doors.get(key)||[]))];
   if(matches.length===1)histories.get(String(matches[0].id)).push(transfer);
  }
- return assets.map(asset=>({...asset,transferHistory:histories.get(String(asset.id))||[]}));
+ return assets.map(asset=>{
+  const found=histories.get(String(asset.id))||[],own=found.length?null:transferFromRecord(asset);
+  return {...asset,transferHistory:own?[own]:found};
+ });
 }
