@@ -18,8 +18,13 @@ export function createEntryReadSteps({keep=40,slowest=3,warmupMs=10*60*1000,cloc
    step.count+=1;step.totalMs+=ms;step.maxMs=Math.max(step.maxMs,ms);
   }
   const totals=list.map(read=>read.totalMs);
+  const ordered=[...totals].sort((a,b)=>a-b),within=totals.filter(ms=>ms<=3000).length;
   return {
    reads:list.length,
+   slo:{targetMs:3000,p95Ms:ordered.length?round(ordered[Math.ceil(ordered.length*0.95)-1]):null,
+    withinTarget:within,overTarget:totals.length-within,
+    percentWithinTarget:totals.length?Math.round(within/totals.length*10000)/100:null,
+    met:totals.length?within/totals.length>=0.95:null},
    // The whole save, all steps: average and slowest of the kept reads (speed report, 16 Nov 2026).
    total:totals.length?{avgMs:round(totals.reduce((sum,ms)=>sum+ms,0)/totals.length),maxMs:round(Math.max(...totals))}:null,
    steps:Object.fromEntries(Object.entries(steps).sort((a,b)=>b[1].totalMs-a[1].totalMs)
@@ -53,7 +58,8 @@ export function createEntryReadSteps({keep=40,slowest=3,warmupMs=10*60*1000,cloc
    return lap;
   },
   stats(){
-   return {...summarise(reads),afterWarmup:{...summarise(reads.filter(read=>read.warm)),warmupMinutes:round(warmupMs/60000),
+   return {...summarise(reads),fullReads:summarise(reads.filter(read=>!read.partial)),
+    afterWarmup:{...summarise(reads.filter(read=>read.warm)),fullReads:summarise(reads.filter(read=>read.warm&&!read.partial)),warmupMinutes:round(warmupMs/60000),
     // Cold saves still among the kept ones (they drop out as newer saves come in).
     warmupSkipped:reads.filter(read=>!read.warm).length}};
   },

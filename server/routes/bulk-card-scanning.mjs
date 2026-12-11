@@ -28,6 +28,7 @@ import {READER_OUTAGE_SCHEMA,OUTAGE_PROBE_MS,readerOutage,outageLaneKey,noteRead
 import {readerOutageAlert} from '../../shared/scan-reader-outage-text.mjs';
 import {recoverMissingEquipmentNumbers} from '../services/scan-machine-number-recovery.mjs';
 import {scanValidationClient} from '../rules/scan-validation-cache.mjs';
+import {scanEquipmentSnapshot} from '../rules/scan-equipment-snapshot.mjs';
 import {createEntryReadSteps} from '../services/entry-read-steps.mjs';
 import {createScanFleetQueue} from '../rules/scan-fleet-queue.mjs';
 import {scanFleetAssignment,scanFleetIssues,scanFleetSignature,scanFleetBlockingMessage,scanFleetReviewNeedsRefresh} from '../../shared/scan-fleet-assignment.mjs';
@@ -178,6 +179,7 @@ export async function checkScanCard(client,kind,card,input=card.draft,{enforceEm
  const lmv=isLmvScan({kind,expected_context:context});
  warnings.push(...scanContextNotes(context,card,input));
  input=await applyBatchContext(client,context,input);
+ const datedMasters=knownMasters?.forSite?.(input.location,input.bookDate);
  errors.push(...Object.values(recoveredTripNumberIssues(card.raw_fields,input)));
  if(responseReviewNeeded(card.raw_fields,input))errors.push('Check the flagged extraction response issues against the original scan and confirm the corrections.');
  if(kind==='vehicle'&&!lmv&&card.raw_fields?.shiftRuleVersion===1){const hours=CARD_SHIFTS[input.cardShift]?.hours;if(!hours)errors.push('Select one clearly marked Trip Card shift: I, II, III, Day or Night.');}
@@ -187,9 +189,9 @@ export async function checkScanCard(client,kind,card,input=card.draft,{enforceEm
   const windowOf=shift=>paperShiftWindow(shift,shiftWindowFor(shifts,input.location,shift,context.bookDate||input.bookDate));
   if(tripTimesProveEntryShift(input.trips,windowOf(context.cardShift),windowOf(read)))warnings.push(paperShiftKeptNote(read,context.cardShift));else errors.push(marked);
  }}
- if(kind==='vehicle'&&(input.machineNotationRuleVersion===1||card.raw_fields?.machineNotation?.version===1)){const readEquipment=async()=>{const rows=(await activeBookReader(client).query(MASTER_SQL,[['Equipment master','Vehicle transfers']])).rows;return withEquipmentAliases(client,attachTransferHistory(scanEquipmentMasters(rows),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)));};const equipment=(knownMasters?.equipment||await readEquipment()).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));input=normalizeScanEquipmentRows({...input,machineNotationRuleVersion:1,tripBodyRuleVersion:card.raw_fields?.tripBodyRuleVersion||input.tripBodyRuleVersion||1},equipment);errors.push(...new Set(Object.values(scanEquipmentMatchIssues(input,equipment))));}if(card.page_count<card.expected_pages)errors.push('The back page is missing. Reject this card and rescan both sides.');
+ if(kind==='vehicle'&&(input.machineNotationRuleVersion===1||card.raw_fields?.machineNotation?.version===1)){const readEquipment=async()=>{const rows=(await activeBookReader(client).query(MASTER_SQL,[['Equipment master','Vehicle transfers']])).rows;return withEquipmentAliases(client,attachTransferHistory(scanEquipmentMasters(rows),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)));};const equipment=datedMasters?.equipment||(knownMasters?.equipment||await readEquipment()).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));input=normalizeScanEquipmentRows({...input,machineNotationRuleVersion:1,tripBodyRuleVersion:card.raw_fields?.tripBodyRuleVersion||input.tripBodyRuleVersion||1},equipment);errors.push(...new Set(Object.values(scanEquipmentMatchIssues(input,equipment))));}if(card.page_count<card.expected_pages)errors.push('The back page is missing. Reject this card and rescan both sides.');
  for(const [key,label] of [['bookDate','Book date'],['location','Location'],['assetId','Door number'],['employeeId',kind==='vehicle'?'Driver':'Operator'],['shiftHours','Shift hours'],...(lmv?[]:[['shiftId','Shift'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR']]),...(kind==='vehicle'?[['openingKmr','Opening KMR'],['closingKmr','Closing KMR']]:[])])if(input[key]===undefined||input[key]===null||input[key]==='')errors.push(label+' is missing or unreadable.');
- try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null});}catch(e){errors.push(e.message)}
+ try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null,datedAssets:datedMasters?.assets||null});}catch(e){errors.push(e.message)}
  const number=cardKey(kind==='vehicle'?input.aFormNo:input.jobCardNo);
  const duplicateImage=duplicates?await duplicates.image(card):await findEarlierImageDuplicate(client,card);if(duplicateImage)errors.push('Duplicate card.');
  if(data)requireOperationalDate(data.bookDate);
@@ -644,7 +646,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    };
    const checkCard=(row,rawKey)=>{
     const questions={image:()=>duplicateChecks.image(row),content:identity=>duplicateChecks.content(row,identity)};
-    const compute=async ask=>{checkMasters??=readSaveEquipment(db);const result=await checkScanCard(validationClient,batch.kind,row,row.draft,{context,masters:await checkMasters,duplicates:{image:()=>ask.image(),content:(card,identity)=>ask.content(identity)}});return {errors:result.errors,warnings:result.warnings};};
+    const compute=async ask=>{checkMasters??=readSaveEquipment(db).then(masters=>process.env.MIS_SCAN_EQUIPMENT_SNAPSHOT==='false'?masters:scanEquipmentSnapshot(masters));const result=await checkScanCard(validationClient,batch.kind,row,row.draft,{context,masters:await checkMasters,duplicates:{image:()=>ask.image(),content:(card,identity)=>ask.content(identity)}});return {errors:result.errors,warnings:result.warnings};};
     return world?checkMemo(row.id,memoKey('check',world,batch.kind,context,row.batch_id,row.page_count,row.expected_pages,row.image_hash,row.created_at,row.draft,rawKey),questions,compute):compute(questions);
    };
    for(const row of rows){
