@@ -184,6 +184,25 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const masters=await readMasters(db,[...new Set((numbers||[]).map(String))]);
   return new Map([...masters].map(([number,master])=>[number,{accountNo:master.accountNo,ifsc:master.ifsc,bankName:master.bankName}]));
  }
+ // A line saved before the person's account reached the salary master takes it from there (late joiners, Sasti OC,
+ // 11 Dec 2026: the master had the account, the saved sheet did not, and a re-run kept the sheet because no figure
+ // changed). Only a line with neither account no. nor IFSC; no figure moves; an approved sheet is never touched.
+ // run: a live mis_salary_runs row with its lines. → the row with the filled lines, which are saved.
+ async function fillRunBanks(run,db=pool){
+  const blank=line=>!line.accountNo&&!line.ifsc;
+  if(!run||run.status==='approved'||!(run.lines||[]).some(blank))return run;
+  const banks=await masterBanks(run.lines.filter(blank).map(line=>line.number),db),at_=iso();
+  let filled=0;
+  const lines=run.lines.map(line=>{
+   const bank=blank(line)?banks.get(String(line.number)):null;
+   if(!bank?.accountNo||!bank?.ifsc)return line;
+   filled++;
+   return {...line,accountNo:bank.accountNo,ifsc:bank.ifsc,bankName:bank.bankName,bankProblem:'',bankFilledAt:at_};
+  });
+  if(!filled)return run;
+  await db.query("UPDATE mis_salary_runs SET lines=$2::jsonb WHERE id=$1 AND replaced_at IS NULL AND status<>'approved'",[run.id,JSON.stringify(lines)]);
+  return {...run,lines};
+ }
  const masterBank=async(number,db=pool)=>(await masterBanks([number],db)).get(String(number))||null;
 
  // ---- The salary master builds itself (owner, 30 Nov 2026) from HR Pulse's details and the Designation Salary Rule ----
@@ -725,7 +744,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const row=(await pool.query(`SELECT ${RUN_COLUMNS},lines FROM mis_salary_runs WHERE calc_no=$1`,[clean(calcNo,20).toUpperCase()])).rows[0];
   if(!row)throw fail(404,'This salary calculation was not found.');
   await allow(user,row.site);
-  return {...runOut(row),lines:row.lines};
+  // A replaced sheet is read as it was saved.
+  const live=(await liveRuns(pool,row.site_key,row.month)).some(r=>r.calc_no===row.calc_no);
+  return {...runOut(row),lines:(live?await fillRunBanks(row):row).lines};
  }
  // The PF return lines and the salary TDS register of the whole location (one return for both schemes): each scheme from
  // its saved calculation when there is one, else as it works out now.
@@ -817,7 +838,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const note=await settleArrears({site:at.site,month,scheme,ids:[]});
   return note?{...done,hrIncrementsNote:note}:done;
  }
- return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,bankSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,claimArrears,settleArrears,releaseArrears,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks};
+ return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,bankSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,claimArrears,settleArrears,releaseArrears,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks,fillRunBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){

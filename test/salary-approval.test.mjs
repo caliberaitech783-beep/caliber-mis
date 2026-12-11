@@ -154,6 +154,38 @@ test('step 9: RHR reviews the saved sheet, holds the exceptions with a remark an
  assert.equal((await salary.overview({month:'2026-11',user:who.office})).sites[0].runs.FIX.stage,'With the Director for approval');
 });
 
+test('a bank account that reaches the master after the sheet was saved is put on the saved line, and nobody is held for it',async t=>{
+ const {db,salary,approval,who,at,save}=await fixture();
+ t.after(()=>db.close());
+ const withoutBank={...MASTER[1],bankName:'',accountNo:'',ifsc:''};
+ await salary.masterSave({site:'Majri OC',lines:[withoutBank],user:who.office});
+ const calcNo=await save();
+ const line=async()=>(await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='2602');
+ assert.deepEqual([(await line()).accountNo,(await line()).ifsc],['','']);
+ const before=await line();
+ // The account arrives; an account already on a sheet line is not replaced by a later one.
+ await salary.masterSave({site:'Majri OC',lines:[MASTER[1],{...MASTER[0],accountNo:'99999999999'}],user:who.office});
+ const after=await line();
+ assert.deepEqual([after.bankName,after.accountNo,after.ifsc,after.bankProblem],['Axis Bank','921010045518812','UTIB0001720','']);
+ assert.deepEqual([after.toPay,after.net,after.gross],[before.toPay,before.net,before.gross],'no figure moves');
+ assert.equal((await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='8812').accountNo,'38200114567');
+ await approval.pass({...at,calcNo,user:who.rhr});
+ const approved=await approval.approve({...at,calcNo,user:who.d1});
+ assert.equal(approved.autoHeld,0,'nobody is held for no bank details');
+});
+
+test('the approval itself reads the master for a line saved without a bank account',async t=>{
+ const {db,salary,approval,who,at,save}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:[{...MASTER[1],bankName:'',accountNo:'',ifsc:''}],user:who.office});
+ const calcNo=await save();
+ await approval.pass({...at,calcNo,user:who.rhr});
+ await salary.masterSave({site:'Majri OC',lines:[MASTER[1]],user:who.office});
+ const approved=await approval.approve({...at,calcNo,user:who.d1});
+ assert.equal(approved.autoHeld,0);
+ assert.equal((await salary.run({calcNo,user:who.office})).lines.find(l=>l.number==='2602').accountNo,'921010045518812');
+});
+
 test('step 10: the Director holds more, releases a hold only with an OTP, and approves; nothing changes after approval',async t=>{
  const {db,salary,approval,otps,who,at,save,tick}=await fixture();
  t.after(()=>db.close());

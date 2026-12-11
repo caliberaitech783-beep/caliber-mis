@@ -130,7 +130,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  async function review({site,month,scheme,user}){
   const at=place(site,month,scheme),role=await viewer(user,at.site);
   await ensure();
-  const run=await liveRun(pool,at),trail=await trailOf(at);
+  const saved=await liveRun(pool,at),run=salary?.fillRunBanks?await salary.fillRunBanks(saved):saved,trail=await trailOf(at);
   if(!run)return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,run:null,trail};
   const holds=(await liveHolds(pool,at)).map(holdOut),sheet=reviewSheet(run.lines,holds),turn=hasTurn(run.status,role);
   const outOfDate=run.status==='approved'?'':await stale(at,run);
@@ -200,10 +200,13 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),at_=iso();
   await ensure();
   const approved=await transaction(async client=>{
-   const run=await current(client,at,calcNo),refusal=approveRefusal({status:run.status,role});
+   let run=await current(client,at,calcNo);
+   const refusal=approveRefusal({status:run.status,role});
    if(refusal)throw stop(refusal,role.director);
    const outOfDate=await stale(at,run);
    if(outOfDate)throw fail(409,outOfDate);
+   // An account entered after the sheet was saved is on it before anybody is held for having none.
+   if(salary?.fillRunBanks)run=await salary.fillRunBanks(run,client);
    const noBank=noBankLines(run.lines,(await liveHolds(client,at)).map(holdOut)).map(line=>({number:String(line.number),name:String(line.name||''),toPay:Math.round(Number(line.toPay)||0)}));
    if(noBank.length){
     // One statement each for the holds and their trail lines: a site's first month can have hundreds of them.
