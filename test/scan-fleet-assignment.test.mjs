@@ -1,3 +1,4 @@
+import {scanFleetForEntryDate} from '../shared/scan-fleet-date.mjs';
 import {scanCardContextIssues} from '../shared/scan-batch-context.mjs';
 import {attachTransferHistory,assetForSiteOnDate} from '../shared/equipment-transfer-history.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
@@ -73,7 +74,12 @@ test('fleet detection retains the original scan and draft until the user chooses
  const fn=source.slice(source.indexOf('async function enforceFleet('),source.indexOf(' function queueFleetCheck('));
  const card={id:'selected',batch_id:'batch',status:'review',revision:3,raw_fields:{},image_blob_key:'selected-image',draft:{doorText:'V1',location:'Majri OC'}};
  const updates=[];const pool={query:async(sql,args)=>{if(sql.startsWith('UPDATE'))updates.push({sql,args});return {rows:[]}}};
- const create=reader=>new Function('readPulseFleet','pool','scanFleetIssues','scanFleetSignature','encodeScanJson','scanCardContextIssues','MASTER_SQL','attachTransferHistory','assetForSiteOnDate','fleetDoorKey','readScanMasters','canonicalSiteName',`return (${fn});`)(reader,pool,scanFleetIssues,scanFleetSignature,value=>value,scanCardContextIssues,'SELECT masters',attachTransferHistory,assetForSiteOnDate,fleetDoorKey,(db,names)=>db.query('SELECT masters',[names]),canonicalSiteName);
+ const checker=source.slice(source.indexOf('async function checkFleet('),source.indexOf(' // Diagnostic reads'));
+ const masters=(db,names)=>db.query('SELECT masters',[names]);
+ const create=reader=>{
+  const checkFleet=new Function('pool','readPulseFleet','readScanMasters','readTransferHistory','attachTransferHistory','scanFleetForEntryDate','scanFleetIssues', 'return ('+checker+');')(pool,reader,masters,null,attachTransferHistory,scanFleetForEntryDate,scanFleetIssues);
+  return new Function('readPulseFleet','pool','scanFleetSignature','encodeScanJson','checkFleet', 'return ('+fn+');')(reader,pool,scanFleetSignature,value=>value,checkFleet);
+ };
  const review=await create(async()=>fleet)(card);assert.equal(review.issues[0].reason,'transfer-required');assert.equal(updates.length,1);assert.doesNotMatch(updates[0].sql,/image=NULL|draft=|status='rejected'/);assert.equal(JSON.parse(updates[0].args[1]).issues[0].door,'V1');
  const offline=await create(async()=>{throw Error('Pulse offline')})(card);assert.equal(offline.error,'Pulse offline');assert.equal(card.image_blob_key,'selected-image');assert.equal(card.draft.doorText,'V1');
  pool.query=async()=>({rows:[{expected_context:{bookDate:'2026-10-28',location:'Jayant OC',cardShift:'III'}}]});let fleetRead=false;const checked=await create(async()=>{fleetRead=true;return fleet})(card);assert.equal(fleetRead,true,'a card whose handwritten site differs is still checked against the batch site');assert.equal(checked.signature,scanFleetSignature({...card.draft,location:'Jayant OC',bookDate:'2026-10-28'}));
