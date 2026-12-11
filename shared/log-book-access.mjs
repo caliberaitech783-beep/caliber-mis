@@ -101,10 +101,13 @@ export function createLogBookSiteCache({pool=null,ttlMs=60_000,now=()=>Date.now(
 export async function allowedScanBatches(client,scope,login,batchId){
   if(scope.sites===null)return null;
   if(!scope.sites.length)return [];
+  // batchId: one entry, or a list of entries (the entry list asks about the entries of its page only).
+  const many=Array.isArray(batchId);
+  if(many&&!batchId.length)return [];
   const params=batchId?[batchId]:[];
-  const locations=(await client.query("SELECT DISTINCT draft->>'location' AS site FROM mis_scan_cards"+(batchId?' WHERE batch_id=$1':''),params)).rows.filter(row=>siteAllowed(scope,row.site)).map(row=>row.site);
+  const locations=(await client.query("SELECT DISTINCT draft->>'location' AS site FROM mis_scan_cards"+(batchId?' WHERE batch_id'+(many?'=ANY($1::uuid[])':'=$1'):''),params)).rows.filter(row=>siteAllowed(scope,row.site)).map(row=>row.site);
   // Unfinished owned batches may contain unread cards, but no known out-of-scope cards.
-  const {rows}=await client.query("SELECT b.id,to_jsonb(b)->'expected_context' AS expected_context FROM mis_scan_batches b LEFT JOIN mis_scan_cards c ON c.batch_id=b.id "+(batchId?'WHERE b.id=$3 ':'')+"GROUP BY b.id HAVING (b.created_by=$1 AND bool_and(COALESCE(c.draft->>'location','')='' OR c.draft->>'location'=ANY($2::text[])) AND bool_or(COALESCE(c.status,'queued')<>'posted')) OR (count(c.id)>0 AND bool_and(COALESCE(c.draft->>'location','')=ANY($2::text[])))",[login,locations,...params]);
+  const {rows}=await client.query("SELECT b.id,to_jsonb(b)->'expected_context' AS expected_context FROM mis_scan_batches b LEFT JOIN mis_scan_cards c ON c.batch_id=b.id "+(batchId?'WHERE b.id'+(many?'=ANY($3::uuid[]) ':'=$3 '):'')+"GROUP BY b.id HAVING (b.created_by=$1 AND bool_and(COALESCE(c.draft->>'location','')='' OR c.draft->>'location'=ANY($2::text[])) AND bool_or(COALESCE(c.status,'queued')<>'posted')) OR (count(c.id)>0 AND bool_and(COALESCE(c.draft->>'location','')=ANY($2::text[])))",[login,locations,...params]);
   return rows.filter(row=>!row.expected_context?.location||siteAllowed(scope,row.expected_context.location)).map(row=>row.id);
 }
 
