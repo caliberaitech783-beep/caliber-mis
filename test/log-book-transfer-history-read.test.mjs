@@ -7,7 +7,7 @@ test('Pulse transfer history translates source IDs read-only and replaces stale 
  const move={id:800,equipmentMasterId:'700',transferNo:'VT-E51',source:'Gauri Pauni OC (2nd)',destination:'Sasti OC',transferDate:'2026-12-10',status:'Completed'};
  const calls=[];
  const pool={query:async sql=>{assert.match(sql,/^SELECT source_id,local_id/);calls.push(sql);return {rows:[{source_id:'700',local_id:51}]};}};
- const sharedSignIn={status:()=>({connected:true}),request:async(action,payload,actor,options)=>{assert.equal(action,'masters');assert.equal(options.menu,'Pulse Master Sync');return {'Vehicle transfers':[move,{...move,equipmentMasterId:'999',transferNo:'unmapped'}]};}};
+ const sharedSignIn={status:()=>({connected:true}),request:async(action,payload,actor,options)=>{assert.equal(action,'transfer-history');assert.equal(options.menu,'Pulse Master Sync');return [move,{...move,equipmentMasterId:'999',transferNo:'unmapped'}];}};
  const service=createPulseMasterSync({pool,sharedSignIn});
  const history=await readEntryTransfers(pool,service,[{...move,equipmentMasterId:'51',status:'Awaiting source approval'},{transferNo:'local-only'}]);
  assert.equal(history.length,2);

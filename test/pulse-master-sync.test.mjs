@@ -152,12 +152,11 @@ test('employee sync preserves local credentials and never activates phone passwo
  assert.ok(fresh.passwordHash);assert.equal(verifyPassword(fresh.phone,fresh.passwordHash),false);assert.equal(users.length,2);
 });
 
-test('a restricted legacy master response falls back to the authorized transfer bridge',async t=>{
+test('saved Pulse login reads the native transfer workflow rather than master-menu history',async t=>{
  const {pool}=await fixture(t);await applyPulseSnapshot(pool,snapshot());
- let complete;const ready=new Promise(resolve=>{complete=resolve});let bridgeReads=0;
+ let complete;const ready=new Promise(resolve=>{complete=resolve});let historyReads=0;
  const service=createPulseMasterSync({pool,onSnapshot:complete,credentialStore:{read:async key=>key==='pulse-session'?{token:'legacy-service'}:null},
- sharedSignIn:{start:async()=>{},stop(){},status:()=>({connected:true}),request:async(action,payload,actor,options)=>{assert.equal(action,'masters');assert.equal(options.menu,'Pulse Master Sync');bridgeReads++;return {'Vehicle transfers':[{equipmentMasterId:'5',transferNo:'E51-history',source:'Gauri Pauni',destination:'Sasti',transferDate:'2026-12-10',status:'Completed'}]};}},
- fetchImpl:async url=>Response.json(new URL(url).searchParams.get('names')==='Vehicle transfers'?{}:snapshot())});
+ fetchImpl:async url=>{if(new URL(url).pathname==='/api/vehicle-transfers'){historyReads++;return Response.json({records:[{equipmentMasterId:'5',transferNo:'E51-history',source:'Gauri Pauni',destination:'Sasti',transferDate:'2026-12-10',status:'Completed'}]});}return Response.json(snapshot());}});
  t.after(()=>service.stop());await service.start();await ready;
- const history=await service.readTransferHistory();assert.equal(bridgeReads,1);assert.equal(history[0].transferNo,'E51-history');assert.ok(history[0].equipmentMasterId);
+ const history=await service.readTransferHistory();assert.equal(historyReads,1);assert.equal(history[0].transferNo,'E51-history');assert.ok(history[0].equipmentMasterId);
 });
