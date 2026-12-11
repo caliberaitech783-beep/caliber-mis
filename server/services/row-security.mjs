@@ -1,3 +1,4 @@
+import {applySchemaMigration} from './schema-migration.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {SITE_ALIASES,canonicalSiteName} from '../../shared/site-location.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA} from './attendance-day-store.mjs';
@@ -17,66 +18,65 @@ export async function initializeRowSecurity(pool,{enabled=false}={}){
  const role=(await pool.query('SELECT current_user AS name,rolbypassrls,rolsuper FROM pg_roles WHERE rolname=current_user')).rows[0];
  if(role?.rolbypassrls||role?.rolsuper)throw Error('RLS requires the restricted MIS database role; administrator credentials are not accepted.');
  const aliases=[...SITE_ALIASES].map(([key,value])=>'('+literal(key)+','+literal(value)+')').join(',');
- const client=await pool.connect();
- try{await client.query('BEGIN');
- await client.query('CREATE SCHEMA IF NOT EXISTS mis_security');
- await client.query(`CREATE OR REPLACE FUNCTION mis_security.canonical_site(input text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $site$
+ const statements=[];
+ statements.push('CREATE SCHEMA IF NOT EXISTS mis_security');
+ statements.push(`CREATE OR REPLACE FUNCTION mis_security.canonical_site(input text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $site$
   WITH normalized AS (SELECT trim(regexp_replace(regexp_replace(lower(trim(COALESCE(input,''))),'[^a-z0-9]+',' ','g'),'\\moc\\M','ob','g')) AS value)
   SELECT COALESCE((SELECT canonical FROM (VALUES ${aliases}) AS aliases(alias,canonical) WHERE alias=normalized.value),normalized.value) FROM normalized $site$`);
  // No request context means a trusted server background job or a migration.
  // HTTP reads/writes always receive an explicit transaction-local scope below.
- await client.query(`CREATE OR REPLACE FUNCTION mis_security.site_allowed(input text) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $scope$
+ statements.push(`CREATE OR REPLACE FUNCTION mis_security.site_allowed(input text) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $scope$
   SELECT CASE WHEN COALESCE(current_setting('mis.request_scope',true),'')='' THEN true
    ELSE (current_setting('mis.request_scope',true)::jsonb->>'mode'='all'
     OR COALESCE(current_setting('mis.request_scope',true)::jsonb->'sites','[]'::jsonb) ? mis_security.canonical_site(input)) END $scope$`);
- await client.query(`DROP POLICY IF EXISTS mis_log_book_site_scope ON mis_log_books`);
- await client.query(`DROP POLICY IF EXISTS mis_log_book_backend ON mis_log_books`);
- await client.query(`CREATE POLICY mis_log_book_backend ON mis_log_books AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
- await client.query(`CREATE POLICY mis_log_book_site_scope ON mis_log_books AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))`);
- await client.query('ALTER TABLE mis_log_books ENABLE ROW LEVEL SECURITY');
- await client.query('ALTER TABLE mis_log_books FORCE ROW LEVEL SECURITY');
+ statements.push(`DROP POLICY IF EXISTS mis_log_book_site_scope ON mis_log_books`);
+ statements.push(`DROP POLICY IF EXISTS mis_log_book_backend ON mis_log_books`);
+ statements.push(`CREATE POLICY mis_log_book_backend ON mis_log_books AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
+ statements.push(`CREATE POLICY mis_log_book_site_scope ON mis_log_books AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))`);
+ statements.push('ALTER TABLE mis_log_books ENABLE ROW LEVEL SECURITY');
+ statements.push('ALTER TABLE mis_log_books FORCE ROW LEVEL SECURITY');
  // The stored locked days hold card fields, so they carry the same site rule as the log books they come from.
- await client.query(ATTENDANCE_DAY_STORE_SCHEMA);
- await client.query('DROP POLICY IF EXISTS mis_attendance_day_site_scope ON mis_attendance_day_cards');
- await client.query('DROP POLICY IF EXISTS mis_attendance_day_backend ON mis_attendance_day_cards');
- await client.query(`CREATE POLICY mis_attendance_day_backend ON mis_attendance_day_cards AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
- await client.query('CREATE POLICY mis_attendance_day_site_scope ON mis_attendance_day_cards AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
- await client.query('ALTER TABLE mis_attendance_day_cards ENABLE ROW LEVEL SECURITY');
- await client.query('ALTER TABLE mis_attendance_day_cards FORCE ROW LEVEL SECURITY');
+ statements.push(ATTENDANCE_DAY_STORE_SCHEMA);
+ statements.push('DROP POLICY IF EXISTS mis_attendance_day_site_scope ON mis_attendance_day_cards');
+ statements.push('DROP POLICY IF EXISTS mis_attendance_day_backend ON mis_attendance_day_cards');
+ statements.push(`CREATE POLICY mis_attendance_day_backend ON mis_attendance_day_cards AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
+ statements.push('CREATE POLICY mis_attendance_day_site_scope ON mis_attendance_day_cards AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
+ statements.push('ALTER TABLE mis_attendance_day_cards ENABLE ROW LEVEL SECURITY');
+ statements.push('ALTER TABLE mis_attendance_day_cards FORCE ROW LEVEL SECURITY');
  // The stored closed days of the Operations reports hold card fields too: the same site rule.
- await client.query(OPERATIONS_DAY_STORE_SCHEMA);
- await client.query('DROP POLICY IF EXISTS mis_operations_day_site_scope ON mis_operations_day_records');
- await client.query('DROP POLICY IF EXISTS mis_operations_day_backend ON mis_operations_day_records');
- await client.query(`CREATE POLICY mis_operations_day_backend ON mis_operations_day_records AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
- await client.query('CREATE POLICY mis_operations_day_site_scope ON mis_operations_day_records AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
- await client.query('ALTER TABLE mis_operations_day_records ENABLE ROW LEVEL SECURITY');
- await client.query('ALTER TABLE mis_operations_day_records FORCE ROW LEVEL SECURITY');
+ statements.push(OPERATIONS_DAY_STORE_SCHEMA);
+ statements.push('DROP POLICY IF EXISTS mis_operations_day_site_scope ON mis_operations_day_records');
+ statements.push('DROP POLICY IF EXISTS mis_operations_day_backend ON mis_operations_day_records');
+ statements.push(`CREATE POLICY mis_operations_day_backend ON mis_operations_day_records AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
+ statements.push('CREATE POLICY mis_operations_day_site_scope ON mis_operations_day_records AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
+ statements.push('ALTER TABLE mis_operations_day_records ENABLE ROW LEVEL SECURITY');
+ statements.push('ALTER TABLE mis_operations_day_records FORCE ROW LEVEL SECURITY');
  // The ready report pieces built at 4 a.m. hold card fields too: the same site rule.
- await client.query(REPORT_PIECES_SCHEMA);
- await client.query('DROP POLICY IF EXISTS mis_report_pieces_site_scope ON mis_report_pieces');
- await client.query('DROP POLICY IF EXISTS mis_report_pieces_backend ON mis_report_pieces');
- await client.query(`CREATE POLICY mis_report_pieces_backend ON mis_report_pieces AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
- await client.query('CREATE POLICY mis_report_pieces_site_scope ON mis_report_pieces AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
- await client.query('ALTER TABLE mis_report_pieces ENABLE ROW LEVEL SECURITY');
- await client.query('ALTER TABLE mis_report_pieces FORCE ROW LEVEL SECURITY');
+ statements.push(REPORT_PIECES_SCHEMA);
+ statements.push('DROP POLICY IF EXISTS mis_report_pieces_site_scope ON mis_report_pieces');
+ statements.push('DROP POLICY IF EXISTS mis_report_pieces_backend ON mis_report_pieces');
+ statements.push(`CREATE POLICY mis_report_pieces_backend ON mis_report_pieces AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
+ statements.push('CREATE POLICY mis_report_pieces_site_scope ON mis_report_pieces AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
+ statements.push('ALTER TABLE mis_report_pieces ENABLE ROW LEVEL SECURITY');
+ statements.push('ALTER TABLE mis_report_pieces FORCE ROW LEVEL SECURITY');
  // Kept pieces of OT, attendance and the Manpower views (server/services/report-kept.mjs) are built for a login's sites
  // (sites) or for every site (NULL). A login sees one only when it may see every site it was built for; a piece for
  // every site only an all-sites login (or the server itself, with no request) sees and writes.
- await client.query(`CREATE OR REPLACE FUNCTION mis_security.sites_allowed(input text[]) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $scope$
+ statements.push(`CREATE OR REPLACE FUNCTION mis_security.sites_allowed(input text[]) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $scope$
   SELECT CASE WHEN COALESCE(current_setting('mis.request_scope',true),'')='' THEN true
    WHEN current_setting('mis.request_scope',true)::jsonb->>'mode'='all' THEN true
    WHEN input IS NULL THEN false
    ELSE NOT EXISTS (SELECT 1 FROM unnest(input) AS listed(site) WHERE NOT mis_security.site_allowed(listed.site)) END $scope$`);
  // One statement at a time: a database that prepares every query (PGlite) takes one command per query.
- for(const statement of REPORT_KEPT_SCHEMA.split(';').map(text=>text.trim()).filter(Boolean))await client.query(statement);
- await client.query('DROP POLICY IF EXISTS mis_report_kept_site_scope ON mis_report_kept');
- await client.query('DROP POLICY IF EXISTS mis_report_kept_backend ON mis_report_kept');
- await client.query(`CREATE POLICY mis_report_kept_backend ON mis_report_kept AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
- await client.query('CREATE POLICY mis_report_kept_site_scope ON mis_report_kept AS RESTRICTIVE USING(mis_security.sites_allowed(sites)) WITH CHECK(mis_security.sites_allowed(sites))');
- await client.query('ALTER TABLE mis_report_kept ENABLE ROW LEVEL SECURITY');
- await client.query('ALTER TABLE mis_report_kept FORCE ROW LEVEL SECURITY');
- await client.query('COMMIT');rlsReady=true;
- }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+ for(const statement of REPORT_KEPT_SCHEMA.split(';').map(text=>text.trim()).filter(Boolean))statements.push(statement);
+ statements.push('DROP POLICY IF EXISTS mis_report_kept_site_scope ON mis_report_kept');
+ statements.push('DROP POLICY IF EXISTS mis_report_kept_backend ON mis_report_kept');
+ statements.push(`CREATE POLICY mis_report_kept_backend ON mis_report_kept AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
+ statements.push('CREATE POLICY mis_report_kept_site_scope ON mis_report_kept AS RESTRICTIVE USING(mis_security.sites_allowed(sites)) WITH CHECK(mis_security.sites_allowed(sites))');
+ statements.push('ALTER TABLE mis_report_kept ENABLE ROW LEVEL SECURITY');
+ statements.push('ALTER TABLE mis_report_kept FORCE ROW LEVEL SECURITY');
+ await applySchemaMigration(pool,statements,[],{key:'schema_fingerprint:row_security'});
+ rlsReady=true;
 }
 // Every query from an HTTP request runs with that request's site scope set on
 // its connection (mis.request_scope), which the mis_log_books policy reads.
