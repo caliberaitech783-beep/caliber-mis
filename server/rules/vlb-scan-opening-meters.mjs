@@ -77,14 +77,18 @@ export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={}
  const hours=[8,9,12].includes(Number(context.shiftHours))?Number(context.shiftHours):
   CARD_SHIFTS[normalizeCardShift(context.cardShift)]?.hours??Infinity;
  const fits=(field,value)=>fitsClosing(field,value,draft,hours);
+ // A meter under a fault approval keeps what the approver saw, blank included: filling it from the previous card on save
+ // changed the approved readings, so the approval no longer matched and the card could never be saved (11 Dec 2026).
+ const held=field=>Boolean(draft.meterFaultApprovalId)&&(draft.meterFaultMeters||[]).includes(field.slice(7));
  for(const field of openingFields){
+  if(held(field)){if(source?.values?.[field]!==undefined&&String(source.values[field])===String(draft[field]))values[field]=draft[field];continue;}
   if(source?.values?.[field]===undefined||String(source.values[field])!==String(draft[field]))continue;
   // Recover existing review drafts where a previous card displaced the scanned value.
   if(!source.version&&fits(field,extraction[field]))next[field]=extraction[field];
   else if(source.identity===identity&&fits(field,draft[field])){values[field]=draft[field];carried.push(field);}
   else next[field]=reading(extraction[field])?extraction[field]:'';
  }
- const candidates=openingFields.filter(field=>values[field]===undefined&&
+ const candidates=openingFields.filter(field=>values[field]===undefined&&!held(field)&&
   (!reading(next[field])||(String(extraction[field])===String(next[field])&&!fits(field,next[field]))));
  if((candidates.length||carried.length)&&/^[1-9]\d{0,17}$/.test(assetId)&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&shift){
   const rows=await readRows(client,assetId,date,sites);
