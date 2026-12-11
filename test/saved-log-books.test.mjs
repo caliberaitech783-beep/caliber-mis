@@ -51,7 +51,7 @@ test('saved records filter before pagination, stay site-scoped and serve only th
       return new Response(image);
     },
   });
-  registerLogBooks(app,{pool:{query},requireSession,requireAdministrator:(req,res,next)=>next(),imageStorage});
+  registerLogBooks(app,{pool:{query,connect:async()=>({query,release(){}})},requireSession,requireAdministrator:(req,res,next)=>next(),imageStorage});
   app.use((error,req,res,next)=>res.status(error.status||500).json({error:error.message}));
   const server=app.listen(0);t.after(()=>{server.closeAllConnections();server.close()});
   const get=route=>fetch('http://127.0.0.1:'+server.address().port+route);

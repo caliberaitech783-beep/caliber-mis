@@ -27,7 +27,7 @@ async function server(t,lane,extra={}){
  const statements=[];let hold=null;
  const query=async(sql,args)=>{statements.push(sql);if(hold&&(sql.includes('FROM mis_log_books')&&sql.includes('WHERE deleted_at IS NULL AND book_date')))await hold;return !args&&sql.includes(';')?db.exec(sql):db.query(sql,args);};
  const app=express();
- registerLogBooks(app,{pool:{query},lane,
+ registerLogBooks(app,{pool:{query,connect:async()=>({query,release(){}})},lane,
   requireSession:(req,res,next)=>{req.session={role:'super',permissions:{adminLevel:'Admin',separateMisCredentials:Boolean(req.headers['x-site'])},...(req.headers['x-site']?{site:req.headers['x-site']}:{})};next();},
   requireAdministrator:(req,res,next)=>next()});
  app.use((e,req,res,next)=>res.status(500).json({error:e.message}));
