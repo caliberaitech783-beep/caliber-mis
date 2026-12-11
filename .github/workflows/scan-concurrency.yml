@@ -29,7 +29,7 @@ jobs:
           test -n "$ENGINE_APP"
           plan="$(az webapp show -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query appServicePlanId -o tsv)"
           echo "PLAN_ID=$plan" >> "$GITHUB_ENV"
-          az resource show --ids "$plan" --query '{tier:sku.tier,size:sku.name,instances:sku.capacity}' -o json
+          az resource show --ids "$plan" --query '{tier:sku.tier,size:sku.name,instances:sku.capacity}' -o json || echo 'Plan read permission unavailable; no plan changes made.'
           az webapp config appsettings list -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query "[?name=='MIS_SCAN_LANE_CONCURRENCY'].{name:name,value:value}" -o json
           current="$(az webapp config appsettings list -g coalmine-fleet-maintenance-rg -n "$ENGINE_APP" --query "[?name=='MIS_SCAN_LANE_CONCURRENCY'].value | [0]" -o tsv)"
           if [[ "$current" != 10 ]]; then
@@ -47,7 +47,7 @@ jobs:
             elif [[ "$attempt" == 10 ]]; then exit 1; fi
             if [[ "$attempt" != 10 ]]; then sleep 30; fi
           done
-          az monitor metrics list --resource "$PLAN_ID" --metric CpuPercentage MemoryPercentage --interval PT1M --aggregation Average Maximum --offset 10m --query 'value[].{metric:name.value,series:timeseries[].data}' -o json
+          az monitor metrics list --resource "$PLAN_ID" --metric CpuPercentage MemoryPercentage --interval PT1M --aggregation Average Maximum --offset 10m --query 'value[].{metric:name.value,series:timeseries[].data}' -o json || echo 'Resource metrics unavailable with this identity.'
       - name: Read queue and actual runtime configuration
         if: always()
         env:
